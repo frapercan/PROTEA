@@ -259,14 +259,20 @@ def _regime(out: Path, records: list[dict[str, Any]]) -> dict[str, list[str]]:
 def _own_block(
     encoder: dict[str, Any], folder: Path, cut: LexiconCut, records: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """The encoder's block: the cut the vectors read and, from its record, how it was trained."""
+    """The encoder's block: the cut the vectors read and, from its record, how it was trained.
+
+    From the record: its corpus and that corpus's declaration, the encoder a
+    fine-tune started from (with the start's own corpus), the plan, every job and
+    the held-out curve, so the bank says how its weights came to be without the
+    record beside it.
+    """
     return {
         "name": NAME,
         "family": FAMILY,
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
         "corpus": encoder["corpus"],
         **{k: encoder[k] for k in ("members", "uniref50") if k in encoder},
-        "initial_encoder": encoder["initial_encoder"],
+        **{k: encoder[k] for k in ("initial_encoder", "plan", "jobs", "held_out_curve")},
         "lexicon": {
             "name": cut.name,
             "bank_manifest_sha256": cut.manifest_sha256,

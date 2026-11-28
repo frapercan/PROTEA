@@ -385,7 +385,15 @@ def test_a_fine_tune_starts_from_the_pretrained_encoder_and_is_a_configuration_o
         "sha256": pretrained["encoder"]["sha256"],
         "model_name": pretrained["model_name"],
         "training_record_sha256": file_sha256(start / "own-encoder.json"),
+        "corpus": pretrained["corpus"],
+        "uniref50": pretrained["uniref50"],
     }
+    # The fine-tune's bank names both corpora: its own and its start's.
+    sha = tuned["encoder"]["sha256"]
+    vectors.vectors_pass(_vectors_run(photos, tmp_path / "tuned", sha))
+    own = vectors.manifest_pass(photos, LEXICON, tmp_path / "tuned", "rev")["own_encoder"]
+    assert own["members"] == tuned["members"] and own["initial_encoder"] == tuned["initial_encoder"]
+    assert own["initial_encoder"]["corpus"]["source"] == "uniref50"
     initial = (tmp_path / "tuned" / "initial-encoder.npz").read_bytes()
     assert initial == (start / "encoder.npz").read_bytes()
     assert tuned["encoder"]["sha256"] != pretrained["encoder"]["sha256"]
@@ -477,6 +485,10 @@ def test_the_vectors_are_a_bank_the_loader_reads(
     assert manifest["own_encoder"]["over_max_segments"] == 1
     assert manifest["own_encoder"]["max_segments"] == MAX_SEGMENTS
     assert "encoder_sha256" not in manifest["own_encoder"]  # the weights' sha256 is model_revision
+    # How the weights came to be, copied from the training record.
+    for key in ("plan", "jobs", "held_out_curve", "corpus", "members", "initial_encoder"):
+        assert manifest["own_encoder"][key] == record[key], key
+    assert manifest["own_encoder"]["jobs"][0]["ended_by"] == "plan"
     sha_manifest = file_sha256(bank / f"bank-{config}.json")
     assert loader.read_bank_manifest(bank, config, sha_manifest)["sequences"] == 40
     loader.check_shards(bank, manifest)

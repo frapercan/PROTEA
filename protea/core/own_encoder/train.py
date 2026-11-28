@@ -344,8 +344,10 @@ def _pretrained(run: TrainRun, model: Model, lexicon_sha256: str) -> dict[str, A
 
     The folder must hold a complete training that read the themes of the run's own
     lexicon (``lexicon_sha256``: a theme id means nothing under another lexicon)
-    and whose ``state.pt`` is the state that wrote its ``encoder.npz``; what the
-    record says of that encoder is returned.
+    and whose ``state.pt`` is the state that wrote its ``encoder.npz``. What the
+    record says of that encoder is returned: its weights, its name and its record,
+    and the corpus it was trained on with that corpus's declaration (its UniRef50
+    sample or its member list), so the fine-tune's record names both corpora.
     """
     if run.initial_encoder is None:
         return None
@@ -371,6 +373,8 @@ def _pretrained(run: TrainRun, model: Model, lexicon_sha256: str) -> dict[str, A
         "sha256": sha,
         "model_name": record["model_name"],
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
+        "corpus": record["corpus"],
+        **{k: record[k] for k in ("uniref50", "members") if k in record},
     }
 
 
@@ -618,7 +622,7 @@ def _finish(
         "sha256": file_sha256(run.out / "initial-encoder.npz"),
     }
     if start is not None:
-        initial |= {k: start[k] for k in ("model_name", "training_record_sha256")}
+        initial |= {k: v for k, v in start.items() if k != "sha256"}
     manifest = {
         "name": NAME,
         "family": FAMILY,
