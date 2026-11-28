@@ -7,12 +7,14 @@ target's self-alignment score, which this file stage computes for every query of
 one or more tables, with no database and nothing sent: the photos are already on
 the cluster.
 
-``prepare`` reads each photo as :mod:`protea.core.homology.build` reads it (every
-input checked against the photo's manifest) and takes its queries exactly as the
-table's ``prepare`` pass takes them: the superset's unique sequences, by md5. It
-records, per cut, the sha256 of the bytes that pass wrote as ``queries.fasta``, so
-the loader can prove the scores cover exactly the table's queries, and writes the
-union of the cuts' queries once. ``--sample N`` keeps the first N query md5s of the
+``prepare`` reads each photo and takes its queries with the function the table's
+``prepare`` pass takes them with (:func:`protea.core.homology.build.photo_sequences`:
+every input checked against the photo's manifest, the superset's unique sequences
+by md5). It records, per cut, the sha256 of the bytes that pass wrote as
+``queries.fasta``, hashed from the same records the pass writes
+(:func:`protea.core.homology.build.fasta_records`), so the loader can prove the
+scores cover exactly the table's queries, and writes the union of the cuts' queries
+once. ``--sample N`` keeps the first N query md5s of the
 first photo, in sorted order, and writes that photo's bank too, for the check.
 
 ``align`` checks the MMseqs2 binary against its sha256, makes one database of the
@@ -43,7 +45,7 @@ import hashlib
 import math
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -58,9 +60,10 @@ from protea.core.homology.build import (
     HomologyRefused,
     _file_sha256,
     _read_record,
-    _sequences_by_accession,
+    _write_fasta,
     _write_record,
-    checked_photo,
+    fasta_records,
+    photo_sequences,
 )
 from protea.core.row_alignment import lookup_by
 
@@ -84,47 +87,12 @@ _M8_TYPES = {
 }
 
 
-def photo_queries(
-    photo: Path, with_bank: bool = False
-) -> tuple[dict[str, Any], dict[str, str], dict[str, str]]:
-    """The checked photo, its queries by md5 as the table's prepare pass takes them, its bank.
-
-    The bank (every member's unique sequence) is read only when asked for: a
-    sampled run checks its queries against it.
-    """
-    source = checked_photo(photo)
-    md5_of, sequence_of = _sequences_by_accession(photo)
-    members = pq.read_table(photo / "members.parquet", columns=["accession", "superset"])
-    flagged = list(
-        zip(
-            members.column("accession").to_pylist(),
-            members.column("superset").to_pylist(),
-            strict=True,
-        )
-    )
-    lost = [a for a, s in flagged if s and a not in md5_of]
-    if lost:
-        raise HomologyRefused(f"{len(lost)} superset members have no sequence")
-    queries = {md5_of[a]: sequence_of[md5_of[a]] for a, s in flagged if s}
-    bank = (
-        {md5_of[a]: sequence_of[md5_of[a]] for a, _ in flagged if a in md5_of} if with_bank else {}
-    )
-    return source, queries, bank
-
-
-def fasta_bytes_sha256(sequences: dict[str, str]) -> str:
-    """The sha256 of the FASTA the table's prepare pass writes for these sequences, sorted by md5."""
+def fasta_bytes_sha256(md5s: Iterable[str], sequence_of: Mapping[str, str]) -> str:
+    """The sha256 of the FASTA the table's prepare pass writes for ``md5s``, without writing it."""
     digest = hashlib.sha256()
-    for md5 in sorted(sequences):
-        digest.update(f">{md5}\n{sequences[md5]}\n".encode("ascii"))
+    for record in fasta_records(md5s, sequence_of):
+        digest.update(record.encode("ascii"))
     return digest.hexdigest()
-
-
-def _write_fasta(path: Path, sequences: dict[str, str]) -> int:
-    with open(path, "w", encoding="ascii") as handle:
-        for md5 in sorted(sequences):
-            handle.write(f">{md5}\n{sequences[md5]}\n")
-    return len(sequences)
 
 
 def prepare_pass(photos: Sequence[Path], out: Path, sample: int | None = None) -> dict[str, Any]:
@@ -133,30 +101,26 @@ def prepare_pass(photos: Sequence[Path], out: Path, sample: int | None = None) -
     cuts: list[dict[str, Any]] = []
     union: dict[str, str] = {}
     for index, photo in enumerate(photos):
-        source, queries, bank = photo_queries(photo, with_bank=sample is not None and index == 0)
+        read = photo_sequences(photo)
+        listed = "".join(f"{m}\n" for m in read.queries)
         cuts.append(
             {
-                "photo": source,
-                "queries": len(queries),
-                "queries_fasta_sha256": fasta_bytes_sha256(queries),
-                "query_md5s_sha256": hashlib.sha256(
-                    "".join(f"{m}\n" for m in sorted(queries)).encode("ascii")
-                ).hexdigest(),
+                "photo": read.source,
+                "queries": len(read.queries),
+                "queries_fasta_sha256": fasta_bytes_sha256(read.queries, read.sequence_of),
+                "query_md5s_sha256": hashlib.sha256(listed.encode("ascii")).hexdigest(),
             }
         )
         if sample is not None and index == 0:
-            kept = sorted(queries)[:sample]
-            union = {md5: queries[md5] for md5 in kept}
-            _write_fasta(out / "bank.fasta", bank)
+            union = {md5: read.sequence_of[md5] for md5 in read.queries[:sample]}
+            _write_fasta(out / "bank.fasta", read.bank, read.sequence_of)
         elif sample is None:
-            union.update(queries)
-        (out / f"queries-{source['cut_release']}.txt").write_text(
-            "".join(f"{m}\n" for m in sorted(queries)), encoding="ascii"
-        )
+            union.update((md5, read.sequence_of[md5]) for md5 in read.queries)
+        (out / f"queries-{read.source['cut_release']}.txt").write_text(listed, encoding="ascii")
     record = {
         "pass": "prepare",
         "cuts": cuts,
-        "union": _write_fasta(out / "union.fasta", union),
+        "union": _write_fasta(out / "union.fasta", sorted(union), union),
         "sample": sample,
     }
     _write_record(out / "prepare.json", record)
