@@ -31,7 +31,10 @@ the author's rule for this bank (efficiency, with differences that must be small
 its id, the model's revision, the software and the card, the sha256 of every shard
 and the counts. Its status is ``complete``, or ``refused`` when a shard is missing,
 does not hash to its record or holds a vector that is not finite, or when the shards
-were computed under more than one revision, software set or kind of card.
+were computed under more than one revision, software set or kind of card. Its
+writer, :func:`write_bank_manifest`, also writes the manifest of the own segment
+encoder's bank (``protea.core.own_encoder.vectors``), with that encoder's own
+refusals and block.
 """
 
 from __future__ import annotations
@@ -538,7 +541,10 @@ def _shard_problems(out: Path, shard: dict[str, Any]) -> list[str]:
     if record["rows"] != shard["rows"]:
         problems.append(f"{name} holds {record['rows']} rows, the shard {shard['rows']}")
     if record["not_finite"]:
-        problems.append(f"{name} holds {record['not_finite']} vectors that are not finite")
+        # The own segment encoder's shard also counts the sequences it had no segment for.
+        empty = record.get("without_segments")
+        why = f" ({empty} sequences without a segment)" if empty else ""
+        problems.append(f"{name} holds {record['not_finite']} vectors that are not finite{why}")
     return problems
 
 
@@ -551,10 +557,29 @@ def _single(values: list[str]) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+#: What a bank adds to its manifest, from its shard records and the runs that wrote them:
+#: its own reasons to refuse and its own keys.
+_Extra = Callable[[list[dict[str, Any]], list[dict[str, Any]]], tuple[list[str], dict[str, Any]]]
+
+
 def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
     """Write ``bank-<config>.json`` from the prepare record, the shard records and the runs."""
+    return write_bank_manifest(bank, bank_recipe(bank, config_id), revision)
+
+
+def write_bank_manifest(
+    bank: Path, recipe: dict[str, Any], revision: str, extra: _Extra | None = None
+) -> dict[str, Any]:
+    """Write ``bank-<config>.json`` of the configuration ``recipe`` derives, and return it.
+
+    Its status is ``complete``, or ``refused`` when a shard is missing, does not hash
+    to its record, holds other rows or a vector that is not finite, or when the shards
+    were computed under more than one revision, software set or kind of card, or by a
+    run that could not name the revision. ``extra`` adds a bank's own refusals and keys
+    (the own segment encoder's bank names its encoder; ``protea.core.own_encoder``).
+    """
+    config_id = str(derive_embedding_config_id(recipe))
     prepare = read_record(bank / "prepare.json")
-    recipe = bank_recipe(bank, config_id)
     shards = read_record(bank / "shards.json")["shards"]
     out = bank / "vectors" / config_id
     problems = [p for shard in shards for p in _shard_problems(out, shard)]
@@ -574,6 +599,8 @@ def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
             problems.append(f"the shards were computed under {len(values)} values of {key}")
     if runs and "None" in regime["model_revision"]:
         problems.append("a run could not name the model's revision")
+    own_refusals, own_keys = extra(records, runs) if extra else ([], {})
+    problems += own_refusals
     manifest = {
         "table": "embedding_bank",
         "config_id": config_id,
@@ -591,6 +618,7 @@ def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
         "card": _single(regime["card"]),
         "token_budgets": sorted({r["token_budget"] for r in runs}),
         "runs": [r["run_id"] for r in runs],
+        **own_keys,
         "status": "refused" if problems else "complete",
         "refusals": problems,
         "revision": revision,

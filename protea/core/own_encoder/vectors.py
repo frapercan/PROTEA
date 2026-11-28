@@ -16,21 +16,22 @@ the lexicons decoded so far; one without any gets no vector and refuses the shar
 ``vector``, the embedding bank's format) with a record per shard, skips shards with a
 record and stops before a shard it could not finish in the time it has, so a job
 resumes where the last one ended. Once no shard of the bank is missing,
-``manifest_pass`` writes ``bank-<config>.json``, the manifest ``load_embedding_bank``
-verifies: the recipe of :func:`protea.core.own_encoder.configuration_recipe` (whose
-derived id is the configuration's), the photos and counts of the prepare record, every
-shard's sha256, the weights' sha256 as the model's revision, the software and the
-card, and the encoder's own block (its family, its training record, the cut the
-vectors read, and how it was trained: its corpus source and that corpus's
-declaration, and the encoder a fine-tune started from). The encoder may have been
-trained on another population's cut (a UniRef50 sample's) but must have read the
-same lexicon's themes.
+``manifest_pass`` writes ``bank-<config>.json`` with the embedding bank's own writer
+(``protea.core.embedding_bank.build.write_bank_manifest``), the manifest
+``load_embedding_bank`` verifies: the recipe of
+:func:`protea.core.own_encoder.configuration_recipe` (whose derived id is the
+configuration's), the photos and counts of the prepare record, every shard's sha256,
+the weights' sha256 as the model's revision, the software and the card, and the
+encoder's own block (its family, its training record, the cut the vectors read, and
+how it was trained: its corpus source and that corpus's declaration, the encoder a
+fine-tune started from, its plan, its jobs and its held-out curve). The encoder may
+have been trained on another population's cut (a UniRef50 sample's) but must have
+read the same lexicon's themes.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from collections.abc import Sequence
@@ -43,7 +44,7 @@ import pyarrow.parquet as pq
 import torch
 
 from protea.core import file_stage
-from protea.core.embedding_bank.build import write_shard
+from protea.core.embedding_bank.build import write_bank_manifest, write_shard
 from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.own_encoder import FAMILY, NAME, configuration_id, configuration_recipe
 from protea.core.own_encoder.corpus import (
@@ -225,37 +226,6 @@ def vectors_pass(run: VectorsRun) -> dict[str, Any]:
 # Manifest ------------------------------------------------------------------------
 
 
-def _shard_problems(out: Path, shard: dict[str, Any]) -> list[str]:
-    name = f"shard-{int(shard['shard']):05d}"
-    if not (out / f"{name}.json").exists() or not (out / f"{name}.parquet").exists():
-        return [f"{name} missing"]
-    record = read_record(out / f"{name}.json")
-    problems = []
-    if file_sha256(out / f"{name}.parquet") != record["sha256"]:
-        problems.append(f"{name} does not hash to its record")
-    if record["rows"] != shard["rows"]:
-        problems.append(f"{name} holds {record['rows']} rows, the shard {shard['rows']}")
-    if record["not_finite"]:
-        problems.append(
-            f"{name} holds {record['not_finite']} vectors that are not finite "
-            f"({record['without_segments']} sequences without a segment)"
-        )
-    return problems
-
-
-def _regime(out: Path, records: list[dict[str, Any]]) -> dict[str, list[str]]:
-    runs = [read_record(out / "runs" / f"{r}.json") for r in sorted({x["run"] for x in records})]
-    return {
-        "software": sorted(
-            {json.dumps(r["environment"]["software"], sort_keys=True) for r in runs}
-        ),
-        "card": sorted({str(r["environment"]["card"]) for r in runs}),
-        "model_revision": sorted({str(r["model_revision"]) for r in runs}),
-        "token_budget": sorted({str(r["token_budget"]) for r in runs}),
-        "runs": [str(r["run_id"]) for r in runs],
-    }
-
-
 def _own_block(
     encoder: dict[str, Any], folder: Path, cut: LexiconCut, records: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -284,54 +254,35 @@ def _own_block(
 
 
 def manifest_pass(bank: Path, lexicon: str, encoder_folder: Path, revision: str) -> dict[str, Any]:
-    """Write ``bank-<config>.json``: ``complete``, or ``refused`` with every reason."""
+    """Write ``bank-<config>.json``: ``complete``, or ``refused`` with every reason.
+
+    The embedding bank's own writer (``write_bank_manifest``) with this encoder's
+    recipe, its refusals (a training that is not complete, an encoder that read
+    another lexicon's themes, shards computed under two token budgets or with other
+    weights than the encoder's) and its block.
+    """
     encoder = read_record(encoder_folder / "own-encoder.json")
     sha = str(encoder["encoder"]["sha256"])
-    config = str(configuration_id(sha))
-    prepare = read_record(bank / "prepare.json")
-    shards = read_record(bank / "shards.json")["shards"]
-    out = bank / "vectors" / config
-    problems = [p for shard in shards for p in _shard_problems(out, shard)]
-    if encoder.get("status") != "complete":
-        problems.append(f"the encoder's training is {encoder.get('status')!r}, not complete")
     cut = checked_lexicon_cut(bank, lexicon)
-    if encoder["lexicon"]["lexicon_sha256"] != cut.lexicon_sha256:
-        problems.append(f"the encoder was trained on another lexicon's themes than {lexicon}'s")
-    records = (
-        [] if problems else [read_record(out / f"shard-{int(s['shard']):05d}.json") for s in shards]
-    )
-    regime = _regime(out, records) if records else {}
-    for key in ("software", "card", "model_revision", "token_budget"):
-        if len(regime.get(key, [])) > 1:
-            problems.append(f"the shards were computed under {len(regime[key])} values of {key}")
-    if records and regime["model_revision"] != [sha]:
-        problems.append("the shards were computed with other weights than the encoder's")
-    manifest = {
-        "table": "embedding_bank",
-        "config_id": config,
-        "recipe": configuration_recipe(sha),
-        "photos": prepare["photos"],
-        "sequences": prepare["sequences"],
-        "residues": prepare["residues"],
-        "sequences_parquet_sha256": prepare["sequences_parquet_sha256"],
-        "dim": records[0]["dim"] if records else None,
-        "shards": [
-            {"shard": r["shard"], "rows": r["rows"], "sha256": r["sha256"]} for r in records
-        ],
-        "model_revision": sha,
-        "software": json.loads(regime["software"][0])
-        if len(regime.get("software", [])) == 1
-        else None,
-        "card": regime["card"][0] if len(regime.get("card", [])) == 1 else None,
-        "token_budgets": sorted(int(b) for b in regime.get("token_budget", [])),
-        "runs": regime.get("runs", []),
-        "own_encoder": _own_block(encoder, encoder_folder, cut, records),
-        "status": "refused" if problems else "complete",
-        "refusals": problems,
-        "revision": revision,
-    }
-    write_record(bank / f"bank-{config}.json", manifest)
-    return manifest
+
+    def own(
+        records: list[dict[str, Any]], runs: list[dict[str, Any]]
+    ) -> tuple[list[str], dict[str, Any]]:
+        problems = []
+        if encoder.get("status") != "complete":
+            problems.append(f"the encoder's training is {encoder.get('status')!r}, not complete")
+        if encoder["lexicon"]["lexicon_sha256"] != cut.lexicon_sha256:
+            problems.append(f"the encoder was trained on another lexicon's themes than {lexicon}'s")
+        budgets = {int(r["token_budget"]) for r in runs}
+        if len(budgets) > 1:
+            problems.append(f"the shards were computed under {len(budgets)} values of token_budget")
+        if runs and {str(r["model_revision"]) for r in runs} != {sha}:
+            problems.append("the shards were computed with other weights than the encoder's")
+        # The model's revision is the weights' sha256, which the shards must agree with.
+        block = _own_block(encoder, encoder_folder, cut, records)
+        return problems, {"model_revision": sha, "own_encoder": block}
+
+    return write_bank_manifest(bank, configuration_recipe(sha), revision, own)
 
 
 # Command line --------------------------------------------------------------------
