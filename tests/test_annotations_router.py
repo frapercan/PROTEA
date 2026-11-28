@@ -1170,6 +1170,24 @@ class TestDownloadEvaluationMetrics:
         assert lines[0].startswith("setting")
         assert "NK\tBPO" in lines[1]
 
+    def test_s_minimum_is_rendered_in_both_weightings(self, client):
+        c, session = client
+        eval_id = uuid4()
+        cell = {"fmax": 0.42, "tau": 0.3, "smin": 7.81, "tau_smin": 0.62}
+        result = _make_evaluation_result(
+            eval_set_id=eval_id,
+            results={"PK": {"MFO": {**cell, "smin_w": 21.5, "tau_smin_w": 0.71}, "CCO": cell}},
+        )
+        session.get.return_value = result
+
+        resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}/metrics.tsv")
+        header, *rows = (line.split("\t") for line in resp.text.splitlines())
+        assert header[-4:] == ["smin", "tau_smin", "smin_w", "tau_smin_w"]
+        shown = {row[1]: dict(zip(header, row, strict=True)) for row in rows}
+        assert shown["MFO"]["smin"] == "7.81" and shown["MFO"]["tau_smin_w"] == "0.71"
+        # A run without an information-accretion table records no weighted pair.
+        assert (shown["CCO"]["smin_w"], shown["CCO"]["tau_smin_w"]) == ("", "")
+
     def test_result_not_found(self, client):
         c, session = client
         eval_id = uuid4()

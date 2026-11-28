@@ -64,6 +64,7 @@ __all__ = [
     "DeclareWindowSamplePayload",
     "WindowSampleRefused",
     "benchmark_pairs",
+    "pair_categories",
     "window_sample_key_for",
 ]
 
@@ -177,17 +178,18 @@ def _placed(session: Session, placement: WindowPlacement) -> dict[str, tuple[str
     }
 
 
-def benchmark_pairs(
+def pair_categories(
     window: EvaluationSet,
     truth: Iterator[tuple[str, str, str]],
     aspects: dict[str, str],
-    placed: dict[str, tuple[str, str]],
-) -> list[Unit]:
-    """The window's benchmark pairs as sampling units, refusing what cannot be placed.
+) -> dict[tuple[str, str], str]:
+    """The category of each of the window's benchmark pairs, ``(accession, aspect)`` to code.
 
     A pair is one target in one aspect where it gained terms, with the category of the
-    bucket that holds those terms; a pair held by two buckets is refused, since a
-    category is one per target and aspect.
+    bucket that holds those terms. Refused: a pair held by two buckets, since a category
+    is one per target and aspect, and a term the pivot does not hold, whose aspect
+    cannot be read. It reads no placement, so a reading of the window's categories alone
+    (``read_operating_point``'s t0 disagreement) reduces the truth by this same rule.
     """
     category_of: dict[tuple[str, str], str] = {}
     no_aspect: set[str] = set()
@@ -206,6 +208,21 @@ def benchmark_pairs(
             f"{len(no_aspect)} terms of the truth of window {window.id} are not in its pivot "
             f"(first {sorted(no_aspect)[:3]}), so their aspect cannot be read"
         )
+    return category_of
+
+
+def benchmark_pairs(
+    window: EvaluationSet,
+    truth: Iterator[tuple[str, str, str]],
+    aspects: dict[str, str],
+    placed: dict[str, tuple[str, str]],
+) -> list[Unit]:
+    """The window's benchmark pairs as sampling units, refusing what cannot be placed.
+
+    The pairs and their categories are :func:`pair_categories`', with its refusals; a
+    target the placement does not hold is refused here.
+    """
+    category_of = pair_categories(window, truth, aspects)
     unplaced = sorted({accession for accession, _ in category_of} - set(placed))
     if unplaced:
         raise WindowSampleRefused(
