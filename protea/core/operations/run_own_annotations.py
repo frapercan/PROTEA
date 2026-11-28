@@ -4,8 +4,9 @@ democafa's ``goa_nonexp`` baseline, run inside the platform as a native method o
 the explainable-units family. For the window named by ``evaluation_set_id``
 (t0 -> t1):
 
-1. The photo whose annotation set starts the window, and the targets the
-   window's truth scores.
+1. The photo whose annotation set starts the window, and the window's targets:
+   its declared target set when it has one, otherwise the proteins its truth
+   scores.
 2. Every target's own rows in t0's annotation set with a non-experimental
    evidence code (any code but the thirteen of the truth and ``ND``, which only
    says there is no data), not NOT-qualified.
