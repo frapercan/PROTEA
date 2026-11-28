@@ -174,20 +174,20 @@ def resolve_tau_index(
     return meta.tau_index(float(declared_tau or 0.0))
 
 
-def _fetch_from_store(result_id: str, settings: tuple[str, ...], root: Path) -> None:
-    """Pull the grid file, and the legacy one only when there is no grid file.
+def _fetch_from_store(
+    store: Any, result_id: str, settings: tuple[str, ...], root: Path
+) -> list[str]:
+    """Pull each setting's grid file from ``store``, and the legacy one only without it.
 
-    The legacy table is fetched so a refusal can read "found the single-threshold
+    Returns the settings a file was found for, in ``settings``' order. The
+    legacy table is fetched so a refusal can read "found the single-threshold
     table" rather than "found nothing", which are different problems with
     different fixes. It is fetched second and only on that path: every
     evaluation result in the store has one, and downloading it beside a grid
     file that supersedes it is a transfer per setting per run to support a
     refusal that cannot be raised.
     """
-    from protea.infrastructure.settings import load_settings
-    from protea.infrastructure.storage.factory import get_artifact_store
-
-    store = get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
+    found: list[str] = []
     for setting in settings:
         for name in (GRID_FILENAME, LEGACY_FILENAME):
             key = eval_artifact_key(uuid.UUID(result_id), f"{setting}/{name}")
@@ -196,7 +196,9 @@ def _fetch_from_store(result_id: str, settings: tuple[str, ...], root: Path) -> 
             target = root / setting
             target.mkdir(parents=True, exist_ok=True)
             (target / name).write_bytes(store.get(key))
+            found.append(setting)
             break
+    return found
 
 
 def load_side(
@@ -218,8 +220,12 @@ def load_side(
                 "indistinguishable from a comparison whose artefacts were never produced."
             )
     else:
+        from protea.infrastructure.settings import load_settings
+        from protea.infrastructure.storage.factory import get_artifact_store
+
         root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="protea_panels_")))
-        _fetch_from_store(result_id, settings, root)
+        store = get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
+        _fetch_from_store(store, result_id, settings, root)
     grids: dict[str, SettingGrid] = {}
     for setting in settings:
         path = resolve_setting_file(root, setting, result_id=result_id)

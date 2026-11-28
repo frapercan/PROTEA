@@ -4,9 +4,9 @@
 declared threshold and ``read_operating_point`` reads one result at a declared
 threshold. Both read the same things the same way: the result row, its window,
 and the per-protein grids its evaluation stored, fetched from the store into a
-scratch folder and loaded through the paired comparison's own loader, whose
-gates (the footer, the population, the monotone curves) every reader of a grid
-passes through.
+scratch folder by the paired comparison's own fetch and loaded through its own
+loader, whose gates (the footer, the population, the monotone curves) every
+reader of a grid passes through.
 """
 
 from __future__ import annotations
@@ -23,8 +23,7 @@ from sqlalchemy.orm import Session
 from protea.core.operating_point import cell_key
 from protea.core.operations._paired_panels_artifact import GRID_FILENAME, SETTINGS
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.operations._paired_panels_panel import Side, load_side
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
+from protea.core.operations._paired_panels_panel import Side, _fetch_from_store, load_side
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 
@@ -93,16 +92,13 @@ def load_result(session: Session, result_id: str) -> tuple[EvaluationResult, Eva
 
 
 def fetch_result_grids(store: Any, result_id: str, root: Path) -> list[str]:
-    """Copy the result's per-setting grid files from the store under ``root``; the settings found."""
-    found: list[str] = []
-    for setting in SETTINGS:
-        key = eval_artifact_key(uuid.UUID(result_id), f"{setting}/{GRID_FILENAME}")
-        if not store.exists(key):
-            continue
-        target = root / setting
-        target.mkdir(parents=True, exist_ok=True)
-        (target / GRID_FILENAME).write_bytes(store.get(key))
-        found.append(setting)
+    """Copy the result's per-setting grid files from the store under ``root``; the settings found.
+
+    The paired comparison's fetch (``_paired_panels_panel._fetch_from_store``): a
+    setting that holds only the legacy single-threshold table is fetched too, so
+    the loader refuses it by that name rather than reading the setting as absent.
+    """
+    found = _fetch_from_store(store, result_id, SETTINGS, root)
     if not found:
         raise OperatingPointRefused(
             f"evaluation result {result_id} stored no {GRID_FILENAME} for any setting, so there "

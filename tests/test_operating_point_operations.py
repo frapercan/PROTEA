@@ -14,6 +14,7 @@ written, and the reading against a hand reading, read once.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -40,7 +41,9 @@ from protea.core.operation_catalog import CATALOG, build_operation_registry
 from protea.core.operations import _operating_point_reads as reads
 from protea.core.operations import declare_operating_threshold as declare_module
 from protea.core.operations import read_operating_point as read_module
+from protea.core.operations._paired_panels_artifact import ThresholdGridUnavailableError
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
+from protea.core.operations._paired_panels_panel import load_side
 from protea.core.operations.declare_operating_threshold import (
     DeclareOperatingThresholdOperation,
     DeclareOperatingThresholdPayload,
@@ -360,6 +363,63 @@ class TestTheBenchmarkPairs:
         truth = [("P1", "GO:1", "NK"), ("P2", "GO:9", "NK")]
         with pytest.raises(reads.OperatingPointRefused, match="not in its pivot"):
             self._pairs(monkeypatch, truth, {"GO:1": "P"})
+
+
+class TestTheGridsAreFetchedAsTheComparisonFetchesThem:
+    """One fetch: the grid file per setting, the legacy table only without it."""
+
+    def _stored(self, result_id: str, files: dict[str, bytes]) -> _MemoryStore:
+        store = _MemoryStore()
+        for path, blob in files.items():
+            store.put(f"eval_artifacts/{result_id}/{path}", blob)
+        return store
+
+    def test_each_setting_brings_its_grid_or_else_its_legacy_table(self, tmp_path: Path) -> None:
+        result_id = str(uuid.uuid4())
+        store = self._stored(
+            result_id,
+            {
+                "NK/per_protein_grid.parquet": b"grid",
+                "NK/per_protein.parquet": b"legacy",
+                "PK/per_protein.parquet": b"legacy",
+            },
+        )
+        assert reads.fetch_result_grids(store, result_id, tmp_path) == ["NK", "PK"]
+        fetched = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*"))
+        assert [name for name in fetched if name.endswith(".parquet")] == [
+            "NK/per_protein_grid.parquet",
+            "PK/per_protein.parquet",
+        ]
+
+    def test_a_legacy_table_alone_is_refused_by_its_name(self, tmp_path: Path) -> None:
+        result_id = str(uuid.uuid4())
+        store = self._stored(result_id, {"PK/per_protein.parquet": b"legacy"})
+        settings = tuple(reads.fetch_result_grids(store, result_id, tmp_path))
+        with (
+            contextlib.ExitStack() as stack,
+            pytest.raises(ThresholdGridUnavailableError, match="found per_protein.parquet"),
+        ):
+            load_side(result_id, str(tmp_path), {}, stack, (settings, "weighted"))
+
+    def test_the_comparison_fetches_from_its_own_store_the_same_way(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from protea.infrastructure import settings as settings_module
+        from protea.infrastructure.storage import factory
+
+        result_id = str(uuid.uuid4())
+        store = self._stored(result_id, {"PK/per_protein.parquet": b"legacy"})
+        monkeypatch.setattr(settings_module, "load_settings", lambda _root: None)
+        monkeypatch.setattr(factory, "get_artifact_store", lambda _settings: store)
+        with (
+            contextlib.ExitStack() as stack,
+            pytest.raises(ThresholdGridUnavailableError, match="found per_protein.parquet"),
+        ):
+            load_side(result_id, None, {}, stack, (("PK",), "weighted"))
+
+    def test_a_result_that_stored_nothing_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(reads.OperatingPointRefused, match="stored no per_protein_grid"):
+            reads.fetch_result_grids(_MemoryStore(), str(uuid.uuid4()), tmp_path)
 
 
 # Against Postgres --------------------------------------------------------------------
