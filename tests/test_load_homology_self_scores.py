@@ -211,7 +211,7 @@ def test_the_migration_holds_the_models_checks() -> None:
 
     assert migration.DIGESTS_CHECK == model.DIGESTS_CHECK
     assert migration.COUNTS_CHECK == model.COUNTS_CHECK
-    assert migration.down_revision == "532d2c1db500"
+    assert migration.down_revision == "41ad8122de7d"
 
 
 @pytest.mark.integration

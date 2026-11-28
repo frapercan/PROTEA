@@ -19,7 +19,7 @@ these scores pin them by sha256, and dropping the table would leave pins that
 name nothing.
 
 Revision ID: acfe472b787c
-Revises: 532d2c1db500
+Revises: 41ad8122de7d
 Create Date: 2026-11-28 21:00:00.000000
 
 """
@@ -33,7 +33,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "acfe472b787c"
-down_revision: str | Sequence[str] | None = "532d2c1db500"
+down_revision: str | Sequence[str] | None = "41ad8122de7d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
