@@ -16,7 +16,11 @@ The contract's channel vocabulary is pinned here too. ``EvidenceChannel`` names
 PROTEA's partition so a payload can ask for channels without importing the
 platform, and the contract returns a policy's channels in that vocabulary's
 order: a channel spelt or ordered differently on one side would give a policy a
-meaning the other side does not read.
+meaning the other side does not read. So is its transform vocabulary:
+``EmbeddingTransform`` lists the transforms of
+:mod:`protea.core.embedding_space.transforms`, and a name the contract admits
+and the platform does not run would pass the payload's validation and be
+refused only by the first run that names it.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ import pytest
 from protea_contracts import payloads as contract_payloads
 
 from protea.core.cut_photo.channels import CHANNELS, Channel
+from protea.core.embedding_space.transforms import TRANSFORMS
 from protea.core.operations.predict_go_terms._coordinator import PredictGOTermsOperation
 
 
@@ -67,6 +72,10 @@ def test_no_field_of_the_release_is_refused_before_the_lookups(named: dict[str, 
 def test_the_contract_names_the_platform_channels_in_their_order() -> None:
     assert get_args(contract_payloads.EvidenceChannel) == CHANNELS
     assert get_args(Channel) == CHANNELS
+
+
+def test_the_contract_names_the_platform_transforms_in_their_order() -> None:
+    assert get_args(contract_payloads.EmbeddingTransform) == TRANSFORMS
 
 
 def test_a_policy_keeps_its_channels_in_the_platform_order() -> None:

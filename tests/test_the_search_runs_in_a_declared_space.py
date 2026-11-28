@@ -42,6 +42,7 @@ from protea.core.embedding_space.transforms import (
 )
 from protea.core.knn_search import search_knn
 from protea.core.method_seal import METHOD_IDENTITY_FIELDS, assert_one_axis
+from protea.core.operating_point.window_fields import WINDOW_VARYING_SUBFIELDS
 from protea.core.operations.predict_go_terms import _batch_op_feature as feature_module
 from protea.core.operations.predict_go_terms import _search_space as space_module
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
@@ -537,6 +538,17 @@ class TestTheReceiptNamesTheSpace:
         ]
         fixed = transform == "remove_dominant_directions_fixed_count"
         assert block["removed_directions"] == (fixed_count(d) if fixed else elbow)
+
+    def test_the_block_holds_what_names_the_space_and_what_the_cut_dates(self) -> None:
+        """Its keys are the name and the dimension, and the subfields a window may vary in.
+
+        ``protea.core.operating_point.window_fields`` masks the statistics row and
+        the numbers read from it when one arm is read at several windows, and
+        compares every other key: a key missing from its list would hold one arm
+        at three cuts to be three arms.
+        """
+        block = _space("whiten", _parameters(_sample(400, 16))).record()
+        assert set(block) == set(WINDOW_VARYING_SUBFIELDS["embedding_transform"]) | {"name", "d"}
 
     def test_a_transform_without_its_statistics_is_refused(self) -> None:
         with pytest.raises(ValueError, match="needs the statistics"):
