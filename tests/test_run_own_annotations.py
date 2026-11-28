@@ -257,7 +257,8 @@ def test_a_channel_set_whose_method_cannot_be_named_is_refused_before_it_runs() 
             payload = {"evaluation_set_id": window, "evidence_channels": list(channels)}
             try:
                 for profile in (None, "own_graph"):
-                    method_short_name(op.method_spec(photo, profile, channels))  # type: ignore[arg-type]
+                    spec = op.method_spec(photo, profile, channels)  # type: ignore[arg-type]
+                    method_short_name(spec)
             except ValueError:
                 refused.append(channels)
                 with pytest.raises(ValidationError, match="too long for ADR-D58"):

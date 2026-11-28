@@ -20,12 +20,13 @@ conflict.
 TWO MORE THINGS A NATIVE WRITER SAYS. The facts behind its rows (a homology vote's
 donors, a term's counts, the channels of an own annotation) go to the artifact
 store (:func:`artifact_store`) as one parquet named by its sha256
-(:func:`store_evidence`), which the set records as ``evidence_artifact``. And the proteins it was asked about are spelled
-one way (:func:`declared_targets`): a window that declares its targets (a toy
-window's sample, ``target_query_set_id``; a full window's ``evaluation_targets``
-set) names them by that query set, which the set records as its ``query_set_id``;
-a window that declares none is asked about its truth's targets, recorded by their
-digest (``query_population``) as before.
+(:func:`store_evidence`), which the set records as ``evidence_artifact``. And the
+proteins it was asked about are spelled one way (:func:`declared_targets`): a
+window that declares its targets (a toy window's sample, ``target_query_set_id``;
+a full window's ``evaluation_targets`` set) names them by that query set, which
+the set records as its ``query_set_id``; a window that declares none is asked
+about its truth's targets, recorded by their digest (``query_population``) as
+before.
 """
 
 from __future__ import annotations

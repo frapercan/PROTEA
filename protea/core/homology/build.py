@@ -159,7 +159,7 @@ def _sequences_by_accession(photo: Path) -> tuple[dict[str, str], dict[str, str]
 
 
 class PhotoSequences(NamedTuple):
-    """A checked photo's queries and bank by sequence md5, as the table's prepare pass takes them."""
+    """A checked photo's queries and bank by md5, as the table's prepare pass takes them."""
 
     #: The photo, as :func:`checked_photo` names it.
     source: dict[str, Any]
