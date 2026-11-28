@@ -1,8 +1,9 @@
 #!/bin/bash
-# One lexicon's bank over the photos' population (ADR-D63) on ONE card, with the tools shipped
-# as code only by send_builder_code.sh. The population is the one an embedding bank prepared
-# (ADR-D62) in BANK_DIR, and the lexicon's weights are placed beforehand: they must hash to
-# LEXICON_SHA256 before anything is read. Nothing is downloaded.
+# One lexicon's bank over a population (ADR-D63) on ONE card, with the tools shipped as code
+# only by send_builder_code.sh. The population is the one prepared in BANK_DIR: the photos'
+# members by an embedding bank (ADR-D62), or a declared UniRef50 sample by
+# uniref50_prepare.sh (ADR-D67, decision 3). The lexicon's weights are placed beforehand: they
+# must hash to LEXICON_SHA256 before anything is read. Nothing is downloaded.
 #
 #   cut      FIRST LAST    the shards FIRST..LAST not done yet: segments and columns on the
 #                          best path; stops before a shard it could not finish by the job's

@@ -8,6 +8,9 @@ its md5 (recomputed from the sequence), sorted by length and then by md5, with o
 row group per shard. A shard is a run of consecutive sequences holding about
 ``--shard-tokens`` tokens, so shards cost about the same; ``shards.json`` lists
 them. A member whose sequence the photo lacks is counted and named, never guessed.
+The writer, :func:`write_population`, also writes the population of a declared
+UniRef50 sample (``protea.core.own_encoder.uniref50``), so every pass that reads a
+bank's population reads that one unchanged.
 
 ``embed`` loads ONE configuration's model through its protea-backends plugin and
 embeds a range of shards with the plugin's padded pass (``embed_chunks_padded``):
@@ -39,7 +42,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -205,14 +208,29 @@ def prepare_pass(photos: Sequence[Path], out: Path, shard_tokens: int) -> dict[s
     cuts = [s["cut_release"] for s in sources]
     if len(set(cuts)) != len(cuts):
         raise BankRefused(f"a cut is named twice: {sorted(cuts)}")
-    ordered = sorted((len(sequence_of[m]), m, sequence_of[m]) for m in wanted)
+    photos_read = {"photos": sorted(sources, key=lambda s: s["cut_release"])}
+    return write_population(out, ((m, sequence_of[m]) for m in wanted), shard_tokens, photos_read)
+
+
+def write_population(
+    out: Path, sequences: Iterable[tuple[str, str]], shard_tokens: int, source: dict[str, Any]
+) -> dict[str, Any]:
+    """A population as every bank reads it, and its record, ``prepare.json``.
+
+    ``sequences`` are (md5, sequence) pairs, each md5 once. They are sorted by
+    length and then by md5, cut into shards of about ``shard_tokens`` tokens and
+    written as ``sequences.parquet`` (one row group per shard) and ``shards.json``.
+    ``source`` says where they come from (``photos``, the photos read; a UniRef50
+    sample adds its own block) and opens the record.
+    """
+    ordered = sorted((len(sequence), md5, sequence) for md5, sequence in sequences)
     shards = cut_shards([length for length, _, _ in ordered], shard_tokens)
     out.mkdir(parents=True, exist_ok=True)
     _write_bank_sequences(out, ordered, shards)
     write_record(out / "shards.json", {"shards": shards})
     record = {
         "pass": "prepare",
-        "photos": sorted(sources, key=lambda s: s["cut_release"]),
+        **source,
         "sequences": len(ordered),
         "residues": sum(length for length, _, _ in ordered),
         "longest": ordered[-1][0] if ordered else 0,

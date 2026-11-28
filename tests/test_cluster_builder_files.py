@@ -35,6 +35,8 @@ ENTRY_POINTS = {
     # The own segment encoder trains and reads its vectors on a card in the same environment.
     "protea.core.own_encoder.train": frozenset({"pyarrow", "numpy", "torch"}),
     "protea.core.own_encoder.vectors": frozenset({"pyarrow", "numpy", "torch"}),
+    # The UniRef50 sample it is pretrained on is declared on a CPU node of that environment.
+    "protea.core.own_encoder.uniref50": frozenset({"pyarrow", "numpy", "torch"}),
 }
 
 
@@ -97,6 +99,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/lexicon_bank.sh",
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
+        "deploy/cluster/uniref50_prepare.sh",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 

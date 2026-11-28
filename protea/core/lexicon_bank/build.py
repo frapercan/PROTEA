@@ -1,9 +1,10 @@
-"""The lexicon bank of the photos, computed away from the server (ADR-D63).
+"""The lexicon bank of a population, computed away from the server (ADR-D63).
 
-It decodes the population an embedding bank prepared (``sequences.parquet`` and
-``shards.json`` of ADR-D62: every member sequence of the photos, by md5, in
-length order, one row group per shard) with one lexicon on one card, through
-the platform's decoder (``protea.core.lexicon``):
+It decodes a population as an embedding bank prepares one (``sequences.parquet``
+and ``shards.json`` of ADR-D62: every sequence once, by md5, in length order, one
+row group per shard): the photos' members, or a declared UniRef50 sample
+(``protea.core.own_encoder.uniref50``), with one lexicon on one card, through the
+platform's decoder (``protea.core.lexicon``):
 
 ``cut`` writes ``lexicon/<name>/cut/shard-NNNNN.parquet``: per sequence its md5,
 the bits of its best path, its segments (start, end, theme) and every residue's

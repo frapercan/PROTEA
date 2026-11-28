@@ -11,6 +11,10 @@ of ``jepa_lexico.py``, card jepa-lexico of 2026-11-13); the port is
 It reaches the platform as an embedding bank (ADR-D62), so the search reads it
 like any language model's bank:
 
+- ``protea.core.own_encoder.uniref50`` declares the UniRef50 sample it is
+  pretrained on (ADR-D67, decision 3): the release's representatives ranked by the
+  laboratory's sampling hash, a held-out and a training sample, written as a
+  population the lexicon bank cuts unchanged;
 - ``protea.core.own_encoder.train`` trains it on a cluster card on the lexicon
   cut of a declared list of member sequences and writes ``encoder.npz`` (the
   target encoder's weights, the same bytes for the same weights) with its

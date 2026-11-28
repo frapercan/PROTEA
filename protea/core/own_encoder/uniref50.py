@@ -1,0 +1,300 @@
+"""A declared sample of UniRef50 representatives: the population the segment encoder learns from.
+
+ADR-D67, decision 3 (the author, 2026-11-28): for an instance, the segment encoder
+(``jepa-segments``) is pretrained on UniRef50 of the last UniProt release before the
+instance's cut (2022_03 for instance 211), a population no label chooses, as the
+lexicon's is, and may then be fine-tuned on the photos' members. This pass declares
+that population. It reads the release's UniRef50 entries on stdin, streamed from
+the release's archive and pre-filtered by :data:`LINE_FILTER` to each entry's
+opening line and its representative's sequence, so no property of an entry (its
+GO terms among them) ever reaches it, and it ranks them:
+
+- every entry by ``blake2b("<seed>:<accession>", digest_size=8)`` read as a
+  big-endian integer (the laboratory's sampling hash, ``muestra_uniref50.py``),
+  ties by accession; the accession is the entry's id (``UniRef50_P12345``);
+- the first ``held_out`` entries are the held-out sample, the proteins of the
+  label-free curve; the next ``training`` entries, or every other entry, the
+  training sample. The two are disjoint, and with one seed and one held-out
+  size a larger training sample holds every smaller one.
+
+It writes, in ``--out``:
+
+- the population as every bank reads it (``sequences.parquet``, ``shards.json``
+  and ``prepare.json``), through the embedding bank's own writer, so the lexicon
+  bank's cut runs over it unchanged;
+- ``training-accessions.txt`` and ``held-out-accessions.txt``: each sample's
+  accessions, sorted, one per line; their sha256 is the sample's declaration;
+- ``accessions.parquet``: every selected accession, its representative's md5 and
+  whether it is held out, the link between the lists and the population.
+
+``prepare.json`` holds ``photos`` empty and the block ``uniref50``: the release,
+its publication date, the instance's cut, the archive's md5 the stream is checked
+against, the seed, the rule, both samples (file, accessions, sha256) and
+``accessions.parquet``'s sha256. A representative's sequence already taken by an
+earlier entry of the ranking (never seen in UniRef50, whose clusters share no
+sequence) is left out and counted. The source guards refuse a release published
+after the cut or at the UniProt ceiling before a line is read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import heapq
+import sys
+from collections.abc import Iterable, Iterator, Sequence
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from protea.core.embedding_bank.build import DEFAULT_SHARD_TOKENS, write_population
+from protea.core.file_stage import file_sha256
+from protea.core.source_guards import (
+    SourceGuardError,
+    refuse_a_dated_source,
+    refuse_a_uniprot_release_at_or_after_the_ceiling,
+)
+
+__all__ = [
+    "LINE_FILTER",
+    "Uniref50Refused",
+    "iter_representatives",
+    "prepare_pass",
+    "rank_key",
+    "select",
+]
+
+#: The lines of UniRef's XML this pass reads, as ``grep -E`` takes them: each entry's
+#: opening line and the sequence lines (only the representative member carries one).
+LINE_FILTER = r"^<entry id=|^<sequence "
+#: The files the pass writes beside the population.
+TRAINING_FILE, HELD_OUT_FILE = "training-accessions.txt", "held-out-accessions.txt"
+ACCESSIONS_FILE = "accessions.parquet"
+RULE = (
+    'every entry ranked by blake2b("<seed>:<accession>", digest_size=8) read as a '
+    "big-endian integer, ties by accession; the first held_out entries are the held-out "
+    "sample and the next training entries (or every other entry) the training sample"
+)
+_EXAMPLES = 20
+
+
+class Uniref50Refused(RuntimeError):
+    """The release or the stream cannot give the declared sample; nothing is written."""
+
+
+def iter_representatives(lines: Iterable[str]) -> Iterator[tuple[str, str]]:
+    """``(accession, sequence)`` of every entry: its id and its representative's sequence.
+
+    An entry's first sequence line is its representative's (members carry none);
+    an entry without one is refused.
+    """
+    accession: str | None = None
+    sequence: str | None = None
+    for line in lines:
+        if line.startswith('<entry id="'):
+            if accession is not None:
+                yield accession, _held(accession, sequence)
+            accession, sequence = line[11 : line.index('"', 11)], None
+        elif line.startswith("<sequence ") and accession is not None and sequence is None:
+            sequence = line[line.index(">") + 1 : line.index("</sequence>")]
+    if accession is not None:
+        yield accession, _held(accession, sequence)
+
+
+def _held(accession: str, sequence: str | None) -> str:
+    if not sequence:
+        raise Uniref50Refused(f"the entry {accession} has no representative sequence")
+    return sequence
+
+
+def rank_key(seed: int, accession: str) -> int:
+    """An entry's place in the ranking of ``seed``: the laboratory's sampling hash."""
+    digest = hashlib.blake2b(f"{seed}:{accession}".encode(), digest_size=8).digest()
+    return int.from_bytes(digest, "big")
+
+
+def select(
+    entries: Iterable[tuple[str, str]], seed: int, size: int | None
+) -> tuple[list[tuple[int, str, str]], int]:
+    """The first ``size`` entries of the ranking (every entry when None), and the entries read.
+
+    Each is ``(rank key, accession, sequence)``, in rank order. A count keeps only
+    that many entries in memory while the stream passes.
+    """
+    read = 0
+
+    def ranked() -> Iterator[tuple[int, str, str]]:
+        nonlocal read
+        for accession, sequence in entries:
+            read += 1
+            yield rank_key(seed, accession), accession, sequence
+
+    kept = sorted(ranked()) if size is None else heapq.nsmallest(size, ranked())
+    return kept, read
+
+
+def _write_list(path: Path, accessions: list[str]) -> dict[str, Any]:
+    path.write_text("".join(f"{a}\n" for a in sorted(accessions)), encoding="ascii")
+    return {"file": path.name, "accessions": len(accessions), "sha256": file_sha256(path)}
+
+
+def _md5(sequence: str) -> str:
+    return hashlib.md5(sequence.encode(), usedforsecurity=False).hexdigest()
+
+
+def _split(
+    kept: list[tuple[int, str, str]], held_out: int
+) -> tuple[dict[str, tuple[str, str, bool]], list[str]]:
+    """Accession -> (md5, sequence, held out), in rank order; the accessions left out as repeats."""
+    chosen: dict[str, tuple[str, str, bool]] = {}
+    seen: set[str] = set()
+    repeated: list[str] = []
+    for place, (_, accession, sequence) in enumerate(kept):
+        md5 = _md5(sequence)
+        if md5 in seen:
+            repeated.append(accession)
+            continue
+        seen.add(md5)
+        chosen[accession] = (md5, sequence, place < held_out)
+    return chosen, repeated
+
+
+def _check_release(sample: dict[str, Any]) -> None:
+    """The source guards: the release before the UniProt ceiling and published by the cut."""
+    try:
+        refuse_a_uniprot_release_at_or_after_the_ceiling(sample["release"], source="UniRef")
+        refuse_a_dated_source(
+            source=f"UniRef {sample['release']}",
+            published=date.fromisoformat(sample["published"]),
+            cut_release=int(sample["cut_release"]),
+            cut_date=date.fromisoformat(sample["cut_date"]),
+        )
+    except SourceGuardError as exc:
+        raise Uniref50Refused(str(exc)) from exc
+
+
+def _write_samples(out: Path, chosen: dict[str, tuple[str, str, bool]]) -> dict[str, Any]:
+    """Both accession lists and ``accessions.parquet``, each with its sha256."""
+    held = {a for a, (_, _, is_held) in chosen.items() if is_held}
+    ordered = sorted(chosen)
+    pq.write_table(
+        pa.table(
+            {
+                "accession": pa.array(ordered, pa.string()),
+                "md5": pa.array([chosen[a][0] for a in ordered], pa.string()),
+                "held_out": pa.array([a in held for a in ordered], pa.bool_()),
+            }
+        ),
+        out / ACCESSIONS_FILE,
+        compression="zstd",
+    )
+    return {
+        "held_out": _write_list(out / HELD_OUT_FILE, [a for a in ordered if a in held]),
+        "training": _write_list(out / TRAINING_FILE, [a for a in ordered if a not in held]),
+        "accessions": {"file": ACCESSIONS_FILE, "sha256": file_sha256(out / ACCESSIONS_FILE)},
+    }
+
+
+def prepare_pass(
+    lines: Iterable[str],
+    out: Path,
+    sample: dict[str, Any],
+    shard_tokens: int = DEFAULT_SHARD_TOKENS,
+) -> dict[str, Any]:
+    """Declare the sample and write its population, its lists and ``prepare.json``.
+
+    ``sample`` holds ``release`` and ``published`` (the UniProt release and its
+    date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5``,
+    ``seed``, ``held_out`` and ``training`` (a count, or None for every other entry)
+    and ``revision``.
+    """
+    _check_release(sample)
+    if (out / "prepare.json").exists():
+        raise Uniref50Refused(f"{out} already holds a population; a sample is never rewritten")
+    held_out, training = int(sample["held_out"]), sample["training"]
+    if held_out < 1 or (training is not None and int(training) < 1):
+        raise Uniref50Refused("both samples need at least one entry")
+    size = None if training is None else held_out + int(training)
+    kept, read = select(iter_representatives(lines), int(sample["seed"]), size)
+    if len(kept) < (size or held_out + 1):
+        raise Uniref50Refused(
+            f"the stream holds {read} entries, too few for {held_out} held out and "
+            f"{training or 'at least one'} for training"
+        )
+    chosen, repeated = _split(kept, held_out)
+    del kept
+    out.mkdir(parents=True, exist_ok=True)
+    block = {
+        **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
+        **{k: sample[k] for k in ("archive_md5", "seed", "revision")},
+        "entries": read,
+        "rule": RULE,
+        **_write_samples(out, chosen),
+        "repeated_sequences": len(repeated),
+        "repeated_examples": repeated[:_EXAMPLES],
+    }
+    pairs = [(md5, sequence) for md5, sequence, _ in chosen.values()]
+    del chosen
+    return write_population(out, pairs, shard_tokens, {"photos": [], "uniref50": block})
+
+
+# Command line --------------------------------------------------------------------
+
+
+def _training(value: str) -> int | None:
+    return None if value == "all" else int(value)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m protea.core.own_encoder.uniref50",
+        description="The filtered UniRef50 XML on stdin; the declared sample in --out.",
+    )
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--release", required=True)
+    parser.add_argument("--published", required=True)
+    parser.add_argument("--cut-release", type=int, required=True)
+    parser.add_argument("--cut-date", required=True)
+    parser.add_argument("--archive-md5", required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--held-out", type=int, default=2_000)
+    parser.add_argument("--training", type=_training, required=True)
+    parser.add_argument("--shard-tokens", type=int, default=DEFAULT_SHARD_TOKENS)
+    parser.add_argument("--revision", required=True)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """0 written, 2 refused (nothing written)."""
+    args = _parser().parse_args(argv)
+    sample = {
+        "release": args.release,
+        "published": args.published,
+        "cut_release": args.cut_release,
+        "cut_date": args.cut_date,
+        "archive_md5": args.archive_md5,
+        "seed": args.seed,
+        "held_out": args.held_out,
+        "training": args.training,
+        "revision": args.revision,
+    }
+    try:
+        record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens)
+    except Uniref50Refused as refused:
+        print(f"REFUSED: {refused}", file=sys.stderr)
+        return 2
+    block = record["uniref50"]
+    print(
+        f"entries {block['entries']:,}; held out {block['held_out']['accessions']:,}, "
+        f"training {block['training']['accessions']:,}; {record['sequences']:,} sequences, "
+        f"{record['residues']:,} residues in {record['shards']} shards",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
