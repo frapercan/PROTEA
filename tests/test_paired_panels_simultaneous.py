@@ -27,13 +27,14 @@ from scipy.stats import norm
 from protea.core.operating_point import DeclaredThreshold
 from protea.core.operations import _paired_panels_bootstrap as boot
 from protea.core.operations import compare_paired_panels as operation
-from protea.core.operations._paired_panels_panel import align, load_side
+from protea.core.operations._paired_panels_panel import PanelConfig, align, load_side
 from protea.core.operations._paired_panels_simultaneous import (
     balanced_level,
     bound_error,
     joint_coverage,
     order_statistic,
     shared_draws,
+    simultaneous_resamples,
 )
 from protea.core.operations.compare_paired_panels import ALL_PANELS, ComparePairedPanelsPayload
 from tests.helpers.paired_panels import write_panel
@@ -121,6 +122,22 @@ class TestTheBalancedLevel:
         level, coverage = balanced_level({"only": _panels(0.0, k=1)["panel-0"]}, 1 - ALPHA)
         assert level == pytest.approx(ALPHA)
         assert coverage == pytest.approx(1 - ALPHA, abs=0.002)
+
+    def test_an_empty_family_records_the_level_and_not_the_confidence(self) -> None:
+        """Every panel left out (refused, say): no interval, and the level alpha would give."""
+        cfg = PanelConfig(
+            alpha=ALPHA,
+            power=0.80,
+            n_resamples=1000,
+            seed=0,
+            min_population=1,
+            force_percentile=True,
+            family="simultaneous",
+        )
+        blocks, family = simultaneous_resamples({}, cfg)
+        assert blocks == {}
+        assert family["simultaneous_level"] == pytest.approx(ALPHA)
+        assert family["joint_coverage"] == 1.0 and family["monte_carlo_error"] is None
 
 
 def _arrays(accessions: list[str], seed: int, n_tau: int = 2) -> boot.PanelArrays:

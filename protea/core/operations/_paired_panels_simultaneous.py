@@ -188,11 +188,14 @@ def simultaneous_resamples(
     """Each prepared panel's resample block under one stream, and the family's record.
 
     The family is the panels that were resampled; a panel absent, refused or
-    below the bootstrap floor is not in it.
+    below the bootstrap floor is not in it. An empty family holds no interval,
+    and records what :func:`balanced_level` gives it: the per-panel level
+    ``alpha``, covered by every replicate.
     """
     pairs = {key: (*panel.arms, panel.taus) for key, panel in prepared.items()}
     if not pairs:
-        return {}, _family_record({}, 1.0 - cfg.alpha, (1.0 - cfg.alpha, 1.0), {})
+        empty = balanced_level({}, 1.0 - cfg.alpha)
+        return {}, _family_record({}, 1.0 - cfg.alpha, empty, {})
     draws = shared_draws(pairs, n_resamples=cfg.n_resamples, seed=cfg.seed)
     deltas = {key: found.deltas for key, found in draws.items()}
     level, coverage = balanced_level(deltas, 1.0 - cfg.alpha)
