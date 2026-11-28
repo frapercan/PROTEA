@@ -182,7 +182,7 @@ def test_a_run_writes_its_method_rows_and_explanations_once(
 ) -> None:
     # Whatever this environment installed its siblings from, the set records them.
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
-    monkeypatch.setattr(op, "_store", lambda: LocalFsArtifactStore(tmp_path / "store"))
+    monkeypatch.setattr(op, "artifact_store", lambda: LocalFsArtifactStore(tmp_path / "store"))
     eset = _window_with_rows(pg)
     photo = SimpleNamespace(
         id=uuid.uuid4(),
@@ -288,7 +288,7 @@ _BEFORE = text(
 def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:  # noqa: F811
     built = make_world(pg, tmp_path)
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
-    monkeypatch.setattr(op, "_store", lambda: built.store)
+    monkeypatch.setattr(op, "artifact_store", lambda: built.store)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     return built
 

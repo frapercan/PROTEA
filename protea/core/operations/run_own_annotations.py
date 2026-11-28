@@ -52,7 +52,6 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import pyarrow as pa
@@ -73,6 +72,7 @@ from protea.core.evaluation import _EXP_CODES
 from protea.core.method_write import (
     DeclaredTargets,
     SetContext,
+    artifact_store,
     copy_explanations,
     copy_predictions,
     ensure_method,
@@ -87,8 +87,6 @@ from protea.infrastructure.orm.models.annotation.annotation_set import Annotatio
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.settings import load_settings
-from protea.infrastructure.storage import get_artifact_store
 
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)
@@ -404,10 +402,6 @@ def channel_record(
     return table.replace_schema_metadata({"channel_bits": bits})
 
 
-def _store() -> Any:
-    return get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
-
-
 class RunOwnAnnotationsOperation:
     """Read a window's targets from their own non-experimental annotations at t0."""
 
@@ -459,7 +453,7 @@ class RunOwnAnnotationsOperation:
             "info",
         )
         evidence = store_evidence(
-            _store(),
+            artifact_store(),
             channel_record(rows, term_ids(session, eset.pivot_snapshot_id)),
             method_name=method.short_name,
             evaluation_set_id=eset.id,

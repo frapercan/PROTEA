@@ -19,8 +19,8 @@ conflict.
 
 TWO MORE THINGS A NATIVE WRITER SAYS. The facts behind its rows (a homology vote's
 donors, a term's counts, the channels of an own annotation) go to the artifact
-store as one parquet named by its sha256 (:func:`store_evidence`), which the set
-records as ``evidence_artifact``. And the proteins it was asked about are spelled
+store (:func:`artifact_store`) as one parquet named by its sha256
+(:func:`store_evidence`), which the set records as ``evidence_artifact``. And the proteins it was asked about are spelled
 one way (:func:`declared_targets`): a window that declares its targets (a toy
 window's sample, ``target_query_set_id``; a full window's ``evaluation_targets``
 set) names them by that query set, which the set records as its ``query_set_id``;
@@ -37,6 +37,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pyarrow as pa
@@ -55,6 +56,8 @@ from protea.infrastructure.orm.models.embedding.prediction_score import Predicti
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.settings import load_settings
+from protea.infrastructure.storage import get_artifact_store
 
 #: Proteins per insert of compact scores: a block of arrays, not one statement per row.
 _SCORE_BLOCK = 500
@@ -311,6 +314,11 @@ def population_spelling(targets: Iterable[str], declared: DeclaredTargets | None
     return {"query_set_id": None, "population": population_of(targets)}
 
 
+def artifact_store() -> Any:
+    """The artifact store this checkout's settings name: what a native writer reads and writes."""
+    return get_artifact_store(load_settings(Path(__file__).resolve().parents[2]))
+
+
 def store_evidence(
     store: Any, table: pa.Table, *, method_name: str, evaluation_set_id: uuid.UUID
 ) -> dict[str, Any]:
@@ -332,6 +340,7 @@ __all__ = [
     "DeclaredTargets",
     "NativeWriteRefused",
     "SetContext",
+    "artifact_store",
     "copy_explanations",
     "copy_predictions",
     "copy_scores",

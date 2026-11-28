@@ -35,7 +35,7 @@ from protea.core import lafa_frame
 from protea.core._artifact_identity import fetch_and_verify
 from protea.core._lafa_frame_data import load_end_ontology
 from protea.core.cut_photo.formats import AUTOMATIC_CODE
-from protea.core.operations.run_term_frequency import EXPERIMENTAL_CODES
+from protea.core.evaluation import _EXP_CODES
 from protea.core.source_guards import SourceGuardError
 from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
@@ -153,7 +153,7 @@ def donor_rows(
         {
             **params,
             "only_experimental": experimental_not_only,
-            "experimental": list(EXPERIMENTAL_CODES),
+            "experimental": _EXP_CODES,
         },
     )
     return positives, negations

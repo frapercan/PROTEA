@@ -59,7 +59,7 @@ def pg(postgres_url: str) -> Iterator[Session]:
 def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     built = make_world(pg, tmp_path)
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
-    monkeypatch.setattr(op, "_store", lambda: built.store)
+    monkeypatch.setattr(op, "artifact_store", lambda: built.store)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     return built
 

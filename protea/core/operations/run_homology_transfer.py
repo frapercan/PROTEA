@@ -65,6 +65,7 @@ from protea.core.homology.transfer import (
 )
 from protea.core.method_write import (
     SetContext,
+    artifact_store,
     copy_scores,
     ensure_method,
     new_prediction_set,
@@ -81,7 +82,7 @@ from protea.core.operations._homology_transfer_inputs import (
     target_md5s,
 )
 from protea.core.operations._homology_transfer_records import evidence_table, rows_of
-from protea.core.operations.run_term_frequency import LAFA_STATE, resolve_lafa_window, term_ids
+from protea.core.operations.run_term_frequency import LAFA_STATE, pivot_ids, resolve_lafa_window
 from protea.core.source_guards import SourceGuardError
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -91,7 +92,6 @@ from protea.infrastructure.orm.models.annotation.homology_table import HomologyT
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.query.query_set import QuerySet
 from protea.infrastructure.settings import load_settings
-from protea.infrastructure.storage import get_artifact_store
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -285,10 +285,6 @@ def receipt(p: RunHomologyTransferPayload) -> dict[str, Any]:
     }
 
 
-def _store() -> Any:
-    return get_artifact_store(load_settings(_PROJECT_ROOT))
-
-
 def _scratch_root() -> Path:
     root = load_settings(_PROJECT_ROOT).artifacts_dir / "homology_transfer"
     root.mkdir(parents=True, exist_ok=True)
@@ -316,7 +312,7 @@ def gather(
     md5_of = target_md5s(session, src.photo, targets)
     with tempfile.TemporaryDirectory(dir=_scratch_root()) as scratch:
         path = fetch_verified_to_file(
-            _store(),
+            artifact_store(),
             src.table.hits_uri,
             src.table.hits_sha256,
             Path(scratch) / "hits.parquet",
@@ -327,7 +323,7 @@ def gather(
     donors = donors_by_md5(session, src.photo, wanted, p.donor_policy.donor_set_id)
     accessions = {a for found in donors.values() for a in found}
     states = donor_states(session, src, accessions, p.donor_policy)
-    scores = self_bits(_store(), src.scores, set(md5_of.values())) if src.scores else None
+    scores = self_bits(artifact_store(), src.scores, set(md5_of.values())) if src.scores else None
     lengths = sequence_lengths(session, wanted) if p.identity == "global" else {}
     return Gathered(targets, md5_of, hits, donors, states, scores, lengths)
 
@@ -355,18 +351,6 @@ def donors_for(data: Gathered, accession: str, self_exclusion: str) -> Mapping[s
     md5 = data.md5_of[accession]
     twins = [a for a in data.donors.get(md5, []) if a != accession]
     return ChainMap({md5: twins if self_exclusion == "accession" else []}, data.donors)
-
-
-def pivot_ids(session: Session, eset: EvaluationSet, go_ids: list[str]) -> dict[str, int]:
-    """Every donor term's ``go_term`` id on the window's pivot, refusing a term it lacks."""
-    ids = term_ids(session, eset.pivot_snapshot_id)
-    missing = sorted(t for t in go_ids if t not in ids)
-    if missing:
-        raise HomologyTransferRefused(
-            f"{len(missing)} donor terms of t0's ontology are not terms of the window's pivot "
-            f"(first {missing[:10]}); the set is written on the pivot"
-        )
-    return ids
 
 
 def score_all(
@@ -454,10 +438,10 @@ class RunHomologyTransferOperation:
         emit: EmitFn,
     ) -> OperationResult:
         src, method, data, declared = run
-        ids = pivot_ids(session, src.eset, data.states.go_ids)
+        ids = pivot_ids(session, src.eset, data.states.go_ids, HomologyTransferRefused)
         scored, counts = rows_of(score_all(data, p.rule_of(), p.self_exclusion), data)
         evidence = store_evidence(
-            _store(),
+            artifact_store(),
             evidence_table(scored, data),
             method_name=method.short_name,
             evaluation_set_id=src.eset.id,

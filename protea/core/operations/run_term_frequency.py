@@ -27,7 +27,7 @@ window; the same method over the same window again is a no-op.
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
+from collections.abc import Iterable
 from typing import Any, Literal
 
 import pyarrow as pa
@@ -40,9 +40,10 @@ from protea.core._cut_state import lafa_cut_state
 from protea.core._lafa_frame_data import load_end_ontology
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
-from protea.core.evidence_codes import ECO_TO_CODE, EXPERIMENTAL
+from protea.core.evaluation import _EXP_CODES
 from protea.core.method_write import (
     SetContext,
+    artifact_store,
     copy_scores,
     ensure_method,
     new_prediction_set,
@@ -50,6 +51,7 @@ from protea.core.method_write import (
     store_evidence,
     window_targets,
 )
+from protea.core.operations.run_count_map import term_ids
 from protea.core.query_population import population_of
 from protea.core.source_guards import SourceGuardError
 from protea.core.term_frequency import (
@@ -64,17 +66,9 @@ from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.settings import load_settings
-from protea.infrastructure.storage import get_artifact_store
 
 Population = Literal["reviewed_experimental", "experimental"]
 Variant = Literal["lafa_direct", "propagated"]
-
-#: The thirteen experimental codes and the ECO ids that stand for them, as LAFA's
-#: frame reads "experimental" (``retrieve_terms -sgc 'Experimental,IC,TAS'``).
-EXPERIMENTAL_CODES: tuple[str, ...] = tuple(
-    sorted(EXPERIMENTAL | {eco for eco, code in ECO_TO_CODE.items() if code in EXPERIMENTAL})
-)
 
 #: Each population in words, as the recipe and the description say it.
 POPULATIONS: dict[str, str] = {
@@ -155,7 +149,11 @@ def population_accessions(session: Session, photo: CutPhoto, population: str) ->
 
 
 def direct_rows(session: Session, photo: CutPhoto, population: str) -> list[DirectRow]:
-    """The population's direct experimental rows at the cut, NOT rows dropped, as stored."""
+    """The population's direct experimental rows at the cut, NOT rows dropped, as stored.
+
+    Experimental is the thirteen codes and the ECO ids that stand for them, as the
+    evaluator reads it and as LAFA's ``retrieve_terms -sgc 'Experimental,IC,TAS'`` does.
+    """
     rows = session.execute(
         text(
             """
@@ -173,7 +171,7 @@ def direct_rows(session: Session, photo: CutPhoto, population: str) -> list[Dire
         {
             "p": photo.id,
             "s": photo.annotation_set_id,
-            "codes": list(EXPERIMENTAL_CODES),
+            "codes": _EXP_CODES,
             "reviewed": population == "reviewed_experimental",
         },
     )
@@ -239,26 +237,21 @@ def method_spec(photo: CutPhoto, p: RunTermFrequencyPayload) -> MethodSpec:
     )
 
 
-def term_ids(session: Session, snapshot_id: uuid.UUID) -> dict[str, int]:
-    """Every GO id of a snapshot to its ``go_term`` row's id."""
-    rows = session.execute(
-        text("SELECT go_id, id FROM go_term WHERE ontology_snapshot_id = :s"), {"s": snapshot_id}
-    )
-    return {str(go_id): int(term_id) for go_id, term_id in rows}
+def pivot_ids(
+    session: Session, eset: EvaluationSet, go_ids: Iterable[str], refused: type[Exception]
+) -> dict[str, int]:
+    """Every GO id of the window's pivot to its ``go_term`` id, refusing a ``go_ids`` it lacks.
 
-
-def pivot_vector(
-    session: Session, eset: EvaluationSet, counted: TermScores
-) -> list[tuple[int, float]]:
-    """The vector as (go_term_id, score) on the window's pivot, refusing a term it lacks."""
+    A native writer reads its terms under t0's ontology and writes its set on the pivot.
+    """
     ids = term_ids(session, eset.pivot_snapshot_id)
-    missing = sorted(t for t in counted.scores if t not in ids)
+    missing = sorted(t for t in set(go_ids) if t not in ids)
     if missing:
-        raise TermFrequencyRefused(
+        raise refused(
             f"{len(missing)} terms of t0's ontology are not terms of the window's pivot "
             f"(first {missing[:10]}); the set is written on the pivot"
         )
-    return [(ids[t], s) for t, s in sorted(counted.scores.items())]
+    return ids
 
 
 def evidence_table(counted: TermScores, p: RunTermFrequencyPayload) -> pa.Table:
@@ -279,10 +272,6 @@ def evidence_table(counted: TermScores, p: RunTermFrequencyPayload) -> pa.Table:
     return table.replace_schema_metadata(
         {"variant": p.variant, "population": p.population, "population_sha256": digest}
     )
-
-
-def _store() -> Any:
-    return get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
 
 
 class RunTermFrequencyOperation:
@@ -338,9 +327,10 @@ class RunTermFrequencyOperation:
         emit: EmitFn,
     ) -> OperationResult:
         eset, photo, method, counted, targets, declared = run
-        vector = pivot_vector(session, eset, counted)
+        ids = pivot_ids(session, eset, counted.scores, TermFrequencyRefused)
+        vector = [(ids[term], score) for term, score in sorted(counted.scores.items())]
         evidence = store_evidence(
-            _store(),
+            artifact_store(),
             evidence_table(counted, p),
             method_name=method.short_name,
             evaluation_set_id=eset.id,
@@ -393,5 +383,6 @@ __all__ = [
     "RunTermFrequencyOperation",
     "RunTermFrequencyPayload",
     "TermFrequencyRefused",
+    "pivot_ids",
     "resolve_lafa_window",
 ]
