@@ -1,10 +1,10 @@
 {
   "model": "frapercan/protein-function-prediction-semantic-model",
   "version": "0.2.0",
-  "commit": "dd1e803cb8907811a51307d55ee80b9c02861dd1",
-  "ref": "concepts/rung-declarations",
-  "tag": null,
-  "concepts_sha256": "25595fe416f0acd9ef4a24636e3dad6ee94a16dcfa15d7816a70ca8e5ea61dfd",
+  "commit": "47dfcb20fd4410ba056132ed1e4e33f04b308f07",
+  "ref": "v0.2.0",
+  "tag": "v0.2.0",
+  "concepts_sha256": "3b5bf2b4d3ef9813953928384ea2260009f7d99a68fbdfedec90f1173e2ae471",
   "rungs": [
     {
       "id": "term_frequency",

@@ -6,10 +6,9 @@ carry a ladder order, in that order, with the model's version, the commit it was
 generated from and the sha256 of its ``data/concepts.yaml``. Nothing reads the
 model at run time.
 
-The fixture was generated from the model's branch ``concepts/rung-declarations``
-(``git show <commit>:data/concepts.yaml``, the cards with a ``ladder_order`` sorted
-by it); once the model's release ``v0.2.0`` is tagged, it is generated again from
-the tag, and ``tag`` names it.
+The fixture is generated from the model's release ``v0.2.0``
+(``git show v0.2.0:data/concepts.yaml``, the cards with a ``ladder_order`` sorted
+by it), and ``tag`` names it.
 
 Then the declaration itself: unset, a comparison's payload and result are what they
 were; set, the job's result carries it, the paired comparisons' serialiser returns
