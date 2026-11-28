@@ -50,7 +50,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from protea.core.embedding_bank.build import DEFAULT_SHARD_TOKENS, write_population
+from protea.core.embedding_bank.build import DEFAULT_SHARD_TOKENS, _md5, write_population
 from protea.core.file_stage import file_sha256
 from protea.core.source_guards import (
     SourceGuardError,
@@ -139,10 +139,6 @@ def select(
 def _write_list(path: Path, accessions: list[str]) -> dict[str, Any]:
     path.write_text("".join(f"{a}\n" for a in sorted(accessions)), encoding="ascii")
     return {"file": path.name, "accessions": len(accessions), "sha256": file_sha256(path)}
-
-
-def _md5(sequence: str) -> str:
-    return hashlib.md5(sequence.encode(), usedforsecurity=False).hexdigest()
 
 
 def _split(
