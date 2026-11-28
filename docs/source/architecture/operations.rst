@@ -2639,8 +2639,11 @@ channels it lists among ``curated``, ``phylogenetic``, ``orthology_electronic``,
 ``reviewed_field_electronic`` and ``signature_electronic``; unset (or every one of
 them) is the literal arm and every set written before the field, and the recipe arm
 lists the first four, leaving the mirror channel out. A channel set is a method of its
-own. Whatever the filter, each written term's explanation records the channels of the
-direct rows that imply it (``channel_mask``, one bit per channel in the order of
+own, whose code names its channels; a set whose short name (the code and the cut, on
+either frame, at the mark) would pass ADR-D58's 64 characters is refused with the
+payload, before anything runs: four sets of four channels. Whatever the filter, each
+written term's explanation records the channels of the direct rows that imply it
+(``channel_mask``, one bit per channel in the order of
 ``protea.core.cut_photo.channels.CHANNELS``), and the (protein, term, mask) record of
 every row is the set's ``evidence_artifact``, so a set splits by channel without
 running again; which rows are written and their scores do not depend on it. A window
