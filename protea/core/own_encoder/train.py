@@ -579,6 +579,12 @@ def _identity(run: TrainRun, record: dict[str, Any], start: dict[str, Any] | Non
 
 
 def _plan(run: TrainRun) -> dict[str, Any]:
+    """The plan the record states: the run's settings and the encoder's shape.
+
+    ``held_out`` is the size of the laboratory's held-out draw, which only the
+    ``photo-members`` corpus makes; a UniRef50 sample declares its own held-out
+    sample (the record's ``uniref50.held_out``), so it is null there.
+    """
     return {
         "plan_minutes": run.plan_minutes,
         "seed": run.seed,
@@ -594,7 +600,7 @@ def _plan(run: TrainRun) -> dict[str, Any]:
         "hidden_share": HIDDEN_SHARE,
         "max_segments": MAX_SEGMENTS,
         "width": WIDTH,
-        "held_out": HELD_OUT,
+        "held_out": HELD_OUT if run.corpus == PHOTO_MEMBERS else None,
         "eval_minutes": run.eval_minutes,
         "save_minutes": SAVE_SECONDS / 60,
     }

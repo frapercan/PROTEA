@@ -182,6 +182,7 @@ def test_a_complete_training_names_its_weights_and_declares_its_population(
         == checked_lexicon_cut(bank, LEXICON).manifest_sha256
     )
     assert record["held_out_curve"][0]["step"] == 0 and len(record["held_out_curve"]) == 2
+    assert record["plan"]["held_out"] == train.HELD_OUT  # the laboratory's draw
     assert [json.loads(line)["kind"] for line in (out / "metrics.jsonl").read_text().splitlines()][
         -1
     ] == "done"
@@ -278,6 +279,7 @@ def test_the_encoder_pretrains_on_a_uniref50_sample_and_holds_out_its_held_out_s
     assert record["status"] == "complete" and record["corpus"]["source"] == "uniref50"
     assert "members" not in record and record["uniref50"]["training"] == sample["training"]
     assert record["uniref50"]["seed"] == 0 and record["uniref50"]["held_out"]["accessions"] == 4
+    assert record["plan"]["held_out"] is None  # the sample declares its held-out sample
     assert record["uniref50"]["prepare_sha256"] == file_sha256(bank / "prepare.json")
     assert record["lexicon"]["lexicon_sha256"] == "e" * 64
     cut = checked_lexicon_cut(bank, LEXICON)
