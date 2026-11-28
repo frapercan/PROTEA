@@ -1,24 +1,35 @@
 #!/bin/bash
 # The own segment encoder (jepa-segments) and its embedding bank, with the tools shipped as
 # code only by send_builder_code.sh. The input is a complete lexicon bank's cut over the
-# population an embedding bank prepared in BANK_DIR (ADR-D62, ADR-D63); nothing is
-# downloaded and the encoder never reads a label.
+# population prepared in BANK_DIR: the photos' (an embedding bank's, ADR-D62, ADR-D63) or a
+# declared UniRef50 sample's (uniref50_prepare.sh, ADR-D67 decision 3, cut by lexicon_bank.sh);
+# nothing is downloaded and the encoder never reads a label.
 #
-#   train   MEMBERS PLAN_MINUTES WALL_MINUTES  trains the encoder on the cut of the member
-#           md5s MEMBERS lists (one per line), in ENCODER_DIR: a PLAN_MINUTES plan of
-#           training time, this job stopping after WALL_MINUTES (exit 4: submit it again
-#           and it resumes from state.pt). It writes encoder.npz and own-encoder.json.
-#   sample  MEMBERS MINUTES                    the measured first job: MINUTES of training
-#           on the same data in ENCODER_DIR/sample-<job>, the held-out loss every minute,
-#           the rate and the card's peak; its record says "measurement" and no bank reads it.
-#   vectors ENCODER_SHA256 FIRST LAST          the vectors of the bank shards FIRST..LAST
-#           not done yet, with the encoder in ENCODER_DIR, which must hash to
-#           ENCODER_SHA256; stops before a shard it could not finish by the job's limit
-#           (exit 4). Once no shard of the bank is missing it writes bank-<config>.json
-#           (exit 3 when refused). One shard (FIRST = LAST) is the measured first job.
+# CORPUS is a file of member md5s, one per line (corpus photo-members), or the word uniref50:
+# every sequence of the sample BANK_DIR holds, its held-out sample the curve's proteins.
+# INITIAL_ENCODER_DIR, when given, is a complete pretrained encoder's folder: the run starts
+# from its last state and is a fine-tune, whose weights get a configuration of their own.
+#
+#   train   CORPUS PLAN_MINUTES WALL_MINUTES [INITIAL_ENCODER_DIR]
+#           trains the encoder in ENCODER_DIR: a PLAN_MINUTES plan of training time,
+#           declared by the first job and kept by every job that resumes it, this job
+#           stopping after WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its
+#           state saved (exit 4: submit it again and it resumes from state.pt); the state is
+#           also saved every 20 minutes. It writes encoder.npz and own-encoder.json.
+#   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
+#           the measured first job: MINUTES of training on the same data in
+#           ENCODER_DIR/sample-<job>, the held-out loss every minute, the rate and the
+#           card's peak; its record says "measurement" and no bank reads it.
+#   vectors ENCODER_SHA256 FIRST LAST
+#           the vectors of the bank shards FIRST..LAST not done yet, with the encoder in
+#           ENCODER_DIR, which must hash to ENCODER_SHA256; stops before a shard it could
+#           not finish by the job's limit (exit 4). Once no shard of the bank is missing it
+#           writes bank-<config>.json (exit 3 when refused). One shard (FIRST = LAST) is the
+#           measured first job. BANK_DIR is the photos' bank, whatever the encoder trained on.
 #
 # Resources go on the sbatch line; the training's memory from the sample's measured peak
-# (the whole lexico-93k cut, 9.6 million segments, loads in 1.3 GB on the desktop's CPU):
+# (the whole lexico-93k cut of the photos, 9.6 million segments, loads in 1.3 GB on the
+# desktop's CPU):
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G -t 00:15:00 \
 #     own_encoder_bank.sh ... sample MEMBERS 5
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=PEAK_TIMES_1_5 \
@@ -43,21 +54,36 @@ RUN=${SLURM_JOB_ID:-$$}
 STOP_AFTER=${STOP_AFTER:-3300}
 train() { "$PY" -m protea.core.own_encoder.train "$@"; }
 vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
+# The corpus and the start of a training mode, as the training's arguments.
+corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR]
+  if [ "$1" = uniref50 ]; then
+    FROM=(--corpus uniref50)
+  else
+    [ -s "$1" ] || { log "MISSING $1"; exit 1; }
+    FROM=(--corpus photo-members --members "$1")
+  fi
+  if [ -n "${2:-}" ]; then
+    [ -s "$2/own-encoder.json" ] || { log "MISSING the pretrained encoder $2/own-encoder.json"; exit 1; }
+    FROM+=(--initial-encoder "$2")
+  fi
+}
+# The training saves its state and stops at a SIGTERM; the script waits for it and logs.
+trap 'log "SIGTERM: the job saves its state and stops"' TERM
 log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
+case "$MODE" in
+  train) corpus_of "${1:?corpus}" "${4:-}" ;;
+  sample) corpus_of "${1:?corpus}" "${3:-}" ;;
+esac
 set +e
 case "$MODE" in
   train)
-    MEMBERS=${1:?members}
-    [ -s "$MEMBERS" ] || { log "MISSING $MEMBERS"; exit 1; }
-    train --bank "$BANK" --lexicon "$LEX" --members "$MEMBERS" --out "$ENC" \
+    train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC" \
       --plan-minutes "${2:?plan minutes}" --wall-minutes "${3:?wall minutes}" \
       --revision "$REV" --run-id "$RUN"; rc=$? ;;
   sample)
-    MEMBERS=${1:?members}
-    [ -s "$MEMBERS" ] || { log "MISSING $MEMBERS"; exit 1; }
-    train --bank "$BANK" --lexicon "$LEX" --members "$MEMBERS" --out "$ENC/sample-$RUN" \
+    train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC/sample-$RUN" \
       --plan-minutes "${2:?minutes}" --wall-minutes "${2:?minutes}" --eval-minutes 1 \
       --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
   vectors)

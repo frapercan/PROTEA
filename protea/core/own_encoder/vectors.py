@@ -20,7 +20,11 @@ resumes where the last one ended. Once no shard of the bank is missing,
 verifies: the recipe of :func:`protea.core.own_encoder.configuration_recipe` (whose
 derived id is the configuration's), the photos and counts of the prepare record, every
 shard's sha256, the weights' sha256 as the model's revision, the software and the
-card, and the encoder's own block (its family, its training record, its lexicon).
+card, and the encoder's own block (its family, its training record, the cut the
+vectors read, and how it was trained: its corpus source and that corpus's
+declaration, and the encoder a fine-tune started from). The encoder may have been
+trained on another population's cut (a UniRef50 sample's) but must have read the
+same lexicon's themes.
 """
 
 from __future__ import annotations
@@ -253,14 +257,21 @@ def _regime(out: Path, records: list[dict[str, Any]]) -> dict[str, list[str]]:
 
 
 def _own_block(
-    encoder: dict[str, Any], folder: Path, records: list[dict[str, Any]]
+    encoder: dict[str, Any], folder: Path, cut: LexiconCut, records: list[dict[str, Any]]
 ) -> dict[str, Any]:
+    """The encoder's block: the cut the vectors read and, from its record, how it was trained."""
     return {
         "name": NAME,
         "family": FAMILY,
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
-        "members": encoder["members"],
-        "lexicon": encoder["lexicon"],
+        "corpus": encoder["corpus"],
+        **{k: encoder[k] for k in ("members", "uniref50") if k in encoder},
+        "initial_encoder": encoder["initial_encoder"],
+        "lexicon": {
+            "name": cut.name,
+            "bank_manifest_sha256": cut.manifest_sha256,
+            "lexicon_sha256": cut.lexicon_sha256,
+        },
         "max_segments": MAX_SEGMENTS,
         "over_max_segments": sum(int(r["over_max_segments"]) for r in records),
     }
@@ -277,11 +288,9 @@ def manifest_pass(bank: Path, lexicon: str, encoder_folder: Path, revision: str)
     problems = [p for shard in shards for p in _shard_problems(out, shard)]
     if encoder.get("status") != "complete":
         problems.append(f"the encoder's training is {encoder.get('status')!r}, not complete")
-    if (
-        encoder["lexicon"]["bank_manifest_sha256"]
-        != checked_lexicon_cut(bank, lexicon).manifest_sha256
-    ):
-        problems.append(f"the encoder was trained on another lexicon bank than {lexicon}'s")
+    cut = checked_lexicon_cut(bank, lexicon)
+    if encoder["lexicon"]["lexicon_sha256"] != cut.lexicon_sha256:
+        problems.append(f"the encoder was trained on another lexicon's themes than {lexicon}'s")
     records = (
         [] if problems else [read_record(out / f"shard-{int(s['shard']):05d}.json") for s in shards]
     )
@@ -310,7 +319,7 @@ def manifest_pass(bank: Path, lexicon: str, encoder_folder: Path, revision: str)
         "card": regime["card"][0] if len(regime.get("card", [])) == 1 else None,
         "token_budgets": sorted(int(b) for b in regime.get("token_budget", [])),
         "runs": regime.get("runs", []),
-        "own_encoder": _own_block(encoder, encoder_folder, records),
+        "own_encoder": _own_block(encoder, encoder_folder, cut, records),
         "status": "refused" if problems else "complete",
         "refusals": problems,
         "revision": revision,

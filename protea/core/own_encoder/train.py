@@ -1,13 +1,25 @@
 """Train the segment encoder on a cluster card, away from the server (the toy's P3).
 
-The input is the lexicon cut of a declared list of member sequences (one md5 per
-line; the list decides the population: for instance 211, the members of photos 160
-to 211, so nothing later than 211), read from a complete lexicon bank on the cluster
-(``protea.core.own_encoder.corpus``). No label is read at all. The run is the
-laboratory's (``jepa_lexico.py train --arm tramos``), ported:
+The input is a lexicon cut read from a complete lexicon bank on the cluster
+(``protea.core.own_encoder.corpus``), from one of two declared corpus sources:
 
-- 2,000 proteins (or a tenth of the corpus if smaller) drawn with seed 7 are kept
-  out for a label-free learning curve; proteins with one segment do not train;
+- ``photo-members``: the cut of a declared list of member sequences (one md5 per
+  line; the list decides the population: for instance 211, the members of photos
+  160 to 211, so nothing later than 211). 2,000 proteins (or a tenth of the
+  corpus if smaller) drawn with seed 7 are kept out for the label-free learning
+  curve, as the laboratory drew them;
+- ``uniref50``: every sequence of the declared UniRef50 sample whose population
+  the bank directory holds (``protea.core.own_encoder.uniref50``, ADR-D67,
+  decision 3); its held-out sample is the curve's proteins. The sample's lists
+  must still hash to their declaration and the cut must be of its population.
+
+No label is read at all. A run may start from a complete pretrained encoder
+(``initial_encoder``: its folder's last state, which must be the state that wrote
+its ``encoder.npz``) and is then a fine-tune, whose weights get a configuration of
+their own. The run is the laboratory's (``jepa_lexico.py train --arm tramos``),
+ported:
+
+- proteins with one segment do not train;
 - each step draws proteins uniformly from the pool until ``tokens_per_batch / 8``
   tokens, from a generator seeded by (seed, step), so a resumed run draws the same
   batches;
@@ -15,38 +27,63 @@ laboratory's (``jepa_lexico.py train --arm tramos``), ported:
   first 3 % of the planned time and falling by a cosine to 1 % of its peak, the
   gradient clipped at norm 1; the target encoder's momentum rises from 0.996 to 1
   over the plan;
-- the plan is in minutes of training (the steps' own time), the held-out loss is
-  written every ``eval_minutes``, the state every 20 minutes and at the end.
+- the plan is in minutes of training (the steps' own time), declared by the first
+  job and kept by every job that resumes it; the held-out loss is written every
+  ``eval_minutes``, the state every ``SAVE_SECONDS`` and when a job ends: its plan
+  spent, its minutes run out, or a SIGTERM (the cluster's time limit, or a cancel),
+  after which it stops at the next step.
 
 Outputs in ``--out``: ``state.pt`` (the state a resumed job continues from),
-``metrics.jsonl``, ``initial-encoder.npz`` (the untrained twin), ``encoder.npz``
-(the target encoder: the weights the vectors read, the same bytes for the same
-weights) and ``own-encoder.json``, the record: ``complete`` when the plan was
-spent, ``stopped`` when the job's time ran out first (exit 4: submit it again and
-it resumes), or ``measurement`` for the sampled first job (``--measurement``), whose
-weights no bank may use. Inputs it refuses (exit 2) leave no record.
+``metrics.jsonl``, ``initial-encoder.npz`` (the untrained twin, or the pretrained
+encoder a fine-tune starts from), ``encoder.npz`` (the target encoder: the weights
+the vectors read, the same bytes for the same weights) and ``own-encoder.json``, the
+record: ``complete`` when the plan was spent (final: a job submitted again is
+refused), ``stopped`` when the job ended first (exit 4: submit it again and it
+resumes), or ``measurement`` for the sampled first job (``--measurement``), whose
+weights no bank may use. The record names the corpus
+source and its declaration, the lexicon, the plan, every job's progress and the
+held-out curve, each point with the job that measured it. Inputs it refuses (exit 2)
+leave no record.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
 
 import numpy as np
+import pyarrow.parquet as pq
 import torch
 
 from protea.core import file_stage
-from protea.core.file_stage import file_sha256, write_record
-from protea.core.own_encoder import FAMILY, NAME, configuration_id, model_name
-from protea.core.own_encoder.corpus import Corpus, CorpusRefused, checked_lexicon_cut, read_corpus
+from protea.core.file_stage import file_sha256, read_record, write_record
+from protea.core.own_encoder import (
+    CORPUS_SOURCES,
+    FAMILY,
+    NAME,
+    PHOTO_MEMBERS,
+    UNIREF50,
+    configuration_id,
+    model_name,
+)
+from protea.core.own_encoder.corpus import (
+    Corpus,
+    CorpusRefused,
+    LexiconCut,
+    checked_lexicon_cut,
+    read_corpus,
+)
 from protea.core.own_encoder.model import (
     HIDDEN_SHARE,
     MAX_SEGMENTS,
@@ -61,7 +98,15 @@ from protea.core.own_encoder.model import (
     segment_item,
 )
 
-__all__ = ["TrainRun", "main", "read_members", "schedule", "split", "train_pass"]
+__all__ = [
+    "TrainRun",
+    "main",
+    "read_members",
+    "schedule",
+    "split",
+    "split_declared",
+    "train_pass",
+]
 
 #: The held-out proteins: at most this many, drawn with this seed.
 HELD_OUT, HELD_OUT_SEED, HELD_OUT_DRAW_SEED = 2_000, 7, 12_345
@@ -73,11 +118,16 @@ _SOFTWARE = ("torch", "numpy", "pyarrow")
 
 @dataclass(frozen=True)
 class TrainRun:
-    """One training job: its inputs, its plan and its limits."""
+    """One training job: its inputs, its plan and its limits.
+
+    ``members`` is the member list of the ``photo-members`` corpus, None for the
+    ``uniref50`` one; ``initial_encoder`` the folder of a complete pretrained encoder
+    a fine-tune starts from.
+    """
 
     bank: Path
     lexicon: str
-    members: Path
+    members: Path | None
     out: Path
     plan_minutes: float
     wall_minutes: float
@@ -90,6 +140,8 @@ class TrainRun:
     max_steps: int | None = None
     revision: str = "unknown"
     run_id: str = "local"
+    corpus: str = PHOTO_MEMBERS
+    initial_encoder: Path | None = None
 
     @property
     def budget(self) -> int:
@@ -99,12 +151,13 @@ class TrainRun:
 
 @dataclass
 class Progress:
-    """Steps taken, seconds spent on them, tokens read and the held-out curve so far."""
+    """Steps taken, seconds spent on them, tokens read, the held-out curve and the jobs so far."""
 
     step: int = 0
     spent: float = 0.0
     tokens: int = 0
     held: list[dict[str, Any]] = field(default_factory=list)
+    jobs: list[dict[str, Any]] = field(default_factory=list)
 
 
 def read_members(path: Path) -> tuple[list[str], str]:
@@ -132,6 +185,20 @@ def split(corpus: Corpus) -> tuple[np.ndarray, np.ndarray]:
     two_or_more = corpus.counts() >= 2
     usable &= two_or_more
     return np.flatnonzero(usable), held[two_or_more[held]]
+
+
+def split_declared(corpus: Corpus, held_md5s: set[str]) -> tuple[np.ndarray, np.ndarray]:
+    """The training pool and the held-out proteins of a declared held-out sample.
+
+    Every declared md5 must be in the corpus; proteins with one segment leave both.
+    """
+    held = np.fromiter((m in held_md5s for m in corpus.md5), bool, len(corpus))
+    if int(held.sum()) != len(held_md5s):
+        raise CorpusRefused(
+            f"{len(held_md5s) - int(held.sum())} declared held-out sequences have no cut"
+        )
+    two_or_more = corpus.counts() >= 2
+    return np.flatnonzero(~held & two_or_more), np.flatnonzero(held & two_or_more)
 
 
 def schedule(learning_rate: float, fraction: float) -> tuple[float, float]:
@@ -216,7 +283,11 @@ def _state_path(run: TrainRun) -> Path:
 
 
 def save_state(
-    run: TrainRun, model: Model, optimizer: torch.optim.Optimizer, progress: Progress
+    run: TrainRun,
+    model: Model,
+    optimizer: torch.optim.Optimizer,
+    progress: Progress,
+    identity: dict[str, Any],
 ) -> None:
     """Everything a resumed job needs, written whole and then moved into place."""
     partial = run.out / "state.pt.partial"
@@ -225,6 +296,7 @@ def save_state(
             "arm": "segments",
             "seed": run.seed,
             "plan_minutes": run.plan_minutes,
+            "identity": identity,
             "encoder": model.encoder.state_dict(),
             "predictor": model.predictor.state_dict(),
             "target": model.target.state_dict(),
@@ -236,20 +308,85 @@ def save_state(
     os.replace(partial, _state_path(run))
 
 
-def resume_or_start(run: TrainRun, model: Model, optimizer: torch.optim.Optimizer) -> Progress:
-    """The saved progress of an earlier job of this plan, or a new start with its untrained twin."""
-    path = _state_path(run)
-    if not path.exists():
-        (run.out / "initial-encoder.npz").write_bytes(encoder_bytes(model.encoder))
-        return Progress()
-    state = torch.load(path, map_location=run.device, weights_only=False)
-    if state["plan_minutes"] != run.plan_minutes or state["seed"] != run.seed:
-        raise CorpusRefused("a resumed run must keep its plan and its seed")
+def _load_modules(model: Model, state: dict[str, Any]) -> None:
     model.encoder.load_state_dict(state["encoder"])
     model.predictor.load_state_dict(state["predictor"])
     model.target.load_state_dict(state["target"])
+
+
+def resume_or_start(
+    run: TrainRun, model: Model, optimizer: torch.optim.Optimizer, identity: dict[str, Any]
+) -> Progress:
+    """The saved progress of an earlier job of this run, or a start with its initial encoder.
+
+    A start writes the encoder it starts from: the untrained twin, or the
+    pretrained target encoder a fine-tune continues. A resumed job must keep the
+    first job's plan, seed, corpus and start (``identity``).
+    """
+    path = _state_path(run)
+    if not path.exists():
+        start = model.target if run.initial_encoder is not None else model.encoder
+        (run.out / "initial-encoder.npz").write_bytes(encoder_bytes(start))
+        return Progress()
+    state = torch.load(path, map_location=run.device, weights_only=False)
+    if state.get("identity") != identity:
+        raise CorpusRefused(
+            "a resumed run must keep its plan, its seed, its corpus and its initial encoder"
+        )
+    _load_modules(model, state)
     optimizer.load_state_dict(state["optimizer"])
     return Progress(**state["progress"])
+
+
+def _pretrained(run: TrainRun, model: Model) -> dict[str, Any] | None:
+    """A fine-tune's start: the pretrained encoder's last state, loaded into ``model``.
+
+    The folder must hold a complete training whose ``state.pt`` is the state that
+    wrote its ``encoder.npz``; what the record says of that encoder is returned.
+    """
+    if run.initial_encoder is None:
+        return None
+    folder = run.initial_encoder
+    record = read_record(folder / "own-encoder.json")
+    if record.get("status") != "complete":
+        raise CorpusRefused(
+            f"the encoder in {folder} is {record.get('status')!r}: only a complete training "
+            "is fine-tuned"
+        )
+    sha = file_sha256(folder / "encoder.npz")
+    state = torch.load(folder / "state.pt", map_location=run.device, weights_only=False)
+    _load_modules(model, state)
+    if sha != record["encoder"]["sha256"] or (
+        hashlib.sha256(encoder_bytes(model.target)).hexdigest() != sha
+    ):
+        raise CorpusRefused(f"{folder}'s state.pt is not the state that wrote its encoder.npz")
+    return {
+        "sha256": sha,
+        "model_name": record["model_name"],
+        "training_record_sha256": file_sha256(folder / "own-encoder.json"),
+    }
+
+
+@contextmanager
+def _stop_on_sigterm() -> Iterator[list[bool]]:
+    """A flag SIGTERM sets (the cluster's time limit, or a cancel), so the loop ends and saves.
+
+    Outside the main thread no handler can be set: the job's minutes still end it.
+    """
+    flag = [False]
+
+    def stop(_signum: int, _frame: Any) -> None:
+        flag[0] = True
+
+    try:
+        previous = signal.signal(signal.SIGTERM, stop)
+    except ValueError:
+        yield flag
+        return
+    try:
+        yield flag
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _log(handle: TextIO, record: dict[str, Any]) -> None:
@@ -262,54 +399,126 @@ def _record_held_out(
 ) -> None:
     """The held-out loss now, added to the curve the record and the state keep."""
     corpus, held = data
-    point = {"step": progress.step, "spent": round(progress.spent, 1)}
+    point = {"step": progress.step, "spent": round(progress.spent, 1), "run_id": run.run_id}
     progress.held.append({**point, **held_out_loss(model, corpus, held, run)})
     _log(log, {"kind": "held", **progress.held[-1]})
 
 
-def _may_step(run: TrainRun, progress: Progress, started: float) -> bool:
-    """Whether the plan has time left, the job has minutes left and ``max_steps`` allows a step."""
+def _ended_by(run: TrainRun, progress: Progress, started: float, stop: list[bool]) -> str | None:
+    """Why no further step is taken (None while one may be)."""
+    if stop[0]:
+        return "signal"
     if run.max_steps is not None and progress.step >= run.max_steps:
-        return False
-    in_time = (time.time() - started) / 60 < run.wall_minutes
-    return in_time and progress.spent < run.plan_minutes * 60
+        return "max_steps"
+    if progress.spent >= run.plan_minutes * 60:
+        return "plan"
+    if (time.time() - started) / 60 >= run.wall_minutes:
+        return "wall_minutes"
+    return None
+
+
+def _job(run: TrainRun, before: Progress, after: Progress, wall: float, ended_by: str) -> dict:
+    """What one job did: its steps, its training time and tokens, its card and why it ended."""
+    return {
+        "run_id": run.run_id,
+        "revision": run.revision,
+        "first_step": before.step,
+        "last_step": after.step,
+        "spent_seconds": round(after.spent - before.spent, 1),
+        "tokens": after.tokens - before.tokens,
+        "seconds": round(wall, 1),
+        "ended_by": ended_by,
+        "card": file_stage.environment(run.device, ())["card"],
+    }
 
 
 def _loop(
-    model: Model, data: tuple[Corpus, np.ndarray, np.ndarray], run: TrainRun, log: TextIO
+    model: Model,
+    data: tuple[Corpus, np.ndarray, np.ndarray],
+    run: TrainRun,
+    log: TextIO,
+    identity: dict[str, Any],
 ) -> Progress:
-    """Steps until the plan is spent, the job's minutes run out or ``max_steps``."""
+    """Steps until the plan is spent, the job's minutes run out, a SIGTERM or ``max_steps``."""
     corpus, pool, held = data
     optimizer = torch.optim.AdamW(
         model.trained_parameters(), lr=run.learning_rate, weight_decay=WEIGHT_DECAY, betas=BETAS
     )
-    progress = resume_or_start(run, model, optimizer)
+    progress = resume_or_start(run, model, optimizer, identity)
+    before = Progress(progress.step, progress.spent, progress.tokens)
     if progress.step == 0:
         _record_held_out(progress, model, (corpus, held), run, log)
     started, last_eval, last_save = time.time(), time.time(), time.time()
-    while _may_step(run, progress, started):
-        record = _step(model, optimizer, (corpus, pool), run, progress)
-        if progress.step % LOG_EVERY == 0:
-            peak = (
-                torch.cuda.max_memory_allocated() / 2**30 if run.device.startswith("cuda") else None
-            )
-            step = {"step": progress.step, "spent": round(progress.spent, 1), "gpu_peak_gb": peak}
-            _log(log, {"kind": "train", **step, **record})
-        if time.time() - last_eval > run.eval_minutes * 60:
+    with _stop_on_sigterm() as stop:
+        while (ended_by := _ended_by(run, progress, started, stop)) is None:
+            record = _step(model, optimizer, (corpus, pool), run, progress)
+            if progress.step % LOG_EVERY == 0:
+                peak = (
+                    torch.cuda.max_memory_allocated() / 2**30
+                    if run.device.startswith("cuda")
+                    else None
+                )
+                step = {
+                    "step": progress.step,
+                    "spent": round(progress.spent, 1),
+                    "gpu_peak_gb": peak,
+                }
+                _log(log, {"kind": "train", **step, **record})
+            if time.time() - last_eval > run.eval_minutes * 60:
+                _record_held_out(progress, model, (corpus, held), run, log)
+                last_eval = time.time()
+            if time.time() - last_save > SAVE_SECONDS:
+                save_state(run, model, optimizer, progress, identity)
+                last_save = time.time()
+        if progress.held[-1]["step"] != progress.step:
             _record_held_out(progress, model, (corpus, held), run, log)
-            last_eval = time.time()
-        if time.time() - last_save > SAVE_SECONDS:
-            save_state(run, model, optimizer, progress)
-            last_save = time.time()
-    if progress.held[-1]["step"] != progress.step:
-        _record_held_out(progress, model, (corpus, held), run, log)
-    save_state(run, model, optimizer, progress)
+        progress.jobs.append(_job(run, before, progress, time.time() - started, ended_by))
+        save_state(run, model, optimizer, progress, identity)
     return progress
 
 
-def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus]:
-    """The verified lexicon cut of the declared members, and what the record says of them."""
-    cut = checked_lexicon_cut(run.bank, run.lexicon)
+def _uniref50_sample(bank: Path, cut: LexiconCut) -> tuple[dict[str, Any], set[str]]:
+    """The UniRef50 sample whose population ``bank`` holds, checked, and its held-out md5s."""
+    prepare = read_record(bank / "prepare.json")
+    sample = prepare.get("uniref50")
+    if not sample:
+        raise CorpusRefused(f"{bank} holds no UniRef50 sample: its prepare.json has no uniref50")
+    manifest = read_record(cut.folder / "lexicon-bank.json")
+    if manifest["sequences_parquet_sha256"] != prepare["sequences_parquet_sha256"]:
+        raise CorpusRefused(f"the lexicon bank {cut.name} is the cut of another population")
+    for part in ("held_out", "training", "accessions"):
+        path = bank / sample[part]["file"]
+        if not path.is_file() or file_sha256(path) != sample[part]["sha256"]:
+            raise CorpusRefused(f"{path.name} does not hash to the sample's declaration")
+    table = pq.read_table(
+        bank / sample["accessions"]["file"],
+        columns=["md5"],
+        filters=[("held_out", "=", True)],
+    )
+    declared = {
+        **sample,
+        "prepare_sha256": file_sha256(bank / "prepare.json"),
+        "sequences": prepare["sequences"],
+    }
+    return declared, set(table.column("md5").to_pylist())
+
+
+def _population(
+    run: TrainRun, cut: LexiconCut, say: Any
+) -> tuple[dict[str, Any], Corpus, set[str] | None]:
+    """The corpus of the run's source, what the record says of it and its held-out md5s."""
+    if run.corpus == UNIREF50:
+        if run.members is not None:
+            raise CorpusRefused("the uniref50 corpus is the sample's whole population: no list")
+        sample, held = _uniref50_sample(run.bank, cut)
+        corpus = read_corpus(cut, sorted(cut.shards), None, say)
+        if len(corpus) != sample["sequences"]:
+            raise CorpusRefused(f"the cut holds {len(corpus)} of the sample's sequences")
+        return {"uniref50": sample}, corpus, held
+    if run.corpus != PHOTO_MEMBERS or run.members is None:
+        raise CorpusRefused(
+            f"the corpus is one of {', '.join(CORPUS_SOURCES)}, and photo-members needs a list"
+        )
     members, members_sha256 = read_members(run.members)
     corpus = read_corpus(cut, sorted(cut.shards), set(members), say)
     if len(corpus) != len(members):
@@ -317,6 +526,14 @@ def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus]:
             f"{len(members) - len(corpus)} of the {len(members)} listed md5s have no cut in the "
             f"lexicon bank {run.lexicon}: the list is not of the bank's population"
         )
+    listed = {"file": run.members.name, "sha256": members_sha256, "md5s": len(members)}
+    return {"members": listed}, corpus, None
+
+
+def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus, set[str] | None]:
+    """The verified lexicon cut of the declared corpus, and what the record says of them."""
+    cut = checked_lexicon_cut(run.bank, run.lexicon)
+    population, corpus, held = _population(run, cut, say)
     counts = corpus.counts()
     record = {
         "lexicon": {
@@ -324,15 +541,29 @@ def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus]:
             "bank_manifest_sha256": cut.manifest_sha256,
             "lexicon_sha256": cut.lexicon_sha256,
         },
-        "members": {"file": run.members.name, "sha256": members_sha256, "md5s": len(members)},
+        **population,
         "corpus": {
+            "source": run.corpus,
             "proteins": len(corpus),
             "segments": int(counts.sum()),
             "two_or_more_segments": int((counts >= 2).sum()),
             "over_max_segments": int((counts > MAX_SEGMENTS).sum()),
         },
     }
-    return record, corpus
+    return record, corpus, held
+
+
+def _identity(run: TrainRun, record: dict[str, Any], start: dict[str, Any] | None) -> dict:
+    """What every job of one run must share: its plan, seed, corpus, lexicon and start."""
+    population = record.get("members") or record["uniref50"]["training"]
+    return {
+        "plan_minutes": run.plan_minutes,
+        "seed": run.seed,
+        "corpus": run.corpus,
+        "corpus_sha256": population["sha256"],
+        "lexicon_bank_manifest_sha256": record["lexicon"]["bank_manifest_sha256"],
+        "initial_encoder_sha256": start["sha256"] if start else None,
+    }
 
 
 def _plan(run: TrainRun) -> dict[str, Any]:
@@ -353,6 +584,7 @@ def _plan(run: TrainRun) -> dict[str, Any]:
         "width": WIDTH,
         "held_out": HELD_OUT,
         "eval_minutes": run.eval_minutes,
+        "save_minutes": SAVE_SECONDS / 60,
     }
 
 
@@ -363,22 +595,29 @@ def _status(run: TrainRun, progress: Progress) -> str:
 
 
 def _finish(
-    run: TrainRun, model: Model, progress: Progress, record: dict[str, Any]
+    run: TrainRun,
+    model: Model,
+    progress: Progress,
+    record: dict[str, Any],
+    start: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """``encoder.npz`` and ``own-encoder.json``, the record of the encoder these weights are."""
     blob = encoder_bytes(model.target)
     (run.out / "encoder.npz").write_bytes(blob)
     sha = file_sha256(run.out / "encoder.npz")
+    initial = {
+        "file": "initial-encoder.npz",
+        "sha256": file_sha256(run.out / "initial-encoder.npz"),
+    }
+    if start is not None:
+        initial |= {k: start[k] for k in ("model_name", "training_record_sha256")}
     manifest = {
         "name": NAME,
         "family": FAMILY,
         "arm": "segments (the laboratory's jepa-tramos)",
         "status": _status(run, progress),
         "encoder": {"file": "encoder.npz", "sha256": sha, "bytes": len(blob)},
-        "initial_encoder": {
-            "file": "initial-encoder.npz",
-            "sha256": file_sha256(run.out / "initial-encoder.npz"),
-        },
+        "initial_encoder": initial,
         "model_name": model_name(sha),
         "config_id": str(configuration_id(sha)),
         **record,
@@ -390,6 +629,7 @@ def _finish(
             "tokens_per_second": round(progress.tokens / max(progress.spent, 1e-9)),
             "complete": progress.spent >= run.plan_minutes * 60,
         },
+        "jobs": progress.jobs,
         "held_out_curve": progress.held,
         "environment": file_stage.environment(run.device, _SOFTWARE),
         "gpu_peak_gb": torch.cuda.max_memory_allocated() / 2**30
@@ -403,28 +643,26 @@ def _finish(
 
 
 def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
-    """Train (or resume) the segment encoder; write its weights and its record."""
+    """Train (or resume, or fine-tune) the segment encoder; write its weights and its record."""
     loaded = time.monotonic()
+    finished = run.out / "own-encoder.json"
+    if finished.exists() and read_record(finished).get("status") == "complete":
+        raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
     run.out.mkdir(parents=True, exist_ok=True)
-    record, corpus = _inputs(run, say)
-    pool, held = split(corpus)
+    record, corpus, held_md5s = _inputs(run, say)
+    pool, held = split(corpus) if held_md5s is None else split_declared(corpus, held_md5s)
     if not len(pool):
         raise CorpusRefused("no listed protein has two segments or more: nothing to train on")
     record["corpus"].update(pool=len(pool), held_out=len(held))
-    record["load_seconds"] = round(time.monotonic() - loaded, 1)
     model = build(run.seed).to(run.device)
+    start = _pretrained(run, model)
+    record["load_seconds"] = round(time.monotonic() - loaded, 1)
+    identity = _identity(run, record, start)
     with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
-        _log(
-            log,
-            {
-                "kind": "start",
-                "run_id": run.run_id,
-                **record["corpus"],
-                "plan_minutes": run.plan_minutes,
-            },
-        )
-        progress = _loop(model, (corpus, pool, held), run, log)
-        manifest = _finish(run, model, progress, record)
+        begin = {"run_id": run.run_id, "plan_minutes": run.plan_minutes}
+        _log(log, {"kind": "start", **begin, **record["corpus"]})
+        progress = _loop(model, (corpus, pool, held), run, log, identity)
+        manifest = _finish(run, model, progress, record, start)
         _log(log, {"kind": "done", "step": progress.step, "status": manifest["status"]})
     say(json.dumps({k: manifest[k] for k in ("status", "model_name", "progress")}))
     return manifest
@@ -437,7 +675,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m protea.core.own_encoder.train")
     parser.add_argument("--bank", type=Path, required=True)
     parser.add_argument("--lexicon", required=True)
-    parser.add_argument("--members", type=Path, required=True)
+    parser.add_argument("--corpus", choices=CORPUS_SOURCES, default=PHOTO_MEMBERS)
+    parser.add_argument("--members", type=Path, default=None)
+    parser.add_argument("--initial-encoder", type=Path, default=None)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--plan-minutes", type=float, required=True)
     parser.add_argument("--wall-minutes", type=float, required=True)
@@ -466,6 +706,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         eval_minutes=args.eval_minutes,
         revision=args.revision,
         run_id=args.run_id,
+        corpus=args.corpus,
+        initial_encoder=args.initial_encoder,
     )
     try:
         manifest = train_pass(run)

@@ -35,6 +35,7 @@ from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core import own_encoder
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.embedding_identity import derive_embedding_config_id, recipe_of
@@ -236,9 +237,8 @@ def _own_encoder_description(manifest: dict[str, Any], cuts: list[int]) -> str:
         f"{', '.join(map(str, cuts))} (ADR-D62): the target encoder's mean over a protein's "
         f"first {own['max_segments']} segments of the lexicon {lexicon['name']}'s cut (bank "
         f"manifest {str(lexicon['bank_manifest_sha256'])[:12]}), {manifest['dim']} dimensions "
-        f"stored as halfvec, not normalised. Trained on {own['members']['md5s']:,} member "
-        f"sequences (list sha256 {str(own['members']['sha256'])[:12]}); computed on "
-        f"{manifest['card']}."
+        f"stored as halfvec, not normalised. The encoder was {own_encoder.training_phrase(own)}; "
+        f"computed on {manifest['card']}."
     )
 
 

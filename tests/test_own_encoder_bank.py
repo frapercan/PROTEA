@@ -3,22 +3,28 @@
 A small photo is written on disk the way the photo builder writes it, its population
 prepared by the embedding bank's own pass, and a lexicon cut is written for it the way
 the lexicon bank writes one (segments derived from each sequence's md5, one protein
-with more than 64). The encoder then trains for a step or two on the CPU, writes its
-vectors and its manifest, and the platform's loader checks them: with Postgres, it
-loads them under the configuration the encoder's weights name.
+with more than 64); a small UniRef50 sample is declared the same way. The encoder then
+trains for a step or two on the CPU (from scratch, pretrained on the sample, resumed
+or fine-tuned), writes its vectors and its manifest, and the platform's loader checks
+them: with Postgres, it loads them under the configuration the encoder's weights name.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import signal
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
+import torch
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -28,11 +34,12 @@ from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.lexicon_bank import build as lexicon_bank
 from protea.core.operations import load_embedding_bank as loader
-from protea.core.own_encoder import train, vectors
+from protea.core.own_encoder import train, uniref50, vectors
 from protea.core.own_encoder.corpus import CorpusRefused, checked_lexicon_cut, read_corpus
 from protea.core.own_encoder.model import MAX_SEGMENTS, encoder_from_bytes
 from tests.test_embedding_bank_build import _photo
 from tests.test_load_cut_photo import pg_session  # noqa: F401  (the Postgres fixture)
+from tests.test_own_encoder_uniref50 import SAMPLE, _filtered
 
 LEXICON = "lexico-test"
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +97,9 @@ def write_lexicon_cut(bank: Path, segments: Any = _segments) -> Path:
             "table": "lexicon_bank",
             "name": LEXICON,
             "lexicon_sha256": "e" * 64,
+            "sequences_parquet_sha256": read_record(bank / "prepare.json")[
+                "sequences_parquet_sha256"
+            ],
             "status": "complete",
             "passes": {
                 "cut": {"shards": [{k: r[k] for k in ("shard", "rows", "sha256")} for r in records]}
@@ -238,6 +248,174 @@ def test_a_cut_shard_that_changed_is_refused(tmp_path: Path) -> None:
         train.train_pass(_run(tmp_path, bank, "encoder"), _quiet)
 
 
+# ---------------------------------------------------------------- the corpus, the jobs, the start
+
+
+def _uniref_bank(root: Path) -> Path:
+    """A declared UniRef50 sample (4 held out, the 26 others for training) and its cut."""
+    out = root / "uniref50"
+    declared = {**SAMPLE, "held_out": 4, "training": None}
+    uniref50.prepare_pass(_filtered(), out, declared, shard_tokens=2_000)
+    write_lexicon_cut(out)
+    return out
+
+
+def _uniref_run(root: Path, bank: Path, out: str, **settings: Any) -> train.TrainRun:
+    return _run(root, bank, out, **{"members": None, "corpus": "uniref50", **settings})
+
+
+def _held_out_md5s(bank: Path) -> set[str]:
+    table = pq.read_table(bank / "accessions.parquet", filters=[("held_out", "=", True)])
+    return set(table.column("md5").to_pylist())
+
+
+def test_the_encoder_pretrains_on_a_uniref50_sample_and_holds_out_its_held_out_sample(
+    tmp_path: Path,
+) -> None:
+    bank = _uniref_bank(tmp_path)
+    record = train.train_pass(_uniref_run(tmp_path, bank, "pretrained", plan_minutes=1e-6), _quiet)
+    sample = read_record(bank / "prepare.json")["uniref50"]
+    assert record["status"] == "complete" and record["corpus"]["source"] == "uniref50"
+    assert "members" not in record and record["uniref50"]["training"] == sample["training"]
+    assert record["uniref50"]["seed"] == 0 and record["uniref50"]["held_out"]["accessions"] == 4
+    assert record["uniref50"]["prepare_sha256"] == file_sha256(bank / "prepare.json")
+    assert record["lexicon"]["lexicon_sha256"] == "e" * 64
+    cut = checked_lexicon_cut(bank, LEXICON)
+    corpus = read_corpus(cut, sorted(cut.shards))
+    held_md5s = _held_out_md5s(bank)
+    pool, held = train.split_declared(corpus, held_md5s)
+    assert {corpus.md5[p] for p in held} <= held_md5s
+    assert not {corpus.md5[p] for p in pool} & held_md5s
+    assert record["corpus"]["pool"] == len(pool) and record["corpus"]["held_out"] == len(held)
+    assert record["corpus"]["proteins"] == 30 and record["jobs"][0]["ended_by"] == "plan"
+    body = own_encoder.configuration(record["encoder"]["sha256"], record)
+    assert (
+        "pretrained on the lexicon lexico-test's cut of 26 UniRef50 2022_03" in body["description"]
+    )
+
+
+def test_a_uniref50_corpus_needs_its_declared_sample_intact(tmp_path: Path) -> None:
+    photos = _bank(tmp_path / "photos")
+    with pytest.raises(CorpusRefused, match="holds no UniRef50 sample"):
+        train.train_pass(_uniref_run(tmp_path, photos, "a"), _quiet)
+    bank = _uniref_bank(tmp_path / "sample")
+    with pytest.raises(CorpusRefused, match="whole population: no list"):
+        train.train_pass(_run(tmp_path, bank, "b", corpus="uniref50"), _quiet)
+    manifest = bank / "lexicon" / LEXICON / "lexicon-bank.json"
+    other = {**read_record(manifest), "sequences_parquet_sha256": "0" * 64}
+    write_record(manifest, other)
+    with pytest.raises(CorpusRefused, match="cut of another population"):
+        train.train_pass(_uniref_run(tmp_path, bank, "c"), _quiet)
+    write_lexicon_cut(bank)
+    (bank / "held-out-accessions.txt").write_text("UniRef50_X\n", encoding="ascii")
+    with pytest.raises(CorpusRefused, match="does not hash to the sample's declaration"):
+        train.train_pass(_uniref_run(tmp_path, bank, "d"), _quiet)
+
+
+def test_the_photo_members_corpus_needs_its_list(tmp_path: Path) -> None:
+    bank = _bank(tmp_path)
+    with pytest.raises(CorpusRefused, match="photo-members needs a list"):
+        train.train_pass(_run(tmp_path, bank, "encoder", members=None), _quiet)
+    args = ["--bank", str(bank), "--lexicon", LEXICON, "--out", str(tmp_path / "x")]
+    args += ["--plan-minutes", "1", "--wall-minutes", "1", "--device", "cpu"]
+    assert train.main([*args, "--revision", "r", "--run-id", "j"]) == 2
+    assert train.main([*args, "--corpus", "uniref50", "--revision", "r", "--run-id", "j"]) == 2
+
+
+def test_each_job_records_its_progress_and_each_point_of_the_curve_its_job(
+    tmp_path: Path,
+) -> None:
+    bank = _bank(tmp_path)
+    train.train_pass(_run(tmp_path, bank, "encoder", max_steps=1), _quiet)
+    again = train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2, run_id="job-2"), _quiet)
+    jobs = [(j["run_id"], j["first_step"], j["last_step"], j["ended_by"]) for j in again["jobs"]]
+    assert jobs == [("job-1", 0, 1, "max_steps"), ("job-2", 1, 2, "max_steps")]
+    assert all(j["card"] == "cpu" and j["tokens"] > 0 for j in again["jobs"])
+    assert sum(j["tokens"] for j in again["jobs"]) == again["progress"]["tokens"]
+    curve = [(p["step"], p["run_id"]) for p in again["held_out_curve"]]
+    assert curve == [(0, "job-1"), (1, "job-1"), (2, "job-2")]
+    assert again["plan"]["save_minutes"] == 20.0 and again["corpus"]["source"] == "photo-members"
+
+
+def test_a_resumed_run_keeps_its_corpus(tmp_path: Path) -> None:
+    bank = _bank(tmp_path)
+    train.train_pass(_run(tmp_path, bank, "encoder", max_steps=1), _quiet)
+    fewer = tmp_path / "fewer.txt"
+    fewer.write_text("".join(f"{_md5(SEQUENCES[a])}\n" for a in sorted(SEQUENCES)[:30]))
+    with pytest.raises(CorpusRefused, match="keep its plan, its seed, its corpus"):
+        train.train_pass(_run(tmp_path, bank, "encoder", members=fewer), _quiet)
+
+
+def test_a_sigterm_ends_the_job_at_the_next_step_with_its_state_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bank = _bank(tmp_path)
+    step = train._step
+    previous = signal.getsignal(signal.SIGTERM)
+
+    def step_then_sigterm(*args: Any) -> dict[str, Any]:
+        record = step(*args)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return record
+
+    monkeypatch.setattr(train, "_step", step_then_sigterm)
+    record = train.train_pass(_run(tmp_path, bank, "encoder"), _quiet)
+    assert record["status"] == "stopped" and record["progress"]["steps"] == 1
+    assert record["jobs"][-1]["ended_by"] == "signal"
+    state = torch.load(tmp_path / "encoder" / "state.pt", weights_only=False)
+    assert state["progress"]["step"] == 1 and state["progress"]["jobs"] == record["jobs"]
+    assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def test_a_fine_tune_starts_from_the_pretrained_encoder_and_is_a_configuration_of_its_own(
+    tmp_path: Path,
+) -> None:
+    uniref = _uniref_bank(tmp_path / "sample")
+    pretrained = train.train_pass(
+        _uniref_run(tmp_path, uniref, "pretrained", plan_minutes=1e-6), _quiet
+    )
+    photos = _bank(tmp_path / "photos")
+    start = tmp_path / "pretrained"
+    tuned = train.train_pass(
+        _run(tmp_path, photos, "tuned", plan_minutes=1e-6, initial_encoder=start), _quiet
+    )
+    assert tuned["initial_encoder"] == {
+        "file": "initial-encoder.npz",
+        "sha256": pretrained["encoder"]["sha256"],
+        "model_name": pretrained["model_name"],
+        "training_record_sha256": file_sha256(start / "own-encoder.json"),
+    }
+    initial = (tmp_path / "tuned" / "initial-encoder.npz").read_bytes()
+    assert initial == (start / "encoder.npz").read_bytes()
+    assert tuned["encoder"]["sha256"] != pretrained["encoder"]["sha256"]
+    assert tuned["config_id"] != pretrained["config_id"]
+    assert tuned["corpus"]["source"] == "photo-members" and tuned["held_out_curve"][0]["step"] == 0
+    body = own_encoder.configuration(tuned["encoder"]["sha256"], tuned)
+    assert f"fine-tuned from {pretrained['model_name']} on the lexicon" in body["description"]
+    with pytest.raises(CorpusRefused, match="is complete: its record is final"):
+        train.train_pass(
+            _run(tmp_path, photos, "tuned", plan_minutes=1e-6, initial_encoder=start), _quiet
+        )
+    stopped = train.train_pass(
+        _run(tmp_path, photos, "halfway", max_steps=1, initial_encoder=start), _quiet
+    )
+    assert stopped["status"] == "stopped"
+    with pytest.raises(CorpusRefused, match="keep its plan, its seed, its corpus and its initial"):
+        train.train_pass(_run(tmp_path, photos, "halfway", max_steps=2), _quiet)
+
+
+def test_a_fine_tune_needs_a_complete_encoder_and_the_state_that_wrote_it(tmp_path: Path) -> None:
+    bank = _bank(tmp_path)
+    train.train_pass(_run(tmp_path, bank, "sample", measurement=True, max_steps=1), _quiet)
+    with pytest.raises(CorpusRefused, match="only a complete training is fine-tuned"):
+        train.train_pass(_run(tmp_path, bank, "a", initial_encoder=tmp_path / "sample"), _quiet)
+    train.train_pass(_run(tmp_path, bank, "pretrained", plan_minutes=1e-6), _quiet)
+    train.train_pass(_run(tmp_path, bank, "other", plan_minutes=1e-6, seed=3), _quiet)
+    shutil.copy(tmp_path / "other" / "state.pt", tmp_path / "pretrained" / "state.pt")
+    with pytest.raises(CorpusRefused, match="not the state that wrote its encoder.npz"):
+        train.train_pass(_run(tmp_path, bank, "b", initial_encoder=tmp_path / "pretrained"), _quiet)
+
+
 # ---------------------------------------------------------------- vectors and the bank
 
 
@@ -309,6 +487,42 @@ def test_a_vector_is_the_target_encoders_mean_over_the_first_segments(
     )
 
 
+def test_an_encoder_pretrained_on_uniref50_gives_the_photos_bank(tmp_path: Path) -> None:
+    uniref = _uniref_bank(tmp_path / "sample")
+    record = train.train_pass(
+        _uniref_run(tmp_path, uniref, "pretrained", plan_minutes=1e-6), _quiet
+    )
+    photos = _bank(tmp_path / "photos")
+    sha = record["encoder"]["sha256"]
+    vectors.vectors_pass(_vectors_run(photos, tmp_path / "pretrained", sha))
+    manifest = vectors.manifest_pass(photos, LEXICON, tmp_path / "pretrained", "rev")
+    assert manifest["status"] == "complete", manifest["refusals"]
+    own = manifest["own_encoder"]
+    assert own["corpus"]["source"] == "uniref50" and "members" not in own
+    assert own["uniref50"]["training"] == record["uniref50"]["training"]
+    photos_cut = checked_lexicon_cut(photos, LEXICON).manifest_sha256
+    assert own["lexicon"]["bank_manifest_sha256"] == photos_cut
+    assert record["lexicon"]["bank_manifest_sha256"] != photos_cut
+    _, long = loader.descriptors(manifest)
+    assert "The encoder was pretrained on the lexicon lexico-test's cut of 26 UniRef50" in long
+
+
+def test_an_encoder_of_another_lexicons_themes_gives_no_bank(
+    trained: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    _, out, record = trained
+    bank = _bank(tmp_path)
+    path = bank / "lexicon" / LEXICON / "lexicon-bank.json"
+    write_record(path, {**read_record(path), "lexicon_sha256": "f" * 64})
+    vectors.vectors_pass(_vectors_run(bank, out, record["encoder"]["sha256"]))
+    manifest = vectors.manifest_pass(bank, LEXICON, out, "rev")
+    assert manifest["status"] == "refused"
+    assert (
+        "the encoder was trained on another lexicon's themes than lexico-test's"
+        in (manifest["refusals"])
+    )
+
+
 def test_a_pilot_shard_leaves_the_manifest_for_the_last_job(tmp_path: Path) -> None:
     bank = _bank(tmp_path)
     run = _run(tmp_path, bank, "encoder", plan_minutes=1e-6)
@@ -376,6 +590,20 @@ def test_the_stage_refuses_an_unknown_mode_and_a_bank_it_cannot_read(
     assert done.returncode == 2 and "REFUSED: unknown mode nothing" in done.stdout
     done = _stage("python3", str(ROOT), str(tmp_path), LEXICON, str(out), "rev", "vectors")
     assert done.returncode == 1 and "MISSING" in done.stdout
+
+
+def test_the_stage_takes_a_corpus_and_a_pretrained_start(
+    trained: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    bank, out, _ = trained
+    common = (sys.executable, str(ROOT), str(bank), LEXICON, str(tmp_path / "encoder"), "rev")
+    done = _stage(*common, "train", str(tmp_path / "no-list.txt"), "1", "1")
+    assert done.returncode == 1 and "MISSING" in done.stdout
+    done = _stage(*common, "train", "uniref50", "1", "1", str(tmp_path / "nowhere"))
+    assert done.returncode == 1 and "MISSING the pretrained encoder" in done.stdout
+    done = _stage(*common, "sample", "uniref50", "1", str(out))
+    assert done.returncode == 2 and "holds no UniRef50 sample" in done.stderr
+    assert "OWN_ENCODER_SAMPLE_EXIT 2" in done.stdout
 
 
 # ---------------------------------------------------------------- the platform loads it

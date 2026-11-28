@@ -185,9 +185,20 @@ def test_the_backend_is_a_producer_the_api_accepts_and_the_guard_does_not_date()
 
 def _training_record() -> dict:
     return {
+        "corpus": {"source": "photo-members"},
         "members": {"md5s": 2_048_865, "sha256": "b" * 64},
         "lexicon": {"name": "lexico-93k"},
         "plan": {"plan_minutes": 55.0, "max_segments": 64},
+        "initial_encoder": {"file": "initial-encoder.npz", "sha256": "e" * 64},
+    }
+
+
+def _pretraining_record() -> dict:
+    sample = {"accessions": 10_000_000, "sha256": "a" * 64}
+    return {
+        **_training_record(),
+        "corpus": {"source": "uniref50"},
+        "uniref50": {"release": "2022_03", "seed": 0, "training": sample},
     }
 
 
@@ -199,6 +210,23 @@ def test_the_create_body_is_accepted_and_derives_the_configuration_id() -> None:
     assert validated["kind"] == "pretrained" and validated["trained_on_annotation_set_id"] is None
     assert validated["family"] == "jepa-segments"
     assert "2,048,865" in body["description"] and "world-model" in body["description"]
+
+
+def test_the_description_names_the_corpus_and_a_fine_tunes_start() -> None:
+    members = own_encoder.configuration("c" * 64, _training_record())["description"]
+    assert (
+        "trained on the lexicon lexico-93k's cut of 2,048,865 member sequences "
+        f"(list sha256 {'b' * 64}) for a 55-minute plan" in members
+    )
+    pretrained = own_encoder.configuration("d" * 64, _pretraining_record())["description"]
+    assert (
+        "pretrained on the lexicon lexico-93k's cut of 10,000,000 UniRef50 2022_03 "
+        f"representatives (seed 0, accession list sha256 {'a' * 64})" in pretrained
+    )
+    start = {"model_name": f"jepa-segments/{'d' * 64}"}
+    fine_tune = {**_training_record(), "initial_encoder": start}
+    tuned = own_encoder.configuration("f" * 64, fine_tune)["description"]
+    assert f"fine-tuned from jepa-segments/{'d' * 64} on the lexicon lexico-93k's cut" in tuned
 
 
 def test_a_training_release_on_the_encoder_is_refused() -> None:
