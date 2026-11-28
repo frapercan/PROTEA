@@ -421,3 +421,4 @@ later revision) or *Superseded* (a named later decision replaces it).
    D60-one-universe-three-method-families
    D61-the-homology-table-of-a-cut
    D62-the-embedding-bank-of-the-photos
+   D67-the-literature-ladder
