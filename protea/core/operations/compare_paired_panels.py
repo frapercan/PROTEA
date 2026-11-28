@@ -73,6 +73,7 @@ different statistic.
 from __future__ import annotations
 
 import contextlib
+import uuid
 from typing import Any
 
 from sqlalchemy import text
@@ -295,12 +296,16 @@ def _threshold_loader(session: Session) -> Any:
 
 
 def _declared_thresholds(p: ComparePairedPanelsPayload) -> dict[str, Any]:
-    """The declared threshold ids, recorded only when the comparison was read at them."""
+    """The declared threshold ids, recorded only when the comparison was read at them.
+
+    Recorded in their canonical spelling (lower case, hyphenated), the one the page
+    looks the weights up by, whatever spelling the payload used.
+    """
     if p.declared_threshold_id is None:
         return {}
     return {
-        "declared_threshold_id": p.declared_threshold_id,
-        "baseline_declared_threshold_id": p.baseline_declared_threshold_id,
+        "declared_threshold_id": str(uuid.UUID(str(p.declared_threshold_id))),
+        "baseline_declared_threshold_id": str(uuid.UUID(str(p.baseline_declared_threshold_id))),
     }
 
 

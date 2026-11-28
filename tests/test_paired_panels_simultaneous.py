@@ -381,3 +381,18 @@ class TestEachArmAtItsDeclaredThreshold:
         assert result["baseline_declared_threshold_id"] == base
         assert result["operating_point"] == "fixed"
         assert panel["diagnostics"]["tau_a_switched_fraction"] == 0.0
+
+
+def test_declared_threshold_ids_are_recorded_in_their_canonical_spelling() -> None:
+    from types import SimpleNamespace
+
+    from protea.core.operations.compare_paired_panels import _declared_thresholds
+
+    payload = SimpleNamespace(
+        declared_threshold_id="4B8F0B481F0E4F459C435D3E21B2A001",
+        baseline_declared_threshold_id="{4b8f0b48-1f0e-4f45-9c43-5d3e21b2a002}",
+    )
+    assert _declared_thresholds(payload) == {
+        "declared_threshold_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001",
+        "baseline_declared_threshold_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a002",
+    }
