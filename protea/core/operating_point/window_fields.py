@@ -68,7 +68,8 @@ WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
     ),
 }
 
-#: The pin roles a method's spec dates by the cut it reads.
+#: The pin roles a method's spec dates by the cut it reads. ``count-map`` is the
+#: per-cut weights ``run_count_map`` fits at each window's cut and pins.
 WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "photo",
     "donor-set",
@@ -77,6 +78,7 @@ WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "space-statistics",
     "segment-families",
     "head-weights",
+    "count-map",
 )
 
 #: What a window-varying value is replaced by before the comparison.

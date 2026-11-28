@@ -152,6 +152,24 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
         with pytest.raises(WindowArmsDiffer, match="method_id"):
             assert_one_arm(self._with_specs(specs))
 
+    def test_a_count_maps_weights_are_fitted_at_each_cut(self) -> None:
+        """run_count_map pins the weights it fits at the window's cut; its lexicon is one."""
+
+        def count_map(window: str, lexicon: str = "1" * 64) -> dict[str, Any]:
+            pins = [
+                {"role": "lexicon", "sha256": lexicon, "refs": ["model_weights:lexicon"]},
+                {"role": "lexicon-bank", "sha256": "2" * 64, "refs": ["lexicon_bank:bank"]},
+                {"role": "count-map", "sha256": window * 4, "refs": [f"model_weights:{window}"]},
+            ]
+            return _spec(window, code="count-map-themes", pins=pins)
+
+        assert "count-map" in WINDOW_VARYING_PIN_ROLES
+        assert_one_arm(self._with_specs({w: count_map(w) for w in _WINDOWS}))
+        specs = {w: count_map(w) for w in _WINDOWS}
+        specs["194-211"] = count_map("194-211", lexicon="3" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
     def test_a_pin_not_dated_by_the_cut_must_agree(self) -> None:
         specs = {w: _spec(w) for w in _WINDOWS}
         moved = _spec("160-194")
