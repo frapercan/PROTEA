@@ -5,12 +5,13 @@
 # lexicon_bank.sh cuts unchanged.
 #
 # The input is the release's UniRef archive, downloaded beforehand on the login node by
-# fetch_source.sh in parts and never joined. The parts are streamed in order; uniref100 and
-# uniref90 are read through and discarded, and from the uniref50 XML only the lines the
-# module's LINE_FILTER passes (each entry's opening line and its representative's sequence)
-# reach Python, so no property of an entry (GO terms among them) is ever written here. The
-# pass writes into OUT.partial, which becomes OUT only once the stream's md5 matches the
-# release's metalink; a population already in OUT is never rewritten.
+# fetch_source.sh in parts and never joined. The parts are streamed in order by
+# uniref50_stream.sh (sourced, shared with cut_photo_measure.sh); uniref100 and uniref90 are
+# read through and discarded, and from the uniref50 XML only the lines the module's
+# LINE_FILTER passes (each entry's opening line and its representative's sequence) reach
+# Python, so no property of an entry (GO terms among them) is ever written here. The pass
+# writes into OUT.partial, which becomes OUT only once every step of the stream succeeded and
+# its md5 matches the release's metalink; a population already in OUT is never rewritten.
 #
 # TRAINING is a count of representatives or the word all (every entry but the held-out
 # ones). Memory goes on the sbatch line: about 32G for ten million, 96G for all.
@@ -37,34 +38,23 @@ log() { echo "$(date -Is) $*"; }
 # The mark, checked before anything is read (the module checks the release's date too).
 [[ "$CUT" =~ ^[0-9]+$ ]] && [ "$CUT" -le 227 ] || { log "REFUSED: cut $CUT is after the mark 227"; exit 2; }
 [ ! -e "$OUT" ] || { log "REFUSED: $OUT already holds a population"; exit 2; }
-mapfile -t PARTS < <(ls "$UNIREF".part* 2>/dev/null | sort -V)
-[ "${#PARTS[@]}" -gt 0 ] || { log "MISSING the parts of $UNIREF"; exit 1; }
-rm -rf "$OUT.partial" "$OUT.stream-md5"
+ls "$UNIREF".part* >/dev/null 2>&1 || { log "MISSING the parts of $UNIREF"; exit 1; }
+source "$CODE/deploy/cluster/uniref50_stream.sh"
+rm -rf "$OUT.partial"
 log "start UniRef50 sample, UniProt $REL ($REL_DATE) for cut $CUT, seed $SEED, held out $HELD_OUT, training $TRAINING, code $REV on $(hostname)"
 FILTER=$("$PY" -c 'from protea.core.own_encoder.uniref50 import LINE_FILTER as f; print(f)')
-UNZIP=(pigz -dc -p 4)
-command -v pigz >/dev/null || UNZIP=(gzip -dc)
 t=$(date +%s)
-set +e
-cat "${PARTS[@]}" \
-  | tee >(md5sum | cut -d' ' -f1 > "$OUT.stream-md5") \
-  | tar -xzOf - "$INNER" | tar -xOf - "$XML" | "${UNZIP[@]}" \
-  | grep -E "$FILTER" \
-  | "$PY" -m protea.core.own_encoder.uniref50 --out "$OUT.partial" --release "$REL" \
-      --published "$REL_DATE" --cut-release "$CUT" --cut-date "$CUT_DATE" \
-      --archive-md5 "$UNIREF_MD5" --seed "$SEED" --held-out "$HELD_OUT" --training "$TRAINING" \
-      --shard-tokens "$SHARD_TOKENS" --revision "$REV"
-codes=("${PIPESTATUS[@]}")
-set -e
-rc=${codes[6]}
-log "sample pass exit $rc in $(( $(date +%s) - t )) s (0 written, 2 refused; the stream's steps ${codes[*]})"
-[ "$rc" = 0 ] || exit "$rc"
-for c in "${codes[@]}"; do
-  [ "$c" = 0 ] || { log "THE STREAM FAILED (${codes[*]}): $OUT.partial kept, not used"; exit 1; }
-done
-for _ in $(seq 1 120); do [ -s "$OUT.stream-md5" ] && break; sleep 5; done
-got=$(cat "$OUT.stream-md5" 2>/dev/null || echo none)
-[ "$got" = "$UNIREF_MD5" ] || { log "UNIREF STREAM MD5 MISMATCH $got != $UNIREF_MD5: $OUT.partial kept, not used"; exit 1; }
+rc=0
+uniref50_stream "$UNIREF" "$UNIREF_MD5" "$OUT.stream-md5" "$INNER" "$XML" "$FILTER" \
+  "$PY" -m protea.core.own_encoder.uniref50 --out "$OUT.partial" --release "$REL" \
+    --published "$REL_DATE" --cut-release "$CUT" --cut-date "$CUT_DATE" \
+    --archive-md5 "$UNIREF_MD5" --seed "$SEED" --held-out "$HELD_OUT" --training "$TRAINING" \
+    --shard-tokens "$SHARD_TOKENS" --revision "$REV" || rc=$?
+log "sample pass exit $rc in $(( $(date +%s) - t )) s (0 written, 1 the stream failed or is not the release's, 2 refused)"
+if [ "$rc" != 0 ]; then
+  [ ! -d "$OUT.partial" ] || log "$OUT.partial kept, not used"
+  exit "$rc"
+fi
 mv "$OUT.partial" "$OUT"
 rm -f "$OUT.stream-md5"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"

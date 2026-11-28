@@ -329,3 +329,37 @@ def test_the_stage_refuses_a_cut_after_the_mark_and_a_missing_archive(tmp_path: 
     assert late.returncode == 2 and "after the mark 227" in late.stdout
     missing = _stage(*_stage_args(tmp_path / "nowhere.tar.gz", md5, tmp_path / "out"))
     assert missing.returncode == 1 and "MISSING the parts" in missing.stdout
+
+
+def _stream(archive: Path, md5: str, *command: str) -> subprocess.CompletedProcess[str]:
+    """The shared stream (``uniref50_stream.sh``), sourced as the jobs source it, into a command."""
+    script = 'set -euo pipefail; log() { echo "$*"; }; source "$0"; rc=0; uniref50_stream "$@" || rc=$?; echo "status $rc"'
+    stream = ROOT / "deploy" / "cluster" / "uniref50_stream.sh"
+    md5_file = archive.parent / "stream.md5"
+    members = ["uniref50.tar", "uniref50.xml.gz", LINE_FILTER]
+    return subprocess.run(
+        ["bash", "-c", script, str(stream), str(archive), md5, str(md5_file), *members, *command],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_the_shared_stream_checks_every_step_and_the_published_md5(tmp_path: Path) -> None:
+    archive, md5 = _archive(tmp_path / "sources", ENTRIES)
+    read = _stream(archive, md5, "grep", "-c", "^<entry id=")
+    assert read.stdout.splitlines()[0] == str(len(ENTRIES)) and "status 0" in read.stdout
+    assert (archive.parent / "stream.md5").read_text().strip() == md5
+    # The command's own status comes back; the stream's steps are logged.
+    refused = _stream(archive, md5, "bash", "-c", "cat > /dev/null; exit 2")
+    assert "status 2" in refused.stdout and "exited 0 0 0 0 0 0 2" in refused.stdout
+    mismatch = _stream(archive, "f" * 32, "wc", "-l")
+    assert "UNIREF STREAM MD5 MISMATCH" in mismatch.stdout and "status 1" in mismatch.stdout
+    # A part cut short: the command reads what came and succeeds, but the stream failed.
+    part = archive.parent / f"{archive.name}.part1"
+    part.write_bytes(part.read_bytes()[:-50])
+    broken = _stream(archive, md5, "wc", "-l")
+    assert "THE STREAM FAILED" in broken.stdout and "status 1" in broken.stdout
+    missing = _stream(tmp_path / "nowhere.tar.gz", md5, "wc", "-l")
+    assert "MISSING the parts" in missing.stdout and "status 1" in missing.stdout

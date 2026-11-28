@@ -8,7 +8,8 @@
 # protea-backends plugins in the cluster's own environment), of
 # protea.core.lexicon_bank.build (numpy, torch and Triton), of
 # protea.core.segment_families.build (pyarrow, numpy and a pinned MMseqs2 binary) and of
-# protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch), and
+# protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch), with
+# uniref50_stream.sh, which the two jobs that read a UniRef archive source, and
 # fetch_source.sh, which downloads the public sources on the login node.
 # send_builder_code.sh ships exactly these, and tests/test_cluster_builder_files.py fails
 # when the closure and the protea/ lines disagree, or when a script here is missing.
@@ -66,4 +67,5 @@ deploy/cluster/lexicon_bank.sh
 deploy/cluster/segment_families.sh
 deploy/cluster/own_encoder_bank.sh
 deploy/cluster/uniref50_prepare.sh
+deploy/cluster/uniref50_stream.sh
 deploy/cluster/fetch_source.sh
