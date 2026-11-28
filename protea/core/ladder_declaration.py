@@ -14,8 +14,10 @@ semantic model that carry a ladder order, in that order (:data:`RUNG_CONCEPTS`);
 the roles, the variants and the labels are the names the author accepted with
 them. Nothing reads the semantic model at run time: a test pins
 :data:`RUNG_CONCEPTS` to a committed fixture of the model's release
-(``tests/fixtures/semantic_model_rungs.json``), so a rung added to the model and
-not to the code, or the other way round, fails the build rather than a job.
+(``tests/fixtures/semantic_model_rungs.json``), so a rung in the code and not in
+the fixture, or the other way round, fails the build rather than a job; a rung a
+later release of the model adds reaches the build when the fixture is generated
+again from it.
 
 **What a declaration may say.** A reading names a variant and no role; a
 comparison names a role and no variant. Each rung lists, per variant and per role,
