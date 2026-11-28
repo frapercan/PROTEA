@@ -76,7 +76,8 @@ _DECLARED_THRESHOLD_FIELDS: tuple[str, ...] = (
     "baseline_declared_threshold_id",
 )
 
-#: What the page shows of the comparison as a whole.
+#: What the page shows of the comparison as a whole. ``ladder_declaration`` is the rung
+#: the comparison was declared to belong to before it was read, or None.
 COMPARISON_FIELDS: tuple[str, ...] = (
     "method_axis",
     "operating_point",
@@ -95,6 +96,7 @@ COMPARISON_FIELDS: tuple[str, ...] = (
     "monte_carlo_error",
     # The declared thresholds each arm was read at, when it was.
     *_DECLARED_THRESHOLD_FIELDS,
+    "ladder_declaration",
 )
 
 
