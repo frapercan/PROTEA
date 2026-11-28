@@ -2446,7 +2446,8 @@ under ``min_population`` is flagged and never withheld.
 On a window of LAFA's frame the row also records the 3 x 3 table of the t0 category
 (:mod:`protea.core.t0_category`, what a method may key by) against the evaluator's
 category over the window's benchmark pairs. A result and a weights row are read once:
-asking again returns the row already written.
+asking again returns the row already written, and a declaration the first read did not
+carry is refused.
 
 Payload fields
 ~~~~~~~~~~~~~~
@@ -2466,6 +2467,11 @@ Payload fields
        for the strata. A strata axis needs the window's placement.
    * - ``min_population``
      - Strata below this many proteins are flagged (30 by default).
+   * - ``ladder_declaration``
+     - Optional: the rung of the literature ladder the reading belongs to, declared before
+       the read (``rung``, ``variant``, ``label``, ``stack_version``;
+       :mod:`protea.core.ladder_declaration`). Recorded in the job's payload and result; it
+       changes nothing the reading computes.
 
 
 Registering a new operation

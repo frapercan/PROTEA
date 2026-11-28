@@ -80,6 +80,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
+from protea.core.ladder_declaration import summary_prefix
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
     GridMeta,
@@ -355,8 +356,9 @@ class ComparePairedPanelsOperation(Operation):
         else:
             varying = "one method held still"
         return (
-            f"{a} against {b}, {varying}, on {len(panels)} panels, "
-            f"{payload.get('n_resamples', 2000)} resamples, seed {payload.get('seed', 0)}"
+            f"{summary_prefix(payload, 'role')}{a} against {b}, {varying}, "
+            f"on {len(panels)} panels, {payload.get('n_resamples', 2000)} resamples, "
+            f"seed {payload.get('seed', 0)}"
         )
 
     def execute(
@@ -405,6 +407,8 @@ class ComparePairedPanelsOperation(Operation):
             result["method_axis"] = list(axis)
             result.update(simultaneous_block(family))
             result.update(_declared_thresholds(p))
+            if p.ladder_declaration is not None:
+                result["ladder_declaration"] = p.ladder_declaration.record()
         emit("compare_paired_panels.verdict", None, result["verdict"], "info")
         return OperationResult(
             result=result, progress_current=len(panels), progress_total=len(p.panels)
@@ -438,6 +442,11 @@ class ComparePairedPanelsOperation(Operation):
                 **(
                     {"interval_family": p.interval_family}
                     if p.interval_family != "per_panel"
+                    else {}
+                ),
+                **(
+                    {"ladder_declaration": p.ladder_declaration.record()}
+                    if p.ladder_declaration is not None
                     else {}
                 ),
             },

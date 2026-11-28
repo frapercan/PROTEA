@@ -27,10 +27,12 @@ window's benchmark pairs. An evaluation step may read the truth; a method never
 does.
 
 A result and a threshold are read once: asking again returns the row already
-written. Refused before anything is written: an unknown result or weights, a
-weights row of a kind that declares no threshold or whose bytes do not hash to
-its record, a result without the information-accretion weighting, a declared
-threshold off the result's grid, and strata asked of a window with no placement.
+written, and a ``ladder_declaration`` the first read did not carry is refused,
+since a declaration precedes its read. Refused before anything is written: an
+unknown result or weights, a weights row of a kind that declares no threshold or
+whose bytes do not hash to its record, a result without the information-accretion
+weighting, a declared threshold off the result's grid, and strata asked of a
+window with no placement.
 """
 
 from __future__ import annotations
@@ -43,13 +45,18 @@ from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core import lafa_frame
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.ladder_declaration import (
+    LadderDeclaration,
+    refuse_unless_reading,
+    summary_prefix,
+)
 from protea.core.operating_point import (
     DeclaredThreshold,
     load_declared_threshold,
@@ -69,6 +76,7 @@ from protea.core.window_placement import WindowNotPlacedError, placement_of_wind
 from protea.infrastructure.orm.models.annotation.evaluation_operating_point import (
     EvaluationOperatingPoint,
 )
+from protea.infrastructure.orm.models.job import Job
 
 #: The axes a reading can cross. The cell is category by aspect, always; the two
 #: stratum axes are the window's placement of each target.
@@ -127,6 +135,10 @@ class ReadOperatingPointPayload(ProteaPayload, frozen=True):
     declared_threshold_id: str
     axes: list[str] = Field(default_factory=lambda: list(AXES))
     min_population: int = Field(default=30, ge=1)
+    #: The rung of the literature ladder this reading belongs to, declared before the
+    #: read: the rung, the variant of the arm, its label and the stack version where the
+    #: rung reads one. Recorded with the job; it changes nothing the reading computes.
+    ladder_declaration: LadderDeclaration | None = None
 
     @field_validator("evaluation_result_id", "declared_threshold_id")
     @classmethod
@@ -144,6 +156,11 @@ class ReadOperatingPointPayload(ProteaPayload, frozen=True):
         if not {"category", "aspect"} <= set(value):
             raise ValueError("a reading is per cell: the axes include category and aspect")
         return value
+
+    @model_validator(mode="after")
+    def _a_readings_declaration(self) -> ReadOperatingPointPayload:
+        refuse_unless_reading(self.ladder_declaration)
+        return self
 
 
 def _rounded(values: dict[str, float]) -> dict[str, float]:
@@ -312,6 +329,30 @@ def _cells(read: ResultRead, declared: DeclaredThreshold) -> dict[str, Any]:
     return out
 
 
+def _declared(result: dict[str, Any], p: ReadOperatingPointPayload) -> dict[str, Any]:
+    """The job's result, with the reading's declaration when it carries one."""
+    if p.ladder_declaration is None:
+        return result
+    return {**result, "ladder_declaration": p.ladder_declaration.record()}
+
+
+def _refuse_a_late_declaration(
+    session: Session, row: EvaluationOperatingPoint, p: ReadOperatingPointPayload
+) -> None:
+    """A declaration precedes its read: a row read before it takes no new or other one."""
+    if p.ladder_declaration is None:
+        return
+    job = session.get(Job, row.job_id) if row.job_id is not None else None
+    raw = (job.payload or {}).get("ladder_declaration") if job is not None else None
+    earlier = None if raw is None else LadderDeclaration.model_validate(raw).record()
+    if earlier != p.ladder_declaration.record():
+        raise OperatingPointRefused(
+            f"result {row.evaluation_result_id} was read at weights {row.declared_threshold_id} "
+            f"by job {row.job_id} under the declaration {earlier}; a declaration precedes its "
+            "read, so it is not added to or changed on a reading made before it"
+        )
+
+
 def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any]) -> str:
     """The row's description, derived from what was read."""
     read_cells = [cell for cell, block in cells.items() if block.get("read")]
@@ -340,7 +381,8 @@ class ReadOperatingPointOperation:
     def summarize_payload(self, payload: dict[str, Any]) -> str:
         result = str(payload.get("evaluation_result_id", "?"))[:8]
         weights = str(payload.get("declared_threshold_id", "?"))[:8]
-        return f"result {result} at the thresholds of weights {weights}"
+        rung = summary_prefix(payload, "variant")
+        return f"{rung}result {result} at the thresholds of weights {weights}"
 
     def execute(
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
@@ -350,8 +392,9 @@ class ReadOperatingPointOperation:
         declared = load_declared_threshold(session, p.declared_threshold_id, store)
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:
+            _refuse_a_late_declaration(session, existing, p)
             emit("read_operating_point.already_read", None, {"id": str(existing.id)}, "info")
-            return OperationResult(result=self._result(existing))
+            return OperationResult(result=_declared(self._result(existing), p))
         with contextlib.ExitStack() as stack:
             read = read_result(
                 session, store, p.evaluation_result_id, ("weighted", "unweighted"), stack
@@ -381,7 +424,7 @@ class ReadOperatingPointOperation:
         session.add(row)
         session.flush()
         self._emit(emit, row, rows)
-        return OperationResult(result=self._result(row))
+        return OperationResult(result=_declared(self._result(row), p))
 
     @staticmethod
     def _existing(
