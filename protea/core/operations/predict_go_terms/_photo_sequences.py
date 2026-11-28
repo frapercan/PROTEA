@@ -23,7 +23,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
+from protea.core.operations._donor_admission import channel_source
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhotoMember
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
@@ -32,24 +33,12 @@ from protea.infrastructure.orm.models.sequence.sequence import Sequence
 def photo_of(session: Session, annotation_set_id: object) -> uuid.UUID | None:
     """The photo that loaded ``annotation_set_id``, or None for a set no photo loaded.
 
-    Anything that is not an annotation set id (a malformed value) names no photo,
-    and so does an answer that is not a photo id.
+    The photo id of the one lookup of a set's photo
+    (:func:`protea.core.operations._donor_admission.channel_source`), which also
+    names the channel table the photo was classified with.
     """
-    try:
-        set_id = uuid.UUID(str(annotation_set_id))
-    except ValueError:
-        return None
-    found = session.execute(
-        select(CutPhoto.id).where(CutPhoto.annotation_set_id == set_id)
-    ).scalar_one_or_none()
-    if isinstance(found, uuid.UUID):
-        return found
-    if isinstance(found, str):
-        try:
-            return uuid.UUID(found)
-        except ValueError:
-            return None
-    return None
+    source = channel_source(session, annotation_set_id)
+    return None if source is None else source.photo_id
 
 
 def member_sequences(photo_id: uuid.UUID) -> Any:

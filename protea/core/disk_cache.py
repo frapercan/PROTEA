@@ -137,10 +137,10 @@ class RefPoolKey(NamedTuple):
 #: of them.
 #:
 #: BUMPED TO 5 on 2026-11-28: a pool admits a donor only through a POSITIVE row
-#: that passes the policy's filters (``predict_go_terms._pool_admission``). Under
-#: epoch 4 the pool's query admitted a protein through any row of the annotation
-#: set, NOT rows included, while the per-aspect indices and the donation loader
-#: read positive rows only. So a unified pool held donors whose admitted rows were
+#: that passes the policy's filters (``protea.core.operations._donor_admission``).
+#: Under epoch 4 the pool's query admitted a protein through any row of the
+#: annotation set, NOT rows included, while the per-aspect indices and the
+#: donation loader read positive rows only. So a unified pool held donors whose admitted rows were
 #: all NOT rows: they took neighbour slots and donated nothing. The key's fields
 #: did not move, so an epoch-4 pool would be served under the corrected meaning;
 #: the epoch is what keeps it from being read. The aspect indices address the

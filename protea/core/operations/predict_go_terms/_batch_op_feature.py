@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 
 from protea.core.annotation_intern import intern_string
 from protea.core.contracts.operation import EmitFn
-from protea.core.operations.predict_go_terms._batch_op_reference import (
+from protea.core.operations._donor_admission import (
     _restrict_annotations,
+    channels_of_the_cut,
 )
 from protea.core.operations.predict_go_terms._common import (
     PredictGOTermsBatchPayload,
@@ -31,10 +32,6 @@ from protea.core.operations.predict_go_terms._photo_sequences import (
     photo_of,
     photo_sequences,
     photo_taxa,
-)
-from protea.core.operations.predict_go_terms._pool_admission import (
-    channels_of_the_cut,
-    positive_rows,
 )
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
@@ -142,9 +139,9 @@ class _FeatureLoadingMixin:
 
         Returns the raw rows; the join to ``go_term`` is added only when
         aspect filtering is requested so the common (non-aspect-separated)
-        path stays as fast as before. Only positive rows are read
-        (``_pool_admission.positive_rows``, which keeps the rows with no
-        qualifier explicitly).
+        path stays as fast as before. Only positive rows are read, with no
+        policy too (``_donor_admission._restrict_annotations`` admits every row
+        through them, keeping the rows with no qualifier explicitly).
         """
         q = session.query(
             ProteinGOAnnotation.protein_accession,
@@ -154,7 +151,6 @@ class _FeatureLoadingMixin:
         ).filter(
             ProteinGOAnnotation.annotation_set_id == annotation_set_id,
             ProteinGOAnnotation.protein_accession.in_(chunk),
-            positive_rows(),
         )
         if aspect is not None:
             q = q.join(ProteinGOAnnotation.go_term).filter(GOTerm.aspect == aspect)

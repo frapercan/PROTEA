@@ -5,6 +5,7 @@
 ### Behaviour changes
 
 * **predict:** the reference pool admits a donor only through a positive (non-NOT) row that passes the donor policy's filters, as the per-aspect indices and the donation loader already did. Aspect-separated retrieval is unchanged, its candidate rows byte-identical; unified retrieval no longer admits a donor whose admitted rows are all NOT rows, which took a neighbour slot and donated nothing. **Unified runs made before this change are not reproduced by it.** The pool cache key's epoch moves from `e4` to `e5`, so no pool cached under the old admission is served.
+* **predict, homology transfer:** every reader of a donor policy admits its rows through one definition (`protea.core.operations._donor_admission`). An empty `evidence_codes` list admits every code, as the predict path and the pool's cache key read it (the homology transfer admitted none), and an excluded reference prefix is read literally (the predict path read `_` and `%` in it as `LIKE` wildcards).
 
 ## [0.8.0](https://github.com/frapercan/PROTEA/compare/v0.7.2...v0.8.0) (2026-05-07)
 

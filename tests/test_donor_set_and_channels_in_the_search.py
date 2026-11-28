@@ -32,9 +32,9 @@ from sqlalchemy.orm import Session
 from protea.config.tuning import get_tuning
 from protea.core import disk_cache
 from protea.core.domain.aspect import ASPECT_CODES
+from protea.core.operations import _donor_admission as admission
 from protea.core.operations.predict_go_terms import _coordinator as coordinator
 from protea.core.operations.predict_go_terms import _photo_sequences as photo_sequences
-from protea.core.operations.predict_go_terms import _pool_admission as admission
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
 from protea.core.operations.predict_go_terms._batch_op_reference import (
     _PoolRequest,
@@ -220,6 +220,22 @@ def test_the_job_summary_names_the_new_fields() -> None:
     assert "query-left-after-retrieval" in summary
 
 
+def test_the_admission_imports_no_part_of_the_search() -> None:
+    """The homology transfer reads the predicates without loading the predict pipeline."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys; import protea.core.operations._donor_admission; "
+        "import protea.core.operations._homology_transfer_inputs; "
+        "print(sorted(m for m in sys.modules if 'predict_go_terms' in m))"
+    )
+    loaded = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert loaded == "[]"
+
+
 # The pool's predicates -----------------------------------------------------------
 
 
@@ -244,19 +260,37 @@ class TestThePoolAdmitsThroughAPositiveRow:
         assert "protein_go_annotation.qualifier is null" in sql
         assert "not like '%not%'" in sql
 
-    def test_the_three_readers_share_one_predicate(self) -> None:
-        """The pool, the aspect build and the donation loader read one definition."""
+    def test_the_four_readers_share_one_row_admission(self) -> None:
+        """The pool, the aspect build, the donation loader and the homology transfer's donors.
+
+        Each admits its rows through ``_donor_admission._restrict_annotations`` and
+        spells none of its predicates itself: no positive rows, no channel function,
+        no code or prefix test of its own.
+        """
         import inspect
 
+        from protea.core.operations import _homology_transfer_inputs
         from protea.core.operations.predict_go_terms import _batch_op_feature, _batch_op_reference
 
-        for source in (
-            inspect.getsource(_batch_op_reference._ReferenceMixin._reference_pool_query),
-            inspect.getsource(_batch_op_reference._ReferenceMixin._collect_aspect_annotations),
-            inspect.getsource(_batch_op_feature._FeatureLoadingMixin._fetch_annotation_chunk),
+        for reader in (
+            _batch_op_reference._ReferenceMixin._reference_pool_query,
+            _batch_op_reference._ReferenceMixin._collect_aspect_annotations,
+            _batch_op_feature._FeatureLoadingMixin._fetch_annotation_chunk,
+            _homology_transfer_inputs.donor_rows,
         ):
-            assert "positive_rows()" in source
-            assert 'like("%NOT%")' not in source
+            source = inspect.getsource(reader)
+            assert "_restrict_annotations(" in source, reader.__qualname__
+            for own_spelling in (
+                "positive_rows",
+                'like("%NOT%")',
+                "NOT LIKE '%NOT%'",
+                "evidence_channel",
+                "starts",
+                "evidence_code.in_",
+                "evidence_code = ANY",
+            ):
+                assert own_spelling not in source, (reader.__qualname__, own_spelling)
+        assert not hasattr(_homology_transfer_inputs, "admitted_rows_sql")
 
     def test_the_cache_key_carries_the_epoch_it_moved_to(self) -> None:
         assert disk_cache._CACHE_EPOCH >= 5
@@ -288,6 +322,26 @@ class TestTheChannelsAreReadAtTheCut:
         for channel in RECIPE:
             assert f"'{channel}'" in sql
         assert "'signature_electronic'" not in sql
+
+    def test_no_row_is_classified_by_the_function(self, a_photos_run) -> None:
+        """A code is matched by its pair, an IEA row by its key; the function reads keys only.
+
+        ``evidence_channel_of`` over 15 to 22 million positive rows a cut is the
+        cost this shape removes: every call of it in the query reads the distinct
+        electronic keys, none a row of ``protein_go_annotation``.
+        """
+        sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=RECIPE)))
+        by_code = (
+            "(protein_go_annotation.evidence_code, channel_member.superset) in "
+            "(select evidence_channel.evidence_code, evidence_channel.reviewed"
+        )
+        assert by_code in sql
+        assert "evidence_channel.reference_class = '*'" in sql
+        assert "left outer join (select electronic_keys.db_reference" in sql
+        assert "select distinct coalesce(protein_go_annotation.db_reference, '')" in sql
+        assert "join (values (false), (true)) as review_state (reviewed) on true" in sql
+        calls = sql.split("evidence_channel_of(")[1:]
+        assert calls and all(call.split(")")[0].count("electronic_keys.") == 2 for call in calls)
 
     def test_unset_they_ask_nothing_of_the_store(self) -> None:
         session = MagicMock()

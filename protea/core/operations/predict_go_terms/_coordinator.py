@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.operations._donor_admission import donor_set_refusal
 from protea.core.operations.predict_go_terms._common import (
     _BATCH_QUEUE,
     PredictGOTermsPayload,
@@ -161,18 +162,9 @@ def _refuse_donors_the_cut_does_not_declare(session: Session, p: PredictGOTermsP
         )
     if policy.donor_set_id is None:
         return
-    try:
-        donor_set = session.get(QuerySet, uuid.UUID(policy.donor_set_id))
-    except ValueError:
-        donor_set = None
-    if donor_set is None:
-        raise ValueError(f"donor set {policy.donor_set_id} is not a query set")
-    if donor_set.source_kind != "photo_members" or donor_set.cut_photo_id != photo:
-        raise ValueError(
-            f"donor set {policy.donor_set_id} is a {donor_set.source_kind} set "
-            f"(photo {donor_set.cut_photo_id}); the donors of this run are the members of "
-            f"photo {photo}, so only a photo_members set of that photo may restrict them"
-        )
+    refusal = donor_set_refusal(session, policy.donor_set_id, photo)
+    if refusal is not None:
+        raise ValueError(refusal)
 
 
 def _donor_bits(policy: dict[str, Any], self_exclusion: str | None) -> list[str]:

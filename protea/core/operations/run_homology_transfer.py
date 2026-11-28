@@ -73,6 +73,7 @@ from protea.core.method_write import (
     store_evidence,
     window_targets,
 )
+from protea.core.operations._donor_admission import donor_set_refusal
 from protea.core.operations._homology_transfer_inputs import (
     DonorRows,
     donor_states,
@@ -90,7 +91,6 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 from protea.infrastructure.orm.models.annotation.homology_self_scores import HomologySelfScores
 from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.query.query_set import QuerySet
 from protea.infrastructure.settings import load_settings
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -191,17 +191,9 @@ def resolve(session: Session, p: RunHomologyTransferPayload) -> Sources:
                 f"{photo.cut_release} has none: load them first (load_homology_self_scores)"
             )
     donor_set = p.donor_policy.donor_set_id
-    if donor_set is not None:
-        declared = session.get(QuerySet, uuid.UUID(donor_set))
-        if (
-            declared is None
-            or declared.source_kind != "photo_members"
-            or declared.cut_photo_id != photo.id
-        ):
-            raise HomologyTransferRefused(
-                f"donor_set_id {donor_set} is not a photo_members set of the photo of cut "
-                f"{photo.cut_release}"
-            )
+    refusal = None if donor_set is None else donor_set_refusal(session, donor_set, photo.id)
+    if refusal is not None:
+        raise HomologyTransferRefused(refusal)
     if p.identity == "global" and "--seq-id-mode" in [str(x) for x in table.command]:
         raise HomologyTransferRefused(
             "global identity derives nident as round(fident x alnlen), which holds for MMseqs2's "

@@ -8,6 +8,7 @@ the §3 ceiling.
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -27,6 +28,12 @@ from protea.core.disk_cache import (
     pool_fingerprint,
 )
 from protea.core.domain.aspect import ASPECT_CODES as _ASPECTS
+from protea.core.operations._donor_admission import (
+    _restrict_annotations,
+    admit_donor_set,
+    channels_of_the_cut,
+    materialise_accessions,
+)
 from protea.core.operations.predict_go_terms._aspect_caches import (
     BuiltAspect,
     _assemble_aspect_view,
@@ -38,13 +45,6 @@ from protea.core.operations.predict_go_terms._common import (
     _UNIFIED_REF_KEY,
 )
 from protea.core.operations.predict_go_terms._photo_sequences import donor_pool_base
-from protea.core.operations.predict_go_terms._pool_admission import (
-    ChannelSource,
-    admit_channels,
-    admit_donor_set,
-    channels_of_the_cut,
-    positive_rows,
-)
 from protea.core.operations.predict_go_terms._reference_binary import fill_from_binary
 from protea.core.operations.predict_go_terms._reference_needs import reference_dtype_needs
 from protea.core.operations.predict_go_terms._sparse_bank import (
@@ -84,39 +84,6 @@ class _PoolRequest(NamedTuple):
     def cache_key(self) -> RefPoolKey:
         """The on-disk identity, derived rather than assembled by each caller."""
         return RefPoolKey(self.embedding_config_id, self.annotation_set_id, self.discriminator)
-
-
-def _restrict_annotations(
-    annotations: Any, donor_policy: Any, channels_at: ChannelSource | None = None
-) -> Any:
-    """Narrow the donating annotations to those the policy admits.
-
-    The three restrictions that act on the ANNOTATION rather than on the protein
-    sit here together, so they are read together: the evidence codes, the
-    excluded reference prefixes and the evidence channels; combined, all apply.
-    ``channels_at`` is where the channels are read
-    (:func:`._pool_admission.channels_of_the_cut`), and a policy naming channels
-    without it is refused, so a reader cannot drop the channels silently.
-    """
-    if donor_policy is None:
-        return annotations
-
-    codes = getattr(donor_policy, "evidence_codes", None)
-    if codes:
-        annotations = annotations.filter(ProteinGOAnnotation.evidence_code.in_(list(codes)))
-
-    for prefix in getattr(donor_policy, "exclude_reference_prefixes", ()) or ():
-        # A row with no reference is not evidence of the excluded kind, so it
-        # stays. Left to SQL alone, NOT LIKE against a null drops it silently.
-        annotations = annotations.filter(
-            (ProteinGOAnnotation.db_reference.is_(None))
-            | (~ProteinGOAnnotation.db_reference.startswith(prefix))
-        )
-
-    channels = getattr(donor_policy, "evidence_channels", None)
-    if channels:
-        annotations = admit_channels(annotations, channels, channels_at)
-    return annotations
 
 
 def _bank_order(accession: Any = Protein.accession) -> tuple[Any, ...]:
@@ -322,10 +289,7 @@ class _ReferenceMixin:
         )
 
     def _load_ref_pool(
-        self,
-        session: Session,
-        request: _PoolRequest,
-        emit: EmitFn,
+        self, session: Session, request: _PoolRequest, emit: EmitFn
     ) -> tuple[list[str], np.ndarray, str, str | None]:
         """Fetch ``(accessions, embeddings, source, transfer)`` via disk cache or DB.
 
@@ -341,12 +305,15 @@ class _ReferenceMixin:
         from protea.config.tuning import get_tuning
         from protea.core.disk_cache import _is_cache_fresh
 
+        # Built on its first use, with the admitted donors written once: the count
+        # and the stream read them, and a fresh cache builds nothing.
+        accession_q = functools.cache(
+            lambda: self._reference_pool_query(session, request, materialise=True)
+        )
         # A sparse bank never reaches the disk cache; ``NO_DISK_CACHE_FOR_SPARSE``
         # says why and what it costs.
         if bank_is_sparse(session, request.embedding_config_id):
-            accessions, codes, _ = self._stream_reference_pool(
-                self._reference_pool_query(session, request), sparse=True
-            )
+            accessions, codes, _ = self._stream_reference_pool(accession_q(), sparse=True)
             return accessions, codes, "database", "text"
 
         freshness_sec = get_tuning().operation.ref_cache_freshness_seconds
@@ -357,11 +324,10 @@ class _ReferenceMixin:
         # query is what stops a restricted pool being stored under, or read
         # from, the unrestricted name.
         key = request.cache_key
-        accession_q = self._reference_pool_query(session, request)
 
         def _db_loader() -> tuple[list[str], np.ndarray]:
             nonlocal source, transfer
-            accs, embs, source, transfer = self._stream_pool(session, request, accession_q)
+            accs, embs, source, transfer = self._stream_pool(session, request, accession_q())
             return accs, embs
 
         fresh = freshness_sec > 0 and _is_cache_fresh(
@@ -370,7 +336,7 @@ class _ReferenceMixin:
             freshness_sec,
             request.discriminator,
         )
-        expected: int | None = None if fresh else accession_q.count()
+        expected: int | None = None if fresh else accession_q().count()
 
         accessions, embeddings = _load_reference_pool_cached(
             key,
@@ -397,7 +363,9 @@ class _ReferenceMixin:
         accessions, vectors, transfer = self._stream_reference_pool(accession_q)
         return accessions, vectors, "database", transfer
 
-    def _reference_pool_query(self, session: Session, request: _PoolRequest) -> Any:
+    def _reference_pool_query(
+        self, session: Session, request: _PoolRequest, *, materialise: bool = False
+    ) -> Any:
         """Return the accession-only query for the reference pool.
 
         ``donor_policy`` restricts which proteins may donate annotations. The
@@ -411,20 +379,28 @@ class _ReferenceMixin:
         the materialised pool afterwards. Filtering afterwards would mean
         streaming the whole pool out of the database in order to discard part of
         it, and the pool is the largest thing this operation touches.
+
+        ``materialise`` joins the admitted donors written once in a temporary
+        table (``_donor_admission.materialise_accessions``), not their query.
         """
         policy = request.donor_policy
         # A donor is admitted through a row it may donate: positive, and passing
-        # the policy's filters (``_pool_admission`` says why the NOT rows left).
-        annotations = session.query(ProteinGOAnnotation.protein_accession).filter(
-            ProteinGOAnnotation.annotation_set_id == request.annotation_set_id, positive_rows()
-        )
+        # the policy's filters (``_donor_admission`` says why the NOT rows left).
         annotations = _restrict_annotations(
-            annotations, policy, channels_of_the_cut(session, request.annotation_set_id, policy)
+            session.query(ProteinGOAnnotation.protein_accession).filter(
+                ProteinGOAnnotation.annotation_set_id == request.annotation_set_id
+            ),
+            policy,
+            channels_of_the_cut(session, request.annotation_set_id, policy),
         )
-        annotated_sq = annotations.distinct().subquery()
+        annotated = (
+            materialise_accessions(session, annotations)
+            if materialise
+            else annotations.distinct().subquery()
+        )
 
         query, accession = donor_pool_base(
-            session, request.annotation_set_id, request.embedding_config_id, annotated_sq
+            session, request.annotation_set_id, request.embedding_config_id, annotated
         )
         query = admit_donor_set(query, accession, getattr(policy, "donor_set_id", None))
         if policy is not None and getattr(policy, "reviewed_only", False):
@@ -665,7 +641,7 @@ class _ReferenceMixin:
         """Single-pass query that fetches every ``ProteinGOAnnotation`` row for
         the missing aspects in one table scan, returning per-aspect accession
         sets + per-protein GO maps. Reads the positive rows the policy admits,
-        the ones the pool admits its donors through (``_pool_admission``)."""
+        the ones the pool admits its donors through (``_donor_admission``)."""
         aspect_to_accset: dict[str, set[str]] = {asp: set() for asp in missing_aspects}
         aspect_to_go_map: dict[str, dict[str, list[dict[str, Any]]]] = {
             asp: {} for asp in missing_aspects
@@ -682,7 +658,6 @@ class _ReferenceMixin:
             .filter(
                 ProteinGOAnnotation.annotation_set_id == annotation_set_id,
                 GOTerm.aspect.in_(missing_aspects),
-                positive_rows(),
             )
         )
         channels_at = channels_of_the_cut(session, annotation_set_id, donor_policy)

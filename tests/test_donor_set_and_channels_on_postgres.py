@@ -22,12 +22,19 @@ from typing import Any
 
 import pytest
 from protea_contracts.payloads import DonorPolicy
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.orm import Session, aliased
 
-from protea.core.cut_photo.channels import CHANNELS, CURATED_CODES, PHYLOGENETIC_CODES
+from protea.core.cut_photo.channels import (
+    CHANNELS,
+    CURATED_CODES,
+    ELECTRONIC_REFERENCES,
+    PHYLOGENETIC_CODES,
+)
 from protea.core.cut_photo.formats import TRUTH_CODES
 from protea.core.operations import declare_photo_member_set as member_set_operation
+from protea.core.operations._donor_admission import ChannelSource, admit_channels, channel_source
+from protea.core.operations._homology_transfer_inputs import donor_rows, donors_by_md5
 from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
 from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -39,7 +46,7 @@ from protea.core.operations.predict_go_terms._coordinator import (
     _refuse_donors_the_cut_does_not_declare,
 )
 from protea.infrastructure.orm.base import Base
-from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -83,11 +90,17 @@ def pg(postgres_url: str) -> Iterator[Session]:
     engine.dispose()
 
 
-def _photo(session: Session, cut: int = 211) -> tuple[CutPhoto, uuid.UUID]:
-    """The photo, every member with a vector of one configuration and its rows."""
+def _photo(
+    session: Session, cut: int = 211, members_and_rows: dict[str, Any] = MEMBERS
+) -> tuple[CutPhoto, uuid.UUID]:
+    """The photo, every member with a vector of one configuration and its rows.
+
+    A row is (code, reference, qualifier, aspect), with a with/from as a fifth
+    field when it has one.
+    """
     members = [
         member(accession, flags, residues=f"MK{index:03d}")
-        for index, (accession, (flags, _rows)) in enumerate(MEMBERS.items())
+        for index, (accession, (flags, _rows)) in enumerate(members_and_rows.items())
     ]
     photo = make_photo(session, members, cut=cut)
     config = EmbeddingConfig(model_name=f"test-{cut}", layer_indices=[])
@@ -99,7 +112,7 @@ def _photo(session: Session, cut: int = 211) -> tuple[CutPhoto, uuid.UUID]:
     session.add_all(terms.values())
     session.flush()
     sequences = sequence_ids(session, photo)
-    for index, (accession, (_flags, rows)) in enumerate(MEMBERS.items()):
+    for index, (accession, (_flags, rows)) in enumerate(members_and_rows.items()):
         if session.get(Protein, accession) is None:
             session.add(Protein(accession=accession, canonical_accession=accession))
         session.add(
@@ -114,12 +127,13 @@ def _photo(session: Session, cut: int = 211) -> tuple[CutPhoto, uuid.UUID]:
             ProteinGOAnnotation(
                 annotation_set_id=photo.annotation_set_id,
                 protein_accession=accession,
-                go_term_id=terms[aspect].id,
-                evidence_code=code,
-                db_reference=reference,
-                qualifier=qualifier,
+                go_term_id=terms[row[3]].id,
+                evidence_code=row[0],
+                db_reference=row[1],
+                qualifier=row[2],
+                with_from=row[4] if len(row) > 4 else None,
             )
-            for code, reference, qualifier, aspect in rows
+            for row in rows
         )
     session.flush()
     return photo, config.id
@@ -250,3 +264,258 @@ def test_the_coordinator_takes_the_runs_own_photo_members_only(
         _refuse_donors_the_cut_does_not_declare(pg, payload(foreign))
     with pytest.raises(ValueError, match="is not a query set"):
         _refuse_donors_the_cut_does_not_declare(pg, payload(str(uuid.uuid4())))
+
+
+# The four readers admit one policy one way ----------------------------------------
+
+
+#: The members above, and one whose curated row cites ``GOxREF:0000024``: a reference
+#: the ``LIKE`` pattern ``GO_REF%`` matches and the prefix ``GO_REF`` does not start.
+EDGE_MEMBERS = {**MEMBERS, "W1": ("c", [("ISS", "GOxREF:0000024", None, "F")])}
+
+
+def _go_ids(session: Session) -> dict[int, str]:
+    return dict(session.execute(select(GOTerm.id, GOTerm.go_id)).all())
+
+
+def _what_each_reader_admits(
+    session: Session, photo: CutPhoto, config: uuid.UUID, policy: DonorPolicy
+) -> dict[str, set[tuple[str, str]]]:
+    """(donor, GO id) by reader; the pool's donors paired with a placeholder term.
+
+    The donation loader and the aspect build read every member asked of them, and
+    the search asks them for the pool's donors only, so they are read on the pool.
+    """
+    request = _PoolRequest(config, photo.annotation_set_id, policy)
+    pool = {row[0] for row in _ReferenceMixin()._reference_pool_query(session, request).all()}
+    go_ids = _go_ids(session)
+    loader = PredictGOTermsBatchOperation()._fetch_annotation_chunk(
+        session, photo.annotation_set_id, sorted(pool), None, policy
+    )
+    _accessions, go_maps = PredictGOTermsBatchOperation._collect_aspect_annotations(
+        session, ["P", "F", "C"], photo.annotation_set_id, policy
+    )
+    members = select(CutPhotoMember.sequence_md5).where(CutPhotoMember.photo_id == photo.id)
+    donors = donors_by_md5(session, photo, session.execute(members).scalars(), policy.donor_set_id)
+    positives, _negations = donor_rows(
+        session,
+        photo,
+        {a for found in donors.values() for a in found},
+        policy,
+        experimental_not_only=False,
+    )
+    transfer = {(a, go_id) for a, found in positives.items() for go_id in found}
+    return {
+        "pool": {(a, "*") for a in pool},
+        "transfer's donors": {(a, "*") for a, _go_id in transfer},
+        "donation loader": {(a, go_ids[term]) for a, term, _q, _code in loader},
+        "aspect build": {
+            (a, go_ids[row["go_term_id"]])
+            for by_donor in go_maps.values()
+            for a, found in by_donor.items()
+            if a in pool
+            for row in found
+        },
+        "homology transfer": transfer,
+    }
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"evidence_channels": RECIPE},
+        {"evidence_channels": [*RECIPE, "signature_electronic"]},
+        {"evidence_codes": ["IDA", "ISS", "IEA"]},
+        {"evidence_codes": []},
+        {"exclude_reference_prefixes": ["GO_REF"]},
+        {"evidence_codes": ["EXP", "IEA"], "evidence_channels": ["truth", "orthology_electronic"]},
+        {"donor_set_id": "level-one"},
+        {"donor_set_id": "level-one", "evidence_channels": RECIPE},
+    ],
+    ids=[
+        "recipe channels",
+        "recipe and mirror channels",
+        "a code list",
+        "an empty code list",
+        "a prefix with an underscore",
+        "codes and channels",
+        "a donor set",
+        "a donor set and the recipe channels",
+    ],
+)
+def test_the_four_readers_admit_the_same_rows(
+    pg: Session, monkeypatch: pytest.MonkeyPatch, policy: dict[str, Any]
+) -> None:
+    """The pool, the aspect build, the donation loader and the homology transfer agree.
+
+    The edges they once read two ways are here: an empty code list (every code for
+    all of them now) and a prefix holding ``_`` (read literally by all of them, so
+    ``GOxREF:0000024`` stays under ``GO_REF``).
+    """
+    photo, config = _photo(pg, members_and_rows=EDGE_MEMBERS)
+    if policy.get("donor_set_id") == "level-one":
+        policy = {**policy, "donor_set_id": _declare(pg, photo, monkeypatch)}
+
+    admitted = _what_each_reader_admits(pg, photo, config, DonorPolicy(**policy))
+
+    assert admitted["donation loader"], "the comparison is empty"
+    assert admitted["donation loader"] == admitted["aspect build"] == admitted["homology transfer"]
+    assert admitted["pool"] == admitted["transfer's donors"]
+    donors = {a for a, _t in admitted["pool"]}
+    if policy == {"evidence_codes": []}:
+        assert donors == set(EDGE_MEMBERS) - {"N1"}, "every code admits every positive row"
+    if policy == {"exclude_reference_prefixes": ["GO_REF"]}:
+        assert donors == {"T1", "T2", "W1"}, "GOxREF:0000024 does not start with GO_REF"
+    if "donor_set_id" in policy:
+        assert donors <= {"T1", "T2"}
+
+
+# The channel predicate is the row-by-row function ----------------------------------
+
+
+#: Every kind of key a row can carry: each code of the table, each electronic
+#: reference, an empty GO_REF read through each kind of with/from, a publication on
+#: IEA, references and with/froms missing, and keys the table does not list.
+_KEYS: list[tuple[str | None, str | None, str | None]] = [
+    *((code, "PMID:1", None) for code in sorted(TRUTH_CODES | CURATED_CODES | PHYLOGENETIC_CODES)),
+    ("ND", "GO_REF:0000015", None),
+    *(("IEA", reference, "X:1") for reference in sorted(ELECTRONIC_REFERENCES)),
+    ("IEA", "GO_REF:0000002", None),
+    ("IEA", "GO_REF:0000107|PMID:2", "Ensembl:E1"),
+    ("IEA", "PMID:3|GO_REF:0000043", None),
+    ("IEA", "GO_REF:", "UniProtKB-KW:KW-0001"),
+    ("IEA", "GO_REF:", "UniProtKB-SubCell:SL-0001|UniProtKB-SubCell:SL-0002"),
+    ("IEA", "GO_REF:", "UniProtKB-KW:KW-0001|UniProtKB-SubCell:SL-0001"),
+    ("IEA", "GO_REF:", "InterPro:IPR000001"),
+    ("IEA", "GO_REF:", None),
+    ("IEA", "PMID:4", None),
+    ("IEA", None, None),
+    ("IEA", "GO_REF:9999999", None),
+    ("XYZ", "PMID:5", None),
+    (None, "PMID:6", None),
+]
+
+
+def _every_key_on_both_entries(session: Session) -> tuple[CutPhoto, ChannelSource]:
+    """A reviewed and an unreviewed member, each with one row of every key, one term a row."""
+    photo = make_photo(session, [member("R1", "s"), member("U1", "n")])
+    terms = [
+        GOTerm(go_id=f"GO:9{i:06d}", aspect="F", ontology_snapshot_id=photo.ontology_snapshot_id)
+        for i in range(len(_KEYS))
+    ]
+    session.add_all(terms)
+    session.flush()
+    for accession in ("R1", "U1"):
+        if session.get(Protein, accession) is None:
+            session.add(Protein(accession=accession, canonical_accession=accession))
+        session.add_all(
+            ProteinGOAnnotation(
+                annotation_set_id=photo.annotation_set_id,
+                protein_accession=accession,
+                go_term_id=term.id,
+                evidence_code=code,
+                db_reference=reference,
+                with_from=with_from,
+            )
+            for term, (code, reference, with_from) in zip(terms, _KEYS, strict=True)
+        )
+    session.flush()
+    source = channel_source(session, photo.annotation_set_id)
+    assert source is not None
+    return photo, source
+
+
+def _rows_of(session: Session, photo: CutPhoto) -> Any:
+    return session.query(ProteinGOAnnotation.id).filter(
+        ProteinGOAnnotation.annotation_set_id == photo.annotation_set_id
+    )
+
+
+def _row_by_row(
+    session: Session, photo: CutPhoto, source: ChannelSource, channels: list[str]
+) -> set[int]:
+    """The predicate as it was: ``evidence_channel_of`` on every row and the member's state."""
+    held = aliased(CutPhotoMember)
+    channel = func.evidence_channel_of(
+        source.table_sha256,
+        ProteinGOAnnotation.evidence_code,
+        ProteinGOAnnotation.db_reference,
+        ProteinGOAnnotation.with_from,
+        held.superset,
+    )
+    rows = _rows_of(session, photo).join(
+        held,
+        (held.photo_id == source.photo_id)
+        & (held.accession == ProteinGOAnnotation.protein_accession),
+    )
+    return {row_id for (row_id,) in rows.filter(channel.in_(channels))}
+
+
+@pytest.mark.parametrize(
+    "channels",
+    [
+        *([channel] for channel in CHANNELS),
+        RECIPE,
+        [*RECIPE, "signature_electronic"],
+        list(CHANNELS),
+    ],
+    ids=[*CHANNELS, "recipe", "recipe and mirror", "every channel"],
+)
+def test_the_channel_predicate_is_the_row_by_row_function(pg: Session, channels: list[str]) -> None:
+    photo, source = _every_key_on_both_entries(pg)
+
+    admitted = {row_id for (row_id,) in admit_channels(_rows_of(pg, photo), channels, source)}
+
+    assert admitted, "every channel holds a key of the rows"
+    assert admitted == _row_by_row(pg, photo, source, channels)
+
+
+def test_a_missing_reference_or_with_from_reads_as_an_empty_one(pg: Session) -> None:
+    """Why an electronic key may hold a missing field as the empty string."""
+    _photo_row, source = _every_key_on_both_entries(pg)
+    differ = pg.execute(
+        text(
+            "SELECT count(*) FROM unnest(CAST(:references AS text[])) AS r(reference), "
+            "unnest(CAST(:with_froms AS text[])) AS w(with_from), (VALUES (true), (false)) "
+            "AS v(reviewed) WHERE evidence_channel_of(:t, 'IEA', r.reference, w.with_from, "
+            "v.reviewed) IS DISTINCT FROM evidence_channel_of(:t, 'IEA', "
+            "coalesce(r.reference, ''), coalesce(w.with_from, ''), v.reviewed)"
+        ),
+        {
+            "t": source.table_sha256,
+            "references": [*sorted(ELECTRONIC_REFERENCES), "GO_REF:", "PMID:1", None],
+            "with_froms": ["UniProtKB-KW:KW-0001", "UniProtKB-SubCell:SL-0001", "", None],
+        },
+    ).scalar_one()
+    assert differ == 0
+
+
+# The pool's donors written once a build ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [{}, {"evidence_channels": RECIPE}, {"evidence_codes": ["EXP", "IDA", "IEA"]}],
+    ids=["permissive", "recipe channels", "a code list"],
+)
+def test_the_pool_read_through_its_written_donors_is_the_pool(
+    pg: Session, policy: dict[str, Any]
+) -> None:
+    """Counted and streamed from the table written once, the pool is the one the query gives."""
+    photo, config = _photo(pg)
+    request = _PoolRequest(config, photo.annotation_set_id, DonorPolicy(**policy))
+    op = PredictGOTermsBatchOperation()
+    inline = op._reference_pool_query(pg, request)
+    written = op._reference_pool_query(pg, request, materialise=True)
+
+    assert written.all() == inline.all()
+    assert written.count() == inline.count()
+    accessions, vectors, _route = op._stream_reference_pool(written)
+    expected, expected_vectors, _route = op._stream_reference_pool(inline)
+    assert accessions == expected and (vectors == expected_vectors).all()
+
+    pg.commit()
+    tables = pg.execute(
+        text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_donors_%'")
+    ).scalar_one()
+    assert tables == 0, "the written donors live as long as the job's transaction"

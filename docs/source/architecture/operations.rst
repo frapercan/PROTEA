@@ -966,10 +966,13 @@ Donor pool
 
 The reference pool is every protein with a vector of the configuration and an
 annotation the donor policy admits, and the same rows are the ones a donor may
-donate. Three readers apply the policy, and they share one definition of each
-predicate (``protea.core.operations.predict_go_terms._pool_admission``): the
-pool's query, the build of the per-aspect indices and their annotation arrays,
-and the per-batch donation loader.
+donate. Four readers apply a donor policy, and they share one definition of
+each predicate and one row admission
+(``protea.core.operations._donor_admission``, which imports no part of the
+predict pipeline): the pool's query, the build of the per-aspect indices and
+their annotation arrays, the per-batch donation loader and the homology
+transfer's donor rows (``run_homology_transfer``). The predict coordinator and
+the homology transfer refuse a donor set with one check.
 
 - **Admission through a positive row.** A donor is admitted only through a row
   that passes the policy's filters and whose qualifier carries no ``NOT``. The
@@ -983,6 +986,11 @@ and the per-batch donation loader.
   revision, and the method seal refuses to compare two code revisions without
   evidence. The pool cache's epoch moved from ``e4`` to ``e5`` with it, so no
   pool cached under the old admission is ever served.
+- **Codes and prefixes.** ``evidence_codes`` admits the listed codes, and an
+  empty list admits every code, as an unset one does (the pool's cache key reads
+  it so). ``exclude_reference_prefixes`` drops a row whose reference starts with
+  a prefix, read literally: an underscore or a percent sign in a prefix is that
+  character, not a ``LIKE`` wildcard. A row with no reference stays.
 - **Donor set.** ``donor_set_id`` keeps the donors a declared set of photo members
   lists (``declare_photo_member_set``), by one ``EXISTS`` semi-join on
   ``query_set_entry``; the aspect indices are cut from the unified pool, so both
@@ -992,7 +1000,17 @@ and the per-batch donation loader.
   code, reference and with/from, and the member's ``superset`` flag (a field
   translation is ``reviewed_field_electronic`` on a reviewed entry and
   ``signature_electronic`` on an unreviewed one). Every channel but ``no_data``
-  admits exactly what every evidence code but ``ND`` does.
+  admits exactly what every evidence code but ``ND`` does. The function is not
+  called row by row over a cut's 15 to 22 million positive rows: a code that
+  decides its channel alone (every code but ``IEA``) is matched by a hashed lookup
+  of the (code, review state) pairs whose channel is listed, and an ``IEA`` row by
+  its (reference, with/from) key among the distinct keys of the rows read,
+  classified once under each review state. The Postgres tests hold the two
+  predicates equal on every key of the table.
+- **One scan per build.** On a cache miss the pool is counted, sized and streamed
+  by three to five statements. The admitted donors are written once, in a
+  temporary table of the job's transaction, and those statements read it; a
+  fresh cache builds nothing.
 
 The donor set, the channels and the exclusion after retrieval are part of the
 arm's identity on every surface that names an arm (``_arm_identity``: the donor

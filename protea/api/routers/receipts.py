@@ -112,7 +112,7 @@ def _donors(policy: dict[str, Any] | None) -> dict[str, Any]:
     # Absent on every policy recorded before the fields existed, which is the
     # unrestricted pool: the dump leaves each key out at None. The donor set and
     # the channels are the corpus at the photo's cut and the channel each row had
-    # there (protea.core.operations.predict_go_terms._pool_admission).
+    # there (protea.core.operations._donor_admission).
     channels = policy.get("evidence_channels")
     membership = {
         "admitted_by_release": policy.get("admitted_by_release"),
