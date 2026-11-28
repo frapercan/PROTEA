@@ -44,7 +44,7 @@ from typing import Any
 
 import numpy as np
 from pydantic import Field, field_validator
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core import lafa_frame
@@ -118,9 +118,6 @@ STRATUM_METRICS: tuple[str, ...] = (
     "oracle_edge_f_w",
     "oracle_distance_from_half",
 )
-
-#: The truth parquet's scored buckets, as evaluator categories.
-_SCORED_BUCKETS: dict[str, str] = {"nk": "NK", "lk": "LK", "pk": "PK"}
 
 
 class ReadOperatingPointPayload(ProteaPayload, frozen=True):
@@ -262,22 +259,23 @@ def _parquet(rows: list[dict[str, Any]]) -> bytes:
 
 
 def _benchmark_pairs(session: Session, window: Any) -> list[tuple[str, str, str]]:
-    """``(accession, aspect, evaluator category)`` of the window's benchmark pairs, from its truth."""
-    from protea.core.operations.declare_window_sample import scored_truth
+    """``(accession, aspect, evaluator category)`` of the window's benchmark pairs, from its truth.
 
-    aspects = dict(
-        session.execute(
-            text("SELECT go_id, aspect FROM go_term WHERE ontology_snapshot_id = :s"),
-            {"s": window.pivot_snapshot_id},
-        ).all()
-    )
-    pairs: dict[tuple[str, str], str] = {}
-    for accession, go_id, category in scored_truth(window):
-        aspect = aspects.get(go_id)
-        if aspect is not None:
-            pairs[(accession, aspect)] = category
+    Reduced by the rule the window's sample is drawn by
+    (:func:`~protea.core.operations.declare_window_sample.pair_categories`), with
+    its refusals: a pair two buckets hold, and a term the pivot does not hold.
+    """
+    from protea.core.operations import declare_window_sample as sample
+
+    try:
+        categories = sample.pair_categories(
+            window, sample.scored_truth(window), sample._aspects(session, window.pivot_snapshot_id)
+        )
+    except sample.WindowSampleRefused as exc:
+        raise OperatingPointRefused(str(exc)) from exc
     return [
-        (accession, aspect, category) for (accession, aspect), category in sorted(pairs.items())
+        (accession, aspect, category)
+        for (accession, aspect), category in sorted(categories.items())
     ]
 
 

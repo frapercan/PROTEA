@@ -326,6 +326,42 @@ class TestTheStrata:
             list(strata_rows(self._read(one, one), declared, {}, p))
 
 
+class TestTheBenchmarkPairs:
+    """The disagreement table reads the pairs by the rule the window's sample is drawn by."""
+
+    @staticmethod
+    def _pairs(
+        monkeypatch: pytest.MonkeyPatch, truth: list[tuple[str, str, str]], aspects: dict
+    ) -> list[tuple[str, str, str]]:
+        from protea.core.operations import declare_window_sample as sample
+
+        monkeypatch.setattr(sample, "scored_truth", lambda _window: iter(truth))
+        monkeypatch.setattr(sample, "_aspects", lambda _session, _pivot: aspects)
+        window = SimpleNamespace(id="w", pivot_snapshot_id=uuid.uuid4())
+        return read_module._benchmark_pairs(None, window)  # type: ignore[arg-type]
+
+    def test_a_pair_is_a_target_in_an_aspect_with_its_category(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        truth = [("P1", "GO:1", "PK"), ("P1", "GO:2", "PK"), ("P2", "GO:3", "LK")]
+        aspects = {"GO:1": "P", "GO:2": "P", "GO:3": "F"}
+        assert self._pairs(monkeypatch, truth, aspects) == [("P1", "P", "PK"), ("P2", "F", "LK")]
+
+    def test_a_pair_two_buckets_hold_is_refused_and_not_overwritten(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        truth = [("P1", "GO:1", "PK"), ("P1", "GO:2", "LK")]
+        with pytest.raises(reads.OperatingPointRefused, match="two categories in aspect P"):
+            self._pairs(monkeypatch, truth, {"GO:1": "P", "GO:2": "P"})
+
+    def test_a_truth_term_outside_the_pivot_is_refused_and_not_dropped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        truth = [("P1", "GO:1", "NK"), ("P2", "GO:9", "NK")]
+        with pytest.raises(reads.OperatingPointRefused, match="not in its pivot"):
+            self._pairs(monkeypatch, truth, {"GO:1": "P"})
+
+
 # Against Postgres --------------------------------------------------------------------
 
 
