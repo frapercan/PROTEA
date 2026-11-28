@@ -293,7 +293,7 @@
     "noArmsTitle": "Kein Arm hält diese Zelle",
     "noArmsBody": "Der Vergleich lieferte an diesen Koordinaten keine stratifizierte Zelle. Entweder wurde in dieser Kategorie kein Arm stratifiziert, oder die oben festgesetzten Bänder benennen eine Kombination, die kein Lauf erzeugt hat. Lösen Sie ein Band, um die Zelle zu weiten.",
     "armLabel": "Arm",
-    "armHint": "{count} Arme haben dieses Panel bewertet. Sie teilen sich die Suche und trennen sich erst danach, also benennt das Etikett genau die Felder, die sich wirklich bewegt haben. Ein Wert erscheint neben einem Arm nur, wenn die Koordinaten genau eine seiner Zellen benennen: bei gelösten feinen Achsen hält ein Arm jedes Band des Panels, und ein Mittel über Bänder würde das kleinste und leichteste hervorheben.",
+    "armHint": "{count} Arme haben dieses Panel bewertet. Das Etikett benennt genau die Felder, die sich wirklich bewegt haben. Ein Wert erscheint neben einem Arm nur, wenn die Koordinaten genau eine seiner Zellen benennen: bei gelösten feinen Achsen hält ein Arm jedes Band des Panels, und ein Mittel über Bänder würde das kleinste und leichteste hervorheben.",
     "withheldShort": "(zurückgehalten)",
     "cellsCovered": "{count} Zellen",
     "withheldCell": "Diese Zelle liegt mit {count} Proteinen unter der Populationsschwelle dieses Laufs. Sie wird gezeigt und markiert statt versteckt, ist aber keine Zahl zum Zitieren.",

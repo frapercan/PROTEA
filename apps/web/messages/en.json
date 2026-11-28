@@ -292,7 +292,7 @@
     "noArmsTitle": "No arm holds this cell",
     "noArmsBody": "The comparison returned no stratified cell at these coordinates. Either no arm has been stratified in this setting, or the bands pinned above name a combination no run produced. Release a band to widen the cell.",
     "armLabel": "Arm",
-    "armHint": "{count} arms scored this panel. They share a retrieval and differ downstream of it, so the label names whichever fields actually moved. A score appears beside an arm only when the coordinates name exactly one cell for it: with the refined axes released, an arm holds every band of the panel, and a mean across bands would promote the smallest and easiest of them.",
+    "armHint": "{count} arms scored this panel. The label names whichever fields actually moved. A score appears beside an arm only when the coordinates name exactly one cell for it: with the refined axes released, an arm holds every band of the panel, and a mean across bands would promote the smallest and easiest of them.",
     "withheldShort": "(withheld)",
     "cellsCovered": "{count} cells",
     "withheldCell": "This cell sits below the population floor for this run, at {count} proteins. It is shown and marked rather than hidden, but it is not a number to quote.",
