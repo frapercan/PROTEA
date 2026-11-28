@@ -270,6 +270,21 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         },
         (),
     ),
+    # invariant: the family is the nine panels. A family of the panels a caller chose
+    # needs less widening than the nine, so its intervals would not hold together with
+    # the panels it left out.
+    (
+        "compare_paired_panels",
+        ComparePairedPanelsPayload,
+        {
+            "evaluation_result_id": "a",
+            "baseline_evaluation_result_id": "b",
+            "interval_family": "simultaneous",
+            "interval_method": "percentile",
+            "panels": ["NK:MFO", "LK:MFO"],
+        },
+        (),
+    ),
     # invariant: a threshold declared on a percentile reading is relative to each
     # arm and window and travels nowhere; the operation declares on raw readings.
     (

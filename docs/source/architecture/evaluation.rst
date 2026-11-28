@@ -683,8 +683,10 @@ and writes one ``evaluation_operating_point`` row, per cell and per stratum.
 
 **Simultaneous intervals.** ``compare_paired_panels`` takes ``declared_threshold_id`` and
 ``baseline_declared_threshold_id``, which read each arm at its own declared threshold in
-each panel, and ``interval_family``. Under ``simultaneous`` the panels share one stream
-of protein multiplicities over the union of their paired proteins, and each panel's
+each panel, and ``interval_family``. Under ``simultaneous`` the comparison asks for the
+nine panels (a subset is refused: a family of chosen panels needs less widening than the
+nine, so its intervals would not hold together with the ones left out), the panels share
+one stream of protein multiplicities over the union of their paired proteins, and each panel's
 interval is a balanced percentile interval (Beran 1988): its bounds are the order
 statistics of ranks ``ceil(g/2 B)`` and ``ceil((1 - g/2) B)`` of its ``B`` replicate
 differences, with one level ``g`` for every panel, the largest between ``alpha / k`` and

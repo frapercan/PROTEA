@@ -163,7 +163,8 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
                 "before this field). 'simultaneous' draws one stream of protein multiplicities "
                 "over the union of the panels' paired proteins, shared by every panel, and "
                 "reads balanced simultaneous percentile intervals whose joint coverage "
-                "reaches the confidence; percentile only, so bca is refused with it."
+                "reaches the confidence. It reads all nine panels, with percentile bounds "
+                "only: a subset of the panels and bca are refused with it."
             ),
         ),
     ]
@@ -248,6 +249,14 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
                 "interval_family='simultaneous' reads balanced percentile bounds, one per-panel "
                 "level for every panel; a bca interval corrects each panel on its own and has "
                 "no joint coverage. Set interval_method='percentile' (it defaults to 'bca')."
+            )
+        if self.interval_family == "simultaneous" and set(self.panels) != set(ALL_PANELS):
+            raise ValueError(
+                f"interval_family='simultaneous' holds the nine panels to one joint coverage, "
+                f"and panels names {len(self.panels)} of them. A family of the panels a caller "
+                "chose needs less widening than the nine, so its intervals would not hold "
+                "together with the panels left out, which the adoption rule reads beside them. "
+                "Omit panels to take all nine."
             )
         return self
 

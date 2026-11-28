@@ -35,7 +35,7 @@ from protea.core.operations._paired_panels_simultaneous import (
     order_statistic,
     shared_draws,
 )
-from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
+from protea.core.operations.compare_paired_panels import ALL_PANELS, ComparePairedPanelsPayload
 from tests.helpers.paired_panels import write_panel
 from tests.test_compare_paired_panels import (
     _A_ID,
@@ -166,6 +166,16 @@ class TestThePayload:
             {**self.BASE, "interval_family": "simultaneous", "interval_method": "percentile"}
         )
 
+    def test_the_simultaneous_family_is_the_nine_panels(self) -> None:
+        family = {**self.BASE, "interval_family": "simultaneous", "interval_method": "percentile"}
+        with pytest.raises(ValidationError, match="names 2 of them"):
+            ComparePairedPanelsPayload.model_validate({**family, "panels": ["NK:MFO", "LK:MFO"]})
+        with pytest.raises(ValidationError, match="names 8 of them"):
+            ComparePairedPanelsPayload.model_validate({**family, "panels": list(ALL_PANELS[1:])})
+        # The nine in any order are the family; a per-panel comparison may name any of them.
+        ComparePairedPanelsPayload.model_validate({**family, "panels": list(ALL_PANELS[::-1])})
+        ComparePairedPanelsPayload.model_validate({**self.BASE, "panels": ["NK:MFO", "LK:MFO"]})
+
     def test_declared_threshold_ids_come_together_and_only_at_a_fixed_point(self) -> None:
         weights = "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001"
         with pytest.raises(ValidationError, match="together"):
@@ -201,8 +211,22 @@ class TestThePayload:
         assert ok.declared_tau is None
 
 
+def _resampled(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The panels the family resampled: those not absent, refused or below the bootstrap floor."""
+    left_out = set(result["absent"]) | set(result["refused"])
+    return {
+        key: panel
+        for key, panel in result["panels"].items()
+        if key not in left_out and panel["reason"] != "population_below_bootstrap_floor"
+    }
+
+
 def _two_panels(tmp_path: Path) -> None:
-    """The reselection panel in NK and a second, shifted one in LK, for both arms."""
+    """The reselection panel in NK and a second, shifted one in LK, for both arms.
+
+    A simultaneous comparison asks for the nine panels; the other seven are absent
+    from both arms' files and so outside the family.
+    """
     spec = _reselection_arrays()
     for side, root in (("a", tmp_path / "a"), ("b", tmp_path / "b")):
         tp, pred, n_gt = spec[side]
@@ -233,7 +257,7 @@ class TestTheFamilyThroughTheOperation:
         _two_panels(tmp_path)
         result = _run(
             tmp_path,
-            panels=["NK:MFO", "LK:MFO"],
+            panels=list(ALL_PANELS),
             min_population=_GUARD_N,
             interval_method="percentile",
             interval_family="simultaneous",
@@ -242,12 +266,13 @@ class TestTheFamilyThroughTheOperation:
             effect_of_interest=0.01,
         )
         assert result["interval_family"] == "simultaneous"
-        assert result["family_panels"] == ["LK:MFO", "NK:MFO"]
+        assert sorted(_resampled(result)) == result["family_panels"] == ["LK:MFO", "NK:MFO"]
+        assert len(result["absent"]) == 7
         assert ALPHA / 2 <= result["simultaneous_level"] <= ALPHA + 1e-12
         assert result["joint_coverage"] >= 0.95
         errors = [
             value
-            for panel in result["panels"].values()
+            for panel in _resampled(result).values()
             for value in panel["monte_carlo_error"].values()
         ]
         assert result["monte_carlo_error"] == max(errors)
@@ -258,7 +283,7 @@ class TestTheFamilyThroughTheOperation:
         _two_panels(tmp_path)
         result = _run(
             tmp_path,
-            panels=["NK:MFO", "LK:MFO"],
+            panels=list(ALL_PANELS),
             min_population=_GUARD_N,
             interval_method="percentile",
             interval_family="simultaneous",
@@ -282,7 +307,8 @@ class TestTheFamilyThroughTheOperation:
             }
         draws = shared_draws(pairs, n_resamples=3000, seed=0)
         level = result["simultaneous_level"]
-        for key, panel in result["panels"].items():
+        assert sorted(_resampled(result)) == sorted(pairs)
+        for key, panel in _resampled(result).items():
             ordered = np.sort(draws[key].deltas)
             assert panel["ci_low"] == order_statistic(ordered, level / 2)
             assert panel["ci_high"] == order_statistic(ordered, 1 - level / 2)
