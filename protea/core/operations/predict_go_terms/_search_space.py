@@ -22,7 +22,11 @@ WHAT IT REFUSES. A sparse (k-WTA) bank, which never takes a dense float32 copy;
 ``compute_v6_features``, whose PCA state is fitted once per configuration on the
 raw space; and a run whose cut has no statistics for its configuration. The
 coordinator refuses all three before any batch exists, and a batch refuses them
-too rather than searching the raw space under the transform's name.
+too rather than searching the raw space under the transform's name. The
+coordinator also builds the transform once on no rows before the prediction set
+is written, so a name this revision does not run, a singular shrunk covariance
+under ``whiten`` and a dimension without variance under ``standardize`` are
+refused whole rather than by every batch.
 """
 
 from __future__ import annotations

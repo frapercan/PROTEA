@@ -384,12 +384,12 @@ def _artifact(parameters: SpaceParameters) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.fixture()
-def a_cut_with_statistics(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """A photo's run whose configuration has statistics at the photo, in a store in memory."""
+def _serve_statistics(
+    monkeypatch: pytest.MonkeyPatch, parameters: SpaceParameters
+) -> dict[str, Any]:
+    """A photo's run whose configuration has ``parameters`` at the photo, in a store in memory."""
     import hashlib
 
-    parameters = _parameters(_sample(400, 16))
     blob = _artifact(parameters)
     store = MagicMock()
     store.get.return_value = blob
@@ -399,7 +399,7 @@ def a_cut_with_statistics(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         artifact_uri="memory://statistics.npz",
         artifact_sha256=hashlib.sha256(blob).hexdigest(),
         n=400,
-        d=16,
+        d=parameters.dimension,
     )
     monkeypatch.setattr(space_module, "_PARAMETERS", {})
     monkeypatch.setattr(space_module, "_store", lambda: store)
@@ -407,6 +407,32 @@ def a_cut_with_statistics(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(space_module, "bank_is_sparse", lambda _s, _c: False)
     monkeypatch.setattr(space_module, "_statistics_row", lambda _s, _c, _p: row)
     return {"store": store, "row": row, "parameters": parameters}
+
+
+@pytest.fixture()
+def a_cut_with_statistics(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A photo's run whose configuration has statistics at the photo, in a store in memory."""
+    return _serve_statistics(monkeypatch, _parameters(_sample(400, 16)))
+
+
+def _coordinating(monkeypatch: pytest.MonkeyPatch, transform: str) -> tuple[Any, dict[str, Any]]:
+    """The coordinator past its lookups, and a payload naming ``transform``."""
+    from protea.core.operations.predict_go_terms import _coordinator as coordinator
+
+    monkeypatch.setattr(
+        coordinator.PredictGOTermsOperation,
+        "_validate_inputs",
+        staticmethod(lambda _s, _p: (CFG, ANN, uuid.uuid4(), MagicMock(model_name="m"))),
+    )
+    payload = {
+        "embedding_config_id": str(CFG),
+        "annotation_set_id": str(ANN),
+        "ontology_snapshot_id": str(uuid.uuid4()),
+        "query_accessions": ["P1"],
+        "embedding_transform": transform,
+        "_job_id": str(uuid.uuid4()),
+    }
+    return coordinator, payload
 
 
 class TestWhatTheSearchCannotRunIsRefused:
@@ -464,24 +490,68 @@ class TestWhatTheSearchCannotRunIsRefused:
     def test_the_coordinator_refuses_before_writing_the_prediction_set(
         self, a_cut_with_statistics, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from protea.core.operations.predict_go_terms import _coordinator as coordinator
-
         monkeypatch.setattr(space_module, "_statistics_row", lambda _s, _c, _p: None)
-        monkeypatch.setattr(
-            coordinator.PredictGOTermsOperation,
-            "_validate_inputs",
-            staticmethod(lambda _s, _p: (CFG, ANN, uuid.uuid4(), MagicMock(model_name="m"))),
-        )
+        coordinator, payload = _coordinating(monkeypatch, "whiten")
         session = MagicMock()
-        payload = {
-            "embedding_config_id": str(CFG),
-            "annotation_set_id": str(ANN),
-            "ontology_snapshot_id": str(uuid.uuid4()),
-            "query_accessions": ["P1"],
-            "embedding_transform": "whiten",
-            "_job_id": str(uuid.uuid4()),
-        }
         with pytest.raises(ValueError, match="none are computed"):
+            coordinator.PredictGOTermsOperation().execute(session, payload, emit=_quiet)
+        session.add.assert_not_called()
+
+
+def _without_variance_in_one_dimension() -> SpaceParameters:
+    """A diagonal covariance whose last dimension never varies, and no shrinkage.
+
+    Its Ledoit-Wolf covariance is the sample's, singular, so whitening it would
+    divide by zero; standardising it would divide its last dimension by zero.
+    """
+    spread = np.array([4.0, 3.0, 2.5, 2.0, 1.5, 1.0, 0.5, 0.0])
+    return SpaceParameters(
+        mean=np.full(spread.size, 0.25),
+        variances=spread.copy(),
+        eigenvalues=spread.copy(),
+        eigenvectors=np.eye(spread.size),
+        shrinkage=0.0,
+        removed_directions=1,
+    )
+
+
+class TestTheCoordinatorBuildsTheTransformBeforeTheSet:
+    """What the statistics cannot build is refused before the prediction set is written.
+
+    The coordinator builds the transform once on no rows after reading the space,
+    so a transform every batch would fail on fails once, before a set and a
+    receipt exist that name a search nobody ran.
+    """
+
+    @pytest.mark.parametrize(
+        ("transform", "refusal"),
+        [
+            ("whiten", "the shrunk covariance is singular"),
+            ("standardize", "have no variance to divide by"),
+        ],
+    )
+    def test_statistics_the_transform_cannot_be_built_from_are_refused(
+        self, monkeypatch: pytest.MonkeyPatch, transform: str, refusal: str
+    ) -> None:
+        _serve_statistics(monkeypatch, _without_variance_in_one_dimension())
+        coordinator, payload = _coordinating(monkeypatch, transform)
+        session = MagicMock()
+        with pytest.raises(ValueError, match=refusal):
+            coordinator.PredictGOTermsOperation().execute(session, payload, emit=_quiet)
+        session.add.assert_not_called()
+
+    def test_a_name_this_revision_does_not_run_is_refused(
+        self, a_cut_with_statistics, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A contract release ahead of the platform: the payload validates, the step does not build."""
+
+        class AheadOfThePlatform(PredictGOTermsPayload):
+            embedding_transform: str | None = None  # type: ignore[assignment]
+
+        coordinator, payload = _coordinating(monkeypatch, "rotate")
+        monkeypatch.setattr(coordinator, "PredictGOTermsPayload", AheadOfThePlatform)
+        session = MagicMock()
+        with pytest.raises(ValueError, match="unknown transform 'rotate'"):
             coordinator.PredictGOTermsOperation().execute(session, payload, emit=_quiet)
         session.add.assert_not_called()
 

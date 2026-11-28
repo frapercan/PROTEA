@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 from uuid import UUID
 
+import numpy as np
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -263,9 +264,12 @@ class PredictGOTermsOperation:
             self._validate_inputs(session, p)
         )
         _refuse_donors_the_cut_does_not_declare(session, p)
-        # Read and verified once here, before any batch exists, so a space the
-        # search cannot run is refused whole and the receipt records its values.
+        # Read, verified and built on no rows once here, before the set exists, so a space
+        # the search cannot run (or a transform its statistics cannot build) is refused
+        # whole, not by every batch, and the receipt records the statistics' values.
         space = search_space(session, p)
+        if space is not None:
+            space.apply(np.empty((0, space.d), dtype=np.float32))
         self._emit_start(emit, p, config.model_name)
         dispatch = _RerankerDispatch(
             single=self._resolve_reranker_binding(session, p, emit),

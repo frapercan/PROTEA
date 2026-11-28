@@ -1072,10 +1072,14 @@ verified against the row's sha256 and read once per process
   identity carries the transform's name (NULL for a search in the configuration's
   own space), so the window panel and the graph panels' levels tell a raw and a
   transformed arm of one model apart.
-- **Refused** by the coordinator before any batch exists, and by a batch too: a
-  sparse bank, which has no dense copy to map; ``compute_v6_features``, whose PCA
-  state is fitted once per configuration on the raw space; an annotation set no
-  photo loaded; and a cut without statistics for the configuration.
+- **Refused** by the coordinator before the prediction set is written, and by a
+  batch too: a sparse bank, which has no dense copy to map;
+  ``compute_v6_features``, whose PCA state is fitted once per configuration on
+  the raw space; an annotation set no photo loaded; a cut without statistics for
+  the configuration; and a transform its statistics cannot build, since the
+  coordinator builds it once on no rows: a name this revision does not run, a
+  singular shrunk covariance under ``whiten`` and a dimension without variance
+  under ``standardize``.
 
 Reference cache
 ~~~~~~~~~~~~~~~
