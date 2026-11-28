@@ -264,6 +264,14 @@ class TestWhatADeclarationMaySay:
         )
         assert declared.record()["choice_pick_job_id"] == _PICK
 
+    def test_a_missing_label_is_asked_for_by_the_listed_labels_and_the_built_forms(self) -> None:
+        with pytest.raises(ValidationError) as refused:
+            _declare(rung="homology_vote", role="axis")
+        assert (
+            "names its label (one of ['channels'] or the forms "
+            "['breadth_(experimental|experimental_or_reviewed|plus_curated_inference)'])"
+        ) in str(refused.value)
+
 
 class TestTheDeclarationOnTheTwoOperations:
     def test_a_role_on_a_reading_and_a_variant_on_a_comparison_are_refused(self) -> None:

@@ -325,7 +325,9 @@ class LadderDeclaration(BaseModel):
             if rule.required:
                 raise ValueError(
                     f"a {kind} of rung {self.rung!r} names its label (one of "
-                    f"{list(rule.labels) or list(rule.patterns)})"
+                    f"{list(rule.labels)}"
+                    + (f" or the forms {list(rule.patterns)}" if rule.patterns else "")
+                    + ")"
                 )
             return
         if not rule.required:
