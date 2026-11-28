@@ -88,10 +88,10 @@ def _stored_path(
 
 
 def _fit_path(
-    tmp_path: Path, frame: grid.EvaluatorInputs, scores: pa.Table, **kwargs: Any
+    tmp_path: Path, frame: grid.EvaluatorInputs, scores: pa.Table, *, ancestry: Any
 ) -> dict[str, bytes]:
     """What evaluate_to_grid gives for in-memory scores, written with the evaluator's footer."""
-    evaluation = grid.evaluate_to_grid(scores, frame, tmp_path / "fit", **kwargs)
+    evaluation = grid.evaluate_to_grid(scores, frame, tmp_path / "fit", ancestry=ancestry)
     ctx = _context(frame, tmp_path / "fit", tmp_path / "fit" / "predictions")
     out: dict[str, bytes] = {}
     for setting in grid.SETTINGS:
@@ -108,7 +108,7 @@ class TestOnePathToTheGrid:
     ) -> None:
         frame = write_frame(tmp_path / "frame")
         stored = _stored_path(tmp_path, frame, raw_scores(), monkeypatch)
-        fitted = _fit_path(tmp_path, frame, raw_scores())
+        fitted = _fit_path(tmp_path, frame, raw_scores(), ancestry=None)
         assert stored == fitted
 
     def test_the_order_restoration_then_rendering_then_grid_is_the_stored_restored_set(
@@ -121,8 +121,15 @@ class TestOnePathToTheGrid:
         assert stored == fitted
         # The fixture's set is not consistent, so restoration has something to do:
         # without it the grid the evaluator reads is another one.
-        unrestored = _fit_path(tmp_path / "raw", frame, raw_scores())
+        unrestored = _fit_path(tmp_path / "raw", frame, raw_scores(), ancestry=None)
         assert unrestored != fitted
+
+    def test_a_fit_says_whether_its_scores_are_restored(self, tmp_path: Path) -> None:
+        """No default: a grid of unrestored scores is asked for by name, never by omission."""
+        frame = write_frame(tmp_path / "frame")
+        with pytest.raises(TypeError, match="keyword-only argument: 'ancestry'"):
+            grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "fit")  # type: ignore[call-arg]
+        assert not (tmp_path / "fit").exists()
 
     def test_the_rendering_is_four_decimals_ordered_by_protein_and_term(self) -> None:
         rendered = grid.render_scores(
@@ -158,7 +165,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
     @pytest.fixture()
     def evaluated(self, tmp_path: Path) -> tuple[grid.GridEvaluation, Path]:
         frame = write_frame(tmp_path / "frame")
-        evaluation = grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "fit")
+        evaluation = grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "fit", ancestry=None)
         ctx = _context(frame, tmp_path / "fit", tmp_path / "fit" / "predictions")
         for setting in grid.SETTINGS:
             artifact = evaluation.grids[setting]

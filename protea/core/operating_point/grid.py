@@ -13,11 +13,12 @@ drift; a fixture holds them byte-identical (``tests/test_operating_point_grid.py
 **The order of a written score.** A fit's scores pass, in this order, through
 its fitted map, the hierarchy restoration of
 :mod:`protea.core.operating_point.hierarchy` (when the caller gives the window's
-ancestry), the evaluator's rendering (``'%.4f' % score``, the file cafaeval
-reads, :data:`SCORE_RENDERING`) and then the grid. Rendering is monotone, so it
-keeps every order the restoration made; it has to happen before the grid,
-because a threshold declared on unrendered scores can sit one grid step away
-from the one the evaluator would read.
+ancestry; the caller always says, with None for scores written as they are),
+the evaluator's rendering (``'%.4f' % score``, the file cafaeval reads,
+:data:`SCORE_RENDERING`) and then the grid. Rendering is monotone, so it keeps
+every order the restoration made; it has to happen before the grid, because a
+threshold declared on unrendered scores can sit one grid step away from the one
+the evaluator would read.
 
 **What is read off a grid.** :func:`metric_curves` computes, from the
 per-protein rows of one cell in one weighting, every metric cafaeval reports at
@@ -254,17 +255,21 @@ def evaluate_to_grid(
     inputs: EvaluatorInputs,
     workdir: str | Path,
     *,
-    ancestry: Ancestry | None = None,
+    ancestry: Ancestry | None,
     settings: Sequence[str] = SETTINGS,
 ) -> GridEvaluation:
     """Score in-memory scores as the evaluator scores a stored set, to the per-protein grid.
 
     ``scores`` holds :data:`SCORE_COLUMNS` with a float score, after the
-    caller's fitted map. With ``ancestry`` the scores are restored
+    caller's fitted map. ``ancestry`` is keyword-only and has no default: with
+    the window's ancestry the scores are restored
     (:func:`protea.core.operating_point.hierarchy.restore`) before they are
-    rendered; then they are rendered (:func:`render_scores`), written where
-    cafaeval reads them, and each setting is evaluated
-    (:func:`evaluate_setting`) and flattened to its grid
+    rendered, and with None, which the caller writes out, they are scored as
+    they are (a raw literal set, which LAFA scores under ``fill``). A fit that
+    could leave it out could declare its threshold on a grid of unrestored
+    scores without a word on its call. Then the scores are rendered
+    (:func:`render_scores`), written where cafaeval reads them, and each setting
+    is evaluated (:func:`evaluate_setting`) and flattened to its grid
     (:func:`~protea.core.operations._run_cafa_grid_artifact.grid_rows_from_sink`).
     """
     if ancestry is not None:
