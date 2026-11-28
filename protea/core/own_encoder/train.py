@@ -321,7 +321,7 @@ def resume_or_start(
 
     A start writes the encoder it starts from: the untrained twin, or the
     pretrained target encoder a fine-tune continues. A resumed job must keep the
-    first job's plan, seed, corpus and start (``identity``).
+    first job's plan, seed, corpus, lexicon and start (``identity``).
     """
     path = _state_path(run)
     if not path.exists():
@@ -331,18 +331,21 @@ def resume_or_start(
     state = torch.load(path, map_location=run.device, weights_only=False)
     if state.get("identity") != identity:
         raise CorpusRefused(
-            "a resumed run must keep its plan, its seed, its corpus and its initial encoder"
+            "a resumed run must keep its plan, its seed, its corpus, its lexicon and its "
+            "initial encoder"
         )
     _load_modules(model, state)
     optimizer.load_state_dict(state["optimizer"])
     return Progress(**state["progress"])
 
 
-def _pretrained(run: TrainRun, model: Model) -> dict[str, Any] | None:
+def _pretrained(run: TrainRun, model: Model, lexicon_sha256: str) -> dict[str, Any] | None:
     """A fine-tune's start: the pretrained encoder's last state, loaded into ``model``.
 
-    The folder must hold a complete training whose ``state.pt`` is the state that
-    wrote its ``encoder.npz``; what the record says of that encoder is returned.
+    The folder must hold a complete training that read the themes of the run's own
+    lexicon (``lexicon_sha256``: a theme id means nothing under another lexicon)
+    and whose ``state.pt`` is the state that wrote its ``encoder.npz``; what the
+    record says of that encoder is returned.
     """
     if run.initial_encoder is None:
         return None
@@ -352,6 +355,10 @@ def _pretrained(run: TrainRun, model: Model) -> dict[str, Any] | None:
         raise CorpusRefused(
             f"the encoder in {folder} is {record.get('status')!r}: only a complete training "
             "is fine-tuned"
+        )
+    if record["lexicon"]["lexicon_sha256"] != lexicon_sha256:
+        raise CorpusRefused(
+            f"the encoder in {folder} was trained on another lexicon's themes than {run.lexicon}'s"
         )
     sha = file_sha256(folder / "encoder.npz")
     state = torch.load(folder / "state.pt", map_location=run.device, weights_only=False)
@@ -562,6 +569,7 @@ def _identity(run: TrainRun, record: dict[str, Any], start: dict[str, Any] | Non
         "corpus": run.corpus,
         "corpus_sha256": population["sha256"],
         "lexicon_bank_manifest_sha256": record["lexicon"]["bank_manifest_sha256"],
+        "lexicon_sha256": record["lexicon"]["lexicon_sha256"],
         "initial_encoder_sha256": start["sha256"] if start else None,
     }
 
@@ -655,7 +663,7 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
         raise CorpusRefused("no listed protein has two segments or more: nothing to train on")
     record["corpus"].update(pool=len(pool), held_out=len(held))
     model = build(run.seed).to(run.device)
-    start = _pretrained(run, model)
+    start = _pretrained(run, model, record["lexicon"]["lexicon_sha256"])
     record["load_seconds"] = round(time.monotonic() - loaded, 1)
     identity = _identity(run, record, start)
     with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:

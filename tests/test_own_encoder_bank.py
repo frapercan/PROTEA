@@ -364,6 +364,7 @@ def test_a_sigterm_ends_the_job_at_the_next_step_with_its_state_saved(
     assert record["jobs"][-1]["ended_by"] == "signal"
     state = torch.load(tmp_path / "encoder" / "state.pt", weights_only=False)
     assert state["progress"]["step"] == 1 and state["progress"]["jobs"] == record["jobs"]
+    assert state["identity"]["lexicon_sha256"] == record["lexicon"]["lexicon_sha256"]
     assert signal.getsignal(signal.SIGTERM) == previous
 
 
@@ -400,8 +401,34 @@ def test_a_fine_tune_starts_from_the_pretrained_encoder_and_is_a_configuration_o
         _run(tmp_path, photos, "halfway", max_steps=1, initial_encoder=start), _quiet
     )
     assert stopped["status"] == "stopped"
-    with pytest.raises(CorpusRefused, match="keep its plan, its seed, its corpus and its initial"):
+    with pytest.raises(CorpusRefused, match="its corpus, its lexicon and its initial encoder"):
         train.train_pass(_run(tmp_path, photos, "halfway", max_steps=2), _quiet)
+
+
+def test_a_fine_tune_refuses_a_start_trained_on_another_lexicons_themes(tmp_path: Path) -> None:
+    bank = _bank(tmp_path)
+    pretrained = _run(tmp_path, bank, "pretrained", plan_minutes=1e-6)
+    train.train_pass(pretrained, _quiet)
+    # A second lexicon's cut of the same population: the same shards, another lexicon.
+    other = bank / "lexicon" / "lexico-other"
+    shutil.copytree(bank / "lexicon" / LEXICON, other)
+    manifest = read_record(other / "lexicon-bank.json")
+    write_record(
+        other / "lexicon-bank.json",
+        {**manifest, "name": "lexico-other", "lexicon_sha256": "f" * 64},
+    )
+    tune = _run(
+        tmp_path,
+        bank,
+        "tuned",
+        lexicon="lexico-other",
+        plan_minutes=1e-6,
+        initial_encoder=pretrained.out,
+    )
+    with pytest.raises(CorpusRefused, match="another lexicon's themes than lexico-other's"):
+        train.train_pass(tune, _quiet)
+    assert not (tune.out / "own-encoder.json").exists()
+    assert not (tune.out / "state.pt").exists()
 
 
 def test_a_fine_tune_needs_a_complete_encoder_and_the_state_that_wrote_it(tmp_path: Path) -> None:
