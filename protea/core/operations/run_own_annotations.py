@@ -355,15 +355,6 @@ def read_own(
     return OwnRead(targets, declared, rows)
 
 
-def read_targets(
-    session: Session, eset: EvaluationSet
-) -> tuple[list[str], list[tuple[str, int, float, dict[str, Any]]]]:
-    """The window's targets and every row of their own reconciled non-experimental terms."""
-    _, photo = resolve(session, str(eset.id))
-    read = read_own(session, eset, photo)
-    return read.targets, read.rows
-
-
 def lafa_positives(
     session: Session,
     eset: EvaluationSet,
