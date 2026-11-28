@@ -8,7 +8,10 @@ the tolerance (the first twenty of each). It exits 1 when the term sets differ o
 score differs by more than the tolerance, outside the pairs named as departures.
 
 * ``--vector``: a term frequency set gives every target one vector; compare the oracle's
-  first target's vector with the set's (and check every target of the set holds it).
+  first target's vector with the set's (and check every target of the set holds it). A
+  score the oracle writes above 1 is compared as 1, and counted: over the roots' counts
+  democafa scores a term held by more proteins than its root above 1, and the literal
+  writes it as 1, its recorded departure.
 * ``--drop-roots``: leave the three roots out of both sides.
 * ``--close-under <evaluation set id>``: name the oracle's terms under the window's t0
   ontology and close them upwards, scores carried as the largest over the descendants,
@@ -143,6 +146,9 @@ def main(argv: list[str]) -> int:
         mine, differing = as_vector(ours)
         print(f"targets of the set whose vector differs from the first's: {differing}")
         oracle_vector, _ = as_vector(theirs)
+        above = sum(1 for score in oracle_vector.values() if score > 1.0)
+        print(f"oracle scores above 1, compared as 1 (the literal's departure): {above}")
+        oracle_vector = {term: min(score, 1.0) for term, score in oracle_vector.items()}
         return report(mine, oracle_vector, args.tolerance, set()) or (1 if differing else 0)
     return report(ours, theirs, args.tolerance, departures)
 

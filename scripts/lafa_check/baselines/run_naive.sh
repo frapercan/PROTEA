@@ -18,7 +18,8 @@
 #     <targets.txt> <democafa_package checkout>
 #
 # then compare the literal set with naive.tsv: every score within 1e-7 (democafa writes
-# float32) and the same term set, one vector for every target:
+# float32) and the same term set, one vector for every target; a score democafa writes
+# above 1 over the roots' counts is compared as the 1 the literal writes:
 #
 #   python scripts/lafa_check/baselines/compare_with_set.py <set id> <out_dir>/naive/naive.tsv \
 #     --vector --tolerance 1e-7
