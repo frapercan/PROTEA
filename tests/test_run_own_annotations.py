@@ -9,6 +9,7 @@ writing run against Postgres, with the reconciliation stubbed in the latter the 
 from __future__ import annotations
 
 import io
+import itertools
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from protea.core._binding_rule import DESCENDANTS_STEP
 from protea.core._evaluation_graph import _load_parents_by_go_id
 from protea.core._lafa_frame_data import EndOntology
 from protea.core.code_revision import code_revision
+from protea.core.marks import MARK_RELEASE
 from protea.core.method_seal import method_identity
 from protea.core.operations import run_own_annotations as op
 from protea.core.query_population import population_of
@@ -233,6 +235,37 @@ def test_the_channels_are_own_channels_once_and_every_one_is_the_unset_rule() ->
             op.RunOwnAnnotationsPayload.model_validate(
                 {"evaluation_set_id": window, "evidence_channels": bad}
             )
+
+
+def test_a_channel_set_whose_method_cannot_be_named_is_refused_before_it_runs() -> None:
+    """Every set the payload admits has a method on either frame, at the latest cut a photo has.
+
+    The method row is made from the spec (``ensure_method``), whose short name is the
+    code and the cut in at most 64 characters (ADR-D58): a set that passed the payload
+    and failed there would have read its window for nothing.
+    """
+    window = "4228a366-3dc4-4c30-b4a4-287482a59edf"
+    photo = SimpleNamespace(
+        id=uuid.uuid4(),
+        cut_release=MARK_RELEASE,
+        ontology_snapshot_id=uuid.uuid4(),
+        manifest_sha256="a" * 64,
+    )
+    refused = []
+    for size in range(1, len(op.OWN_CHANNELS)):
+        for channels in itertools.combinations(op.OWN_CHANNELS, size):
+            payload = {"evaluation_set_id": window, "evidence_channels": list(channels)}
+            try:
+                for profile in (None, "own_graph"):
+                    method_short_name(op.method_spec(photo, profile, channels))  # type: ignore[arg-type]
+            except ValueError:
+                refused.append(channels)
+                with pytest.raises(ValidationError, match="too long for ADR-D58"):
+                    op.RunOwnAnnotationsPayload.model_validate(payload)
+            else:
+                op.RunOwnAnnotationsPayload.model_validate(payload)
+    # Two sets fail on every frame and two more on LAFA's alone: six methods, four sets.
+    assert len(refused) == 4
 
 
 def test_unset_channels_keep_the_method_and_a_channel_set_is_a_method_of_its_own() -> None:

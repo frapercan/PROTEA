@@ -69,6 +69,7 @@ from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPaylo
 from protea.core.count_map.inputs import ROOTS
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evaluation import _EXP_CODES
+from protea.core.marks import MARK_RELEASE
 from protea.core.method_write import (
     DeclaredTargets,
     SetContext,
@@ -87,6 +88,7 @@ from protea.infrastructure.orm.models.annotation.annotation_set import Annotatio
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import SHORT_NAME_MAX
 
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)
@@ -126,7 +128,9 @@ class RunOwnAnnotationsPayload(ProteaPayload, frozen=True):
 
     ``evidence_channels`` unset, or naming every own channel, is today's rule: every
     channel but the truth and no_data. The channels are kept in the order of
-    ``CHANNELS``, so two orders of one list are one method.
+    ``CHANNELS``, so two orders of one list are one method. A set whose method would
+    have a short name longer than ADR-D58's 64 characters is refused here, before
+    anything runs, rather than when the method row is made.
     """
 
     evaluation_set_id: str
@@ -154,7 +158,19 @@ class RunOwnAnnotationsPayload(ProteaPayload, frozen=True):
                 f"only {list(OWN_CHANNELS)}; the truth is the window's and no_data is no knowledge"
             )
         ordered = [c for c in OWN_CHANNELS if c in v]
-        return None if len(ordered) == len(OWN_CHANNELS) else ordered
+        if len(ordered) == len(OWN_CHANNELS):
+            return None
+        # The method's short name is its code and its cut (method_short_name). Neither the
+        # window's frame nor its cut is known here, so the longest is asked for: the code
+        # of either frame at the mark, the latest cut a photo can have.
+        names = [f"{method_code(lafa, ordered)}-{MARK_RELEASE}" for lafa in (False, True)]
+        longest = max(names, key=len)
+        if len(longest) > SHORT_NAME_MAX:
+            raise ValueError(
+                f"evidence_channels {ordered} name a method too long for ADR-D58: its short name "
+                f"would be {longest!r}, {len(longest)} characters, and one holds {SHORT_NAME_MAX}"
+            )
+        return ordered
 
 
 class OwnRows(NamedTuple):
