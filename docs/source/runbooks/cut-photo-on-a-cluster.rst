@@ -43,7 +43,7 @@ Rules the scripts assume
   first and read from the shared scratch.
 - **Only code is shipped.** ``send_builder_code.sh`` sends the files listed in
   ``deploy/cluster/builder_files.txt`` from a commit, never the working tree: the
-  two job scripts and the import closure of the two tools, and
+  job scripts, ``fetch_source.sh`` and the import closure of their tools, and
   ``tests/test_cluster_builder_files.py`` fails when that list stops being the
   closure. The closure needs the standard library and
   pyarrow only; the cluster provides a Python with pyarrow, passed as the first
@@ -81,7 +81,7 @@ Steps
    The files land in ``<code-root>/<short revision>``: that directory is the
    ``CODE_DIR`` of both jobs, and its ``deploy/cluster/`` holds the job scripts of
    the same revision, which is where steps 3 and 4 submit them from.
-   ``fetch_source.sh`` runs on the login node and is copied there by hand.
+   ``fetch_source.sh`` is shipped with them and runs from there on the login node.
 
 2. **Fetch the sources** (on the login node, each with ``nohup``)::
 

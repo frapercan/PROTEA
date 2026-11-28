@@ -100,6 +100,8 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
         "deploy/cluster/uniref50_prepare.sh",
+        # Not a job: the login node's download, which the runbooks run from the shipped code.
+        "deploy/cluster/fetch_source.sh",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
