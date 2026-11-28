@@ -1066,7 +1066,10 @@ verified against the row's sha256 and read once per process
   statistics' id and sha256, ``n``, ``d``, the Ledoit-Wolf shrinkage and the
   count of leading directions a removal takes out: ``floor(d / 100)`` under
   ``remove_dominant_directions_fixed_count``, the scree elbow's otherwise) only
-  when a space was declared; the method seal classifies it as identity.
+  when a space was declared; the method seal classifies it as identity. The
+  prediction set's description says the transform and the statistics row's id
+  after its donor sentences, and reads as before for a search in the
+  configuration's own space.
 - **The surfaces** name the space under ``search_space``: the window summary's
   arm and the receipt endpoint's search block carry the block, and the shared arm
   identity carries the transform's name (NULL for a search in the configuration's

@@ -650,3 +650,30 @@ class TestTheReceiptNamesTheSpace:
         assert assert_one_axis(
             ["embedding_transform"], row({**whiten, **recorded}), row({**raw, **recorded})
         ) == ("embedding_transform",)
+
+
+def test_the_sets_description_names_the_space_it_was_searched_in() -> None:
+    """The description ends by naming the transform and the statistics row that defines it.
+
+    A run in the configuration's own space names none, and its description still
+    ends at "per entry.", as every set's did before a search could run in a
+    declared space.
+    """
+    from protea.core.operations.predict_go_terms import _coordinator as coordinator
+
+    def described(transform: str | None, space: SearchSpace | None) -> str:
+        p = PredictGOTermsPayload(
+            embedding_config_id=str(CFG),
+            annotation_set_id=str(ANN),
+            ontology_snapshot_id=str(ANN),
+            embedding_transform=transform,
+        )
+        made = coordinator._new_prediction_set(p, (CFG, ANN, ANN), 7, uuid.uuid4(), space)
+        return str(made.description)
+
+    sentence = f" Searched in the whiten space of statistics {STATISTICS}."
+    whitened = described("whiten", _space("whiten", _parameters(_sample(400, 16))))
+    own = described(None, None)
+    assert whitened.endswith(sentence)
+    assert own.endswith("per entry.")
+    assert whitened == own + sentence

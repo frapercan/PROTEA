@@ -158,6 +158,15 @@ def _space_bit(transform: str | None) -> list[str]:
     return [] if not transform else [f"space={transform}"]
 
 
+def _space_sentence(space: SearchSpace | None) -> str:
+    """The declared search space and the statistics row that defines it, as the set's description says them."""
+    return (
+        ""
+        if space is None
+        else f" Searched in the {space.transform} space of statistics {space.statistics_id}."
+    )
+
+
 def _new_prediction_set(
     p: PredictGOTermsPayload,
     ids: tuple[Any, Any, Any],
@@ -178,7 +187,7 @@ def _new_prediction_set(
         description=(
             f"Nearest-neighbour transfer from embedding configuration {embedding_config_id} "
             f"over annotation set {annotation_set_id}, {queries} queries, at most "
-            f"{p.limit_per_entry} per entry.{_donor_sentences(p)}"
+            f"{p.limit_per_entry} per entry.{_donor_sentences(p)}{_space_sentence(space)}"
         ),
         job_id=parent_job_id,
         producer_git_sha=code_revision(),
