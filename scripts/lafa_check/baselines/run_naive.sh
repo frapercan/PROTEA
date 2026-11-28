@@ -6,7 +6,9 @@
 # with the workflow's -sgc 'Experimental,IC,TAS' and no propagation, and naive.py scores the
 # targets with --n_terms 1500. The baselines' scripts are not in democafa's installed package
 # (their helpers and config.yaml are left out of it), so they run from a checkout of
-# democafa_package at 1102e34, which is checked. At that commit retrieve_terms writes a
+# democafa_package at 1102e34, which is checked; filter_gaf and retrieve_terms, which the
+# package does ship, run from that checkout too (PYTHONPATH), so both halves are 1102e34
+# whatever democafa the oracle's python has installed. At that commit retrieve_terms writes a
 # fourth column (the row's date) that naive.py refuses ("Expected 3 columns"), so the date
 # is cut before naive.py reads the file; the Naive never reads it. It reads files only: no
 # store, no secrets. Run it in a unit:
@@ -33,10 +35,11 @@ T0="$OUT/inputs/t0"
 W="$OUT/naive"
 mkdir -p "$W"
 cd "$W"
-"$PY" -m democafa.datacollection.filter_gaf -a "$T0/goa_uniprot_all.gaf.gz" \
-  -q "$T0/uniprot_sprot.fasta.gz" -o "$W/goa_uniprot_sprot.gaf.gz"
-"$PY" -m democafa.datacollection.retrieve_terms --annot "$W/goa_uniprot_sprot.gaf.gz" \
-  -sgc 'Experimental,IC,TAS' -g "$T0/go-basic.obo" --tsv "$W/train_terms.tsv"
+PYTHONPATH="$SOURCE" "$PY" -m democafa.datacollection.filter_gaf \
+  -a "$T0/goa_uniprot_all.gaf.gz" -q "$T0/uniprot_sprot.fasta.gz" -o "$W/goa_uniprot_sprot.gaf.gz"
+PYTHONPATH="$SOURCE" "$PY" -m democafa.datacollection.retrieve_terms \
+  --annot "$W/goa_uniprot_sprot.gaf.gz" -sgc 'Experimental,IC,TAS' -g "$T0/go-basic.obo" \
+  --tsv "$W/train_terms.tsv"
 cut -f1-3 "$W/train_terms.tsv" > "$W/train_terms_three_columns.tsv"
 # naive.py reads its config.yaml from where it runs, and its queries from a .txt file.
 cp "$BASELINES/naive_container/config.yaml" "$W/config.yaml"
