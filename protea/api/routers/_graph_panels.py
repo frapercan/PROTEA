@@ -64,6 +64,10 @@ _SCORED_BUCKETS: frozenset[str] = frozenset({"nk", "lk", "pk"})
 _LEVEL_FIELDS: tuple[str, ...] = (
     "scoring_name",
     "embedding_name",
+    # The space the search ran in: a raw and a whitened search of one model
+    # retrieve different neighbours. None when the search ran in the
+    # configuration's own space, so such a level is named as it always was.
+    "search_space",
     # Three quantities used to arrive here under this one name, and two of them
     # rendered identically: a cut at k-position 10 and a retrieval depth of 10
     # were both the string '10'. The column now says which quantity it is, so

@@ -126,6 +126,30 @@ describe("the names people read", () => {
     ).toBe(true);
   });
 
+  it("tells a raw and a whitened search of one model apart", () => {
+    const space = {
+      name: "whiten",
+      statistics_id: "5f0c2b1e-0000",
+      statistics_sha256: "e".repeat(64),
+      n: 500211,
+      d: 1280,
+      shrinkage: 0.0125,
+      removed_directions: 4,
+    };
+    const whitened = result("w", { search_space: space });
+    const raw = result("r");
+    expect(armModel(whitened)).toBe("ESM-2 650M · whiten");
+    expect(armModel(raw)).toBe("ESM-2 650M");
+    expect(armShort(whitened)).toBe("650M · whiten emb k=30");
+    expect(modelsOf([raw, whitened])).toEqual(["ESM-2 650M", "ESM-2 650M · whiten"]);
+    expect(sameExclusion(raw.arm, whitened.arm)).toBe(false);
+    expect(sameExclusion(raw.arm, result("old", { search_space: null }).arm)).toBe(true);
+    expect(sameExclusion(whitened.arm, result("again", { search_space: { ...space } }).arm)).toBe(true);
+    // The statistics of another cut define another space, whatever the transform.
+    const elsewhere = result("cut", { search_space: { ...space, statistics_sha256: "f".repeat(64) } });
+    expect(sameExclusion(whitened.arm, elsewhere.arm)).toBe(false);
+  });
+
   it("names the channels as people do", () => {
     expect(channelsLabel(null)).toBeNull();
     expect(channelsLabel([])).toBeNull();

@@ -5,7 +5,7 @@ artefact keys and digests included, to show nine numbers a row: about 11 KB a
 result, 4.5 MB at the 420 results of a batch. The panel needs less and needs it
 side by side: what each arm is (model, scoring, method, how many neighbours it
 read, whether a target's own sequence could vote, who could donate and through
-which evidence channels, how its scores were read),
+which evidence channels, the space its search ran in, how its scores were read),
 the f_micro_w of each cell with the threshold it peaks at and whether that
 threshold is the grid's edge, and the strata profiles the stratification left
 on the result (``results["strata"]``). One query gives all of it.
@@ -66,6 +66,8 @@ _SUMMARY = text(
            donor_set.name AS donor_set_name,
            coalesce(cand.meta -> 'donor_policy' -> 'evidence_channels',
                     ps.meta -> 'donor_policy' -> 'evidence_channels') AS donor_channels,
+           coalesce(cand.meta -> 'embedding_transform',
+                    ps.meta -> 'embedding_transform') AS search_space,
            j.payload ->> 'score_reading' AS job_reading
     FROM evaluation_result r
     JOIN prediction_set ps ON ps.id = r.prediction_set_id
@@ -194,6 +196,8 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
             # level and a channel set of one model are arms of their own too.
             "donor_set": _donor_set(row),
             "evidence_channels": row.get("donor_channels"),
+            # The receipt's block of the space its search ran in; None for its own.
+            "search_space": row.get("search_space"),
             "reading": (results.get("reading") or {}).get("score_reading")
             or row["job_reading"]
             or "raw",

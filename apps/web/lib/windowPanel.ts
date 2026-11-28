@@ -57,6 +57,18 @@ export type PanelArm = {
    *  nobody ("accession"), or nobody once the asked depth was retrieved
    *  ("accession_after_retrieval", LAFA's search). Null when the run left the rule to the flag. */
   self_exclusion?: string | null;
+  /** The space its search ran in, as its receipt records it (``embedding_transform``): the
+   *  transform, and the statistics of the configuration's space at the cut that define it.
+   *  Null when it searched the configuration's own space. */
+  search_space?: {
+    name: string;
+    statistics_id: string;
+    statistics_sha256: string;
+    n: number;
+    d: number;
+    shrinkage: number;
+    removed_directions: number;
+  } | null;
   reading: string;
   /** Null when the window's ends are not releases or the arm names no producer. */
   leak?: LeakVerdict | null;
@@ -193,10 +205,11 @@ export function donorSetLabel(set: PanelArm["donor_set"]): string | null {
 
 /**
  * The model as the panel tells arms apart: the PLM, "exp" when its donors were
- * experimental annotations only, and the donor set and the channels it was
- * restricted to. Keyed by the PLM alone, two donor policies of one model drew as
- * one series and filtered as one model (2026-11-25); a breadth level or a channel
- * set is a donor policy too.
+ * experimental annotations only, the donor set and the channels it was
+ * restricted to, and the transform of the space its search ran in. Keyed by the
+ * PLM alone, two donor policies of one model drew as one series and filtered as
+ * one model (2026-11-25); a breadth level or a channel set is a donor policy
+ * too, and a raw and a whitened search of one model are two series as well.
  */
 export function armModel(r: SummaryResult): string {
   const parts = [modelName(r.arm.model)];
@@ -205,6 +218,7 @@ export function armModel(r: SummaryResult): string {
   if (set) parts.push(set);
   const channels = channelsLabel(r.arm.evidence_channels);
   if (channels) parts.push(channels);
+  if (r.arm.search_space) parts.push(r.arm.search_space.name);
   return parts.join(" · ");
 }
 
@@ -224,14 +238,20 @@ export function armLabel(r: SummaryResult): string {
   return parts.join(" · ");
 }
 
-/** Two arms that differ only in who left with the query, or in who could donate, are two arms. */
+/**
+ * Two arms that differ only in who left with the query, in who could donate, or in
+ * the space their search ran in (its transform and the statistics that define it,
+ * as the platform's cache tells two spaces apart) are two arms.
+ */
 export function sameExclusion(a: SummaryResult["arm"], b: SummaryResult["arm"]): boolean {
   return (
     a.exclude_self === b.exclude_self &&
     (a.self_exclusion ?? null) === (b.self_exclusion ?? null) &&
     (a.donors ?? null) === (b.donors ?? null) &&
     (a.donor_set?.id ?? null) === (b.donor_set?.id ?? null) &&
-    (a.evidence_channels ?? []).join(",") === (b.evidence_channels ?? []).join(",")
+    (a.evidence_channels ?? []).join(",") === (b.evidence_channels ?? []).join(",") &&
+    (a.search_space?.name ?? null) === (b.search_space?.name ?? null) &&
+    (a.search_space?.statistics_sha256 ?? null) === (b.search_space?.statistics_sha256 ?? null)
   );
 }
 

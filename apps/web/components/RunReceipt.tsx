@@ -16,7 +16,7 @@
 
 import { useEffect, useState } from "react";
 
-import { channelsLabel, EXCLUSION_LABEL } from "@/lib/windowPanel";
+import { channelsLabel, EXCLUSION_LABEL, type PanelArm } from "@/lib/windowPanel";
 
 type Receipt = {
   prediction_set_id: string;
@@ -32,6 +32,9 @@ type Receipt = {
     exclude_self_neighbour?: boolean | null;
     /** The rule it left by, when the run named one; absent when the run left it to the flag. */
     self_exclusion?: string | null;
+    /** The space the search ran in: the transform and the statistics row that defines it.
+     *  Absent when it ran in the configuration's own space, as on every older receipt. */
+    search_space?: PanelArm["search_space"];
   };
   donors: {
     bank_release: string | null;
@@ -64,6 +67,22 @@ function selfExclusion(search: Receipt["search"]): string | null {
     search.self_exclusion ??
     (search.exclude_self_neighbour == null ? null : search.exclude_self_neighbour ? "sequence" : "none");
   return rule == null ? null : (EXCLUSION_LABEL[rule]?.long ?? rule);
+}
+
+/**
+ * The space the search ran in: the transform, and the statistics row that defines it by the
+ * first characters of its id and its sha256. Null when the receipt names none.
+ */
+function searchSpace(space: Receipt["search"]["search_space"]): React.ReactNode {
+  if (!space) return null;
+  return (
+    <>
+      {space.name}
+      <span className="block break-all text-[10px] text-slate-400">
+        statistics {space.statistics_id.slice(0, 8)}, sha256 {space.statistics_sha256}
+      </span>
+    </>
+  );
 }
 
 /** A value the record does not carry, drawn as absent rather than blank. */
@@ -139,6 +158,10 @@ export function RunReceipt({ predictionSetId }: { predictionSetId: string }) {
         <Field label="neighbours" value={`K = ${r.search.neighbours}`} />
         <Field label="distance" value={r.search.metric} />
         <Field label="search" value={r.search.backend} />
+        <Field
+          label="search space"
+          value={searchSpace(r.search.search_space) ?? (r.has_receipt ? "none" : null)}
+        />
         <Field
           label="donor bank"
           value={

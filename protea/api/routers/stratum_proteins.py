@@ -270,6 +270,7 @@ def _response(
             "embedding_name": arm["embedding_name"],
             "scoring_name": arm["scoring_name"],
             "donor_policy": arm["donor_policy"],
+            "search_space": arm["search_space"],
             "depth": arm["depth"],
             "metric": arm["metric"],
         },

@@ -194,6 +194,10 @@ def _payload(
             # which rule when the run named one; absent on older receipts.
             "exclude_self_neighbour": receipt.get("exclude_self_neighbour"),
             "self_exclusion": receipt.get("self_exclusion"),
+            # The space the search ran in: the transform, and the statistics row
+            # that defines it by id and sha256. Absent when the search ran in the
+            # configuration's own space, as on every receipt before it existed.
+            "search_space": receipt.get("embedding_transform"),
         },
         "donors": {
             "bank_release": row["bank_release"],

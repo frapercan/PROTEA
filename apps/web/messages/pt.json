@@ -279,6 +279,7 @@
     "loading": "A ler a célula…",
     "anyBand": "painel inteiro",
     "unrecorded": "sem registo",
+    "ownSearchSpace": "o espaço próprio da configuração",
     "axis": {
       "category": "categoria",
       "categoryHint": "A partição por conhecimento prévio. As três são populações diferentes, por isso leem-se uma de cada vez e nunca se misturam numa coluna.",
@@ -292,7 +293,7 @@
     "noArmsTitle": "Nenhum braço tem esta célula",
     "noArmsBody": "A comparação não devolveu nenhuma célula estratificada nestas coordenadas. Ou nenhum braço foi estratificado nesta categoria, ou as bandas fixadas acima nomeiam uma combinação que nenhuma execução produziu. Liberte uma banda para alargar a célula.",
     "armLabel": "Braço",
-    "armHint": "{count} braços pontuaram este painel. Partilham a recuperação e separam-se depois dela, por isso a etiqueta nomeia os campos que realmente se moveram. Só aparece uma pontuação ao lado de um braço quando as coordenadas nomeiam exatamente uma célula sua: com os eixos finos libertados, um braço tem todas as bandas do painel e uma média entre bandas promoveria a mais pequena e fácil.",
+    "armHint": "{count} braços pontuaram este painel. A etiqueta nomeia os campos que realmente se moveram. Só aparece uma pontuação ao lado de um braço quando as coordenadas nomeiam exatamente uma célula sua: com os eixos finos libertados, um braço tem todas as bandas do painel e uma média entre bandas promoveria a mais pequena e fácil.",
     "withheldShort": "(retida)",
     "cellsCovered": "{count} células",
     "withheldCell": "Esta célula fica abaixo do piso de população desta execução, com {count} proteínas. É mostrada e marcada em vez de escondida, mas não é um número para citar.",
@@ -301,6 +302,7 @@
       "k": "profundidade",
       "scoring_name": "pontuação",
       "donor_policy": "política de dadores",
+      "search_space": "espaço de busca",
       "metric": "métrica"
     },
     "panelPopulation": "painel",

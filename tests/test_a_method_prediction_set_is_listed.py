@@ -211,6 +211,21 @@ class TestTheReceipt:
             None,
         )
 
+    def test_the_search_names_the_space_it_ran_in(self) -> None:
+        """The receipt's block as it was recorded, and nothing for a search in the own space."""
+        block = {
+            "name": "whiten",
+            "statistics_id": "5f0c2b1e-0000-4000-8000-000000000001",
+            "statistics_sha256": "e" * 64,
+            "n": 500_211,
+            "d": 1280,
+            "shrinkage": 0.0125,
+            "removed_directions": 4,
+        }
+        out = receipts._payload(self._row(), {"embedding_transform": block}, None, None)
+        assert out["search"]["search_space"] == block
+        assert receipts._payload(self._row(), {}, None, None)["search"]["search_space"] is None
+
 
 class TestTheStrataArms:
     def _arm(self, *, model: str, config: str | None, method: str | None) -> dict[str, Any]:
@@ -255,6 +270,7 @@ class TestTheStrataArms:
             "k": 30,
             "scoring_name": None,
             "donor_policy": "permissive",
+            "search_space": None,
             "metric": None,
         }
         session = MagicMock()

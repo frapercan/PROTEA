@@ -278,6 +278,7 @@
     "loading": "Leyendo la celda…",
     "anyBand": "panel entero",
     "unrecorded": "sin registrar",
+    "ownSearchSpace": "el espacio propio de la configuración",
     "axis": {
       "category": "categoría",
       "categoryHint": "La partición por conocimiento previo. Las tres son poblaciones distintas, así que se leen de una en una y nunca se mezclan en una columna.",
@@ -291,7 +292,7 @@
     "noArmsTitle": "Ningún brazo tiene esta celda",
     "noArmsBody": "La comparación no devolvió ninguna celda estratificada en estas coordenadas. O ningún brazo se ha estratificado en esta categoría, o las bandas fijadas arriba nombran una combinación que ninguna ejecución produjo. Libera una banda para ensanchar la celda.",
     "armLabel": "Brazo",
-    "armHint": "{count} brazos puntuaron este panel. Comparten la recuperación y se separan después de ella, así que la etiqueta nombra los campos que de verdad se movieron. Solo aparece una puntuación junto a un brazo cuando las coordenadas nombran exactamente una celda suya: con los ejes finos liberados, un brazo tiene todas las bandas del panel y una media entre bandas ascendería a la más pequeña y fácil.",
+    "armHint": "{count} brazos puntuaron este panel. La etiqueta nombra los campos que de verdad se movieron. Solo aparece una puntuación junto a un brazo cuando las coordenadas nombran exactamente una celda suya: con los ejes finos liberados, un brazo tiene todas las bandas del panel y una media entre bandas ascendería a la más pequeña y fácil.",
     "withheldShort": "(retenida)",
     "cellsCovered": "{count} celdas",
     "withheldCell": "Esta celda queda por debajo del suelo de población de esta ejecución, con {count} proteínas. Se muestra y se marca en vez de esconderse, pero no es un número para citar.",
@@ -300,6 +301,7 @@
       "k": "profundidad",
       "scoring_name": "puntuación",
       "donor_policy": "política de donantes",
+      "search_space": "espacio de búsqueda",
       "metric": "métrica"
     },
     "panelPopulation": "panel",

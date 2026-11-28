@@ -37,6 +37,13 @@ level of the exclusion by sequence, which asks deeper and drops the twins too.
 LAFA's search retrieves the asked depth and then drops the query alone, so a
 query in the pool keeps one neighbour fewer: another retriever, another level.
 
+WHY THE SEARCH SPACE IS NAMED. A search in a declared space maps the bank and
+its queries with the statistics of the configuration's space at the cut, and
+the neighbours near in the whitened space are not the raw space's: another
+retriever, another level. The column names the transform from the receipt's
+``embedding_transform`` block and is NULL without one, so every arm that
+searched its configuration's own space renders exactly as it did.
+
 WHY DEPTH IS HERE TOO. Three different quantities used to be folded into one
 column called ``depth`` by a COALESCE: ``ps.limit_per_entry``, which is the
 RETRIEVAL depth and decides which candidates were ever fetched, and
@@ -97,7 +104,9 @@ ARM_IDENTITY_COLUMNS = """
                ELSE 'unrecorded'
            END                                      AS features,
            COALESCE(left(ps.meta ->> 'code_revision', 7), 'unrecorded')
-                                                    AS code_revision"""
+                                                    AS code_revision,
+           ps.meta -> 'embedding_transform' ->> 'name'
+                                                    AS search_space"""
 
 #: A select-list fragment naming the depth a result was read at, and WHICH of
 #: the three depths that is. Expects the evaluation result aliased ``er`` and
