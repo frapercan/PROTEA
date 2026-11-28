@@ -512,6 +512,12 @@ def test_a_threshold_is_the_argmax_of_the_pooled_fitting_windows(
         )
         assert document["cells"][key]["curve"] == pytest.approx(list(hand.curve))
     assert "LK:CCO" in document["absent_cells"]
+    # The weights' meta carries the declared block itself: threshold and edge per cell.
+    assert weights.meta == {"declared_thresholds": document["declared_thresholds"]}
+    assert weights.meta["declared_thresholds"]["NK:BPO"] == {
+        "tau": declared.tau("NK:BPO"),
+        "at_grid_edge": declared.at_grid_edge["NK:BPO"],
+    }
     last = pg.get(EvaluationSet, results[-1].evaluation_set_id)
     assert weights.trained_on_annotation_set_id == last.new_annotation_set_id
     assert load_declared_threshold(pg, str(weights.id), store).taus == declared.taus

@@ -2391,7 +2391,9 @@ The artifact is a JSON document, content-addressed under
 step and, per cell, ``tau`` and ``at_grid_edge``) and, per cell, the threshold's column,
 ``f_micro_w`` and half of it, the units pooled, the pooled curve and each window's own
 threshold and value. The weights are registered as fitted on the t1 corpus of the window
-that ends last. Asking again with the same results returns the same weights.
+that ends last, and their ``meta`` carries the document's ``declared_thresholds`` block
+(per cell ``tau`` and ``at_grid_edge``). Asking again with the same results returns the
+same weights.
 
 It refuses before writing anything: a result read on a percentile scale, a window that is
 not a fitting window, two results on one window, results evaluated on different grids or

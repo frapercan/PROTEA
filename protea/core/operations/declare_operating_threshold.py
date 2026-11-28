@@ -19,7 +19,10 @@ store) carries the declared block every reader reads
 curve, the units pooled, ``F*_fit``, ``F*_fit / 2`` and the threshold's distance
 from it (where a calibrated scale would put its optimum), and each window's own
 threshold and value. The weights are registered as fitted on the latest
-window's t1 corpus, since the windows' labels chose the threshold.
+window's t1 corpus, since the windows' labels chose the threshold, and their
+``meta`` carries the document's ``declared_thresholds`` block as it is (per
+cell ``tau`` and ``at_grid_edge``), so a list of weights shows each cell's
+threshold and whether it sits at the grid's edge without reading the artifact.
 
 It refuses before writing anything: a result read on a percentile scale (a
 threshold on that scale is relative to each arm and travels nowhere), a window
@@ -205,7 +208,8 @@ def _register(
     pooled = _pooled(reads)
     if not pooled:
         raise OperatingPointRefused("no cell is scored by any of the results; nothing to declare")
-    blob = canonical_document(_document(p, reads, pooled))
+    document = _document(p, reads, pooled)
+    blob = canonical_document(document)
     sha = hashlib.sha256(blob).hexdigest()
     key = weights_service.content_key(KIND, p.name, sha, ".json")
     existing = session.execute(
@@ -218,7 +222,9 @@ def _register(
         kind=KIND,
         name=p.name,
         description=_describe(p, reads, pooled),
-        meta={"declared_thresholds": {cell: found.tau for cell, found in pooled.items()}},
+        # The block every reader reads, as the artifact holds it: per cell the
+        # threshold and whether it is the grid's first or last element.
+        meta={"declared_thresholds": document["declared_thresholds"]},
         trained_on_annotation_set_id=_latest_truth(session, reads),
     )
     return weights_service.register_by_reference(session, store, info, key, sha), pooled
