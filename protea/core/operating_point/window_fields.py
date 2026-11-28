@@ -53,15 +53,17 @@ WINDOW_VARYING_META: tuple[str, ...] = ("evaluation_set_id", "query_population")
 
 #: Inside an identity field, the subfields dated by the cut. The donor set is
 #: compared through its declared rule (:attr:`ArmAtWindow.donor_rule`), never
-#: dropped; the statistics row of a transform and the numbers read from it vary
-#: with the photo, while the transform's name does not.
+#: dropped. A transformed search records its space as ``name``,
+#: ``statistics_id``, ``statistics_sha256``, ``n``, ``d``, ``shrinkage`` and
+#: ``removed_directions``: the statistics row and the numbers read from it vary
+#: with the photo, while the transform's name and the space's dimension do not.
 WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
     "donor_policy": ("donor_set_id",),
     "embedding_transform": (
         "statistics_id",
         "statistics_sha256",
         "n",
-        "shrinkage_intensity",
+        "shrinkage",
         "removed_directions",
     ),
 }

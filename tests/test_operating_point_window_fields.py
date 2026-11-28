@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from protea.core.operating_point import window_fields
 from protea.core.operating_point.window_fields import (
     VARIES_BY_WINDOW,
     WINDOW_VARYING_PIN_ROLES,
@@ -170,3 +171,65 @@ class TestTheMasking:
 
     def test_a_single_window_is_trivially_one_arm(self) -> None:
         assert_one_arm({"only": ArmAtWindow(row=_row("only"))})
+
+
+class TestAnEmbeddingTransformVariesInItsStatistics:
+    """The space a transformed search ran in, as its record names it, at three cuts.
+
+    The record is the one a search in a declared space writes under
+    ``embedding_transform``: the transform's name, the statistics row and its
+    sha256, the population ``n``, the dimension ``d``, the Ledoit-Wolf
+    ``shrinkage`` and the directions removed. The identity is read through a
+    stand-in for the seal, so the masking is tested on that shape alone.
+    """
+
+    @staticmethod
+    def _record(window: str, **changes: Any) -> dict[str, Any]:
+        start = int(window.split("-")[0])
+        record = {
+            "name": "whiten",
+            "statistics_id": f"statistics-{window}",
+            "statistics_sha256": window * 4,
+            "n": 500_000 + start,
+            "d": 768,
+            "shrinkage": start / 10_000,
+            "removed_directions": start % 7,
+        }
+        record.update(changes)
+        return record
+
+    def _arms(
+        self, monkeypatch: pytest.MonkeyPatch, records: dict[str, dict[str, Any]]
+    ) -> dict[str, ArmAtWindow]:
+        monkeypatch.setattr(
+            window_fields,
+            "method_identity",
+            lambda row, name: {"embedding_transform": dict(row["meta"]["embedding_transform"])},
+        )
+        return {
+            window: ArmAtWindow(row=_row(window, embedding_transform=records[window]))
+            for window in _WINDOWS
+        }
+
+    def test_the_statistics_of_each_cut_are_one_arm(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        records = {window: self._record(window) for window in _WINDOWS}
+        assert_one_arm(self._arms(monkeypatch, records))
+        masked = masked_identity(self._arms(monkeypatch, records)["160-194"])
+        assert masked["embedding_transform"] == {
+            "name": "whiten",
+            "statistics_id": VARIES_BY_WINDOW,
+            "statistics_sha256": VARIES_BY_WINDOW,
+            "n": VARIES_BY_WINDOW,
+            "d": 768,
+            "shrinkage": VARIES_BY_WINDOW,
+            "removed_directions": VARIES_BY_WINDOW,
+        }
+
+    @pytest.mark.parametrize(("field", "value"), [("name", "center"), ("d", 1024)])
+    def test_another_transform_or_another_space_is_another_arm(
+        self, monkeypatch: pytest.MonkeyPatch, field: str, value: Any
+    ) -> None:
+        records = {window: self._record(window) for window in _WINDOWS}
+        records["177-205"] = self._record("177-205", **{field: value})
+        with pytest.raises(WindowArmsDiffer, match="embedding_transform"):
+            assert_one_arm(self._arms(monkeypatch, records))
