@@ -7,19 +7,24 @@ proteins with a row in the aspect), float32 scores, and the cap that zeroes ever
 score at or below the ``int(n_terms / 3)``-th largest of an aspect with
 ``np.partition``. On random rows the two agree within 1e-7 and on the same term set.
 The recipe variant is checked by hand: ``N_t / N_root``, roots out, the floor read
-on the four-decimal rendering.
+on the four-decimal rendering. And the module is a pure core: a fresh interpreter
+that cannot import sqlalchemy imports it, and the evaluator does not come with it.
 """
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from protea.core.lafa_frame import EndOntology
+from protea.core._lafa_end_ontology import EndOntology
 from protea.core.term_frequency import (
     GRID_FLOOR,
     LAFA_TERMS_PER_ASPECT,
@@ -272,3 +277,42 @@ def test_the_counts_of_the_literal_are_proteins_not_rows() -> None:
         DirectRow("C", "GO:6", "C"),
     ]
     assert lafa_direct(rows, ontology).proteins == Counter({"GO:1": 1, "GO:3": 1, "GO:6": 1})
+
+
+#: Run in a fresh interpreter, with this checkout's root as its argument: sqlalchemy
+#: cannot be found, and the core still imports, from this checkout, without the evaluator.
+_IMPORT_WITHOUT_THE_DATABASE = """
+import importlib.abc
+import sys
+
+assert "sqlalchemy" not in sys.modules, "sqlalchemy was imported before the block"
+
+
+class NoDatabase(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name.partition(".")[0] == "sqlalchemy":
+            raise ModuleNotFoundError(f"{name} is blocked")
+        return None
+
+
+sys.meta_path.insert(0, NoDatabase())
+import protea.core.term_frequency as core
+
+assert core.__file__.startswith(sys.argv[1]), core.__file__
+assert "sqlalchemy" not in sys.modules
+assert "protea.core.evaluation" not in sys.modules, "the evaluator came with the core"
+"""
+
+
+def test_the_core_imports_with_the_database_blocked() -> None:
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, "-c", _IMPORT_WITHOUT_THE_DATABASE, str(root)],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr

@@ -44,7 +44,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from protea.core.lafa_frame import EndOntology, named
+from protea.core._lafa_end_ontology import EndOntology, named
 
 #: The three roots, by the aspect each one roots.
 ROOT_OF: Mapping[str, str] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}

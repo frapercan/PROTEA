@@ -1,19 +1,21 @@
 """What LAFA's frame reads from the store: one end's ontology and one end's rows.
 
 Split from :mod:`protea.core.lafa_frame` so that every step there is a function
-of these two reads, which its tests build by hand.
+of these two reads, which its tests build by hand. The ontology's shape,
+:class:`EndOntology`, lives in :mod:`protea.core._lafa_end_ontology`, which needs
+no database, and is re-exported here.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core._lafa_end_ontology import EndOntology
 from protea.core.evidence_codes import ECO_TO_CODE, EXPERIMENTAL
 
 #: The thirteen experimental codes and the ECO ids that stand for them, which
@@ -21,23 +23,6 @@ from protea.core.evidence_codes import ECO_TO_CODE, EXPERIMENTAL
 _EXPERIMENTAL = sorted(
     EXPERIMENTAL | {eco for eco, code in ECO_TO_CODE.items() if code in EXPERIMENTAL}
 )
-
-
-@dataclass(frozen=True)
-class EndOntology:
-    """One end's ontology, read the way LAFA reads that end's go-basic.
-
-    ``live`` maps every non-obsolete id to its aspect (``P``, ``F`` or ``C``).
-    ``parents`` holds the ``is_a`` and ``part_of`` edges between two live terms
-    of one aspect, the only edges LAFA propagates through. ``alt_ids`` and
-    ``replaced_by`` are the two ways the ontology names an id it no longer uses
-    as a primary one.
-    """
-
-    live: Mapping[str, str]
-    parents: Mapping[str, frozenset[str]]
-    alt_ids: Mapping[str, str]
-    replaced_by: Mapping[str, str]
 
 
 def load_end_ontology(session: Session, snapshot_id: uuid.UUID) -> EndOntology:
@@ -149,3 +134,6 @@ def load_end_rows(
     ):
         negations[protein].add(go_id)
     return dict(positives), dict(negations)
+
+
+__all__ = ["EndOntology", "load_end_ontology", "load_end_rows"]

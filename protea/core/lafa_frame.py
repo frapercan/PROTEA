@@ -55,7 +55,8 @@ from typing import Any, NamedTuple
 from sqlalchemy.orm import Session
 
 from protea.core._binding_rule import BindingStep, drop_cafa_binding_only_f
-from protea.core._lafa_frame_data import EndOntology, load_end_ontology, load_end_rows
+from protea.core._lafa_end_ontology import EndOntology, named
+from protea.core._lafa_frame_data import load_end_ontology, load_end_rows
 from protea.core.evaluation import EvaluationData, _classify_protein_deltas
 
 #: The two commits this module was written from. Stamped on every window it
@@ -115,32 +116,6 @@ class _Walks:
                         stack.append(step)
             found = self._cache[(upward, start)] = frozenset(seen)
         return found
-
-
-def named(
-    ontology: EndOntology, go_ids: Iterable[str], counts: Counter[str], kind: str
-) -> set[str]:
-    """Step 2: each id as this end's ontology names it; what it cannot name is dropped.
-
-    The two renamings run in LAFA's order and one step each: ``alt_id`` first,
-    then ``replaced_by``. A secondary id of an obsolete term therefore reaches
-    the successor, and a successor that is itself obsolete is dropped, not
-    followed. ``counts`` gains one per renaming and per drop, under ``kind``.
-    """
-    out: set[str] = set()
-    for raw in go_ids:
-        go_id = ontology.alt_ids.get(raw, raw)
-        if go_id != raw:
-            counts[f"{kind}_renamed_alt_id"] += 1
-        successor = ontology.replaced_by.get(go_id)
-        if successor is not None:
-            go_id = successor
-            counts[f"{kind}_renamed_replaced_by"] += 1
-        if go_id in ontology.live:
-            out.add(go_id)
-        else:
-            counts[f"{kind}_dropped_not_live"] += 1
-    return out
 
 
 def _direct_terms(
