@@ -6,21 +6,19 @@ and, for global identity, the sequences' lengths. Split from
 :mod:`protea.core.operations.run_homology_transfer` so that the operation is the
 order of the steps and each read is one function its tests can replace.
 
-THE DONOR POLICY, READ AS THE PREDICT PATH READS IT. ``donor_set_id`` admits only
-the members listed in that declared set (an ``EXISTS`` on its entries);
-``evidence_channels`` admits only the rows whose channel at the cut is listed: a
-code that decides its channel alone is matched against the photo's channel table
-by code, and an electronic row is classified by ``evidence_channel_of`` with the
-member's review state at the cut (its ``superset`` flag); ``evidence_codes`` admits
-only those codes; ``exclude_reference_prefixes`` drops a row whose reference starts
-with any of them, and keeps a row with none. A member with no admitted row has no
-state and does not vote.
+THE DONOR POLICY, READ BY THE PREDICT PATH'S OWN PREDICATES. The donors and their
+rows are admitted by :mod:`protea.core.operations._donor_admission`, the one
+definition the reference pool, its aspect build and its donation loader read:
+``donor_set_id`` admits only the members listed in that declared set (an
+``EXISTS`` on its entries); a row is admitted when it is positive and passes
+``evidence_codes``, ``exclude_reference_prefixes`` and ``evidence_channels`` (each
+row's channel at the cut, read with the photo's channel table and the member's
+review state there). A member with no admitted row has no state and does not vote.
 """
 
 from __future__ import annotations
 
 import io
-import uuid
 from collections import Counter
 from collections.abc import Iterable
 from typing import Any, NamedTuple
@@ -34,12 +32,18 @@ from sqlalchemy.orm import Session
 from protea.core import lafa_frame
 from protea.core._artifact_identity import fetch_and_verify
 from protea.core._lafa_frame_data import load_end_ontology
-from protea.core.cut_photo.formats import AUTOMATIC_CODE
 from protea.core.evaluation import _EXP_CODES
+from protea.core.operations._donor_admission import (
+    ChannelSource,
+    _restrict_annotations,
+    admit_donor_set,
+)
 from protea.core.source_guards import SourceGuardError
 from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
+from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.homology_self_scores import HomologySelfScores
+from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 
 
 class TransferInputsRefused(SourceGuardError):
@@ -63,59 +67,36 @@ def target_md5s(session: Session, photo: CutPhoto, targets: Iterable[str]) -> di
     return {str(accession): str(md5) for accession, md5 in rows}
 
 
-_MEMBERS_BY_MD5 = """
-    SELECT m.accession, m.sequence_md5 FROM cut_photo_member m
-    WHERE m.photo_id = :photo AND m.sequence_md5 = ANY(:md5s)
-"""
-_IN_THE_DONOR_SET = """
-      AND EXISTS (SELECT 1 FROM query_set_entry e
-                  WHERE e.query_set_id = :donor_set AND e.accession = m.accession)
-"""
-
-
 def donors_by_md5(
     session: Session, photo: CutPhoto, md5s: Iterable[str], donor_set_id: str | None
 ) -> dict[str, list[str]]:
     """The photo's members of each sequence, in the declared donor set when one is named."""
-    sql = _MEMBERS_BY_MD5 + (_IN_THE_DONOR_SET if donor_set_id is not None else "")
-    params: dict[str, Any] = {"photo": photo.id, "md5s": sorted(set(md5s))}
-    if donor_set_id is not None:
-        params["donor_set"] = uuid.UUID(donor_set_id)
+    members = select(CutPhotoMember.accession, CutPhotoMember.sequence_md5).where(
+        CutPhotoMember.photo_id == photo.id,
+        CutPhotoMember.sequence_md5 == _any_of("md5s", md5s),
+    )
     found: dict[str, list[str]] = {}
-    for accession, md5 in session.execute(text(sql), params):
+    for accession, md5 in session.execute(
+        admit_donor_set(members, CutPhotoMember.accession, donor_set_id)
+    ):
         found.setdefault(str(md5), []).append(str(accession))
     return {md5: sorted(accessions) for md5, accessions in found.items()}
 
 
-def admitted_rows_sql(policy: DonorPolicy) -> tuple[str, dict[str, Any]]:
-    """The predicate and parameters that admit a donor's row under ``policy``."""
-    clauses: list[str] = []
-    params: dict[str, Any] = {}
-    if policy.evidence_channels is not None:
-        clauses.append(
-            "(pga.evidence_code IN (SELECT c.evidence_code FROM evidence_channel c "
-            "WHERE c.table_sha256 = :channel_table AND c.reference_class = '*' "
-            "AND c.channel = ANY(:channels)) "
-            "OR (pga.evidence_code = :electronic AND evidence_channel_of(:channel_table, "
-            "pga.evidence_code, pga.db_reference, pga.with_from, m.superset) = ANY(:channels)))"
-        )
-        params |= {"channels": list(policy.evidence_channels), "electronic": AUTOMATIC_CODE}
-    if policy.evidence_codes is not None:
-        clauses.append("pga.evidence_code = ANY(:codes)")
-        params["codes"] = list(policy.evidence_codes)
-    for i, prefix in enumerate(policy.exclude_reference_prefixes or ()):
-        clauses.append(
-            f"(pga.db_reference IS NULL OR NOT starts_with(pga.db_reference, :prefix_{i}))"
-        )
-        params[f"prefix_{i}"] = prefix
-    return "".join(f" AND {clause}" for clause in clauses), params
-
-
-def _rows_by_accession(session: Session, sql: str, params: dict[str, Any]) -> dict[str, set[str]]:
+def _terms_by_accession(rows: Iterable[Any]) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
-    for accession, go_id in session.execute(text(sql), params):
+    for accession, go_id in rows:
         out.setdefault(str(accession), set()).add(str(go_id))
     return out
+
+
+_NEGATIONS = (
+    "SELECT pga.protein_accession, gt.go_id FROM protein_go_annotation pga "
+    "JOIN go_term gt ON gt.id = pga.go_term_id "
+    "WHERE pga.annotation_set_id = :annotations AND pga.protein_accession = ANY(:donors) "
+    "AND pga.qualifier LIKE '%NOT%' "
+    "AND (NOT :only_experimental OR pga.evidence_code = ANY(:experimental))"
+)
 
 
 def donor_rows(
@@ -126,35 +107,32 @@ def donor_rows(
     *,
     experimental_not_only: bool,
 ) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """The donors' admitted rows without NOT, and their NOT rows by the window's ``not_codes``."""
-    predicate, extra = admitted_rows_sql(policy)
-    base = (
-        "SELECT pga.protein_accession, gt.go_id FROM protein_go_annotation pga "
-        "JOIN go_term gt ON gt.id = pga.go_term_id "
-        "JOIN cut_photo_member m ON m.photo_id = :photo AND m.accession = pga.protein_accession "
-        "WHERE pga.annotation_set_id = :annotations AND pga.protein_accession = ANY(:donors)"
+    """The donors' rows the policy admits, and their NOT rows by the window's ``not_codes``.
+
+    The admitted rows are the predict path's (``_restrict_annotations``): positive,
+    then the codes, the reference prefixes and the channels at the photo's cut.
+    """
+    donors = sorted(set(accessions))
+    rows = (
+        session.query(ProteinGOAnnotation.protein_accession, GOTerm.go_id)
+        .join(GOTerm, GOTerm.id == ProteinGOAnnotation.go_term_id)
+        .filter(
+            ProteinGOAnnotation.annotation_set_id == photo.annotation_set_id,
+            ProteinGOAnnotation.protein_accession == _any_of("donors", donors),
+        )
     )
-    params = {
-        "photo": photo.id,
-        "annotations": photo.annotation_set_id,
-        "donors": sorted(set(accessions)),
-        "channel_table": photo.channel_table_sha256,
-        **extra,
-    }
-    positives = _rows_by_accession(
-        session,
-        base + " AND (pga.qualifier IS NULL OR pga.qualifier NOT LIKE '%NOT%')" + predicate,
-        params,
-    )
-    negations = _rows_by_accession(
-        session,
-        base + " AND pga.qualifier LIKE '%NOT%' AND (NOT :only_experimental OR "
-        "pga.evidence_code = ANY(:experimental))",
-        {
-            **params,
-            "only_experimental": experimental_not_only,
-            "experimental": _EXP_CODES,
-        },
+    at_the_cut = ChannelSource(photo.id, photo.channel_table_sha256)
+    positives = _terms_by_accession(_restrict_annotations(rows, policy, at_the_cut))
+    negations = _terms_by_accession(
+        session.execute(
+            text(_NEGATIONS),
+            {
+                "annotations": photo.annotation_set_id,
+                "donors": donors,
+                "only_experimental": experimental_not_only,
+                "experimental": _EXP_CODES,
+            },
+        )
     )
     return positives, negations
 
@@ -232,7 +210,6 @@ def sequence_lengths(session: Session, md5s: Iterable[str]) -> dict[str, int]:
 __all__ = [
     "DonorRows",
     "TransferInputsRefused",
-    "admitted_rows_sql",
     "donor_rows",
     "donor_states",
     "donors_by_md5",

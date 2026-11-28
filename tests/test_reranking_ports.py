@@ -291,7 +291,7 @@ def test_self_prior_adapter_matches_producer() -> None:
     with patch.object(
         pkp, "_load_go_id_and_aspect", return_value=({11: "GO:0000011", 22: "GO:0000022"}, {})
     ):
-        pkp.apply_self_prior(op, MagicMock(), MagicMock(), ["Q1"], cands, _emit)
+        pkp.apply_self_prior(op, MagicMock(), MagicMock(), ["Q1"], cands)
 
     out = SelfPriorScorer().score(_ctx(cands), cands)
     # only the owned term carries the producer's self_prior_score=1.0.

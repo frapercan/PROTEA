@@ -109,22 +109,36 @@ def _donors(policy: dict[str, Any] | None) -> dict[str, Any]:
     that is the difference between two entirely different claims.
     """
     policy = policy or {}
-    # Absent on every policy recorded before the field existed, which is the
-    # unrestricted pool: the dump leaves the key out at None.
-    membership = {"admitted_by_release": policy.get("admitted_by_release")}
-    codes = policy.get("evidence_codes")
+    # Absent on every policy recorded before the fields existed, which is the
+    # unrestricted pool: the dump leaves each key out at None. The donor set and
+    # the channels are the corpus at the photo's cut and the channel each row had
+    # there (protea.core.operations._donor_admission).
+    channels = policy.get("evidence_channels")
+    membership = {
+        "reviewed_only": bool(policy.get("reviewed_only")),
+        "admitted_by_release": policy.get("admitted_by_release"),
+        "donor_set_id": policy.get("donor_set_id"),
+        "evidence_channels": channels,
+    }
+    through = "the channels " + ", ".join(channels) + " at the cut" if channels else None
+    # An empty code list admits every code, as an unset one does: every reader of
+    # the policy, and the pool's cache key, read it so.
+    codes = policy.get("evidence_codes") or None
+    if codes is None and channels:
+        return {"regime": f"the annotations of {through}", "evidence_codes": None, **membership}
     if codes is None:
         return {"regime": "every annotation in the bank", "evidence_codes": None, **membership}
     codes = list(codes)
     electronic = "IEA" in codes
+    regime = (
+        "experimental and curated, electronic included"
+        if electronic
+        else "experimental and curated only, no electronic"
+    )
     return {
-        "regime": (
-            "experimental and curated, electronic included"
-            if electronic
-            else "experimental and curated only, no electronic"
-        ),
+        # Both restrictions apply, so the regime names both.
+        "regime": regime if not channels else f"{regime}; through {through}",
         "evidence_codes": codes,
-        "reviewed_only": bool(policy.get("reviewed_only")),
         **membership,
     }
 
@@ -176,6 +190,10 @@ def _payload(
             "backend": receipt.get("search_backend"),
             "distance_threshold": row["distance_threshold"],
             "aspect_separated": receipt.get("aspect_separated_knn"),
+            # Whether the query was excluded from its own neighbourhood, and by
+            # which rule when the run named one; absent on older receipts.
+            "exclude_self_neighbour": receipt.get("exclude_self_neighbour"),
+            "self_exclusion": receipt.get("self_exclusion"),
         },
         "donors": {
             "bank_release": row["bank_release"],
