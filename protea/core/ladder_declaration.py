@@ -279,6 +279,11 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
 }
 
 
+def _with_article(word: str) -> str:
+    """A role or a variant with its indefinite article, for a refusal message."""
+    return f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"
+
+
 class LadderDeclaration(BaseModel):
     """The rung a reading or a comparison belongs to, and what it is within the rung."""
 
@@ -326,17 +331,19 @@ class LadderDeclaration(BaseModel):
         if self.label is None:
             if rule.required:
                 raise ValueError(
-                    f"a {kind} of rung {self.rung!r} names its label (one of "
+                    f"{_with_article(kind)} of rung {self.rung!r} names its label (one of "
                     f"{list(rule.labels)}"
                     + (f" or the forms {list(rule.patterns)}" if rule.patterns else "")
                     + ")"
                 )
             return
         if not rule.required:
-            raise ValueError(f"a {kind} of rung {self.rung!r} takes no label, not {self.label!r}")
+            raise ValueError(
+                f"{_with_article(kind)} of rung {self.rung!r} takes no label, not {self.label!r}"
+            )
         if not rule.admits(self.label):
             raise ValueError(
-                f"{self.label!r} is not a label of a {kind} of rung {self.rung!r}: the labels are "
+                f"{self.label!r} is not a label of {_with_article(kind)} of rung {self.rung!r}: the labels are "
                 f"{list(rule.labels)}"
                 + (f" and the forms {list(rule.patterns)}" if rule.patterns else "")
             )
