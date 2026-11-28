@@ -514,6 +514,30 @@ class TestTheReceiptNamesTheSpace:
         }
         json.dumps(block)
 
+    @pytest.mark.parametrize("transform", TRANSFORMS)
+    def test_the_block_records_the_directions_a_removal_takes_out(self, transform: str) -> None:
+        """``floor(d / 100)`` under the fixed count, the elbow's count otherwise.
+
+        The fixed count removes ``d // 100`` leading directions whatever the
+        elbow chose, so a block that recorded the elbow's count beside it would
+        name directions the search never removed.
+        """
+        d, elbow = 300, 7
+        assert fixed_count(d) == 3 != elbow, "the two counts must differ to tell them apart"
+        parameters = SpaceParameters(
+            mean=np.zeros(d),
+            variances=np.ones(d),
+            eigenvalues=np.linspace(2.0, 1.0, d),
+            eigenvectors=np.eye(d),
+            shrinkage=0.1,
+            removed_directions=elbow,
+        )
+        block = run_receipt(self._payload(transform), uuid.uuid4(), _space(transform, parameters))[
+            "embedding_transform"
+        ]
+        fixed = transform == "remove_dominant_directions_fixed_count"
+        assert block["removed_directions"] == (fixed_count(d) if fixed else elbow)
+
     def test_a_transform_without_its_statistics_is_refused(self) -> None:
         with pytest.raises(ValueError, match="needs the statistics"):
             run_receipt(self._payload("whiten"), uuid.uuid4())

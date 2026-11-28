@@ -153,13 +153,14 @@ def _space(p: PredictGOTermsPayload, space: SearchSpace | None) -> dict[str, Any
     """The ``embedding_transform`` block, written only by a run in a declared space.
 
     The transform's name, the statistics it read (id and sha256), their ``n``
-    and ``d``, the Ledoit-Wolf shrinkage and the directions the elbow removes:
-    what a reader needs to know which space the neighbours were near in. A run
-    in the configuration's own space writes no block, so every stored receipt
-    reads as it did. ``space`` is the space the coordinator read and verified
-    (``._search_space.search_space``); a payload naming a transform without it
-    is refused, since the block would name a space and not the statistics that
-    define it.
+    and ``d``, the Ledoit-Wolf shrinkage and the count of leading directions a
+    removal takes out (``floor(d / 100)`` under the fixed count, the scree
+    elbow's otherwise; ``SearchSpace.record``): what a reader needs to know which
+    space the neighbours were near in. A run in the configuration's own space
+    writes no block, so every stored receipt reads as it did. ``space`` is the
+    space the coordinator read and verified (``._search_space.search_space``); a
+    payload naming a transform without it is refused, since the block would name
+    a space and not the statistics that define it.
     """
     transform = getattr(p, "embedding_transform", None)
     if transform is None:

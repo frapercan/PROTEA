@@ -76,7 +76,14 @@ class SearchSpace(NamedTuple):
         apply_in_place(vectors, self.transform, self.parameters)
 
     def record(self) -> dict[str, Any]:
-        """The receipt's ``embedding_transform`` block."""
+        """The receipt's ``embedding_transform`` block.
+
+        ``removed_directions`` counts the leading directions a removal takes out:
+        ``floor(d / 100)`` under ``remove_dominant_directions_fixed_count``, and the
+        scree elbow's count otherwise (``remove_dominant_directions`` removes that
+        many; the transforms that remove none record the statistics' count).
+        """
+        fixed = self.transform == "remove_dominant_directions_fixed_count"
         return {
             "name": self.transform,
             "statistics_id": str(self.statistics_id),
@@ -84,7 +91,9 @@ class SearchSpace(NamedTuple):
             "n": self.n,
             "d": self.d,
             "shrinkage": self.parameters.shrinkage,
-            "removed_directions": self.parameters.removed_directions,
+            "removed_directions": (
+                self.parameters.fixed_count if fixed else self.parameters.removed_directions
+            ),
         }
 
 

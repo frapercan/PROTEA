@@ -1064,8 +1064,9 @@ verified against the row's sha256 and read once per process
   so it needs no change.
 - **The receipt** writes an ``embedding_transform`` block (the transform, the
   statistics' id and sha256, ``n``, ``d``, the Ledoit-Wolf shrinkage and the
-  directions the elbow removes) only when a space was declared; the method seal
-  classifies it as identity.
+  count of leading directions a removal takes out: ``floor(d / 100)`` under
+  ``remove_dominant_directions_fixed_count``, the scree elbow's otherwise) only
+  when a space was declared; the method seal classifies it as identity.
 - **The surfaces** name the space under ``search_space``: the window summary's
   arm and the receipt endpoint's search block carry the block, and the shared arm
   identity carries the transform's name (NULL for a search in the configuration's
