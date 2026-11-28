@@ -58,7 +58,9 @@ from __future__ import annotations
 ARM_IDENTITY_COLUMNS = """
            concat_ws(' + ',
                CASE
-                   WHEN ps.meta -> 'donor_policy' ->> 'evidence_codes' IS NOT NULL
+                   WHEN ps.meta -> 'donor_policy' -> 'evidence_codes' IS NOT NULL
+                    AND ps.meta -> 'donor_policy' -> 'evidence_codes'
+                        NOT IN ('null'::jsonb, '[]'::jsonb)
                        THEN 'evidence-gated'
                    WHEN ps.meta -> 'donor_policy' ->> 'donor_set_id' IS NULL
                     AND jsonb_typeof(ps.meta -> 'donor_policy' -> 'evidence_channels')

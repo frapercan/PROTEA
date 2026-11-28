@@ -277,6 +277,7 @@ def test_the_fragment_names_the_donor_set_the_channels_and_the_exclusion_after_r
             "donor_policy": {},
             "self_exclusion": "accession_after_retrieval",
         },
+        "empty codes": {**revision, "donor_policy": {"evidence_codes": []}},
     }
     with Session(engine) as session:
         parents = make_parents(session)
@@ -293,6 +294,7 @@ def test_the_fragment_names_the_donor_set_the_channels_and_the_exclusion_after_r
         "level and truth": "donor set 0d1e2f3a + channels truth",
         "codes and truth": "evidence-gated + channels truth",
         "after retrieval": "permissive",
+        "empty codes": "permissive",
     }
     assert rows["after retrieval"][1] == "self-excluded-after-retrieval"
     assert rows["every member"][1] == "self-excluded"
