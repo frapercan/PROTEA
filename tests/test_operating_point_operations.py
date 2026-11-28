@@ -9,7 +9,8 @@ routing, the sets gate, the migration against the model, and the arithmetic of a
 cell and its strata. With ``--with-postgres``: three fitting windows and a
 selection window, one arm's sets on each, its grids in a store kept in memory;
 the declaration against a hand pooling, every refusal before anything is
-written, and the reading against a hand reading, read once.
+written, and the reading against a hand reading, read once, with a ladder
+declaration the first read did not carry refused on asking again.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.model_weights import WEIGHT_KINDS, ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.job import Job
 from protea.infrastructure.orm.models.method.method import Method
 from tests.helpers.paired_panels import write_grid_parquet
 from tests.test_method_tables import alembic_config, fresh_database  # noqa: F401
@@ -740,6 +742,67 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     again = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     assert again["evaluation_operating_point_id"] == str(row.id)
     assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 1
+
+
+@pytest.mark.integration
+def test_a_declaration_is_not_added_to_or_changed_on_a_reading_made_before_it(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    """Asking again returns the row read first; a declaration is not added to it or changed.
+
+    A declaration precedes its read. Asked of a row read without one, or other than
+    the one the first read's job carried, it is refused before anything is emitted;
+    the same one returns the row with it, and none returns the row without it.
+    """
+    weights_id = _declare(pg, _fitting_results(pg, store, tmp_path))["weights_id"]
+    window = _window(pg, 211, 227, "validation")
+    arm = _arm(pg, window, 211)
+    plain, declared = _result(pg, window, arm), _result(pg, window, arm)
+    for result in (plain, declared):
+        _grids(store, result.id, window.id, 0.6, tmp_path)
+    calibrated = {"rung": "reading_of_an_arm", "variant": "comparison_arm", "label": "calibrated"}
+    events: list[str] = []
+
+    def payload(result: EvaluationResult, declaration: dict[str, Any] | None) -> dict[str, Any]:
+        asked = {
+            "evaluation_result_id": str(result.id),
+            "declared_threshold_id": weights_id,
+            "axes": ["category", "aspect"],
+        }
+        return asked if declaration is None else {**asked, "ladder_declaration": declaration}
+
+    def read(asked: dict[str, Any], job_id: uuid.UUID | None = None) -> dict[str, Any]:
+        out = ReadOperatingPointOperation().execute(
+            pg, {**asked, "_job_id": job_id}, emit=lambda event, *_: events.append(event)
+        )
+        return out.result
+
+    first_plain = read(payload(plain, None))
+    job = Job(
+        operation="read_operating_point",
+        queue_name=queues.EVALUATIONS,
+        payload=payload(declared, calibrated),
+    )
+    pg.add(job)
+    pg.flush()
+    first_declared = read(payload(declared, calibrated), job.id)
+    pg.commit()
+    events.clear()
+    for result, declaration in (
+        (plain, calibrated),
+        (declared, {**calibrated, "label": "raw"}),
+    ):
+        with pytest.raises(reads.OperatingPointRefused, match="a declaration precedes its read"):
+            read(payload(result, declaration))
+    assert events == []
+    same = read(payload(declared, calibrated))
+    assert same == first_declared and same["ladder_declaration"]["label"] == "calibrated"
+    assert read(payload(declared, None)) == {
+        key: value for key, value in first_declared.items() if key != "ladder_declaration"
+    }
+    assert read(payload(plain, None)) == first_plain
+    assert events == ["read_operating_point.already_read"] * 3
+    assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 2
 
 
 @pytest.mark.integration

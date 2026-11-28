@@ -2446,7 +2446,8 @@ under ``min_population`` is flagged and never withheld.
 On a window of LAFA's frame the row also records the 3 x 3 table of the t0 category
 (:mod:`protea.core.t0_category`, what a method may key by) against the evaluator's
 category over the window's benchmark pairs. A result and a weights row are read once:
-asking again returns the row already written.
+asking again returns the row already written, and a declaration the first read did not
+carry is refused.
 
 Payload fields
 ~~~~~~~~~~~~~~

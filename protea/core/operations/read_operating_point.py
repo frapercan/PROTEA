@@ -27,10 +27,12 @@ window's benchmark pairs. An evaluation step may read the truth; a method never
 does.
 
 A result and a threshold are read once: asking again returns the row already
-written. Refused before anything is written: an unknown result or weights, a
-weights row of a kind that declares no threshold or whose bytes do not hash to
-its record, a result without the information-accretion weighting, a declared
-threshold off the result's grid, and strata asked of a window with no placement.
+written, and a ``ladder_declaration`` the first read did not carry is refused,
+since a declaration precedes its read. Refused before anything is written: an
+unknown result or weights, a weights row of a kind that declares no threshold or
+whose bytes do not hash to its record, a result without the information-accretion
+weighting, a declared threshold off the result's grid, and strata asked of a
+window with no placement.
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ from protea.core.window_placement import WindowNotPlacedError, placement_of_wind
 from protea.infrastructure.orm.models.annotation.evaluation_operating_point import (
     EvaluationOperatingPoint,
 )
+from protea.infrastructure.orm.models.job import Job
 
 #: The axes a reading can cross. The cell is category by aspect, always; the two
 #: stratum axes are the window's placement of each target.
@@ -329,6 +332,23 @@ def _declared(result: dict[str, Any], p: ReadOperatingPointPayload) -> dict[str,
     return {**result, "ladder_declaration": p.ladder_declaration.record()}
 
 
+def _refuse_a_late_declaration(
+    session: Session, row: EvaluationOperatingPoint, p: ReadOperatingPointPayload
+) -> None:
+    """A declaration precedes its read: a row read before it takes no new or other one."""
+    if p.ladder_declaration is None:
+        return
+    job = session.get(Job, row.job_id) if row.job_id is not None else None
+    raw = (job.payload or {}).get("ladder_declaration") if job is not None else None
+    earlier = None if raw is None else LadderDeclaration.model_validate(raw).record()
+    if earlier != p.ladder_declaration.record():
+        raise OperatingPointRefused(
+            f"result {row.evaluation_result_id} was read at weights {row.declared_threshold_id} "
+            f"by job {row.job_id} under the declaration {earlier}; a declaration precedes its "
+            "read, so it is not added to or changed on a reading made before it"
+        )
+
+
 def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any]) -> str:
     """The row's description, derived from what was read."""
     read_cells = [cell for cell, block in cells.items() if block.get("read")]
@@ -372,6 +392,7 @@ class ReadOperatingPointOperation:
         declared = load_declared_threshold(session, p.declared_threshold_id, store)
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:
+            _refuse_a_late_declaration(session, existing, p)
             emit("read_operating_point.already_read", None, {"id": str(existing.id)}, "info")
             return OperationResult(result=_declared(self._result(existing), p))
         with contextlib.ExitStack() as stack:
