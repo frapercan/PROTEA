@@ -258,12 +258,11 @@ def _own_block(
     return {
         "name": NAME,
         "family": FAMILY,
-        "encoder_sha256": encoder["encoder"]["sha256"],
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
         "members": encoder["members"],
         "lexicon": encoder["lexicon"],
-        "segments_read": MAX_SEGMENTS,
-        "read_on_their_first_segments": sum(int(r["over_max_segments"]) for r in records),
+        "max_segments": MAX_SEGMENTS,
+        "over_max_segments": sum(int(r["over_max_segments"]) for r in records),
     }
 
 

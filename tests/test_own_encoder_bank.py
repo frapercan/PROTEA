@@ -158,7 +158,7 @@ def test_a_complete_training_names_its_weights_and_declares_its_population(
     assert record["status"] == "complete" and record["progress"]["complete"]
     assert record["encoder"]["sha256"] == sha and record["family"] == "world-model"
     assert record["model_name"] == f"jepa-segments/{sha}"
-    assert record["configuration_id"] == str(own_encoder.configuration_id(sha))
+    assert record["config_id"] == str(own_encoder.configuration_id(sha))
     members = (out.parent / "members.txt").read_bytes()
     assert record["members"] == {
         "file": "members.txt",
@@ -171,7 +171,7 @@ def test_a_complete_training_names_its_weights_and_declares_its_population(
         record["lexicon"]["bank_manifest_sha256"]
         == checked_lexicon_cut(bank, LEXICON).manifest_sha256
     )
-    assert record["held_out"][0]["step"] == 0 and len(record["held_out"]) == 2
+    assert record["held_out_curve"][0]["step"] == 0 and len(record["held_out_curve"]) == 2
     assert [json.loads(line)["kind"] for line in (out / "metrics.jsonl").read_text().splitlines()][
         -1
     ] == "done"
@@ -182,7 +182,7 @@ def test_a_measured_first_job_trains_records_its_curve_and_gives_no_bank(tmp_pat
     run = _run(tmp_path, bank, "sample", measurement=True, max_steps=3, eval_minutes=0.0)
     record = train.train_pass(run, _quiet)
     assert record["status"] == "measurement" and record["progress"]["steps"] == 3
-    assert [point["step"] for point in record["held_out"]] == [0, 1, 2, 3]
+    assert [point["step"] for point in record["held_out_curve"]] == [0, 1, 2, 3]
     assert record["progress"]["tokens"] > 0 and record["progress"]["tokens_per_second"] > 0
     assert record["encoder"]["sha256"] != record["initial_encoder"]["sha256"]
     with pytest.raises(CorpusRefused, match="measurement"):
@@ -194,7 +194,7 @@ def test_a_stopped_job_resumes_where_it_stopped(tmp_path: Path) -> None:
     first = train.train_pass(_run(tmp_path, bank, "encoder", max_steps=1), _quiet)
     assert first["status"] == "stopped" and first["progress"]["steps"] == 1
     again = train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2), _quiet)
-    assert again["progress"]["steps"] == 2 and len(again["held_out"]) == 3
+    assert again["progress"]["steps"] == 2 and len(again["held_out_curve"]) == 3
     assert again["initial_encoder"] == first["initial_encoder"]
     with pytest.raises(CorpusRefused, match="keep its plan"):
         train.train_pass(_run(tmp_path, bank, "encoder", plan_minutes=11.0), _quiet)
@@ -269,14 +269,16 @@ def test_the_vectors_are_a_bank_the_loader_reads(
     assert (
         manifest["model_revision"] == sha and manifest["card"] == "cpu" and manifest["dim"] == 256
     )
-    assert manifest["own_encoder"]["read_on_their_first_segments"] == 1
-    assert manifest["own_encoder"]["segments_read"] == MAX_SEGMENTS
+    assert manifest["own_encoder"]["over_max_segments"] == 1
+    assert manifest["own_encoder"]["max_segments"] == MAX_SEGMENTS
+    assert "encoder_sha256" not in manifest["own_encoder"]  # the weights' sha256 is model_revision
     sha_manifest = file_sha256(bank / f"bank-{config}.json")
     assert loader.read_bank_manifest(bank, config, sha_manifest)["sequences"] == 40
     loader.check_shards(bank, manifest)
     short, long = loader.descriptors(manifest)
     assert short == f"bank-jepa-segments-{sha[:12]}-cuts-211"
     assert "world-model" in long and "lexico-test" in long and "first 64 segments" in long
+    assert f"weights sha256 {sha[:12]}" in long
 
 
 def test_a_vector_is_the_target_encoders_mean_over_the_first_segments(

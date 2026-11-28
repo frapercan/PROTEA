@@ -231,10 +231,10 @@ def _own_encoder_description(manifest: dict[str, Any], cuts: list[int]) -> str:
     lexicon = own["lexicon"]
     return (
         f"The embedding bank of the own segment encoder {own['name']} (method family "
-        f"{own['family']}, label-free, weights sha256 {str(own['encoder_sha256'])[:12]}) over the "
-        f"{manifest['sequences']:,} unique member sequences of the photos of cuts "
+        f"{own['family']}, label-free, weights sha256 {str(manifest['model_revision'])[:12]}) "
+        f"over the {manifest['sequences']:,} unique member sequences of the photos of cuts "
         f"{', '.join(map(str, cuts))} (ADR-D62): the target encoder's mean over a protein's "
-        f"first {own['segments_read']} segments of the lexicon {lexicon['name']}'s cut (bank "
+        f"first {own['max_segments']} segments of the lexicon {lexicon['name']}'s cut (bank "
         f"manifest {str(lexicon['bank_manifest_sha256'])[:12]}), {manifest['dim']} dimensions "
         f"stored as halfvec, not normalised. Trained on {own['members']['md5s']:,} member "
         f"sequences (list sha256 {str(own['members']['sha256'])[:12]}); computed on "

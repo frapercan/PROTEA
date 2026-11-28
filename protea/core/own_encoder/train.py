@@ -380,7 +380,7 @@ def _finish(
             "sha256": file_sha256(run.out / "initial-encoder.npz"),
         },
         "model_name": model_name(sha),
-        "configuration_id": str(configuration_id(sha)),
+        "config_id": str(configuration_id(sha)),
         **record,
         "plan": _plan(run),
         "progress": {
@@ -390,7 +390,7 @@ def _finish(
             "tokens_per_second": round(progress.tokens / max(progress.spent, 1e-9)),
             "complete": progress.spent >= run.plan_minutes * 60,
         },
-        "held_out": progress.held,
+        "held_out_curve": progress.held,
         "environment": file_stage.environment(run.device, _SOFTWARE),
         "gpu_peak_gb": torch.cuda.max_memory_allocated() / 2**30
         if run.device.startswith("cuda")
