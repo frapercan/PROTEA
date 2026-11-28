@@ -1022,7 +1022,16 @@ check.
 The donor set, the channels and the exclusion after retrieval are part of the
 arm's identity on every surface that names an arm (``_arm_identity``: the donor
 policy column names the set and the channels, and ``self-excluded-after-retrieval``
-is a level of its own), in the window summary and in the window panel's labels.
+is a level of its own), in the window summary (``donor_set``,
+``evidence_channels``) and in the window panel's labels; the run's receipt names
+them, and the prediction set's description says them.
+
+**On a photo's run with a query set, the query side's taxa are the members' at the
+cut.** ``compute_taxonomy`` reads each query's taxon from
+``cut_photo_member.taxon_id``, as the donors' already were, where a run given a
+query set read ``protein.taxonomy_id`` (today's entry, empty for a protein a
+photo inserted). **Runs with ``compute_taxonomy`` made before this change are not
+reproduced by it.**
 
 Reference cache
 ~~~~~~~~~~~~~~~

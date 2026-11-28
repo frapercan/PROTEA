@@ -8,13 +8,16 @@ the targets) and the strata profiles the stratification left on it.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy.orm import Session
 
+from protea.core.cut_photo.channels import CHANNELS, RECIPE_CHANNELS
 from protea.core.leakage_guard import Frame, release_ordinal
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -129,7 +132,7 @@ def test_a_neighbour_arm_reads_its_cut_its_exclusion_and_its_reading() -> None:
         "self_exclusion": None,
         "donors": None,
         "donor_set": None,
-        "channels": None,
+        "evidence_channels": None,
         "reading": "percentile_rank",
         "leak": "not_fitted",
         "training_release": None,
@@ -159,6 +162,24 @@ def test_an_arm_whose_query_left_after_retrieval_says_so() -> None:
     assert (arm["exclude_self"], arm["self_exclusion"]) == (True, "accession_after_retrieval")
 
 
+def test_the_panel_names_the_recipe_channels_the_platform_reads() -> None:
+    """The panel restates the recipe's channels to name an arm "recipe channels".
+
+    ``apps/web/lib/windowPanel.ts`` cannot import the platform, so it keeps its own
+    copy of :data:`protea.core.cut_photo.channels.RECIPE_CHANNELS`; a copy that
+    drifted would name a channel set the recipe no longer reads "recipe channels".
+    Read off the TypeScript source rather than restated here, in the platform's
+    order, and a pattern that stops matching fails instead of passing on nothing.
+    """
+    panel = (Path(__file__).resolve().parents[1] / "apps/web/lib/windowPanel.ts").read_text()
+    block = re.search(r"export const RECIPE_CHANNELS = \[(.*?)\] as const;", panel, re.DOTALL)
+    assert block is not None, (
+        "windowPanel.ts no longer declares RECIPE_CHANNELS as this test reads it"
+    )
+    restated = re.findall(r'"([a-z_]+)"', block.group(1))
+    assert restated == [channel for channel in CHANNELS if channel in RECIPE_CHANNELS]
+
+
 def test_a_breadth_level_and_a_channel_set_of_one_model_are_arms_of_their_own() -> None:
     recipe = [
         "truth",
@@ -170,8 +191,9 @@ def test_a_breadth_level_and_a_channel_set_of_one_model_are_arms_of_their_own() 
     level = _row(donor_set_id="d0", donor_set_name="donors-level-1-experimental-211")
     arm = summary_row(level, FRAME)["arm"]
     assert arm["donor_set"] == {"id": "d0", "name": "donors-level-1-experimental-211"}
-    assert arm["channels"] is None
-    assert summary_row(_row(donor_channels=recipe), FRAME)["arm"]["channels"] == recipe
+    assert arm["evidence_channels"] is None
+    shown = summary_row(_row(donor_channels=recipe), FRAME)["arm"]
+    assert shown["evidence_channels"] == recipe
     # A set the store no longer names still says which set it was.
     assert summary_row(_row(donor_set_id="d1"), FRAME)["arm"]["donor_set"] == {
         "id": "d1",

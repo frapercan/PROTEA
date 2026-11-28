@@ -193,7 +193,7 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
             # Which members could donate, and through which channels: a breadth
             # level and a channel set of one model are arms of their own too.
             "donor_set": _donor_set(row),
-            "channels": row.get("donor_channels"),
+            "evidence_channels": row.get("donor_channels"),
             "reading": (results.get("reading") or {}).get("score_reading")
             or row["job_reading"]
             or "raw",

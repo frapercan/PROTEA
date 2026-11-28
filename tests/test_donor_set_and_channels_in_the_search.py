@@ -220,6 +220,27 @@ def test_the_job_summary_names_the_new_fields() -> None:
     assert "query-left-after-retrieval" in summary
 
 
+def test_the_sets_description_names_the_donors_the_channels_and_the_exclusion() -> None:
+    """Levels 1 to 3, level 4 and the mirror arm are told apart by their description too."""
+    ids = (CFG, ANN, uuid.uuid4())
+    plain = coordinator._new_prediction_set(_coordinator_payload(), ids, 7, uuid.uuid4())
+    assert plain.description.endswith("at most 5 per entry.")
+    p = PredictGOTermsPayload.model_validate(
+        {
+            **_coordinator_payload(donor_set_id=DONOR_SET, evidence_channels=RECIPE).model_dump(
+                mode="json"
+            ),
+            "exclude_self_neighbour": True,
+            "self_exclusion": "accession_after_retrieval",
+        }
+    )
+    described = coordinator._new_prediction_set(p, ids, 7, uuid.uuid4()).description
+    assert described.startswith(plain.description)
+    assert f"Donors: the members donor set {DONOR_SET} lists." in described
+    assert "through the evidence channels " + ", ".join(RECIPE) + " at the cut." in described
+    assert "after the asked depth is retrieved." in described
+
+
 def test_the_admission_imports_no_part_of_the_search() -> None:
     """The homology transfer reads the predicates without loading the predict pipeline."""
     import subprocess

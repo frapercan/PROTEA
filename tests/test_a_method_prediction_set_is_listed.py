@@ -199,6 +199,18 @@ class TestTheReceipt:
         assert out["method"] is None
         assert out["model"]["display_name"] == "esm2_t33_650M_UR50D"
 
+    def test_the_search_says_who_left_with_the_query(self) -> None:
+        """The exclusion is part of the search, said as the receipt recorded it."""
+        after = {"exclude_self_neighbour": True, "self_exclusion": "accession_after_retrieval"}
+        search = receipts._payload(self._row(), after, None, None)["search"]
+        assert search["exclude_self_neighbour"] is True
+        assert search["self_exclusion"] == "accession_after_retrieval"
+        older = receipts._payload(self._row(), {"exclude_self_neighbour": False}, None, None)
+        assert (older["search"]["exclude_self_neighbour"], older["search"]["self_exclusion"]) == (
+            False,
+            None,
+        )
+
 
 class TestTheStrataArms:
     def _arm(self, *, model: str, config: str | None, method: str | None) -> dict[str, Any]:

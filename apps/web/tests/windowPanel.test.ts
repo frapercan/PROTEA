@@ -94,10 +94,10 @@ describe("the names people read", () => {
     const level = result("l1", { donor_set: { id: "0d1e2f3a-0000", name: "donors-level-1-experimental-211" } });
     const unnamed = result("l2", { donor_set: { id: "9f8e7d6c-0000", name: null } });
     const recipe = result("r", {
-      channels: ["truth", "curated", "phylogenetic", "orthology_electronic", "reviewed_field_electronic"],
+      evidence_channels: ["truth", "curated", "phylogenetic", "orthology_electronic", "reviewed_field_electronic"],
     });
     const mirror = result("m", {
-      channels: [
+      evidence_channels: [
         "truth",
         "curated",
         "phylogenetic",
@@ -106,22 +106,24 @@ describe("the names people read", () => {
         "signature_electronic",
       ],
     });
-    const truth = result("t", { channels: ["truth"], donor_set: level.arm.donor_set });
+    const truth = result("t", { evidence_channels: ["truth"], donor_set: level.arm.donor_set });
     expect(armModel(level)).toBe("ESM-2 650M · donors-level-1-experimental-211");
     expect(armModel(unnamed)).toBe("ESM-2 650M · donor set 9f8e7d6c");
     expect(armModel(recipe)).toBe("ESM-2 650M · recipe channels");
-    expect(armModel(mirror)).toBe("ESM-2 650M · recipe + signatures");
+    expect(armModel(mirror)).toBe("ESM-2 650M · recipe channels + mirror channel");
     expect(armModel(truth)).toBe("ESM-2 650M · donors-level-1-experimental-211 · truth channel");
     expect(armShort(recipe)).toBe("650M · recipe channels emb k=30");
     expect(modelsOf([level, recipe, mirror, result("plain")])).toEqual([
       "ESM-2 650M · donors-level-1-experimental-211",
       "ESM-2 650M · recipe channels",
-      "ESM-2 650M · recipe + signatures",
+      "ESM-2 650M · recipe channels + mirror channel",
       "ESM-2 650M",
     ]);
     expect(sameExclusion(level.arm, unnamed.arm)).toBe(false);
     expect(sameExclusion(recipe.arm, mirror.arm)).toBe(false);
-    expect(sameExclusion(recipe.arm, result("again", { channels: recipe.arm.channels }).arm)).toBe(true);
+    expect(
+      sameExclusion(recipe.arm, result("again", { evidence_channels: recipe.arm.evidence_channels }).arm),
+    ).toBe(true);
   });
 
   it("names the channels as people do", () => {

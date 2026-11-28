@@ -52,7 +52,7 @@ export type PanelArm = {
   /** The declared set of photo members its donors were restricted to; null when any member could donate. */
   donor_set?: { id: string; name: string | null } | null;
   /** The evidence channels a donation could come through, in the platform's order; null for every channel. */
-  channels?: string[] | null;
+  evidence_channels?: string[] | null;
   /** Who left the query's neighbourhood with it: its twins too ("sequence"),
    *  nobody ("accession"), or nobody once the asked depth was retrieved
    *  ("accession_after_retrieval", LAFA's search). Null when the run left the rule to the flag. */
@@ -158,7 +158,10 @@ export function isNeighbour(r: SummaryResult): boolean {
   return r.arm.method == null && r.arm.model != null;
 }
 
-/** The channels the recipe reads (protea.core.cut_photo.channels.RECIPE_CHANNELS). */
+/**
+ * The channels the recipe reads, restated from protea.core.cut_photo.channels.RECIPE_CHANNELS
+ * (tests/test_the_window_summary.py holds the two equal).
+ */
 export const RECIPE_CHANNELS = [
   "truth",
   "curated",
@@ -169,7 +172,7 @@ export const RECIPE_CHANNELS = [
 
 /**
  * The channels an arm admitted, as people name them: "recipe channels", the mirror
- * arm's "recipe + signatures", one channel by its name, or the list.
+ * arm's "recipe channels + mirror channel", one channel by its name, or the list.
  */
 export function channelsLabel(channels: readonly string[] | null | undefined): string | null {
   if (!channels || channels.length === 0) return null;
@@ -177,7 +180,7 @@ export function channelsLabel(channels: readonly string[] | null | undefined): s
   const recipe = RECIPE_CHANNELS.every((c) => admitted.has(c));
   if (recipe && admitted.size === RECIPE_CHANNELS.length) return "recipe channels";
   if (recipe && admitted.size === RECIPE_CHANNELS.length + 1 && admitted.has("signature_electronic")) {
-    return "recipe + signatures";
+    return "recipe channels + mirror channel";
   }
   return channels.length === 1 ? `${channels[0]} channel` : `channels ${channels.join(", ")}`;
 }
@@ -200,7 +203,7 @@ export function armModel(r: SummaryResult): string {
   if (r.arm.donors === "experimental") parts.push("exp");
   const set = donorSetLabel(r.arm.donor_set);
   if (set) parts.push(set);
-  const channels = channelsLabel(r.arm.channels);
+  const channels = channelsLabel(r.arm.evidence_channels);
   if (channels) parts.push(channels);
   return parts.join(" · ");
 }
@@ -228,7 +231,7 @@ export function sameExclusion(a: SummaryResult["arm"], b: SummaryResult["arm"]):
     (a.self_exclusion ?? null) === (b.self_exclusion ?? null) &&
     (a.donors ?? null) === (b.donors ?? null) &&
     (a.donor_set?.id ?? null) === (b.donor_set?.id ?? null) &&
-    (a.channels ?? []).join(",") === (b.channels ?? []).join(",")
+    (a.evidence_channels ?? []).join(",") === (b.evidence_channels ?? []).join(",")
   );
 }
 

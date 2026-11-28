@@ -179,6 +179,28 @@ def _donor_bits(policy: dict[str, Any], self_exclusion: str | None) -> list[str]
     return bits
 
 
+def _donor_sentences(p: PredictGOTermsPayload) -> str:
+    """The donor set, the channels and the exclusion after retrieval, as the set's description says them.
+
+    Empty when the run names none of them, so every other run's description reads
+    as it always did. Two arms that differ only in these would otherwise carry one
+    description.
+    """
+    policy = p.donor_policy
+    said: list[str] = []
+    if policy.donor_set_id is not None:
+        said.append(f"Donors: the members donor set {policy.donor_set_id} lists.")
+    if policy.evidence_channels is not None:
+        said.append(
+            "Donations through the evidence channels "
+            + ", ".join(policy.evidence_channels)
+            + " at the cut."
+        )
+    if p.self_exclusion == "accession_after_retrieval":
+        said.append("Each query leaves its own neighbourhood after the asked depth is retrieved.")
+    return "".join(f" {sentence}" for sentence in said)
+
+
 def _new_prediction_set(
     p: PredictGOTermsPayload, ids: tuple[Any, Any, Any], queries: int, parent_job_id: UUID
 ) -> PredictionSet:
@@ -195,7 +217,7 @@ def _new_prediction_set(
         description=(
             f"Nearest-neighbour transfer from embedding configuration {embedding_config_id} "
             f"over annotation set {annotation_set_id}, {queries} queries, at most "
-            f"{p.limit_per_entry} per entry."
+            f"{p.limit_per_entry} per entry.{_donor_sentences(p)}"
         ),
         job_id=parent_job_id,
         producer_git_sha=code_revision(),
