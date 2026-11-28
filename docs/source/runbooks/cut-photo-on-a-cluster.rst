@@ -289,19 +289,33 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,
    final), whose ``model_name`` is ``jepa-segments/<sha256 of encoder.npz>``; the
    record lists every job in ``jobs``.
-4. **Vectors**: one shard first (``FIRST`` equal to ``LAST``), then the rest; the
-   job that leaves no shard missing writes ``bank-<config>.json`` (exit 3 when
-   refused)::
+4. **Vectors**: one shard first (``FIRST`` equal to ``LAST``)::
 
-     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=MEM \
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=16G \
        -t 00:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
        ENCODER_DIR REVISION vectors ENCODER_SHA256 0 0
 
-5. **Register the configuration** through ``POST /embeddings/configs`` with the
+   then the rest of the bank's shards (1 to 156 in the photos' bank of cuts 160 to
+   227), one job at a time. A job stops starting shards after 55 minutes and exits
+   4 when shards are left: submit the same command again (143, the time limit's
+   signal, the same), and it skips the shards done. The job that leaves no shard
+   missing writes ``bank-<config>.json`` (exit 0, or 3 when refused)::
+
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=16G \
+       -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
+       ENCODER_DIR REVISION vectors ENCODER_SHA256 1 156
+
+5. **Fetch** ``bank-<config>.json``, ``vectors/<config>/`` and the encoder's
+   record, ``ENCODER_DIR/own-encoder.json``, whose sha256 must be the manifest's
+   ``own_encoder.training_record_sha256`` (``<config>`` is
+   ``protea.core.own_encoder.configuration_id`` of the encoder's sha256).
+6. **Register the configuration** through ``POST /embeddings/configs`` with the
    body ``protea.core.own_encoder.configuration`` returns for the encoder's sha256
-   and record (backend ``own-encoder``, no training release: the encoder fits no
-   annotation), then **fetch** ``bank-<config>.json`` and ``vectors/<config>/`` and
-   run ``load_embedding_bank`` with the manifest's sha256, as for any bank.
+   and that record (backend ``own-encoder``, no training release: the encoder fits
+   no annotation); the platform derives the same ``<config>``.
+7. **Load**: run ``load_embedding_bank`` with the manifest's sha256, as for any
+   bank. ``deploy/cluster/own_encoder_pretraining.md`` gives every command of
+   these three steps.
 
 The run at 211, measured
 ------------------------

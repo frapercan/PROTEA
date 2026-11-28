@@ -40,7 +40,9 @@ decoder. Ship the code first, from the desktop:
 The UniRef50 FASTA converted on 2026-11-02 went in the cleanup of 2026-11-15, so the
 sample is read from the release's archive (189,698,335,699 bytes; the photos' fetch
 took 829 s in 16 parts). It needs 190 GB of scratch, which was at 0.77 TB of a 0.93 TB
-quota (1.40 TB hard limit) on 2026-11-28; the parts can go once the sample is placed.
+soft quota (1.40 TB hard limit) on 2026-11-28: the download takes it to about 0.96 TB,
+past the soft quota, which the file system tolerates only for its grace period. So the
+parts go as soon as the sample is placed (the end of step 2).
 
 ```bash
 nohup bash $JOBS/fetch_source.sh \
@@ -63,6 +65,15 @@ sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 02:00:00 \
 
 Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, seed, rule,
 both lists' sha256); `entries` must be 53,625,855, the release note's count.
+
+Then free the scratch. Once the job's log holds `UNIREF50_SAMPLE_PREPARED` and its
+line `entries 53,625,855; ...` (both lines below), announce the deletion and delete
+the archive's parts; a later sample of the same release downloads them again.
+
+```bash
+grep -E '^entries 53,625,855;|UNIREF50_SAMPLE_PREPARED' uniref50-prepare-<job>.log
+rm -f $UNIREF.part*
+```
 
 ## 3. The cut pilot (one B200)
 
@@ -158,9 +169,10 @@ print("\n".join(sorted(md5s)))
 EOF
 ```
 
-Then a pilot and the fine-tune itself, from the complete pretrained encoder; its
-weights are a configuration of their own, whose record's `initial_encoder` names the
-pretrained one. The laboratory's plan was 55 minutes.
+Then a pilot and the fine-tune itself, from the complete pretrained encoder, which
+must have read the same lexicon's themes (both cuts are lexico-93k's); its weights are
+a configuration of their own, whose record's `initial_encoder` names the pretrained
+one and the corpus it was pretrained on. The laboratory's plan was 55 minutes.
 
 ```bash
 sbatch $GPU -c 16 --mem=16G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
@@ -171,7 +183,7 @@ sbatch $GPU -c 16 --mem=MEM -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BAN
 
 ## 9. The vectors (photos' bank, either encoder)
 
-One shard first, then ranges; the job that leaves no shard missing writes
+One shard first, then the rest; the job that leaves no shard missing writes
 `bank-<config>.json`. `ENC` is `$OWN/pretrained-uniref50` or `$OWN/fine-tuned-211`,
 `SHA` its `encoder.sha256`.
 
@@ -179,3 +191,50 @@ One shard first, then ranges; the job that leaves no shard missing writes
 sbatch $GPU -c 8 --mem=16G -t 00:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
   lexico-93k ENC $REV vectors SHA 0 0
 ```
+
+Then shards 1 to 156, the rest of the photos' bank, one job at a time. A job stops
+starting shards after 55 minutes (`STOP_AFTER`, 3,300 s) and exits 4 when shards are
+left: submit the same command again (143, the time limit's signal, the same), and it
+skips the shards done. The job that leaves no shard missing writes the manifest and
+exits 0, or 3 when it is refused (the reasons are in its `refusals`).
+
+```bash
+sbatch $GPU -c 8 --mem=16G -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k ENC $REV vectors SHA 1 156
+```
+
+## 10. Fetch, register and load (the server)
+
+The configuration's id is derived from the weights' sha256; it names the manifest and
+the vectors' folder:
+
+```bash
+CONFIG=$(PYTHONPATH=$CODE $PY -c 'import sys; from protea.core.own_encoder import configuration_id; print(configuration_id(sys.argv[1]))' SHA)
+```
+
+On the server (with the values of the first section and `CONFIG` set in its shell),
+fetch the manifest, the vectors and the encoder's training record into the server's
+copy of the photos' bank (`SERVER_BANK`), and check that the record is the one the
+manifest names (`own_encoder.training_record_sha256`, the two lines must agree):
+
+```bash
+rsync -a picasso:$BANK/bank-$CONFIG.json $SERVER_BANK/
+rsync -a picasso:$BANK/vectors/$CONFIG/ $SERVER_BANK/vectors/$CONFIG/
+rsync -a picasso:ENC/own-encoder.json ./own-encoder.json
+sha256sum own-encoder.json
+python -c 'import json, sys; print(json.load(open(sys.argv[1]))["own_encoder"]["training_record_sha256"])' $SERVER_BANK/bank-$CONFIG.json
+```
+
+Register the configuration (an operator's `POST /embeddings/configs`) with the body
+`protea.core.own_encoder.configuration` returns for the weights' sha256 and that
+record: backend `own-encoder`, kind `pretrained`, no training release (the encoder
+fits no annotation). The platform derives the same id, `CONFIG`.
+
+```bash
+python -c 'import json, sys; from protea.core.own_encoder import configuration; r = json.load(open(sys.argv[1])); print(json.dumps(configuration(r["encoder"]["sha256"], r)))' own-encoder.json > configuration.json
+```
+
+Then run `load_embedding_bank` with `bank_dir` `SERVER_BANK`, `embedding_config_id`
+`CONFIG` and `manifest_sha256` the sha256 of `$SERVER_BANK/bank-$CONFIG.json`. It
+verifies the manifest, the configuration's recipe, the photos, every shard and the
+population before it writes, then loads shard by shard and can be rerun.
