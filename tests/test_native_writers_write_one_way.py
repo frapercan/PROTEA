@@ -4,8 +4,10 @@
   and refuses, before a row is written, a term id the set's snapshot does not hold, a
   pair given twice and a score that is no probability;
 - a window's declared target set is read without its truth: a toy window's sample
-  (checked against its sha256) or a full window's one ``evaluation_targets`` set; two
-  such sets are refused; a set names its proteins one way;
+  (read as every reader of a sample reads one, so a set that is no ``window_sample``
+  or whose entries do not hash to its sha256 is refused) or a full window's one
+  ``evaluation_targets`` set; two such sets are refused; a set names its proteins one
+  way;
 - every meta key the three writers emit is classified by the method seal, and
   ``limit_per_entry`` is execution on a set that names a method and identity on one
   that does not.
@@ -34,6 +36,7 @@ from protea.core.method_write import (
     new_prediction_set,
     population_spelling,
 )
+from protea.core.operations._window_on_sample import TargetSetRefused
 from protea.core.query_population import population_of
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -263,5 +266,10 @@ def test_a_windows_declared_targets_are_read_without_its_truth(pg: Session) -> N
     forged = _targets_set(pg, parent, "window_sample", ["P7"], sha256="a" * 64)
     eset.target_query_set_id = forged.id
     pg.flush()
-    with pytest.raises(NativeWriteRefused, match="do not hash"):
+    with pytest.raises(TargetSetRefused, match="do not hash"):
+        declared_targets(pg, eset)
+    # A toy window's target set is a sample drawn from a window's targets, nothing else.
+    eset.target_query_set_id = full.id
+    pg.flush()
+    with pytest.raises(TargetSetRefused, match="not a window_sample"):
         declared_targets(pg, eset)

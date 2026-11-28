@@ -48,6 +48,7 @@ from protea.core._artifact_identity import sha256_of_bytes
 from protea.core.code_revision import code_revision, dependency_revisions
 from protea.core.contracts.method import MethodSpec, TrainingWindow
 from protea.core.evaluation import load_evaluation_data_for_set
+from protea.core.operations._window_on_sample import declared_sample
 from protea.core.query_population import population_of
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
@@ -238,9 +239,7 @@ class DeclaredTargets(NamedTuple):
 
 
 def _declared_set(session: Session, eset: EvaluationSet) -> QuerySet | None:
-    """The query set that declares the window's targets, or None when it declares none."""
-    if eset.target_query_set_id is not None:
-        return session.get(QuerySet, eset.target_query_set_id)
+    """The window's one ``evaluation_targets`` set, or None when it has none."""
     found = (
         session.execute(
             select(QuerySet).where(
@@ -263,33 +262,30 @@ def _declared_set(session: Session, eset: EvaluationSet) -> QuerySet | None:
 def declared_targets(session: Session, eset: EvaluationSet) -> DeclaredTargets | None:
     """The window's declared target set, or None for a window that declares none.
 
-    A toy window names its sample (``target_query_set_id``), whose entries are
-    checked against the set's own sha256, the digest of its sorted accessions. A
-    full window names its ``evaluation_targets`` set, when it has exactly one: the
-    one the ladder's driver declares before any apply. A window with neither keeps
-    today's reading of its truth's targets, and the caller says so by the digest.
+    A toy window names its sample (``target_query_set_id``), read as every reader
+    of a declared sample reads one (:func:`declared_sample`): a ``window_sample``
+    set whose entries hash to its own sha256, the digest of its sorted accessions.
+    A full window names its ``evaluation_targets`` set, when it has exactly one:
+    the one the ladder's driver declares before any apply. A window with neither
+    keeps today's reading of its truth's targets, and the caller says so by the
+    digest.
     """
-    query_set = _declared_set(session, eset)
-    if query_set is None:
-        return None
-    accessions = sorted(
-        set(
+    query_set: QuerySet | None
+    if eset.target_query_set_id is not None:
+        sample = declared_sample(session, eset.target_query_set_id)
+        query_set, accessions = sample.query_set, sample.accessions
+    else:
+        query_set = _declared_set(session, eset)
+        if query_set is None:
+            return None
+        accessions = frozenset(
             session.execute(
                 select(QuerySetEntry.accession).where(QuerySetEntry.query_set_id == query_set.id)
             ).scalars()
         )
-    )
     if not accessions:
         raise NativeWriteRefused(f"the target set {query_set.id} of window {eset.id} is empty")
-    if (
-        query_set.source_kind == "window_sample"
-        and population_of(accessions)["sha256"] != query_set.content_sha256
-    ):
-        raise NativeWriteRefused(
-            f"the entries of sample {query_set.id} do not hash to its sha256 "
-            f"{query_set.content_sha256}: the set does not hold the proteins it declares"
-        )
-    return DeclaredTargets(query_set.id, str(query_set.source_kind), tuple(accessions))
+    return DeclaredTargets(query_set.id, str(query_set.source_kind), tuple(sorted(accessions)))
 
 
 def window_targets(
