@@ -194,8 +194,7 @@ def simultaneous_resamples(
     """
     pairs = {key: (*panel.arms, panel.taus) for key, panel in prepared.items()}
     if not pairs:
-        empty = balanced_level({}, 1.0 - cfg.alpha)
-        return {}, _family_record({}, 1.0 - cfg.alpha, empty, {})
+        return {}, _family_record(balanced_level({}, 1.0 - cfg.alpha), {})
     draws = shared_draws(pairs, n_resamples=cfg.n_resamples, seed=cfg.seed)
     deltas = {key: found.deltas for key, found in draws.items()}
     level, coverage = balanced_level(deltas, 1.0 - cfg.alpha)
@@ -208,22 +207,27 @@ def simultaneous_resamples(
             **resampled_block(draws[key], interval, cfg, panel.ops),
             "monte_carlo_error": errors[key],
         }
-    return blocks, _family_record(prepared, 1.0 - cfg.alpha, (level, coverage), errors)
+    return blocks, _family_record((level, coverage), errors)
 
 
 def _family_record(
-    prepared: Mapping[str, Any],
-    confidence: float,
-    level_coverage: tuple[float, float],
-    errors: Mapping[str, Mapping[str, float]],
+    level_coverage: tuple[float, float], errors: Mapping[str, Mapping[str, float]]
 ) -> dict[str, Any]:
-    """What the result records about the family: its level, its coverage, its worst error."""
+    """What the result records about the family: its level, its coverage, its worst error.
+
+    Two facts about the family are derivable from the result and are not
+    recorded beside it. The family is the panels the comparison resampled:
+    every panel of ``panels`` that is not in ``absent`` or ``refused`` and is
+    not below the bootstrap floor (``reason`` ``population_below_bootstrap_floor``);
+    each of them carries its bounds' ``monte_carlo_error``. The Bonferroni level
+    is ``alpha / k``, with ``alpha = 1 - confidence`` and ``k`` the family's
+    panels: the floor :func:`balanced_level` searches from, so
+    ``simultaneous_level`` never sits below it.
+    """
     worst = max((max(e.values()) for e in errors.values()), default=None)
     return {
         "interval_family": "simultaneous",
-        "family_panels": sorted(prepared),
         "simultaneous_level": level_coverage[0],
-        "bonferroni_level": (1.0 - confidence) / max(len(prepared), 1),
         "joint_coverage": level_coverage[1],
         "monte_carlo_error": worst,
     }

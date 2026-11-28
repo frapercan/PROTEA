@@ -283,9 +283,13 @@ class TestTheFamilyThroughTheOperation:
             effect_of_interest=0.01,
         )
         assert result["interval_family"] == "simultaneous"
-        assert sorted(_resampled(result)) == result["family_panels"] == ["LK:MFO", "NK:MFO"]
-        assert len(result["absent"]) == 7
-        assert ALPHA / 2 <= result["simultaneous_level"] <= ALPHA + 1e-12
+        # The family and its Bonferroni level are derived, not recorded.
+        assert "family_panels" not in result and "bonferroni_level" not in result
+        family = _resampled(result)
+        assert sorted(family) == ["LK:MFO", "NK:MFO"] and len(result["absent"]) == 7
+        assert all("monte_carlo_error" in panel for panel in family.values())
+        bonferroni = (1 - result["confidence"]) / len(family)
+        assert bonferroni <= result["simultaneous_level"] <= ALPHA + 1e-12
         assert result["joint_coverage"] >= 0.95
         errors = [
             value
