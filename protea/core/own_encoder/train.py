@@ -619,10 +619,16 @@ def _finish(
     record: dict[str, Any],
     start: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """``encoder.npz`` and ``own-encoder.json``, the record of the encoder these weights are."""
+    """``encoder.npz`` and ``own-encoder.json``, the record of the encoder these weights are.
+
+    Each is written whole beside its name and then moved into place, as ``save_state``
+    writes the state: the weights first, the record that names them last. A job killed
+    here (a SIGKILL, or a SIGTERM once the loop's handler is restored) leaves the last
+    weights and record whole, or new weights that the last record does not name, which
+    every reader refuses; the job submitted again resumes and writes both.
+    """
     blob = encoder_bytes(model.target)
-    (run.out / "encoder.npz").write_bytes(blob)
-    sha = file_sha256(run.out / "encoder.npz")
+    sha = hashlib.sha256(blob).hexdigest()
     initial = {
         "file": "initial-encoder.npz",
         "sha256": file_sha256(run.out / "initial-encoder.npz"),
@@ -656,7 +662,11 @@ def _finish(
         "run_id": run.run_id,
         "revision": run.revision,
     }
-    write_record(run.out / "own-encoder.json", manifest)
+    partial = {name: run.out / f"{name}.partial" for name in ("encoder.npz", "own-encoder.json")}
+    partial["encoder.npz"].write_bytes(blob)
+    write_record(partial["own-encoder.json"], manifest)
+    for name, path in partial.items():  # the weights, then the record that names them
+        os.replace(path, run.out / name)
     return manifest
 
 

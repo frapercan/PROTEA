@@ -15,7 +15,9 @@
 #           declared by the first job and kept by every job that resumes it, this job
 #           stopping after WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its
 #           state saved (exit 4: submit it again and it resumes from state.pt); the state is
-#           also saved every 20 minutes. It writes encoder.npz and own-encoder.json.
+#           also saved every 20 minutes. A SIGTERM while it loads or writes its files ends
+#           it with 143: submit it again too. It writes encoder.npz and own-encoder.json,
+#           each whole.
 #   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
 #           the measured first job: MINUTES of training on the same data in
 #           ENCODER_DIR/sample-<job>, the held-out loss every minute, the rate and the
@@ -93,7 +95,7 @@ case "$MODE" in
   *) log "REFUSED: unknown mode $MODE"; rc=2 ;;
 esac
 set -e
-log "$MODE exit $rc in $(( $(date +%s) - t )) s (0 done, 2 refused, 3 manifest refused, 4 stopped for time)"
+log "$MODE exit $rc in $(( $(date +%s) - t )) s (0 done, 2 refused, 3 manifest refused; 4 stopped for time and 143 a SIGTERM outside the steps: submit again)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 log "OWN_ENCODER_${MODE^^}_EXIT $rc"
 exit "$rc"

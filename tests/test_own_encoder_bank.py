@@ -370,6 +370,30 @@ def test_a_sigterm_ends_the_job_at_the_next_step_with_its_state_saved(
     assert signal.getsignal(signal.SIGTERM) == previous
 
 
+def test_a_job_killed_while_it_writes_leaves_the_last_weights_and_record_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bank = _bank(tmp_path)
+    first = train.train_pass(_run(tmp_path, bank, "encoder", max_steps=1), _quiet)
+    folder = tmp_path / "encoder"
+    weights = (folder / "encoder.npz").read_bytes()
+
+    def killed_halfway(path: Path, record: dict[str, Any]) -> None:
+        path.write_text(json.dumps(record)[:100], encoding="utf-8")
+        raise SystemExit(143)
+
+    monkeypatch.setattr(train, "write_record", killed_halfway)
+    with pytest.raises(SystemExit):
+        train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2, run_id="job-2"), _quiet)
+    assert read_record(folder / "own-encoder.json") == first
+    assert (folder / "encoder.npz").read_bytes() == weights
+    monkeypatch.undo()
+    again = train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2, run_id="job-3"), _quiet)
+    assert again["progress"]["steps"] == 2
+    assert again["encoder"]["sha256"] == file_sha256(folder / "encoder.npz")
+    assert not [p.name for p in folder.iterdir() if p.name.endswith(".partial")]
+
+
 def test_a_fine_tune_starts_from_the_pretrained_encoder_and_is_a_configuration_of_its_own(
     tmp_path: Path,
 ) -> None:

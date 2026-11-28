@@ -281,7 +281,9 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
 
    A job that runs out of time first, or gets the time limit's SIGTERM, saves its
    state and exits 4: submit it again and it resumes from ``state.pt`` under the
-   same plan, seed, corpus and start (the state is also saved every 20 minutes).
+   same plan, seed, corpus, lexicon and start (the state is also saved every 20
+   minutes). A SIGTERM while the job loads its corpus or writes its files ends it
+   with 143: submit it again too (the weights and the record are written whole).
    The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,
    final), whose ``model_name`` is ``jepa-segments/<sha256 of encoder.npz>``; the
    record lists every job in ``jobs``.
