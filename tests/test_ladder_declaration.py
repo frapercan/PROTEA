@@ -250,6 +250,20 @@ class TestWhatADeclarationMaySay:
         with pytest.raises(ValidationError, match=refusal):
             _declare(**fields)
 
+    @pytest.mark.parametrize(
+        "spelling",
+        [_PICK.upper(), _PICK.replace("-", ""), "{" + _PICK + "}", "urn:uuid:" + _PICK],
+        ids=["upper_case", "no_hyphens", "braces", "urn"],
+    )
+    def test_a_picks_job_id_is_recorded_in_its_canonical_spelling(self, spelling: str) -> None:
+        declared = _declare(
+            rung="count_map",
+            role="choice_confirmation",
+            label="lexicon_variant",
+            choice_pick_job_id=spelling,
+        )
+        assert declared.record()["choice_pick_job_id"] == _PICK
+
 
 class TestTheDeclarationOnTheTwoOperations:
     def test_a_role_on_a_reading_and_a_variant_on_a_comparison_are_refused(self) -> None:

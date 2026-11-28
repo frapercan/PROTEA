@@ -34,7 +34,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 #: The rung cards of the semantic model, in ladder order (their ``ladder_order``).
 RUNG_CONCEPTS: tuple[str, ...] = (
@@ -289,6 +289,12 @@ class LadderDeclaration(BaseModel):
     stack_version: Annotated[int | None, Field(default=None, ge=1)]
     choice_pick_job_id: str | None = None
 
+    @field_validator("choice_pick_job_id")
+    @classmethod
+    def _a_job_id(cls, value: str | None) -> str | None:
+        """A job id, recorded in its canonical spelling (lower case, hyphenated)."""
+        return None if value is None else str(uuid.UUID(value))
+
     @model_validator(mode="after")
     def _within_its_rung(self) -> LadderDeclaration:
         if self.rung not in RUNG_CONCEPTS:
@@ -347,8 +353,6 @@ class LadderDeclaration(BaseModel):
             )
         if not confirms and self.choice_pick_job_id is not None:
             raise ValueError("choice_pick_job_id belongs to a choice's confirmation only")
-        if self.choice_pick_job_id is not None:
-            uuid.UUID(self.choice_pick_job_id)
 
     @property
     def is_reading(self) -> bool:
