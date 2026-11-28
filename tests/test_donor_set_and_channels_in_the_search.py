@@ -236,6 +236,62 @@ def test_the_admission_imports_no_part_of_the_search() -> None:
     assert loaded == "[]"
 
 
+# The self prior --------------------------------------------------------------------
+
+
+class TestTheSelfPriorReadsTheRunsChannels:
+    """ADR-D67, decision 2: a recipe arm never reads the mirror channel, its query's own rows included."""
+
+    @staticmethod
+    def _apply(channels: list[str] | None) -> Any:
+        from protea.core.operations.predict_go_terms import _post_knn_pipeline as pkp
+
+        op = MagicMock()
+        op._load_annotations_for.return_value = {"Q1": [{"go_term_id": 7, "evidence_code": "IEA"}]}
+        candidates = [{"protein_accession": "Q1", "go_term_id": 7, "go_id": "GO:0000007"}]
+        with patch.object(pkp, "_load_go_id_and_aspect", return_value=({7: "GO:0000007"}, {})):
+            counts = pkp.apply_self_prior(
+                op, MagicMock(), ANN, ["Q1"], candidates, channels=channels
+            )
+        assert counts == (1, 1) and candidates[0]["self_prior_score"] == 1.0
+        return op._load_annotations_for.call_args.kwargs.get("donor_policy")
+
+    def test_the_channels_alone_reach_the_own_rows(self) -> None:
+        through = self._apply(RECIPE)
+        assert through == DonorPolicy(evidence_channels=RECIPE)
+        assert through.evidence_codes is None and through.exclude_reference_prefixes == []
+
+    def test_a_run_without_channels_reads_every_own_row(self) -> None:
+        assert self._apply(None) is None
+
+    def test_the_batch_hands_the_runs_channels_not_its_codes(self) -> None:
+        from protea.core.operations.predict_go_terms import _post_knn_pipeline as pkp
+
+        p = _batch_payload(
+            compute_self_prior=True,
+            donor_policy={"evidence_codes": ["EXP"], "evidence_channels": RECIPE},
+        )
+        ctx = SimpleNamespace(p=p, annotation_set_id=ANN)
+        knn = SimpleNamespace(query_batch=SimpleNamespace(valid_accessions=["Q1"]))
+        events: list[tuple[str, Any]] = []
+        with patch.object(pkp, "apply_self_prior", return_value=(1, 2)) as applied:
+            pkp._apply_lafa_score_features(
+                MagicMock(),
+                MagicMock(),
+                ctx,
+                knn,
+                [],
+                lambda name, _n, fields, _l: events.append((name, fields)),
+            )
+        assert applied.call_args.kwargs == {"channels": RECIPE}
+        assert events == [
+            (
+                "predict_go_terms_batch.self_prior_done",
+                {"queries_with_self_prior": 1, "candidates_marked": 2},
+            )
+        ]
+
+
 # The pool's predicates -----------------------------------------------------------
 
 

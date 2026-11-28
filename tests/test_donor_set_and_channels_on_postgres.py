@@ -45,6 +45,7 @@ from protea.core.operations.predict_go_terms._common import PredictGOTermsPayloa
 from protea.core.operations.predict_go_terms._coordinator import (
     _refuse_donors_the_cut_does_not_declare,
 )
+from protea.core.operations.predict_go_terms._post_knn_pipeline import apply_self_prior
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
@@ -519,3 +520,52 @@ def test_the_pool_read_through_its_written_donors_is_the_pool(
         text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_donors_%'")
     ).scalar_one()
     assert tables == 0, "the written donors live as long as the job's transaction"
+
+
+# The self prior reads the run's channels ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("channels", "marked"),
+    [
+        (None, {"S1", "K1", "K2"}),
+        (RECIPE, {"K1"}),
+        ([*RECIPE, "signature_electronic"], {"S1", "K1", "K2"}),
+    ],
+    ids=["no channels", "recipe channels", "recipe and mirror channels"],
+)
+def test_the_self_prior_reads_the_querys_own_rows_through_the_runs_channels(
+    pg: Session, channels: list[str] | None, marked: set[str]
+) -> None:
+    """A recipe arm never reads the mirror channel, the query's own rows included (ADR-D67, 2).
+
+    S1's own row is an InterPro2GO signature and K2's a keyword mapping on an
+    unreviewed entry, both ``signature_electronic``; K1's is the same mapping on a
+    reviewed entry, the curator's (``reviewed_field_electronic``).
+    """
+    photo, _config = _photo(pg)
+    go_ids = _go_ids(pg)
+    queries = ["S1", "K1", "K2"]
+    own = {"S1": "F", "K1": "C", "K2": "C"}
+    candidates = [
+        {
+            "protein_accession": q,
+            "go_term_id": term,
+            "go_id": go_ids[term],
+            "self_prior_score": 0.0,
+        }
+        for q in queries
+        for term, go_id in go_ids.items()
+        if go_id == TERMS[own[q]]
+    ]
+
+    apply_self_prior(
+        PredictGOTermsBatchOperation(),
+        pg,
+        photo.annotation_set_id,
+        queries,
+        candidates,
+        channels=channels,
+    )
+
+    assert {c["protein_accession"] for c in candidates if c["self_prior_score"] == 1.0} == marked

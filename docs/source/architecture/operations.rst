@@ -971,8 +971,10 @@ each predicate and one row admission
 (``protea.core.operations._donor_admission``, which imports no part of the
 predict pipeline): the pool's query, the build of the per-aspect indices and
 their annotation arrays, the per-batch donation loader and the homology
-transfer's donor rows (``run_homology_transfer``). The predict coordinator and
-the homology transfer refuse a donor set with one check.
+transfer's donor rows (``run_homology_transfer``). The self prior reads a
+query's own rows through the same admission, with the run's channels alone.
+The predict coordinator and the homology transfer refuse a donor set with one
+check.
 
 - **Admission through a positive row.** A donor is admitted only through a row
   that passes the policy's filters and whose qualifier carries no ``NOT``. The
@@ -1011,6 +1013,11 @@ the homology transfer refuse a donor set with one check.
   by three to five statements. The admitted donors are written once, in a
   temporary table of the job's transaction, and those statements read it; a
   fresh cache builds nothing.
+- **The self prior.** ``compute_self_prior`` marks a candidate the query already
+  carries among its own non-experimental rows. On a run that names channels it
+  reads those rows through them (ADR-D67, decision 2: the recipe never reads the
+  mirror channel, the query's own rows included); the policy's codes never reach
+  it, since an experimental-only list would empty it.
 
 The donor set, the channels and the exclusion after retrieval are part of the
 arm's identity on every surface that names an arm (``_arm_identity``: the donor
