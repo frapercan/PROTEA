@@ -334,9 +334,9 @@ def materialise_accessions(session: Session, accessions: Any) -> Table:
     """The distinct accessions ``accessions`` selects, written once in a temporary table.
 
     The pool's donors are counted, sized and streamed by three to five
-    statements on a cache miss; reading this table, each of them reads the
-    admitted rows' scan once, here, instead of running it again. The table lives
-    in the session's transaction and is dropped at its end.
+    statements on a cache miss. Each of them reads this table, so the admitted
+    rows are scanned once, here. The table is analysed, so the planner knows its
+    size, and lives as long as the session's transaction (``ON COMMIT DROP``).
     """
     table = Table(
         f"admitted_donors_{uuid.uuid4().hex}",
