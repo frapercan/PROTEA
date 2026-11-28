@@ -8,7 +8,15 @@
 #                          best path; stops before a shard it could not finish by the job's
 #                          limit (exit 4: resubmit the same range, it resumes)
 #   mass     FIRST LAST    the same for the theme mass
-#   manifest PARITY_JSON   writes lexicon/NAME/lexicon-bank.json (exit 3 when refused)
+#   pilot    SHARDS JOB_MINUTES
+#                          the measured first job of a cut: a slice of SHARDS shards spread
+#                          over the population, timed, nothing written into the cut; its
+#                          record lexicon/NAME/pilot-<job>.json projects the whole cut's hours
+#                          and groups the shards into ranges of at most JOB_MINUTES of work
+#   manifest PARITY_JSON [cut]
+#                          writes lexicon/NAME/lexicon-bank.json (exit 3 when refused): both
+#                          passes, or the cut alone for a population only the segment encoder
+#                          reads; a complete bank ends with the line LEXICON_BANK_COMPLETE
 #
 # Triton builds a small launcher with the interpreter's headers the first time a kernel runs;
 # the cluster's uv-managed Python ships them. Resources go on the sbatch line:
@@ -41,9 +49,21 @@ case "$MODE" in
   cut|mass)
     lexbank "$MODE" --bank "$BANK" --name "$NAME" --lexicon "$LEX" --lexicon-sha256 "$LEX_SHA" \
       --first "${1:?first}" --last "${2:?last}" --run-id "$RUN" --stop-after "$STOP_AFTER"; rc=$? ;;
+  pilot)
+    lexbank pilot --bank "$BANK" --name "$NAME" --lexicon "$LEX" --lexicon-sha256 "$LEX_SHA" \
+      --shards "${1:?shards}" --job-minutes "${2:?job minutes}" --run-id "$RUN"; rc=$? ;;
   manifest)
+    passes=(cut mass)
+    case "${2:-}" in
+      "") ;;
+      cut) passes=(cut) ;;
+      *) log "REFUSED: a bank holds both passes or the cut alone, not $2"; exit 2 ;;
+    esac
     lexbank manifest --bank "$BANK" --name "$NAME" --lexicon-sha256 "$LEX_SHA" \
-      --parity "${1:?parity json}" --revision "$REV"; rc=$? ;;
+      --parity "${1:?parity json}" --passes "${passes[@]}" --revision "$REV"; rc=$?
+    if [ "$rc" = 0 ]; then
+      log "LEXICON_BANK_COMPLETE $NAME sha256 $(sha256sum "$BANK/lexicon/$NAME/lexicon-bank.json" | cut -d' ' -f1)"
+    fi ;;
   *) log "REFUSED: unknown mode $MODE"; rc=2 ;;
 esac
 set -e
