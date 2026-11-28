@@ -1,7 +1,8 @@
 """A window's results as its panel reads them, in one query.
 
 Each result is its arm (model, scoring, method, how many neighbours it read,
-whether a target's own sequence could vote, how its scores were read), its nine
+whether a target's own sequence could vote, who could donate, the space its
+search ran in, how its scores were read), its nine
 cells (f_micro_w, the threshold it peaks at, whether that is the grid's edge,
 the targets) and the strata profiles the stratification left on it.
 """
@@ -133,6 +134,7 @@ def test_a_neighbour_arm_reads_its_cut_its_exclusion_and_its_reading() -> None:
         "donors": None,
         "donor_set": None,
         "evidence_channels": None,
+        "search_space": None,
         "reading": "percentile_rank",
         "leak": "not_fitted",
         "training_release": None,
@@ -201,6 +203,24 @@ def test_a_breadth_level_and_a_channel_set_of_one_model_are_arms_of_their_own() 
     }
 
 
+#: The receipt's block of a search in a declared space (``SearchSpace.record``).
+WHITENED = {
+    "name": "whiten",
+    "statistics_id": "5f0c2b1e-0000-4000-8000-000000000001",
+    "statistics_sha256": "e" * 64,
+    "n": 500_211,
+    "d": 1280,
+    "shrinkage": 0.0125,
+    "removed_directions": 4,
+}
+
+
+def test_an_arm_names_the_space_its_search_ran_in() -> None:
+    """A raw and a whitened arm of one model are two arms; a raw arm reads as it always did."""
+    assert summary_row(_row(search_space=WHITENED), FRAME)["arm"]["search_space"] == WHITENED
+    assert summary_row(_row(), FRAME)["arm"]["search_space"] is None
+
+
 def test_an_uncut_set_reads_what_its_candidates_retrieved() -> None:
     assert summary_row(_row(depth_cut=None))["arm"]["depth"] == 30
 
@@ -235,8 +255,7 @@ def test_a_missing_window_is_not_found(pg: Session) -> None:  # noqa: F811
         window_summary_data(pg, uuid.uuid4())
 
 
-def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # noqa: F811
-    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="summary"))
+def _esm_config(session: Session) -> EmbeddingConfig:
     config = EmbeddingConfig(
         model_name="facebook/esm2_t33_650M_UR50D",
         model_backend="esm",
@@ -251,8 +270,14 @@ def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # n
         max_length=1022,
         embedding_scale=1.0,
     )
-    pg.add(config)
-    pg.flush()
+    session.add(config)
+    session.flush()
+    return config
+
+
+def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # noqa: F811
+    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="summary"))
+    config = _esm_config(pg)
     parents = {
         "annotation_set_id": window.old_annotation_set_id,
         "ontology_snapshot_id": window.pivot_snapshot_id,
@@ -298,6 +323,41 @@ def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # n
     assert second["prediction_set_id"] == str(scored.id)
     assert (second["arm"]["depth"], second["arm"]["exclude_self"]) == (3, True)
     assert second["cells"]["NK:MFO"]["f"] == 0.4405
+
+
+def test_a_scored_set_names_the_space_its_candidates_searched(pg: Session) -> None:  # noqa: F811
+    """The space is the candidate set's, read through ``scored_from`` as its exclusion is."""
+    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="space"))
+    config = _esm_config(pg)
+    parents = {
+        "embedding_config_id": config.id,
+        "annotation_set_id": window.old_annotation_set_id,
+        "ontology_snapshot_id": window.pivot_snapshot_id,
+        "limit_per_entry": 30,
+    }
+    raw = PredictionSet(meta={"exclude_self_neighbour": True}, **parents)
+    whitened = PredictionSet(
+        meta={"exclude_self_neighbour": True, "embedding_transform": WHITENED}, **parents
+    )
+    pg.add_all([raw, whitened])
+    pg.flush()
+    scored = PredictionSet(meta={"scored_from": str(whitened.id)}, **parents)
+    pg.add(scored)
+    pg.flush()
+    for minute, pset in enumerate((raw.id, whitened.id, scored.id)):
+        pg.add(
+            EvaluationResult(
+                evaluation_set_id=window.id,
+                prediction_set_id=pset,
+                created_at=datetime(2026, 11, 28, 12, minute, tzinfo=UTC),
+                results={"NK": {"MFO": CELL}, "reading": {"score_reading": "raw"}},
+            )
+        )
+    pg.flush()
+
+    shown = [r["arm"]["search_space"] for r in window_summary_data(pg, window.id)["results"]]
+
+    assert shown == [None, WHITENED, WHITENED]
 
 
 def test_an_ingested_set_is_the_method_its_producer_names(pg: Session) -> None:  # noqa: F811

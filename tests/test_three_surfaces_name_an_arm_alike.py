@@ -47,7 +47,7 @@ from protea.api.routers.stratum_proteins import _ARM
 from tests.helpers.prediction_sets import make_parents, make_prediction_set
 
 #: Every name the shared fragment produces.
-_IDENTITY_ALIASES = ("donor_policy", "self_exclusion", "features", "code_revision")
+_IDENTITY_ALIASES = ("donor_policy", "self_exclusion", "features", "code_revision", "search_space")
 
 _SURFACES = {
     "graph panels": _Q_PANELS,
@@ -298,6 +298,47 @@ def test_the_fragment_names_the_donor_set_the_channels_and_the_exclusion_after_r
     }
     assert rows["after retrieval"][1] == "self-excluded-after-retrieval"
     assert rows["every member"][1] == "self-excluded"
+
+
+def test_the_fragment_names_the_space_a_search_ran_in(postgres_url: str) -> None:
+    """A whitened search is a level of its own, and an arm in its configuration's space is not renamed.
+
+    NULL without an ``embedding_transform`` block, so ``_level_name`` leaves the
+    column out of every arm recorded before a search could run in a declared space.
+    """
+    from protea.infrastructure.orm.base import Base
+
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+    revision = {"features": [], "code_revision": "c" * 40, "exclude_self_neighbour": True}
+    statistics = {"statistics_id": str(uuid.uuid4()), "statistics_sha256": "d" * 64}
+    regimes = {
+        "own space": {**revision, "donor_policy": {}},
+        "whitened": {
+            **revision,
+            "donor_policy": {},
+            "embedding_transform": {"name": "whiten", **statistics},
+        },
+        "fixed count": {
+            **revision,
+            "donor_policy": {},
+            "embedding_transform": {"name": "remove_dominant_directions_fixed_count", **statistics},
+        },
+    }
+    with Session(engine) as session:
+        parents = make_parents(session)
+        ids = {name: make_prediction_set(session, parents, meta) for name, meta in regimes.items()}
+        rows = _identity_rows(session, ids)
+        session.rollback()
+
+    assert {name: row[4] for name, row in rows.items()} == {
+        "own space": None,
+        "whitened": "whiten",
+        "fixed count": "remove_dominant_directions_fixed_count",
+    }
+    assert rows["own space"][:4] == rows["whitened"][:4] == rows["fixed count"][:4]
 
 
 def _identity_rows(

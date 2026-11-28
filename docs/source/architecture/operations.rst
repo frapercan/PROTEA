@@ -1066,6 +1066,11 @@ verified against the row's sha256 and read once per process
   statistics' id and sha256, ``n``, ``d``, the Ledoit-Wolf shrinkage and the
   directions the elbow removes) only when a space was declared; the method seal
   classifies it as identity.
+- **The surfaces** name the space under ``search_space``: the window summary's
+  arm and the receipt endpoint's search block carry the block, and the shared arm
+  identity carries the transform's name (NULL for a search in the configuration's
+  own space), so the window panel and the graph panels' levels tell a raw and a
+  transformed arm of one model apart.
 - **Refused** by the coordinator before any batch exists, and by a batch too: a
   sparse bank, which has no dense copy to map; ``compute_v6_features``, whose PCA
   state is fitted once per configuration on the raw space; an annotation set no
