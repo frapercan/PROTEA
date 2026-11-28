@@ -7,8 +7,9 @@ run (1,000,000 representatives, memorised after half of a 55-minute plan), and o
 if needed fine-tuned afterwards on the member sequences of photos 160 to 211 as a
 declared variant. Every step below is ONE job submitted by hand: positional
 arguments, never `--export`, never a dependency chain, and never two jobs at once on
-one encoder folder (they share its `state.pt`). The pilots come first; each later
-time limit is two to three times what its pilot measured.
+one encoder folder (they share its `state.pt`: a second training job is refused, exit
+2, while the first holds the folder's `training.lock`). The pilots come first; each
+later time limit is two to three times what its pilot measured.
 
 ## Values (Picasso, 2026-11-28)
 

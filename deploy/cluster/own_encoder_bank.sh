@@ -17,7 +17,8 @@
 #           state saved (exit 4: submit it again and it resumes from state.pt); the state is
 #           also saved every 20 minutes. A SIGTERM while it loads or writes its files ends
 #           it with 143: submit it again too. It writes encoder.npz and own-encoder.json,
-#           each whole.
+#           each whole. One job at a time: a second one on ENCODER_DIR is refused (exit 2)
+#           while the first holds ENCODER_DIR/training.lock.
 #   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
 #           the measured first job: MINUTES of training on the same data in
 #           ENCODER_DIR/sample-<job>, the held-out loss every minute, the rate and the

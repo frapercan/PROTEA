@@ -284,6 +284,8 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    same plan, seed, corpus, lexicon and start (the state is also saved every 20
    minutes). A SIGTERM while the job loads its corpus or writes its files ends it
    with 143: submit it again too (the weights and the record are written whole).
+   One job trains in a folder at a time: a second one is refused (exit 2) while
+   the first holds the folder's ``training.lock``.
    The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,
    final), whose ``model_name`` is ``jepa-segments/<sha256 of encoder.npz>``; the
    record lists every job in ``jobs``.

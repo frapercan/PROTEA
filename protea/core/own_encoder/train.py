@@ -43,17 +43,21 @@ resumes), or ``measurement`` for the sampled first job (``--measurement``), whos
 weights no bank may use. The record names the corpus
 source and its declaration, the lexicon, the plan, every job's progress and the
 held-out curve, each point with the job that measured it. Inputs it refuses (exit 2)
-leave no record.
+leave no record. One job trains in a folder at a time: it holds the lock of
+``training.lock`` while it runs, and a second job is refused (exit 2) until it ends.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
+import fcntl
 import hashlib
 import json
 import math
 import os
 import signal
+import socket
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -113,6 +117,8 @@ HELD_OUT, HELD_OUT_SEED, HELD_OUT_DRAW_SEED = 2_000, 7, 12_345
 WEIGHT_DECAY, BETAS, CLIP = 0.05, (0.9, 0.95), 1.0
 WARMUP_SHARE, FINAL_SHARE, MOMENTUM = 0.03, 0.01, 0.996
 SAVE_SECONDS, LOG_EVERY = 20 * 60, 50
+#: The file in an encoder folder whose lock the job training in it holds.
+LOCK_FILE = "training.lock"
 _SOFTWARE = ("torch", "numpy", "pyarrow")
 
 
@@ -670,28 +676,61 @@ def _finish(
     return manifest
 
 
+@contextmanager
+def _one_job_at_a_time(folder: Path, run_id: str) -> Iterator[None]:
+    """The encoder folder's lock, held while one job trains in it: a second job is refused.
+
+    A POSIX record lock on ``training.lock`` (a cluster file system that keeps such
+    locks across its nodes, as the scratch's GPFS does, holds it for every node). The
+    kernel releases it when the job ends, however it ends, so no lock outlives its
+    job; the file stays, naming the last job that held it.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / LOCK_FILE
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as held:
+            if held.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            holder = path.read_text(encoding="utf-8").strip() or "another job"
+            raise CorpusRefused(
+                f"{folder} is held by {holder}: one training job at a time per encoder folder"
+            ) from None
+        os.ftruncate(handle, 0)
+        os.write(handle, f"job {run_id} on {socket.gethostname()}\n".encode())
+        yield
+    finally:
+        os.close(handle)
+
+
 def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
-    """Train (or resume, or fine-tune) the segment encoder; write its weights and its record."""
+    """Train (or resume, or fine-tune) the segment encoder; write its weights and its record.
+
+    The job holds the folder's lock from before it reads the record to after it writes
+    it, so two jobs never train in one folder at once.
+    """
     loaded = time.monotonic()
-    finished = run.out / "own-encoder.json"
-    if finished.exists() and read_record(finished).get("status") == "complete":
-        raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
-    run.out.mkdir(parents=True, exist_ok=True)
-    record, corpus, held_md5s = _inputs(run, say)
-    pool, held = split(corpus) if held_md5s is None else split_declared(corpus, held_md5s)
-    if not len(pool):
-        raise CorpusRefused("no listed protein has two segments or more: nothing to train on")
-    record["corpus"].update(pool=len(pool), held_out=len(held))
-    model = build(run.seed).to(run.device)
-    start = _pretrained(run, model, record["lexicon"]["lexicon_sha256"])
-    record["load_seconds"] = round(time.monotonic() - loaded, 1)
-    identity = _identity(run, record, start)
-    with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
-        begin = {"run_id": run.run_id, "plan_minutes": run.plan_minutes}
-        _log(log, {"kind": "start", **begin, **record["corpus"]})
-        progress = _loop(model, (corpus, pool, held), run, log, identity)
-        manifest = _finish(run, model, progress, record, start)
-        _log(log, {"kind": "done", "step": progress.step, "status": manifest["status"]})
+    with _one_job_at_a_time(run.out, run.run_id):
+        finished = run.out / "own-encoder.json"
+        if finished.exists() and read_record(finished).get("status") == "complete":
+            raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
+        record, corpus, held_md5s = _inputs(run, say)
+        pool, held = split(corpus) if held_md5s is None else split_declared(corpus, held_md5s)
+        if not len(pool):
+            raise CorpusRefused("no listed protein has two segments or more: nothing to train on")
+        record["corpus"].update(pool=len(pool), held_out=len(held))
+        model = build(run.seed).to(run.device)
+        start = _pretrained(run, model, record["lexicon"]["lexicon_sha256"])
+        record["load_seconds"] = round(time.monotonic() - loaded, 1)
+        identity = _identity(run, record, start)
+        with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
+            begin = {"run_id": run.run_id, "plan_minutes": run.plan_minutes}
+            _log(log, {"kind": "start", **begin, **record["corpus"]})
+            progress = _loop(model, (corpus, pool, held), run, log, identity)
+            manifest = _finish(run, model, progress, record, start)
+            _log(log, {"kind": "done", "step": progress.step, "status": manifest["status"]})
     say(json.dumps({k: manifest[k] for k in ("status", "model_name", "progress")}))
     return manifest
 

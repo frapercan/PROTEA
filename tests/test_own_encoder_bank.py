@@ -370,6 +370,54 @@ def test_a_sigterm_ends_the_job_at_the_next_step_with_its_state_saved(
     assert signal.getsignal(signal.SIGTERM) == previous
 
 
+#: Another job, on another node, holding an encoder folder's lock until its stdin closes.
+_HOLD_THE_LOCK = """
+import fcntl, os, sys
+handle = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+fcntl.lockf(handle, fcntl.LOCK_EX)
+os.write(handle, b"job 7 on another-node")
+print("held", flush=True)
+sys.stdin.read()
+"""
+_TAKE_THE_LOCK = """
+import fcntl, os, sys
+fcntl.lockf(os.open(sys.argv[1], os.O_RDWR), fcntl.LOCK_EX | fcntl.LOCK_NB)
+"""
+
+
+def _lock_is_free(path: Path) -> bool:
+    command = [sys.executable, "-c", _TAKE_THE_LOCK, str(path)]
+    return subprocess.run(command, capture_output=True, timeout=30, check=False).returncode == 0
+
+
+def test_a_second_job_on_an_encoder_folder_is_refused_while_the_first_holds_it(
+    tmp_path: Path,
+) -> None:
+    bank = _bank(tmp_path)
+    run = _run(tmp_path, bank, "encoder", max_steps=1)
+    lock = run.out / train.LOCK_FILE
+    run.out.mkdir()
+    holder = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_THE_LOCK, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        with pytest.raises(CorpusRefused, match="held by job 7 on another-node: one training job"):
+            train.train_pass(run, _quiet)
+        assert not (run.out / "own-encoder.json").exists() and not (run.out / "state.pt").exists()
+    finally:
+        holder.communicate("", timeout=30)
+    assert train.train_pass(run, _quiet)["progress"]["steps"] == 1
+    assert _lock_is_free(lock) and lock.read_text().startswith("job job-1 on ")
+    # A refused job lets the lock go too.
+    with pytest.raises(CorpusRefused, match="keep its plan"):
+        train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2, plan_minutes=11.0), _quiet)
+    assert _lock_is_free(lock)
+
+
 def test_a_job_killed_while_it_writes_leaves_the_last_weights_and_record_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
