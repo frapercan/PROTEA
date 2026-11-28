@@ -646,6 +646,12 @@ def test_a_threshold_is_the_argmax_of_the_pooled_fitting_windows(
     assert weights.trained_on_annotation_set_id == last.new_annotation_set_id
     assert load_declared_threshold(pg, str(weights.id), store).taus == declared.taus
     assert _declare(pg, results)["weights_id"] == out["weights_id"]
+    # The document lists its windows by window id, so the same results in another
+    # order are the same document and the same weights row.
+    windows = [entry["evaluation_set_id"] for entry in document["windows"]]
+    assert windows == sorted(windows)
+    assert _declare(pg, list(reversed(results)))["weights_id"] == out["weights_id"]
+    assert pg.execute(select(sa.func.count(ModelWeights.id))).scalar_one() == 1
 
 
 @pytest.mark.integration

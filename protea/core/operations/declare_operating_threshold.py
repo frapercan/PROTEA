@@ -251,10 +251,16 @@ class DeclareOperatingThresholdOperation:
         p = DeclareOperatingThresholdPayload.model_validate(contract_payload(payload))
         store = operating_point_store()
         with contextlib.ExitStack() as stack:
-            reads = [
-                read_result(session, store, result_id, ("weighted",), stack)
-                for result_id in p.evaluation_result_ids
-            ]
+            # By window, not in payload order: the document lists its windows in
+            # this order, so the same results asked in another order would hash to
+            # another document and register a second weights row for one threshold.
+            reads = sorted(
+                (
+                    read_result(session, store, result_id, ("weighted",), stack)
+                    for result_id in p.evaluation_result_ids
+                ),
+                key=lambda read: str(read.window.id),
+            )
             _refuse_unpoolable(reads)
             assert_one_arm(
                 {
