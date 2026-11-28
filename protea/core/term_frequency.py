@@ -21,7 +21,7 @@ So, read from democafa's code at ``1102e34`` (an oracle; nothing is copied):
    held by more proteins than its root scores above 1 in democafa; the literal
    writes it as 1, a departure the set's ``branch`` (``root_counts``) implies: a
    score at or above 1 is above every threshold of the evaluator's grid, so no
-   reading moves;
+   raw reading moves (a reading calibrated per cell sees those terms tied at 1);
 4. ``top_k = int(n_terms / 3)`` = 500: in an aspect with more than 500 terms, every
    score at or below the 500th largest becomes zero, so at most 499 terms are kept
    and fewer with ties. Within an aspect every score shares one denominator, so

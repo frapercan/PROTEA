@@ -2490,8 +2490,9 @@ The population counted is the photo's members with an experimental row at the cu
   in an aspect with more than 500 terms, every score at or below the 500th largest is
   zero. Over the roots' counts a term held by more proteins than its root scores above
   1 in democafa, and the literal writes it as 1: a departure the set's ``branch``
-  (``root_counts``) implies, and one no reading sees, since a score at or above 1 is
-  above every threshold of the evaluator's grid. It counts LAFA's population only;
+  (``root_counts``) implies, and one no raw reading sees, since a score at or above 1 is
+  above every threshold of the evaluator's grid (a reading calibrated per cell sees those
+  terms tied at 1). It counts LAFA's population only;
 - ``propagated``, the recipe's variant: every protein's closed state at t0 as LAFA's
   frame states it (each NOT term of t0 and everything under it out of the direct
   terms first), ``N_t / N_root`` with ``N_root`` the proteins holding a term in the
