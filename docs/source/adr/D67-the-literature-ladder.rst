@@ -66,9 +66,11 @@ Decision
    from GOA 228 onward enters development before that read; the mark stays at
    227. *Label-free encoders are the one exception to building at the opening
    cut*: the eight language models, the lexicon and the SF-JEPA encoder are
-   trained once per instance (SF-JEPA on the member sequences of photos 160 to
-   211 for instance 211), so the fitting windows see encoders trained on
-   sequences after their opening cut. This is not a label leak; calibrators
+   trained once per instance (for instance 211, SF-JEPA is pretrained on
+   UniRef50 2022_03, the last UniProt release before 211, as the lexicon is, and
+   may then be fine-tuned on the member sequences of photos 160 to 211 as a
+   declared variant; the author, 2026-11-28), so the fitting windows see
+   encoders trained on sequences after their opening cut. This is not a label leak; calibrators
    fitted on the fitting windows may be over-confident for these sources, so the
    transport diagnostic is read per source.
 
