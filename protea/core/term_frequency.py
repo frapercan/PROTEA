@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from protea.core._lafa_end_ontology import EndOntology, named
+from protea.core.operating_point.grid import SCORE_RENDERING
 
 #: The three roots, by the aspect each one roots.
 ROOT_OF: Mapping[str, str] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
@@ -53,7 +54,9 @@ ASPECTS: tuple[str, ...] = ("P", "F", "C")
 #: democafa's ``top_k = int(n_terms / 3)`` with CAFA_forever's ``--n_terms 1500``.
 LAFA_TERMS_PER_ASPECT = 500
 #: The evaluator grid's first element at LAFA's ``th_step`` 0.01: a score whose
-#: four-decimal rendering is below it is under every threshold the grid holds.
+#: rendering in the prediction file the evaluator reads
+#: (:data:`protea.core.operating_point.grid.SCORE_RENDERING`) is below it is under
+#: every threshold the grid holds.
 GRID_FLOOR = 0.01
 
 
@@ -85,11 +88,6 @@ class TermScores:
     denominators: dict[str, int]
     counted: frozenset[str] = frozenset()
     record: dict[str, Any] = field(default_factory=dict)
-
-
-def rendered(score: float) -> float:
-    """The score as the evaluator reads it: rendered with four decimals."""
-    return float(f"{score:.4f}")
 
 
 def _named_rows(
@@ -215,7 +213,7 @@ def propagated(
     below = 0
     for term in sorted(proteins):
         score = proteins[term] / denominators[aspect_of[term]]
-        if rendered(score) >= floor:
+        if float(SCORE_RENDERING % score) >= floor:
             scores[term] = score
         else:
             below += 1
@@ -243,5 +241,4 @@ __all__ = [
     "TermScores",
     "lafa_direct",
     "propagated",
-    "rendered",
 ]

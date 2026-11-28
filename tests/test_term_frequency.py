@@ -25,6 +25,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from protea.core._lafa_end_ontology import EndOntology
+from protea.core.operating_point.grid import SCORE_RENDERING
 from protea.core.term_frequency import (
     GRID_FLOOR,
     LAFA_TERMS_PER_ASPECT,
@@ -33,7 +34,6 @@ from protea.core.term_frequency import (
     LiteralRefused,
     lafa_direct,
     propagated,
-    rendered,
 )
 
 ROOTS = {aspect: root for aspect, root in ROOT_OF.items()}
@@ -267,7 +267,7 @@ def test_the_floor_is_read_on_the_four_decimal_rendering() -> None:
     got = propagated(many)
     assert "GO:9" in got.scores and not {"GO:1", "GO:2", "GO:3"} & set(got.scores)
     assert got.record["terms_below_the_floor"] == 3
-    assert rendered(0.00996) >= GRID_FLOOR > rendered(0.00994)
+    assert float(SCORE_RENDERING % 0.00996) >= GRID_FLOOR > float(SCORE_RENDERING % 0.00994)
 
 
 def test_the_counts_of_the_literal_are_proteins_not_rows() -> None:
