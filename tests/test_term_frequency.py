@@ -148,6 +148,29 @@ def test_the_roots_counts_divide_when_all_three_carry_rows() -> None:
     assert got.scores["GO:1"] == 1.0 and got.scores[ROOTS["P"]] == 1.0
 
 
+def test_over_the_roots_counts_a_ratio_above_1_is_written_as_1() -> None:
+    """A root held by one protein and a term by three: democafa writes 3.0, the literal 1.0."""
+    ontology = _ontology({"GO:1": "P", "GO:3": "F", "GO:6": "C"})
+    rows = [
+        DirectRow("A", ROOTS["P"], "P"),
+        DirectRow("A", ROOTS["F"], "F"),
+        DirectRow("A", ROOTS["C"], "C"),
+        DirectRow("A", "GO:1", "P"),
+        DirectRow("B", "GO:1", "P"),
+        DirectRow("C", "GO:1", "P"),
+        DirectRow("D", "GO:3", "F"),
+        DirectRow("E", "GO:6", "C"),
+    ]
+    theirs = _democafa_naive(rows, ontology, n_terms=3 * LAFA_TERMS_PER_ASPECT)
+    assert theirs["GO:1"] == 3.0
+    got = lafa_direct(rows, ontology)
+    assert got.record["branch"] == "root_counts"
+    assert (got.proteins["GO:1"], got.denominators["P"]) == (3, 1)
+    assert got.scores["GO:1"] == 1.0
+    # Every other score is democafa's: the same terms, each ratio held at 1.
+    assert got.scores == {term: min(score, 1.0) for term, score in theirs.items()}
+
+
 def test_the_literal_refuses_where_democafa_would_stop() -> None:
     ontology = _ontology({"GO:1": "P", "GO:3": "F", "GO:6": "C"})
     with pytest.raises(LiteralRefused, match=r"root of \['P'\] and not of \['F', 'C'\]"):

@@ -214,7 +214,9 @@ def method_spec(photo: CutPhoto, p: RunTermFrequencyPayload) -> MethodSpec:
             "under t0's own ontology (alternative id to primary, obsolete term to its "
             "replacement, a term not alive dropped), one per protein, term and aspect",
             "score": "N_t / D_aspect: the proteins with a row on the term over the proteins with "
-            "any row in its aspect; the roots' direct counts when all three roots carry rows",
+            "any row in its aspect; the roots' direct counts when all three roots carry rows, "
+            "where a ratio above 1 (a term held by more proteins than its root) is written as 1, "
+            "above every threshold of the evaluator's grid as democafa's ratio is",
             "cap": f"in an aspect with more than {LAFA_TERMS_PER_ASPECT} terms, every score at "
             f"or below the {LAFA_TERMS_PER_ASPECT}th largest is zero",
         }

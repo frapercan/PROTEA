@@ -17,7 +17,11 @@ So, read from democafa's code at ``1102e34`` (an oracle; nothing is copied):
    stops on an assertion unless all three are; when none is ("when terms were not
    propagated") it divides by ``D_aspect``, the number of proteins with any row
    whose aspect is the term's. The literal takes the same branches and refuses,
-   naming the aspects, where democafa would stop;
+   naming the aspects, where democafa would stop. Over the roots' counts, a term
+   held by more proteins than its root scores above 1 in democafa; the literal
+   writes it as 1, a departure the set's ``branch`` (``root_counts``) implies: a
+   score at or above 1 is above every threshold of the evaluator's grid, so no
+   reading moves;
 4. ``top_k = int(n_terms / 3)`` = 500: in an aspect with more than 500 terms, every
    score at or below the 500th largest becomes zero, so at most 499 terms are kept
    and fewer with ties. Within an aspect every score shares one denominator, so
@@ -164,6 +168,12 @@ def lafa_direct(
     branch, denominators, root_rows = _literal_denominators(proteins, proteins_by_aspect)
     survivors, cap_record = _capped(proteins, aspect_of, cap)
     scores = {term: proteins[term] / denominators[aspect_of[term]] for term in sorted(survivors)}
+    if branch == "root_counts":
+        # A root is rarely annotated directly, so a term can be held by more proteins than
+        # its root: democafa writes that ratio above 1, which every threshold of the
+        # evaluator's grid reads as it reads 1. The cap above ranked the counts, as
+        # democafa ranks its unclipped scores, so the terms kept are democafa's.
+        scores = {term: min(score, 1.0) for term, score in scores.items()}
     above = sorted(term for term, score in scores.items() if score > 1.0)
     if above:
         raise LiteralRefused(
