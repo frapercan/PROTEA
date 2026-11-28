@@ -245,10 +245,16 @@ The own segment encoder's bank
 ------------------------------
 
 The segment encoder (``jepa-segments``, ``protea.core.own_encoder``) is trained on
-the cut of a complete lexicon bank (ADR-D63) already in the bank directory, and its
-vectors join that directory as one more configuration's bank. It reads no label and
-no protein language model; nothing is downloaded and the only data sent is the
-member list.
+the cut of a complete lexicon bank (ADR-D63), and its vectors join the photos' bank
+directory as one more configuration's bank. It reads no label and no protein
+language model. For an instance it is pretrained on a declared UniRef50 sample of
+the last UniProt release before the cut and, only if needed, fine-tuned on the
+photos' members (ADR-D67, decision 3): that path, from the release's archive to
+the pretrained encoder, with every single-job command, is
+``deploy/cluster/own_encoder_pretraining.md``. The steps below train on the photos'
+members (``CORPUS`` a member list), from scratch or, with a pretrained encoder's
+folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPUS``
+``uniref50`` instead reads the whole sample whose population ``BANK_DIR`` holds.
 
 1. **Declare the training population** as a file of member md5s, one per line: for
    the instance of a cut, the members of the photos up to that cut (for instance
@@ -273,10 +279,12 @@ member list.
        -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
        ENCODER_DIR REVISION train MEMBERS 55 65
 
-   A job that runs out of time first exits 4: submit it again and it resumes from
-   ``state.pt``. The run writes ``encoder.npz`` and ``own-encoder.json`` (status
-   ``complete``), whose ``model_name`` is ``jepa-segments/<sha256 of
-   encoder.npz>``.
+   A job that runs out of time first, or gets the time limit's SIGTERM, saves its
+   state and exits 4: submit it again and it resumes from ``state.pt`` under the
+   same plan, seed, corpus and start (the state is also saved every 20 minutes).
+   The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,
+   final), whose ``model_name`` is ``jepa-segments/<sha256 of encoder.npz>``; the
+   record lists every job in ``jobs``.
 4. **Vectors**: one shard first (``FIRST`` equal to ``LAST``), then the rest; the
    job that leaves no shard missing writes ``bank-<config>.json`` (exit 3 when
    refused)::
