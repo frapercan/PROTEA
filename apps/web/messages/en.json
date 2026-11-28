@@ -278,6 +278,7 @@
     "loading": "Reading the cell…",
     "anyBand": "whole panel",
     "unrecorded": "unrecorded",
+    "ownSearchSpace": "the configuration's own space",
     "axis": {
       "category": "category",
       "categoryHint": "The prior-knowledge partition. The three are different populations, so they are read one at a time and never mixed down a column.",
@@ -300,6 +301,7 @@
       "k": "depth",
       "scoring_name": "scoring",
       "donor_policy": "donor policy",
+      "search_space": "search space",
       "metric": "metric"
     },
     "panelPopulation": "panel",

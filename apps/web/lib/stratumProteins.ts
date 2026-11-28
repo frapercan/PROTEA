@@ -59,6 +59,9 @@ export type StratumArm = {
   embedding_name: string | null;
   scoring_name: string | null;
   donor_policy: string | null;
+  /** The transform of the space the arm's search ran in, as its receipt records it;
+   *  null when it searched its configuration's own space. */
+  search_space: string | null;
   /** The depth this arm was read at, and WHICH of the three depths that is:
    *  'retrieval depth 30' fetched thirty neighbours, 'cut at sequence rank 30'
    *  truncated an already-retrieved list at thirty. The API has always sent a
@@ -124,13 +127,15 @@ export function isSort(v: unknown): v is Sort {
  * The list has to be complete or the label lies. Eight arms of this campaign
  * share a prediction set and differ only in the scoring configuration and the
  * donor policy, so a picker naming an arm by its model alone offers eight rows
- * reading `esm2_650m` and a reader choosing between them is choosing blind.
+ * reading `esm2_650m` and a reader choosing between them is choosing blind. A
+ * raw and a whitened search of one model differ only in their search space.
  */
 export const ARM_FIELDS = [
   "display_name",
   "k",
   "scoring_name",
   "donor_policy",
+  "search_space",
   "metric",
 ] as const;
 

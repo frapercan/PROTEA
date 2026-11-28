@@ -279,6 +279,7 @@
     "loading": "正在读取该格…",
     "anyBand": "整个面板",
     "unrecorded": "未记录",
+    "ownSearchSpace": "配置自身的空间",
     "axis": {
       "category": "类别",
       "categoryHint": "按先验知识的划分。三者是不同的总体，因此一次只读一个，绝不在同一列中混合。",
@@ -301,6 +302,7 @@
       "k": "深度",
       "scoring_name": "打分",
       "donor_policy": "供体策略",
+      "search_space": "搜索空间",
       "metric": "度量"
     },
     "panelPopulation": "面板",

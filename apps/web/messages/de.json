@@ -279,6 +279,7 @@
     "loading": "Zelle wird gelesen…",
     "anyBand": "ganzes Panel",
     "unrecorded": "nicht erfasst",
+    "ownSearchSpace": "der eigene Raum der Konfiguration",
     "axis": {
       "category": "Kategorie",
       "categoryHint": "Die Partition nach Vorwissen. Die drei sind verschiedene Populationen, werden also einzeln gelesen und nie in einer Spalte gemischt.",
@@ -301,6 +302,7 @@
       "k": "Tiefe",
       "scoring_name": "Bewertung",
       "donor_policy": "Spenderrichtlinie",
+      "search_space": "Suchraum",
       "metric": "Metrik"
     },
     "panelPopulation": "Panel",

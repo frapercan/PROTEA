@@ -270,6 +270,7 @@ class TestTheStrataArms:
             "k": 30,
             "scoring_name": None,
             "donor_policy": "permissive",
+            "search_space": None,
             "metric": None,
         }
         session = MagicMock()

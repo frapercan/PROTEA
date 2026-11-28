@@ -279,6 +279,7 @@
     "loading": "A ler a célula…",
     "anyBand": "painel inteiro",
     "unrecorded": "sem registo",
+    "ownSearchSpace": "o espaço próprio da configuração",
     "axis": {
       "category": "categoria",
       "categoryHint": "A partição por conhecimento prévio. As três são populações diferentes, por isso leem-se uma de cada vez e nunca se misturam numa coluna.",
@@ -301,6 +302,7 @@
       "k": "profundidade",
       "scoring_name": "pontuação",
       "donor_policy": "política de dadores",
+      "search_space": "espaço de busca",
       "metric": "métrica"
     },
     "panelPopulation": "painel",

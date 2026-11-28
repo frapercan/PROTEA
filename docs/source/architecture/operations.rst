@@ -1070,8 +1070,10 @@ verified against the row's sha256 and read once per process
 - **The surfaces** name the space under ``search_space``: the window summary's
   arm and the receipt endpoint's search block carry the block, and the shared arm
   identity carries the transform's name (NULL for a search in the configuration's
-  own space), so the window panel and the graph panels' levels tell a raw and a
-  transformed arm of one model apart.
+  own space), which the strata list and the per-protein stratum view hand on, so
+  the window panel, the graph panels' levels and the stratum page's arm picker
+  tell a raw and a transformed arm of one model apart. The stratum page reads a
+  NULL as the configuration's own space.
 - **Refused** by the coordinator before the prediction set is written, and by a
   batch too: a sparse bank, which has no dense copy to map;
   ``compute_v6_features``, whose PCA state is fitted once per configuration on
