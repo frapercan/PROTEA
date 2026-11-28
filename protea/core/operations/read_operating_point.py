@@ -130,16 +130,22 @@ def _rounded(values: dict[str, float]) -> dict[str, float]:
 def cell_reading(
     weighted: PanelArrays, unweighted: PanelArrays, index: int, grid: np.ndarray
 ) -> dict[str, Any]:
-    """One cell at grid column ``index``, with S's minimum and the oracle maximum beside it."""
+    """One cell at grid column ``index``, with S's minimum and the oracle maximum beside it.
+
+    ``n`` and ``n_w`` are the cell's population in each weighting, the rows the
+    evaluator normalised by, as ``n`` is in the strata parquet. cafaeval's own
+    ``n`` column is the count of proteins predicting at the threshold, which is
+    ``cov`` times the population, so it is not written beside it.
+    """
     cw, cu = metric_curves(weighted), metric_curves(unweighted)
     covered = cu["n"] > 0
+    metrics = {**metrics_at(cw, index, suffix="_w"), **metrics_at(cu, index)}
     out: dict[str, Any] = {
         "tau": float(grid[index]),
         "tau_index": int(index),
-        "n_targets": unweighted.n,
-        "n_targets_w": weighted.n,
-        **_rounded(metrics_at(cw, index, suffix="_w")),
-        **_rounded(metrics_at(cu, index)),
+        "n": unweighted.n,
+        "n_w": weighted.n,
+        **_rounded({name: value for name, value in metrics.items() if name not in ("n", "n_w")}),
     }
     for key, curve in (("", cu["s"]), ("_w", cw["s"])):
         low = extremum(curve, covered, grid, lowest=True)
@@ -208,9 +214,9 @@ def strata_rows(
                 "setting": setting,
                 "aspect": aspect,
                 **placed,
-                "n": reading["n_targets"],
-                "n_w": reading["n_targets_w"],
-                "small": reading["n_targets"] < p.min_population,
+                "n": reading["n"],
+                "n_w": reading["n_w"],
+                "small": reading["n"] < p.min_population,
                 "tau": reading["tau"],
                 **{name: reading[name] for name in STRATUM_METRICS},
             }

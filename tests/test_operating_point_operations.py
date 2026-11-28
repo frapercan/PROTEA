@@ -232,7 +232,7 @@ class TestTheArithmeticOfAReading:
         assert reading["tau"] == TAUS[1] and reading["tau_index"] == 1
         assert reading["f_micro_w"] == pytest.approx(round(2 * 5 / (8 + 8), 6))
         assert reading["f_micro"] == pytest.approx(round(2 * 3 / (5 + 5), 6))
-        assert reading["cov_w"] == 1.0 and reading["n_targets_w"] == 2
+        assert reading["cov_w"] == 1.0 and reading["n_w"] == 2 and reading["n"] == 2
         assert reading["pr_w"] == pytest.approx(round((4 / 6 + 1 / 2) / 2, 6))
         curve = [2 * t / (p + 8) for t, p in ((5, 11), (5, 8), (2, 2))]
         assert reading["oracle_f_micro_w"] == pytest.approx(round(max(curve), 6))
@@ -243,6 +243,15 @@ class TestTheArithmeticOfAReading:
         s_w = [np.hypot((8 - t) / 2, (p - t) / 2) for t, p in ((5, 11), (5, 8), (2, 2))]
         assert reading["smin_w"] == pytest.approx(round(min(s_w), 6))
         assert reading["tau_smin_w"] == TAUS[int(np.argmin(s_w))]
+
+    def test_n_is_the_population_and_not_the_proteins_predicting(self) -> None:
+        """At the last column one of the two proteins predicts: n stays two, cov is a half."""
+        unweighted = _panel([[2, 2, 1], [1, 1, 0]], [[4, 3, 1], [3, 2, 0]], [3, 2], "P")
+        weighted = _panel([[4, 4, 2], [1, 1, 0]], [[8, 6, 2], [3, 2, 0]], [6, 2], "P")
+        reading = cell_reading(weighted, unweighted, 2, TAUS)
+        assert (reading["n"], reading["n_w"]) == (2, 2)
+        assert (reading["cov"], reading["cov_w"]) == (0.5, 0.5)
+        assert "n_targets" not in reading and "n_targets_w" not in reading
 
 
 class TestTheStrata:
@@ -590,7 +599,7 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     expected = cell_reading(weighted, unweighted, index, TAUS)
     cell = row.cells["NK:BPO"]
     assert cell["read"] is True and cell["at_grid_edge"] == declared.at_grid_edge["NK:BPO"]
-    for key in ("tau", "f_micro_w", "f_w", "s_w", "cov", "oracle_f_micro_w", "smin"):
+    for key in ("tau", "n", "n_w", "f_micro_w", "f_w", "s_w", "cov", "oracle_f_micro_w", "smin"):
         assert cell[key] == pytest.approx(expected[key], abs=1e-6), key
     assert row.t0_category_disagreement is None
     strata = store.get(row.strata_uri)
