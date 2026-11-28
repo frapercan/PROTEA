@@ -412,7 +412,7 @@ def test_the_readers_of_a_windows_targets_read_the_sample(
     )
     assert toy is not None
     assert window_targets(pg, toy) == set(_entries(pg, sample))
-    from protea.core.operations.run_own_annotations import read_targets
+    from protea.core.operations.run_own_annotations import read_own, resolve
 
     # The native writer's reader resolves alternative ids at t0: give the graph one.
     pg.add(
@@ -424,8 +424,10 @@ def test_the_readers_of_a_windows_targets_read_the_sample(
         )
     )
     pg.flush()
-    targets, _rows = read_targets(pg, toy)
-    assert targets == sorted(_entries(pg, sample))
+    _, photo = resolve(pg, str(toy.id))
+    read = read_own(pg, toy, photo)
+    assert read.targets == sorted(_entries(pg, sample))
+    assert read.declared is not None and read.declared.query_set_id == sample.id
 
 
 @pytest.mark.integration

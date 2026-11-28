@@ -6,7 +6,9 @@ targets are the window's own: the proteins its truth scores. Both are named by
 their sequence's md5 in the photo, which is how the lexicon bank and the
 segment families name their units. Per aspect, the columns are the pivot's
 terms of that aspect without its root, and a donor whose state holds none of
-them is not a donor of the aspect.
+them is not a donor of the aspect. A root is never a column: every annotated
+protein holds its aspect's. The three are ``ROOTS``, stated once in
+:mod:`protea.core.term_frequency` and re-exported here.
 """
 
 from __future__ import annotations
@@ -25,9 +27,8 @@ from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
 from protea.core.count_map.reading import Targets
+from protea.core.term_frequency import ROOTS
 
-#: The three roots, never a column: every annotated protein holds its aspect's.
-ROOTS = frozenset({"GO:0008150", "GO:0003674", "GO:0005575"})
 ASPECTS = ("P", "F", "C")
 
 
