@@ -80,6 +80,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
+from protea.core.ladder_declaration import summary_prefix
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
     GridMeta,
@@ -295,15 +296,6 @@ def _threshold_loader(session: Session) -> Any:
     return load
 
 
-def _rung_of(payload: dict[str, Any]) -> str:
-    """The declared rung and role, as the summary's prefix; nothing when none is declared."""
-    declared = payload.get("ladder_declaration")
-    if not isinstance(declared, dict) or not declared.get("rung"):
-        return ""
-    label = f" {declared['label']}" if declared.get("label") else ""
-    return f"rung {declared['rung']}, {declared.get('role')}{label}: "
-
-
 def _declared_thresholds(p: ComparePairedPanelsPayload) -> dict[str, Any]:
     """The declared threshold ids, recorded only when the comparison was read at them.
 
@@ -364,8 +356,9 @@ class ComparePairedPanelsOperation(Operation):
         else:
             varying = "one method held still"
         return (
-            f"{_rung_of(payload)}{a} against {b}, {varying}, on {len(panels)} panels, "
-            f"{payload.get('n_resamples', 2000)} resamples, seed {payload.get('seed', 0)}"
+            f"{summary_prefix(payload, 'role')}{a} against {b}, {varying}, "
+            f"on {len(panels)} panels, {payload.get('n_resamples', 2000)} resamples, "
+            f"seed {payload.get('seed', 0)}"
         )
 
     def execute(

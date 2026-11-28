@@ -52,7 +52,11 @@ from sqlalchemy.orm import Session
 from protea.core import lafa_frame
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
-from protea.core.ladder_declaration import LadderDeclaration, refuse_unless_reading
+from protea.core.ladder_declaration import (
+    LadderDeclaration,
+    refuse_unless_reading,
+    summary_prefix,
+)
 from protea.core.operating_point import (
     DeclaredThreshold,
     load_declared_threshold,
@@ -377,11 +381,7 @@ class ReadOperatingPointOperation:
     def summarize_payload(self, payload: dict[str, Any]) -> str:
         result = str(payload.get("evaluation_result_id", "?"))[:8]
         weights = str(payload.get("declared_threshold_id", "?"))[:8]
-        declared = payload.get("ladder_declaration")
-        rung = ""
-        if isinstance(declared, dict) and declared.get("rung"):
-            label = f" {declared['label']}" if declared.get("label") else ""
-            rung = f"rung {declared['rung']}, {declared.get('variant')}{label}: "
+        rung = summary_prefix(payload, "variant")
         return f"{rung}result {result} at the thresholds of weights {weights}"
 
     def execute(

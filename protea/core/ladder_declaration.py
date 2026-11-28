@@ -36,6 +36,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from protea.core.cut_photo.channels import CHANNELS
+
 #: The rung cards of the semantic model, in ladder order (their ``ladder_order``).
 RUNG_CONCEPTS: tuple[str, ...] = (
     "term_frequency",
@@ -122,12 +124,10 @@ class LabelRule:
 
 _NONE = LabelRule()
 
-#: The breadth levels, the evidence channels and the source kinds labels are built from.
+#: The breadth levels, the evidence channels (a photo's own, ADR-D59) and the source
+#: kinds labels are built from.
 _LEVELS = "(experimental|experimental_or_reviewed|plus_curated_inference|every_member)"
-_CHANNELS = (
-    "(truth|curated|phylogenetic|orthology_electronic|reviewed_field_electronic"
-    "|signature_electronic|no_data)"
-)
+_CHANNELS = f"({'|'.join(CHANNELS)})"
 _SOURCE_KINDS = (
     "(own_annotations|homology_vote|nearest_neighbour|prior|own_annotations_ranked"
     "|supervised_head|count_map)"
@@ -386,6 +386,19 @@ def refuse_unless_comparison(declaration: LadderDeclaration | None) -> None:
         )
 
 
+def summary_prefix(payload: Mapping[str, Any], kind: str) -> str:
+    """The declared rung, its ``kind`` (a comparison's role, a reading's variant) and label.
+
+    The prefix of a job's one-line summary, read from its stored payload; nothing
+    when the payload declares no rung.
+    """
+    declared = payload.get("ladder_declaration")
+    if not isinstance(declared, dict) or not declared.get("rung"):
+        return ""
+    label = f" {declared['label']}" if declared.get("label") else ""
+    return f"rung {declared['rung']}, {declared.get(kind)}{label}: "
+
+
 __all__ = [
     "ADOPTION_ROLES",
     "COMPARISON_ROLES",
@@ -397,4 +410,5 @@ __all__ = [
     "LadderDeclaration",
     "refuse_unless_comparison",
     "refuse_unless_reading",
+    "summary_prefix",
 ]
