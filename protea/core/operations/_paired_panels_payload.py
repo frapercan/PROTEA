@@ -21,21 +21,13 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.method_seal import METHOD_IDENTITY_FIELDS
+from protea.core.operating_point import CELLS
 from protea.core.operations._paired_panels_stratum import validate_stratum
 
 #: The nine panels, category by aspect, in canonical report order. There is no
-#: tenth entry and there is no aggregate over them.
-ALL_PANELS: tuple[str, ...] = (
-    "NK:MFO",
-    "NK:BPO",
-    "NK:CCO",
-    "LK:MFO",
-    "LK:BPO",
-    "LK:CCO",
-    "PK:MFO",
-    "PK:BPO",
-    "PK:CCO",
-)
+#: tenth entry and there is no aggregate over them. They are the evaluator's nine
+#: cells (:data:`protea.core.operating_point.CELLS`), defined once there.
+ALL_PANELS: tuple[str, ...] = CELLS
 
 
 class ComparePairedPanelsPayload(ProteaPayload, frozen=True):

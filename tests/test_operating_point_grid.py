@@ -25,7 +25,11 @@ from protea.core.operating_point import grid
 from protea.core.operating_point.hierarchy import ancestry_from_obo, restore
 from protea.core.operations import _method_score_predictions as method_scores
 from protea.core.operations import _run_cafa_artifacts as artifacts
-from protea.core.operations._paired_panels_artifact import load_setting_grid, read_grid_metadata
+from protea.core.operations._paired_panels_artifact import (
+    SETTINGS,
+    load_setting_grid,
+    read_grid_metadata,
+)
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
 from protea.core.operations._run_cafa_eval_driver import (
     CafaEvalRunContext,
@@ -35,6 +39,7 @@ from protea.core.operations._run_cafa_eval_driver import (
 from protea.core.operations._run_cafa_grid_artifact import (
     GRID_FILENAME,
     GridArtifact,
+    tau_grid_for,
     write_grid_parquet,
 )
 from tests.helpers.operating_point import raw_scores, write_frame
@@ -84,7 +89,7 @@ def _stored_path(
     )
     ctx = _context(frame, root, pred_dir)
     evaluate_all_settings(ctx=ctx, emit=lambda *a, **k: None)
-    return {s: (root / s / GRID_FILENAME).read_bytes() for s in grid.SETTINGS}
+    return {s: (root / s / GRID_FILENAME).read_bytes() for s in SETTINGS}
 
 
 def _fit_path(
@@ -94,7 +99,7 @@ def _fit_path(
     evaluation = grid.evaluate_to_grid(scores, frame, tmp_path / "fit", ancestry=ancestry)
     ctx = _context(frame, tmp_path / "fit", tmp_path / "fit" / "predictions")
     out: dict[str, bytes] = {}
-    for setting in grid.SETTINGS:
+    for setting in SETTINGS:
         artifact = evaluation.grids[setting]
         path = tmp_path / "fit-grids" / setting / GRID_FILENAME
         write_grid_parquet(path, artifact, _grid_frame(ctx, setting).stamp(artifact.variants))
@@ -167,7 +172,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
         frame = write_frame(tmp_path / "frame")
         evaluation = grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "fit", ancestry=None)
         ctx = _context(frame, tmp_path / "fit", tmp_path / "fit" / "predictions")
-        for setting in grid.SETTINGS:
+        for setting in SETTINGS:
             artifact = evaluation.grids[setting]
             write_grid_parquet(
                 tmp_path / "grids" / setting / GRID_FILENAME,
@@ -182,7 +187,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
     ) -> None:
         evaluation, root = evaluated
         curve = evaluation.settings[setting].curve.reset_index()
-        taus = grid.tau_grid_of(0.01)
+        taus = np.asarray(tau_grid_for(0.01))
         checked = 0
         for variant, suffix in (("unweighted", ""), ("weighted", "_w")):
             for namespace, arrays in _loaded(root / setting / GRID_FILENAME, variant).items():
@@ -203,7 +208,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
     ) -> None:
         evaluation, root = evaluated
         metrics = evaluation.settings[setting].metrics
-        taus = grid.tau_grid_of(0.01)
+        taus = np.asarray(tau_grid_for(0.01))
         unweighted = _loaded(root / setting / GRID_FILENAME, "unweighted")
         weighted = _loaded(root / setting / GRID_FILENAME, "weighted")
         from protea.core.operations._run_cafa_helpers import _NS_LABELS
@@ -227,7 +232,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
     ) -> None:
         """The unweighted Smin is cafaeval's own evaluation_best_s, threshold and all."""
         evaluation, _ = evaluated
-        for setting in grid.SETTINGS:
+        for setting in SETTINGS:
             best = evaluation.settings[setting].best["s"].reset_index()
             from protea.core.operations._run_cafa_helpers import _NS_LABELS
 

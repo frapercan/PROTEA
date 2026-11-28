@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from protea.core.operating_point import cell_key
 from protea.core.operations import _paired_panels_bootstrap as boot
 from protea.core.operations._paired_panels_panel import (
     PanelConfig,
@@ -252,20 +253,15 @@ def declared_tau_indices(
         return {}
     out: dict[str, tuple[int, int]] = {}
     for key in p.panels:
-        setting, aspect = key.split(":")
+        setting = key.split(":")[0]
         present = all(
-            setting in side.grids and any(_cafa(ns) == aspect for ns in side.grids[setting].panels)
+            setting in side.grids
+            and any(cell_key(setting, ns) == key for ns in side.grids[setting].panels)
             for side in sides
         )
         if present:
             out[key] = (meta.tau_index(arm.tau(key)), meta.tau_index(baseline.tau(key)))
     return out
-
-
-def _cafa(namespace: str) -> str:
-    from protea.core.operations._paired_panels_artifact import NAMESPACE_TO_CAFA
-
-    return NAMESPACE_TO_CAFA.get(namespace, namespace)
 
 
 def simultaneous_block(family: Mapping[str, Any] | None) -> dict[str, Any]:

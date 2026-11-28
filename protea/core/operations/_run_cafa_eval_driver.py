@@ -28,7 +28,6 @@ from protea.core.operating_point.grid import (  # noqa: F401
     CAFAEVAL_NO_ORPHANS,
     CAFAEVAL_NORM,
     CAFAEVAL_PROP,
-    SETTINGS,
     EvaluatorInputs,
     evaluate_setting,
     invoke_cafaeval,
@@ -39,6 +38,7 @@ from protea.core.operating_point.grid import (
 from protea.core.operating_point.grid import (
     new_per_protein_sink as _new_per_protein_sink,  # noqa: F401
 )
+from protea.core.operations._paired_panels_artifact import SETTINGS
 from protea.core.operations._run_cafa_scale import annotate_maxima
 
 

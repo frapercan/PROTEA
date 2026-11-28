@@ -32,7 +32,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from protea.core.domain.aspect import Aspect
+from protea.core.operations._paired_panels_artifact import NAMESPACE_TO_CAFA, SETTINGS
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from sqlalchemy.orm import Session
@@ -44,15 +44,13 @@ THRESHOLD_DOCUMENT_VERSION = "1"
 #: fits a reading joins this tuple in the pull request that adds it.
 DECLARING_WEIGHT_KINDS: tuple[str, ...] = ("operating_threshold",)
 
-#: The evaluator's settings, one per knowledge category.
-SETTING_CODES: tuple[str, ...] = ("NK", "LK", "PK")
-
-#: The nine cells, ``<setting>:<CAFA aspect>``, in the report order of the paired comparison.
+#: The nine cells, ``<setting>:<CAFA aspect>``, over the evaluator's settings
+#: (:data:`~protea.core.operations._paired_panels_artifact.SETTINGS`), in the report
+#: order of the paired comparison, whose nine panels they are
+#: (:data:`~protea.core.operations._paired_panels_payload.ALL_PANELS` is this tuple).
 CELLS: tuple[str, ...] = tuple(
-    f"{setting}:{aspect}" for setting in SETTING_CODES for aspect in ("MFO", "BPO", "CCO")
+    f"{setting}:{aspect}" for setting in SETTINGS for aspect in ("MFO", "BPO", "CCO")
 )
-
-_CAFA_FOR_NAMESPACE: dict[str, str] = {aspect.namespace: aspect.cafa for aspect in Aspect}
 
 
 class DeclaredThresholdUnreadable(ValueError):
@@ -60,8 +58,12 @@ class DeclaredThresholdUnreadable(ValueError):
 
 
 def cell_key(setting: str, namespace: str) -> str:
-    """``"NK:BPO"`` from a setting and cafaeval's long namespace (or a CAFA code)."""
-    aspect = _CAFA_FOR_NAMESPACE.get(namespace, namespace)
+    """``"NK:BPO"`` from a setting and cafaeval's long namespace (or a CAFA code).
+
+    The one namespace-to-code lookup a cell is keyed by: the paired comparison's
+    :data:`~protea.core.operations._paired_panels_artifact.NAMESPACE_TO_CAFA`.
+    """
+    aspect = NAMESPACE_TO_CAFA.get(namespace, namespace)
     key = f"{setting}:{aspect}"
     if key not in CELLS:
         raise ValueError(f"{key!r} is not one of the nine cells {list(CELLS)}")
@@ -161,7 +163,6 @@ def load_declared_threshold(session: Session, weights_id: str, store: Any) -> De
 __all__ = [
     "CELLS",
     "DECLARING_WEIGHT_KINDS",
-    "SETTING_CODES",
     "THRESHOLD_DOCUMENT_VERSION",
     "DeclaredThreshold",
     "DeclaredThresholdUnreadable",

@@ -35,7 +35,7 @@ import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import queues
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.operating_point import load_declared_threshold, parse_declared_threshold
-from protea.core.operating_point.grid import pooled_threshold, tau_grid_of
+from protea.core.operating_point.grid import pooled_threshold
 from protea.core.operating_point.window_fields import WindowArmsDiffer
 from protea.core.operation_catalog import CATALOG, build_operation_registry
 from protea.core.operations import _operating_point_reads as reads
@@ -44,6 +44,7 @@ from protea.core.operations import read_operating_point as read_module
 from protea.core.operations._paired_panels_artifact import ThresholdGridUnavailableError
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
 from protea.core.operations._paired_panels_panel import load_side
+from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
 from protea.core.operations.declare_operating_threshold import (
     DeclareOperatingThresholdOperation,
     DeclareOperatingThresholdPayload,
@@ -76,7 +77,7 @@ _spec.loader.exec_module(migration)
 
 TABLE = "evaluation_operating_point"
 TH_STEP = 0.25
-TAUS = tau_grid_of(TH_STEP)
+TAUS = np.asarray(tau_grid_for(TH_STEP))
 BP, MF = "biological_process", "molecular_function"
 
 

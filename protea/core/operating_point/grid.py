@@ -46,6 +46,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pcsv
 
+from protea.core.operations._paired_panels_artifact import SETTINGS
 from protea.core.operations._paired_panels_bootstrap import PanelArrays, micro_curve
 from protea.core.operations._run_cafa_grid_artifact import GridArtifact, grid_rows_from_sink
 
@@ -60,9 +61,6 @@ CAFAEVAL_NO_ORPHANS = True
 
 #: How a score is written in the prediction file cafaeval reads.
 SCORE_RENDERING = "%.4f"
-
-#: The evaluator's three settings, one per knowledge category, in report order.
-SETTINGS: tuple[str, ...] = ("NK", "LK", "PK")
 
 #: The columns of a table of scores, as a method stores them.
 SCORE_COLUMNS: tuple[str, str, str] = ("protein_accession", "go_id", "score")
@@ -473,11 +471,6 @@ def pooled_threshold(
     )
 
 
-def tau_grid_of(th_step: float) -> np.ndarray:
-    """cafaeval's grid at ``th_step``, ``np.arange(th_step, 1, th_step)``, float accumulation kept."""
-    return np.arange(th_step, 1, th_step)
-
-
 __all__ = [
     "CAFAEVAL_NORM",
     "CAFAEVAL_NO_ORPHANS",
@@ -485,7 +478,6 @@ __all__ = [
     "CURVE_METRICS",
     "SCORE_COLUMNS",
     "SCORE_RENDERING",
-    "SETTINGS",
     "EvaluatorInputs",
     "Extremum",
     "GridEvaluation",
@@ -502,6 +494,5 @@ __all__ = [
     "pooled_threshold",
     "render_scores",
     "score_table",
-    "tau_grid_of",
     "write_prediction_file",
 ]

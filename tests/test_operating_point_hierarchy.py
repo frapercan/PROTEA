@@ -25,6 +25,7 @@ from protea.core.operating_point.hierarchy import (
     restore,
     restore_with_counts,
 )
+from protea.core.operations._paired_panels_artifact import SETTINGS
 from protea.core.operations._run_cafa_grid_artifact import grid_rows_from_sink
 from tests.helpers.operating_point import TERMS, raw_scores, write_frame
 
@@ -73,7 +74,7 @@ def _grid_rows(frame: grid.EvaluatorInputs, pred_dir: Path, prop: str) -> list[t
     from cafaeval.evaluation import cafa_eval
 
     rows = []
-    for setting in grid.SETTINGS:
+    for setting in SETTINGS:
         sink = grid.new_per_protein_sink()
         cafa_eval(
             frame.obo_path,
