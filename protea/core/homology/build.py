@@ -78,7 +78,8 @@ _HIT_TYPES = {
     "evalue": pa.float64(),
     "bits": pa.float32(),
 }
-#: Members named in a record when their sequence is missing, at most.
+#: Examples a record names, at most: here the members without a sequence, and in
+#: :mod:`protea.core.homology.self_scores` the sequences the alignment cannot score.
 _EXAMPLES = 20
 
 

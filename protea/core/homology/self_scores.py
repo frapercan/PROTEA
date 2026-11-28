@@ -53,6 +53,7 @@ import pyarrow.csv as pcsv
 import pyarrow.parquet as pq
 
 from protea.core.homology.build import (
+    _EXAMPLES,
     MMSEQS_FORMAT,
     HomologyRefused,
     _file_sha256,
@@ -69,7 +70,8 @@ MANIFEST = "self-scores.json"
 #: The largest BLOSUM62 entry (11, W with W) in bits: the matrix is in half bits.
 MAX_BITS_PER_RESIDUE = 5.5
 SCORE_COLUMNS: tuple[str, ...] = ("query_md5", "fident", "alnlen", "evalue", "bits")
-_M8_COLUMNS = ("query", "target", "fident", "alnlen", "qcov", "tcov", "evalue", "bits")
+#: The columns of an MMseqs2 tab file, as the table's search asks for them.
+_M8_COLUMNS: tuple[str, ...] = tuple(MMSEQS_FORMAT.split(","))
 _M8_TYPES = {
     "query": pa.string(),
     "target": pa.string(),
@@ -80,8 +82,6 @@ _M8_TYPES = {
     "evalue": pa.float64(),
     "bits": pa.float64(),
 }
-#: Sequences named in a record when they cannot be scored, at most.
-_EXAMPLES = 20
 
 
 def photo_queries(

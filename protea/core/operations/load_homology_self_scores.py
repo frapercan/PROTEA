@@ -20,7 +20,6 @@ another one is refused.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -31,6 +30,7 @@ from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core._artifact_identity import sha256_of_file
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.homology.self_scores import MANIFEST, OUTPUTS
@@ -62,20 +62,12 @@ class LoadHomologySelfScoresPayload(ProteaPayload, frozen=True):
         return text
 
 
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 22), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def read_scores_manifest(scores_dir: Path, expected_sha256: str) -> dict[str, Any]:
     """The verified ``self-scores.json``, refused unless it hashes as named and is complete."""
     path = scores_dir / MANIFEST
     if not path.is_file():
         raise SelfScoresRefused(f"{path} does not exist")
-    got = _file_sha256(path)
+    got = sha256_of_file(path)
     if got != expected_sha256:
         raise SelfScoresRefused(f"{MANIFEST} hashes to {got}, not to {expected_sha256}")
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -85,7 +77,7 @@ def read_scores_manifest(scores_dir: Path, expected_sha256: str) -> dict[str, An
         )
     for name in OUTPUTS:
         recorded = manifest.get("outputs", {}).get(name)
-        if recorded is None or _file_sha256(scores_dir / name) != recorded:
+        if recorded is None or sha256_of_file(scores_dir / name) != recorded:
             raise SelfScoresRefused(f"{name} does not hash to what the manifest recorded")
     return manifest
 
