@@ -3,13 +3,14 @@
 One row per (evaluation result, declared threshold): the result is read at
 each cell's threshold of a weights row that declares per-cell thresholds
 (``operating_threshold``, and every fitted reading that declares its own). Per
-cell (``cells``): the threshold and whether it sits at the grid's edge;
-``f_micro_w`` with ``f_w``, the precisions and recalls, the coverage and S in
-both weightings at that threshold; S's minimum and its threshold; the oracle
-maximum with its threshold and edge, and its distance from half its value. Per
-stratum (the identity band by length band inside each cell): the same numbers
-with the stratum's size, a stratum under the population floor flagged and never
-withheld, in a parquet named by URI and sha256.
+cell (``cells``): the threshold and whether it sits at the grid's edge; the
+population in both weightings; ``f_micro_w`` with ``f_w``, the precisions and
+recalls, the coverage and S in both weightings at that threshold; S's minimum
+and its threshold; the oracle maximum with its threshold and edge, and its
+distance from half its value. Per stratum (the identity band by length band
+inside each cell): the same numbers, read on the stratum at its cell's
+threshold, with the stratum's size, a stratum under the population floor
+flagged and never withheld, in a parquet named by URI and sha256.
 
 ``t0_category_disagreement`` is the 3 x 3 table of the t0 category (what a
 method may key by, :mod:`protea.core.t0_category`) against the evaluator's

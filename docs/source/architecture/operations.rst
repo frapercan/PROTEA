@@ -2431,15 +2431,17 @@ of a kind that declares per-cell thresholds (``operating_threshold`` today), and
 artifact is read only after its bytes hash to the registered sha256.
 
 Per cell, the result's per-protein grid is read at the declared column with the
-evaluator's own formulas (:func:`protea.core.operating_point.grid.metric_curves`):
-``f_micro_w``, ``f_w``, the micro and macro precisions and recalls, the coverage and S in
-both weightings; S's minimum in both weightings with its threshold; the oracle maximum of
-``f_micro_w`` and of ``f_w`` with its threshold and edge, and the oracle threshold's
-distance from half the oracle value. A declared threshold off the result's grid is
-refused, never snapped to a neighbour. Per stratum inside each cell (the window's
-identity band by length band, from its placement), the same numbers with the stratum's
-size go to a parquet under ``operating-points/<result>/<weights>/``, named on the row by
-URI and sha256; a stratum under ``min_population`` is flagged and never withheld.
+evaluator's own formulas (:func:`protea.core.operating_point.grid.metric_curves`): the
+population in both weightings (``n``, ``n_w``); ``f_micro_w``, ``f_w``, the micro and
+macro precisions and recalls, the coverage and S in both weightings; S's minimum in both
+weightings with its threshold; the oracle maximum of ``f_micro_w`` and of ``f_w`` with its
+threshold and edge, and the oracle threshold's distance from half the oracle value. A
+declared threshold off the result's grid is refused, never snapped to a neighbour. Per
+stratum inside each cell (the window's identity band by length band, from its
+placement), the same numbers, read on the stratum's proteins at the cell's declared
+threshold, with the stratum's size and the cell's edge flag, go to a parquet under
+``operating-points/<result>/<weights>/``, named on the row by URI and sha256; a stratum
+under ``min_population`` is flagged and never withheld.
 
 On a window of LAFA's frame the row also records the 3 x 3 table of the t0 category
 (:mod:`protea.core.t0_category`, what a method may key by) against the evaluator's

@@ -294,6 +294,24 @@ class TestTheStrata:
             weighted.take(np.array([1, 2])), unweighted.take(np.array([1, 2])), 1, TAUS
         )
         assert rows[0]["f_micro_w"] == close["f_micro_w"] and rows[0]["tau"] == TAUS[1]
+        # Per stratum, the same numbers as a cell: every key of the stratum's own
+        # reading, Smin, the oracle maxima and their edges included, and the cell's edge.
+        assert {key: rows[0][key] for key in close} == close
+        assert {"smin_w", "oracle_edge_f_w", "oracle_distance_from_half"} <= set(close)
+        assert rows[0]["at_grid_edge"] is False
+        assert [list(row) for row in rows[1:]] == [list(rows[0])]
+
+    def test_a_stratum_row_carries_every_key_a_cell_reading_writes(self) -> None:
+        from protea.core.operations.read_operating_point import STRATUM_METRICS
+
+        covered = _panel([[2, 2, 1], [1, 1, 0]], [[4, 3, 1], [3, 2, 0]], [3, 2], "P")
+        assert set(cell_reading(covered, covered, 1, TAUS)) == set(STRATUM_METRICS)
+        # Where nothing is predicted the oracle and its distance are absent; the row
+        # still carries every column, null, so the parquet keeps one schema.
+        silent = _panel([[0, 0, 0]], [[0, 0, 0]], [3], "Q")
+        reading = cell_reading(silent, silent, 1, TAUS)
+        assert "oracle_distance_from_half" not in reading
+        assert set(reading) < set(STRATUM_METRICS)
 
     def test_a_scored_protein_the_placement_does_not_hold_is_refused(self) -> None:
         from protea.core.operating_point import DeclaredThreshold
@@ -611,6 +629,11 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     table = pq.read_table(io.BytesIO(strata)).to_pylist()
     assert {r["cell"] for r in table} == {"NK:BPO", "PK:MFO"}
     assert all(r["small"] for r in table)
+    # Without stratum axes a cell is one stratum, and its row is the cell's block.
+    (whole,) = [r for r in table if r["cell"] == "NK:BPO"]
+    assert {key: whole[key] for key in cell if key != "read"} == {
+        key: value for key, value in cell.items() if key != "read"
+    }
     again = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     assert again["evaluation_operating_point_id"] == str(row.id)
     assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 1

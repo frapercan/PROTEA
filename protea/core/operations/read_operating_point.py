@@ -8,15 +8,17 @@ evaluator's own formulas (:func:`protea.core.operating_point.grid.metric_curves`
 so a number here and the evaluator's curve at that threshold are one number.
 
 **Per cell** (one ``evaluation_operating_point`` row, ``cells``): the declared
-threshold and whether it is the grid's first or last element; ``f_micro_w``,
-``f_w``, the micro and macro precisions and recalls, the coverage and S in both
-weightings at it; S's minimum in both weightings with its threshold; the oracle
-maximum of ``f_micro_w`` (and of ``f_w``) with its threshold and edge, and the
-oracle threshold's distance from half the oracle value (a calibrated scale puts
-its optimum near half its F). **Per stratum** (the window's identity band by
-length band inside each cell, from its placement): the same numbers with the
-stratum's size, those under ``min_population`` flagged and never withheld, in a
-parquet named by URI and sha256.
+threshold and whether it is the grid's first or last element; the population in
+both weightings (``n``, ``n_w``); ``f_micro_w``, ``f_w``, the micro and macro
+precisions and recalls, the coverage and S in both weightings at it; S's minimum
+in both weightings with its threshold; the oracle maximum of ``f_micro_w`` (and
+of ``f_w``) with its threshold and edge, and the oracle threshold's distance
+from half the oracle value (a calibrated scale puts its optimum near half its
+F). **Per stratum** (the window's identity band by length band inside each
+cell, from its placement): the same numbers, read on the stratum's proteins at
+the cell's declared threshold, with the stratum's size, those under
+``min_population`` flagged and never withheld, in a parquet named by URI and
+sha256.
 
 **The t0 category's disagreement.** On a window of LAFA's frame the reading
 records the 3 x 3 table of the t0 category (what a method may key by,
@@ -73,8 +75,17 @@ from protea.infrastructure.orm.models.annotation.evaluation_operating_point impo
 AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
 STRATUM_AXES: tuple[str, ...] = ("homology", "length")
 
-#: The metrics a stratum row carries, in both weightings.
+#: What a stratum row carries of its cell's reading: every number
+#: :func:`cell_reading` writes, read on the stratum at the cell's declared
+#: threshold. The population in both weightings and the threshold; the metrics
+#: in both weightings; S's minimum with its threshold in both; the oracle maxima
+#: of ``f_micro_w`` and ``f_w`` with their thresholds and edges; and the oracle
+#: threshold's distance from half its value, null where nothing is covered.
 STRATUM_METRICS: tuple[str, ...] = (
+    "n",
+    "n_w",
+    "tau",
+    "tau_index",
     "f_micro_w",
     "f_w",
     "pr_micro_w",
@@ -83,6 +94,8 @@ STRATUM_METRICS: tuple[str, ...] = (
     "rc_w",
     "cov_w",
     "s_w",
+    "ru_w",
+    "mi_w",
     "f_micro",
     "f",
     "pr_micro",
@@ -91,6 +104,19 @@ STRATUM_METRICS: tuple[str, ...] = (
     "rc",
     "cov",
     "s",
+    "ru",
+    "mi",
+    "smin",
+    "tau_smin",
+    "smin_w",
+    "tau_smin_w",
+    "oracle_f_micro_w",
+    "oracle_tau_f_micro_w",
+    "oracle_edge_f_micro_w",
+    "oracle_f_w",
+    "oracle_tau_f_w",
+    "oracle_edge_f_w",
+    "oracle_distance_from_half",
 )
 
 #: The truth parquet's scored buckets, as evaluator categories.
@@ -187,7 +213,12 @@ def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[
 def strata_rows(
     read: ResultRead, declared: DeclaredThreshold, placement: dict[str, Any], p: Any
 ) -> Iterator[dict[str, Any]]:
-    """Each cell's strata at its declared threshold, one row per nonempty stratum."""
+    """Each cell's strata at its declared threshold, one row per nonempty stratum.
+
+    A row carries every number its cell's block carries (:data:`STRATUM_METRICS`,
+    with the cell's ``at_grid_edge``), read on the stratum's proteins, and
+    whether the stratum is under ``min_population``.
+    """
     axes = [axis for axis in STRATUM_AXES if axis in p.axes]
     weighted, unweighted = read.cells("weighted"), read.cells("unweighted")
     meta = read.tau_grid()
@@ -214,11 +245,9 @@ def strata_rows(
                 "setting": setting,
                 "aspect": aspect,
                 **placed,
-                "n": reading["n"],
-                "n_w": reading["n_w"],
                 "small": reading["n"] < p.min_population,
-                "tau": reading["tau"],
-                **{name: reading[name] for name in STRATUM_METRICS},
+                "at_grid_edge": declared.at_grid_edge[cell],
+                **{name: reading.get(name) for name in STRATUM_METRICS},
             }
 
 
@@ -305,8 +334,9 @@ class ReadOperatingPointOperation:
     description = (
         "Read one evaluation result at the per-cell thresholds a weights row declares: per "
         "cell f_micro_w, f_w, precision, recall, coverage and S in both weightings, S's "
-        "minimum and the oracle maximum; per identity by length stratum the same with its "
-        "size, small strata flagged; and the t0 category's disagreement table."
+        "minimum and the oracle maximum; per identity by length stratum the same numbers at "
+        "the cell's threshold, with its size, small strata flagged; and the t0 category's "
+        "disagreement table."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
