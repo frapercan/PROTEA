@@ -22,13 +22,13 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pyarrow as pa
 import pyarrow.csv as pcsv
 from sqlalchemy import text
 
-from protea.core.operating_point.grid import render_scores
+from protea.core.operating_point.grid import render_scores, write_prediction_file
 from protea.core.scoring import MethodScoreMissing
 
 if TYPE_CHECKING:
@@ -144,10 +144,12 @@ def scored_table(session: Session, ctx: WritePredictionsContext) -> pa.Table:
 
 
 def write_method_predictions(session: Session, ctx: WritePredictionsContext) -> int:
-    """Write ``protein\\tgo_id\\tscore`` for a method's set; how many rows went out."""
-    table = scored_table(session, ctx)
-    _write_tsv(table, ctx.path)
-    return table.num_rows
+    """Write ``protein\\tgo_id\\tscore`` for a method's set; how many rows went out.
+
+    Written by :func:`protea.core.operating_point.grid.write_prediction_file`,
+    the writer a fit's out-of-fold scores go through to the same file.
+    """
+    return write_prediction_file(scored_table(session, ctx), ctx.path)
 
 
 def proteins_of(session: Session, pred_set_id: uuid.UUID) -> set[str]:
@@ -160,18 +162,6 @@ def proteins_of(session: Session, pred_set_id: uuid.UUID) -> set[str]:
         {"s": pred_set_id},
     )
     return {row[0] for row in rows}
-
-
-def _write_tsv(table: Any, path: str) -> None:
-    if table.num_rows == 0:
-        with open(path, "w"):
-            pass
-        return
-    pcsv.write_csv(
-        table,
-        path,
-        write_options=pcsv.WriteOptions(include_header=False, delimiter="\t", quoting_style="none"),
-    )
 
 
 __all__ = [
