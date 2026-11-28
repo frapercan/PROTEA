@@ -157,7 +157,8 @@ def test_each_cut_gets_its_queries_scores_and_counts_the_ones_it_cannot_score(
 ) -> None:
     out = _run(tmp_path, photos, mmseqs)
     align = json.loads((out / "align.json").read_text())
-    assert align["unscored"] == 2 and sorted(align["unscored_examples"]) == sorted(
+    assert align["queries_without_self_score"] == 2
+    assert sorted(align["without_self_score_examples"]) == sorted(
         [_md5(SP_211["PX"]), _md5(SP_211["PB"])]
     )
     manifests = {m["cut_release"]: m for m in self_scores.manifest_pass(out, "code-revision")}
@@ -165,6 +166,8 @@ def test_each_cut_gets_its_queries_scores_and_counts_the_ones_it_cannot_score(
     scores = pq.read_table(out / "211" / "self-scores.parquet")
     assert set(scores["query_md5"].to_pylist()) == {_md5(SP_211["P1"]), _md5(SP_211["P3"])}
     assert manifests[211]["queries"] == 4 and manifests[211]["queries_without_self_score"] == 2
+    # The query bytes' sha256 is the one digest of the queries; the check lives in check.json.
+    assert not {"query_md5s_sha256", "check"} & set(manifests[211])
     assert manifests[194]["queries_without_self_score"] == 0
     assert manifests[211]["outputs"]["self-scores.parquet"] == _sha256(
         out / "211" / "self-scores.parquet"

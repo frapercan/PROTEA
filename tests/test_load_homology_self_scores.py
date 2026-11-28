@@ -122,7 +122,9 @@ def test_the_scores_of_the_tables_queries_load_once(
     assert row.scores_sha256 == hashlib.sha256(self_scores_blob()).hexdigest()
     assert row.builder_revision == "builder-revision" and row.job_id is not None
     assert "could not score" in row.description
-    assert _load(pg, folder, sha)["skipped"] is True
+    assert result["homology_self_scores_id"] == str(row.id)
+    again = _load(pg, folder, sha)
+    assert again["skipped"] is True and again["homology_self_scores_id"] == str(row.id)
     other, other_sha = _scores_dir(tmp_path / "other", world, revision="another-build")
     with pytest.raises(op.SelfScoresRefused, match="already has self scores"):
         _load(pg, other, other_sha)

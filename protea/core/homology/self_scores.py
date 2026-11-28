@@ -28,14 +28,18 @@ aligned with itself is answered with about 1.7e9).
 
 ``check``, in a sampled run, searches the sampled queries against the photo's bank
 with ``easy-search`` at its defaults, keeps the hit of each query with itself, and
-compares its bit score with the forced alignment's: the two must be equal.
+compares its bit score with the forced alignment's: the two must be equal. The
+comparison is ``check.json``, beside the passes' other records; a manifest does not
+repeat it, since the loader takes only a complete run, which has none.
 
 ``manifest`` writes, per cut, ``<cut>/self-scores.parquet`` (``query_md5``,
 ``fident``, ``alnlen``, ``evalue``, ``bits``) and ``<cut>/self-scores.json``: the
 photo, the table's query bytes' sha256, MMseqs2 (version, binary sha256, command
-lines), the counts and the sha256 of the parquet. Its status is ``complete``,
-``measurement`` for a sampled run (the loader takes only a complete one) or
-``refused``.
+lines), the counts (the queries without a self score, ``queries_without_self_score``,
+and some of them, ``without_self_score_examples``, per cut and in the alignment's
+own counts over the union) and the sha256 of the parquet. Its status is
+``complete``, ``measurement`` for a sampled run (the loader takes only a complete
+one) or ``refused``.
 """
 
 from __future__ import annotations
@@ -102,13 +106,11 @@ def prepare_pass(photos: Sequence[Path], out: Path, sample: int | None = None) -
     union: dict[str, str] = {}
     for index, photo in enumerate(photos):
         read = photo_sequences(photo)
-        listed = "".join(f"{m}\n" for m in read.queries)
         cuts.append(
             {
                 "photo": read.source,
                 "queries": len(read.queries),
                 "queries_fasta_sha256": fasta_bytes_sha256(read.queries, read.sequence_of),
-                "query_md5s_sha256": hashlib.sha256(listed.encode("ascii")).hexdigest(),
             }
         )
         if sample is not None and index == 0:
@@ -116,7 +118,9 @@ def prepare_pass(photos: Sequence[Path], out: Path, sample: int | None = None) -
             _write_fasta(out / "bank.fasta", read.bank, read.sequence_of)
         elif sample is None:
             union.update((md5, read.sequence_of[md5]) for md5 in read.queries)
-        (out / f"queries-{read.source['cut_release']}.txt").write_text(listed, encoding="ascii")
+        (out / f"queries-{read.source['cut_release']}.txt").write_text(
+            "".join(f"{m}\n" for m in read.queries), encoding="ascii"
+        )
     record = {
         "pass": "prepare",
         "cuts": cuts,
@@ -239,8 +243,8 @@ def align_pass(out: Path, mmseqs: Path, expected_sha256: str, threads: int) -> d
         "threads": threads,
         "pairs": keys,
         "scored": table.num_rows,
-        "unscored": len(unscored),
-        "unscored_examples": unscored[:_EXAMPLES],
+        "queries_without_self_score": len(unscored),
+        "without_self_score_examples": unscored[:_EXAMPLES],
     }
     _write_record(out / "align.json", record)
     return record
@@ -299,7 +303,6 @@ def manifest_pass(out: Path, revision: str) -> list[dict[str, Any]]:
     """Write each cut's ``self-scores.parquet`` and ``self-scores.json``."""
     prepare = _read_record(out / "prepare.json")
     align = _read_record(out / "align.json") if (out / "align.json").exists() else {}
-    check = _read_record(out / "check.json") if (out / "check.json").exists() else None
     scores = pq.read_table(out / "self.parquet") if (out / "self.parquet").exists() else None
     manifests = []
     for cut in prepare["cuts"]:
@@ -322,7 +325,6 @@ def manifest_pass(out: Path, revision: str) -> list[dict[str, Any]]:
             "photo": cut["photo"],
             "queries": cut["queries"],
             "queries_fasta_sha256": cut["queries_fasta_sha256"],
-            "query_md5s_sha256": cut["query_md5s_sha256"],
             "queries_without_self_score": len(without) if status == "complete" else None,
             "without_self_score_examples": without[:_EXAMPLES],
             "mmseqs": align.get("mmseqs"),
@@ -332,7 +334,6 @@ def manifest_pass(out: Path, revision: str) -> list[dict[str, Any]]:
                 "prepare": {k: v for k, v in prepare.items() if k != "cuts"},
                 "align": align,
             },
-            "check": check,
             "status": status,
             "revision": revision,
         }

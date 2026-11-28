@@ -206,7 +206,9 @@ class LoadHomologySelfScoresOperation:
                     {"cut": photo.cut_release},
                     "info",
                 )
-                return OperationResult(result={"self_scores_id": str(existing.id), "skipped": True})
+                return OperationResult(
+                    result={"homology_self_scores_id": str(existing.id), "skipped": True}
+                )
             raise SelfScoresRefused(
                 f"the homology table of cut {photo.cut_release} already has self scores, with "
                 f"manifest {existing.manifest_sha256}"
@@ -235,7 +237,7 @@ class LoadHomologySelfScoresOperation:
         session.add(row)
         session.flush()
         result = {
-            "self_scores_id": str(row.id),
+            "homology_self_scores_id": str(row.id),
             "homology_table_id": str(table.id),
             "cut": photo.cut_release,
             "queries": row.queries,

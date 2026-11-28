@@ -72,10 +72,10 @@ def rows_of(
         "donors_with_a_state": len(data.states.terms),
         "twins": {
             "voted": twins_voted,
-            "left_out_without_a_self_score": twins_left_out,
-            "targets_with_twins_left_out": targets_left_out,
+            "without_self_score": twins_left_out,
+            "targets_with_twins_without_self_score": targets_left_out,
         },
-        "target_sequences_without_a_self_score": None
+        "target_sequences_without_self_score": None
         if data.self_bits is None
         else len(target_md5s - set(data.self_bits)),
     }

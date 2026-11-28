@@ -204,10 +204,10 @@ def test_s2_weighs_bits_by_global_identity_and_the_twin_by_its_self_score(
     counts = pset.meta["written_counts"]
     assert counts["twins"] == {
         "voted": 1,
-        "left_out_without_a_self_score": 0,
-        "targets_with_twins_left_out": 0,
+        "without_self_score": 0,
+        "targets_with_twins_without_self_score": 0,
     }
-    assert counts["target_sequences_without_a_self_score"] == 1  # T3's sequence has none
+    assert counts["target_sequences_without_self_score"] == 1  # T3's sequence has none
     evidence = pq.read_table(io.BytesIO(world.store.get(pset.meta["evidence_artifact"]["uri"])))
     best = {
         (a, g): (donor, twin_flag)
