@@ -17,9 +17,9 @@ after the exclusion. Ported from the laboratory's ``mapa_cuentas.py``.
 With ``top`` None there is no hand-fixed depth: the reading keeps every row the
 evaluator can count, every term whose score, rendered with four decimals as the
 evaluator reads it, is at or above the first threshold of its grid
-(:data:`GRID_FLOOR`); the prior's candidates are then every term whose base rate
-passes that floor. A lower score never counts at any threshold, so the floor
-changes no metric of the raw reading.
+(``GRID_FLOOR``, stated once in :mod:`protea.core.term_frequency`); the prior's
+candidates are then every term whose base rate passes that floor. A lower score
+never counts at any threshold, so the floor changes no metric of the raw reading.
 """
 
 from __future__ import annotations
@@ -32,13 +32,12 @@ from decimal import Decimal
 import numpy as np
 import scipy.sparse as sp
 
+from protea.core.term_frequency import GRID_FLOOR
+
 #: The best terms kept per target and aspect, and the prior's candidates.
 TOP = 100
 #: How many support entries one chunk of pairs may expand to.
 CHUNK_SUPPORT = 30_000_000
-#: The first threshold of the evaluator's grid at its default step of 0.01
-#: (``tau_grid_for(0.01)[0]``, cafaeval's ``np.arange(0.01, 1, 0.01)``).
-GRID_FLOOR = 0.01
 
 
 def first_score_rendered_at_or_above(floor: float) -> float:
@@ -58,7 +57,7 @@ def first_score_rendered_at_or_above(floor: float) -> float:
     return cut
 
 
-#: Scores at or above this render at or above :data:`GRID_FLOOR`; lower ones below it.
+#: Scores at or above this render at or above ``GRID_FLOOR``; lower ones below it.
 FLOOR_CUT = first_score_rendered_at_or_above(GRID_FLOOR)
 
 

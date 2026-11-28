@@ -10,12 +10,12 @@ For the window named by ``evaluation_set_id`` (t0 -> t1):
 2. Every protein's state at t0 (``protea.core._cut_state.window_state``): the
    window's own rules, with t0's NOT terms alone; a window of LAFA's frame states
    it as that frame states an end, under t0's own ontology.
-3. The donors are the photo's truth members and the targets the window's: its
-   declared sample when it is kept to one (read from the query set, the truth never
-   read), the proteins its truth scores otherwise
-   (``protea.core.operations._window_targets``); both by their sequence md5 in the
-   photo. A target the photo gives no sequence is read from the prior alone, and
-   counted.
+3. The donors are the photo's truth members and the targets the window's
+   (``protea.core.method_write.window_targets``): its declared target set when it
+   has one (a toy window's sample, a full window's ``evaluation_targets`` set),
+   read from the query set and the truth never read, the proteins its truth scores
+   otherwise; both by their sequence md5 in the photo. A target the photo gives no
+   sequence is read from the prior alone, and counted.
 4. Per aspect, m is fitted on the donors alone and the targets are read
    (``protea.core.count_map``). A reading leaves out of a target's units the donors
    that share its sequence (``exclusion`` ``sequence``, the laboratory's rule) or
@@ -64,14 +64,15 @@ from protea.core.count_map.inputs import (
 from protea.core.count_map.reading import GRID_FLOOR
 from protea.core.count_map.run import AspectResult, fit_and_read, map_bytes
 from protea.core.method_write import (
+    DeclaredTargets,
     SetContext,
     copy_explanations,
     copy_predictions,
     ensure_method,
     new_prediction_set,
+    population_spelling,
+    window_targets,
 )
-from protea.core.operations._window_targets import WindowTargets, window_targets
-from protea.core.query_population import population_of
 from protea.core.source_guards import SourceGuardError
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -206,7 +207,7 @@ def resolve(session: Session, p: RunCountMapPayload) -> Sources:
 
 @dataclass(frozen=True)
 class Gathered:
-    """What the cut says: states, donors, targets, sequences and units; and the targets' spelling."""
+    """What the cut says: states, donors, targets, sequences and units; and the targets' set."""
 
     state: CutState
     donors: list[str]
@@ -214,16 +215,15 @@ class Gathered:
     md5_of: dict[str, str]
     units: tuple[dict[str, np.ndarray], int]
     without_sequence: int
-    #: How the set names its targets: the query set that declares them, or their digest.
-    spelling: WindowTargets | None = None
+    #: The window's declared target set the targets were read from; None when they are the truth's.
+    declared: DeclaredTargets | None = None
 
 
 def gather(session: Session, store: Any, src: Sources) -> Gathered:
     """Every input of the fit and the reading, read at t0."""
     state = window_state(session, src.eset)
     donor_md5 = member_md5s(session, src.photo.id)
-    spelling = window_targets(session, src.eset)
-    targets = spelling.accessions
+    targets, declared = window_targets(session, src.eset)
     target_md5 = member_md5s(session, src.photo.id, targets)
     md5_of = {**donor_md5, **target_md5}
     wanted = set(md5_of.values())
@@ -239,7 +239,7 @@ def gather(session: Session, store: Any, src: Sources) -> Gathered:
         md5_of,
         (units, n_units),
         sum(1 for t in targets if t not in target_md5),
-        spelling,
+        declared,
     )
 
 
@@ -463,9 +463,7 @@ class RunCountMapOperation:
                 "donors": len(data.donors),
                 "targets": len(data.targets),
                 "targets_without_a_sequence": data.without_sequence,
-                "targets_from_a_declared_set": bool(
-                    data.spelling and data.spelling.from_a_declared_set
-                ),
+                "targets_from_a_declared_set": data.declared is not None,
             },
             "info",
         )
@@ -493,7 +491,6 @@ class RunCountMapOperation:
         emit: EmitFn,
     ) -> OperationResult:
         src, data, results, method = run
-        spelling = data.spelling or WindowTargets(data.targets, None, None)
         pset = new_prediction_set(
             session,
             method,
@@ -514,8 +511,7 @@ class RunCountMapOperation:
                     },
                 },
                 job_id=job_id_from_payload(payload),
-                population=None if spelling.from_a_declared_set else population_of(data.targets),
-                query_set_id=spelling.query_set_id,
+                **population_spelling(data.targets, data.declared),
             ),
         )
         ids = term_ids(session, src.eset.pivot_snapshot_id)
