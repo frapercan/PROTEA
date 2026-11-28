@@ -178,8 +178,13 @@ def list_paired_comparisons(
     the stratum, the method axis it declared, its operating point and resampling,
     and per panel the difference, its interval, the interval's method, the
     verdict, the number of paired proteins, the effect of interest and the
-    smallest detectable effect. Returns ``422`` for half a stratum or one outside
-    the closed vocabularies, ``404`` if the evaluation set is missing.
+    smallest detectable effect. A simultaneous comparison adds its interval
+    family, the per-panel level, the joint coverage it reached and the largest
+    Monte Carlo error of a bound, with each panel's bound errors; one read at
+    each arm's declared threshold adds the two weights ids and, under
+    ``model_weights``, each one's kind and sha256. Returns ``422`` for half a
+    stratum or one outside the closed vocabularies, ``404`` if the evaluation
+    set is missing.
     """
     if (axis is None) != (band is None):
         raise HTTPException(
