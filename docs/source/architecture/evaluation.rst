@@ -721,9 +721,9 @@ start, and a source's sets at the fitting windows are one arm.
 
 **One fold assignment.** The folds are drawn by protein group (accessions linked by a
 shared sequence at any cut of the instance, :mod:`protea.core.calibration.folds`) with a
-recorded seed (``ladder-folds-1`` for instance 211), drawn once per instance and kept in
-the store, and every fit records the assignment's digest and refuses an input fitted
-under another.
+recorded seed (``ladder-folds-1`` for instance 211), drawn by every fit and checked
+against the one the store keeps for the instance, and every fit records the
+assignment's digest and refuses an input fitted under another.
 
 **Nested selection.** Every choice a fit makes from labels is nested in the folds
 (:mod:`protea.core.calibration.nested`): the model that scores a fold never chose
@@ -734,8 +734,9 @@ refused.
 isotonic map per calibration stratum (the t0 category by aspect, never the evaluator's
 category; the sub-source; its channel; the best donor's admission route; its identity
 band), with adjacent bands, then routes, then channels merged where a pooled map is no
-worse out of fold. As a last resort a stratum without a positive or a negative row in a
-training part merges with the stratum of its matching key in another category, along
+worse out of fold. As a last resort a stratum without a positive or a negative row in
+some outer fold's training folds, each taken whole, merges with the stratum of its
+matching key in another category, along
 the author's rule (no knowledge toward limited; limited toward no knowledge, then
 partial; partial toward limited), every merge logged; a stratum no rule can merge is
 refused. The out-of-fold calibrated scores are restored,
@@ -776,8 +777,17 @@ pick is confirmed once on the selection window by a comparison whose ladder decl
 the role ``choice_confirmation`` and names the pick's job, which ``compare_paired_panels``
 holds to the picked candidate's set and the reference's at their declared thresholds, on
 the selection window, with simultaneous intervals. The selection window is read once per
-choice: any other comparison of it, queued, running or done (a confirmation of a pick of
-the same declaration, or the same pick against its reference), refuses it. The
+choice. Which comparisons count as a read of the selection window: every other
+``compare_paired_panels`` job that is queued, running or done (QUEUED, RUNNING,
+SUCCEEDED) whose ladder declaration has an adoption role (``against_reference``,
+``choice_confirmation``, ``sub_source_calibration``, ``comparator``,
+``against_previous_stack_version``). A confirmation is refused when one of them read the
+same pair either way round (the same two declared-threshold weights or the same two
+evaluation results), when another confirmation confirms the same choice on the same
+selection window, or when another confirmation names a pick of the same declaration
+(its ``choice_digest``, over the canonical declaration: the reference first, the other
+candidates sorted, the declared order kept). Once a pair is confirmed, every later
+comparison of an adoption role of it, either way round, is refused. The
 calibration identity of a regime calibration of several sources is one choice, picked on
 the image of rung 8's calibrated maximum fitted under each identity.
 

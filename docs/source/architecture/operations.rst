@@ -2651,8 +2651,10 @@ homology vote's best voter from its evidence; a neighbour's closest donor throug
 cut's homology table; a target's placement for a source without donors; a row the
 restoration added takes the donor of the descendant that raised it), as ``strata``
 declares. The fold assignment is drawn by protein group over the instance's photos with
-the declared seed (:mod:`protea.core.calibration.folds`), once per instance: the store
-keeps it and every later fit reads it back, its digest checked. Every input set is
+the declared seed (:mod:`protea.core.calibration.folds`) by every fit and checked against
+the one the store keeps for the instance (named by the seed, the count and the photos'
+manifests): a kept assignment that does not hash to its digest, or whose digest is not
+the fresh draw's, is refused, and so is a photo without a manifest. Every input set is
 certified by the leakage guard on its window, and every row it read beside its method
 (its donor corpus, its donor set's photo, every photo its method pins) is dated by the
 window's start; a source's sets at the fitting windows must be one arm
@@ -2663,8 +2665,10 @@ assignment.
 Per source (:mod:`protea.core.calibration.regime`): for each outer fold, the merges are
 chosen by a cross-validation inside the other folds (adjacent bands, then routes, then
 channels, where a pooled isotonic map is no worse out of fold; as a last resort, a
-stratum without a positive or a negative row in a training part merges with the one
-stratum holding its matching key in another category, no knowledge toward limited,
+stratum without a positive or a negative row in some outer fold's training folds (each
+taken whole: a fold's choice judges the four folds its model trains on, the full choice
+every outer fold's) merges with the one stratum holding its matching key in another
+category, no knowledge toward limited,
 limited toward no knowledge then partial, partial toward limited, every merge logged,
 and a stratum no rule can merge is refused) and a map per final stratum fitted on them
 scores the fold; a fold model that would be trained on no row is refused. The full maps
@@ -2836,9 +2840,17 @@ result records the rung-8 fit each image came from (``image_from``).
 The pick is confirmed once by ``compare_paired_panels`` with the role
 ``choice_confirmation``, naming this job: on the selection window (role ``validation``),
 the picked candidate's set against the reference's, each applied from its weights under
-the label its image was read at. Any other comparison of the choice, queued, running or
-done, refuses it: a confirmation of a pick of the same declaration (its
-``choice_digest``), or the same pick against its reference under any role.
+the label its image was read at, once per choice. Which comparisons count as a read of the selection window: every other
+``compare_paired_panels`` job that is queued, running or done (QUEUED, RUNNING,
+SUCCEEDED) whose ladder declaration has an adoption role (``against_reference``,
+``choice_confirmation``, ``sub_source_calibration``, ``comparator``,
+``against_previous_stack_version``). A confirmation is refused when one of them read the
+same pair either way round (the same two declared-threshold weights or the same two
+evaluation results), when another confirmation confirms the same choice on the same
+selection window, or when another confirmation names a pick of the same declaration
+(its ``choice_digest``, over the canonical declaration: the reference first, the other
+candidates sorted, the declared order kept). Once a pair is confirmed, every later
+comparison of an adoption role of it, either way round, is refused.
 
 
 
