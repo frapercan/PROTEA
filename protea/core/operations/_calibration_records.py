@@ -4,10 +4,12 @@
 declared-threshold block every reader reads, per source, plus the fit's recipe, its
 instance, its windows, its fold assignment, its maps and its records) and keeps its
 out-of-fold artifact beside it, named by its sha256 inside the document. The weights
-are registered as fitted on the latest fitting window's t1 corpus. The fitted method
-is derived from the document: its recipe, its instance, and its pins (its own weights
-and every weights row it read), all dated at or before the instance's cut; it names
-the fitting windows (role ``fit``) and never the windows it is applied to.
+are registered as fitted on the latest fitting window's t1 corpus, once per content:
+the same calibration under another name is the row already registered. The fitted
+method is derived from the document: a code fixed per weights kind with the fit's
+content digest, its recipe, its instance, and its pins (its own weights and every
+weights row it read), all dated at or before the instance's cut; it names the
+fitting windows (role ``fit``) and never the windows it is applied to.
 
 **The declared threshold** of a source is its fit's: the out-of-fold calibrated
 scores of every fitting window, restored, rendered and evaluated by the evaluator's
@@ -24,7 +26,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -70,16 +71,20 @@ def calibration_store() -> Any:
     return artifact_store()
 
 
-#: The longest method code a fit's name gives, so its short name fits ADR-D58's 64.
-_CODE_MAX = 59
+def content_digest(document: Mapping[str, Any]) -> str:
+    """The sha256 of what a fit computed: its document without its name and description."""
+    body = {key: value for key, value in document.items() if key not in ("name", "description")}
+    return hashlib.sha256(canonical_document(body)).hexdigest()
 
 
-def method_code(name: str, digest: str) -> str:
-    """A fit's method code: its weights name as a slug, shortened with the digest when long."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "fit"
-    if len(slug) <= _CODE_MAX:
-        return slug
-    return f"{slug[: _CODE_MAX - 13].rstrip('-')}-{digest[:12]}"
+def method_code(kind: str, digest: str) -> str:
+    """A fitted method's code: fixed per weights kind, with the fit's content digest.
+
+    The pinned weights carry the method's identity and the code only names it, so the
+    same calibration fitted under two names is one method; the digest keeps two
+    calibrations at one instance apart, as the short name requires.
+    """
+    return f"{kind.replace('_', '-')}-{digest[:12]}"
 
 
 # ---------------------------------------------------------------------------
@@ -155,30 +160,38 @@ def register_fit(
 ) -> Registered:
     """Put the out-of-fold artifact and the document in the store; register the document.
 
-    The same fit asked again lands on the same keys and returns the row it made.
+    A fit is registered once per content (:func:`content_digest`, kept in the weights'
+    ``meta``): the same calibration asked again, under its name or another, returns the
+    row it made and the document stored with it, so it is one method.
     """
-    name = str(document["name"])
     artifact_sha = hashlib.sha256(artifact).hexdigest()
-    artifact_key = f"model-weights/{kind}/{name}-out-of-fold-{artifact_sha[:16]}.parquet"
+    artifact_key = f"model-weights/{kind}/out-of-fold-{artifact_sha}.parquet"
     store.put(artifact_key, artifact)
     document = {
         **document,
         "out_of_fold": {"uri": artifact_key, "sha256": artifact_sha, "bytes": len(artifact)},
     }
+    digest = content_digest(document)
+    existing = session.execute(
+        select(ModelWeights).where(
+            ModelWeights.kind == kind, ModelWeights.meta["content_sha256"].astext == digest
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return Registered(existing, json.loads(store.get(existing.uri)))
+    name = str(document["name"])
     blob = canonical_document(document)
     sha = hashlib.sha256(blob).hexdigest()
     key = weights_service.content_key(kind, name, sha, ".json")
-    existing = session.execute(
-        select(ModelWeights).where(ModelWeights.uri == key)
-    ).scalar_one_or_none()
-    if existing is not None:
-        return Registered(existing, document)
     store.put(key, blob)
     info = weights_service.WeightsInfo(
         kind=kind,
         name=name,
         description=str(document["description"]),
-        meta={"declared_thresholds": document.get("declared_thresholds") or {}},
+        meta={
+            "declared_thresholds": document.get("declared_thresholds") or {},
+            "content_sha256": digest,
+        },
         trained_on_annotation_set_id=uuid.UUID(str(document["trained_on_annotation_set_id"])),
     )
     return Registered(
@@ -246,7 +259,7 @@ def fitted_spec(registered: Registered) -> MethodSpec:
         pins.append(Pin("calibration-input", read["sha256"], (f"model_weights:{read['id']}",)))
     return MethodSpec(
         family=Family.EMBEDDING_RERANKER,
-        code=method_code(str(document["name"]), weights.sha256),
+        code=method_code(str(document["kind"]), content_digest(document)),
         instance=InstanceCut(int(instance["release"]), uuid.UUID(instance["ontology_snapshot_id"])),
         recipe=document["recipe"],
         pins=tuple(_distinct_pins(pins)),
@@ -380,6 +393,7 @@ __all__ = [
     "TH_STEP",
     "AppliedRows",
     "calibration_store",
+    "content_digest",
     "document_labels",
     "Registered",
     "already_applied",

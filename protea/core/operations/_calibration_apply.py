@@ -37,24 +37,50 @@ from protea.infrastructure.orm.models.method.method import Method
 
 @dataclass(frozen=True)
 class ApplyContext:
-    """One apply: the fit applied, the window and its targets, and the fitted method."""
+    """One apply: the fit applied, the window and its targets, the method, and why there."""
 
     registered: records.Registered
     side: WindowSide
     declared: DeclaredTargets
     method: Method
     store: Any
+    parity_check: bool = False
+
+
+def refuse_unless_parity_declared(document: dict[str, Any], window: str, declared: bool) -> None:
+    """An apply on one of the fit's own fitting windows is a parity check, declared as one."""
+    own = window in (document.get("fit_windows") or ())
+    if own and not declared:
+        raise CalibrationRefused(
+            f"window {window} is one of the fit's own fitting windows; an apply there checks the "
+            "apply against its fit, and is declared as such (parity_check)"
+        )
+    if declared and not own:
+        raise CalibrationRefused(
+            f"a parity check applies a fit on one of its own fitting windows, and window "
+            f"{window} is not one of {document.get('fit_windows')}"
+        )
 
 
 def open_apply(
-    session: Session, weights_id: str, window_id: str, kinds: Sequence[str], workdir: Path
+    session: Session,
+    weights_id: str,
+    window_id: str,
+    kinds: Sequence[str],
+    workdir: Path,
+    parity_check: bool = False,
 ) -> ApplyContext:
-    """The fit's weights (verified), the window's t0 side on its declared targets, the method."""
+    """The fit's weights (verified), the window's t0 side on its declared targets, the method.
+
+    An apply on one of the fit's own fitting windows is refused unless it declares
+    itself a parity check (:func:`refuse_unless_parity_declared`).
+    """
     store = records.calibration_store()
     registered = records.read_fit(session, store, weights_id, kinds)
+    refuse_unless_parity_declared(registered.document, str(window_id), parity_check)
     side, declared = apply_side(session, window_id, workdir)
     method = records.fitted_method(session, registered)
-    return ApplyContext(registered, side, declared, method, store)
+    return ApplyContext(registered, side, declared, method, store, parity_check)
 
 
 def input_row(session: Session, side: WindowSide, set_id: str) -> dict[str, Any]:
@@ -150,8 +176,9 @@ __all__ = [
     "KeyRule",
     "WindowInput",
     "applied_rows",
-    "input_row",
     "input_keys",
+    "input_row",
     "open_apply",
+    "refuse_unless_parity_declared",
     "window_input",
 ]

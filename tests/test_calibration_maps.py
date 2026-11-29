@@ -27,10 +27,12 @@ from protea.core.calibration.merging import (
     _category_merges,
     choose_merges,
 )
+from protea.core.calibration.nested import EmptyFoldModel
 from protea.core.calibration.regime import (
     SourceFrame,
     StrataMaps,
     apply_maps,
+    fit_maps,
     fit_source,
     seen_values,
     unseen_values,
@@ -335,6 +337,14 @@ class TestRegimeFit:
             return float(np.max(2 * hits[ends] / (ends + 1 + labels.sum())))
 
         assert best_f(scores) == pytest.approx(best_f(scores**3 * 0.5 + 0.1))
+
+
+def test_a_map_fitted_on_no_row_is_refused() -> None:
+    keys = (StratumKey("PK", "MFO", "ours", "*", "*", "*"),)
+    table = StratumRows(keys, np.zeros(2, np.int64), np.ones(2), np.ones(2), np.zeros(2, np.int64))
+    plan = choose_merges(table, ())
+    with pytest.raises(EmptyFoldModel, match="at least one training row"):
+        fit_maps(table, np.array([], dtype=np.int64), plan)
 
 
 def test_a_source_whose_rows_all_fall_in_one_fold_is_refused() -> None:

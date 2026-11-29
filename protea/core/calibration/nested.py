@@ -42,6 +42,10 @@ from typing import Any
 import numpy as np
 
 
+class EmptyFoldModel(ValueError):
+    """A fold model would be trained on no row: refused, never scored as knowing nothing."""
+
+
 @dataclass(frozen=True)
 class FoldLayout:
     """The folds of an assignment, and which of them each step of a nested fit reads."""
@@ -239,14 +243,21 @@ def nested_cross_validated[Model, Choice](
 
     ``choose(training_folds)`` makes the choice from those folds' rows only (a
     cross-validation inside them); ``fit(rows, choice)`` trains on the row indices.
+    A fold whose model would be trained on no row (every row in that fold) is refused
+    (:class:`EmptyFoldModel`).
     """
     layout = FoldLayout(count)
     folds = np.asarray(folds, dtype=np.int64)
     fits: list[FoldFit[Model]] = []
     for outer in layout.all:
         training = layout.outer_training(outer)
-        choice = choose(training)
         rows = _rows(folds, training)
+        if rows.size == 0:
+            raise EmptyFoldModel(
+                f"every training row is in fold {outer}: a model fitted without it would know "
+                "nothing, and the fold's out-of-fold scores would not be scores"
+            )
+        choice = choose(training)
         fits.append(
             FoldFit(
                 fold=outer,
@@ -273,6 +284,7 @@ def rescaled_rounds(rounds: int, factor: float) -> int:
 
 
 __all__ = [
+    "EmptyFoldModel",
     "FoldFit",
     "FoldLayout",
     "GridProblem",

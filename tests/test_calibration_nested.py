@@ -19,6 +19,7 @@ import pytest
 
 from protea.core.calibration.isotonic import fit_isotonic
 from protea.core.calibration.nested import (
+    EmptyFoldModel,
     FoldLayout,
     GridProblem,
     in_folds,
@@ -189,6 +190,13 @@ def _level_three(folds: np.ndarray, inputs: np.ndarray, labels: np.ndarray) -> n
         count=5,
     )
     return nested.out_of_fold(folds, lambda model, rows: model(inputs[rows]))
+
+
+def test_a_fold_model_trained_on_no_row_is_refused() -> None:
+    # Every row in fold 2: the model scoring fold 2 would be fitted on nothing.
+    folds = np.full(6, 2)
+    with pytest.raises(EmptyFoldModel, match="every training row is in fold 2"):
+        nested_cross_validated(folds, lambda _training: None, lambda rows, _c: rows.size, count=5)
 
 
 def test_every_level_scores_a_protein_with_models_that_excluded_its_fold() -> None:

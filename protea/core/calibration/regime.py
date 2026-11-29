@@ -30,9 +30,9 @@ from typing import Any
 import numpy as np
 
 from protea.core.calibration.calibration_stratum import StratumKey
-from protea.core.calibration.isotonic import StepFunction, constant, fit_isotonic
+from protea.core.calibration.isotonic import StepFunction, fit_isotonic
 from protea.core.calibration.merging import MergePlan, StratumRows, choose_merges
-from protea.core.calibration.nested import NestedFit, nested_cross_validated
+from protea.core.calibration.nested import EmptyFoldModel, NestedFit, nested_cross_validated
 from protea.core.calibration.venn_abers import out_of_fold_widths
 
 
@@ -119,14 +119,12 @@ class StrataMaps:
 def fit_maps(table: StratumRows, rows: np.ndarray, plan: MergePlan) -> StrataMaps:
     """An isotonic map per final stratum on ``rows`` (indices into ``table``), and the source's.
 
-    A fold model whose training folds hold no row of the source (a source whose
-    rows all fall in one fold) knows nothing: it scores every row 0, which the
-    record counts among the rows scored by the source's map.
+    A model with no training row knows nothing and is refused (:class:`EmptyFoldModel`);
+    a stratum without a training row of its own is mapped by the source's map.
     """
     rows = np.asarray(rows, dtype=np.int64)
     if rows.size == 0:
-        blank = constant(0.0)
-        return StrataMaps(plan=plan, maps=tuple(blank for _ in plan.strata), source_map=blank)
+        raise EmptyFoldModel("a map is fitted on at least one training row, and none was given")
     source_map = fit_isotonic(table.scores[rows], table.labels[rows])
     maps: list[StepFunction] = []
     for group in plan.strata:

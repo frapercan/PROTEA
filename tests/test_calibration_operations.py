@@ -213,20 +213,32 @@ def _reading(
 
 
 def _apply(
-    pg: Session, window: EvaluationSet, weights: str, inputs: dict[str, str]
+    pg: Session,
+    window: EvaluationSet,
+    weights: str,
+    inputs: dict[str, str],
+    parity_check: bool = False,
 ) -> dict[str, Any]:
     payload = {
         "calibration_weights_id": weights,
         "evaluation_set_id": str(window.id),
         "inputs": inputs,
+        "parity_check": parity_check,
         "_job_id": str(make_job(pg, "apply_regime_calibration")),
     }
     return ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
 
 
-def _applied(pg: Session, window: EvaluationSet, weights: str, label: str, source: str) -> str:
+def _applied(
+    pg: Session,
+    window: EvaluationSet,
+    weights: str,
+    label: str,
+    source: str,
+    parity_check: bool = False,
+) -> str:
     """The set a one-source apply wrote on ``window``."""
-    result = _apply(pg, window, weights, {label: source})
+    result = _apply(pg, window, weights, {label: source}, parity_check)
     pg.commit()
     return str(result["sets"][label]["prediction_set_id"])
 
@@ -342,7 +354,18 @@ def test_the_guard_follows_a_sets_inputs(pg: Session, world: CalibrationWorld) -
     assert clean is not None
     refuse_uncertifiable_encoding(pg, clean, selection)
     first = world.fitting[0]
-    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)])
+    # On one of its own fitting windows a fit is applied only as a declared parity check,
+    # and a parity check is applied on a fitting window only.
+    with pytest.raises(CalibrationRefused, match="declared as such .parity_check."):
+        _apply(pg, first, weights, {"term-frequency": sets[str(first.id)]})
+    pg.rollback()
+    with pytest.raises(CalibrationRefused, match="is not one of"):
+        _apply(pg, selection, weights, {"term-frequency": sets[str(selection.id)]}, True)
+    pg.rollback()
+    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)], True)
+    checked = pg.get(PredictionSet, uuid.UUID(in_sample))
+    assert checked is not None and checked.meta["written_counts"]["parity_check"] is True
+    assert clean.meta["written_counts"]["parity_check"] is False
     raw = pg.get(PredictionSet, uuid.UUID(sets[str(first.id)]))
     assert raw is not None
     reader = PredictionSet(
@@ -454,7 +477,7 @@ def test_what_a_fit_reads_and_the_threshold_a_set_is_read_at_are_dated_by_the_wi
     weights = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")["weights_id"]
     selection = world.selection
     on_selection = _applied(pg, selection, weights, "term-frequency", sets[str(selection.id)])
-    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)])
+    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)], True)
     read = ReadAt(whole_row(pg, uuid.UUID(on_selection)), str(selection.id))
     assert load_declared_threshold_for(pg, weights, world.store, read).taus
     early = ReadAt(whole_row(pg, uuid.UUID(in_sample)), str(first.id))
@@ -648,8 +671,12 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
     pg: Session, world: CalibrationWorld
 ) -> None:
     sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
-    first = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-a")["weights_id"]
-    second = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-b")["weights_id"]
+    one = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-a")
+    other = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-b")
+    # One calibration under two names is one weights row and one method.
+    assert (one["weights_id"], one["method_id"]) == (other["weights_id"], other["method_id"])
+    assert one["method"].startswith("regime-calibration-") and one["method"].endswith("-211")
+    first, second = one["weights_id"], other["weights_id"]
     payload = {
         "choice": "search_space_transform",
         "candidates": [

@@ -112,7 +112,12 @@ class ApplyCalibratedMaximumOperation:
         p = ApplyPayload.model_validate(contract_payload(payload))
         with tempfile.TemporaryDirectory(prefix="protea_maximum_apply_") as tmp:
             ctx = open_apply(
-                session, p.calibration_weights_id, p.evaluation_set_id, KINDS, Path(tmp)
+                session,
+                p.calibration_weights_id,
+                p.evaluation_set_id,
+                KINDS,
+                Path(tmp),
+                p.parity_check,
             )
             entry = fit_entry(ctx)
             if sorted(p.inputs) != sorted(entry["sub_sources"]):
@@ -137,6 +142,7 @@ class ApplyCalibratedMaximumOperation:
             "rows_without_an_aspect": dropped,
             "restoration": moved,
             "rows": table.num_rows,
+            "parity_check": ctx.parity_check,
         }
         description = (
             f"Identity gate {ctx.registered.document['name']} ({entry['rule']}) applied to window "

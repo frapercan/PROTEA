@@ -72,7 +72,7 @@ def guarantee_spec(weights: Any, document: dict[str, Any]) -> MethodSpec:
         )
     return MethodSpec(
         family=Family.EMBEDDING_RERANKER,
-        code=records.method_code(f"coverage-guarantee-{weights.name}", weights.sha256),
+        code=records.method_code("coverage_guarantee", records.content_digest(document)),
         instance=InstanceCut(int(instance["release"]), instance["ontology_snapshot_id"]),
         recipe={
             "step": "coverage guarantee, the recipe's last step",

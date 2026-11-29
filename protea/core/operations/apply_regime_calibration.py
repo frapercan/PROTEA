@@ -18,7 +18,9 @@ label), an input whose channel, route or band value no row of the fitting window
 inputs that are not exactly the fit's sources, and a window without a declared target
 set.
 A row whose stratum combination the fit never saw is mapped by the source's own map
-and counted. The same calibration on the same input and window again is a no-op.
+and counted. The same calibration on the same input and window again is a no-op. An
+apply on one of the fit's own fitting windows is refused unless the payload declares
+it a parity check (``parity_check``), which ``written_counts`` records.
 """
 
 from __future__ import annotations
@@ -111,6 +113,7 @@ def apply_one(
         "rows_scored_by_the_source_map": source_mapped,
         "restoration": moved,
         "rows": table.num_rows,
+        "parity_check": ctx.parity_check,
     }
     description = (
         f"Source {label} of regime calibration {document['name']} applied to window {window}: "
@@ -147,7 +150,12 @@ class ApplyRegimeCalibrationOperation:
         p = ApplyPayload.model_validate(contract_payload(payload))
         with tempfile.TemporaryDirectory(prefix="protea_calibration_apply_") as tmp:
             ctx = open_apply(
-                session, p.calibration_weights_id, p.evaluation_set_id, KINDS, Path(tmp)
+                session,
+                p.calibration_weights_id,
+                p.evaluation_set_id,
+                KINDS,
+                Path(tmp),
+                p.parity_check,
             )
             refuse_other_inputs(ctx.registered.document, p.inputs)
             written = {

@@ -2,8 +2,8 @@
 
 A fit of several sources declares a threshold block per source, and a set applied
 from it is read at the block of the input label it applied (a raw set, naming no
-label, is refused); a fit's method code is its name as a slug, shortened with its
-digest; a comparison names its method gate, and only the gate through the reading
+label, is refused); a fitted method's code is its weights kind with its content
+digest, so one calibration under two names is one method; a comparison names its method gate, and only the gate through the reading
 takes ``reading`` in its axis. A choice's confirmation is tested against Postgres
 (``tests/test_calibration_operations.py``).
 """
@@ -23,7 +23,7 @@ from protea.core.operating_point import (
     declared_block,
     parse_declared_threshold,
 )
-from protea.core.operations._calibration_records import method_code
+from protea.core.operations._calibration_records import content_digest, method_code
 from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
 from protea.infrastructure.orm.models.embedding.model_weights import WEIGHT_KINDS
 
@@ -75,10 +75,15 @@ class TestDeclaredThresholdsPerSource:
         assert applied_label({}) is None and applied_label(None) is None
 
 
-def test_a_method_code_is_the_name_as_a_slug_shortened_with_the_digest() -> None:
-    assert method_code("ladder-toy-reading.ours_v1", "a" * 64) == "ladder-toy-reading-ours-v1"
-    long = method_code("x" * 80, "0123456789ab" + "f" * 52)
-    assert len(long) <= 59 and long.endswith("-0123456789ab")
+def test_a_method_code_is_the_kind_with_the_fits_content_digest() -> None:
+    digest = "0123456789ab" + "f" * 52
+    assert method_code("regime_calibration", digest) == "regime-calibration-0123456789ab"
+    assert method_code("calibrated_maximum", digest) == "calibrated-maximum-0123456789ab"
+    # One calibration under two names has one content, so one method.
+    document = {"kind": "regime_calibration", "name": "a", "description": "A.", "maps": [1]}
+    renamed = {**document, "name": "b", "description": "B."}
+    assert content_digest(document) == content_digest(renamed)
+    assert content_digest(document) != content_digest({**document, "maps": [2]})
 
 
 class TestTheMethodGatePayload:

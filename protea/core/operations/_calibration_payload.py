@@ -228,11 +228,17 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
 
 
 class ApplyPayload(ProteaPayload, frozen=True):
-    """An apply: the weights applied, the window applied to and its inputs by label."""
+    """An apply: the weights applied, the window applied to and its inputs by label.
+
+    ``parity_check`` declares an apply on one of the fit's own fitting windows, which
+    is refused otherwise: such a set checks the apply against its fit and is never
+    scored there (the evaluator's guard refuses it).
+    """
 
     calibration_weights_id: str
     evaluation_set_id: str
     inputs: Annotated[dict[str, str], Field(min_length=1)]
+    parity_check: bool = False
 
     @field_validator("calibration_weights_id", "evaluation_set_id")
     @classmethod
