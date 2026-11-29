@@ -4,10 +4,14 @@
 ``pick_on_fitting_windows`` job picked against the choice's reference on the
 selection window, once, at the declared thresholds under the adoption rule's
 simultaneous intervals. A comparison whose ladder declaration has the role
-``choice_confirmation`` is refused unless the job it names picked a candidate other
-than the reference, its two arms are the picked candidate's and the reference's sets
-(applied from their weights, under the label each image was read at) read at those
-weights' thresholds, and no earlier comparison confirmed the same pick.
+``choice_confirmation`` is refused unless the job it names declared the choice the
+confirmation names and picked a candidate other than the reference, its two arms are
+the picked candidate's and the reference's sets (applied from their weights, under
+the label each image was read at) read at those weights' thresholds on the selection
+window (role ``validation``), and no other comparison has read it for the choice:
+none, queued, running or done, confirms a pick of the same declaration (its
+``choice_digest``, whatever job made the pick) or reads the same pick and reference,
+either way round, under any role.
 
 **The coverage guarantee** is the recipe's last step, and every adoption comparison
 reads arms without it (decision 13). A comparison of an adoption role is refused when
@@ -38,15 +42,28 @@ _PICK_RESULT = (
     "ORDER BY e.id DESC LIMIT 1"
 )
 
-_EARLIER_CONFIRMATIONS = (
-    "SELECT id FROM job WHERE operation = 'compare_paired_panels' AND status = 'SUCCEEDED' "
-    "AND payload -> 'ladder_declaration' ->> 'choice_pick_job_id' = :pick "
-    "AND id <> CAST(:me AS uuid)"
+#: Every comparison that has read, reads or will read the selection window for a
+#: choice: a confirmation, or the same pick against its reference, queued, running or
+#: done. Matched in Python on canonical ids, so no spelling of a uuid escapes it.
+_SELECTION_READS = (
+    "SELECT id::text, payload -> 'ladder_declaration' ->> 'role', "
+    "payload -> 'ladder_declaration' ->> 'choice_pick_job_id', "
+    "payload ->> 'declared_threshold_id', payload ->> 'baseline_declared_threshold_id' "
+    "FROM job WHERE operation = 'compare_paired_panels' "
+    "AND status IN ('QUEUED', 'RUNNING', 'SUCCEEDED') "
+    "AND payload -> 'ladder_declaration' ->> 'role' IN ('choice_confirmation', 'against_reference')"
 )
+
+#: The role of the selection window: a confirmation reads it and no other.
+SELECTION_ROLE = "validation"
 
 
 def _canonical(value: Any) -> str:
-    return str(uuid.UUID(str(value)))
+    """A uuid in its one spelling; anything that is not one, as it is written."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return str(value)
 
 
 def pick_result(session: Session, job_id: str) -> dict[str, Any]:
@@ -78,19 +95,68 @@ def _refuse_unless_its_arm(
         )
 
 
+def _earlier_read(
+    session: Session, job_id: str | None, digest: str, pair: tuple[str, str]
+) -> str | None:
+    """A comparison other than this one that read the selection window for the choice.
+
+    One that reads the pick and the reference (either way round) under any role, or
+    confirms a pick of the same declaration (``digest``) whatever job made it.
+    """
+    me = None if job_id is None else _canonical(job_id)
+    for other, role, pick_job, arm, base in session.execute(text(_SELECTION_READS)).all():
+        if me is not None and _canonical(other) == me:
+            continue
+        if arm and base and {_canonical(arm), _canonical(base)} == set(pair):
+            return str(other)
+        if role == "choice_confirmation" and pick_job:
+            try:
+                named = pick_result(session, str(pick_job))
+            except PanelComparabilityError:
+                continue
+            if named.get("choice_digest") == digest:
+                return str(other)
+    return None
+
+
+def _refuse_outside_the_selection(session: Session, windows: tuple[str, str]) -> None:
+    """A confirmation reads the selection window, both arms on it."""
+    roles = []
+    for window in windows:
+        role = session.execute(
+            text("SELECT window_role FROM evaluation_set WHERE id = CAST(:w AS uuid)"),
+            {"w": str(window)},
+        ).scalar_one_or_none()
+        roles.append(role)
+    if any(role != SELECTION_ROLE for role in roles):
+        raise PanelComparabilityError(
+            f"a choice's confirmation reads the selection window (role {SELECTION_ROLE!r}); "
+            f"its arms are read on windows of roles {roles}"
+        )
+
+
 def refuse_unless_its_pick(
     session: Session,
     p: ComparePairedPanelsPayload,
     job_id: str | None,
     rows: tuple[dict[str, Any], dict[str, Any]],
+    windows: tuple[str, str],
 ) -> None:
-    """A choice's confirmation reads its pick's set against its reference's, once."""
+    """A choice's confirmation reads its pick's set against its reference's, once per choice.
+
+    ``rows`` are the two compared sets and ``windows`` the windows they are read on.
+    """
     declaration = p.ladder_declaration
     if declaration is None or declaration.role != "choice_confirmation":
         return
     pick_job = str(declaration.choice_pick_job_id)
     result = pick_result(session, pick_job)
     pick = result.get("pick") or {}
+    if result.get("choice") != declaration.label or not result.get("choice_digest"):
+        raise PanelComparabilityError(
+            f"pick job {pick_job} declared the choice {result.get('choice')!r}, and this "
+            f"confirmation confirms {declaration.label!r}; a confirmation names its own choice's pick"
+        )
     if pick.get("reference_stays", True):
         raise PanelComparabilityError(
             f"pick job {pick_job} kept the reference {pick.get('reference')!r}; a choice whose "
@@ -114,14 +180,13 @@ def refuse_unless_its_pick(
         )
     _refuse_unless_its_arm(session, rows[0], candidates[pick["picked"]], "picked")
     _refuse_unless_its_arm(session, rows[1], candidates[pick["reference"]], "reference")
-    earlier = session.execute(
-        text(_EARLIER_CONFIRMATIONS),
-        {"pick": pick_job, "me": job_id or "00000000-0000-0000-0000-000000000000"},
-    ).first()
+    _refuse_outside_the_selection(session, windows)
+    earlier = _earlier_read(session, job_id, str(result["choice_digest"]), expected)
     if earlier is not None:
         raise PanelComparabilityError(
-            f"pick job {pick_job} was already confirmed by job {earlier[0]}; the selection "
-            "window is read once per choice"
+            f"the choice {declaration.label!r} of pick job {pick_job} was already read on the "
+            f"selection window by job {earlier} (queued, running or done); the selection window "
+            "is read once per choice"
         )
 
 

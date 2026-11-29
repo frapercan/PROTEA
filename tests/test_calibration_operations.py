@@ -16,7 +16,8 @@ read and checked as an evaluation reads it) and applied on the selection window:
   input and the targets;
 - a source's sets are one arm at every fitting window and on its apply, a set is read
   at the thresholds of the weights it was applied from, and a choice's confirmation
-  reads the picked candidate's set against the reference's;
+  reads the picked candidate's set against the reference's on the selection window,
+  once per choice: any other read of the choice, queued, running or done, refuses it;
 - the leakage guard follows a set's inputs; a fit refuses a window that is not a
   fitting window, an accretion set of another graph or counted after its window's
   start, and an input that read a corpus or a photo later than its window's start; a
@@ -524,24 +525,39 @@ def _succeeded_pick(pg: Session, result: dict[str, Any]) -> str:
     return str(job.id)
 
 
+def _confirmation_body(pick_job: str, arm: str, base: str) -> dict[str, Any]:
+    return {
+        "evaluation_result_id": str(uuid.uuid4()),
+        "baseline_evaluation_result_id": str(uuid.uuid4()),
+        "operating_point": "fixed",
+        "declared_threshold_id": arm,
+        "baseline_declared_threshold_id": base,
+        "interval_family": "simultaneous",
+        "interval_method": "percentile",
+        "ladder_declaration": {
+            "rung": "search_space_transform",
+            "role": "choice_confirmation",
+            "label": "search_space_transform",
+            "choice_pick_job_id": pick_job,
+        },
+    }
+
+
 def _confirmation(pick_job: str, arm: str, base: str) -> ComparePairedPanelsPayload:
-    return ComparePairedPanelsPayload.model_validate(
-        {
-            "evaluation_result_id": str(uuid.uuid4()),
-            "baseline_evaluation_result_id": str(uuid.uuid4()),
-            "operating_point": "fixed",
-            "declared_threshold_id": arm,
-            "baseline_declared_threshold_id": base,
-            "interval_family": "simultaneous",
-            "interval_method": "percentile",
-            "ladder_declaration": {
-                "rung": "search_space_transform",
-                "role": "choice_confirmation",
-                "label": "search_space_transform",
-                "choice_pick_job_id": pick_job,
-            },
-        }
+    return ComparePairedPanelsPayload.model_validate(_confirmation_body(pick_job, arm, base))
+
+
+def _comparison_job(pg: Session, payload: dict[str, Any], status: JobStatus) -> str:
+    """A compare_paired_panels job in ``status``, its payload stored as a worker stores it."""
+    job = Job(
+        operation="compare_paired_panels",
+        queue_name="protea.jobs",
+        status=status,
+        payload=payload,
     )
+    pg.add(job)
+    pg.commit()
+    return str(job.id)
 
 
 @pytest.mark.integration
@@ -563,22 +579,68 @@ def test_a_confirmation_reads_the_picked_set_against_the_references_at_their_wei
         )
         for label in raw
     }
-    pick = _succeeded_pick(
-        pg,
-        {
-            "pick": {"picked": "naive", "reference": "prior", "reference_stays": False},
-            "candidates": {
-                label: {"weights_id": weights[label], "label_in_weights": label} for label in raw
-            },
+    result = {
+        "choice": "search_space_transform",
+        "choice_digest": "d" * 64,
+        "pick": {"picked": "naive", "reference": "prior", "reference_stays": False},
+        "candidates": {
+            label: {"weights_id": weights[label], "label_in_weights": label} for label in raw
         },
-    )
+    }
+    pick = _succeeded_pick(pg, result)
+    arms = (applied["naive"], applied["prior"])
+    selection = (own, own)
     comparison = _confirmation(pick, weights["naive"], weights["prior"])
-    refuse_unless_its_pick(pg, comparison, None, (applied["naive"], applied["prior"]))
+    refuse_unless_its_pick(pg, comparison, None, arms, selection)
     with pytest.raises(PanelComparabilityError, match="candidate's set is applied from"):
-        refuse_unless_its_pick(pg, comparison, None, (applied["prior"], applied["naive"]))
+        refuse_unless_its_pick(pg, comparison, None, (arms[1], arms[0]), selection)
     swapped = _confirmation(pick, weights["prior"], weights["naive"])
     with pytest.raises(PanelComparabilityError, match="reads the picked"):
-        refuse_unless_its_pick(pg, swapped, None, (applied["naive"], applied["prior"]))
+        refuse_unless_its_pick(pg, swapped, None, arms, selection)
+    first = str(world.fitting[0].id)
+    with pytest.raises(PanelComparabilityError, match="reads the selection window"):
+        refuse_unless_its_pick(pg, comparison, None, arms, (first, own))
+    other_choice = _succeeded_pick(pg, {**result, "choice": "homology_variant"})
+    with pytest.raises(PanelComparabilityError, match="names its own choice's pick"):
+        refuse_unless_its_pick(
+            pg,
+            _confirmation(other_choice, weights["naive"], weights["prior"]),
+            None,
+            arms,
+            selection,
+        )
+
+    # Once per choice: a confirmation of another pick job of the same declaration, queued
+    # with its ids spelt in capitals, is a read of the selection window for the choice.
+    again = _succeeded_pick(pg, result)
+    body = _confirmation_body(again, weights["naive"].upper(), weights["prior"].upper())
+    body["ladder_declaration"]["choice_pick_job_id"] = again.upper()
+    queued = _comparison_job(pg, body, JobStatus.QUEUED)
+    with pytest.raises(PanelComparabilityError, match=f"by job {queued}"):
+        refuse_unless_its_pick(pg, comparison, None, arms, selection)
+    # A comparison reading the pick and its reference under any role, either way round, is
+    # one too.
+    pg.get(Job, uuid.UUID(queued)).status = JobStatus.FAILED
+    pg.commit()
+    refuse_unless_its_pick(pg, comparison, None, arms, selection)
+    plain = {
+        key: value
+        for key, value in _confirmation_body(pick, weights["prior"], weights["naive"]).items()
+        if key != "ladder_declaration"
+    }
+    against = {
+        **plain,
+        "ladder_declaration": {
+            "rung": "calibrated_maximum",
+            "role": "against_reference",
+            "stack_version": 1,
+        },
+    }
+    running = _comparison_job(pg, against, JobStatus.RUNNING)
+    with pytest.raises(PanelComparabilityError, match=f"by job {running}"):
+        refuse_unless_its_pick(pg, comparison, None, arms, selection)
+    # The comparison's own job is not an earlier read of itself.
+    refuse_unless_its_pick(pg, comparison, running.upper(), arms, selection)
 
 
 @pytest.mark.integration
@@ -589,6 +651,7 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
     first = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-a")["weights_id"]
     second = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-b")["weights_id"]
     payload = {
+        "choice": "search_space_transform",
         "candidates": [
             {"label": "a", "weights_id": first},
             {"label": "b", "weights_id": second},
@@ -598,6 +661,8 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
     }
     result = PickOnFittingWindowsOperation().execute(pg, payload, emit=_quiet).result
     assert result["pick"]["picked"] == "a" and result["pick"]["reference_stays"]
+    assert result["choice"] == "search_space_transform" and len(result["choice_digest"]) == 64
+    assert [c["label"] for c in result["declaration"]["candidates"]] == ["a", "b"]
     assert np.allclose(list(result["images"]["a"].values()), list(result["images"]["b"].values()))
     job = Job(
         operation="pick_on_fitting_windows",
@@ -626,8 +691,9 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
             },
         }
     )
+    own = str(world.selection.id)
     with pytest.raises(PanelComparabilityError, match="nothing to confirm"):
-        refuse_unless_its_pick(pg, comparison, None, ({}, {}))
+        refuse_unless_its_pick(pg, comparison, None, ({}, {}), (own, own))
 
 
 def _maximum(

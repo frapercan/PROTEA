@@ -13,14 +13,17 @@ start. One shape for every apply: the weights applied
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from protea.core.calibration.calibration_stratum import SOURCE_KINDS, validate_strata
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.cut_photo.channels import CHANNELS
+from protea.core.ladder_declaration import CHOICE_RUNGS
 from protea.services import model_weights_service as weights_service
 
 SourceKind = Literal[
@@ -282,11 +285,44 @@ class ChoiceCandidate(_Strict):
 
 
 class PickOnFittingWindowsPayload(ProteaPayload, frozen=True):
-    """A choice declared before any read: its candidates, its reference and its order."""
+    """A choice declared before any read: its name, candidates, reference and order.
 
+    ``choice`` is the choice's name, the label its confirmation declares
+    (:data:`protea.core.ladder_declaration.CHOICE_RUNGS`).
+    """
+
+    choice: str
     candidates: Annotated[list[ChoiceCandidate], Field(min_length=2)]
     reference: str
     order: Annotated[list[str], Field(min_length=2)]
+
+    @field_validator("choice")
+    @classmethod
+    def _a_choice(cls, value: str) -> str:
+        if value not in CHOICE_RUNGS:
+            raise ValueError(f"{value!r} is not a choice; the choices are {sorted(CHOICE_RUNGS)}")
+        return value
+
+    def declaration(self) -> dict[str, Any]:
+        """The choice as declared: its name, its candidates by canonical id, reference, order."""
+        return {
+            "choice": self.choice,
+            "candidates": [
+                {
+                    "label": c.label,
+                    "weights_id": str(uuid.UUID(c.weights_id)),
+                    "label_in_weights": c.label_in_weights,
+                }
+                for c in self.candidates
+            ],
+            "reference": self.reference,
+            "order": list(self.order),
+        }
+
+    def digest(self) -> str:
+        """The sha256 of the declaration's canonical JSON: what "one read per choice" keys on."""
+        blob = json.dumps(self.declaration(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(blob.encode()).hexdigest()
 
     @model_validator(mode="after")
     def _declared(self) -> PickOnFittingWindowsPayload:

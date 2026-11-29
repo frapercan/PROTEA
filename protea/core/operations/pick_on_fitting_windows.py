@@ -1,9 +1,11 @@
 """Pick among a choice's declared candidates on the fitting windows (decision 10, step 3).
 
 The job's payload is the choice's declaration, written before anything is read: the
-candidates (each a label and the weights its image is read from, with the label
-inside them when the weights hold several sources), the reference and the order,
-reference first. Each candidate's fitting-window image is read from its weights: the
+choice's name (the label its confirmation declares), the candidates (each a label and
+the weights its image is read from, with the label inside them when the weights hold
+several sources), the reference and the order, reference first. The result records
+the declaration and its digest (``choice_digest``), which the confirmation's "once
+per choice" keys on. Each candidate's fitting-window image is read from its weights: the
 pooled out-of-fold calibrated ``f_micro_w`` at its own declared threshold, per
 evaluator cell, rendered to four decimals (an unfitted candidate's reading, a fitted
 candidate's own fit). Every candidate must have been fitted on the same fitting
@@ -126,7 +128,10 @@ class PickOnFittingWindowsOperation:
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
         candidates = payload.get("candidates") or []
-        return f"pick among {len(candidates)} candidate(s), reference {payload.get('reference')!r}"
+        return (
+            f"{payload.get('choice', '?')}: pick among {len(candidates)} candidate(s), "
+            f"reference {payload.get('reference')!r}"
+        )
 
     def execute(
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
@@ -139,6 +144,9 @@ class PickOnFittingWindowsOperation:
         images = [found.image for found in imaged.values()]
         pick = pick_on_images(images, p.reference, p.order)
         result = {
+            "choice": p.choice,
+            "choice_digest": p.digest(),
+            "declaration": p.declaration(),
             "pick": pick.document(),
             "candidates": {label: found.record for label, found in imaged.items()},
             "images": {image.label: dict(image.cells) for image in images},

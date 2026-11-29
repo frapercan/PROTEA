@@ -28,6 +28,7 @@ from pydantic import ValidationError
 
 from protea.core.ladder_declaration import (
     ADOPTION_ROLES,
+    CHOICE_RUNGS,
     COMPARISON_ROLES,
     LABELS,
     READING_VARIANTS,
@@ -92,6 +93,12 @@ class TestTheVocabularyIsTheModels:
         for rung, rules in LABELS.items():
             assert set(rules) <= known, rung
         assert set(ADOPTION_ROLES) <= set(COMPARISON_ROLES)
+
+    def test_every_choice_is_a_confirmations_label_of_one_rung(self) -> None:
+        assert CHOICE_RUNGS["calibration_identity"] == "regime_calibration"
+        assert CHOICE_RUNGS["reranker_objective"] == "reranker_over_sources"
+        for choice, rung in CHOICE_RUNGS.items():
+            assert choice in LABELS[rung]["choice_confirmation"].labels
 
 
 def _declare(**fields: Any) -> LadderDeclaration:

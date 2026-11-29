@@ -746,6 +746,7 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         "pick_on_fitting_windows",
         PickOnFittingWindowsPayload,
         {
+            "choice": "search_space_transform",
             "candidates": [
                 {"label": "raw", "weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
                 {"label": "whiten", "weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438"},
@@ -754,6 +755,21 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "order": ["whiten", "raw"],
         },
         (),
+    ),
+    # A pick names its choice, as its confirmation's label names it.
+    (
+        "pick_on_fitting_windows",
+        PickOnFittingWindowsPayload,
+        {
+            "choice": "whitening",
+            "candidates": [
+                {"label": "raw", "weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+                {"label": "whiten", "weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438"},
+            ],
+            "reference": "raw",
+            "order": ["raw", "whiten"],
+        },
+        ("choice",),
     ),
     # The members' taxa of a loaded photo, named by its manifest's sha256.
     (

@@ -385,12 +385,10 @@ class ComparePairedPanelsOperation(Operation):
         # named way -- and the second is the one the bank comparison needed.
         axis = _method_gate(session, p, (prov_a, prov_b), emit)
         rows = (_prediction_set(session, prov_a), _prediction_set(session, prov_b))
-        refuse_unless_its_pick(session, p, payload.get("_job_id"), rows)
+        windows = (str(prov_a["evaluation_set_id"]), str(prov_b["evaluation_set_id"]))
+        refuse_unless_its_pick(session, p, payload.get("_job_id"), rows, windows)
         refuse_guaranteed_arms(session, p, rows)
-        reads = (
-            ReadAt(rows[0], str(prov_a["evaluation_set_id"])),
-            ReadAt(rows[1], str(prov_b["evaluation_set_id"])),
-        )
+        reads = (ReadAt(rows[0], windows[0]), ReadAt(rows[1], windows[1]))
         wanted = {key.split(":")[0] for key in p.panels}
         settings = tuple(s for s in SETTINGS if s in wanted)
         with contextlib.ExitStack() as stack:
