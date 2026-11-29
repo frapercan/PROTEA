@@ -4,8 +4,9 @@
 its inputs, seed and refusals are recovered from its job. So a comparison's record
 is its job, whose payload names the two results and whose succeeded event carries
 the result. This module reads, for one window, the latest comparison of every pair
-of its results over the whole panel or restricted to one stratum, and the part of
-each panel the window page shows.
+of its results over the whole panel or restricted to one stratum, the part of each
+panel the window page shows, and, for a comparison read at each arm's declared
+threshold, the kind and sha256 of the weights that declared it.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 
 #: The latest succeeded comparison of each pair whose two results are on the
 #: window, restricted to exactly the stratum asked for: ``'null'`` asks for the
@@ -63,9 +65,19 @@ PANEL_FIELDS: tuple[str, ...] = (
     # data to tell (underpowered).
     "effect_of_interest",
     "minimum_detectable_effect",
+    # Under a simultaneous family, the Monte Carlo error of each of the panel's two
+    # bounds; a per-panel comparison records none.
+    "monte_carlo_error",
 )
 
-#: What the page shows of the comparison as a whole.
+#: The fields that name, by weights id, the declared threshold each arm was read at.
+_DECLARED_THRESHOLD_FIELDS: tuple[str, ...] = (
+    "declared_threshold_id",
+    "baseline_declared_threshold_id",
+)
+
+#: What the page shows of the comparison as a whole. ``ladder_declaration`` is the rung
+#: the comparison was declared to belong to before it was read, or None.
 COMPARISON_FIELDS: tuple[str, ...] = (
     "method_axis",
     "operating_point",
@@ -73,6 +85,18 @@ COMPARISON_FIELDS: tuple[str, ...] = (
     "n_resamples",
     "seed",
     "confidence",
+    # The interval family. A per-panel comparison (every one before the field)
+    # records none of these. A simultaneous one records the family, the one
+    # per-panel level every bound is read at, the joint coverage that level
+    # reached and the largest Monte Carlo error of any bound, so the page can
+    # show an interval as one of nine that hold together, not as a lone 95 %.
+    "interval_family",
+    "simultaneous_level",
+    "joint_coverage",
+    "monte_carlo_error",
+    # The declared thresholds each arm was read at, when it was.
+    *_DECLARED_THRESHOLD_FIELDS,
+    "ladder_declaration",
 )
 
 
@@ -124,4 +148,36 @@ def list_paired_comparisons_data(
     rows = session.execute(
         _COMPARISONS, {"results": results, "stratum": json.dumps(stratum)}
     ).mappings()
-    return [comparison_to_dict(row) for row in rows]
+    comparisons = [comparison_to_dict(row) for row in rows]
+    found = _declaring_weights(session, comparisons)
+    for comparison in comparisons:
+        comparison["model_weights"] = {
+            comparison[field]: found.get(comparison[field])
+            for field in _DECLARED_THRESHOLD_FIELDS
+            if comparison.get(field)
+        }
+    return comparisons
+
+
+def _declaring_weights(
+    session: Session, comparisons: list[dict[str, Any]]
+) -> dict[str, dict[str, str]]:
+    """The kind and sha256 of each weights row a comparison names as a declared threshold.
+
+    Read from ``model_weights`` by id, so the page names the bytes each arm's
+    threshold was read from and not only a row. An id with no row maps to nothing
+    and is shown as unresolved.
+    """
+    ids: set[uuid.UUID] = set()
+    for comparison in comparisons:
+        for field in _DECLARED_THRESHOLD_FIELDS:
+            try:
+                ids.add(uuid.UUID(str(comparison.get(field))))
+            except ValueError:
+                continue
+    if not ids:
+        return {}
+    rows = session.query(ModelWeights.id, ModelWeights.kind, ModelWeights.sha256).filter(
+        ModelWeights.id.in_(ids)
+    )
+    return {str(weights_id): {"kind": kind, "sha256": sha} for weights_id, kind, sha in rows}

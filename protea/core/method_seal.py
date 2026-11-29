@@ -54,16 +54,25 @@ complement exists to remove. This module is its brother, not its caller.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 __all__ = [
     "EXECUTION_ONLY_FIELDS",
+    "METHOD_GATES",
     "METHOD_IDENTITY_FIELDS",
     "MUST_BE_RECORDED",
+    "READING_AXIS",
+    "READING_RECIPE_KEYS",
     "CrossedMethodAxes",
+    "GateSide",
+    "assert_gate",
     "assert_one_axis",
+    "identity_digest",
     "method_identity",
     "unclassified_columns",
 ]
@@ -89,8 +98,9 @@ class CrossedMethodAxes(ValueError):
 #: different populations are two experiments rather than two arms.
 #: ``limit_per_entry`` is the RETRIEVAL depth and decides which candidates were
 #: ever fetched, which ``_arm_identity`` separates from an evaluation cut for
-#: the same reason it is identity here. ``distance_threshold`` decides which of
-#: the fetched neighbours are allowed to vote.
+#: the same reason it is identity here; on a set a method produced it is
+#: execution (:data:`_EXECUTION_WHEN_A_METHOD_IS_NAMED`). ``distance_threshold``
+#: decides which of the fetched neighbours are allowed to vote.
 #:
 #: ``method_id`` is the method row that produced the set (ADR-D60, decision 3).
 #: Its id is derived from the method's whole spec (family, code, instance cut,
@@ -150,6 +160,12 @@ _IDENTITY_META: tuple[str, ...] = (
     # (protea.core.denials): it changes which candidates exist.
     "denials",
     "donor_policy",
+    # The space the neighbour search ran in (predict_go_terms._search_space): the
+    # transform and the statistics that define it, by id and sha256. Neighbours
+    # near in the whitened space are not the raw space's, so it is the method.
+    # Written only by a run in a declared space; two absences agree, as two runs
+    # in the configuration's own space do.
+    "embedding_transform",
     # The window a native method read its inputs from (run_own_annotations,
     # run_count_map): its targets, its cut's state and its frame's rules, the
     # NOT codes among them, which no other field names whole.
@@ -158,6 +174,11 @@ _IDENTITY_META: tuple[str, ...] = (
     "expand_votes_to_ancestors",
     "faiss",
     "features",
+    # What an apply step applied its fitted method to (rungs 5, 7, 8 and the
+    # coverage guarantee): each input label with the sha256 of its set's method
+    # identity (identity_digest). One fitted method applied to other inputs is
+    # another arm, so the inputs are the method as much as its weights are.
+    "input_identities",
     # The InterPro BP graft on top of the reranker's scores: it rescores BP
     # candidates and adds InterPro's own, so it changes the stored set.
     "interpro_bp_graft",
@@ -278,6 +299,44 @@ _EXECUTION_META: Mapping[str, str] = {
         "can change and the counts follow from them; the bytes are named by "
         "predictions_sha256, which is identity"
     ),
+    # The two keys every native writer of the literature ladder adds
+    # (run_term_frequency, run_homology_transfer, run_own_annotations).
+    "evidence_artifact": (
+        "the uri and sha256 of a parquet of the facts behind a native set's rows: a "
+        "homology vote's donors, a term frequency's counts, the channels of an own "
+        "annotation. They follow from the method's inputs and recipe, which are "
+        "identity, and the same facts written again under a new job land on the same "
+        "sha256"
+    ),
+    "written_counts": (
+        "what a native writer read, wrote, forced or left out: targets, rows, hits, "
+        "twins without a self score, denominators. A consequence of the data the "
+        "method met, like denied_removed; the choices behind it are the method's "
+        "recipe, which method_id carries"
+    ),
+    # The inputs of an applied set, by id (rungs 5, 7, 8 and the coverage guarantee).
+    "input_sets": (
+        "the ids of the sets an apply step read, by label, rows like scored_from: an "
+        "input re-run under a new job has another id and the same method, and what the "
+        "input is, its method identity, is input_identities, which is identity. The "
+        "leakage guard follows these ids to certify every input on the frame"
+    ),
+}
+
+#: Columns that are method identity on a set no method row produced, and execution on
+#: a set that names one (``method_id`` set), each with why. The seal reads them as
+#: absent on a method's set, so two method sets never differ in them, and a method's
+#: set and a configuration's set differ in them exactly when the configuration's says
+#: anything, which is what a cross-family comparison then has to declare.
+_EXECUTION_WHEN_A_METHOD_IS_NAMED: Mapping[str, str] = {
+    "limit_per_entry": (
+        "on a set a method produced it is not a retrieval depth: a native writer "
+        "records the largest number of rows any target received (run_own_annotations, "
+        "run_homology_transfer, the length of run_term_frequency's vector) and the "
+        "count map three times its depth. What the method writes is its recipe, which "
+        "method_id carries. On a set without a method it is the retrieval depth and "
+        "stays identity"
+    ),
 }
 
 #: Every field that must agree unless the comparison declares it as its axis.
@@ -352,6 +411,13 @@ def _assert_the_lists_partition() -> None:
                 f"prediction_set {half} {both} are classified as method identity and as "
                 "execution at once; a field can be one or the other"
             )
+    loose = sorted(set(_EXECUTION_WHEN_A_METHOD_IS_NAMED) - set(_IDENTITY_COLUMNS))
+    if loose:
+        raise ValueError(
+            f"prediction_set columns {loose} are execution on a method's set and not "
+            "identity anywhere else; a field read as absent on a method's set must be an "
+            "identity column on every other"
+        )
 
 
 _assert_the_lists_partition()
@@ -446,6 +512,8 @@ def method_identity(row: Mapping[str, Any], *, name: str = "prediction set") -> 
 
     identity = {field: _normalise(row.get(field)) for field in _IDENTITY_COLUMNS}
     identity.update({field: _normalise(meta.get(field)) for field in _IDENTITY_META})
+    if row.get("method_id") is not None:
+        identity.update(dict.fromkeys(_EXECUTION_WHEN_A_METHOD_IS_NAMED))
     return identity
 
 
@@ -564,3 +632,164 @@ def assert_one_axis(
     if unmoved:
         _refuse_unmoved(unmoved, ids, names)
     return tuple(sorted(axis))
+
+
+def identity_digest(row: Mapping[str, Any], *, name: str = "prediction set") -> str:
+    """The sha256 of a set's method identity, as an applied set records each of its inputs.
+
+    The identity is :func:`method_identity`'s, written as canonical JSON (sorted
+    keys, no spaces, ASCII), so two sets of one method agree on it wherever they
+    were written.
+    """
+    identity = method_identity(row, name=name)
+    text = json.dumps(
+        identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str
+    )
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+#: How a comparison's two sets are held to their declared axis: directly, or through
+#: the readings they are (a reading compares through its input).
+METHOD_GATES: tuple[str, ...] = ("direct", "through_reading")
+
+#: The axis pseudo-field that declares two readings' recipes differ as well (rung 7's
+#: per-stratum calibration of a source against its per-cell reading).
+READING_AXIS = "reading"
+
+#: The recipe keys two readings must share unless the axis names :data:`READING_AXIS`:
+#: the calibrator, the strata, the identity, the merge rule, the folds and the fitting
+#: windows. The fitted maps follow from the inputs and are not compared.
+READING_RECIPE_KEYS: tuple[str, ...] = (
+    "calibrator",
+    "strata",
+    "identity",
+    "merge",
+    "folds",
+    "fitting_windows",
+)
+
+#: The fields two readings of different inputs may differ in by construction: the
+#: method (its pins are the weights fitted on each input) and the inputs themselves.
+_READING_OWN_FIELDS: frozenset[str] = frozenset({"method_id", "input_identities"})
+
+
+@dataclass(frozen=True)
+class GateSide:
+    """One side of a gated comparison: the set compared and, for a reading, what it reads.
+
+    ``label``, ``input_row`` and ``recipe`` are the reading's one input label, the
+    whole row of the set it read under that label, and its method's recipe;
+    ``fit_arms`` and ``input_arm`` are the sets its weights were fitted on, by
+    fitting window, and the set it read, each as
+    :class:`~protea.core.operating_point.window_fields.ArmAtWindow`. All are None
+    for a set that is not a reading of one input.
+    """
+
+    row: Mapping[str, Any]
+    name: str
+    label: str | None = None
+    input_row: Mapping[str, Any] | None = None
+    recipe: Mapping[str, Any] | None = None
+    fit_arms: Mapping[str, Any] | None = None
+    input_arm: Any | None = None
+
+
+def _refuse_unreadable(side: GateSide) -> None:
+    if (
+        side.label is None
+        or side.input_row is None
+        or side.recipe is None
+        or side.fit_arms is None
+        or side.input_arm is None
+    ):
+        raise CrossedMethodAxes(
+            f"{side.name} is not a reading of one input (an applied set with one label in its "
+            "input_sets, a method whose recipe names its calibration and weights fitted on "
+            "raw sets of that input), so a gate through the reading cannot reach the arm "
+            "behind it. Compare it with the direct gate."
+        )
+
+
+def _refuse_unfitted(side: GateSide) -> None:
+    """A reading's weights follow from its input: they were fitted on the input's own arm."""
+    from protea.core.operating_point.window_fields import WindowArmsDiffer, assert_one_arm
+
+    assert side.fit_arms is not None and side.input_arm is not None
+    try:
+        assert_one_arm({**side.fit_arms, f"{side.name}:read": side.input_arm})
+    except WindowArmsDiffer as exc:
+        raise CrossedMethodAxes(
+            f"{side.name} reads its input with weights fitted on another arm, so the reading "
+            f"does not follow from the input it is compared through: {exc}"
+        ) from exc
+
+
+def _recipes_differ(a: GateSide, b: GateSide) -> list[str]:
+    assert a.recipe is not None and b.recipe is not None
+    return [key for key in READING_RECIPE_KEYS if a.recipe.get(key) != b.recipe.get(key)]
+
+
+def _through_reading(axis: Sequence[str], a: GateSide, b: GateSide) -> tuple[str, ...]:
+    """The gate through two readings: their fits, recipes, other fields, then their inputs."""
+    for side in (a, b):
+        _refuse_unreadable(side)
+        _refuse_unfitted(side)
+    if a.label != b.label:
+        raise CrossedMethodAxes(
+            f"{a.name} reads its input as {a.label!r} and {b.name} as {b.label!r}; two readings "
+            "compared through their inputs read one label"
+        )
+    differ = _recipes_differ(a, b)
+    declared = READING_AXIS in axis
+    if differ and not declared:
+        raise CrossedMethodAxes(
+            f"{a.name} and {b.name} are readings with different recipes ({differ}); declare "
+            f"{READING_AXIS!r} in the axis when the readings themselves differ"
+        )
+    if declared and not differ:
+        raise CrossedMethodAxes(
+            f"{a.name} and {b.name} were declared to differ in their reading, and their recipes "
+            f"agree on {list(READING_RECIPE_KEYS)}; an axis is what moved, no more"
+        )
+    own = (method_identity(a.row, name=a.name), method_identity(b.row, name=b.name))
+    stray = [
+        field
+        for field in METHOD_IDENTITY_FIELDS
+        if field not in _READING_OWN_FIELDS and own[0][field] != own[1][field]
+    ]
+    if stray:
+        _refuse_undeclared(stray, [], own, (a.name, b.name))
+    assert a.input_row is not None and b.input_row is not None
+    inner = [field for field in axis if field != READING_AXIS]
+    assert_one_axis(
+        inner,
+        a.input_row,
+        b.input_row,
+        names=(str(a.input_row.get("id")), str(b.input_row.get("id"))),
+    )
+    return tuple(sorted(axis))
+
+
+def assert_gate(gate: str, axis: Sequence[str], a: GateSide, b: GateSide) -> tuple[str, ...]:
+    """Refuse unless the two sides differ in exactly ``axis``, read through ``gate``.
+
+    ``direct`` is :func:`assert_one_axis` on the two sets. ``through_reading``
+    holds two readings (sets applied from a calibration fitted on one input each,
+    under one label, the input the same arm as the sets the weights were fitted on)
+    to the same recipe (:data:`READING_RECIPE_KEYS`) unless the
+    axis declares :data:`READING_AXIS`, to the same values in every identity field
+    but their method and their inputs, and then applies the rest of the axis to
+    the two inputs: the axis names what moved between the arms, not merely that
+    two calibrations were fitted. Explorations call this same function, so a
+    comparison and an exploration of one pair cannot disagree.
+    """
+    if gate not in METHOD_GATES:
+        raise CrossedMethodAxes(f"unknown method gate {gate!r}; the gates are {list(METHOD_GATES)}")
+    if gate == "direct":
+        if READING_AXIS in axis:
+            raise CrossedMethodAxes(
+                f"{READING_AXIS!r} declares that two readings differ, which only the gate "
+                "through the reading compares"
+            )
+        return assert_one_axis(axis, a.row, b.row, names=(a.name, b.name))
+    return _through_reading(axis, a, b)

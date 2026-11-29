@@ -4,7 +4,9 @@ The heavy reads (the state at the cut, the members' sequences, the bank's units)
 are replaced by a small cut; everything the operation writes goes to Postgres:
 the ``count_map`` weights in a local store, the ``method`` row derived from its
 spec, one prediction set with ``method_score`` rows and one explanation per row.
-A second run over the same window is a no-op.
+A second run over the same window is a no-op. A set read on a window's declared
+sample names that query set and no digest, the window's truth never read, and the
+method seal reads it whole.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
 from protea.core._cut_state import CutState
 from protea.core.method_seal import method_identity
+from protea.core.method_write import DeclaredTargets
 from protea.core.operations import run_count_map as op
 from protea.core.query_population import population_of
 from protea.infrastructure.orm.base import Base
@@ -33,7 +36,10 @@ from protea.infrastructure.orm.models.embedding.model_weights import ModelWeight
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method
 from protea.infrastructure.orm.models.method.prediction_explanation import PredictionExplanation
+from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.orm.models.sequence.sequence import Sequence
 from protea.infrastructure.storage import LocalFsArtifactStore
+from tests.helpers.cut_photos import make_job
 from tests.helpers.windows import make_window
 
 #: A prediction set as ``SELECT *`` returns it, which is what the method seal reads.
@@ -178,6 +184,82 @@ def test_the_same_method_over_the_same_window_is_a_no_op(
         ).scalar_one()
         == 1
     )
+
+
+def _query_set(session: Session, kind: str, window: uuid.UUID, accessions: list[str]) -> uuid.UUID:
+    """A declared set of ``kind`` derived from ``window``, its entries and its sha256."""
+    digest = population_of(accessions)["sha256"]
+    row = QuerySet(
+        name=f"{kind}-{digest[:8]}",
+        description=f"{kind} of {window}",
+        source_kind=kind,
+        evaluation_set_id=window,
+        artifact_uri=f"memory://{kind}/{digest}",
+        content_sha256=digest,
+        job_id=make_job(session, kind),
+    )
+    session.add(row)
+    session.flush()
+    for accession in accessions:
+        sequence = Sequence(sequence=f"M{accession}", sequence_hash=uuid.uuid4().hex)
+        session.add(sequence)
+        session.flush()
+        session.add(
+            QuerySetEntry(query_set_id=row.id, sequence_id=sequence.id, accession=accession)
+        )
+    session.flush()
+    return row.id
+
+
+@pytest.mark.integration
+def test_the_count_maps_set_names_a_declared_sample_and_the_seal_reads_it(
+    pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    eset_id = _scenario(pg, tmp_path, monkeypatch)
+    sample = _query_set(pg, "window_sample", uuid.UUID(eset_id), ["D1", "T1", "T2", "T3"])
+    pg.commit()
+
+    def no_truth(session: Session, eset: EvaluationSet) -> None:
+        raise AssertionError("a window that declares its targets never reads its truth")
+
+    monkeypatch.setattr(method_write, "load_evaluation_data_for_set", no_truth)
+    real = op.gather
+
+    def gathered(session: Session, store: object, src: op.Sources) -> op.Gathered:
+        data = real(session, store, src)  # the scenario's cut
+        return op.Gathered(
+            data.state,
+            data.donors,
+            data.targets,
+            data.md5_of,
+            data.units,
+            data.without_sequence,
+            DeclaredTargets(sample, "window_sample", tuple(data.targets)),
+        )
+
+    monkeypatch.setattr(op, "gather", gathered)
+    payload = {
+        "evaluation_set_id": eset_id,
+        "lexicon_bank_id": str(uuid.uuid4()),
+        "top": None,
+        "exclusion": "accession",
+    }
+    result = op.RunCountMapOperation().execute(pg, payload, emit=lambda *a, **k: None).result
+    pg.commit()
+    pset = pg.get(PredictionSet, uuid.UUID(result["prediction_set_id"]))
+    assert pset.query_set_id == sample and "query_population" not in pset.meta
+    assert result["method"] == "count-map-themes-lexico-test-accession-grid-211"
+    per_target = pg.execute(
+        text(
+            "SELECT max(n) FROM (SELECT count(*) AS n FROM go_prediction "
+            "WHERE prediction_set_id = :p GROUP BY protein_accession) counted"
+        ),
+        {"p": pset.id},
+    ).scalar_one()
+    assert pset.limit_per_entry == per_target
+    assert all("rows_past_rank_100" in record for record in pset.meta["aspects"].values())
+    method_identity(dict(pg.execute(_WHOLE_ROW, {"p": pset.id}).mappings().one()))
 
 
 def test_the_map_over_a_lafa_window_is_another_method_with_a_code_of_its_own() -> None:

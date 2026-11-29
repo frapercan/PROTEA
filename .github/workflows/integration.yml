@@ -114,4 +114,17 @@ jobs:
           PROTEA_ALLOW_DESTRUCTIVE_TESTS: "1"
           # The rabbitmq service above, for the tests marked broker.
           PROTEA_TEST_AMQP_URL: amqp://guest:guest@localhost:5672/
-        run: poetry run pytest --with-postgres -q
+        run: poetry run pytest --with-postgres --cov=protea --cov-report=xml -q
+
+      # The unit job (test.yml) skips every test that needs Postgres, so the
+      # code those tests reach (most operations write through the database)
+      # looked uncovered on Codecov. This suite runs the whole tree with
+      # Postgres, so its report is the one that says what the tests reach.
+      # Codecov merges it with the unit job's report for the same commit and
+      # waits for both before it posts a status (codecov.yml, after_n_builds).
+      # The upload never fails the job: the tests above are the gate.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.xml
+          fail_ci_if_error: false

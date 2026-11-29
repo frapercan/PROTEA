@@ -884,6 +884,37 @@ Payload fields
        so every query receives candidates in every aspect even when its
        nearest neighbours in a unified index happen to be annotated only
        in one or two. A common cause of BPO recall ceilings.
+   * - ``exclude_self_neighbour``
+     - ``false``
+     - Whether the query is excluded from its own neighbourhood. Recorded on
+       every receipt, false included.
+   * - ``self_exclusion``
+     - ``null``
+     - Who leaves with the query: ``"sequence"`` (its twins too, the flag's
+       meaning when this is unset), ``"accession"`` (the query alone), both
+       asking as many neighbours deeper as the drop can cost; or
+       ``"accession_after_retrieval"`` (LAFA's own search: the asked depth is
+       retrieved from the pool as it stands and the query is dropped after,
+       so a query in the pool keeps one neighbour fewer; needs the flag true).
+       ``"none"`` drops nobody.
+   * - ``embedding_transform``
+     - ``null``
+     - The space the search runs in: ``center``, ``standardize``, ``whiten``,
+       ``remove_dominant_directions`` or ``remove_dominant_directions_fixed_count``,
+       read from the statistics of the configuration's space at the run's cut photo
+       (``compute_embedding_space_statistics``). ``null`` is the configuration's own
+       space. Refused beside ``compute_v6_features``, over a sparse bank, and where
+       the cut has no statistics. See *Search space* below.
+   * - ``donor_policy``
+     - permissive
+     - Which proteins may donate and which of their annotations: ``reviewed_only``,
+       ``evidence_codes``, ``exclude_reference_prefixes``, ``admitted_by_release``,
+       and the two restrictions read at the run's cut photo, ``donor_set_id`` (a
+       ``photo_members`` query set of that photo; the coordinator refuses any other
+       set, and a run over an annotation set no photo loaded) and
+       ``evidence_channels`` (the channels of ``CHANNELS``; a row's channel is read
+       with the photo's channel table and the member's review status at the cut).
+       Combined, every restriction applies. See *Donor pool* below.
    * - ``reranker_model_id``
      - ``null``
      - Optional UUID of a registered ``RerankerModel`` (typically produced
@@ -938,12 +969,129 @@ applied/skipped/mean_score/etc.) but is not persisted.
    worker emits ``reranker.skipped`` with ``reason=contracts_unavailable``
    and proceeds with KNN ordering.
 
+Donor pool
+~~~~~~~~~~
+
+The reference pool is every protein with a vector of the configuration and an
+annotation the donor policy admits, and the same rows are the ones a donor may
+donate. Four readers apply a donor policy, and they share one definition of
+each predicate and one row admission
+(``protea.core.operations._donor_admission``, which imports no part of the
+predict pipeline): the pool's query, the build of the per-aspect indices and
+their annotation arrays, the per-batch donation loader and the homology
+transfer's donor rows (``run_homology_transfer``). The self prior reads a
+query's own rows through the same admission, with the run's channels alone.
+The predict coordinator and the homology transfer refuse a donor set with one
+check.
+
+- **Admission through a positive row.** A donor is admitted only through a row
+  that passes the policy's filters and whose qualifier carries no ``NOT``. The
+  aspect indices and the donation loader always read positive rows only; the
+  pool's query did not, so a unified pool held donors whose admitted rows were
+  all ``NOT`` rows, which took neighbour slots and donated nothing.
+  Aspect-separated retrieval is unchanged (its indices only ever held donors
+  with a positive row in the aspect, and its candidate rows are byte-identical);
+  unified retrieval no longer admits such donors. **Unified runs made before this
+  change are not reproduced by it**: their prediction sets carry the earlier code
+  revision, and the method seal refuses to compare two code revisions without
+  evidence. The pool cache's epoch moved from ``e4`` to ``e5`` with it, so no
+  pool cached under the old admission is ever served.
+- **Codes and prefixes.** ``evidence_codes`` admits the listed codes, and an
+  empty list admits every code, as an unset one does (the pool's cache key reads
+  it so). ``exclude_reference_prefixes`` drops a row whose reference starts with
+  a prefix, read literally: an underscore or a percent sign in a prefix is that
+  character, not a ``LIKE`` wildcard. A row with no reference stays.
+- **Donor set.** ``donor_set_id`` keeps the donors a declared set of photo members
+  lists (``declare_photo_member_set``), by one ``EXISTS`` semi-join on
+  ``query_set_entry``; the aspect indices are cut from the unified pool, so both
+  retrievals follow.
+- **Evidence channels.** ``evidence_channels`` admits a row whose channel at the
+  cut is listed: ``evidence_channel_of`` with the photo's channel table, the row's
+  code, reference and with/from, and the member's ``superset`` flag (a field
+  translation is ``reviewed_field_electronic`` on a reviewed entry and
+  ``signature_electronic`` on an unreviewed one). Every channel but ``no_data``
+  admits exactly what every evidence code but ``ND`` does. The function is not
+  called row by row over a cut's 15 to 22 million positive rows: a code that
+  decides its channel alone (every code but ``IEA``) is matched by a hashed lookup
+  of the (code, review state) pairs whose channel is listed, and an ``IEA`` row by
+  its (reference, with/from) key among the distinct keys of the rows read,
+  classified once under each review state. The Postgres tests hold the two
+  predicates equal on every key of the table.
+- **One scan per build.** On a cache miss the pool is counted, sized and streamed
+  by three to five statements. The admitted donors are written once, in a
+  temporary table of the job's transaction, and those statements read it; a
+  fresh cache builds nothing.
+- **The self prior.** ``compute_self_prior`` marks a candidate the query already
+  carries among its own non-experimental rows. On a run that names channels it
+  reads those rows through them (ADR-D67, decision 2: the recipe never reads the
+  mirror channel, the query's own rows included); the policy's codes never reach
+  it, since an experimental-only list would empty it.
+
+The donor set, the channels and the exclusion after retrieval are part of the
+arm's identity on every surface that names an arm (``_arm_identity``: the donor
+policy column names the set and the channels, and ``self-excluded-after-retrieval``
+is a level of its own), in the window summary (``donor_set``,
+``evidence_channels``) and in the window panel's labels; the run's receipt names
+them, and the prediction set's description says them.
+
+**On a photo's run with a query set, the query side's taxa are the members' at the
+cut.** ``compute_taxonomy`` reads each query's taxon from
+``cut_photo_member.taxon_id``, as the donors' already were, where a run given a
+query set read ``protein.taxonomy_id`` (today's entry, empty for a protein a
+photo inserted). **Runs with ``compute_taxonomy`` made before this change are not
+reproduced by it.**
+
+Search space
+~~~~~~~~~~~~
+
+``embedding_transform`` maps the pool and the queries with the label-free
+statistics of the configuration's space at the run's cut: the
+``embedding_space_statistics`` row of (configuration, photo), its artifact
+verified against the row's sha256 and read once per process
+(``protea.core.operations.predict_go_terms._search_space``). The transforms are
+``protea.core.embedding_space.transforms``.
+
+- **The pool** is mapped in the float32 copy the search reads, in place and in
+  chunks, after the half-precision vectors are widened and before the cosine
+  normalisation (``protea.core.disk_cache._dense_f32_views``). No second copy of
+  the pool is made: mapping a 2,560-dimension pool holds two or three float64
+  chunks of 4,096 rows beside it. The half-precision pool and its disk cache stay
+  raw, so a transformed run reuses a raw run's cache; the in-process cache key
+  carries the transform and the statistics' sha256.
+- **The queries** are mapped in the batch with the same statistics, so a bank
+  vector asked as a query lands on its row of the mapped pool (within 1e-6).
+  protea-method normalises the queries itself and takes the bank as normalised,
+  so it needs no change.
+- **The receipt** writes an ``embedding_transform`` block (the transform, the
+  statistics' id and sha256, ``n``, ``d``, the Ledoit-Wolf shrinkage and the
+  count of leading directions a removal takes out: ``floor(d / 100)`` under
+  ``remove_dominant_directions_fixed_count``, the scree elbow's otherwise) only
+  when a space was declared; the method seal classifies it as identity. The
+  prediction set's description says the transform and the statistics row's id
+  after its donor sentences, and reads as before for a search in the
+  configuration's own space.
+- **The surfaces** name the space under ``search_space``: the window summary's
+  arm and the receipt endpoint's search block carry the block, and the shared arm
+  identity carries the transform's name (NULL for a search in the configuration's
+  own space), which the strata list and the per-protein stratum view hand on, so
+  the window panel, the graph panels' levels and the stratum page's arm picker
+  tell a raw and a transformed arm of one model apart. The stratum page reads a
+  NULL as the configuration's own space.
+- **Refused** by the coordinator before the prediction set is written, and by a
+  batch too: a sparse bank, which has no dense copy to map;
+  ``compute_v6_features``, whose PCA state is fitted once per configuration on
+  the raw space; an annotation set no photo loaded; a cut without statistics for
+  the configuration; and a transform its statistics cannot build, since the
+  coordinator builds it once on no rows: a name this revision does not run, a
+  singular shrunk covariance under ``whiten`` and a dimension without variance
+  under ``standardize``.
+
 Reference cache
 ~~~~~~~~~~~~~~~
 
 Reference embeddings are loaded once per
 ``(embedding_config_id, annotation_set_id, aspect_separated_knn,
-need_cos, need_plain)`` tuple and stored as a process-level dict in
+need_cos, need_plain, donor policy, search space)`` tuple and stored as a process-level dict in
 ``_REF_CACHE`` (max 1 entry, LRU-evicted on config change). This avoids
 reloading hundreds of thousands of vectors for every batch.
 
@@ -967,6 +1115,14 @@ For high-dimensional PLMs (ESM2-3B at 2560 dims), each f32 copy of a
 500 K-vector pool is roughly 5 GB. Materialising only the copy the run
 actually reads reduces peak RAM from around 53 GB to around 21 GB for
 ESM2-3B (see ADR :doc:`/adr/D41-lean-f32-refpool-highdim-plm`).
+
+On a miss the pool is written to the disk cache (``PROTEA_REF_CACHE_DIR``): the
+half-precision vectors and accessions, and per aspect the index array, its pool
+fingerprint and the annotation arrays. The tuning switch
+``reference_pool_disk_write`` (``PROTEA_TUNING__operation__reference_pool_disk_write``,
+default on) turns the writes off for a pool only one run reads: the pool is built
+in the worker's memory and nothing is written, and the same pool is served
+either way. A cache already on disk is still read.
 
 Batch and write workers
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1015,10 +1171,44 @@ Payload fields
      - Optional UUID of an ``OntologySnapshot`` to use as the pivot for
        NOT-propagation when the two annotation sets reference different
        snapshots. Ignored when both sets share a snapshot.
+   * - ``target_query_set_id``
+     - ``null``
+     - Optional UUID of a ``window_sample`` query set: the window is then its
+       parent's (the sample's window) kept to the sample's proteins. Part of the
+       window's identity.
 
 If ``pivot_ontology_snapshot_id`` is not set, both annotation sets must
 share the same ``ontology_snapshot_id``; the operation raises
 ``ValueError`` otherwise.
+
+A window on a declared sample
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With ``target_query_set_id`` the operation computes no delta. The sample (a
+``window_sample`` query set, ``declare_window_sample``) names its parent window;
+the identity asked for (the two annotation sets, the pivot, the two natives, the
+four truth rules and the target population, copied from the parent's row) must be
+the parent's, and so must the truth rules the running code applies to it. The
+parent's groundtruth parquet is streamed from the store and verified against its
+recorded sha256, and every bucket (``nk``, ``lk``, ``pk``, ``known``, ``pk_known``,
+``removed``) is kept to the sample's proteins, so the window's truth is the
+parent's filtered, exact by construction whatever revision built the parent. The
+sample's entries must hash to its sha256, and a sampled protein that is not a
+target of the parent is refused (the count named).
+
+The row's ``stats`` start as a copy of the parent's (its mode, pivot, rules, terms
+of interest, LAFA steps and population counts), so every reader resolves the same
+pivot and the same terms of interest; the counts the truth itself gives are then
+the kept truth's; and ``target_set_restriction`` records the parent's id and
+groundtruth sha256, the sample's id and sha256, the proteins kept and left out per
+bucket, and the copied keys that count the parent's build rather than this
+window's. Its own truth parquet is written with its own sha256, so placements,
+native methods and the evaluator read the sample without a change.
+
+The identity constraint ``uq_evaluation_set_identity`` holds eleven columns, the
+declared sample last, ``NULLS NOT DISTINCT``: a NULL sample is the whole
+population, so two unrestricted windows still collide, a window on a sample does
+not collide with its parent, and two on one sample do.
 
 Execution flow
 ~~~~~~~~~~~~~~
@@ -2144,6 +2334,729 @@ Payload fields
      - Memory ceiling of the container (default 40; null for none).
    * - ``min_free_card_mib``
      - Free card memory the run needs before it starts (default 10000).
+
+
+compute_embedding_space_statistics
+----------------------------------
+
+Measures the space of an embedding configuration at a cut without labels: the
+statistics every search-space transform reads (centre, standardise, whiten, or remove
+the dominant directions; :mod:`protea.core.embedding_space.transforms`). A job on
+``protea.training``.
+
+The population is the photo's distinct member sequences with a vector under the
+configuration, whatever the donor policy of a later search, so every breadth level of a
+pool shares one geometry; its size ``n`` is recorded. The operation refuses before it
+reads a shard unless the configuration and the photo exist, the configuration's latest
+loaded bank (the one the search reads) covers the photo, the node names its bank folder
+(``PROTEA_EMBEDDING_BANK_DIR``, the folder the search reads too) and the manifest there
+hashes to the sha256 the store recorded for that bank. Each shard is checked against its
+manifest's sha256 as it is read, and every member sequence must be in exactly one shard:
+a sequence the bank lacks is a refusal, never a gap.
+
+Two streaming passes in float64 (:mod:`protea.core.embedding_space.statistics`) read the
+population's rows: the first counts them, sums them, histograms the float16 exponents of
+the stored values and keeps a seeded sample; the second accumulates the cross-products of
+the centred rows, their sum (the correction of the two-pass algorithm) and the fourth
+moment of their norms, which gives Ledoit and Wolf's ``b2bar`` without a third pass. From
+these it records:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Value
+     - Meaning
+   * - ``mean``, ``variances``
+     - The mean vector and the per-dimension variances (the covariance is divided by
+       ``n``, as Ledoit and Wolf's is).
+   * - ``eigenvalues``, ``eigenvectors``
+     - The eigendecomposition of the covariance, eigenvalues descending, each
+       eigenvector's largest component positive.
+   * - ``shrinkage``
+     - Ledoit and Wolf's (2004) ``delta*``, the intensity that shrinks the covariance
+       towards ``m I``, ``m = tr(S) / d``; ``whiten`` uses
+       ``(1 - delta*) lambda + delta* m``.
+   * - ``removed_directions``
+     - ``D*``, the profile-likelihood scree elbow of Zhu and Ghodsi (2006) over the
+       eigenvalues, which ``remove_dominant_directions`` removes; the
+       ``broken_stick_count`` and the ``participation_ratio`` are recorded beside it.
+   * - ``fixed_count``
+     - ``floor(d / 100)``, the fixed count of the literal variant, with its share of the
+       spectrum.
+   * - ``nu16``
+     - The float16 rounding variance of the stored values, the mean of
+       ``ulp16(x)^2 / 12``, since a pool is stored in half precision.
+   * - ``n_below_shrinkage``, ``n_below_storage``
+     - The eigenvalues below ``delta* m`` and below ``nu16``: the counts the rule for a
+       second whitening value reads, over every configuration.
+   * - Diagnostics
+     - On a seeded sample of the population, before and after each transform: the mean
+       cosine over every pair, each dimension's contribution to it, the skewness of the
+       10-occurrence (hubness) and the share of the leading direction.
+
+Everything goes into one ``.npz`` in the store,
+``embedding-space-statistics/<config>/<photo>/<sha256>.npz``, with a JSON document of
+every recorded value inside it, and one ``embedding_space_statistics`` row names it by
+URI and sha256 with the configuration, the photo, the bank, ``n``, ``d``, a description
+derived from the values, the job and the code revision. A configuration and a photo have
+one row: asking again is a no-op that returns it.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``embedding_config_id``
+     - The configuration whose space is measured; its latest loaded bank must cover the
+       photo.
+   * - ``cut_photo_id``
+     - The photo whose distinct member sequences are the population.
+
+
+declare_photo_member_set
+------------------------
+
+Declares a set of one photo's members chosen by their admission flags, a
+``photo_members`` query set: a breadth level of a donor pool, or the members a head is
+trained on. A job on ``protea.jobs``.
+
+A member's flags are the sets it entered the photo by (``truth``, ``superset``,
+``curated``, ``neighbour``). The rule (:class:`protea.core.cut_photo.members.FlagRule`)
+admits a member that carries at least one flag of ``any_of``, every flag of ``all_of``
+and no flag of ``none_of``; the cumulative breadth levels are ``any_of [truth]``
+(``experimental``), ``any_of [truth, superset]`` (``experimental-or-reviewed``) and
+``any_of [truth, superset, curated]`` (``plus-curated-inference``), and every member
+(``every-member``) is the photo itself, which needs no set. A member's admission route
+is its first flag in the order truth, superset, curated, neighbour
+(:func:`protea.core.cut_photo.members.admission_route`).
+
+The entries are the chosen members with a sequence at the cut, each with the id of
+that sequence; a member the rule chooses without one is counted and named, never
+entered. One SELECT names the chosen members, and everything comes from it: the dry run
+counts it, the artifact (the sorted accession list, one per line, whose sha256 is the
+population digest) is aggregated from it by the database, and the entries are written
+from it by one ``INSERT ... SELECT`` in the job's transaction, so the statements a run
+issues do not grow with the members it declares. The list goes to the store under
+``query-sets/photo-members/<photo>/<sha256>/accessions.txt``, and the description
+names the photo, the rule in words, its breadth level, the sample, the counts by route
+and the members without a sequence.
+
+It refuses a rule no member can satisfy, every member without a sample, a sample as
+large as the members the rule chooses, a rule that chooses no member with a sequence,
+and a set the photo already holds with the same bytes (one photo and one set of bytes
+are one set).
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``cut_photo_id``
+     - The photo whose members are chosen.
+   * - ``any_of``, ``all_of``, ``none_of``
+     - The flag rule, each a list of ``truth``, ``superset``, ``curated`` and
+       ``neighbour`` (empty by default).
+   * - ``sample``
+     - Optional, ``{"size": n, "seed": "..."}``: the first ``n`` chosen members with a
+       sequence in ascending ``sha256(seed|photo|accession)``.
+   * - ``dry_run``
+     - Count, name and hash the set without writing anything.
+   * - ``output_name``
+     - The set's name, which gets the digest's first twelve characters.
+
+
+declare_window_sample
+---------------------
+
+Declares a stratified sample of a window's targets, a ``window_sample`` query set of
+the window: the targets a smaller window over the same identity scores
+(``generate_evaluation_set`` restricted to it). A job on ``protea.jobs``.
+
+The units are the window's benchmark pairs, a target in each aspect where it gained
+terms, with its category in that aspect (its cell) read from the window's truth,
+fetched and verified against the sha256 its row records, and its identity band and
+length band (its stratum) read from the window's placement. The rule
+``equal_cells_proportional_strata`` (:mod:`protea.core.sampling.window_sample`) gives
+each of the nine cells ``units_per_cell`` units, or all of them when it has fewer; within
+a cell, one unit to each nonempty stratum first (the largest first when the quota is
+smaller than their number) and the rest in proportion to what each stratum holds beyond
+it, by largest remainder; within a stratum, units are taken in ascending
+``sha256(seed|window|accession)``. The targets are the union of the selected units'
+proteins, and a target keeps every cell it has, so each cell's realised count is at or
+above its quota.
+
+The entries are the targets with their sequence at the window's opening cut; the
+accession list and the allocation table (per cell and stratum: units, quota, selected,
+realised) go to the store under ``query-sets/window-samples/<window>/<sha256>/``, and
+the job result carries the table too. It refuses a window without a placement, a truth
+with no recorded sha256, a term the pivot does not hold, a target the placement does
+not, a target with no sequence at the opening cut, and a sample the window already
+holds. ``dry_run`` returns the table and writes nothing, so a size is reached by dry runs
+and only the last one is declared.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window whose targets are sampled; it must have a placement.
+   * - ``units_per_cell``
+     - The quota of each cell of category and aspect.
+   * - ``seed``
+     - The declared seed of the hash order.
+   * - ``rule``
+     - ``equal_cells_proportional_strata``.
+   * - ``dry_run``
+     - Draw and report without writing anything.
+   * - ``output_name``
+     - The set's name, which gets the digest's first twelve characters.
+
+
+declare_operating_threshold
+---------------------------
+
+Declares a threshold per evaluator cell from one arm's raw evaluations on its fitting
+windows (role ``training``), and registers it as ``operating_threshold`` weights. A job
+on ``protea.evaluations``.
+
+Per cell, the per-protein grids the evaluations stored (``per_protein_grid.parquet``,
+the information-accretion weighted population) are pooled over the windows, each
+(protein, window) one unit, and ``f_micro_w(tau) = 2 sum tp_w / (sum pred_w + sum
+n_gt_w)`` is computed on the evaluator's grid; the declared threshold is its argmax,
+the lowest threshold on ties (:func:`protea.core.operating_point.grid.pooled_threshold`).
+On raw scores this is a transport diagnostic: F at it on the selection window shows how
+a raw scale travels between windows. A reading's own threshold, on calibrated scores, is
+declared by its fit, which pools its out-of-fold grids the same way.
+
+The artifact is a JSON document, content-addressed under
+``model-weights/operating_threshold/``: the declared block every reader reads (the grid
+step and, per cell, ``tau`` and ``at_grid_edge``) and, per cell, the threshold's column,
+``f_micro_w`` and half of it, the units pooled, the pooled curve and each window's own
+threshold and value. The weights are registered as fitted on the t1 corpus of the window
+that ends last, and their ``meta`` carries the document's ``declared_thresholds`` block
+(per cell ``tau`` and ``at_grid_edge``). Asking again with the same results returns the
+same weights.
+
+It refuses before writing anything: a result read on a percentile scale, a window that is
+not a fitting window, two results on one window, results evaluated on different grids or
+under different evaluator options, and results that are not one arm at several windows,
+judged by the one list of fields an arm may vary in across windows
+(:mod:`protea.core.operating_point.window_fields`), naming the field. A result whose grid
+is flat, the same masses at every threshold (an arm that scores every term 1), has no
+threshold to declare and is refused as the grid loader refuses it.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``name``
+     - The weights' name, a file-name stem.
+   * - ``evaluation_result_ids``
+     - The arm's raw results on its fitting windows, each window once.
+   * - ``variant``
+     - ``f_micro_w``, the metric whose argmax is declared.
+   * - ``ties``
+     - ``lowest_tau``.
+   * - ``reading``
+     - ``raw``; a percentile reading is refused.
+
+
+read_operating_point
+--------------------
+
+Reads one evaluation result at the per-cell thresholds a weights row declares, and writes
+one ``evaluation_operating_point`` row. A job on ``protea.evaluations``. The weights are
+of a kind that declares per-cell thresholds (``operating_threshold``, ``regime_calibration``
+or ``calibrated_maximum``), and their artifact is read only after its bytes hash to the
+registered sha256. A regime calibration of several sources declares a block per source,
+and a result is read at the block of the input label its set applied.
+
+Per cell, the result's per-protein grid is read at the declared column with the
+evaluator's own formulas (:func:`protea.core.operating_point.grid.metric_curves`): the
+population in both weightings (``n``, ``n_w``); ``f_micro_w``, ``f_w``, the micro and
+macro precisions and recalls, the coverage and S in both weightings; S's minimum in both
+weightings with its threshold; the oracle maximum of ``f_micro_w`` and of ``f_w`` with its
+threshold and edge, and the oracle threshold's distance from half the oracle value. A
+declared threshold off the result's grid is refused, never snapped to a neighbour. Per
+stratum inside each cell (the window's identity band by length band, from its
+placement), the same numbers, read on the stratum's proteins at the cell's declared
+threshold, with the stratum's size and the cell's edge flag, go to a parquet under
+``operating-points/<result>/<weights>/``, named on the row by URI and sha256; a stratum
+under ``min_population`` is flagged and never withheld.
+
+On a window of LAFA's frame the row also records the 3 x 3 table of the t0 category
+(:mod:`protea.core.t0_category`, what a method may key by) against the evaluator's
+category over the window's benchmark pairs. A result and a weights row are read once:
+asking again returns the row already written, and a declaration the first read did not
+carry is refused.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_result_id``
+     - The result read.
+   * - ``declared_threshold_id``
+     - The weights whose artifact declares the per-cell thresholds.
+   * - ``axes``
+     - ``category`` and ``aspect`` (the cell, always), and ``homology`` and ``length``
+       for the strata. A strata axis needs the window's placement.
+   * - ``min_population``
+     - Strata below this many proteins are flagged (30 by default).
+   * - ``ladder_declaration``
+     - Optional: the rung of the literature ladder the reading belongs to, declared before
+       the read (``rung``, ``variant``, ``label``, ``stack_version``;
+       :mod:`protea.core.ladder_declaration`). Recorded in the job's payload and result; it
+       changes nothing the reading computes.
+
+
+fit_regime_calibration
+----------------------
+
+Fits a regime calibration (rung 7), or one arm's per-cell reading (rung 5: one source,
+``strata: ["cell"]``), on the fitting windows, and registers ``regime_calibration``
+weights. A job on ``protea.training``, of the embedding-reranker family.
+
+Only windows of role ``training`` are read: their groundtruth (the gains of their
+benchmark pairs, the partial-knowledge known terms), their terms of interest and their
+t0 side. Each source's scores on each window's targets are made hierarchy-consistent, kept
+on the window's benchmark pairs (the scoring rows) and, without the known terms, the terms
+outside the terms of interest and the roots, fitted on (the fitting rows). Each row is keyed
+by its calibration stratum (:mod:`protea.core.calibration.calibration_stratum`): the t0
+category by aspect, the source, its channel, its best donor's admission route at the
+window's photo (``no_donor`` for a source without donors) and its identity band (a
+homology vote's best voter from its evidence; a neighbour's closest donor through the
+cut's homology table; a target's placement for a source without donors; a row the
+restoration added takes the donor of the descendant that raised it), as ``strata``
+declares. The fold assignment is drawn by protein group over the instance's photos with
+the declared seed (:mod:`protea.core.calibration.folds`) by every fit and checked against
+the one the store keeps for the instance (named by the seed, the count and the photos'
+manifests): a kept assignment that does not hash to its digest, or whose digest is not
+the fresh draw's, is refused, and so is a photo without a manifest. Every input set is
+certified by the leakage guard on its window, and every row it read beside its method
+(its donor corpus, its donor set's photo, every photo its method pins) is dated by the
+window's start; a source's sets at the fitting windows must be one arm
+(:mod:`protea.core.operating_point.window_fields`); a lower level read through its
+out-of-fold artifact must have been fitted on the same windows under the same
+assignment.
+
+Per source (:mod:`protea.core.calibration.regime`): for each outer fold, the merges are
+chosen by a cross-validation inside the other folds (adjacent bands, then routes, then
+channels, where a pooled isotonic map is no worse out of fold) and a map per final
+stratum fitted on them scores the fold. A stratum without a positive or a negative row
+in some outer fold's training folds (each taken whole: a fold's choice judges the four
+folds its model trains on, the full choice every outer fold's) is then coarsened inside
+its sub-source's cell, in the order of the design's section 3.10: merged with its
+nearest band in the same channel and route (level ``forced_band``), else with every
+stratum of its channel,
+the routes pooled (``forced_route``), else with every stratum of its cell, the channels
+pooled (``forced_channel``), each forced merge logged under its own level apart from the
+Brier merges. Only a cell degenerate as one stratum takes the category step, joining the
+same sub-source's whole cell in another category (no knowledge toward limited; limited
+toward no knowledge, then partial; partial toward limited), and it is refused only when
+no such cell exists in any direction it may take; a fold model that would be trained on no row is refused. The full maps
+take their merges from a cross-validation over every fold. The out-of-fold calibrated scores are restored under each
+window's ancestry, kept as the out-of-fold artifact (``window``, ``accession``, ``aspect``,
+``term``, ``score``, ``fold``, ``source``), rendered and evaluated by the evaluator's own
+code, and pooled per cell into the source's declared threshold.
+
+The document records, per source, the declared block, the stratum tree before and after
+the merges with rows, positives and proteins, the merges with the out-of-fold squared
+errors behind them, the step functions, the Venn-Abers widths, the nested choices, the
+feature coverage per window and the restoration counts; per window, the t0 category's
+disagreement with the evaluator's and the benchmark pairs no source proposes for; and
+each window's information-accretion set. The weights are registered as fitted on the
+latest window's t1 corpus, once per content: the same calibration under another name is
+the row already registered. The fitted method's code is fixed per weights kind with the
+fit's content digest (``regime-calibration-<12 hex>``); it lives at the instance the
+latest window ends at, names the fitting windows (role ``fit``) and pins its weights and
+every lower level it read.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``name``
+     - The weights' name (the fitted method's code is the kind with the content digest).
+   * - ``fitting_windows``
+     - The fitting windows (role ``training``).
+   * - ``sources``
+     - Each source: ``label``, ``kind`` (``own_annotations``, ``homology_vote``,
+       ``nearest_neighbour``, ``prior``, ``own_annotations_ranked``, ``supervised_head``,
+       ``count_map``), ``channel`` and ``fit_inputs`` (``prediction_sets``, one set per
+       fitting window; or ``out_of_fold_weights_id`` with ``label_in_weights``).
+   * - ``strata``
+     - The stratum keys: ``cell`` always, and any of ``source``, ``channel``, ``route``,
+       ``identity_band``.
+   * - ``identity``
+     - ``local`` (MMseqs2's ``fident``) or ``global`` (``nident / max(qlen, slen)``) for
+       the identity band.
+   * - ``calibrator``, ``merge``
+     - ``isotonic``; ``adjacent_out_of_fold_brier``.
+   * - ``folds``
+     - ``count`` (5) and ``seed`` (``ladder-folds-1`` for instance 211).
+   * - ``information_accretion_set_ids``
+     - Per fitting window, the information-accretion set its out-of-fold grid is weighted
+       by: computed on the window's own graph (its pivot) from a corpus dated at or
+       before its start, or refused. The document records each set, and two candidates of
+       a choice are comparable only under the same sets.
+
+
+apply_regime_calibration
+------------------------
+
+Applies ``regime_calibration`` weights to a window: one calibrated set per source. A job on
+``protea.training``, of the embedding-reranker family. The window is read through its
+declared target set (a toy window's sample, a full window's ``evaluation_targets`` set; a
+window without one is refused) and its t0 side only, never its groundtruth, its buckets or
+its t1 annotation set. Each input set is read for every target and every aspect, keyed by
+its calibration stratum as the fit keyed it, mapped by the full model's map, restored and
+written as a compact set named by the fitted method, with ``evaluation_set_id``,
+``input_identities``, ``input_sets`` and ``written_counts``. A channel, route or band
+value no row of the fitting windows held is refused; a stratum combination the fit never
+saw is mapped by the source's own map and counted. A set of another arm than the one the
+source was fitted on is refused (its sets at the fitting windows and the set given are
+held to one arm), as is a calibrated input not applied from the lower level the fit read
+under its label, and a set the coverage guarantee wrote. The same calibration on the
+same input and window again is a no-op. On one of the fit's own fitting windows the
+apply is refused unless the payload declares it a check against the fit, which ``written_counts``
+records; such a set is never scored there.
+
+Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` (one set per
+source of the fit, by its label) and ``fitting_window_check`` (false by default).
+
+
+fit_calibrated_maximum
+----------------------
+
+Fits the identity gate (rung 8) on the fitting windows and registers
+``calibrated_maximum`` weights. A job on ``protea.training``, of the embedding-reranker
+family. Its sources are the sub-sources' calibrated probabilities, each read through the
+out-of-fold artifact of the calibration adopted for it (``out_of_fold_weights_id`` and
+``label_in_weights``), fitted on the same windows under the same fold assignment. The rule
+(:mod:`protea.core.calibration.maximum`) is the recipe's ``calibrated_maximum`` (the
+maximum over the sub-sources, its winner and runner-up recorded) or a literature
+comparator: ``identity_weighted_mix`` (InterLabelGO+), ``homology_then_neighbour_cascade``
+(Schutze et al.) or ``convex_mix_per_aspect`` (DeepGOPlus), which read one
+``homology_vote`` and one ``nearest_neighbour`` source (the combination's
+``labels_by_kind``). The combination is recalibrated per cell out of fold on the shared
+folds, restored, kept as the out-of-fold artifact (its one source labelled
+``calibrated_maximum``, never by the fit's name, so the same maximum under another name is
+one weights row and one method) and pooled into the declared threshold per cell. The
+document records the per-cell maps and their shift, the mix's alpha per fold, and per
+cell the share of rows each sub-source wins (``winner_shares``) and is runner-up in
+(``runner_up_shares``), with the share only one sub-source proposes
+(``no_runner_up_shares``). The identity-weighted mix reads ``IDbar``, the mean of the
+target's five largest global identities over its hits held by a donor at the homology
+arm's level (a twin at 1), and the cascade the best e-value of the homology vote's best
+voters.
+
+Payload fields: ``name``, ``fitting_windows``, ``sub_sources`` (each declared as a source of
+``fit_regime_calibration``'s ``sources``, through ``out_of_fold_weights_id``; the document
+keeps them as ``recipe.sub_sources``), ``rule``, ``folds``, ``information_accretion_set_ids``.
+
+
+apply_calibrated_maximum
+------------------------
+
+Applies ``calibrated_maximum`` weights to a window. A job on ``protea.training``, of the
+embedding-reranker family. Its inputs are the sub-sources' calibrated sets on the window,
+each applied from the calibration the fit read for it (its method pins those weights) under
+the label the fit read; any other set, and a set the coverage guarantee wrote, is
+refused. Every (target, term) a sub-source proposes is combined by the fit's rule,
+recalibrated by the cell's map, restored and written as one compact set recording every
+input. Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and
+``fitting_window_check``, as ``apply_regime_calibration``'s.
+
+
+apply_coverage_guarantee
+------------------------
+
+The recipe's last step, rule ``raise_best_unknown_term_to_declared_threshold``
+(:mod:`protea.core.calibration.guarantee`). A job on ``protea.training``, of the
+embedding-reranker family. On a window's declared targets, read through its t0 side only,
+each target's best term in each aspect (not a root, not in the protein's closed t0
+experimental state, alive in the t0 graph) whose score, written with four decimals as the
+evaluator reads it, is below its cell's declared threshold is raised to the smallest
+four-decimal value the evaluator counts at that threshold and flagged ``forced``, its
+ancestors raised with it; a target with no such term gets the reserve set's best eligible
+term, flagged ``reserve``. Never to 1. A pair whose cell declares no threshold is counted
+and left as it is. The delivered set holds every input row, the flags as its evidence
+artifact and the counts overall and per cell; every adoption comparison reads arms
+without it (nor any set computed from it), and its cost is its own comparison (role
+``coverage_guarantee_cost``). It stays the last step: the thresholds are the final arm's
+(``calibrated_maximum`` weights only, fitted on labels that end by the window's start),
+the completed set must have been applied from them, and no apply reads a set it wrote.
+
+Payload fields: ``prediction_set_id`` (the combined set), ``evaluation_set_id``,
+``declared_threshold_id`` (the combined arm's weights), ``reserve_prediction_set_id`` (the
+term frequency set) and ``rule``.
+
+
+pick_on_fitting_windows
+-----------------------
+
+Picks among a choice's declared candidates on the fitting windows, the fitting-window
+image of the adoption rule. A job on ``protea.jobs``. Its payload is the declaration, written
+before anything is read: the ``choice`` (the label its confirmation declares, one of
+:data:`protea.core.ladder_declaration.CHOICE_RUNGS`), ``candidates`` (each ``label``,
+``weights_id`` and, for weights of several sources, ``label_in_weights``), the
+``reference`` and the ``order``, reference first. Each candidate's image is its pooled
+out-of-fold calibrated ``f_micro_w`` per cell, rendered to four decimals, read from its
+weights; candidates fitted on other windows, under another fold assignment or another
+information-accretion set per window are refused. Out on a loss of 0.01 or more in some
+cell; then the most cells gaining 0.01 or more, the largest smallest gain and the
+declared order; the reference stays when nothing gains
+(:mod:`protea.core.operating_point.choice`). The table, the pick, the declaration and its
+digest (``choice_digest``) are the job's result.
+
+The calibration identity (``calibration_identity``) of a regime calibration of several
+sources is picked once, on the out-of-fold image of rung 8's calibrated maximum fitted
+under each identity: every candidate is a calibrated maximum whose sub-sources were all
+calibrated under one identity, the candidates differ in that identity alone, and the
+result records the rung-8 fit each image came from (``image_from``).
+
+The pick is confirmed once by ``compare_paired_panels`` with the role
+``choice_confirmation``, naming this job: on the selection window (role ``validation``),
+the picked candidate's set against the reference's, each applied from its weights under
+the label its image was read at, once per choice. Which comparisons count as a read of the selection window: every other
+``compare_paired_panels`` job that is queued, running or done (QUEUED, RUNNING,
+SUCCEEDED) whose ladder declaration has an adoption role (``against_reference``,
+``choice_confirmation``, ``sub_source_calibration``, ``comparator``,
+``against_previous_stack_version``). A confirmation is refused when one of them read the
+same pair either way round (the same two declared-threshold weights or the same two
+evaluation results), when another confirmation confirms the same choice on the same
+selection window, or when another confirmation names a pick of the same declaration
+(its ``choice_digest``, over the canonical declaration: the reference first, the other
+candidates sorted, the declared order kept). Once a pair is confirmed, every later
+comparison of an adoption role of it, either way round, is refused.
+
+
+
+run_term_frequency
+------------------
+
+Scores every target of a window of LAFA's frame by how often each term is held at t0:
+term frequency, the CAFA Naive, rung 0 of the literature ladder and a native method of
+the explainable-units family. A job on ``protea.training``.
+
+The population counted is the photo's members with an experimental row at the cut
+(``experimental``), or those of them in its Swiss-Prot superset
+(``reviewed_experimental``, LAFA's). Two variants (:mod:`protea.core.term_frequency`):
+
+- ``lafa_direct``, LAFA's literal, as CAFA_forever runs democafa's ``naive.py
+  --n_terms 1500`` on the unpropagated ``train_terms.tsv`` of ``retrieve_terms -sgc
+  'Experimental,IC,TAS'``: the population's direct rows, NOT rows dropped without
+  negating, each id named under t0's own ontology (an alternative id as its primary,
+  an obsolete term as its replacement, a term not alive dropped), one row per protein,
+  term and aspect; ``N_t / D_aspect``, the proteins with a row on the term over the
+  proteins with any row in its aspect (the roots' own counts when all three roots
+  carry rows, a refusal naming the aspects when only some do, where democafa stops);
+  in an aspect with more than 500 terms, every score at or below the 500th largest is
+  zero. Over the roots' counts a term held by more proteins than its root scores above
+  1 in democafa, and the literal writes it as 1: a departure the set's ``branch``
+  (``root_counts``) implies, and one no raw reading sees, since a score at or above 1 is
+  above every threshold of the evaluator's grid (a reading calibrated per cell sees those
+  terms tied at 1). It counts LAFA's population only;
+- ``propagated``, the recipe's variant: every protein's closed state at t0 as LAFA's
+  frame states it (each NOT term of t0 and everything under it out of the direct
+  terms first), ``N_t / N_root`` with ``N_root`` the proteins holding a term in the
+  aspect, roots out, and every term whose four-decimal rendering is at or above the
+  evaluator grid's first element (0.01).
+
+The same vector goes to every target: the window's declared target set when it has
+one (a toy window's sample, or a full window's ``evaluation_targets`` set), which the
+set names as its ``query_set_id``, and otherwise the proteins its truth scores, named
+by their digest. The rows are compact (``prediction_score``, one row per target) and
+every term id is checked against the window's t0 snapshot before one is written
+(``protea.core.method_write.copy_scores``). The count table (every counted term, its
+proteins, its aspect's denominator and its score) goes to the store as the set's
+``evidence_artifact``; the branch taken, the denominators, the cap and the naming
+counts are its ``written_counts``. The same method over the same window again is a
+no-op.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, of LAFA's frame, opening on a loaded full photo.
+   * - ``population``
+     - ``reviewed_experimental`` or ``experimental``.
+   * - ``variant``
+     - ``lafa_direct`` (with ``reviewed_experimental`` only) or ``propagated``.
+
+
+run_homology_transfer
+---------------------
+
+Scores the targets of a window of LAFA's frame from the donors their sequences hit in
+the cut's homology table: rungs 2a and 2b of the literature ladder, a native method of
+the explainable-units family. A job on ``protea.training``.
+
+Each target sequence's hits are streamed from the store and verified against the
+table's sha256; its twins (the members sharing its sequence under another accession,
+which the table cannot hold) vote at identity 1 with the target's self-alignment bit
+score (``homology_self_scores``), and a twin without one is left out of a vote and
+counted. The donors behind a hit are the photo's members with that sequence, admitted
+by the donor policy of the predict payloads: ``donor_set_id`` (a ``photo_members`` set
+of this photo), ``evidence_channels`` (each row's channel at the cut, read with the
+photo's channel table and the member's review state), ``evidence_codes`` and
+``exclude_reference_prefixes``; ``reviewed_only`` and ``admitted_by_release`` are
+refused, since neither says membership at the cut. The target's own accession leaves
+(``self_exclusion`` ``accession``), and its twins with it under ``sequence``. A donor's
+terms are its admitted rows as LAFA's frame states t0, its NOT terms of t0 and their
+descendants out first, roots out, so the scores are consistent with the ontology.
+
+The rules (:mod:`protea.core.homology.transfer`): ``top_hit_identity``, the largest
+identity among the voters carrying a term (CAFA's and LAFA's BLAST baseline);
+``bitscore_vote`` (S1), ``sum bits x I(t) / sum bits``; ``bitscore_identity_vote``
+(S2), ``sum bits x ID x I(t) / sum bits x ID``. Identity is ``local`` (``fident``) or
+``global`` (``nident / max(qlen, slen)``, ``nident = round(fident x alnlen)``, held to
+the shorter sequence's length); a vote's
+denominator sums every voter carrying an admitted term (``any_aspect``) or those
+carrying one in the term's aspect (``same_aspect``); ``multiplicity`` counts every
+donor accession or every donor sequence once; ``hit_cap`` reads the first hits by bit
+score. The rule and its variants are the method's recipe; the donor policy and the
+exclusion are written in the set's meta as a retrieval's receipt spells them. The rows
+are compact and their term ids checked; the evidence of every row (the best voter, its
+identity, alignment and bit score, the vote's numerator and denominator, the voters
+and the target's total weight) is the set's ``evidence_artifact``, and what was read,
+voted and left out its ``written_counts``. The same method over the same window, donors
+and exclusion again is a no-op.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, of LAFA's frame, opening on a loaded full photo with a homology
+       table (and, for a vote, its self scores).
+   * - ``rule``
+     - ``top_hit_identity``, ``bitscore_vote`` or ``bitscore_identity_vote``.
+   * - ``identity``
+     - ``local`` or ``global``, for the rules that read one.
+   * - ``denominator``
+     - ``any_aspect`` or ``same_aspect``, for the votes.
+   * - ``multiplicity``
+     - ``accession`` (the default) or ``sequence``, for the votes.
+   * - ``hit_cap``
+     - Optional, from 1 to 299: the table's search kept at most 300 hits a query.
+   * - ``donor_policy``
+     - The predict payloads' donor policy.
+   * - ``self_exclusion``
+     - ``accession`` (the default) or ``sequence``.
+
+
+load_homology_self_scores
+-------------------------
+
+Declares the self-alignment bit scores of one homology table's queries, computed on
+the cluster by forced self alignments (``protea.core.homology.self_scores``, run by
+``deploy/cluster/homology_self_scores.sh``, which aligns the union of several tables'
+queries once and writes one folder per cut). A job on ``protea.jobs``.
+
+It refuses before writing anything unless the manifest hashes to the payload's sha256
+and is ``complete`` (a sampled ``measurement`` never loads), the scores parquet hashes as
+recorded and holds one positive finite bit score per query it scored, the counts
+agree, the photo it names is the loaded full photo of its cut, that photo's homology
+table has exactly the queries these scores were computed for (the sha256 of the bytes
+the table's prepare pass wrote, and their count), and every scored sequence is a
+superset sequence of the photo. Then it puts the scores and the manifest in the store
+(``homology-self-scores/<cut>/<sha256>/``) and writes one ``homology_self_scores`` row,
+derived from its table by a foreign key. A table has one row: the same manifest again
+is a no-op and another is refused.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``scores_dir``
+     - The cut's folder of the stage's output.
+   * - ``manifest_sha256``
+     - The sha256 of its ``self-scores.json``.
+
+
+run_own_annotations
+-------------------
+
+Reads a window's targets from their own non-experimental annotations at t0
+(democafa's ``goa_nonexp`` baseline, rung 1 of the literature ladder), a native method
+of the explainable-units family. A job on ``protea.training``.
+
+Each own row has its evidence channel at the cut, read with the photo's channel table
+and the target's review state there. ``evidence_channels`` admits the rows of the
+channels it lists among ``curated``, ``phylogenetic``, ``orthology_electronic``,
+``reviewed_field_electronic`` and ``signature_electronic``; unset (or every one of
+them) is the literal arm and every set written before the field, and the recipe arm
+lists the first four, leaving the mirror channel out. A channel set is a method of its
+own, whose code names its channels; a set whose short name (the code and the cut, on
+either frame, at the mark) would pass ADR-D58's 64 characters is refused with the
+payload, before anything runs: four sets of four channels. Whatever the filter, each
+written term's explanation records the channels of the direct rows that imply it
+(``channel_mask``, one bit per channel in the order of
+``protea.core.cut_photo.channels.CHANNELS``), and the (protein, term, mask) record of
+every row is the set's ``evidence_artifact``, so a set splits by channel without
+running again; which rows are written and their scores do not depend on it. A window
+that declares its target set is read on it and the set names it as its query set.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, opening on a loaded full photo.
+   * - ``evidence_channels``
+     - Optional: the own channels admitted.
 
 
 Registering a new operation

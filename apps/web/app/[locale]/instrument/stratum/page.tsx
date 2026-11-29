@@ -241,18 +241,25 @@ function ArmPicker({
 
       {/* What the arm holds, spelled out rather than left in the option text.
           Every field is printed, including the ones that do not vary: a reader
-          arriving from a link has no way to know which of the five the label
+          arriving from a link has no way to know which of the six the label
           was built from. */}
       {current && (
         <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs">
           {ARM_FIELDS.map((f) => {
             const raw = current.row[f];
+            // A null search space is a statement: the search ran in the
+            // configuration's own space. A field an older API build does not
+            // send is absent, and reads as unrecorded like any other.
+            const shown =
+              f === "search_space" && raw === null
+                ? t("ownSearchSpace")
+                : raw == null || raw === ""
+                  ? t("unrecorded")
+                  : String(raw);
             return (
               <div key={f} className="flex items-baseline gap-1.5">
                 <dt className="text-slate-500">{t(`arm.${f}`)}</dt>
-                <dd className="font-mono text-slate-900">
-                  {raw == null || raw === "" ? t("unrecorded") : String(raw)}
-                </dd>
+                <dd className="font-mono text-slate-900">{shown}</dd>
               </div>
             );
           })}

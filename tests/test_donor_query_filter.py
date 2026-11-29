@@ -101,7 +101,18 @@ class TestExcludedReferencesKeepTheNulls:
         return _sql(_PoolRequest(CFG, ANN, policy))
 
     def test_the_prefix_reaches_the_query(self) -> None:
-        assert "GO_REF" in self._sql_excluding("GO_REF")
+        assert "'GO/_REF' || '%' ESCAPE '/'" in self._sql_excluding("GO_REF")
+
+    def test_a_prefix_is_read_literally(self) -> None:
+        """An underscore or a percent sign in a prefix is that character, not a wildcard.
+
+        Read as a ``LIKE`` pattern, ``GO_REF`` also dropped ``GOxREF:...``; the
+        homology transfer read it with ``starts_with``, literally. Every reader
+        reads it one way now.
+        """
+        sql = self._sql_excluding("GO_REF:00000_2", "50%")
+        assert "'GO/_REF:00000/_2' || '%' ESCAPE '/'" in sql
+        assert "'50/%' || '%' ESCAPE '/'" in sql
 
     def test_a_row_with_no_reference_survives(self) -> None:
         """Left to SQL alone, NOT LIKE against a null drops the row silently.
@@ -114,22 +125,32 @@ class TestExcludedReferencesKeepTheNulls:
 
     def test_several_prefixes_all_apply(self) -> None:
         sql = self._sql_excluding("GO_REF", "PMID")
-        assert "GO_REF" in sql and "PMID" in sql
+        assert "GO/_REF" in sql and "PMID" in sql
 
 
 class TestTheRestrictionHelperOnItsOwn:
+    """Every reader admits its rows here, positive rows first, with a policy or without."""
+
     def _base(self):
         return Session().query(ProteinGOAnnotation.protein_accession)
 
-    def test_none_is_a_passthrough(self) -> None:
-        base = self._base()
-        assert _restrict_annotations(base, None) is base
+    def _sql(self, policy: DonorPolicy | None) -> str:
+        restricted = _restrict_annotations(self._base(), policy)
+        return str(restricted.statement.compile(compile_kwargs={"literal_binds": True}))
 
-    def test_the_permissive_policy_is_a_passthrough_too(self) -> None:
-        base = self._base()
-        before = str(base.statement.compile())
-        after = str(_restrict_annotations(base, DonorPolicy()).statement.compile())
-        assert before == after
+    def test_none_admits_the_positive_rows(self) -> None:
+        positive = (
+            "WHERE protein_go_annotation.qualifier IS NULL "
+            "OR protein_go_annotation.qualifier NOT LIKE '%NOT%'"
+        )
+        assert self._sql(None).endswith(positive)
+
+    def test_the_permissive_policy_admits_them_too(self) -> None:
+        assert self._sql(DonorPolicy()) == self._sql(None)
+
+    def test_an_empty_code_list_is_the_permissive_one(self) -> None:
+        """Every reader reads ``[]`` as the pool's cache key does: every code."""
+        assert self._sql(DonorPolicy(evidence_codes=[])) == self._sql(None)
 
 
 class TestTheRequestCarriesOneIdentity:

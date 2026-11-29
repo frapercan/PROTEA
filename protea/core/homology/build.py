@@ -33,9 +33,9 @@ import json
 import subprocess
 import sys
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -78,7 +78,8 @@ _HIT_TYPES = {
     "evalue": pa.float64(),
     "bits": pa.float32(),
 }
-#: Members named in a record when their sequence is missing, at most.
+#: Examples a record names, at most: here the members without a sequence, and in
+#: :mod:`protea.core.homology.self_scores` the sequences the alignment cannot score.
 _EXAMPLES = 20
 
 
@@ -157,40 +158,76 @@ def _sequences_by_accession(photo: Path) -> tuple[dict[str, str], dict[str, str]
     return md5_of, sequence_of
 
 
-def _write_fasta(path: Path, md5s: Iterable[str], sequence_of: dict[str, str]) -> int:
+class PhotoSequences(NamedTuple):
+    """A checked photo's queries and bank by md5, as the table's prepare pass takes them."""
+
+    #: The photo, as :func:`checked_photo` names it.
+    source: dict[str, Any]
+    #: The superset's unique sequences, sorted: the table's queries.
+    queries: list[str]
+    #: Every member's unique sequence, neighbours included, sorted: the table's bank.
+    bank: list[str]
+    sequence_of: dict[str, str]
+    members: int
+    superset_members: int
+    #: The members with no sequence in the photo, sorted.
+    without_sequence: list[str]
+
+
+def photo_sequences(photo: Path) -> PhotoSequences:
+    """The checked photo's queries and bank: the one selection every pass over its queries reads.
+
+    A superset member with no sequence refuses, since a query cannot be left out;
+    any other member without one is counted and named, never guessed.
+    """
+    source = checked_photo(photo)
+    md5_of, sequence_of = _sequences_by_accession(photo)
+    members = pq.read_table(photo / "members.parquet", columns=["accession", "superset"])
+    accessions = members.column("accession").to_pylist()
+    superset = members.column("superset").to_pylist()
+    lost_superset = [a for a, s in zip(accessions, superset, strict=True) if s and a not in md5_of]
+    if lost_superset:
+        raise HomologyRefused(f"{len(lost_superset)} superset members have no sequence")
+    return PhotoSequences(
+        source=source,
+        queries=sorted({md5_of[a] for a, s in zip(accessions, superset, strict=True) if s}),
+        bank=sorted({md5_of[a] for a in accessions if a in md5_of}),
+        sequence_of=sequence_of,
+        members=len(accessions),
+        superset_members=sum(bool(s) for s in superset),
+        without_sequence=sorted(a for a in accessions if a not in md5_of),
+    )
+
+
+def fasta_records(md5s: Iterable[str], sequence_of: Mapping[str, str]) -> Iterator[str]:
+    """Each sequence's FASTA record, keyed by its md5, in the order given: what a pass writes."""
+    for md5 in md5s:
+        yield f">{md5}\n{sequence_of[md5]}\n"
+
+
+def _write_fasta(path: Path, md5s: Iterable[str], sequence_of: Mapping[str, str]) -> int:
     count = 0
     with open(path, "w", encoding="ascii") as handle:
-        for md5 in md5s:
-            handle.write(f">{md5}\n{sequence_of[md5]}\n")
+        for record in fasta_records(md5s, sequence_of):
+            handle.write(record)
             count += 1
     return count
 
 
 def prepare_pass(photo: Path, out: Path, sample: int | None = None) -> dict[str, Any]:
     """Write ``queries.fasta`` and ``bank.fasta`` and their record, ``prepare.json``."""
-    source = checked_photo(photo)
-    md5_of, sequence_of = _sequences_by_accession(photo)
-    members = pq.read_table(photo / "members.parquet", columns=["accession", "superset"])
-    accessions = members.column("accession").to_pylist()
-    superset = members.column("superset").to_pylist()
-    no_sequence = sorted(a for a in accessions if a not in md5_of)
-    lost_superset = [a for a, s in zip(accessions, superset, strict=True) if s and a not in md5_of]
-    if lost_superset:
-        raise HomologyRefused(f"{len(lost_superset)} superset members have no sequence")
-    queries = sorted({md5_of[a] for a, s in zip(accessions, superset, strict=True) if s})
-    if sample is not None:
-        queries = queries[:sample]
-    bank = sorted({md5_of[a] for a in accessions if a in md5_of})
+    read = photo_sequences(photo)
+    queries = read.queries if sample is None else read.queries[:sample]
     out.mkdir(parents=True, exist_ok=True)
     record = {
         "pass": "prepare",
-        "photo": source,
-        "members": len(accessions),
-        "superset_members": sum(bool(s) for s in superset),
-        "members_without_sequence": len(no_sequence),
-        "members_without_sequence_examples": no_sequence[:_EXAMPLES],
-        "queries": _write_fasta(out / "queries.fasta", queries, sequence_of),
-        "bank": _write_fasta(out / "bank.fasta", bank, sequence_of),
+        "photo": read.source,
+        "members": read.members,
+        "superset_members": read.superset_members,
+        "members_without_sequence": len(read.without_sequence),
+        "members_without_sequence_examples": read.without_sequence[:_EXAMPLES],
+        "queries": _write_fasta(out / "queries.fasta", queries, read.sequence_of),
+        "bank": _write_fasta(out / "bank.fasta", read.bank, read.sequence_of),
         "sample": sample,
     }
     record["queries_fasta_sha256"] = _file_sha256(out / "queries.fasta")

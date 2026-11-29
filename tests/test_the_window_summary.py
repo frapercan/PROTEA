@@ -1,20 +1,24 @@
 """A window's results as its panel reads them, in one query.
 
 Each result is its arm (model, scoring, method, how many neighbours it read,
-whether a target's own sequence could vote, how its scores were read), its nine
+whether a target's own sequence could vote, who could donate, the space its
+search ran in, how its scores were read), its nine
 cells (f_micro_w, the threshold it peaks at, whether that is the grid's edge,
 the targets) and the strata profiles the stratification left on it.
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy.orm import Session
 
+from protea.core.cut_photo.channels import CHANNELS, RECIPE_CHANNELS
 from protea.core.leakage_guard import Frame, release_ordinal
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -128,6 +132,9 @@ def test_a_neighbour_arm_reads_its_cut_its_exclusion_and_its_reading() -> None:
         "exclude_self": True,
         "self_exclusion": None,
         "donors": None,
+        "donor_set": None,
+        "evidence_channels": None,
+        "search_space": None,
         "reading": "percentile_rank",
         "leak": "not_fitted",
         "training_release": None,
@@ -150,6 +157,68 @@ def test_two_donor_policies_of_one_model_are_two_arms() -> None:
 def test_an_arm_that_excluded_only_the_query_says_so() -> None:
     arm = summary_row(_row(self_exclusion="accession"), FRAME)["arm"]
     assert (arm["exclude_self"], arm["self_exclusion"]) == (True, "accession")
+
+
+def test_an_arm_whose_query_left_after_retrieval_says_so() -> None:
+    arm = summary_row(_row(self_exclusion="accession_after_retrieval"), FRAME)["arm"]
+    assert (arm["exclude_self"], arm["self_exclusion"]) == (True, "accession_after_retrieval")
+
+
+def test_the_panel_names_the_recipe_channels_the_platform_reads() -> None:
+    """The panel restates the recipe's channels to name an arm "recipe channels".
+
+    ``apps/web/lib/windowPanel.ts`` cannot import the platform, so it keeps its own
+    copy of :data:`protea.core.cut_photo.channels.RECIPE_CHANNELS`; a copy that
+    drifted would name a channel set the recipe no longer reads "recipe channels".
+    Read off the TypeScript source rather than restated here, in the platform's
+    order, and a pattern that stops matching fails instead of passing on nothing.
+    """
+    panel = (Path(__file__).resolve().parents[1] / "apps/web/lib/windowPanel.ts").read_text()
+    block = re.search(r"export const RECIPE_CHANNELS = \[(.*?)\] as const;", panel, re.DOTALL)
+    assert block is not None, (
+        "windowPanel.ts no longer declares RECIPE_CHANNELS as this test reads it"
+    )
+    restated = re.findall(r'"([a-z_]+)"', block.group(1))
+    assert restated == [channel for channel in CHANNELS if channel in RECIPE_CHANNELS]
+
+
+def test_a_breadth_level_and_a_channel_set_of_one_model_are_arms_of_their_own() -> None:
+    recipe = [
+        "truth",
+        "curated",
+        "phylogenetic",
+        "orthology_electronic",
+        "reviewed_field_electronic",
+    ]
+    level = _row(donor_set_id="d0", donor_set_name="donors-level-1-experimental-211")
+    arm = summary_row(level, FRAME)["arm"]
+    assert arm["donor_set"] == {"id": "d0", "name": "donors-level-1-experimental-211"}
+    assert arm["evidence_channels"] is None
+    shown = summary_row(_row(donor_channels=recipe), FRAME)["arm"]
+    assert shown["evidence_channels"] == recipe
+    # A set the store no longer names still says which set it was.
+    assert summary_row(_row(donor_set_id="d1"), FRAME)["arm"]["donor_set"] == {
+        "id": "d1",
+        "name": None,
+    }
+
+
+#: The receipt's block of a search in a declared space (``SearchSpace.record``).
+WHITENED = {
+    "name": "whiten",
+    "statistics_id": "5f0c2b1e-0000-4000-8000-000000000001",
+    "statistics_sha256": "e" * 64,
+    "n": 500_211,
+    "d": 1280,
+    "shrinkage": 0.0125,
+    "removed_directions": 4,
+}
+
+
+def test_an_arm_names_the_space_its_search_ran_in() -> None:
+    """A raw and a whitened arm of one model are two arms; a raw arm reads as it always did."""
+    assert summary_row(_row(search_space=WHITENED), FRAME)["arm"]["search_space"] == WHITENED
+    assert summary_row(_row(), FRAME)["arm"]["search_space"] is None
 
 
 def test_an_uncut_set_reads_what_its_candidates_retrieved() -> None:
@@ -186,8 +255,7 @@ def test_a_missing_window_is_not_found(pg: Session) -> None:  # noqa: F811
         window_summary_data(pg, uuid.uuid4())
 
 
-def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # noqa: F811
-    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="summary"))
+def _esm_config(session: Session) -> EmbeddingConfig:
     config = EmbeddingConfig(
         model_name="facebook/esm2_t33_650M_UR50D",
         model_backend="esm",
@@ -202,8 +270,14 @@ def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # n
         max_length=1022,
         embedding_scale=1.0,
     )
-    pg.add(config)
-    pg.flush()
+    session.add(config)
+    session.flush()
+    return config
+
+
+def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # noqa: F811
+    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="summary"))
+    config = _esm_config(pg)
     parents = {
         "annotation_set_id": window.old_annotation_set_id,
         "ontology_snapshot_id": window.pivot_snapshot_id,
@@ -249,6 +323,41 @@ def test_the_window_is_read_in_one_query_oldest_first(pg: Session) -> None:  # n
     assert second["prediction_set_id"] == str(scored.id)
     assert (second["arm"]["depth"], second["arm"]["exclude_self"]) == (3, True)
     assert second["cells"]["NK:MFO"]["f"] == 0.4405
+
+
+def test_a_scored_set_names_the_space_its_candidates_searched(pg: Session) -> None:  # noqa: F811
+    """The space is the candidate set's, read through ``scored_from`` as its exclusion is."""
+    window = pg.get(EvaluationSet, make_window(pg, snapshot_version="space"))
+    config = _esm_config(pg)
+    parents = {
+        "embedding_config_id": config.id,
+        "annotation_set_id": window.old_annotation_set_id,
+        "ontology_snapshot_id": window.pivot_snapshot_id,
+        "limit_per_entry": 30,
+    }
+    raw = PredictionSet(meta={"exclude_self_neighbour": True}, **parents)
+    whitened = PredictionSet(
+        meta={"exclude_self_neighbour": True, "embedding_transform": WHITENED}, **parents
+    )
+    pg.add_all([raw, whitened])
+    pg.flush()
+    scored = PredictionSet(meta={"scored_from": str(whitened.id)}, **parents)
+    pg.add(scored)
+    pg.flush()
+    for minute, pset in enumerate((raw.id, whitened.id, scored.id)):
+        pg.add(
+            EvaluationResult(
+                evaluation_set_id=window.id,
+                prediction_set_id=pset,
+                created_at=datetime(2026, 11, 28, 12, minute, tzinfo=UTC),
+                results={"NK": {"MFO": CELL}, "reading": {"score_reading": "raw"}},
+            )
+        )
+    pg.flush()
+
+    shown = [r["arm"]["search_space"] for r in window_summary_data(pg, window.id)["results"]]
+
+    assert shown == [None, WHITENED, WHITENED]
 
 
 def test_an_ingested_set_is_the_method_its_producer_names(pg: Session) -> None:  # noqa: F811
