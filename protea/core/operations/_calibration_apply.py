@@ -1,0 +1,167 @@
+"""What an apply step reads and writes: the window's declared targets and t0 side, its inputs.
+
+An apply reads the fitted weights, the window it applies to (its declared target set
+and its t0 side, never its groundtruth, its buckets or its t1 annotation set) and its
+input sets on that window. It
+scores every aspect of every target, since a method cannot know t1, and writes one
+compact set per output, restored under the window's ancestry, named by the fitted
+method and recording its inputs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyarrow as pa
+from sqlalchemy.orm import Session
+
+from protea.core.calibration.strata import UNDECLARED, StratumKey
+from protea.core.method_write import DeclaredTargets
+from protea.core.operating_point.hierarchy import restore_with_counts
+from protea.core.operations import _calibration_records as records
+from protea.core.operations._calibration_fit import CAFA_OF
+from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide, apply_side
+from protea.core.operations._calibration_rows import (
+    AttributeReader,
+    RestoredRows,
+    restored,
+    row_attributes,
+    set_row,
+    stored_scores,
+)
+from protea.infrastructure.orm.models.method.method import Method
+
+
+@dataclass(frozen=True)
+class ApplyContext:
+    """One apply: the fit applied, the window and its targets, and the fitted method."""
+
+    registered: records.Registered
+    side: WindowSide
+    declared: DeclaredTargets
+    method: Method
+    store: Any
+
+
+def open_apply(
+    session: Session, weights_id: str, window_id: str, kinds: Sequence[str], workdir: Path
+) -> ApplyContext:
+    """The fit's weights (verified), the window's t0 side on its declared targets, the method."""
+    store = records.calibration_store()
+    registered = records.read_fit(session, store, weights_id, kinds)
+    side, declared = apply_side(session, window_id, workdir)
+    method = records.fitted_method(session, registered)
+    return ApplyContext(registered, side, declared, method, store)
+
+
+def input_row(session: Session, side: WindowSide, set_id: str) -> dict[str, Any]:
+    """An input set's whole row, refused unless it was written for the apply window's targets.
+
+    The leakage guard is not asked here: an apply may write a set on any window,
+    its own fitting windows included (to check it against its fit), and the
+    evaluator's guard refuses to score it where it cannot be certified, following
+    ``input_sets`` to every input.
+    """
+    row = set_row(session, set_id)
+    window = (row.get("meta") or {}).get("evaluation_set_id")
+    if window is not None and str(window) != str(side.window.id):
+        raise CalibrationRefused(
+            f"input set {set_id} was written for window {window}, not for {side.window.id}; an "
+            "apply reads its inputs on the window it applies to"
+        )
+    return row
+
+
+@dataclass(frozen=True)
+class WindowInput:
+    """An input's rows on the apply window, restored, with each row's aspect code."""
+
+    rows: RestoredRows
+    aspects: list[str]
+    dropped: int
+
+
+def window_input(session: Session, side: WindowSide, set_id: str) -> WindowInput:
+    """The input's scores on the window's targets, restored; rows of no aspect left out."""
+    rows = restored(stored_scores(session, set_id, side.targets), side)
+    keep = [i for i, t in enumerate(rows.terms) if t in side.aspect_of]
+    kept = RestoredRows(
+        proteins=[rows.proteins[i] for i in keep],
+        terms=[rows.terms[i] for i in keep],
+        scores=rows.scores[keep],
+        restoration=rows.restoration,
+    )
+    aspects = [side.aspect_of[t] for t in kept.terms]
+    return WindowInput(kept, aspects, rows.size - len(keep))
+
+
+@dataclass(frozen=True)
+class KeyRule:
+    """How a source's rows are keyed: its label, kind and channel, the strata and identity."""
+
+    label: str
+    kind: str
+    channel: str | None
+    strata: Sequence[str]
+    identity: str
+
+
+def input_keys(
+    session: Session, ctx: ApplyContext, rule: KeyRule, row: dict[str, Any], data: WindowInput
+) -> list[StratumKey]:
+    """Each row's calibration stratum on the apply window, from its t0 side alone."""
+    rows = data.rows
+    routes = bands = [UNDECLARED] * rows.size
+    if "route" in rule.strata or "identity_band" in rule.strata:
+        reader = AttributeReader(session, ctx.side, rule.identity, ctx.store)
+        found_routes, found_bands = row_attributes(reader, rule.kind, row, rows)
+        routes = found_routes if "route" in rule.strata else routes
+        bands = found_bands if "identity_band" in rule.strata else bands
+    channel = rule.channel if "channel" in rule.strata and rule.channel else UNDECLARED
+    return [
+        StratumKey(ctx.side.t0.category(p, a).code, CAFA_OF[a], rule.label, channel, r, b)
+        for p, a, r, b in zip(rows.proteins, data.aspects, routes, bands, strict=True)
+    ]
+
+
+def restored_output(
+    side: WindowSide, proteins: Sequence[str], terms: Sequence[str], scores: np.ndarray
+) -> tuple[pa.Table, dict[str, int]]:
+    """An output's scores restored under the window's ancestry, and what the restoration moved."""
+    table = pa.table(
+        {
+            "protein_accession": pa.array(list(proteins), pa.string()),
+            "go_id": pa.array(list(terms), pa.string()),
+            "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
+        }
+    )
+    rows, counts = restore_with_counts(table, side.ancestry)
+    return rows, {"raised": counts.raised, "added": counts.added}
+
+
+def applied_rows(table: pa.Table, description: str, meta: dict[str, Any]) -> records.AppliedRows:
+    """A restored table as the rows an applied set writes."""
+    return records.AppliedRows(
+        proteins=[str(p) for p in table["protein_accession"].to_pylist()],
+        terms=[str(t) for t in table["go_id"].to_pylist()],
+        scores=[float(s) for s in table["score"].to_pylist()],
+        description=description,
+        meta=meta,
+    )
+
+
+__all__ = [
+    "ApplyContext",
+    "KeyRule",
+    "WindowInput",
+    "applied_rows",
+    "input_row",
+    "input_keys",
+    "open_apply",
+    "restored_output",
+    "window_input",
+]

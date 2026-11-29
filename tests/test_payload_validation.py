@@ -191,6 +191,13 @@ from protea.core.operations.run_interproscan_batch import (
 from protea.core.operations.run_lab_method import RunLabMethodPayload
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsPayload
 from protea.core.operations.run_term_frequency import RunTermFrequencyPayload
+from protea.core.operations._calibration_payload import (
+    ApplyCoverageGuaranteePayload,
+    ApplyPayload,
+    FitCalibratedMaximumPayload,
+    FitRegimeCalibrationPayload,
+    PickOnFittingWindowsPayload,
+)
 from protea.core.operations.score_prediction_set import ScorePredictionSetPayload
 from protea.core.operations.seal_evaluation_frames import SealEvaluationFramesPayload
 from protea.core.operations.seal_evaluation_groundtruth import (
@@ -620,6 +627,99 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "rule": "top_hit_identity",
             "identity": "local",
             "self_exclusion": "none",
+        },
+        (),
+    ),
+    # The literature ladder's calibrations: a fit names its strata from the five keys, the
+    # cell among them; one set per fitting window.
+    (
+        "fit_regime_calibration",
+        FitRegimeCalibrationPayload,
+        {
+            "name": "ladder-toy-reading",
+            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {
+                        "prediction_sets": {
+                            "4228a366-3dc4-4c30-b4a4-287482a59edf": (
+                                "6ab4cbfd-711d-432f-be6c-2ad1738cd438"
+                            )
+                        }
+                    },
+                }
+            ],
+            "strata": ["source"],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+        },
+        ("strata",),
+    ),
+    (
+        "apply_regime_calibration",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "not-a-uuid",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {"ours": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+        },
+        ("calibration_weights_id",),
+    ),
+    # The maximum reads its sub-sources through their out-of-fold artifacts only.
+    (
+        "fit_calibrated_maximum",
+        FitCalibratedMaximumPayload,
+        {
+            "name": "ladder-toy-maximum",
+            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {"out_of_fold_weights_id": "not-a-uuid"},
+                }
+            ],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+        },
+        (),
+    ),
+    (
+        "apply_calibrated_maximum",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {},
+        },
+        ("inputs",),
+    ),
+    # The guarantee's rule is the one the recipe names.
+    (
+        "apply_coverage_guarantee",
+        ApplyCoverageGuaranteePayload,
+        {
+            "prediction_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "declared_threshold_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "reserve_prediction_set_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438",
+            "rule": "raise_best_term_to_one",
+        },
+        ("rule",),
+    ),
+    # A choice lists its reference first in its order.
+    (
+        "pick_on_fitting_windows",
+        PickOnFittingWindowsPayload,
+        {
+            "candidates": [
+                {"label": "raw", "weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+                {"label": "whiten", "weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438"},
+            ],
+            "reference": "raw",
+            "order": ["whiten", "raw"],
         },
         (),
     ),

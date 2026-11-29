@@ -59,6 +59,7 @@ from protea.core.ladder_declaration import (
 )
 from protea.core.operating_point import (
     DeclaredThreshold,
+    applied_label,
     load_declared_threshold,
 )
 from protea.core.operating_point.grid import extremum, metric_curves, metrics_at
@@ -366,6 +367,19 @@ def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any
     )
 
 
+def _applied_label(session: Session, p: ReadOperatingPointPayload) -> str | None:
+    """The input label the result's set applied, which a fit of several sources is read at."""
+    from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
+    from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+
+    try:
+        result = session.get(EvaluationResult, uuid.UUID(str(p.evaluation_result_id)))
+    except ValueError:
+        return None
+    pset = None if result is None else session.get(PredictionSet, result.prediction_set_id)
+    return None if pset is None else applied_label(pset.meta)
+
+
 class ReadOperatingPointOperation:
     """A result read at a declared threshold per cell, and per stratum inside each cell."""
 
@@ -389,7 +403,9 @@ class ReadOperatingPointOperation:
     ) -> OperationResult:
         p = ReadOperatingPointPayload.model_validate(contract_payload(payload))
         store = operating_point_store()
-        declared = load_declared_threshold(session, p.declared_threshold_id, store)
+        declared = load_declared_threshold(
+            session, p.declared_threshold_id, store, label=_applied_label(session, p)
+        )
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:
             _refuse_a_late_declaration(session, existing, p)

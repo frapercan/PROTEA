@@ -1,0 +1,403 @@
+"""What a calibration fit registers and what an apply writes: weights, methods, thresholds, sets.
+
+**A fit** registers one ``model_weights`` row whose artifact is a JSON document (the
+declared-threshold block every reader reads, per source, plus the fit's recipe, its
+instance, its windows, its fold assignment, its maps and its records) and keeps its
+out-of-fold artifact beside it, named by its sha256 inside the document. The weights
+are registered as fitted on the latest fitting window's t1 corpus. The fitted method
+is derived from the document: its recipe, its instance, and its pins (its own weights
+and every weights row it read), all dated at or before the instance's cut; it names
+the fitting windows (role ``fit``) and never the windows it is applied to.
+
+**The declared threshold** of a source is its fit's: the out-of-fold calibrated
+scores of every fitting window, restored, rendered and evaluated by the evaluator's
+own code (:func:`protea.core.operating_point.grid.evaluate_to_grid`), pooled per cell
+as (protein, window) units into the grid argmax of ``f_micro_w``.
+
+**An apply** writes a compact set per output, named by the fitted method, recording
+its window (``evaluation_set_id``), what it applied the method to (``input_identities``,
+the sha256 of each input's method identity, and ``input_sets``, their ids) and what it
+wrote (``written_counts``), with the window's declared target set as its population.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from protea.core.calibration.artifacts import read_artifact
+from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin, TrainingWindow
+from protea.core.method_seal import identity_digest
+from protea.core.method_write import (
+    DeclaredTargets,
+    SetContext,
+    artifact_store,
+    copy_scores,
+    ensure_method,
+    new_prediction_set,
+)
+from protea.core.operating_point import CELLS, canonical_document, declared_block
+from protea.core.operating_point.grid import (
+    PooledThreshold,
+    cell_panels,
+    evaluate_to_grid,
+    pooled_threshold,
+)
+from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow, WindowSide
+from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
+from protea.core.operations.run_count_map import term_ids
+from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import Method, method_short_name
+from protea.services import model_weights_service as weights_service
+
+#: The grid step every fit declares its thresholds on: the evaluator's.
+TH_STEP = 0.01
+
+
+def calibration_store() -> Any:
+    """The artifact store the calibration operations read and write: weights, artifacts, evidence."""
+    return artifact_store()
+
+
+#: The longest method code a fit's name gives, so its short name fits ADR-D58's 64.
+_CODE_MAX = 59
+
+
+def method_code(name: str, digest: str) -> str:
+    """A fit's method code: its weights name as a slug, shortened with the digest when long."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "fit"
+    if len(slug) <= _CODE_MAX:
+        return slug
+    return f"{slug[: _CODE_MAX - 13].rstrip('-')}-{digest[:12]}"
+
+
+# ---------------------------------------------------------------------------
+# Thresholds
+# ---------------------------------------------------------------------------
+
+
+def declared_thresholds(
+    windows: Sequence[FitWindow], scores: Mapping[str, pa.Table], workdir: Path
+) -> dict[str, PooledThreshold]:
+    """Each cell's declared threshold over the windows' out-of-fold scores, restored and rendered.
+
+    ``scores`` holds each window's restored scores by window id; the evaluator
+    restores again (a no-op on a consistent set), renders and grids them.
+    """
+    by_cell: dict[str, dict[str, Any]] = {}
+    for fit in windows:
+        key = str(fit.window.id)
+        evaluation = evaluate_to_grid(
+            scores[key], fit.inputs, workdir / key, ancestry=fit.side.ancestry
+        )
+        for cell, arrays in cell_panels(evaluation).items():
+            by_cell.setdefault(cell, {})[key] = arrays
+    grid = tau_grid_for(TH_STEP)
+    return {cell: pooled_threshold(by_cell[cell], grid) for cell in CELLS if cell in by_cell}
+
+
+def threshold_document(pooled: Mapping[str, PooledThreshold]) -> dict[str, Any]:
+    """A source's declared block and, per cell, what the threshold was read from."""
+    block = declared_block(
+        TH_STEP,
+        {cell: found.tau for cell, found in pooled.items()},
+        {cell: found.at_grid_edge for cell, found in pooled.items()},
+    )
+    block["cells"] = {
+        cell: {
+            "tau": found.tau,
+            "tau_index": found.index,
+            "f_micro_w": found.value,
+            "f_micro_w_rendered": float(f"{found.value:.4f}"),
+            "half_f_micro_w": found.half_value,
+            "distance_from_half": abs(found.tau - found.half_value),
+            "units": found.units,
+            "at_grid_edge": found.at_grid_edge,
+            "curve": list(found.curve),
+            "windows": {w: {"tau": t, "f_micro_w": v} for w, (t, v) in found.window_taus.items()},
+        }
+        for cell, found in pooled.items()
+    }
+    block["absent_cells"] = [cell for cell in CELLS if cell not in pooled]
+    return block
+
+
+# ---------------------------------------------------------------------------
+# Weights
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Registered:
+    """A fit's weights row and its document."""
+
+    weights: ModelWeights
+    document: dict[str, Any]
+
+
+def register_fit(
+    session: Session,
+    store: Any,
+    kind: str,
+    document: dict[str, Any],
+    artifact: bytes,
+) -> Registered:
+    """Put the out-of-fold artifact and the document in the store; register the document.
+
+    The same fit asked again lands on the same keys and returns the row it made.
+    """
+    name = str(document["name"])
+    artifact_sha = hashlib.sha256(artifact).hexdigest()
+    artifact_key = f"model-weights/{kind}/{name}-out-of-fold-{artifact_sha[:16]}.parquet"
+    store.put(artifact_key, artifact)
+    document = {
+        **document,
+        "out_of_fold": {"uri": artifact_key, "sha256": artifact_sha, "bytes": len(artifact)},
+    }
+    blob = canonical_document(document)
+    sha = hashlib.sha256(blob).hexdigest()
+    key = weights_service.content_key(kind, name, sha, ".json")
+    existing = session.execute(
+        select(ModelWeights).where(ModelWeights.uri == key)
+    ).scalar_one_or_none()
+    if existing is not None:
+        return Registered(existing, document)
+    store.put(key, blob)
+    info = weights_service.WeightsInfo(
+        kind=kind,
+        name=name,
+        description=str(document["description"]),
+        meta={"declared_thresholds": document.get("declared_thresholds") or {}},
+        trained_on_annotation_set_id=uuid.UUID(str(document["trained_on_annotation_set_id"])),
+    )
+    return Registered(
+        weights_service.register_by_reference(session, store, info, key, sha), document
+    )
+
+
+def read_fit(session: Session, store: Any, weights_id: str, kinds: Iterable[str]) -> Registered:
+    """A fit's weights row and its document, its bytes checked against the registered sha256."""
+    weights = session.get(ModelWeights, uuid.UUID(str(weights_id)))
+    if weights is None:
+        raise CalibrationRefused(f"no model_weights row {weights_id}")
+    allowed = tuple(kinds)
+    if weights.kind not in allowed:
+        raise CalibrationRefused(
+            f"weights {weights_id} are of kind {weights.kind!r}; this step reads {list(allowed)}"
+        )
+    blob = store.get(weights.uri)
+    if hashlib.sha256(blob).hexdigest() != weights.sha256:
+        raise CalibrationRefused(
+            f"weights {weights_id}: {weights.uri} does not hash to the registered sha256"
+        )
+    return Registered(weights, json.loads(blob))
+
+
+def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
+    """A fit's out-of-fold artifact, its bytes checked against the sha256 its document names."""
+    named = registered.document.get("out_of_fold") or {}
+    blob = store.get(named["uri"])
+    if hashlib.sha256(blob).hexdigest() != named.get("sha256"):
+        raise CalibrationRefused(
+            f"the out-of-fold artifact of weights {registered.weights.id} does not hash to the "
+            "sha256 its document names"
+        )
+    return read_artifact(blob)
+
+
+# ---------------------------------------------------------------------------
+# The fitted method
+# ---------------------------------------------------------------------------
+
+
+def fitted_spec(registered: Registered) -> MethodSpec:
+    """The method a fit is: its recipe at its instance, pinned to its weights and what it read."""
+    document = registered.document
+    weights = registered.weights
+    instance = document["instance"]
+    pins = [
+        Pin(
+            str(document["kind"]).replace("_", "-"),
+            weights.sha256,
+            (f"model_weights:{weights.id}",),
+        )
+    ]
+    for read in document.get("read_weights") or ():
+        pins.append(Pin("calibration-input", read["sha256"], (f"model_weights:{read['id']}",)))
+    return MethodSpec(
+        family=Family.EMBEDDING_RERANKER,
+        code=method_code(str(document["name"]), weights.sha256),
+        instance=InstanceCut(int(instance["release"]), uuid.UUID(instance["ontology_snapshot_id"])),
+        recipe=document["recipe"],
+        pins=tuple(_distinct_pins(pins)),
+        runtime="native",
+        explains=False,
+    )
+
+
+def _distinct_pins(pins: list[Pin]) -> list[Pin]:
+    seen: set[tuple[str, str]] = set()
+    out: list[Pin] = []
+    for pin in pins:
+        if (pin.role, pin.sha256) not in seen:
+            seen.add((pin.role, pin.sha256))
+            out.append(pin)
+    return out
+
+
+def named_method(
+    session: Session, spec: MethodSpec, windows: Sequence[TrainingWindow] = ()
+) -> Method:
+    """The method row of ``spec``, refusing a short name another method already holds.
+
+    A method's short name is its code at its instance; a name another fit already
+    took for a different method is refused rather than stored twice.
+    """
+    clash = session.execute(
+        select(Method).where(Method.short_name == method_short_name(spec))
+    ).scalar_one_or_none()
+    if clash is not None and clash.id != spec.method_id:
+        raise CalibrationRefused(
+            f"the method name {clash.short_name} is already another method's ({clash.id}); "
+            "give this fit a name of its own"
+        )
+    return ensure_method(session, spec, windows)
+
+
+def fitted_method(session: Session, registered: Registered) -> Method:
+    """The fit's method row, created with its fitting windows (role ``fit``) on first use."""
+    windows = [TrainingWindow(uuid.UUID(w), "fit") for w in registered.document["fit_windows"]]
+    return named_method(session, fitted_spec(registered), windows)
+
+
+def pinned_weights(session: Session, method_id: Any) -> set[str]:
+    """The weights rows a method pins, by id (its ``model_weights:<id>`` references)."""
+    if method_id is None:
+        return set()
+    method = session.get(Method, uuid.UUID(str(method_id)))
+    if method is None:
+        return set()
+    return {
+        ref.partition(":")[2]
+        for pin in method.pins
+        for ref in (pin.refs or ())
+        if ref.startswith("model_weights:")
+    }
+
+
+# ---------------------------------------------------------------------------
+# Applied sets
+# ---------------------------------------------------------------------------
+
+
+def input_record(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """``input_identities`` and ``input_sets`` of an applied set, from its inputs' rows by label."""
+    return {
+        "input_identities": {
+            label: identity_digest(row, name=str(row["id"])) for label, row in sorted(rows.items())
+        },
+        "input_sets": {label: str(row["id"]) for label, row in sorted(rows.items())},
+    }
+
+
+def already_applied(
+    session: Session, method: Method, window_id: str, inputs: Mapping[str, str]
+) -> PredictionSet | None:
+    """The set this method already wrote on this window from these inputs, if any."""
+    found = session.execute(
+        select(PredictionSet).where(
+            PredictionSet.method_id == method.id,
+            PredictionSet.meta["evaluation_set_id"].astext == str(window_id),
+        )
+    ).scalars()
+    for pset in found:
+        if dict((pset.meta or {}).get("input_sets") or {}) == dict(inputs):
+            return pset
+    return None
+
+
+@dataclass(frozen=True)
+class AppliedRows:
+    """What one applied set holds: its targets' rows and what to say about them."""
+
+    proteins: Sequence[str]
+    terms: Sequence[str]
+    scores: Sequence[float]
+    description: str
+    meta: dict[str, Any]
+
+
+def write_applied(
+    session: Session,
+    method: Method,
+    side: WindowSide,
+    declared: DeclaredTargets,
+    applied: AppliedRows,
+    job_id: uuid.UUID | None,
+) -> PredictionSet:
+    """One compact set on the apply window, its terms checked against the window's pivot."""
+    eset = side.window
+    ids = term_ids(session, eset.pivot_snapshot_id)
+    unknown = sorted({t for t in applied.terms if t not in ids})
+    if unknown:
+        raise CalibrationRefused(
+            f"{len(unknown)} terms are not terms of the window's pivot (first {unknown[:5]}); an "
+            "applied set is written on the pivot"
+        )
+    per_target: dict[str, int] = {}
+    for protein in applied.proteins:
+        per_target[protein] = per_target.get(protein, 0) + 1
+    pset = new_prediction_set(
+        session,
+        method,
+        SetContext(
+            annotation_set_id=eset.old_annotation_set_id,
+            ontology_snapshot_id=eset.pivot_snapshot_id,
+            limit_per_entry=max(per_target.values(), default=1),
+            description=applied.description,
+            meta={"evaluation_set_id": str(eset.id), **applied.meta},
+            job_id=job_id,
+            query_set_id=declared.query_set_id,
+        ),
+    )
+    copy_scores(
+        session,
+        pset,
+        (
+            (p, ids[t], min(max(float(s), 0.0), 1.0))
+            for p, t, s in zip(applied.proteins, applied.terms, applied.scores, strict=True)
+        ),
+    )
+    return pset
+
+
+__all__ = [
+    "TH_STEP",
+    "AppliedRows",
+    "calibration_store",
+    "Registered",
+    "already_applied",
+    "declared_thresholds",
+    "fitted_method",
+    "fitted_spec",
+    "input_record",
+    "method_code",
+    "named_method",
+    "out_of_fold_rows",
+    "pinned_weights",
+    "read_fit",
+    "register_fit",
+    "threshold_document",
+    "write_applied",
+]

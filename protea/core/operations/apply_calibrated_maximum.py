@@ -1,0 +1,174 @@
+"""Apply the identity gate (rung 8) to a window: one set from the calibrated sub-sources.
+
+The inputs are the sub-sources' calibrated sets on the window, by the fit's labels:
+each one applied from the calibration the fit read its out-of-fold artifact from (its
+method pins those weights) under the label the fit read. The window is read through
+its declared target set and its t0 side only. Every (target, term) any sub-source
+proposes is combined by the fit's rule (with the gate's e-values and identities read
+from the homology source's evidence, for the comparators that read them), recalibrated
+by the cell's map, restored under the window's ancestry and written as one compact set
+named by the fitted method, recording every input. The coverage guarantee is applied
+afterwards, to this set, as the recipe's last step.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from protea.core.calibration.maximum import Combination
+from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.operating_point import applied_label
+from protea.core.operations import _calibration_records as records
+from protea.core.operations._calibration_apply import (
+    ApplyContext,
+    applied_rows,
+    input_row,
+    open_apply,
+    restored_output,
+    window_input,
+)
+from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations._calibration_gate import gate_features, per_row
+from protea.core.operations._calibration_payload import ApplyPayload
+from protea.core.operations._calibration_rows import AttributeReader
+from protea.core.operations._maximum_rows import side_by_side, with_gate
+from protea.core.utils import contract_payload, job_id_from_payload
+
+#: The weights kind this operation applies.
+KINDS: tuple[str, ...] = ("calibrated_maximum",)
+
+
+def fit_entry(ctx: ApplyContext) -> dict[str, Any]:
+    """The fit's one output entry: its rule, its inputs and its records."""
+    document = ctx.registered.document
+    return dict(document["sources"][document["name"]])
+
+
+def refuse_foreign_input(
+    session: Session, label: str, row: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    """An input is the sub-source's calibrated set: applied from the weights the fit read."""
+    weights = str(expected["out_of_fold_weights_id"])
+    if weights not in records.pinned_weights(session, row.get("method_id")):
+        raise CalibrationRefused(
+            f"input {label!r} ({row['id']}) was not applied from weights {weights}, whose "
+            "out-of-fold artifact the fit read for it; the maximum combines the calibrations it "
+            "was fitted on"
+        )
+    found = applied_label(row.get("meta"))
+    wanted = expected.get("label_in_weights")
+    if found is not None and wanted is not None and found != wanted:
+        raise CalibrationRefused(
+            f"input {label!r} ({row['id']}) applies its calibration to {found!r}, and the fit read "
+            f"{wanted!r}"
+        )
+
+
+def gate_of(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
+    """The raw homology set behind the homology sub-source's calibrated input."""
+    entry = fit_entry(ctx)
+    label = entry["record"]["combination"]["sources"]["homology"]
+    inputs = (rows[label].get("meta") or {}).get("input_sets") or {}
+    if len(inputs) != 1:
+        raise CalibrationRefused(
+            f"the homology input {label!r} names {len(inputs)} inputs; the gate reads the one raw "
+            "homology set it calibrated"
+        )
+    return str(next(iter(inputs.values())))
+
+
+def combined_rows(
+    session: Session, ctx: ApplyContext, inputs: dict[str, str]
+) -> tuple[Any, dict[str, dict[str, Any]], int]:
+    """Every input's calibrated rows side by side on the window, and the rows left out."""
+    entry = fit_entry(ctx)
+    rows: dict[str, dict[str, Any]] = {}
+    scores: dict[str, dict[tuple[str, str], float]] = {}
+    dropped = 0
+    for label, set_id in sorted(inputs.items()):
+        rows[label] = input_row(session, ctx.side, set_id)
+        refuse_foreign_input(session, label, rows[label], entry["inputs"][label])
+        data = window_input(session, ctx.side, set_id)
+        dropped += data.dropped
+        scores[label] = {
+            (p, t): float(s)
+            for p, t, s in zip(data.rows.proteins, data.rows.terms, data.rows.scores, strict=True)
+        }
+    found = side_by_side(ctx.side, scores, sorted(inputs))
+    if entry["rule"] in ("identity_weighted_mix", "homology_then_neighbour_cascade"):
+        reader = AttributeReader(session, ctx.side, "global", ctx.store)
+        features = gate_features(session, reader, gate_of(session, ctx, rows))
+        found = with_gate(found, per_row(features, found.proteins))
+    return found, rows, dropped
+
+
+class ApplyCalibratedMaximumOperation:
+    """Apply a fitted identity gate to a window's calibrated sub-sources."""
+
+    name = "apply_calibrated_maximum"
+    description = (
+        "Apply calibrated_maximum weights to a window: the sub-sources' calibrated sets on its "
+        "declared targets combined by the fit's rule, recalibrated per cell, restored and written "
+        "as one compact set named by the fitted method with its inputs recorded."
+    )
+
+    def summarize_payload(self, payload: dict[str, Any]) -> str:
+        weights = str(payload.get("calibration_weights_id", "?"))[:8]
+        window = str(payload.get("evaluation_set_id", "?"))[:8]
+        return f"identity gate {weights} on window {window}"
+
+    def execute(
+        self, session: Session, payload: dict[str, Any], *, emit: EmitFn
+    ) -> OperationResult:
+        p = ApplyPayload.model_validate(contract_payload(payload))
+        with tempfile.TemporaryDirectory(prefix="protea_maximum_apply_") as tmp:
+            ctx = open_apply(
+                session, p.calibration_weights_id, p.evaluation_set_id, KINDS, Path(tmp)
+            )
+            entry = fit_entry(ctx)
+            if sorted(p.inputs) != sorted(entry["inputs"]):
+                raise CalibrationRefused(
+                    f"the gate was fitted on sub-sources {sorted(entry['inputs'])} and the apply "
+                    f"names {sorted(p.inputs)}"
+                )
+            window = str(ctx.side.window.id)
+            existing = records.already_applied(session, ctx.method, window, p.inputs)
+            if existing is not None:
+                return OperationResult(
+                    result={"prediction_set_id": str(existing.id), "skipped": True}
+                )
+            found, rows, dropped = combined_rows(session, ctx, p.inputs)
+            combination = Combination.from_document(entry["record"]["combination"])
+            table, moved = restored_output(
+                ctx.side, found.proteins, found.terms, combination(found.rows)
+            )
+        counts = {
+            "targets": len(ctx.side.targets),
+            "rows_combined": len(found.proteins),
+            "rows_without_an_aspect": dropped,
+            "restoration": moved,
+            "rows": table.num_rows,
+        }
+        description = (
+            f"Identity gate {ctx.registered.document['name']} ({entry['rule']}) applied to window "
+            f"{window}: {table.num_rows:,} rows from {len(rows)} calibrated sub-source(s)."
+        )
+        meta = {**records.input_record(rows), "written_counts": counts}
+        pset = records.write_applied(
+            session,
+            ctx.method,
+            ctx.side,
+            ctx.declared,
+            applied_rows(table, description, meta),
+            job_id_from_payload(payload),
+        )
+        result = {"prediction_set_id": str(pset.id), "method_id": str(ctx.method.id), **counts}
+        emit("apply_calibrated_maximum.done", None, result, "info")
+        return OperationResult(result=result)
+
+
+__all__ = ["KINDS", "ApplyCalibratedMaximumOperation", "refuse_foreign_input"]

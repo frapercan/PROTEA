@@ -1,0 +1,138 @@
+"""Two protocol checks of a ladder comparison: a choice's confirmation, and the guarantee's arms.
+
+**A choice's confirmation** (decision 10, step 4) compares the candidate a
+``pick_on_fitting_windows`` job picked against the choice's reference on the
+selection window, once, at the declared thresholds under the adoption rule's
+simultaneous intervals. A comparison whose ladder declaration has the role
+``choice_confirmation`` is refused unless the job it names picked a candidate other
+than the reference, its two arms are read at the picked candidate's and the
+reference's weights, and no earlier comparison confirmed the same pick.
+
+**The coverage guarantee** is the recipe's last step, and every adoption comparison
+reads arms without it (decision 13). A comparison of an adoption role is refused when
+either arm was written by ``apply_coverage_guarantee``; the guarantee's own comparison
+(role ``coverage_guarantee_cost``) reads the delivered set against the very set it
+completed.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from protea.core.calibration.guarantee import GUARANTEE_RULE
+from protea.core.operations._paired_panels_artifact import PanelComparabilityError
+
+if TYPE_CHECKING:
+    from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
+
+_PICK_RESULT = (
+    "SELECT j.operation, j.status, e.fields FROM job j LEFT JOIN job_event e "
+    "ON e.job_id = j.id AND e.event = 'job.succeeded' WHERE j.id = CAST(:j AS uuid) "
+    "ORDER BY e.id DESC LIMIT 1"
+)
+
+_EARLIER_CONFIRMATIONS = (
+    "SELECT id FROM job WHERE operation = 'compare_paired_panels' AND status = 'SUCCEEDED' "
+    "AND payload -> 'ladder_declaration' ->> 'choice_pick_job_id' = :pick "
+    "AND id <> CAST(:me AS uuid)"
+)
+
+
+def _canonical(value: Any) -> str:
+    return str(uuid.UUID(str(value)))
+
+
+def pick_result(session: Session, job_id: str) -> dict[str, Any]:
+    """The result a succeeded ``pick_on_fitting_windows`` job recorded, or a refusal."""
+    row = session.execute(text(_PICK_RESULT), {"j": job_id}).first()
+    if row is None:
+        raise PanelComparabilityError(f"the choice's pick job {job_id} is not in the record")
+    operation, status, fields = row
+    if operation != "pick_on_fitting_windows" or str(status) != "SUCCEEDED" or not fields:
+        raise PanelComparabilityError(
+            f"job {job_id} is a {operation} job in state {status}; a confirmation names the "
+            "succeeded pick_on_fitting_windows job of its choice"
+        )
+    return dict(fields.get("result") or {})
+
+
+def refuse_unless_its_pick(
+    session: Session, p: ComparePairedPanelsPayload, job_id: str | None
+) -> None:
+    """A choice's confirmation reads its pick against its reference, once."""
+    declaration = p.ladder_declaration
+    if declaration is None or declaration.role != "choice_confirmation":
+        return
+    pick_job = str(declaration.choice_pick_job_id)
+    result = pick_result(session, pick_job)
+    pick = result.get("pick") or {}
+    if pick.get("reference_stays", True):
+        raise PanelComparabilityError(
+            f"pick job {pick_job} kept the reference {pick.get('reference')!r}; a choice whose "
+            "reference stays has nothing to confirm"
+        )
+    candidates = result.get("candidates") or {}
+    expected = (
+        _canonical(candidates[pick["picked"]]["weights_id"]),
+        _canonical(candidates[pick["reference"]]["weights_id"]),
+    )
+    given = tuple(
+        _canonical(v) if v else None
+        for v in (p.declared_threshold_id, p.baseline_declared_threshold_id)
+    )
+    if given != expected or p.interval_family != "simultaneous":
+        raise PanelComparabilityError(
+            f"a confirmation of pick job {pick_job} reads the picked {pick['picked']!r} against "
+            f"the reference {pick['reference']!r} at their declared thresholds {expected}, with "
+            f"simultaneous intervals; this comparison reads {given} with "
+            f"{p.interval_family!r} intervals"
+        )
+    earlier = session.execute(
+        text(_EARLIER_CONFIRMATIONS),
+        {"pick": pick_job, "me": job_id or "00000000-0000-0000-0000-000000000000"},
+    ).first()
+    if earlier is not None:
+        raise PanelComparabilityError(
+            f"pick job {pick_job} was already confirmed by job {earlier[0]}; the selection "
+            "window is read once per choice"
+        )
+
+
+def is_guaranteed(session: Session, row: dict[str, Any]) -> bool:
+    """Whether a set was written by the coverage guarantee: its method's rule is the guarantee's."""
+    method_id = row.get("method_id")
+    if method_id is None:
+        return False
+    recipe = session.execute(
+        text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(method_id)}
+    ).scalar_one_or_none()
+    return isinstance(recipe, dict) and recipe.get("rule") == GUARANTEE_RULE
+
+
+def refuse_guaranteed_arms(
+    session: Session, p: ComparePairedPanelsPayload, rows: tuple[dict[str, Any], dict[str, Any]]
+) -> None:
+    """An adoption comparison reads arms without the guarantee; its own cost reads one with it."""
+    declaration = p.ladder_declaration
+    guaranteed = (is_guaranteed(session, rows[0]), is_guaranteed(session, rows[1]))
+    if declaration is not None and declaration.role == "coverage_guarantee_cost":
+        completed = ((rows[0].get("meta") or {}).get("input_sets") or {}).get("prediction_set")
+        if not guaranteed[0] or guaranteed[1] or str(completed) != str(rows[1]["id"]):
+            raise PanelComparabilityError(
+                "the coverage guarantee's comparison reads the delivered set (the arm) against "
+                "the set it completed (the baseline)"
+            )
+        return
+    if any(guaranteed) and (declaration is None or declaration.adopts):
+        raise PanelComparabilityError(
+            "an arm here was completed by the coverage guarantee, the recipe's last step; every "
+            "adoption comparison reads arms without it, and its cost is its own comparison "
+            "(role coverage_guarantee_cost)"
+        )
+
+
+__all__ = ["is_guaranteed", "pick_result", "refuse_guaranteed_arms", "refuse_unless_its_pick"]
