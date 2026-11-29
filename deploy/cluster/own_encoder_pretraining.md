@@ -56,8 +56,9 @@ nohup bash $JOBS/fetch_source.sh \
 The parts are read once, their md5 checked against the release's metalink, and only
 the lines the sample reads are kept: each UniRef50 entry's opening line and its
 representative's sequence (`LINE_FILTER`, anchored), compressed into `$LINES`, about
-10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256,
-the revision). No property line, GO terms among them, stays on the cluster. Every 5
+10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256
+and their sha256 uncompressed, by which two extracts compare whatever their compressor,
+the compressor with its version, the lines counted, the revision). No property line, GO terms among them, stays on the cluster. Every 5
 minutes the log gives the bytes read from the parts (`archive:`) and written to
 `$LINES` (`written:`) with their rates. The outer read of this archive has run at
 230 MB/s (the photos' neighbours pass, job 3674234: the stream in 824 s, the job in 14

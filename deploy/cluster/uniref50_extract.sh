@@ -14,10 +14,12 @@
 # LINES.partial with their sha256. No property of an entry (GO terms among them) is kept.
 # Only when every step succeeded and the md5 matches does LINES take its place, after its
 # record LINES.json: the release, the archive, its bytes and its md5, the members read, the
-# filter, the lines' bytes and sha256, the lines of each of the filter's alternatives counted
-# as they passed (for 2022_03, 53,625,855 entries and as many sequences, the release note's
-# count, to check before the parts go), the seconds, the code's revision and the host. The
-# success line is UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten.
+# filter, the lines' bytes and sha256, the sha256 of the lines uncompressed (by which two
+# extracts compare whatever their compressor), the compressor with its version and flags,
+# the lines of each of the filter's alternatives counted as they passed (for 2022_03,
+# 53,625,855 entries and as many sequences, the release note's count, to check before the
+# parts go), the seconds, the code's revision and the host. The success line is
+# UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten.
 #
 # Every PROGRESS_SECONDS (300) the bytes read from the parts and written to LINES are logged
 # with their rate, so a job its limit stops still says how far it went, and the next limit
@@ -62,7 +64,8 @@ EOF
 [ ! -e "$LINES" ] || { log "REFUSED: $LINES is already extracted"; exit 2; }
 ls "$UNIREF".part* >/dev/null 2>&1 || { log "MISSING the parts of $UNIREF"; exit 1; }
 source "$CODE/deploy/cluster/uniref50_stream.sh"
-SIDE=("$LINES.stream-md5" "$LINES.stream-sha256" "$LINES.line-counts")
+SIDE=("$LINES.stream-md5" "$LINES.stream-sha256" "$LINES.uncompressed-sha256")
+SIDE+=("$LINES.line-counts" "$LINES.compressor")
 rm -f "$LINES.partial" "${SIDE[@]}"
 FILTER=$("$PY" -c 'from protea.core.own_encoder.uniref50 import LINE_FILTER as f; print(f)')
 log "start extract of $XML in $INNER, UniProt $REL, archive $UNIREF, filter '$FILTER', code $REV on $(hostname)"
@@ -103,6 +106,8 @@ write_record(
         "file": Path(lines).name,
         "bytes": Path(lines + ".partial").stat().st_size,
         "sha256": sha,
+        "uncompressed_sha256": Path(lines + ".uncompressed-sha256").read_text().strip(),
+        "compressor": Path(lines + ".compressor").read_text().strip(),
         "line_counts": read_record(Path(lines + ".line-counts")),
         "seconds": int(seconds),
         "revision": revision,

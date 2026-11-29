@@ -11,8 +11,11 @@
 #   uniref50_stream extract ARCHIVE MD5 MD5_FILE INNER XML FILTER LINES STEM
 #       The same stream, whose filtered lines are written compressed (gzip) into LINES:
 #       only those lines stay on disk. Beside STEM go the sha256 of LINES
-#       (STEM.stream-sha256) and, counted as the lines pass, the lines of each of FILTER's
-#       alternatives, each an anchored literal (STEM.line-counts, JSON).
+#       (STEM.stream-sha256), the sha256 of the lines before they were compressed
+#       (STEM.uncompressed-sha256: two extracts compare by it whatever their compressor),
+#       the compressor with its version and flags (STEM.compressor: pigz before 2.4
+#       stores a time even with -n) and, counted as the lines pass, the lines of each of
+#       FILTER's alternatives, each an anchored literal (STEM.line-counts, JSON).
 #   uniref50_stream lines LINES SHA256 SHA256_FILE COMMAND...
 #       Lines an extract wrote, their sha256 taken as they pass and compared with SHA256,
 #       decompressed into COMMAND.
@@ -77,19 +80,21 @@ uniref50_stream() {
 }
 
 # An extract's command (FILTER LINES STEM): the filtered lines counted per alternative of
-# FILTER as they pass (STEM.line-counts), compressed into LINES, metered, their sha256 into
+# FILTER and hashed as they pass (STEM.line-counts, STEM.uncompressed-sha256), compressed
+# into LINES by the compressor STEM.compressor names, metered, their sha256 into
 # STEM.stream-sha256.
 _uniref50_store() {
   set -o pipefail
   local filter=$1 lines=$2 stem=$3 every=${PROGRESS_SECONDS:-300} alternative
   local alternatives=() counting=() zip=(pigz -c -n -p 4)
   command -v pigz >/dev/null || zip=(gzip -c -n)
+  echo "$("${zip[0]}" --version 2>&1 | head -1) ${zip[*]:1}" > "$stem.compressor"
   IFS='|' read -ra alternatives <<< "$filter"
   for alternative in "${alternatives[@]}"; do
     counting+=(--count-lines-starting "${alternative#^}")
   done
   "$PY" -m protea.core.file_stage metered-copy --every "$every" --label lines \
-      "${counting[@]}" --line-counts "$stem.line-counts" \
+      --sha256 "$stem.uncompressed-sha256" "${counting[@]}" --line-counts "$stem.line-counts" \
     | "${zip[@]}" \
     | "$PY" -m protea.core.file_stage metered-copy --every "$every" --label written \
       --sha256 "$stem.stream-sha256" > "$lines"

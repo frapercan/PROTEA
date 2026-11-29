@@ -388,8 +388,8 @@ def _archive(folder: Path, entries: dict[str, str]) -> tuple[Path, str]:
     return archive, hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
-def _script(name: str, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "PROGRESS_SECONDS": "0"}
+def _script(name: str, *args: str, path: str = "") -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PROGRESS_SECONDS": "0", "PATH": path + os.environ["PATH"]}
     return subprocess.run(
         ["bash", str(ROOT / "deploy" / "cluster" / name), *args],
         capture_output=True,
@@ -431,6 +431,10 @@ def test_the_extract_keeps_only_the_filtered_lines_with_their_record(tmp_path: P
     }
     assert record["line_counts"] == {"<entry id=": 30, "<sequence ": 30}
     assert '"<entry id=": 30, "<sequence ": 30' in done.stdout  # logged before the success line
+    text = gzip.decompress(lines.read_bytes())
+    assert record["uncompressed_sha256"] == hashlib.sha256(text).hexdigest()
+    name, version, *flags = record["compressor"].split()
+    assert name in {"pigz", "gzip"} and version[0].isdigit() and "-n" in flags
     assert " archive: " in done.stderr and " written: " in done.stderr  # the progress lines
     leftovers = [
         *tmp_path.glob("*.partial"),
@@ -440,6 +444,45 @@ def test_the_extract_keeps_only_the_filtered_lines_with_their_record(tmp_path: P
     assert not leftovers
     again = _extract(archive, md5, lines)
     assert again.returncode == 2 and "already extracted" in again.stdout
+
+
+#: pigz as the cluster calls it, played by gzip at its fastest level: the pigz branch of
+#: the stream, its flags and its version line, on a machine without pigz.
+_PIGZ = """#!/bin/bash
+if [ "${1:-}" = --version ]; then echo "pigz 2.8-stand-in"; exit 0; fi
+args=()
+while [ $# -gt 0 ]; do case "$1" in -p) shift ;; *) args+=("$1") ;; esac; shift; done
+exec gzip -1 "${args[@]}"
+"""
+
+
+def test_two_extracts_by_two_compressors_compare_by_their_uncompressed_lines(
+    tmp_path: Path,
+) -> None:
+    archive, md5 = _archive(tmp_path / "sources", ENTRIES)
+    first, second = tmp_path / "gzip" / "lines.gz", tmp_path / "pigz" / "lines.gz"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "pigz").write_text(_PIGZ, encoding="utf-8")
+    (shim / "pigz").chmod(0o755)
+    assert _extract(archive, md5, first).returncode == 0
+    head = [sys.executable, str(ROOT), "2022_03", str(archive), md5, str(second), "rev"]
+    by_pigz = _script("uniref50_extract.sh", *head, path=f"{shim}{os.pathsep}")
+    assert by_pigz.returncode == 0, by_pigz.stdout + by_pigz.stderr
+    one, two = read_record(Path(f"{first}.json")), read_record(Path(f"{second}.json"))
+    assert two["compressor"] == "pigz 2.8-stand-in -c -n -p 4"
+    assert one["sha256"] != two["sha256"]  # other bytes on disk
+    assert one["uncompressed_sha256"] == two["uncompressed_sha256"]  # the same lines
+    assert one["line_counts"] == two["line_counts"]
+    # The sample reads the pigz branch's lines through the same stand-in.
+    sample = tmp_path / "sample"
+    args = [sys.executable, str(ROOT), "211", "2022-09-16", "2022_03", "2022-08-03", str(second)]
+    args += [two["sha256"], str(sample), "0", "3", "10", "2000", "rev"]
+    done = _script("uniref50_prepare.sh", *args, path=f"{shim}{os.pathsep}")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert read_record(sample / "prepare.json")["uniref50"]["extract"]["sha256"] == two["sha256"]
 
 
 def test_the_extract_keeps_lines_whose_archive_is_not_the_releases_out_of_use(
