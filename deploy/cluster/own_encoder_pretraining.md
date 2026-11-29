@@ -58,15 +58,17 @@ the lines the sample reads are kept: each UniRef50 entry's opening line and its
 representative's sequence (`LINE_FILTER`, anchored), compressed into `$LINES`, about
 10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256
 and their sha256 uncompressed, by which two extracts compare whatever their compressor,
-the compressor with its version, the lines counted, the revision). No property line, GO terms among them, stays on the cluster. Every 5
-minutes the log gives the bytes read from the parts (`archive:`) and written to
-`$LINES` (`written:`) with their rates. The outer read of this archive has run at
-230 MB/s (the photos' neighbours pass, job 3674234: the stream in 824 s, the job in 14
-minutes), at about 70 MB/s (the laboratory's job 3448891, 2026-11-02, which read it
-twice) and at about 26 MB/s (job 3870186 on `sd014`, out of its two hours): 190 GB at
-26 MB/s take two hours, so the limit is four, which waits in the slower queue. If it
-still stops the job (exit 143), the last `archive:` line gives the rate: submit again
-with two to three times the time it projects.
+the compressor with its version, the lines counted, the revision). No property line, GO
+terms among them, stays on the cluster. Every 5 minutes the log gives, with their
+rates, the bytes read from the parts (`archive:`), the filtered lines' bytes before
+they are compressed (`lines:`) and the bytes written to `$LINES` (`written:`). The
+outer read of this archive has run at 230 MB/s (the photos' neighbours pass, job
+3674234: the stream in 824 s, the job in 14 minutes), at about 70 MB/s (the
+laboratory's job 3448891, 2026-11-02, which read it twice) and at about 26 MB/s (job
+3870186 on `sd014`, out of its two hours): 190 GB at 26 MB/s take two hours, so the
+limit is four, which waits in the slower queue. If it still stops the job (exit 143),
+the last `archive:` line gives the rate: submit again with two to three times the time
+it projects.
 
 ```bash
 sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 04:00:00 \
@@ -75,7 +77,8 @@ sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 04:00:00 \
 
 The success line is `UNIREF50_LINES_EXTRACTED $LINES sha256 <sha>`; that sha256 is
 `LINES_SHA256` below. The record also holds the lines counted as they passed, by each
-of the filter's alternatives (`line_counts`, logged on the line before the success
+of the filter's alternatives (`line_counts`, also logged as `lines counted as they
+passed:` right after the extract's exit line, before the peak memory and the success
 line). Check the sha256 against the file and both counts against the release note's
 53,625,855 entries (one entry line and one representative's sequence line each); only
 then announce the deletion and delete the archive's parts, which no later step reads.
