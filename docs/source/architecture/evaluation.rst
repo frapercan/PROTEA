@@ -734,12 +734,14 @@ refused.
 isotonic map per calibration stratum (the t0 category by aspect, never the evaluator's
 category; the sub-source; its channel; the best donor's admission route; its identity
 band), with adjacent bands, then routes, then channels merged where a pooled map is no
-worse out of fold. As a last resort a stratum without a positive or a negative row in
-some outer fold's training folds, each taken whole, merges with the stratum of its
-matching key in another category, along
-the author's rule (no knowledge toward limited; limited toward no knowledge, then
-partial; partial toward limited), every merge logged; a stratum no rule can merge is
-refused. The out-of-fold calibrated scores are restored,
+worse out of fold. A stratum without a positive or a negative row in some outer fold's
+training folds, each taken whole, is then coarsened inside its sub-source's cell: its
+nearest band in its channel and route, else its channel with the routes pooled, else its
+whole cell (levels ``forced_band``, ``forced_route``, ``forced_channel``, logged apart
+from the Brier merges). Only a cell degenerate as one stratum takes the category step,
+joining the same sub-source's cell in another category along the author's rule (no
+knowledge toward limited; limited toward no knowledge, then partial; partial toward
+limited), and it is refused only when no such cell exists in any direction. The out-of-fold calibrated scores are restored,
 rendered and evaluated by the evaluator's own code, and pooled into each source's
 declared threshold per cell; they are kept as the out-of-fold artifact the levels above
 read. A reading of one arm (rung 5) is the same fit with one source and the cell as its

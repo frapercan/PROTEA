@@ -2664,14 +2664,19 @@ assignment.
 
 Per source (:mod:`protea.core.calibration.regime`): for each outer fold, the merges are
 chosen by a cross-validation inside the other folds (adjacent bands, then routes, then
-channels, where a pooled isotonic map is no worse out of fold; as a last resort, a
-stratum without a positive or a negative row in some outer fold's training folds (each
-taken whole: a fold's choice judges the four folds its model trains on, the full choice
-every outer fold's) merges with the one stratum holding its matching key in another
-category, no knowledge toward limited,
-limited toward no knowledge then partial, partial toward limited, every merge logged,
-and a stratum no rule can merge is refused) and a map per final stratum fitted on them
-scores the fold; a fold model that would be trained on no row is refused. The full maps
+channels, where a pooled isotonic map is no worse out of fold) and a map per final
+stratum fitted on them scores the fold. A stratum without a positive or a negative row
+in some outer fold's training folds (each taken whole: a fold's choice judges the four
+folds its model trains on, the full choice every outer fold's) is then coarsened inside
+its sub-source's cell, in the order of the design's section 3.10: merged with its
+nearest band in the same channel and route (level ``forced_band``), else with every
+stratum of its channel,
+the routes pooled (``forced_route``), else with every stratum of its cell, the channels
+pooled (``forced_channel``), each forced merge logged under its own level apart from the
+Brier merges. Only a cell degenerate as one stratum takes the category step, joining the
+same sub-source's whole cell in another category (no knowledge toward limited; limited
+toward no knowledge, then partial; partial toward limited), and it is refused only when
+no such cell exists in any direction it may take; a fold model that would be trained on no row is refused. The full maps
 take their merges from a cross-validation over every fold. The out-of-fold calibrated scores are restored under each
 window's ancestry, kept as the out-of-fold artifact (``window``, ``protein``, ``aspect``,
 ``term``, ``score``, ``fold``, ``source``), rendered and evaluated by the evaluator's own
