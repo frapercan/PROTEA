@@ -290,21 +290,6 @@ def fitted_method(session: Session, registered: Registered) -> Method:
     return named_method(session, fitted_spec(registered), windows)
 
 
-def pinned_weights(session: Session, method_id: Any) -> set[str]:
-    """The weights rows a method pins, by id (its ``model_weights:<id>`` references)."""
-    if method_id is None:
-        return set()
-    method = session.get(Method, uuid.UUID(str(method_id)))
-    if method is None:
-        return set()
-    return {
-        ref.partition(":")[2]
-        for pin in method.pins
-        for ref in (pin.refs or ())
-        if ref.startswith("model_weights:")
-    }
-
-
 # ---------------------------------------------------------------------------
 # Applied sets
 # ---------------------------------------------------------------------------
@@ -405,7 +390,6 @@ __all__ = [
     "method_code",
     "named_method",
     "out_of_fold_rows",
-    "pinned_weights",
     "read_fit",
     "register_fit",
     "threshold_document",

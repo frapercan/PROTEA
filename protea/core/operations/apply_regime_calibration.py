@@ -11,10 +11,12 @@ and written as a compact set named by the fitted method, recording the window
 was written. The leakage guard is the evaluator's: it refuses to score the set where
 the fit or any input cannot be certified, following ``input_sets``.
 
-It refuses an input whose channel, route or band value no row of the fitting windows
-held (feature coverage parity: a stratum value absent from the fitting windows has no
-map), inputs that are not exactly the fit's sources, and a window without a declared
-target set.
+It refuses an input that is not the arm the source was fitted on (a set of another
+arm, or a calibrated input not applied from the lower level the fit read, under its
+label), an input whose channel, route or band value no row of the fitting windows held
+(feature coverage parity: a stratum value absent from the fitting windows has no map),
+inputs that are not exactly the fit's sources, and a window without a declared target
+set.
 A row whose stratum combination the fit never saw is mapped by the source's own map
 and counted. The same calibration on the same input and window again is a no-op.
 """
@@ -41,6 +43,10 @@ from protea.core.operations._calibration_apply import (
 )
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_payload import ApplyPayload
+from protea.core.operations._calibration_provenance import (
+    refuse_other_arms,
+    refuse_unless_applied_from,
+)
 from protea.core.operations._calibration_rows import restored_scores
 from protea.core.utils import contract_payload, job_id_from_payload
 
@@ -69,6 +75,21 @@ def apply_one(
         return {"prediction_set_id": str(existing.id), "skipped": True}
     row = input_row(session, ctx.side, set_id)
     entry = document["sources"][label]
+    fit_inputs = entry["fit_inputs"]
+    if fit_inputs.get("prediction_sets"):
+        refuse_other_arms(
+            session,
+            {**fit_inputs["prediction_sets"], f"{window}:apply": set_id},
+            what=f"source {label!r} on window {window}, with the sets it was fitted on",
+        )
+    else:
+        refuse_unless_applied_from(
+            session,
+            row,
+            fit_inputs["out_of_fold_weights_id"],
+            fit_inputs["label_in_weights"],
+            what=f"input {label!r}",
+        )
     recipe = document["recipe"]
     rule = KeyRule(label, entry["kind"], entry.get("channel"), recipe["strata"], recipe["identity"])
     data = window_input(session, ctx.side, set_id)

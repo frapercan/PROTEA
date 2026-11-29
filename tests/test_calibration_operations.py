@@ -14,6 +14,9 @@ read and checked as an evaluation reads it) and applied on the selection window:
 - an apply reads the window's declared targets and its t0 side only: with the
   window's truth unreachable it writes the same rows; its set names the method, its
   input and the targets;
+- a source's sets are one arm at every fitting window and on its apply, a set is read
+  at the thresholds of the weights it was applied from, and a choice's confirmation
+  reads the picked candidate's set against the reference's;
 - the leakage guard follows a set's inputs; a fit refuses a window that is not a
   fitting window, an accretion set of another graph or counted after its window's
   start, and an input that read a corpus or a photo later than its window's start; a
@@ -47,6 +50,7 @@ from protea.core.method_seal import method_identity
 from protea.core.operating_point import load_declared_threshold
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
+from protea.core.operations import _operating_point_reads as reads
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
@@ -112,6 +116,7 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calib
     monkeypatch.setattr(homology, "artifact_store", lambda: built.store)
     monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
     monkeypatch.setattr(records, "calibration_store", lambda: built.store)
+    monkeypatch.setattr(reads, "operating_point_store", lambda: built.store)
     monkeypatch.setattr(frame, "resolve_obo", obo)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     return built
@@ -256,7 +261,9 @@ def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
     entry = document["sources"]["term-frequency"]
     assert document["declared_thresholds"] == entry["declared_thresholds"]
     assert set(entry["declared_thresholds"]) == {"NK:BPO"}
-    declared = load_declared_threshold(pg, result["weights_id"], world.store)
+    declared = load_declared_threshold(
+        pg, result["weights_id"], world.store, label="term-frequency"
+    )
     assert declared.kind == "regime_calibration" and declared.taus
     artifact = records.out_of_fold_rows(world.store, registered)
     assert set(artifact["aspect"].to_pylist()) == {"BPO"}
@@ -455,6 +462,130 @@ def test_what_a_fit_reads_and_the_threshold_a_set_is_read_at_are_dated_by_the_wi
 
 
 @pytest.mark.integration
+def test_a_source_is_one_arm_at_every_fitting_window_and_on_its_apply(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    from protea.core.operating_point import (
+        DeclaredThresholdUnreadable,
+        ReadAt,
+        load_declared_threshold_for,
+    )
+
+    propagated = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    naive = _on_every_window(world, lambda w: _naive(pg, w))
+    last = world.fit_window_ids()[-1]
+    # One window's set id transposed from another arm would pool two arms in one fit.
+    transposed = {**propagated, last: naive[last]}
+    with pytest.raises(CalibrationRefused, match="not one arm"):
+        _reading(pg, world, transposed, "term-frequency", "toy-reading-transposed")
+    pg.rollback()
+    weights = _reading(pg, world, propagated, "term-frequency", "toy-reading-a")["weights_id"]
+    selection = world.selection
+    own = str(selection.id)
+    # Arm A's reading is not applied to arm B's set.
+    with pytest.raises(CalibrationRefused, match="not one arm"):
+        _apply(pg, selection, weights, {"term-frequency": naive[own]})
+    pg.rollback()
+    # A set is read at the thresholds of the weights it was applied from: never the raw
+    # set, never a set applied from another reading.
+    other = _reading(pg, world, naive, "term-frequency", "toy-reading-b")["weights_id"]
+    applied = _applied(pg, selection, weights, "term-frequency", propagated[own])
+    elsewhere = _applied(pg, selection, other, "term-frequency", naive[own])
+    read = ReadAt(whole_row(pg, uuid.UUID(applied)), own)
+    assert load_declared_threshold_for(pg, weights, world.store, read).taus
+    for stranger in (propagated[own], elsewhere):
+        foreign = ReadAt(whole_row(pg, uuid.UUID(stranger)), own)
+        with pytest.raises(DeclaredThresholdUnreadable, match="was not applied from weights"):
+            load_declared_threshold_for(pg, weights, world.store, foreign)
+    # Through the reading, a comparison reaches the sets the weights were fitted on, and a
+    # reading whose input is another arm's than its fit's is refused.
+    import dataclasses
+
+    from protea.core.method_seal import CrossedMethodAxes, assert_gate
+    from protea.core.operating_point.window_fields import arm_at_window
+    from protea.core.operations._paired_panels_method import _reading_side
+
+    side = _reading_side(pg, whole_row(pg, uuid.UUID(applied)))
+    assert side.fit_arms is not None and sorted(side.fit_arms) == sorted(world.fit_window_ids())
+    assert assert_gate("through_reading", [], side, side) == ()
+    crossed = dataclasses.replace(side, input_arm=arm_at_window(pg, naive[own]))
+    with pytest.raises(CrossedMethodAxes, match="fitted on another arm"):
+        assert_gate("through_reading", [], crossed, side)
+
+
+def _succeeded_pick(pg: Session, result: dict[str, Any]) -> str:
+    """A succeeded pick_on_fitting_windows job whose recorded result is ``result``."""
+    job = Job(
+        operation="pick_on_fitting_windows",
+        queue_name="protea.jobs",
+        status=JobStatus.SUCCEEDED,
+        payload={},
+    )
+    pg.add(job)
+    pg.flush()
+    pg.add(JobEvent(job_id=job.id, event="job.succeeded", fields={"result": result}))
+    pg.commit()
+    return str(job.id)
+
+
+def _confirmation(pick_job: str, arm: str, base: str) -> ComparePairedPanelsPayload:
+    return ComparePairedPanelsPayload.model_validate(
+        {
+            "evaluation_result_id": str(uuid.uuid4()),
+            "baseline_evaluation_result_id": str(uuid.uuid4()),
+            "operating_point": "fixed",
+            "declared_threshold_id": arm,
+            "baseline_declared_threshold_id": base,
+            "interval_family": "simultaneous",
+            "interval_method": "percentile",
+            "ladder_declaration": {
+                "rung": "search_space_transform",
+                "role": "choice_confirmation",
+                "label": "search_space_transform",
+                "choice_pick_job_id": pick_job,
+            },
+        }
+    )
+
+
+@pytest.mark.integration
+def test_a_confirmation_reads_the_picked_set_against_the_references_at_their_weights(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    raw = {
+        "prior": _on_every_window(world, lambda w: _term_frequency(pg, w)),
+        "naive": _on_every_window(world, lambda w: _naive(pg, w)),
+    }
+    weights = {
+        label: _reading(pg, world, raw[label], label, f"toy-reading-{label}")["weights_id"]
+        for label in raw
+    }
+    own = str(world.selection.id)
+    applied = {
+        label: whole_row(
+            pg, uuid.UUID(_applied(pg, world.selection, weights[label], label, raw[label][own]))
+        )
+        for label in raw
+    }
+    pick = _succeeded_pick(
+        pg,
+        {
+            "pick": {"picked": "naive", "reference": "prior", "reference_stays": False},
+            "candidates": {
+                label: {"weights_id": weights[label], "label_in_weights": label} for label in raw
+            },
+        },
+    )
+    comparison = _confirmation(pick, weights["naive"], weights["prior"])
+    refuse_unless_its_pick(pg, comparison, None, (applied["naive"], applied["prior"]))
+    with pytest.raises(PanelComparabilityError, match="candidate's set is applied from"):
+        refuse_unless_its_pick(pg, comparison, None, (applied["prior"], applied["naive"]))
+    swapped = _confirmation(pick, weights["prior"], weights["naive"])
+    with pytest.raises(PanelComparabilityError, match="reads the picked"):
+        refuse_unless_its_pick(pg, swapped, None, (applied["naive"], applied["prior"]))
+
+
+@pytest.mark.integration
 def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
     pg: Session, world: CalibrationWorld
 ) -> None:
@@ -500,7 +631,7 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
         }
     )
     with pytest.raises(PanelComparabilityError, match="nothing to confirm"):
-        refuse_unless_its_pick(pg, comparison, None)
+        refuse_unless_its_pick(pg, comparison, None, ({}, {}))
 
 
 def _maximum(

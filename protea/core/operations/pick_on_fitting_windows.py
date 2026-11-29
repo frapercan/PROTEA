@@ -19,6 +19,7 @@ reference stays there is nothing to confirm.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -37,11 +38,22 @@ from protea.core.utils import contract_payload
 IMAGE_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum")
 
 
-def image_entry(document: dict[str, Any], candidate: ChoiceCandidate) -> dict[str, Any]:
-    """The entry a candidate's image is read from: a source of a regime calibration, or the
-    identity gate's one output."""
+def image_entry(
+    document: dict[str, Any], candidate: ChoiceCandidate
+) -> tuple[dict[str, Any], str | None]:
+    """The entry a candidate's image is read from, and the label its sets apply.
+
+    A regime calibration's source (named by ``label_in_weights``, or its only one), whose
+    applied sets apply that label; or the identity gate's one output, whose sets apply
+    no single label.
+    """
     if "sources" not in document:
-        return dict(document)
+        if candidate.label_in_weights is not None:
+            raise CalibrationRefused(
+                f"candidate {candidate.label!r}: weights {candidate.weights_id} hold one output, "
+                f"not sources; it names no label_in_weights ({candidate.label_in_weights!r})"
+            )
+        return dict(document), None
     sources = document.get("sources") or {}
     label = candidate.label_in_weights
     if label is None:
@@ -56,15 +68,22 @@ def image_entry(document: dict[str, Any], candidate: ChoiceCandidate) -> dict[st
             f"candidate {candidate.label!r}: weights {candidate.weights_id} hold no source "
             f"{label!r}; they hold {sorted(sources)}"
         )
-    return dict(sources[label])
+    return dict(sources[label]), label
 
 
-def candidate_image(
-    session: Session, store: Any, candidate: ChoiceCandidate
-) -> tuple[CandidateImage, dict[str, Any]]:
-    """A candidate's image per cell, and what makes two images comparable."""
+@dataclass(frozen=True)
+class Imaged:
+    """A candidate's image, what makes two images comparable, and what its sets apply."""
+
+    image: CandidateImage
+    frame: dict[str, Any]
+    record: dict[str, Any]
+
+
+def candidate_image(session: Session, store: Any, candidate: ChoiceCandidate) -> Imaged:
+    """A candidate's image per cell, its comparability frame, and the record of its weights."""
     registered = records.read_fit(session, store, candidate.weights_id, IMAGE_KINDS)
-    entry = image_entry(registered.document, candidate)
+    entry, label = image_entry(registered.document, candidate)
     cells = {cell: float(v["f_micro_w_rendered"]) for cell, v in (entry.get("cells") or {}).items()}
     document = registered.document
     frame = {
@@ -76,7 +95,12 @@ def candidate_image(
             for window, found in sorted((document.get("information_accretion_sets") or {}).items())
         },
     }
-    return CandidateImage(candidate.label, cells), frame
+    record = {
+        "weights_id": str(registered.weights.id),
+        "kind": registered.weights.kind,
+        "label_in_weights": label,
+    }
+    return Imaged(CandidateImage(candidate.label, cells), frame, record)
 
 
 def refuse_incomparable(frames: dict[str, dict[str, Any]]) -> None:
@@ -109,19 +133,14 @@ class PickOnFittingWindowsOperation:
     ) -> OperationResult:
         p = PickOnFittingWindowsPayload.model_validate(contract_payload(payload))
         store = records.calibration_store()
-        images: list[CandidateImage] = []
-        frames: dict[str, dict[str, Any]] = {}
-        for candidate in p.candidates:
-            image, frames[candidate.label] = candidate_image(session, store, candidate)
-            images.append(image)
+        imaged = {c.label: candidate_image(session, store, c) for c in p.candidates}
+        frames = {label: found.frame for label, found in imaged.items()}
         refuse_incomparable(frames)
+        images = [found.image for found in imaged.values()]
         pick = pick_on_images(images, p.reference, p.order)
         result = {
             "pick": pick.document(),
-            "candidates": {
-                c.label: {"weights_id": c.weights_id, "label_in_weights": c.label_in_weights}
-                for c in p.candidates
-            },
+            "candidates": {label: found.record for label, found in imaged.items()},
             "images": {image.label: dict(image.cells) for image in images},
             "fitting": next(iter(frames.values())),
         }
@@ -131,6 +150,7 @@ class PickOnFittingWindowsOperation:
 
 __all__ = [
     "IMAGE_KINDS",
+    "Imaged",
     "PickOnFittingWindowsOperation",
     "candidate_image",
     "image_entry",

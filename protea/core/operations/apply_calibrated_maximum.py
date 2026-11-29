@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 
 from protea.core.calibration.maximum import Combination
 from protea.core.contracts.operation import EmitFn, OperationResult
-from protea.core.operating_point import applied_label
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import (
     ApplyContext,
@@ -32,6 +31,7 @@ from protea.core.operations._calibration_apply import (
 )
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_payload import ApplyPayload
+from protea.core.operations._calibration_provenance import refuse_unless_applied_from
 from protea.core.operations._calibration_rows import AttributeReader, restored_scores
 from protea.core.operations._comparator_features import comparator_features, per_row
 from protea.core.operations._maximum_rows import side_by_side, with_features
@@ -44,26 +44,6 @@ KINDS: tuple[str, ...] = ("calibrated_maximum",)
 def fit_entry(ctx: ApplyContext) -> dict[str, Any]:
     """The fit's document: its rule, its sub-sources and its records."""
     return dict(ctx.registered.document)
-
-
-def refuse_foreign_input(
-    session: Session, label: str, row: dict[str, Any], expected: dict[str, Any]
-) -> None:
-    """An input is the sub-source's calibrated set: applied from the weights the fit read."""
-    weights = str(expected["out_of_fold_weights_id"])
-    if weights not in records.pinned_weights(session, row.get("method_id")):
-        raise CalibrationRefused(
-            f"input {label!r} ({row['id']}) was not applied from weights {weights}, whose "
-            "out-of-fold artifact the fit read for it; the maximum combines the calibrations it "
-            "was fitted on"
-        )
-    found = applied_label(row.get("meta"))
-    wanted = expected.get("label_in_weights")
-    if found is not None and wanted is not None and found != wanted:
-        raise CalibrationRefused(
-            f"input {label!r} ({row['id']}) applies its calibration to {found!r}, and the fit read "
-            f"{wanted!r}"
-        )
 
 
 def homology_input(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
@@ -89,7 +69,14 @@ def combined_rows(
     dropped = 0
     for label, set_id in sorted(inputs.items()):
         rows[label] = input_row(session, ctx.side, set_id)
-        refuse_foreign_input(session, label, rows[label], entry["sub_sources"][label])
+        expected = entry["sub_sources"][label]
+        refuse_unless_applied_from(
+            session,
+            rows[label],
+            expected["out_of_fold_weights_id"],
+            expected["label_in_weights"],
+            what=f"input {label!r}",
+        )
         data = window_input(session, ctx.side, set_id)
         dropped += data.dropped
         scores[label] = {
@@ -169,4 +156,4 @@ class ApplyCalibratedMaximumOperation:
         return OperationResult(result=result)
 
 
-__all__ = ["KINDS", "ApplyCalibratedMaximumOperation", "refuse_foreign_input"]
+__all__ = ["KINDS", "ApplyCalibratedMaximumOperation", "homology_input"]

@@ -678,8 +678,11 @@ class GateSide:
     """One side of a gated comparison: the set compared and, for a reading, what it reads.
 
     ``label``, ``input_row`` and ``recipe`` are the reading's one input label, the
-    whole row of the set it read under that label, and its method's recipe; all
-    three are None for a set that is not a reading of one input.
+    whole row of the set it read under that label, and its method's recipe;
+    ``fit_arms`` and ``input_arm`` are the sets its weights were fitted on, by
+    fitting window, and the set it read, each as
+    :class:`~protea.core.operating_point.window_fields.ArmAtWindow`. All are None
+    for a set that is not a reading of one input.
     """
 
     row: Mapping[str, Any]
@@ -687,15 +690,38 @@ class GateSide:
     label: str | None = None
     input_row: Mapping[str, Any] | None = None
     recipe: Mapping[str, Any] | None = None
+    fit_arms: Mapping[str, Any] | None = None
+    input_arm: Any | None = None
 
 
 def _refuse_unreadable(side: GateSide) -> None:
-    if side.label is None or side.input_row is None or side.recipe is None:
+    if (
+        side.label is None
+        or side.input_row is None
+        or side.recipe is None
+        or side.fit_arms is None
+        or side.input_arm is None
+    ):
         raise CrossedMethodAxes(
             f"{side.name} is not a reading of one input (an applied set with one label in its "
-            "input_sets and a method whose recipe names its calibration), so a gate through "
-            "the reading cannot reach the arm behind it. Compare it with the direct gate."
+            "input_sets, a method whose recipe names its calibration and weights fitted on "
+            "raw sets of that input), so a gate through the reading cannot reach the arm "
+            "behind it. Compare it with the direct gate."
         )
+
+
+def _refuse_unfitted(side: GateSide) -> None:
+    """A reading's weights follow from its input: they were fitted on the input's own arm."""
+    from protea.core.operating_point.window_fields import WindowArmsDiffer, assert_one_arm
+
+    assert side.fit_arms is not None and side.input_arm is not None
+    try:
+        assert_one_arm({**side.fit_arms, f"{side.name}:read": side.input_arm})
+    except WindowArmsDiffer as exc:
+        raise CrossedMethodAxes(
+            f"{side.name} reads its input with weights fitted on another arm, so the reading "
+            f"does not follow from the input it is compared through: {exc}"
+        ) from exc
 
 
 def _recipes_differ(a: GateSide, b: GateSide) -> list[str]:
@@ -704,9 +730,10 @@ def _recipes_differ(a: GateSide, b: GateSide) -> list[str]:
 
 
 def _through_reading(axis: Sequence[str], a: GateSide, b: GateSide) -> tuple[str, ...]:
-    """The gate through two readings: their recipes, their other fields, then their inputs."""
-    _refuse_unreadable(a)
-    _refuse_unreadable(b)
+    """The gate through two readings: their fits, recipes, other fields, then their inputs."""
+    for side in (a, b):
+        _refuse_unreadable(side)
+        _refuse_unfitted(side)
     if a.label != b.label:
         raise CrossedMethodAxes(
             f"{a.name} reads its input as {a.label!r} and {b.name} as {b.label!r}; two readings "
@@ -748,7 +775,8 @@ def assert_gate(gate: str, axis: Sequence[str], a: GateSide, b: GateSide) -> tup
 
     ``direct`` is :func:`assert_one_axis` on the two sets. ``through_reading``
     holds two readings (sets applied from a calibration fitted on one input each,
-    under one label) to the same recipe (:data:`READING_RECIPE_KEYS`) unless the
+    under one label, the input the same arm as the sets the weights were fitted on)
+    to the same recipe (:data:`READING_RECIPE_KEYS`) unless the
     axis declares :data:`READING_AXIS`, to the same values in every identity field
     but their method and their inputs, and then applies the rest of the axis to
     the two inputs: the axis names what moved between the arms, not merely that

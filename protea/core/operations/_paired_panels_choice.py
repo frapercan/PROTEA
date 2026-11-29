@@ -5,8 +5,9 @@
 selection window, once, at the declared thresholds under the adoption rule's
 simultaneous intervals. A comparison whose ladder declaration has the role
 ``choice_confirmation`` is refused unless the job it names picked a candidate other
-than the reference, its two arms are read at the picked candidate's and the
-reference's weights, and no earlier comparison confirmed the same pick.
+than the reference, its two arms are the picked candidate's and the reference's sets
+(applied from their weights, under the label each image was read at) read at those
+weights' thresholds, and no earlier comparison confirmed the same pick.
 
 **The coverage guarantee** is the recipe's last step, and every adoption comparison
 reads arms without it (decision 13). A comparison of an adoption role is refused when
@@ -24,6 +25,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.calibration.guarantee import GUARANTEE_RULE
+from protea.core.operating_point import applied_label
+from protea.core.operating_point.declared_for import applied_weights
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 
 if TYPE_CHECKING:
@@ -60,10 +63,28 @@ def pick_result(session: Session, job_id: str) -> dict[str, Any]:
     return dict(fields.get("result") or {})
 
 
-def refuse_unless_its_pick(
-    session: Session, p: ComparePairedPanelsPayload, job_id: str | None
+def _refuse_unless_its_arm(
+    session: Session, row: dict[str, Any], candidate: dict[str, Any], role: str
 ) -> None:
-    """A choice's confirmation reads its pick against its reference, once."""
+    """The arm compared for a candidate is the candidate's set: applied from its weights."""
+    weights = _canonical(candidate["weights_id"])
+    applied = {_canonical(w) for w in applied_weights(session, row.get("method_id"))}
+    label, found = candidate.get("label_in_weights"), applied_label(row.get("meta"))
+    if weights not in applied or (label is not None and found != label):
+        raise PanelComparabilityError(
+            f"the {role} arm ({row['id']}) applies {found!r} from weights {sorted(applied)}; the "
+            f"candidate's set is applied from weights {weights}"
+            + (f" under its label {label!r}" if label is not None else "")
+        )
+
+
+def refuse_unless_its_pick(
+    session: Session,
+    p: ComparePairedPanelsPayload,
+    job_id: str | None,
+    rows: tuple[dict[str, Any], dict[str, Any]],
+) -> None:
+    """A choice's confirmation reads its pick's set against its reference's, once."""
     declaration = p.ladder_declaration
     if declaration is None or declaration.role != "choice_confirmation":
         return
@@ -91,6 +112,8 @@ def refuse_unless_its_pick(
             f"simultaneous intervals; this comparison reads {given} with "
             f"{p.interval_family!r} intervals"
         )
+    _refuse_unless_its_arm(session, rows[0], candidates[pick["picked"]], "picked")
+    _refuse_unless_its_arm(session, rows[1], candidates[pick["reference"]], "reference")
     earlier = session.execute(
         text(_EARLIER_CONFIRMATIONS),
         {"pick": pick_job, "me": job_id or "00000000-0000-0000-0000-000000000000"},

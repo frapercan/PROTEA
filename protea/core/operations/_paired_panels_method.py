@@ -74,8 +74,28 @@ def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
     return dict(row)
 
 
+def _fit_arms(session: Session, row: dict[str, Any], label: str) -> dict[str, Any] | None:
+    """The raw sets the reading's weights were fitted on for ``label``, as arms by window."""
+    from protea.core.operating_point import declaring_document
+    from protea.core.operating_point.declared_for import applied_weights
+    from protea.core.operating_point.window_fields import arm_at_window
+    from protea.core.operations._operating_point_reads import operating_point_store
+
+    applied = sorted(applied_weights(session, row.get("method_id")))
+    if len(applied) != 1:
+        return None
+    _, document = declaring_document(session, applied[0], operating_point_store())
+    entry = (document.get("sources") or {}).get(label) or {}
+    sets = (entry.get("fit_inputs") or {}).get("prediction_sets")
+    if not sets:
+        return None
+    return {str(window): arm_at_window(session, set_id) for window, set_id in sets.items()}
+
+
 def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
-    """A set as one side of a gate: with its one input and its method's recipe when it reads one."""
+    """A set as one side of a gate: with its one input, its recipe and its fit when it reads one."""
+    from protea.core.operating_point.window_fields import arm_at_window
+
     name = str(row["id"])
     label = applied_label(row.get("meta"))
     if label is None or row.get("method_id") is None:
@@ -87,7 +107,15 @@ def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
     ).scalar_one_or_none()
     if found is None or recipe is None:
         return GateSide(row=row, name=name)
-    return GateSide(row=row, name=name, label=label, input_row=dict(found), recipe=recipe)
+    return GateSide(
+        row=row,
+        name=name,
+        label=label,
+        input_row=found,
+        recipe=recipe,
+        fit_arms=_fit_arms(session, row, label),
+        input_arm=arm_at_window(session, input_id),
+    )
 
 
 def _method_gate(

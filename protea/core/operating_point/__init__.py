@@ -30,8 +30,9 @@ were fitted on labels the window has not reached
 several sub-sources writes one calibrated set per sub-source, and each is read at
 its own thresholds: such a document carries, under ``sources``, one entry per input
 label with its own ``declared_thresholds`` block (a fit of one source carries its
-block at the top level too). A set applied from it names its input by that label
-(its ``input_sets``, :func:`applied_label`), and a reader reads the label's block.
+block at the top level too, for the weights' list). A set applied from it names its
+input by that label (its ``input_sets``, :func:`applied_label`), and a reader reads
+the label's block; a set without that label is refused.
 """
 
 from __future__ import annotations
@@ -138,23 +139,23 @@ def applied_label(meta: Mapping[str, Any] | None) -> str | None:
 def _labelled_block(
     document: Mapping[str, Any], label: str | None, *, weights_id: str, kind: str
 ) -> Any:
-    """The block to read: the top-level one, or the label's for a fit of several sources."""
+    """The block to read: a regime calibration's source's, by the label the set applied.
+
+    A document of sources (a regime calibration or a reading) declares its thresholds
+    on its calibrated scale, per source, so it is read only for a set applied from one
+    of its sources under that source's label: a raw set (no label) or a set of several
+    inputs is refused, even where a fit of one source repeats its block at the top
+    level. Any other document is read at its top-level block.
+    """
     sources = document.get("sources")
-    labels = sorted(sources) if isinstance(sources, Mapping) else []
-    if "declared_thresholds" in document:
-        if label is not None and labels and label not in labels:
-            raise DeclaredThresholdUnreadable(
-                f"weights {weights_id} ({kind}) declare the thresholds of {labels}, not of the "
-                f"set's input {label!r}; a set is read at the thresholds its own fit declared"
-            )
+    if not isinstance(sources, Mapping):
         return document.get("declared_thresholds")
-    if not labels:
-        return None
-    if label is None or label not in labels or not isinstance(sources, Mapping):
+    labels = sorted(sources)
+    if label is None or label not in labels:
         raise DeclaredThresholdUnreadable(
-            f"weights {weights_id} ({kind}) declare thresholds per source ({labels}); the set "
-            f"read at them names its input {label!r}, so which source's block to read is not "
-            "the set's to choose"
+            f"weights {weights_id} ({kind}) declare thresholds per source ({labels}) on their "
+            f"calibrated scale; the set read at them applies {label!r}, and a set is read at "
+            "the thresholds its own fit declared for the source it applied"
         )
     return sources[label].get("declared_thresholds")
 

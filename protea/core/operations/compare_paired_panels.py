@@ -385,7 +385,7 @@ class ComparePairedPanelsOperation(Operation):
         # named way -- and the second is the one the bank comparison needed.
         axis = _method_gate(session, p, (prov_a, prov_b), emit)
         rows = (_prediction_set(session, prov_a), _prediction_set(session, prov_b))
-        refuse_unless_its_pick(session, p, payload.get("_job_id"))
+        refuse_unless_its_pick(session, p, payload.get("_job_id"), rows)
         refuse_guaranteed_arms(session, p, rows)
         reads = (
             ReadAt(rows[0], str(prov_a["evaluation_set_id"])),

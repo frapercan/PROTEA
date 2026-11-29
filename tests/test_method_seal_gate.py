@@ -1,7 +1,8 @@
 """The gate through a reading: two readings compared through the arms they read.
 
 The direct gate is the seal on the two sets. Through the reading, the two sets must
-be readings of one input each under one label; their recipes must agree unless the
+be readings of one input each under one label, each reading's weights fitted on the
+sets of its input's own arm; their recipes must agree unless the
 axis names ``reading`` (and must differ when it does); every other identity field but
 their method and their inputs must agree; and the rest of the axis is then held
 against the two inputs, so it names what moved between the arms. The applied sets'
@@ -20,6 +21,7 @@ from protea.core.method_seal import (
     assert_gate,
     identity_digest,
 )
+from protea.core.operating_point.window_fields import ArmAtWindow
 
 RECIPE = {
     "calibrator": "isotonic",
@@ -58,13 +60,37 @@ def _input(name: str, scoring: str) -> dict:
     return row
 
 
-def _reading(name: str, arm: dict, recipe: dict | None = None) -> GateSide:
+def _at_fitting_windows(arm: dict) -> dict[str, ArmAtWindow]:
+    """The same arm's sets at the three fitting windows: what a reading's weights fit on."""
+    return {
+        window: ArmAtWindow(
+            row={
+                **arm,
+                "id": f"{arm['id']}-{window}",
+                "meta": {**arm["meta"], "evaluation_set_id": window},
+            }
+        )
+        for window in RECIPE["fit_windows"]
+    }
+
+
+def _reading(
+    name: str, arm: dict, recipe: dict | None = None, fitted_on: dict | None = None
+) -> GateSide:
     row = _row(
         name,
         input_identities={"arm": identity_digest(arm)},
         input_sets={"arm": arm["id"]},
     )
-    return GateSide(row=row, name=name, label="arm", input_row=arm, recipe=recipe or RECIPE)
+    return GateSide(
+        row=row,
+        name=name,
+        label="arm",
+        input_row=arm,
+        recipe=recipe or RECIPE,
+        fit_arms=_at_fitting_windows(fitted_on or arm),
+        input_arm=ArmAtWindow(row=arm),
+    )
 
 
 def test_the_apply_keys_are_classified() -> None:
@@ -109,13 +135,30 @@ def test_a_reading_differing_in_another_field_is_refused() -> None:
         assert_gate("through_reading", [], _reading("r1", arm), other)
 
 
+def test_a_reading_whose_weights_were_fitted_on_another_arm_is_refused() -> None:
+    first, second = _input("in-1", "embedding_only"), _input("in-2", "vote_fraction")
+    transposed = _reading("r2", second, fitted_on=first)
+    with pytest.raises(CrossedMethodAxes, match="fitted on another arm.*scoring"):
+        assert_gate("through_reading", ["scoring"], _reading("r1", first), transposed)
+    unfitted = _reading("r3", second)
+    unfitted = GateSide(row=unfitted.row, name="r3", label="arm", input_row=second, recipe=RECIPE)
+    with pytest.raises(CrossedMethodAxes, match="weights fitted on raw sets"):
+        assert_gate("through_reading", ["scoring"], _reading("r1", first), unfitted)
+
+
 def test_a_set_that_is_not_a_reading_of_one_input_is_refused_through_the_reading() -> None:
     arm = _input("in-1", "embedding_only")
     with pytest.raises(CrossedMethodAxes, match="not a reading of one input"):
         assert_gate("through_reading", [], GateSide(row=arm, name="raw"), _reading("r", arm))
     other_label = _reading("r2", arm)
     other_label = GateSide(
-        row=other_label.row, name="r2", label="other", input_row=arm, recipe=RECIPE
+        row=other_label.row,
+        name="r2",
+        label="other",
+        input_row=arm,
+        recipe=RECIPE,
+        fit_arms=other_label.fit_arms,
+        input_arm=other_label.input_arm,
     )
     with pytest.raises(CrossedMethodAxes, match="one label"):
         assert_gate("through_reading", [], _reading("r1", arm), other_label)
