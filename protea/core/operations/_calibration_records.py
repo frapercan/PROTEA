@@ -162,7 +162,8 @@ def register_fit(
 
     A fit is registered once per content (:func:`content_digest`, kept in the weights'
     ``meta``): the same calibration asked again, under its name or another, returns the
-    row it made and the document stored with it, so it is one method.
+    first row registered for it and the document stored with it, so it is one method; two
+    registrations that raced each other leave two rows and every later one reads the first.
     """
     artifact_sha = hashlib.sha256(artifact).hexdigest()
     artifact_key = f"model-weights/{kind}/out-of-fold-{artifact_sha}.parquet"
@@ -172,11 +173,16 @@ def register_fit(
         "out_of_fold": {"uri": artifact_key, "sha256": artifact_sha, "bytes": len(artifact)},
     }
     digest = content_digest(document)
-    existing = session.execute(
-        select(ModelWeights).where(
-            ModelWeights.kind == kind, ModelWeights.meta["content_sha256"].astext == digest
+    existing = (
+        session.execute(
+            select(ModelWeights)
+            .where(ModelWeights.kind == kind, ModelWeights.meta["content_sha256"].astext == digest)
+            .order_by(ModelWeights.created_at, ModelWeights.id)
+            .limit(1)
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .first()
+    )
     if existing is not None:
         return Registered(existing, json.loads(store.get(existing.uri)))
     name = str(document["name"])

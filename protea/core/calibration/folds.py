@@ -23,10 +23,10 @@ accession the photos hold. Every fit records it, with the seed, the count and th
 photos, and refuses an input fitted under another digest
 (:func:`refuse_other_assignment`).
 
-**Drawn once per instance.** Given a store, :func:`fold_assignment` keeps the
-assignment it draws under a key named by the seed, the count and the photos (each by
-id and manifest sha256), and every later fit of the instance reads it back, its
-digest checked against its folds before it is used.
+**Kept once per instance.** Given a store, :func:`fold_assignment` keeps the first
+assignment it draws for an instance under a key named by the seed, the count and the
+photos (each by id and manifest sha256), and every later draw is checked against the
+kept one: its folds must hash to its digest and its digest must be the fresh draw's.
 
 Nothing here imports the database at module level: the one reader,
 :func:`fold_assignment`, takes a session, and the rest is pure.
@@ -144,7 +144,7 @@ class FoldAssignment:
         """An assignment read back from the store, refused unless its folds hash to its digest."""
         folds = {str(a): int(f) for a, f in document["folds"].items()}
         if assignment_digest(folds) != document["digest"]:
-            raise ValueError("a stored fold assignment does not hash to the digest it records")
+            raise FoldsDiffer("a kept fold assignment does not hash to the digest it records")
         return cls(
             seed=str(document["seed"]),
             count=int(document["count"]),
@@ -242,33 +242,47 @@ def fold_assignment(
     count: int,
     store: Any | None = None,
 ) -> FoldAssignment:
-    """The instance's assignment, read from the truth and superset members of ``photos``.
+    """The instance's assignment, drawn from the truth and superset members of ``photos``.
 
-    With a ``store``, an assignment drawn before over the same photos (by id and
-    manifest) under the same seed and count is read back, checked, instead of drawn
-    again, and a new one is kept there.
+    It is drawn from the members every time. With a ``store``, the instance's
+    assignment is kept under a key named by the seed, the count and its photos'
+    manifests (:func:`assignment_key`), and every later draw is checked against it: a
+    kept assignment that does not hash to its own digest, or whose digest is not the
+    fresh draw's (its photos' members, or the drawing rule, changed since), is refused
+    (:class:`FoldsDiffer`), and so is a photo without a manifest to name it by.
     """
     from sqlalchemy import text
 
     if not photos:
         raise ValueError("a fold assignment is drawn over at least one photo of the instance")
     ids = [str(photo) for photo, _ in photos]
-    key = None
-    if store is not None:
-        manifests: dict[str, str] = {
-            str(photo): str(sha)
-            for photo, sha in session.execute(text(_PHOTO_MANIFESTS), {"photos": ids}).all()
-        }
-        key = assignment_key(seed, count, {photo: str(manifests.get(photo)) for photo in ids})
-        if store.exists(key):
-            found = FoldAssignment.from_document(json.loads(store.get(key)))
-            if (found.seed, found.count, found.photo_ids) == (seed, count, tuple(ids)):
-                return found
     rows = session.execute(text(_MEMBER_PAIRS), {"photos": ids}).all()
     pairs = [(str(accession), None if md5 is None else str(md5)) for accession, md5 in rows]
     assignment = assign_folds(pairs, seed=seed, count=count, photos=photos)
-    if store is not None and key is not None:
+    if store is None:
+        return assignment
+    manifests: dict[str, str] = {
+        str(photo): str(sha)
+        for photo, sha in session.execute(text(_PHOTO_MANIFESTS), {"photos": ids}).all()
+        if sha
+    }
+    unnamed = [photo for photo in ids if photo not in manifests]
+    if unnamed:
+        raise FoldsDiffer(
+            f"photos {unnamed} have no manifest, so the assignment kept for the instance cannot "
+            "be named by what its photos hold"
+        )
+    key = assignment_key(seed, count, {photo: manifests[photo] for photo in ids})
+    if not store.exists(key):
         store.put(key, json.dumps(assignment.document(), sort_keys=True).encode())
+        return assignment
+    kept = FoldAssignment.from_document(json.loads(store.get(key)))
+    if kept.digest != assignment.digest:
+        raise FoldsDiffer(
+            f"the assignment kept for this instance ({kept.digest[:12]}) is not the one its "
+            f"photos' members draw ({assignment.digest[:12]}); the members or the drawing rule "
+            "changed since it was kept"
+        )
     return assignment
 
 

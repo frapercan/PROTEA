@@ -987,27 +987,51 @@ def test_the_comparators_read_idbar_from_the_hits_and_the_evalue_from_the_vote(
 
 
 @pytest.mark.integration
-def test_the_fold_assignment_is_drawn_once_per_instance_and_checked_when_read(
+def test_the_fold_assignment_is_kept_once_per_instance_and_every_draw_checked_against_it(
     pg: Session, world: CalibrationWorld
 ) -> None:
     import json
 
-    from protea.core.calibration.folds import assignment_key
+    from protea.core.calibration.folds import FoldsDiffer, assign_folds, assignment_key
 
     sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
-    _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")
+    first = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")
     photos = instance_photos(pg, 211)
-    manifests = {
-        str(world.photos[cut].id): world.photos[cut].manifest_sha256 for cut in world.photos
-    }
+    manifests = {str(p.id): p.manifest_sha256 for p in world.photos.values()}
     key = assignment_key(SEED, 5, {photo: manifests[photo] for photo, _ in photos})
-    assert world.store.exists(key)
-    stored = json.loads(world.store.get(key))
-    assert stored["digest"] == fold_assignment(pg, photos, SEED, 5).digest
-    assert fold_assignment(pg, photos, SEED, 5, world.store).folds == stored["folds"]
-    world.store.put(key, json.dumps({**stored, "folds": {**stored["folds"], "G1": 9}}).encode())
-    with pytest.raises(ValueError, match="does not hash to the digest"):
+    kept = json.loads(world.store.get(key))
+    assert kept["digest"] == fold_assignment(pg, photos, SEED, 5).digest
+    assert fold_assignment(pg, photos, SEED, 5, world.store).digest == kept["digest"]
+    # A kept assignment that does not hash to its digest, or that is not the draw of its
+    # photos' members, is refused; so is a photo without a manifest to name it by.
+    world.store.put(key, json.dumps({**kept, "folds": {**kept["folds"], "G1": 9}}).encode())
+    with pytest.raises(FoldsDiffer, match="does not hash to the digest"):
         fold_assignment(pg, photos, SEED, 5, world.store)
+    other = assign_folds([("G1", None)], seed="another-seed", count=5, photos=photos)
+    world.store.put(key, json.dumps(other.document()).encode())
+    with pytest.raises(FoldsDiffer, match="is not the one its photos' members draw"):
+        fold_assignment(pg, photos, SEED, 5, world.store)
+    with pytest.raises(FoldsDiffer, match="have no manifest"):
+        fold_assignment(pg, [*photos, (str(uuid.uuid4()), 211)], SEED, 5, world.store)
+    world.store.put(key, json.dumps(kept).encode())
+    # Two registrations of one content that raced each other: every later one reads the
+    # first row registered.
+    weights = pg.get(ModelWeights, uuid.UUID(first["weights_id"]))
+    assert weights is not None
+    twin = ModelWeights(
+        kind=weights.kind,
+        name=f"{weights.name}-raced",
+        format=weights.format,
+        uri=f"{weights.uri}.raced",
+        sha256=weights.sha256,
+        size_bytes=weights.size_bytes,
+        meta=dict(weights.meta),
+        trained_on_annotation_set_id=weights.trained_on_annotation_set_id,
+    )
+    pg.add(twin)
+    pg.commit()
+    again = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-again")
+    assert again["weights_id"] == first["weights_id"]
 
 
 def _two_source_calibration(
