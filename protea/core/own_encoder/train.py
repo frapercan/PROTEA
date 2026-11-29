@@ -50,14 +50,11 @@ leave no record. One job trains in a folder at a time: it holds the lock of
 from __future__ import annotations
 
 import argparse
-import errno
-import fcntl
 import hashlib
 import json
 import math
 import os
 import signal
-import socket
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -71,7 +68,7 @@ import pyarrow.parquet as pq
 import torch
 
 from protea.core import file_stage
-from protea.core.file_stage import file_sha256, read_record, write_record
+from protea.core.file_stage import file_sha256, one_job_at_a_time, read_record, write_record
 from protea.core.own_encoder import (
     CORPUS_SOURCES,
     FAMILY,
@@ -676,35 +673,6 @@ def _finish(
     return manifest
 
 
-@contextmanager
-def _one_job_at_a_time(folder: Path, run_id: str) -> Iterator[None]:
-    """The encoder folder's lock, held while one job trains in it: a second job is refused.
-
-    A POSIX record lock on ``training.lock`` (a cluster file system that keeps such
-    locks across its nodes, as the scratch's GPFS does, holds it for every node). The
-    kernel releases it when the job ends, however it ends, so no lock outlives its
-    job; the file stays, naming the last job that held it.
-    """
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / LOCK_FILE
-    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-    try:
-        try:
-            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as held:
-            if held.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
-            holder = path.read_text(encoding="utf-8").strip() or "another job"
-            raise CorpusRefused(
-                f"{folder} is held by {holder}: one training job at a time per encoder folder"
-            ) from None
-        os.ftruncate(handle, 0)
-        os.write(handle, f"job {run_id} on {socket.gethostname()}\n".encode())
-        yield
-    finally:
-        os.close(handle)
-
-
 def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     """Train (or resume, or fine-tune) the segment encoder; write its weights and its record.
 
@@ -712,7 +680,7 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     it, so two jobs never train in one folder at once.
     """
     loaded = time.monotonic()
-    with _one_job_at_a_time(run.out, run.run_id):
+    with one_job_at_a_time(run.out, LOCK_FILE, f"job {run.run_id}", CorpusRefused):
         finished = run.out / "own-encoder.json"
         if finished.exists() and read_record(finished).get("status") == "complete":
             raise CorpusRefused(f"the training in {run.out} is complete: its record is final")

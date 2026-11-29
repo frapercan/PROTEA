@@ -405,7 +405,7 @@ def test_a_second_job_on_an_encoder_folder_is_refused_while_the_first_holds_it(
     )
     try:
         assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
-        with pytest.raises(CorpusRefused, match="held by job 7 on another-node: one training job"):
+        with pytest.raises(CorpusRefused, match="held by job 7 on another-node: one job at a"):
             train.train_pass(run, _quiet)
         assert not (run.out / "own-encoder.json").exists() and not (run.out / "state.pt").exists()
     finally:

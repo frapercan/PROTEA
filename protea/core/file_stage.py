@@ -15,13 +15,16 @@ its time limit stops still tells its rate.
 from __future__ import annotations
 
 import argparse
+import errno
+import fcntl
 import hashlib
 import json
 import os
 import socket
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +78,35 @@ def environment(device: str, packages: Sequence[str]) -> dict[str, Any]:
     except ImportError:
         pass
     return {"software": software, "card": card, "host": socket.gethostname()}
+
+
+@contextmanager
+def one_job_at_a_time(
+    folder: Path, name: str, holder: str, refused: type[Exception]
+) -> Iterator[None]:
+    """A folder's lock, held while one job works in it: a second job gets ``refused``.
+
+    A POSIX record lock on ``folder/name`` (a cluster file system that keeps such
+    locks across its nodes, as the scratch's GPFS does, holds it for every node). The
+    kernel releases it when the job ends, however it ends, so no lock outlives its
+    job; the file stays, naming the last job that held it (``holder`` and its host).
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as held:
+            if held.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            other = path.read_text(encoding="utf-8").strip() or "another job"
+            raise refused(f"{folder} is held by {other}: one job at a time in a folder") from None
+        os.ftruncate(handle, 0)
+        os.write(handle, f"{holder} on {socket.gethostname()}\n".encode())
+        yield
+    finally:
+        os.close(handle)
 
 
 # A metered copy ----------------------------------------------------------------------
