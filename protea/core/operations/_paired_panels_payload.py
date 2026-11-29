@@ -23,6 +23,7 @@ from protea.core.contracts.operation import ProteaPayload
 from protea.core.ladder_declaration import LadderDeclaration, refuse_unless_comparison
 from protea.core.method_seal import METHOD_IDENTITY_FIELDS
 from protea.core.operating_point import CELLS
+from protea.core.operations._paired_panels_artifact import VARIANT_ESTIMATORS
 from protea.core.operations._paired_panels_stratum import validate_stratum
 
 #: The nine panels, category by aspect, in canonical report order. There is no
@@ -312,5 +313,8 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
 
     @property
     def estimator(self) -> str:
-        """The metric's own name. ``f_micro_w`` never labels an unweighted number."""
-        return "f_micro_w" if self.weighting == "ia_weighted" else "f_micro"
+        """The metric's own name. ``f_micro_w`` never labels an unweighted number.
+
+        It is also the cell the parity control reads, through the same mapping.
+        """
+        return VARIANT_ESTIMATORS[self.variant]

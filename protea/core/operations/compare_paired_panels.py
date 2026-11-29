@@ -46,6 +46,18 @@ as free when it was not. ``_paired_panels_bootstrap`` argues why both are
 correct procedures for different published quantities, the payload below argues
 why the vocabulary is closed, and the result records which one ran.
 
+**A flat grid is read only re-selected.** An arm whose every predicted term
+scores at or above the top threshold (the own annotations score every term 1)
+has one operating point, and its grid holds the same masses at every threshold:
+the bytes of the single-threshold table broadcast across the grid, which every
+other caller of the grid loader (``declare_operating_threshold``,
+``read_operating_point``) refuses. Re-selected, every resample's maximum ties at
+every threshold and the evaluator's tie rule takes the lowest, so the selection
+is replayed and not skipped. The side is read beside its published cells, where
+they record that tie (their ``tau`` the grid's lowest), and recorded in
+``systems.<side>.flat_grid``. At a fixed operating point it is refused.
+:mod:`protea.core.operations._paired_panels_flat` says why, for both.
+
 **The comparison declares its axis.** Two evaluation results sit behind two
 prediction sets, and a delta between them is a delta in whatever those two
 methods differ in. ``method_axis`` names the field the comparison claims to be
@@ -89,6 +101,7 @@ from protea.core.operations._paired_panels_artifact import (
     assert_comparable,
 )
 from protea.core.operations._paired_panels_events import _emit_panel
+from protea.core.operations._paired_panels_flat import flat_grid, refuse_flat_grids
 from protea.core.operations._paired_panels_method import _method_gate
 from protea.core.operations._paired_panels_panel import (
     PanelConfig,
@@ -258,9 +271,85 @@ def _system_block(side: Side) -> dict[str, Any]:
     block["producer_git_sha"] = {
         setting: grid.meta.values.get("producer_git_sha") for setting, grid in side.grids.items()
     }
+    block["flat_grid"] = flat_grid(side)
     return block
 
 
+def _load_sides(
+    p: ComparePairedPanelsPayload,
+    provenance: tuple[dict[str, Any], dict[str, Any]],
+    stack: contextlib.ExitStack,
+) -> tuple[Side, Side]:
+    """Both arms' grids through every gate, a flat one only as far as it can be read."""
+    wanted = {key.split(":")[0] for key in p.panels}
+    spec = (tuple(s for s in SETTINGS if s in wanted), p.variant)
+
+    def load(result_id: str, root: str | None, prov: dict[str, Any]) -> Side:
+        return load_side(result_id, root, prov, stack, spec, accept_flat_grid=True)
+
+    sides = (
+        load(p.evaluation_result_id, p.artifacts_root, provenance[0]),
+        load(p.baseline_evaluation_result_id, p.baseline_artifacts_root, provenance[1]),
+    )
+    refuse_flat_grids(sides, p)
+    return sides
+
+
+def _emit_grid(
+    sides: tuple[Side, Side], p: ComparePairedPanelsPayload, shared: list[str], emit: EmitFn
+) -> None:
+    """The grid both files declare, and the invariants their loading enforced.
+
+    A flat side is named at warning level: it was read at its one operating
+    point, so its interval carries no variance from the threshold, and the
+    invariant it passed is the one stated for it, not the curve varying.
+    """
+    meta = sides[0].meta()
+    flat = {"a": flat_grid(sides[0]), "b": flat_grid(sides[1])}
+    named = {
+        side: [setting for setting, is_flat in by_setting.items() if is_flat]
+        for side, by_setting in flat.items()
+        if any(by_setting.values())
+    }
+    places = " and ".join(f"side {side} in {settings}" for side, settings in named.items())
+    emit(
+        "compare_paired_panels.grid",
+        f"flat grid on {places}: each flat side's selection ties at every threshold in "
+        "every resample and takes the lowest, so it adds no variance from the threshold "
+        "to the interval; it was read beside published cells that record the same tie, "
+        "and is recorded in flat_grid"
+        if named
+        else None,
+        {
+            "settings": shared,
+            "th_step": None if meta is None else meta.th_step,
+            "n_thresholds": None if meta is None else meta.n_tau,
+            "variants": [] if meta is None else list(meta.variants),
+            "variant_read": p.variant,
+            "flat_grid": flat,
+        },
+        "warning" if named else "info",
+    )
+    varies = "the pooled curve varies along the grid"
+    emit(
+        "compare_paired_panels.invariants",
+        None,
+        {
+            "rows": {s: sum(a.n for a in sides[0].grids[s].panels.values()) for s in shared},
+            "checked": [
+                "grid width equals the declared thresholds, per row",
+                "the explicit grid agrees with th_step",
+                "mass columns are non-increasing in the threshold",
+                "true positives never exceed predicted or ground-truth mass",
+                "every row carries ground truth, so the rows are the scored population",
+                f"{varies}, or the side is in flat_grid and its published cells record the tie"
+                if named
+                else varies,
+                "(protein_accession, namespace) is unique",
+            ],
+        },
+        "info",
+    )
 
 
 def _refuse_if_nothing_was_comparable(
@@ -372,21 +461,8 @@ class ComparePairedPanelsOperation(Operation):
         # the same way, and were they PRODUCED by methods that differ in one
         # named way -- and the second is the one the bank comparison needed.
         axis = _method_gate(session, p, (prov_a, prov_b), emit)
-        wanted = {key.split(":")[0] for key in p.panels}
-        settings = tuple(s for s in SETTINGS if s in wanted)
         with contextlib.ExitStack() as stack:
-            sides = (
-                load_side(
-                    p.evaluation_result_id, p.artifacts_root, prov_a, stack, (settings, p.variant)
-                ),
-                load_side(
-                    p.baseline_evaluation_result_id,
-                    p.baseline_artifacts_root,
-                    prov_b,
-                    stack,
-                    (settings, p.variant),
-                ),
-            )
+            sides = _load_sides(p, (prov_a, prov_b), stack)
             artifact_mismatch = self._grid_events(sides, p, emit)
             # After the comparability gate, deliberately: only past it is one
             # grid known to be declared by both sides, so one column index can
@@ -483,36 +559,7 @@ class ComparePairedPanelsOperation(Operation):
                     {"setting": setting, "keys": waived},
                     "warning",
                 )
-        meta = sides[0].meta()
-        emit(
-            "compare_paired_panels.grid",
-            None,
-            {
-                "settings": shared,
-                "th_step": None if meta is None else meta.th_step,
-                "n_thresholds": None if meta is None else meta.n_tau,
-                "variants": [] if meta is None else list(meta.variants),
-                "variant_read": p.variant,
-            },
-            "info",
-        )
-        emit(
-            "compare_paired_panels.invariants",
-            None,
-            {
-                "rows": {s: sum(a.n for a in sides[0].grids[s].panels.values()) for s in shared},
-                "checked": [
-                    "grid width equals the declared thresholds, per row",
-                    "the explicit grid agrees with th_step",
-                    "mass columns are non-increasing in the threshold",
-                    "true positives never exceed predicted or ground-truth mass",
-                    "every row carries ground truth, so the rows are the scored population",
-                    "the pooled curve varies along the grid",
-                    "(protein_accession, namespace) is unique",
-                ],
-            },
-            "info",
-        )
+        _emit_grid(sides, p, shared, emit)
         return artifact_mismatch
 
     @staticmethod

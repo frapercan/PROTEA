@@ -1167,9 +1167,9 @@ class TestDegenerateCases:
     ) -> None:
         # 2T/(P+G) is identical at both thresholds while the masses themselves
         # fall: (4, 8) gives 24/54 and (3, 3.5) gives 18/40.5, both 0.4444 over
-        # three proteins with G = 10 each. The masses have to move, because a
-        # curve that is constant across the whole grid is the single-threshold
-        # table broadcast across the columns and is refused as such.
+        # three proteins with G = 10 each. The masses have to move: masses that
+        # are constant across the whole grid make a flat file, which is read only
+        # beside its published cell (TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected).
         self._panel(tmp_path, "a", self._rows(["P1", "P2", "P3"], [4.0, 3.0], [8.0, 3.5]))
         self._panel(tmp_path, "b", self._rows(["P1", "P2", "P3"], [3.0, 1.0], [8.0, 2.0]))
         panel = _run(tmp_path)["panels"]["NK:MFO"]
@@ -1676,7 +1676,9 @@ class TestTheOtherWaysAProducerCanGetItWrong:
         passes the filename check, the width check, monotonicity (a constant row
         never rises) and uniqueness, and then reports the fixed-threshold
         interval this operation exists to refuse, as a resolved win with no
-        warning.
+        warning. Its bytes are those of an arm with one operating point, so a
+        re-selected comparison reads such a file only beside the published cell
+        it has to recompose, and these results publish none.
         """
         rows = [
             {"accession": f"P{i:03d}", "namespace": MFO, "tp": [4.0, 4.0], "pred": [8.0, 8.0],
@@ -1690,7 +1692,7 @@ class TestTheOtherWaysAProducerCanGetItWrong:
                 th_step=TH_STEP,
                 setting="NK",
             )
-        with pytest.raises(ThresholdGridUnavailableError, match="written out many times"):
+        with pytest.raises(ThresholdGridUnavailableError, match="read only beside its published"):
             _run(tmp_path)
 
     def test_a_variant_the_footer_declares_but_the_file_lacks_is_named(
@@ -2054,7 +2056,7 @@ class TestTheAdvertisedInvariants:
                 th_step=0.01,
                 setting="NK",
             )
-        with pytest.raises(ThresholdGridUnavailableError, match="written out many times"):
+        with pytest.raises(ThresholdGridUnavailableError, match="read only beside its published"):
             _run(tmp_path)
 
     def test_two_results_evaluated_on_different_settings_are_refused(
@@ -2357,15 +2359,16 @@ class TestParityIsCheckedOnTheWholePanel:
 
     @staticmethod
     def _meta():
-        from protea.core.operations._paired_panels_artifact import GridMeta
+        from protea.core.operations._paired_panels_artifact import GridMeta, SettingGrid
 
-        return GridMeta(
+        meta = GridMeta(
             setting="NK",
             tau_grid=np.array([0.5, 0.9]),
             th_step=0.4,
             variants=("weighted",),
             values={},
         )
+        return SettingGrid("NK", meta, "weighted", {})
 
     @staticmethod
     def _arrays(accs: tuple[str, ...], tp: float) -> Any:
@@ -2426,3 +2429,351 @@ class TestParityIsCheckedOnTheWholePanel:
         stored = float(boot.select_operating_point(boot.panel_curve(whole)).value)
         op, block = arm_block(whole, whole, self._meta(), stored, None)
         assert block["estimator_parity_checked"] is True
+
+
+class TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected:
+    """An arm with one effective operating point: pooled masses that never move.
+
+    The own annotations score every term 1, so every predicted term passes every
+    threshold of cafaeval's grid and the arm's per-protein masses are the same
+    at all of them. That file is the same bytes as the single-threshold table
+    broadcast across the grid, which the loader refuses on its content. A
+    comparison that re-selects the threshold reads it: every resample's maximum
+    ties at every threshold and the evaluator's tie rule takes the lowest, so
+    the selection is replayed rather than skipped, and the side is recorded
+    flat. It is read only beside the published cell of its estimator, which the
+    parity control checks it against, and only where that cell records the same
+    tie: its ``tau`` is the grid's lowest threshold. A fixed operating point
+    keeps the refusal.
+    """
+
+    N = 24
+
+    def _rows(self, *, flat: bool, namespace: str = MFO) -> list[dict[str, Any]]:
+        """Both variants, with different numbers in each, as every weighting fixture here."""
+        rows = []
+        for i in range(self.N):
+            if flat:
+                tp, pred = [2.0 + 0.5 * (i % 3)] * 2, [5.0 + (i % 2)] * 2
+                tp_u, pred_u = [1.0 + 0.25 * (i % 3)] * 2, [3.0 + (i % 2)] * 2
+            else:
+                tp, pred = [4.0 - 0.25 * (i % 4), 1.0 + 0.1 * (i % 3)], [8.0, 2.0]
+                tp_u, pred_u = [2.0 - 0.25 * (i % 2), 0.5 + 0.1 * (i % 3)], [4.0, 1.0]
+            rows.append(
+                {
+                    "accession": f"P{i:03d}",
+                    "namespace": namespace,
+                    "tp": tp,
+                    "pred": pred,
+                    "n_gt": 10.0,
+                    "tp_u": tp_u,
+                    "pred_u": pred_u,
+                    "n_gt_u": 4.0,
+                }
+            )
+        return rows
+
+    def _write(self, tmp_path: Path, side: str, *, flat: bool) -> list[dict[str, Any]]:
+        rows = self._rows(flat=flat)
+        write_grid_parquet(
+            tmp_path / side / "NK" / "per_protein_grid.parquet",
+            rows,
+            th_step=TH_STEP,
+            setting="NK",
+            variants=("weighted", "unweighted"),
+        )
+        return rows
+
+    @staticmethod
+    def _maximum(rows: list[dict[str, Any]], suffix: str = "") -> float:
+        """The pooled ``2T / (P + G)`` at its best threshold, which is what a cell publishes."""
+        tp = np.sum([r[f"tp{suffix}"] for r in rows], axis=0)
+        pred = np.sum([r[f"pred{suffix}"] for r in rows], axis=0)
+        gt = sum(float(r[f"n_gt{suffix}"]) for r in rows)
+        return float(np.max(2.0 * tp / (pred + gt)))
+
+    def _cell(self, rows: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+        """The cell an evaluation publishes for a panel, with its tie at the lowest threshold.
+
+        ``maxima`` as ``annotate_maxima`` writes it: each F variant's peak, ties at
+        the lowest threshold, which is an edge.
+        """
+        lowest = {"tau": round(TAUS[0], 4), "edge": "bottom"}
+        return {
+            "f_micro_w": round(self._maximum(rows), 4),
+            "f_micro": round(self._maximum(rows, "_u"), 4),
+            "tau": round(TAUS[0], 4),
+            "maxima": {"f": lowest, "f_w": lowest, "f_micro": lowest, "f_micro_w": lowest},
+            **extra,
+        }
+
+    def _published(self, tmp_path: Path, **extra: Any) -> _StubSession:
+        """A moving A, a flat B, and B's published cell."""
+        self._write(tmp_path, "a", flat=False)
+        rows = self._write(tmp_path, "b", flat=True)
+        return _session(b={"results": {"NK": {"MFO": self._cell(rows, **extra)}}})
+
+    def test_a_flat_arm_is_read_reselected_and_recorded_flat(self, tmp_path: Path) -> None:
+        result = _run(tmp_path, session=self._published(tmp_path))
+        assert result["operating_point"] == "reselected_per_resample"
+        assert result["systems"]["a"]["flat_grid"] == {"NK": False}
+        assert result["systems"]["b"]["flat_grid"] == {"NK": True}
+        panel = result["panels"]["NK:MFO"]
+        # The tie at every threshold, broken as the evaluator breaks it: the lowest.
+        assert panel["b"]["tau"] == pytest.approx(TAUS[0])
+        assert panel["b"]["tau_star_tied"] is True
+        assert panel["b"]["n_tau_at_max"] == len(TAUS)
+        assert panel["b"]["estimator_parity_checked"] is True
+        assert panel["diagnostics"]["tau_b_switched_fraction"] == 0.0
+        assert panel["diagnostics"]["tau_b_distinct"] == 1
+        assert panel["delta"] is not None and panel["ci_low"] < panel["ci_high"]
+        grid = next(e for e in result["_events"] if e[0] == "compare_paired_panels.grid")
+        assert grid[3] == "warning"
+        assert grid[2]["flat_grid"] == {"a": {"NK": False}, "b": {"NK": True}}
+        events = {e[0]: e for e in result["_events"]}
+        # The invariant event lists what was enforced, and the curve did not vary.
+        checked = events["compare_paired_panels.invariants"][2]["checked"]
+        assert "the pooled curve varies along the grid" not in checked
+
+    def test_the_flat_side_may_be_the_arm_under_test(self, tmp_path: Path) -> None:
+        rows = self._write(tmp_path, "a", flat=True)
+        self._write(tmp_path, "b", flat=False)
+        session = _session(a={"results": {"NK": {"MFO": self._cell(rows)}}})
+        result = _run(tmp_path, session=session)
+        assert result["systems"]["a"]["flat_grid"] == {"NK": True}
+        assert result["systems"]["b"]["flat_grid"] == {"NK": False}
+        panel = result["panels"]["NK:MFO"]
+        assert panel["a"]["tau"] == pytest.approx(TAUS[0])
+        assert panel["a"]["estimator_parity_checked"] is True
+        assert panel["diagnostics"]["tau_a_distinct"] == 1
+
+    def test_two_flat_sides_are_compared_at_their_one_operating_points(
+        self, tmp_path: Path
+    ) -> None:
+        """The literal and the recipe own annotations are both flat: a real comparison."""
+        rows_a = self._write(tmp_path, "a", flat=True)
+        rows_b = [
+            {**r, "tp": [float(r["tp"][0]) * 0.8] * 2, "tp_u": [float(r["tp_u"][0]) * 0.8] * 2}
+            for r in self._rows(flat=True)
+        ]
+        write_grid_parquet(
+            tmp_path / "b" / "NK" / "per_protein_grid.parquet",
+            rows_b,
+            th_step=TH_STEP,
+            setting="NK",
+            variants=("weighted", "unweighted"),
+        )
+        session = _session(
+            a={"results": {"NK": {"MFO": self._cell(rows_a)}}},
+            b={"results": {"NK": {"MFO": self._cell(rows_b)}}},
+        )
+        result = _run(tmp_path, session=session)
+        assert result["systems"]["a"]["flat_grid"] == result["systems"]["b"]["flat_grid"]
+        panel = result["panels"]["NK:MFO"]
+        assert panel["a"]["tau"] == panel["b"]["tau"] == pytest.approx(TAUS[0])
+        assert panel["delta"] > 0 and panel["ci_low"] < panel["ci_high"]
+
+    def test_the_simultaneous_family_reads_it_as_the_ladder_asks(self, tmp_path: Path) -> None:
+        """The early cross-family test's shape: nine panels, one stream, re-selected."""
+        result = _run(
+            tmp_path,
+            session=self._published(tmp_path),
+            panels=list(ALL_PANELS),
+            interval_family="simultaneous",
+            interval_method="percentile",
+            effect_of_interest=0.01,
+        )
+        assert result["interval_family"] == "simultaneous"
+        assert result["systems"]["b"]["flat_grid"] == {"NK": True}
+        panel = result["panels"]["NK:MFO"]
+        assert panel["b"]["tau"] == pytest.approx(TAUS[0])
+        assert panel["diagnostics"]["tau_b_distinct"] == 1
+
+    def test_a_stratum_of_a_flat_side_is_read_beside_the_whole_panels_cell(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from protea.core.operations import compare_paired_panels as operation
+
+        keep = frozenset(f"P{i:03d}" for i in range(0, self.N, 2))
+        monkeypatch.setattr(operation, "stratum_population", lambda *args: keep)
+        result = _run(
+            tmp_path, session=self._published(tmp_path), restrict_to_stratum={"length": "<=512"}
+        )
+        assert result["systems"]["b"]["flat_grid"] == {"NK": True}
+        panel = result["panels"]["NK:MFO@length=<=512"]
+        assert panel["n_paired"] == len(keep)
+        assert panel["b"]["tau"] == pytest.approx(TAUS[0])
+        assert panel["b"]["estimator_parity_checked"] is True
+
+    def test_its_resample_is_the_read_at_the_lowest_threshold(self, tmp_path: Path) -> None:
+        """Re-selection on a flat curve lands on one column in every resample.
+
+        The arithmetic is unchanged: the argmax of a curve that ties at every
+        threshold is its first column, which is the lowest tau. So the
+        re-selected draws of the flat arm are, bit for bit, the draws of the
+        same arm read at the lowest threshold.
+        """
+        rows_a = self._write(tmp_path, "a", flat=False)
+        rows_b = self._write(tmp_path, "b", flat=True)
+
+        def arrays(rows: list[dict[str, Any]]) -> boot.PanelArrays:
+            return boot.PanelArrays(
+                tuple(r["accession"] for r in rows),
+                np.asarray([r["tp"] for r in rows], dtype=np.float64),
+                np.asarray([r["pred"] for r in rows], dtype=np.float64),
+                np.asarray([r["n_gt"] for r in rows], dtype=np.float64),
+            )
+
+        a, b = arrays(rows_a), arrays(rows_b)
+        reselected = boot.paired_bootstrap(a, b, n_resamples=2000, seed=5)
+        lowest = boot.paired_bootstrap(a, b, n_resamples=2000, seed=5, tau_index=(None, 0))
+        assert np.array_equal(reselected.deltas, lowest.deltas)
+        assert not reselected.b_tau_index.any()
+        assert np.array_equal(
+            boot.jackknife_deltas(a, b), boot.jackknife_deltas(a, b, tau_index=(None, 0))
+        )
+
+    def test_a_fixed_operating_point_still_refuses_it(self, tmp_path: Path) -> None:
+        session = self._published(tmp_path)
+        with pytest.raises(ThresholdGridUnavailableError) as refused:
+            _run(tmp_path, session=session, operating_point="fixed", declared_tau=TAUS[0])
+        assert "cannot be read at a fixed operating point" in str(refused.value)
+        # The local driver reads the loader's sentence as "no comparison can read
+        # this arm", so the comparison's own refusal does not say it.
+        assert "the pooled mass columns are identical at all" not in str(refused.value)
+
+    def test_without_its_published_cell_it_is_refused(self, tmp_path: Path) -> None:
+        """Nothing but the published cell can tell it from the broadcast table."""
+        self._write(tmp_path, "a", flat=False)
+        self._write(tmp_path, "b", flat=True)
+        with pytest.raises(ThresholdGridUnavailableError) as refused:
+            _run(tmp_path)
+        assert "publishes no f_micro_w for ['NK:MFO']" in str(refused.value)
+        assert "write the reverse-cumulative curve per protein" in str(refused.value)
+        assert "the pooled mass columns are identical at all" not in str(refused.value)
+
+    def test_a_published_cell_it_does_not_recompose_is_refused(self, tmp_path: Path) -> None:
+        """A single threshold broadcast far from the maximum does not recompose."""
+        session = self._published(tmp_path, f_micro_w=0.9999)
+        with pytest.raises(PanelComparabilityError, match="stores f_micro_w 0.9999"):
+            _run(tmp_path, session=session)
+
+    @pytest.mark.parametrize(
+        ("record", "named"),
+        [
+            ({"tau": round(TAUS[1], 4)}, "NK:MFO at tau 0.8"),
+            ({"tau": None}, "NK:MFO at tau None"),
+            ({"coverage_w": 0.9, "coverage_w_at_tau": 0.8}, "coverage_w 0.9"),
+            # The protein-mean optimum at the lowest threshold, the weighted micro
+            # one not, and the weighted coverage the same at both: only the
+            # estimator's own peak says the curve moved.
+            (
+                {
+                    "coverage_w": 0.9,
+                    "coverage_w_at_tau": 0.9,
+                    "maxima": {"f": {"tau": 0.4}, "f_micro_w": {"tau": 0.8, "edge": "top"}},
+                },
+                "NK:MFO with maxima f_micro_w at tau 0.8",
+            ),
+            ({"maxima": {"f": {"tau": 0.4}}}, "NK:MFO with maxima f_micro_w at tau None"),
+        ],
+    )
+    def test_a_slice_beside_the_optimum_is_refused_by_the_cells_record_of_the_tie(
+        self, tmp_path: Path, record: dict[str, Any], named: str
+    ) -> None:
+        """The broadcast that parity lets through: a slice within half a unit of the cell.
+
+        The cell publishes the true maximum rounded to four decimals, 0.3226, and
+        the slice broadcast across the file reads 0.322581 there, inside the
+        parity control's 5e-5. What the slice cannot copy is where the evaluator
+        read that maximum, which for a curve tied at every threshold is the
+        lowest one, nor that it covered the same proteins there as everywhere.
+        """
+        self._write(tmp_path, "a", flat=False)
+        rows = self._write(tmp_path, "b", flat=True)
+        cell = {**self._cell(rows), "f_micro_w": round(self._maximum(rows) + 4e-5, 4), **record}
+        assert abs(cell["f_micro_w"] - self._maximum(rows)) <= 5e-5
+        session = _session(b={"results": {"NK": {"MFO": cell}}})
+        with pytest.raises(ThresholdGridUnavailableError, match="recorded the tie") as refused:
+            _run(tmp_path, session=session)
+        assert named in str(refused.value)
+        assert "write the reverse-cumulative curve per protein" in str(refused.value)
+
+    def test_a_namespace_it_predicts_nothing_in_needs_no_cell(self, tmp_path: Path) -> None:
+        """A silent namespace is not flat: it scores zero and is named downstream."""
+        moving = self._write(tmp_path, "a", flat=False)
+        flat = self._write(tmp_path, "b", flat=True)
+        scored = [{**r, "namespace": "cellular_component"} for r in moving[:6]]
+        nothing = [
+            {**r, "tp": [0.0, 0.0], "pred": [0.0, 0.0], "tp_u": [0.0, 0.0], "pred_u": [0.0, 0.0]}
+            for r in scored
+        ]
+        for side, rows in (("a", moving + scored), ("b", flat + nothing)):
+            write_grid_parquet(
+                tmp_path / side / "NK" / "per_protein_grid.parquet",
+                rows,
+                th_step=TH_STEP,
+                setting="NK",
+                variants=("weighted", "unweighted"),
+            )
+        session = _session(b={"results": {"NK": {"MFO": self._cell(flat)}}})
+        result = _run(tmp_path, session=session, panels=["NK:MFO", "NK:CCO"])
+        assert result["systems"]["b"]["flat_grid"] == {"NK": True}
+        assert result["panels"]["NK:CCO"]["arm_silent"] == "B"
+
+    def test_an_unweighted_comparison_reads_the_unweighted_cell(self, tmp_path: Path) -> None:
+        """The parity control reads the cell of the estimator it recomposes.
+
+        It read ``f_micro_w`` whatever the weighting, so an unweighted comparison
+        of two results that publish both cells set an unweighted maximum against
+        a weighted one and was refused, on two arms that are not flat at all.
+        """
+        rows_a = self._write(tmp_path, "a", flat=False)
+        self._write(tmp_path, "b", flat=False)
+        cell = self._cell(rows_a)
+        assert cell["f_micro"] != cell["f_micro_w"]
+        session = _session(a={"results": {"NK": {"MFO": cell}}})
+        panel = _run(tmp_path, session=session, weighting="unweighted")["panels"]["NK:MFO"]
+        assert panel["a"]["estimator_parity_checked"] is True
+        assert panel["a"]["stored_metric"] == pytest.approx(cell["f_micro"])
+
+    def test_a_flat_side_under_the_unweighted_estimator(self, tmp_path: Path) -> None:
+        """Read beside its ``f_micro`` cell, and refused without one, by that name."""
+        session = self._published(tmp_path)
+        result = _run(tmp_path, session=session, weighting="unweighted")
+        assert result["estimator"] == "f_micro"
+        assert result["systems"]["b"]["flat_grid"] == {"NK": True}
+        assert result["panels"]["NK:MFO"]["b"]["estimator_parity_checked"] is True
+        rows = self._rows(flat=True)
+        weighted_only = {"f_micro_w": round(self._maximum(rows), 4), "tau": round(TAUS[0], 4)}
+        session = _session(b={"results": {"NK": {"MFO": weighted_only}}})
+        with pytest.raises(ThresholdGridUnavailableError, match="publishes no f_micro for"):
+            _run(tmp_path, session=session, weighting="unweighted")
+
+    def test_the_operating_point_readers_still_refuse_it_in_the_same_words(
+        self, tmp_path: Path
+    ) -> None:
+        """``declare_operating_threshold`` and ``read_operating_point`` load through here.
+
+        A transport threshold does not exist for a flat arm, and the driver of
+        the literature ladder records it as not applicable by recognising this
+        refusal's words, so they are pinned whole.
+        """
+        import contextlib
+
+        from protea.core.operations._paired_panels_panel import load_side
+
+        self._write(tmp_path, "b", flat=True)
+        with contextlib.ExitStack() as stack, pytest.raises(ThresholdGridUnavailableError) as exc:
+            load_side(_B_ID, str(tmp_path / "b"), {"id": _B_ID}, stack, (("NK",), "weighted"))
+        assert str(exc.value) == (
+            f"evaluation result {_B_ID}, setting NK: the pooled mass columns are identical at "
+            "all 2 declared thresholds in every namespace that predicts anything "
+            "(['molecular_function']), so the file carries one operating point written out "
+            "many times. That is the single-threshold table broadcast across the grid: it "
+            "re-selects nothing, every resample returns the same threshold, and the interval "
+            "would be the fixed-threshold one this operation refuses. Write the "
+            "reverse-cumulative curve per protein, or, if every predicted term really does "
+            "score above the top threshold, say so by re-running the evaluation on a grid "
+            "that reaches it."
+        )
