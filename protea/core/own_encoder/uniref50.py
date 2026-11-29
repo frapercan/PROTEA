@@ -34,6 +34,11 @@ against, the seed, the rule, both samples (file, accessions, sha256) and
 earlier entry of the ranking (never seen in UniRef50, whose clusters share no
 sequence) is left out and counted. The source guards refuse a release published
 after the cut or at the UniProt ceiling before a line is read.
+
+The pass says how far it went on standard error: every ``progress_seconds`` (300 by
+default) while the lines pass, the lines read, the entries parsed and kept and their
+rate, and the same counts with the time spent at the end of each phase (ranked, split,
+written), so a job its time limit stops still tells where it was and how fast.
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ import argparse
 import hashlib
 import heapq
 import sys
+import time
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date
 from pathlib import Path
@@ -51,7 +57,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from protea.core.embedding_bank.build import DEFAULT_SHARD_TOKENS, _md5, write_population
-from protea.core.file_stage import file_sha256
+from protea.core.file_stage import PROGRESS_SECONDS, file_sha256
 from protea.core.source_guards import (
     SourceGuardError,
     refuse_a_dated_source,
@@ -85,23 +91,59 @@ class Uniref50Refused(RuntimeError):
     """The release or the stream cannot give the declared sample; nothing is written."""
 
 
-def iter_representatives(lines: Iterable[str]) -> Iterator[tuple[str, str]]:
+class _Progress:
+    """How far a sample went: lines read, entries parsed and kept, their rate and the time."""
+
+    def __init__(self, every: float, size: int | None) -> None:
+        self.every, self.size = every, size
+        self.started = self.last = time.monotonic()
+        self.lines = self.entries = 0
+
+    def counted(self, lines: int, entries: int) -> None:
+        """The counts so far; a line once ``every`` seconds have passed since the last."""
+        self.lines, self.entries = lines, entries
+        if time.monotonic() - self.last >= self.every:
+            self.last = time.monotonic()
+            self.say("streaming")
+
+    def say(self, phase: str) -> None:
+        seconds = time.monotonic() - self.started
+        kept = self.entries if self.size is None else min(self.entries, self.size)
+        print(
+            f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {phase}: {self.lines:,} lines, "
+            f"{self.entries:,} entries, {kept:,} kept, "
+            f"{self.entries / max(seconds, 1e-9):,.0f} entries/s, {seconds:,.0f} s",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+def iter_representatives(
+    lines: Iterable[str], progress: _Progress | None = None
+) -> Iterator[tuple[str, str]]:
     """``(accession, sequence)`` of every entry: its id and its representative's sequence.
 
     An entry's first sequence line is its representative's (members carry none);
-    an entry without one is refused.
+    an entry without one is refused. ``progress`` is told the counts every 65,536 lines.
     """
     accession: str | None = None
     sequence: str | None = None
-    for line in lines:
+    count = entries = 0
+    for count, line in enumerate(lines, 1):
         if line.startswith('<entry id="'):
             if accession is not None:
+                entries += 1
                 yield accession, _held(accession, sequence)
             accession, sequence = line[11 : line.index('"', 11)], None
         elif line.startswith("<sequence ") and accession is not None and sequence is None:
             sequence = line[line.index(">") + 1 : line.index("</sequence>")]
+        if progress is not None and not count & 0xFFFF:
+            progress.counted(count, entries)
     if accession is not None:
+        entries += 1
         yield accession, _held(accession, sequence)
+    if progress is not None:
+        progress.lines, progress.entries = count, entries
 
 
 def _held(accession: str, sequence: str | None) -> str:
@@ -199,6 +241,7 @@ def prepare_pass(
     out: Path,
     sample: dict[str, Any],
     shard_tokens: int = DEFAULT_SHARD_TOKENS,
+    progress_seconds: float = PROGRESS_SECONDS,
 ) -> dict[str, Any]:
     """Declare the sample and write its population, its lists and ``prepare.json``.
 
@@ -214,7 +257,9 @@ def prepare_pass(
     if held_out < 1 or (training is not None and int(training) < 1):
         raise Uniref50Refused("both samples need at least one entry")
     size = None if training is None else held_out + int(training)
-    kept, read = select(iter_representatives(lines), int(sample["seed"]), size)
+    progress = _Progress(progress_seconds, size)
+    kept, read = select(iter_representatives(lines, progress), int(sample["seed"]), size)
+    progress.say("ranked")
     if len(kept) < (size or held_out + 1):
         raise Uniref50Refused(
             f"the stream holds {read} entries, too few for {held_out} held out and "
@@ -222,6 +267,7 @@ def prepare_pass(
         )
     chosen, repeated = _split(kept, held_out)
     del kept
+    progress.say("split")
     out.mkdir(parents=True, exist_ok=True)
     block = {
         **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
@@ -234,7 +280,9 @@ def prepare_pass(
     }
     pairs = [(md5, sequence) for md5, sequence, _ in chosen.values()]
     del chosen
-    return write_population(out, pairs, shard_tokens, {"photos": [], "uniref50": block})
+    record = write_population(out, pairs, shard_tokens, {"photos": [], "uniref50": block})
+    progress.say("written")
+    return record
 
 
 # Command line --------------------------------------------------------------------
@@ -259,6 +307,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--held-out", type=int, default=2_000)
     parser.add_argument("--training", type=_training, required=True)
     parser.add_argument("--shard-tokens", type=int, default=DEFAULT_SHARD_TOKENS)
+    parser.add_argument("--progress-seconds", type=float, default=PROGRESS_SECONDS)
     parser.add_argument("--revision", required=True)
     return parser
 
@@ -278,7 +327,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "revision": args.revision,
     }
     try:
-        record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens)
+        record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens, args.progress_seconds)
     except Uniref50Refused as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)
         return 2

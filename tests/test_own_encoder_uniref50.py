@@ -257,6 +257,19 @@ def test_the_command_line_reads_the_stream_on_stdin(
     assert uniref50.main(["--out", str(tmp_path / "a"), "--training", "5", *args]) == 2
 
 
+def test_the_pass_says_how_far_it_went_while_streaming_and_after_each_phase(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Enough lines for the stream's progress line, which is checked every 65,536 lines.
+    many = _entries(40_000)
+    prepare_pass(_filtered(many), tmp_path / "s", {**SAMPLE, "training": 5}, 2_000, 0.0)
+    said = capsys.readouterr().err.splitlines()
+    phases = [line.split()[1] for line in said]
+    assert phases[0] == "streaming:" and phases[-3:] == ["ranked:", "split:", "written:"]
+    assert "80,000 lines, 40,000 entries, 8 kept" in said[-1]  # 3 held out and 5 for training
+    assert all(" entries/s, " in line for line in said)
+
+
 # ---------------------------------------------------------------- the cluster stage
 
 
