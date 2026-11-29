@@ -24,6 +24,7 @@ LEX_SHA=9de26aa2bd7b475de542f354bbcb2458dc28947ba910f21e9fbee806a0bbf2dd
 PARITY=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/paridad/paridad-lexico-93k.json
 UNIREF=/mnt/home/users/bio_364_csic/fmperez/fscratch/uniref-2022_03/uniref2022_03.tar.gz
 UNIREF_MD5=d81da0822efa2f51246499978e4d3a04
+LINES=/mnt/home/users/bio_364_csic/fmperez/fscratch/uniref-2022_03/uniref50-2022_03.lines.gz
 SAMPLE=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/uniref50-2022_03-seed0
 OWN=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/own-encoder
 GPU="-p gpu_partition --gres=gpu:1 --constraint=b200"
@@ -38,11 +39,11 @@ decoder. Ship the code first, from the desktop:
 ## 1. The UniRef 2022_03 archive (login node)
 
 The UniRef50 FASTA converted on 2026-11-02 went in the cleanup of 2026-11-15, so the
-sample is read from the release's archive (189,698,335,699 bytes; the photos' fetch
-took 829 s in 16 parts). It needs 190 GB of scratch, which was at 0.77 TB of a 0.93 TB
-soft quota (1.40 TB hard limit) on 2026-11-28: the download takes it to about 0.96 TB,
-past the soft quota, which the file system tolerates only for its grace period. So the
-parts go as soon as the sample is placed (the end of step 2).
+sample is read from the release's archive again: 189,698,335,699 bytes (177 GiB) in 16
+parts (the photos' fetch took 829 s). fscratch held about 793 GiB of its 953 GiB soft
+quota on 2026-11-29 (1.40 TB hard limit), so the archive takes it past the soft quota,
+which the file system tolerates only for its grace period, until the parts are deleted
+at the end of step 2; the author approved crossing it for that time.
 
 ```bash
 nohup bash $JOBS/fetch_source.sh \
@@ -50,32 +51,58 @@ nohup bash $JOBS/fetch_source.sh \
   $UNIREF 189698335699 16 $UNIREF_MD5 nojoin > uniref-2022_03-fetch.log 2>&1 &
 ```
 
-## 2. The declared sample (one CPU job)
+## 2. The extract (one CPU job), then the parts go
 
-Seed 0, 2,000 held out, every other representative for training (`all`; a count
-instead gives a nested sample). The same archive streamed in 824 s in the photos'
-neighbours pass (job 3674234); ranking, sorting and writing 53.6 million sequences
-add minutes. The success line is `UNIREF50_SAMPLE_PREPARED`.
+The parts are read once, their md5 checked against the release's metalink, and only
+the lines the sample reads are kept: each UniRef50 entry's opening line and its
+representative's sequence (`LINE_FILTER`, anchored), compressed into `$LINES`, about
+10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256,
+the revision). No property line, GO terms among them, stays on the cluster. Every 5
+minutes the log gives the bytes read from the parts (`archive:`) and written to
+`$LINES` (`written:`) with their rates. The laboratory's one pass of the same archive
+took about 45 minutes (job 3448891, 2026-11-02), so the limit is two hours; if it stops
+the job (exit 143), the last `archive:` line gives the rate: submit again with two to
+three times the time it projects (a limit over two hours waits in the slower queue).
 
 ```bash
-sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 02:00:00 \
-  $JOBS/uniref50_prepare.sh $PY $CODE 211 2022-09-16 2022_03 2022-08-03 \
-  $UNIREF $UNIREF_MD5 $SAMPLE 0 2000 all 8000000 $REV
+sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 02:00:00 \
+  $JOBS/uniref50_extract.sh $PY $CODE 2022_03 $UNIREF $UNIREF_MD5 $LINES $REV
 ```
 
-Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, seed, rule,
-both lists' sha256); `entries` must be 53,625,855, the release note's count.
-
-Then free the scratch. Once the job's log holds `UNIREF50_SAMPLE_PREPARED` and its
-line `entries 53,625,855; ...` (both lines below), announce the deletion and delete
-the archive's parts; a later sample of the same release downloads them again.
+The success line is `UNIREF50_LINES_EXTRACTED $LINES sha256 <sha>`; that sha256 is
+`LINES_SHA256` below. Check it against the file and its record, then announce the
+deletion and delete the archive's parts. `$LINES` stays on fscratch for later samples
+(other seeds or sizes) without a new download.
 
 ```bash
-grep -E '^entries 53,625,855;|UNIREF50_SAMPLE_PREPARED' uniref50-prepare-<job>.log
+grep 'UNIREF50_LINES_EXTRACTED' uniref50-extract-<job>.log
+sha256sum $LINES
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["sha256"], r["archive_md5"])' $LINES.json
 rm -f $UNIREF.part*
 ```
 
-## 3. The cut pilot (one B200)
+## 3. The declared sample (one CPU job)
+
+Seed 0, 2,000 held out, every other representative for training (`all`; a count
+instead gives a nested sample), read from `$LINES`, whose sha256 must be
+`LINES_SHA256` and whose record must name it, the release and the module's filter.
+Measured on the desktop with five million entries, the pass reads, ranks and writes
+about 85,000 entries per second at 0.8 GB per million kept: about 11 minutes and
+43 GB for the 53.6 million of 2022_03, so one hour and 96G. Every 5 minutes the log
+gives the lines, entries and rate (`streaming:`), then each phase (`ranked:`,
+`split:`, `written:`). The success line is `UNIREF50_SAMPLE_PREPARED`.
+
+```bash
+sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 01:00:00 \
+  $JOBS/uniref50_prepare.sh $PY $CODE 211 2022-09-16 2022_03 2022-08-03 \
+  $LINES LINES_SHA256 $SAMPLE 0 2000 all 8000000 $REV
+```
+
+Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, the extract's
+lines and record, seed, rule, both lists' sha256); `entries` must be 53,625,855, the
+release note's count (the log's line `entries 53,625,855; ...`).
+
+## 4. The cut pilot (one B200)
 
 A slice of 8 shards spread over the sample, nothing written into the cut. The record
 `$SAMPLE/lexicon/lexico-93k/pilot-<job>.json` holds each slice's sequences and
@@ -88,7 +115,7 @@ sbatch $GPU -c 8 --mem=16G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
   $LEX_PT $LEX_SHA lexico-93k $REV pilot 8 50
 ```
 
-## 4. The full cut (one B200 job per range)
+## 5. The full cut (one B200 job per range)
 
 The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<job>.json`.
 One job per range, every one on a B200 (the manifest refuses a cut under two kinds of
@@ -100,7 +127,7 @@ sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
   $LEX_PT $LEX_SHA lexico-93k $REV cut FIRST LAST
 ```
 
-## 5. The cut's manifest (one CPU job)
+## 6. The cut's manifest (one CPU job)
 
 The cut alone, with every shard's sha256 and the counts of sequences, segments and
 residues; the success line is `LEXICON_BANK_COMPLETE lexico-93k sha256 <sha>`.
@@ -110,7 +137,7 @@ sbatch -c 2 --mem=8G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
   $LEX_PT $LEX_SHA lexico-93k $REV manifest $PARITY cut
 ```
 
-## 6. The training pilot (one B200)
+## 7. The training pilot (one B200)
 
 Ten minutes of training on the whole sample, the held-out loss every minute. Read in
 `$OWN/pretrained-uniref50/sample-<job>/own-encoder.json`: `load_seconds`,
@@ -122,7 +149,7 @@ sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAM
   lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 10
 ```
 
-## 7. The pretraining (one B200 job at a time)
+## 8. The pretraining (one B200 job at a time)
 
 `PLAN` is the total of training minutes, declared by the first job and kept by every
 job that resumes it (a job with another plan, seed, corpus, lexicon or start is
@@ -145,7 +172,7 @@ sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAM
 the lexicon's sha256, the plan, every job in `jobs` and the held-out curve point by
 point with the job that measured it.
 
-## 8. The fine-tune, only if needed (photos' bank)
+## 9. The fine-tune, only if needed (photos' bank)
 
 The members of photos 160, 177, 194 and 211, as the photos' bank read them (each
 photo checked against the bank's `prepare.json`):
@@ -181,7 +208,7 @@ sbatch $GPU -c 16 --mem=MEM -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BAN
   lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt 55 65 $OWN/pretrained-uniref50
 ```
 
-## 9. The vectors (photos' bank, either encoder)
+## 10. The vectors (photos' bank, either encoder)
 
 One shard first, then the rest; the job that leaves no shard missing writes
 `bank-<config>.json`. `ENC` is `$OWN/pretrained-uniref50` or `$OWN/fine-tuned-211`,
@@ -203,7 +230,7 @@ sbatch $GPU -c 8 --mem=16G -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK
   lexico-93k ENC $REV vectors SHA 1 156
 ```
 
-## 10. Fetch, register and load (the server)
+## 11. Fetch, register and load (the server)
 
 The configuration's id is derived from the weights' sha256; it names the manifest and
 the vectors' folder:
