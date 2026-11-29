@@ -19,7 +19,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from protea.core.calibration.maximum import Combination
+from protea.core.calibration.maximum import HOMOLOGY_KIND, Combination
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import (
@@ -49,7 +49,7 @@ def fit_entry(ctx: ApplyContext) -> dict[str, Any]:
 def homology_input(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
     """The raw homology set behind the homology sub-source's calibrated input."""
     entry = fit_entry(ctx)
-    label = entry["record"]["combination"]["roles"]["homology"]
+    label = entry["record"]["combination"]["labels_by_kind"][HOMOLOGY_KIND]
     inputs = (rows[label].get("meta") or {}).get("input_sets") or {}
     if len(inputs) != 1:
         raise CalibrationRefused(
@@ -117,7 +117,7 @@ class ApplyCalibratedMaximumOperation:
                 p.evaluation_set_id,
                 KINDS,
                 Path(tmp),
-                p.parity_check,
+                p.fitting_window_check,
             )
             entry = fit_entry(ctx)
             if sorted(p.inputs) != sorted(entry["sub_sources"]):
@@ -142,7 +142,7 @@ class ApplyCalibratedMaximumOperation:
             "rows_without_an_aspect": dropped,
             "restoration": moved,
             "rows": table.num_rows,
-            "parity_check": ctx.parity_check,
+            "fitting_window_check": ctx.fitting_window_check,
         }
         description = (
             f"Identity gate {ctx.registered.document['name']} ({entry['rule']}) applied to window "

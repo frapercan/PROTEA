@@ -103,14 +103,14 @@ def test_a_choices_digest_is_the_same_whatever_order_its_candidates_are_listed_i
 
     one = declared(["raw", "whiten", "centre"], ["raw", "whiten", "centre"])
     listed_otherwise = declared(["centre", "whiten", "raw"], ["raw", "whiten", "centre"])
-    assert one.digest() == listed_otherwise.digest()
+    assert one.choice_digest() == listed_otherwise.choice_digest()
     # The reference first, the others sorted by their canonical form, ids spelt canonically.
-    candidates = one.declaration()["candidates"]
+    candidates = one.choice_declaration()["candidates"]
     assert [c["label"] for c in candidates] == ["raw", "centre", "whiten"]
     assert candidates[0]["weights_id"] == ids["raw"]
     # The declared order breaks ties, so it is part of what was declared.
     reordered = declared(["raw", "whiten", "centre"], ["raw", "centre", "whiten"])
-    assert reordered.digest() != one.digest()
+    assert reordered.choice_digest() != one.choice_digest()
 
 
 class TestTheMethodGatePayload:

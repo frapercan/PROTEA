@@ -59,10 +59,10 @@ from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     FitWindow,
     Instance,
-    accretion_sets,
     fit_instance,
     fit_window,
     fitting_windows,
+    information_accretion_sets,
 )
 from protea.core.operations._calibration_payload import (
     FitRegimeCalibrationPayload,
@@ -312,7 +312,7 @@ class FitRegimeCalibrationOperation:
     ) -> OperationResult:
         p = FitRegimeCalibrationPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
-        accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
+        accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         certify_inputs(session, p.sources, windows)

@@ -106,7 +106,7 @@ def fitting_windows(session: Session, ids: Sequence[str]) -> list[EvaluationSet]
     return sorted(windows, key=lambda w: (ends[str(w.id)], str(w.id)))
 
 
-def accretion_sets(
+def information_accretion_sets(
     session: Session, windows: Sequence[EvaluationSet], ids: dict[str, str]
 ) -> dict[str, dict[str, Any]]:
     """Each fitting window's information-accretion set, refused unless the window may read it.
@@ -346,7 +346,7 @@ __all__ = [
     "FitWindow",
     "Instance",
     "WindowSide",
-    "accretion_sets",
+    "information_accretion_sets",
     "apply_side",
     "aspect_of_terms",
     "benchmark_pairs",

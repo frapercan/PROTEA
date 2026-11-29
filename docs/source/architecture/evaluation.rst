@@ -744,7 +744,7 @@ declared threshold per cell; they are kept as the out-of-fold artifact the level
 read. A reading of one arm (rung 5) is the same fit with one source and the cell as its
 only key. ``apply_regime_calibration`` applies the full maps to a window's declared
 targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
-of the fit's own fitting windows only as a declared parity check. One calibration is one
+of the fit's own fitting windows only as a declared check against the fit. One calibration is one
 method, whatever its name: the method's code is its weights kind with its content
 digest, and its weights are registered once per content.
 

@@ -20,7 +20,7 @@ set.
 A row whose stratum combination the fit never saw is mapped by the source's own map
 and counted. The same calibration on the same input and window again is a no-op. An
 apply on one of the fit's own fitting windows is refused unless the payload declares
-it a parity check (``parity_check``), which ``written_counts`` records.
+it a check against the fit (``fitting_window_check``), which ``written_counts`` records.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def apply_one(
         "rows_scored_by_the_source_map": source_mapped,
         "restoration": moved,
         "rows": table.num_rows,
-        "parity_check": ctx.parity_check,
+        "fitting_window_check": ctx.fitting_window_check,
     }
     description = (
         f"Source {label} of regime calibration {document['name']} applied to window {window}: "
@@ -155,7 +155,7 @@ class ApplyRegimeCalibrationOperation:
                 p.evaluation_set_id,
                 KINDS,
                 Path(tmp),
-                p.parity_check,
+                p.fitting_window_check,
             )
             refuse_other_inputs(ctx.registered.document, p.inputs)
             written = {

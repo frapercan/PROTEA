@@ -233,8 +233,8 @@ class PickOnFittingWindowsOperation:
         pick = pick_on_images(images, p.reference, p.order)
         result = {
             "choice": p.choice,
-            "choice_digest": p.digest(),
-            "declaration": p.declaration(),
+            "choice_digest": p.choice_digest(),
+            "choice_declaration": p.choice_declaration(),
             "pick": pick.document(),
             "candidates": {label: found.record for label, found in imaged.items()},
             "images": {image.label: dict(image.cells) for image in images},

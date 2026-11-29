@@ -35,9 +35,12 @@ from sqlalchemy.orm import Session
 
 from protea.core.calibration.artifacts import artifact_bytes, rows_of
 from protea.core.calibration.maximum import (
+    HOMOLOGY_KIND,
+    NEIGHBOUR_KIND,
     CombinationFit,
     fit_out_of_fold,
     maximum_of,
+    no_runner_up_shares,
     runner_up_shares,
     subset_rows,
     winner_shares,
@@ -49,10 +52,10 @@ from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     FitWindow,
     Instance,
-    accretion_sets,
     fit_instance,
     fit_window,
     fitting_windows,
+    information_accretion_sets,
 )
 from protea.core.operations._calibration_payload import FitCalibratedMaximumPayload
 from protea.core.operations._calibration_rows import AttributeReader, restored_scores
@@ -66,12 +69,12 @@ from protea.core.utils import contract_payload
 KIND = "calibrated_maximum"
 
 
-def roles(p: FitCalibratedMaximumPayload) -> dict[str, str]:
-    """The homology and neighbour sub-sources a comparator reads, by their kinds."""
+def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
+    """The labels of the homology and neighbour sub-sources a comparator reads, by kind."""
     by_kind = {s.kind: s.label for s in p.sources}
     if p.rule == "calibrated_maximum":
         return {}
-    return {"homology": by_kind["homology_vote"], "neighbour": by_kind["nearest_neighbour"]}
+    return {kind: by_kind[kind] for kind in (HOMOLOGY_KIND, NEIGHBOUR_KIND)}
 
 
 def sub_sources(
@@ -124,7 +127,7 @@ class MaximumContext:
 
 def homology_set(ctx: MaximumContext, window: str) -> str:
     """The homology sub-source's raw set on a fitting window, as its calibration recorded it."""
-    label = roles(ctx.p)["homology"]
+    label = labels_by_kind(ctx.p)[HOMOLOGY_KIND]
     lower = ctx.subs[label]
     inner = str(next(s for s in ctx.p.sources if s.label == label).fit_inputs.label_in_weights)
     inputs = (
@@ -189,6 +192,7 @@ def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[s
         cells = rows.cells[fitting]
         out["winner_shares"] = winner_shares(rows.matrix, cells, winner[fitting])
         out["runner_up_shares"] = runner_up_shares(rows.matrix, cells, runner[fitting])
+        out["no_runner_up_shares"] = no_runner_up_shares(cells, runner[fitting])
     return out
 
 
@@ -226,7 +230,7 @@ def fit_rule(ctx: MaximumContext, parts: list[WindowPart], workdir: Path) -> tup
     fitting = np.concatenate([part.fitting for part in parts])
     folds = np.concatenate([part.folds for part in parts])
     fitted = fit_out_of_fold(
-        ctx.p.rule, rows, (labels, folds, fitting), roles(ctx.p), ctx.p.folds.count
+        ctx.p.rule, rows, (labels, folds, fitting), labels_by_kind(ctx.p), ctx.p.folds.count
     )
     scores: dict[str, pa.Table] = {}
     tables: list[pa.Table] = []
@@ -275,7 +279,7 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
                 "digest": instance.folds.digest,
             },
             "fit_windows": sorted(p.fit_windows),
-            "sources": [{"label": s.label, "kind": s.kind} for s in p.sources],
+            "sub_sources": [{"label": s.label, "kind": s.kind} for s in p.sources],
         },
         "instance": {
             "release": instance.cut.release,
@@ -318,7 +322,7 @@ class FitCalibratedMaximumOperation:
     ) -> OperationResult:
         p = FitCalibratedMaximumPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
-        accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
+        accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         subs = sub_sources(session, store, p, instance)
@@ -354,4 +358,4 @@ class FitCalibratedMaximumOperation:
         return OperationResult(result=result)
 
 
-__all__ = ["KIND", "FitCalibratedMaximumOperation", "roles", "sub_sources"]
+__all__ = ["KIND", "FitCalibratedMaximumOperation", "labels_by_kind", "sub_sources"]

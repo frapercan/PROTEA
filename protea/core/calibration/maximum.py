@@ -69,6 +69,11 @@ class SourceMatrix:
         return self.scores[:, self.labels.index(label)]
 
 
+#: The sub-source kinds a two-source comparator reads, as a fit names their labels.
+HOMOLOGY_KIND = "homology_vote"
+NEIGHBOUR_KIND = "nearest_neighbour"
+
+
 def maximum_of(matrix: SourceMatrix) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``P = max`` per row, the winner's column and the runner-up's (-1 when one source proposes)."""
     ranked = np.where(matrix.proposed, matrix.scores, -1.0)
@@ -151,11 +156,11 @@ class Combination:
     rule: str
     alphas: dict[str, float]
     cell_maps: dict[str, StepFunction]
-    roles: dict[str, str] = field(default_factory=dict)
+    labels_by_kind: dict[str, str] = field(default_factory=dict)
 
     def combine(self, rows: CombinationRows) -> np.ndarray:
         """The rule's score per row, before the per-cell recalibration."""
-        return combined(self.rule, rows, self.roles, self.alphas)
+        return combined(self.rule, rows, self.labels_by_kind, self.alphas)
 
     def recalibrate(self, rows: CombinationRows, raw: np.ndarray) -> np.ndarray:
         """Each row's combined score through its cell's map; a cell never fitted keeps it."""
@@ -173,7 +178,7 @@ class Combination:
     def document(self) -> dict[str, Any]:
         return {
             "rule": self.rule,
-            "roles": dict(self.roles),
+            "labels_by_kind": dict(self.labels_by_kind),
             "alphas": dict(self.alphas),
             "cell_maps": {cell: m.document() for cell, m in sorted(self.cell_maps.items())},
         }
@@ -186,18 +191,22 @@ class Combination:
             cell_maps={
                 cell: StepFunction.from_document(m) for cell, m in document["cell_maps"].items()
             },
-            roles=dict(document.get("roles") or {}),
+            labels_by_kind=dict(document.get("labels_by_kind") or {}),
         )
 
 
 def combined(
-    rule: str, rows: CombinationRows, roles: dict[str, str], alphas: dict[str, float]
+    rule: str, rows: CombinationRows, labels_by_kind: dict[str, str], alphas: dict[str, float]
 ) -> np.ndarray:
-    """The rule's score per row. ``roles`` names the ``homology`` and ``neighbour`` columns."""
+    """The rule's score per row.
+
+    ``labels_by_kind`` names the columns of the ``homology_vote`` and the
+    ``nearest_neighbour`` sub-sources a comparator reads.
+    """
     if rule == "calibrated_maximum":
         return maximum_of(rows.matrix)[0]
-    neighbour = rows.matrix.column(roles["neighbour"])
-    homology = rows.matrix.column(roles["homology"])
+    neighbour = rows.matrix.column(labels_by_kind[NEIGHBOUR_KIND])
+    homology = rows.matrix.column(labels_by_kind[HOMOLOGY_KIND])
     if rule == "identity_weighted_mix":
         return identity_weighted_mix(neighbour, homology, rows.idbar)
     if rule == "homology_then_neighbour_cascade":
@@ -221,7 +230,7 @@ def subset_rows(rows: CombinationRows, keep: np.ndarray) -> CombinationRows:
 
 
 def fit_combination(
-    rule: str, rows: CombinationRows, labels: np.ndarray, roles: dict[str, str]
+    rule: str, rows: CombinationRows, labels: np.ndarray, labels_by_kind: dict[str, str]
 ) -> Combination:
     """The rule fitted on ``rows`` (fitting rows only): its ``alpha`` per aspect and its cell maps."""
     alphas: dict[str, float] = {}
@@ -229,16 +238,18 @@ def fit_combination(
         for aspect in np.unique(rows.aspects):
             mine = rows.aspects == aspect
             alphas[str(aspect)] = fit_convex_alpha(
-                rows.matrix.column(roles["neighbour"])[mine],
-                rows.matrix.column(roles["homology"])[mine],
+                rows.matrix.column(labels_by_kind[NEIGHBOUR_KIND])[mine],
+                rows.matrix.column(labels_by_kind[HOMOLOGY_KIND])[mine],
                 labels[mine],
             )
-    raw = combined(rule, rows, roles, alphas)
+    raw = combined(rule, rows, labels_by_kind, alphas)
     maps = {
         str(cell): fit_isotonic(raw[rows.cells == cell], labels[rows.cells == cell])
         for cell in np.unique(rows.cells)
     }
-    return Combination(rule=rule, alphas=alphas, cell_maps=maps, roles=dict(roles))
+    return Combination(
+        rule=rule, alphas=alphas, cell_maps=maps, labels_by_kind=dict(labels_by_kind)
+    )
 
 
 @dataclass(frozen=True)
@@ -257,7 +268,7 @@ def fit_out_of_fold(
     rule: str,
     rows: CombinationRows,
     target: tuple[np.ndarray, np.ndarray, np.ndarray],
-    roles: dict[str, str],
+    labels_by_kind: dict[str, str],
     count: int,
 ) -> CombinationFit:
     """Fit ``rule`` per outer fold on the fitting rows, and score each scoring row out of fold.
@@ -269,7 +280,9 @@ def fit_out_of_fold(
     fit_rows, fit_labels, fit_folds = subset_rows(rows, keep), labels[keep], folds[keep]
 
     def fit(indices: np.ndarray, _: None) -> Combination:
-        return fit_combination(rule, subset_rows(fit_rows, indices), fit_labels[indices], roles)
+        return fit_combination(
+            rule, subset_rows(fit_rows, indices), fit_labels[indices], labels_by_kind
+        )
 
     nested = nested_cross_validated(fit_folds, lambda _training: None, fit, count=count)
     out = nested.out_of_fold(folds, lambda model, idx: model(subset_rows(rows, idx)))
@@ -287,28 +300,27 @@ def winner_shares(
     return out
 
 
-#: The share of a cell's rows that only one sub-source proposes, so none is runner-up.
-NO_RUNNER_UP = "no_runner_up"
-
-
 def runner_up_shares(
     matrix: SourceMatrix, cells: np.ndarray, runner: np.ndarray
 ) -> dict[str, dict[str, float]]:
-    """Per cell, the share of rows each sub-source is runner-up in, and of rows with none."""
-    out = winner_shares(matrix, cells, runner)
-    for cell in out:
-        out[cell][NO_RUNNER_UP] = float((runner[cells == cell] < 0).mean())
-    return out
+    """Per cell, the share of rows each sub-source is runner-up in, by sub-source label."""
+    return winner_shares(matrix, cells, runner)
+
+
+def no_runner_up_shares(cells: np.ndarray, runner: np.ndarray) -> dict[str, float]:
+    """Per cell, the share of rows only one sub-source proposes, so none is runner-up."""
+    return {str(cell): float((runner[cells == cell] < 0).mean()) for cell in np.unique(cells)}
 
 
 __all__ = [
     "CASCADE_EVALUE",
     "CONVEX_ALPHA_GRID",
     "CONVEX_THRESHOLDS",
+    "HOMOLOGY_KIND",
     "IDENTITY_MIX_ALPHA",
     "IDENTITY_MIX_K",
     "IDENTITY_MIX_TOP",
-    "NO_RUNNER_UP",
+    "NEIGHBOUR_KIND",
     "RULES",
     "TWO_SOURCE_RULES",
     "Combination",
@@ -324,6 +336,7 @@ __all__ = [
     "fit_out_of_fold",
     "identity_weighted_mix",
     "maximum_of",
+    "no_runner_up_shares",
     "runner_up_shares",
     "subset_rows",
     "top_identity_mean",

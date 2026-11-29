@@ -176,7 +176,7 @@ def register_fit(
     existing = (
         session.execute(
             select(ModelWeights)
-            .where(ModelWeights.kind == kind, ModelWeights.meta["content_sha256"].astext == digest)
+            .where(ModelWeights.kind == kind, ModelWeights.meta["content_digest"].astext == digest)
             .order_by(ModelWeights.created_at, ModelWeights.id)
             .limit(1)
         )
@@ -196,7 +196,7 @@ def register_fit(
         description=str(document["description"]),
         meta={
             "declared_thresholds": document.get("declared_thresholds") or {},
-            "content_sha256": digest,
+            "content_digest": digest,
         },
         trained_on_annotation_set_id=uuid.UUID(str(document["trained_on_annotation_set_id"])),
     )

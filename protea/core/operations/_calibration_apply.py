@@ -44,21 +44,21 @@ class ApplyContext:
     declared: DeclaredTargets
     method: Method
     store: Any
-    parity_check: bool = False
+    fitting_window_check: bool = False
 
 
-def refuse_unless_parity_declared(document: dict[str, Any], window: str, declared: bool) -> None:
-    """An apply on one of the fit's own fitting windows is a parity check, declared as one."""
+def refuse_undeclared_fitting_window(document: dict[str, Any], window: str, declared: bool) -> None:
+    """An apply on one of the fit's own fitting windows is a check against the fit, declared."""
     own = window in (document.get("fit_windows") or ())
     if own and not declared:
         raise CalibrationRefused(
             f"window {window} is one of the fit's own fitting windows; an apply there checks the "
-            "apply against its fit, and is declared as such (parity_check)"
+            "apply against its fit, and is declared as such (fitting_window_check)"
         )
     if declared and not own:
         raise CalibrationRefused(
-            f"a parity check applies a fit on one of its own fitting windows, and window "
-            f"{window} is not one of {document.get('fit_windows')}"
+            f"a fitting-window check applies a fit on one of its own fitting windows, and "
+            f"window {window} is not one of {document.get('fit_windows')}"
         )
 
 
@@ -68,19 +68,19 @@ def open_apply(
     window_id: str,
     kinds: Sequence[str],
     workdir: Path,
-    parity_check: bool = False,
+    fitting_window_check: bool = False,
 ) -> ApplyContext:
     """The fit's weights (verified), the window's t0 side on its declared targets, the method.
 
     An apply on one of the fit's own fitting windows is refused unless it declares
-    itself a parity check (:func:`refuse_unless_parity_declared`).
+    itself a fitting-window check (:func:`refuse_undeclared_fitting_window`).
     """
     store = records.calibration_store()
     registered = records.read_fit(session, store, weights_id, kinds)
-    refuse_unless_parity_declared(registered.document, str(window_id), parity_check)
+    refuse_undeclared_fitting_window(registered.document, str(window_id), fitting_window_check)
     side, declared = apply_side(session, window_id, workdir)
     method = records.fitted_method(session, registered)
-    return ApplyContext(registered, side, declared, method, store, parity_check)
+    return ApplyContext(registered, side, declared, method, store, fitting_window_check)
 
 
 def input_row(session: Session, side: WindowSide, set_id: str) -> dict[str, Any]:
@@ -179,6 +179,6 @@ __all__ = [
     "input_keys",
     "input_row",
     "open_apply",
-    "refuse_unless_parity_declared",
+    "refuse_undeclared_fitting_window",
     "window_input",
 ]

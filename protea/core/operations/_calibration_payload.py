@@ -230,15 +230,15 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
 class ApplyPayload(ProteaPayload, frozen=True):
     """An apply: the weights applied, the window applied to and its inputs by label.
 
-    ``parity_check`` declares an apply on one of the fit's own fitting windows, which
-    is refused otherwise: such a set checks the apply against its fit and is never
+    ``fitting_window_check`` declares an apply on one of the fit's own fitting windows,
+    which is refused otherwise: such a set checks the apply against its fit and is never
     scored there (the evaluator's guard refuses it).
     """
 
     calibration_weights_id: str
     evaluation_set_id: str
     inputs: Annotated[dict[str, str], Field(min_length=1)]
-    parity_check: bool = False
+    fitting_window_check: bool = False
 
     @field_validator("calibration_weights_id", "evaluation_set_id")
     @classmethod
@@ -309,7 +309,7 @@ class PickOnFittingWindowsPayload(ProteaPayload, frozen=True):
             raise ValueError(f"{value!r} is not a choice; the choices are {sorted(CHOICE_RUNGS)}")
         return value
 
-    def declaration(self) -> dict[str, Any]:
+    def choice_declaration(self) -> dict[str, Any]:
         """The choice as declared, in one canonical form whatever order it was listed in.
 
         Its name; the reference's candidate first, then the others sorted by their
@@ -335,9 +335,9 @@ class PickOnFittingWindowsPayload(ProteaPayload, frozen=True):
             "order": list(self.order),
         }
 
-    def digest(self) -> str:
+    def choice_digest(self) -> str:
         """The sha256 of the canonical declaration's JSON: one of the keys "once per choice" reads."""
-        blob = json.dumps(self.declaration(), sort_keys=True, separators=(",", ":"))
+        blob = json.dumps(self.choice_declaration(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode()).hexdigest()
 
     @model_validator(mode="after")

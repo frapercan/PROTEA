@@ -39,8 +39,8 @@ from protea.core.calibration.maximum import (
     fit_convex_alpha,
     fit_out_of_fold,
     identity_weighted_mix,
-    NO_RUNNER_UP,
     maximum_of,
+    no_runner_up_shares,
     runner_up_shares,
     top_identity_mean,
     winner_shares,
@@ -68,9 +68,8 @@ class TestTheMaximumAndItsComparators:
         shares = winner_shares(matrix, cells, winner)
         assert shares["NK:BPO"] == pytest.approx({"homology": 1 / 3, "ours": 2 / 3})
         second = runner_up_shares(matrix, cells, runner)
-        assert second["NK:BPO"] == pytest.approx(
-            {"homology": 1 / 3, "ours": 1 / 3, NO_RUNNER_UP: 1 / 3}
-        )
+        assert second["NK:BPO"] == pytest.approx({"homology": 1 / 3, "ours": 1 / 3})
+        assert no_runner_up_shares(cells, runner) == pytest.approx({"NK:BPO": 1 / 3})
 
     def test_the_identity_weighted_mix_is_interlabelgos_formula(self) -> None:
         assert top_identity_mean([0.9, 0.2, 0.8, 0.7, 0.6, 0.5]) == pytest.approx(0.7)

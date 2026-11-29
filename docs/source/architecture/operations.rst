@@ -2737,11 +2737,11 @@ source was fitted on is refused (its sets at the fitting windows and the set giv
 held to one arm), as is a calibrated input not applied from the lower level the fit read
 under its label, and a set the coverage guarantee wrote. The same calibration on the
 same input and window again is a no-op. On one of the fit's own fitting windows the
-apply is refused unless the payload declares it a parity check, which ``written_counts``
+apply is refused unless the payload declares it a check against the fit, which ``written_counts``
 records; such a set is never scored there.
 
 Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` (one set per
-source of the fit, by its label) and ``parity_check`` (false by default).
+source of the fit, by its label) and ``fitting_window_check`` (false by default).
 
 
 fit_calibrated_maximum
@@ -2756,13 +2756,18 @@ out-of-fold artifact of the calibration adopted for it (``out_of_fold_weights_id
 maximum over the sub-sources, its winner and runner-up recorded) or a literature
 comparator: ``identity_weighted_mix`` (InterLabelGO+), ``homology_then_neighbour_cascade``
 (Schutze et al.) or ``convex_mix_per_aspect`` (DeepGOPlus), which read one
-``homology_vote`` and one ``nearest_neighbour`` source. The combination is recalibrated per
-cell out of fold on the shared folds, restored, kept as the out-of-fold artifact and pooled
-into the declared threshold per cell. The document records the per-cell maps and their
-shift, the mix's alpha per fold, and the share of rows each sub-source wins and is
-runner-up in per cell. The identity-weighted mix reads ``IDbar``, the mean of the
-target's five largest global identities over the cut's hits (a twin at 1), and the
-cascade the best e-value of the homology vote's best voters.
+``homology_vote`` and one ``nearest_neighbour`` source (the combination's
+``labels_by_kind``). The combination is recalibrated per cell out of fold on the shared
+folds, restored, kept as the out-of-fold artifact (its one source labelled
+``calibrated_maximum``, never by the fit's name, so the same maximum under another name is
+one weights row and one method) and pooled into the declared threshold per cell. The
+document records the per-cell maps and their shift, the mix's alpha per fold, and per
+cell the share of rows each sub-source wins (``winner_shares``) and is runner-up in
+(``runner_up_shares``), with the share only one sub-source proposes
+(``no_runner_up_shares``). The identity-weighted mix reads ``IDbar``, the mean of the
+target's five largest global identities over its hits held by a donor at the homology
+arm's level (a twin at 1), and the cascade the best e-value of the homology vote's best
+voters.
 
 Payload fields: ``name``, ``fit_windows``, ``sources`` (as ``fit_regime_calibration``'s,
 through ``out_of_fold_weights_id``), ``rule``, ``folds``, ``information_accretion_set_ids``.
@@ -2778,7 +2783,7 @@ the label the fit read; any other set, and a set the coverage guarantee wrote, i
 refused. Every (target, term) a sub-source proposes is combined by the fit's rule,
 recalibrated by the cell's map, restored and written as one compact set recording every
 input. Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and
-``parity_check``, as ``apply_regime_calibration``'s.
+``fitting_window_check``, as ``apply_regime_calibration``'s.
 
 
 apply_coverage_guarantee

@@ -223,13 +223,13 @@ def _apply(
     window: EvaluationSet,
     weights: str,
     inputs: dict[str, str],
-    parity_check: bool = False,
+    fitting_window_check: bool = False,
 ) -> dict[str, Any]:
     payload = {
         "calibration_weights_id": weights,
         "evaluation_set_id": str(window.id),
         "inputs": inputs,
-        "parity_check": parity_check,
+        "fitting_window_check": fitting_window_check,
         "_job_id": str(make_job(pg, "apply_regime_calibration")),
     }
     return ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
@@ -241,10 +241,10 @@ def _applied(
     weights: str,
     label: str,
     source: str,
-    parity_check: bool = False,
+    fitting_window_check: bool = False,
 ) -> str:
     """The set a one-source apply wrote on ``window``."""
-    result = _apply(pg, window, weights, {label: source}, parity_check)
+    result = _apply(pg, window, weights, {label: source}, fitting_window_check)
     pg.commit()
     return str(result["sets"][label]["prediction_set_id"])
 
@@ -360,9 +360,9 @@ def test_the_guard_follows_a_sets_inputs(pg: Session, world: CalibrationWorld) -
     assert clean is not None
     refuse_uncertifiable_encoding(pg, clean, selection)
     first = world.fitting[0]
-    # On one of its own fitting windows a fit is applied only as a declared parity check,
-    # and a parity check is applied on a fitting window only.
-    with pytest.raises(CalibrationRefused, match="declared as such .parity_check."):
+    # On one of its own fitting windows a fit is applied only as a declared check against
+    # the fit, and such a check is applied on a fitting window only.
+    with pytest.raises(CalibrationRefused, match="declared as such .fitting_window_check."):
         _apply(pg, first, weights, {"term-frequency": sets[str(first.id)]})
     pg.rollback()
     with pytest.raises(CalibrationRefused, match="is not one of"):
@@ -370,8 +370,8 @@ def test_the_guard_follows_a_sets_inputs(pg: Session, world: CalibrationWorld) -
     pg.rollback()
     in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)], True)
     checked = pg.get(PredictionSet, uuid.UUID(in_sample))
-    assert checked is not None and checked.meta["written_counts"]["parity_check"] is True
-    assert clean.meta["written_counts"]["parity_check"] is False
+    assert checked is not None and checked.meta["written_counts"]["fitting_window_check"] is True
+    assert clean.meta["written_counts"]["fitting_window_check"] is False
     raw = pg.get(PredictionSet, uuid.UUID(sets[str(first.id)]))
     assert raw is not None
     reader = PredictionSet(
@@ -746,7 +746,7 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
     result = PickOnFittingWindowsOperation().execute(pg, payload, emit=_quiet).result
     assert result["pick"]["picked"] == "a" and result["pick"]["reference_stays"]
     assert result["choice"] == "search_space_transform" and len(result["choice_digest"]) == 64
-    assert [c["label"] for c in result["declaration"]["candidates"]] == ["a", "b"]
+    assert [c["label"] for c in result["choice_declaration"]["candidates"]] == ["a", "b"]
     assert np.allclose(list(result["images"]["a"].values()), list(result["images"]["b"].values()))
     job = Job(
         operation="pick_on_fitting_windows",
