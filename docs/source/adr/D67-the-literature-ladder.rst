@@ -1,7 +1,7 @@
 ADR-D67: The literature ladder: one instrument, two instances, a toy before the corpus
 ======================================================================================
 
-:Status: Proposed (2026-11-27).
+:Status: Accepted (2026-11-29, the author: "Me parece perfecto"), as proposed on 2026-11-27.
 :Date: 2026-11-27
 :Author: Francisco Miguel Perez Canales
 :Phase: experimentation restart (the literature ladder)
