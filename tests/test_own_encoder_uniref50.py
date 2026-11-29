@@ -47,7 +47,7 @@ SAMPLE = {
     "cut_release": 211,
     "cut_date": "2022-09-16",
     "archive_md5": "0" * 32,
-    "extract": {
+    "lines": {
         "file": "lines.gz",
         "sha256": "1" * 64,
         "line_counts": {"<entry id=": 30, "<sequence ": 30},
@@ -253,7 +253,7 @@ def test_the_lexicon_cut_runs_over_the_sample_unchanged(
     assert cut_rows == 13
 
 
-def _extract_record(path: Path, **change: Any) -> Path:
+def _lines_record(path: Path, **change: Any) -> Path:
     """An extract's record as uniref50_extract.sh writes it."""
     record = {
         "pass": "extract",
@@ -285,7 +285,7 @@ def test_lines_that_do_not_count_as_their_extract_did_are_refused_before_anythin
     tmp_path: Path,
 ) -> None:
     fewer = {"<entry id=": 30, "<sequence ": 29}  # one sequence line short of what is read
-    declared = {**SAMPLE, "extract": {**SAMPLE["extract"], "line_counts": fewer}}
+    declared = {**SAMPLE, "lines": {**SAMPLE["lines"], "line_counts": fewer}}
     with pytest.raises(Uniref50Refused, match="the lines read count"):
         prepare_pass(_filtered(), tmp_path / "out", declared)
     assert not (tmp_path / "out").exists()
@@ -294,16 +294,16 @@ def test_lines_that_do_not_count_as_their_extract_did_are_refused_before_anythin
 def test_the_command_line_reads_an_extracts_lines_on_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    record = _extract_record(tmp_path / "lines.gz.json")
+    record = _lines_record(tmp_path / "lines.gz.json")
     args = ["--release", "2022_03", "--published", "2022-08-03", "--cut-release", "211"]
     args += ["--cut-date", "2022-09-16", "--held-out", "3", "--revision", "r"]
-    args += ["--extract-record", str(record), "--extract-sha256", "1" * 64]
+    args += ["--lines-record", str(record), "--lines-sha256", "1" * 64]
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(_filtered())))
     assert uniref50.main(["--out", str(tmp_path / "a"), "--training", "all", *args]) == 0
     assert "held out 3, training 27" in capsys.readouterr().out
     block = read_record(tmp_path / "a" / "prepare.json")["uniref50"]
     assert block["archive_md5"] == "0" * 32
-    assert block["extract"] == {
+    assert block["lines"] == {
         "file": "lines.gz",
         "sha256": "1" * 64,
         "line_counts": {"<entry id=": 30, "<sequence ": 30},
@@ -326,13 +326,13 @@ def test_the_command_line_reads_an_extracts_lines_on_stdin(
         ({"line_counts": {"<entry id=": 30}}, "not one per prefix"),
     ],
 )
-def test_lines_whose_record_is_not_the_declared_extract_are_refused(
+def test_lines_whose_record_is_not_the_declared_lines_are_refused(
     tmp_path: Path, change: dict[str, Any], says: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    record = _extract_record(tmp_path / "lines.gz.json", **change)
+    record = _lines_record(tmp_path / "lines.gz.json", **change)
     args = ["--out", str(tmp_path / "a"), "--release", "2022_03", "--published", "2022-08-03"]
     args += ["--cut-release", "211", "--cut-date", "2022-09-16", "--training", "all"]
-    args += ["--extract-record", str(record), "--extract-sha256", "1" * 64, "--revision", "r"]
+    args += ["--lines-record", str(record), "--lines-sha256", "1" * 64, "--revision", "r"]
     assert uniref50.main(args) == 2
     assert says in capsys.readouterr().err and not (tmp_path / "a").exists()
 
@@ -343,7 +343,7 @@ def test_the_pass_says_how_far_it_went_while_streaming_and_after_each_phase(
     # Enough lines for the stream's progress line, which is checked every 65,536 lines.
     many = _entries(40_000)
     counted = {"<entry id=": 40_000, "<sequence ": 40_000}
-    declared = {**SAMPLE, "training": 5, "extract": {**SAMPLE["extract"], "line_counts": counted}}
+    declared = {**SAMPLE, "training": 5, "lines": {**SAMPLE["lines"], "line_counts": counted}}
     prepare_pass(_filtered(many), tmp_path / "s", declared, 2_000, 0.0)
     said = capsys.readouterr().err.splitlines()
     phases = [line.split()[1] for line in said]
@@ -484,7 +484,7 @@ def test_two_extracts_by_two_compressors_compare_by_their_uncompressed_lines(
     args += [two["sha256"], str(sample), "0", "3", "10", "2000", "rev"]
     done = _script("uniref50_prepare.sh", *args, path=f"{shim}{os.pathsep}")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert read_record(sample / "prepare.json")["uniref50"]["extract"]["sha256"] == two["sha256"]
+    assert read_record(sample / "prepare.json")["uniref50"]["lines"]["sha256"] == two["sha256"]
 
 
 def test_the_extract_keeps_lines_whose_archive_is_not_the_releases_out_of_use(
@@ -512,8 +512,8 @@ def test_the_sample_reads_the_extracted_lines_and_is_placed_once_they_hash(tmp_p
     digest = file_sha256(out / "prepare.json")
     assert f"UNIREF50_SAMPLE_PREPARED {out} prepare.json sha256 {digest}" in done.stdout
     block = read_record(out / "prepare.json")["uniref50"]
-    assert block["archive_md5"] == md5 and block["extract"]["sha256"] == sha
-    assert block["extract"]["record_sha256"] == file_sha256(Path(f"{lines}.json"))
+    assert block["archive_md5"] == md5 and block["lines"]["sha256"] == sha
+    assert block["lines"]["record_sha256"] == file_sha256(Path(f"{lines}.json"))
     assert (out / "held-out-accessions.txt").read_text().split() == sorted(_ranked()[:3])
     assert " lines: " in done.stderr and " written: " in done.stderr  # the progress lines
     again = _sample(lines, sha, out)

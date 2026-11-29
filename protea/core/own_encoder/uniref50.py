@@ -10,7 +10,7 @@ once and keeps only the lines :data:`LINE_FILTER` passes (each entry's opening l
 and its representative's sequence, so no property of an entry, its GO terms among
 them, is kept), compressed, with a record of the archive's md5, the filter, the
 lines' sha256 and the code's revision. This pass reads those lines on stdin, from the
-extract whose record it is given (``--extract-record``: refused unless it names the
+extract whose record it is given (``--lines-record``: refused unless it names the
 declared sha256, the release and this module's filter), and ranks the entries:
 
 - every entry by ``blake2b("<seed>:<accession>", digest_size=8)`` read as a
@@ -33,8 +33,8 @@ It writes, in ``--out``:
 
 ``prepare.json`` holds ``photos`` empty and the block ``uniref50``: the release,
 its publication date, the instance's cut, the archive's md5 the extract checked its
-stream against, the extract (its lines' file, sha256 and counts, its record's name
-and sha256), the seed, the rule, both samples (file, accessions, sha256 and the size
+stream against, the lines (their file, sha256 and counts, their record's name and
+sha256), the seed, the rule, both samples (file, accessions, sha256 and the size
 requested: a count, or ``all``) and ``accessions.parquet``'s sha256. A
 representative's sequence already taken by an earlier entry of the ranking (never
 seen in UniRef50, whose clusters share no sequence) is left out and counted. The source guards refuse a release published
@@ -220,8 +220,8 @@ def _split(
     return chosen, repeated
 
 
-def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str, Any]:
-    """The archive's md5 and the extract's block, from the record of the lines read.
+def _declared_lines(record_path: Path, release: str, sha256: str) -> dict[str, Any]:
+    """The archive's md5 and the lines' block, from the record of the lines read.
 
     Refused unless the record is an extract's, of ``release``, of the archive's
     uniref50 member (both names it read start with ``uniref50``), filtered by this
@@ -248,10 +248,10 @@ def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str,
     if set(record.get("line_counts") or {}) != set(LINE_PREFIXES):
         problems.append(f"line_counts is {record.get('line_counts')!r}, not one per prefix")
     if problems:
-        raise Uniref50Refused(f"the extract's record {record_path.name}: {'; '.join(problems)}")
+        raise Uniref50Refused(f"the lines' record {record_path.name}: {'; '.join(problems)}")
     return {
         "archive_md5": record["archive_md5"],
-        "extract": {
+        "lines": {
             "file": record["file"],
             "sha256": record["sha256"],
             "line_counts": record["line_counts"],
@@ -308,7 +308,7 @@ def prepare_pass(
 
     ``sample`` holds ``release`` and ``published`` (the UniProt release and its
     date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5`` and
-    ``extract`` (the extract the lines come from, with the lines it counted by each of
+    ``lines`` (the extract's lines that are read, with the lines it counted by each of
     :data:`LINE_PREFIXES`: lines read that count otherwise are refused before anything
     is written), ``seed``, ``held_out`` and ``training`` (a count, or None for every
     other entry) and ``revision``.
@@ -323,10 +323,10 @@ def prepare_pass(
     progress = _Progress(progress_seconds, size)
     kept, read = select(iter_representatives(lines, progress), int(sample["seed"]), size)
     progress.say("ranked")
-    if progress.line_counts != sample["extract"]["line_counts"]:
+    if progress.line_counts != sample["lines"]["line_counts"]:
         raise Uniref50Refused(
-            f"the lines read count {progress.line_counts} by prefix, their extract's record "
-            f"{sample['extract']['line_counts']}"
+            f"the lines read count {progress.line_counts} by prefix, their record "
+            f"{sample['lines']['line_counts']}"
         )
     if len(kept) < (size or held_out + 1):
         raise Uniref50Refused(
@@ -343,7 +343,7 @@ def prepare_pass(
     samples["training"]["requested"] = "all" if training is None else int(training)
     block = {
         **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
-        **{k: sample[k] for k in ("archive_md5", "extract", "seed", "revision")},
+        **{k: sample[k] for k in ("archive_md5", "lines", "seed", "revision")},
         "entries": read,
         "rule": RULE,
         **samples,
@@ -374,8 +374,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--published", required=True)
     parser.add_argument("--cut-release", type=int, required=True)
     parser.add_argument("--cut-date", required=True)
-    parser.add_argument("--extract-record", type=Path, required=True)
-    parser.add_argument("--extract-sha256", required=True)
+    parser.add_argument("--lines-record", type=Path, required=True)
+    parser.add_argument("--lines-sha256", required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--held-out", type=int, default=2_000)
     parser.add_argument("--training", type=_training, required=True)
@@ -399,7 +399,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "revision": args.revision,
     }
     try:
-        sample |= _declared_extract(args.extract_record, args.release, args.extract_sha256)
+        sample |= _declared_lines(args.lines_record, args.release, args.lines_sha256)
         record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens, args.progress_seconds)
     except Uniref50Refused as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)

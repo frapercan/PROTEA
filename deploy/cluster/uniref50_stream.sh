@@ -27,11 +27,11 @@
 # step failed (every step's status is logged) or the digest is not the declared one; 0 only
 # when every step exited 0 and the digest is the declared one.
 uniref50_stream() {
-  local mode=$1 every=${PROGRESS_SECONDS:-300} want digest_file names got c parts=() codes=()
+  local mode=$1 seconds=${PROGRESS_SECONDS:-300} want digest_file names got c parts=() codes=()
   shift
   local unzip=(pigz -dc -p 4)
   command -v pigz >/dev/null || unzip=(gzip -dc)
-  local meter=("$PY" -m protea.core.file_stage metered-copy --every "$every")
+  local meter=("$PY" -m protea.core.file_stage metered-copy --progress-seconds "$seconds")
   case "$mode" in
     extract)  # the archive's stream with the compressed lines file as its command
       [ "$#" = 8 ] || { log "REFUSED: an extract takes 8 arguments, not $#"; return 2; }
@@ -85,7 +85,7 @@ uniref50_stream() {
 # STEM.stream-sha256.
 _uniref50_store() {
   set -o pipefail
-  local filter=$1 lines=$2 stem=$3 every=${PROGRESS_SECONDS:-300} alternative
+  local filter=$1 lines=$2 stem=$3 seconds=${PROGRESS_SECONDS:-300} alternative
   local alternatives=() counting=() zip=(pigz -c -n -p 4)
   command -v pigz >/dev/null || zip=(gzip -c -n)
   echo "$("${zip[0]}" --version 2>&1 | head -1) ${zip[*]:1}" > "$stem.compressor"
@@ -93,9 +93,9 @@ _uniref50_store() {
   for alternative in "${alternatives[@]}"; do
     counting+=(--count-lines-starting "${alternative#^}")
   done
-  "$PY" -m protea.core.file_stage metered-copy --every "$every" --label lines \
+  "$PY" -m protea.core.file_stage metered-copy --progress-seconds "$seconds" --label lines \
       --sha256 "$stem.uncompressed-sha256" "${counting[@]}" --line-counts "$stem.line-counts" \
     | "${zip[@]}" \
-    | "$PY" -m protea.core.file_stage metered-copy --every "$every" --label written \
+    | "$PY" -m protea.core.file_stage metered-copy --progress-seconds "$seconds" --label written \
       --sha256 "$stem.stream-sha256" > "$lines"
 }

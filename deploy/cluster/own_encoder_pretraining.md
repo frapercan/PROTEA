@@ -109,8 +109,8 @@ sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 01:00:00 \
   $LINES LINES_SHA256 $SAMPLE 0 2000 all 8000000 $REV
 ```
 
-Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, the extract's
-lines and record, seed, rule, both lists' sha256); `entries` must be 53,625,855, the
+Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, the `lines`
+read and their record, seed, rule, both lists' sha256); `entries` must be 53,625,855, the
 release note's count (the log's line `entries 53,625,855; ...`).
 
 ## 4. The cut pilot (one B200)

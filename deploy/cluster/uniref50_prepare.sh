@@ -44,7 +44,7 @@ rc=0
 uniref50_stream lines "$LINES" "$LINES_SHA256" "$OUT.stream-sha256" \
   "$PY" -m protea.core.own_encoder.uniref50 --out "$OUT.partial" --release "$REL" \
     --published "$REL_DATE" --cut-release "$CUT" --cut-date "$CUT_DATE" \
-    --extract-record "$LINES.json" --extract-sha256 "$LINES_SHA256" --seed "$SEED" \
+    --lines-record "$LINES.json" --lines-sha256 "$LINES_SHA256" --seed "$SEED" \
     --held-out "$HELD_OUT" --training "$TRAINING" --shard-tokens "$SHARD_TOKENS" \
     --progress-seconds "${PROGRESS_SECONDS:-300}" --revision "$REV" || rc=$?
 log "sample pass exit $rc in $(( $(date +%s) - t )) s (0 written, 1 the stream failed or is not the declared lines, 2 refused)"

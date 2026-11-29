@@ -49,7 +49,7 @@ def test_the_copy_passes_its_sources_in_order_and_writes_their_digests(tmp_path:
 
 def test_the_copy_reads_standard_input_and_says_how_far_it_went_at_its_interval() -> None:
     data = b"x" * (3 << 20)
-    done = _copy("--label", "member", "--every", "0", stdin=data)
+    done = _copy("--label", "member", "--progress-seconds", "0", stdin=data)
     assert done.returncode == 0 and done.stdout == data
     # At interval 0 every read is followed by a line, and the end by one more.
     lines = done.stderr.decode().splitlines()

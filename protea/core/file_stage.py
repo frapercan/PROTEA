@@ -157,7 +157,7 @@ class _LineStarts:
 def metered_copy(
     sources: Sequence[Path],
     label: str,
-    every: float = PROGRESS_SECONDS,
+    progress_seconds: float = PROGRESS_SECONDS,
     digests: Mapping[str, Path] | None = None,
     line_prefixes: Sequence[str] = (),
     line_counts: Path | None = None,
@@ -168,8 +168,9 @@ def metered_copy(
     whose hexadecimal value is written to its file once the last byte has passed,
     and the lines that start with each of ``line_prefixes`` are counted, the counts
     written as JSON to ``line_counts`` at the same moment: a copy cut short writes
-    none of them. ``label``'s bytes and rate go to standard error every ``every``
-    seconds and at the end. Returns the bytes, the seconds, the digests and the counts.
+    none of them. ``label``'s bytes and rate go to standard error every
+    ``progress_seconds`` and at the end. Returns the bytes, the seconds, the digests and
+    the counts.
     """
     hashes = {name: hashlib.new(name, usedforsecurity=False) for name in digests or {}}
     starts = _LineStarts(line_prefixes)
@@ -193,7 +194,7 @@ def metered_copy(
                     starts.feed(block, count)
                 _write_all(1, chunk)
                 total += count
-                if time.monotonic() - last >= every:
+                if time.monotonic() - last >= progress_seconds:
                     last = time.monotonic()
                     _progress(label, total, last - started)
     seconds = time.monotonic() - started
@@ -213,7 +214,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     copy = sub.add_parser("metered-copy", help="copy files (or stdin) to stdout, metered")
     copy.add_argument("sources", nargs="*", type=Path)
     copy.add_argument("--label", required=True)
-    copy.add_argument("--every", type=float, default=PROGRESS_SECONDS)
+    copy.add_argument("--progress-seconds", type=float, default=PROGRESS_SECONDS)
     for name in _DIGESTS:
         copy.add_argument(f"--{name}", type=Path, default=None, help=f"where the {name} goes")
     copy.add_argument("--count-lines-starting", action="append", default=[], metavar="PREFIX")
@@ -224,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metered_copy(
             args.sources,
             args.label,
-            args.every,
+            args.progress_seconds,
             digests,
             args.count_lines_starting,
             args.line_counts,
