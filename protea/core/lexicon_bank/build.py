@@ -1,9 +1,10 @@
-"""The lexicon bank of the photos, computed away from the server (ADR-D63).
+"""The lexicon bank of a population, computed away from the server (ADR-D63).
 
-It decodes the population an embedding bank prepared (``sequences.parquet`` and
-``shards.json`` of ADR-D62: every member sequence of the photos, by md5, in
-length order, one row group per shard) with one lexicon on one card, through
-the platform's decoder (``protea.core.lexicon``):
+It decodes a population as an embedding bank prepares one (``sequences.parquet``
+and ``shards.json`` of ADR-D62: every sequence once, by md5, in length order, one
+row group per shard): the photos' members, or a declared UniRef50 sample
+(``protea.core.own_encoder.uniref50``), with one lexicon on one card, through the
+platform's decoder (``protea.core.lexicon``):
 
 ``cut`` writes ``lexicon/<name>/cut/shard-NNNNN.parquet``: per sequence its md5,
 the bits of its best path, its segments (start, end, theme) and every residue's
@@ -17,17 +18,29 @@ a pass stops before a shard it could not finish in the time it has, so a job of
 the cluster's two hours resumes where the last one ended. The lexicon's file
 must hash to the sha256 the job names before anything is read.
 
+``pilot`` measures the cut before a population is cut whole: it cuts a slice of
+about ``PILOT_SLICE_RESIDUES`` residues (every k-th sequence, so still in length
+order) out of shards spread from the first to the last, writes nothing into the
+cut, and records each slice's sequences and residues per second on the card. From
+them it projects every shard's time (the residue rate at the shard's mean length,
+interpolated between the slices in log-log) and groups the shards into ranges of
+at most the minutes a job is given: ``lexicon/<name>/pilot-<run>.json``.
+
 ``manifest`` writes ``lexicon/<name>/lexicon-bank.json``: the lexicon (sha256,
 step, themes, columns), the population (the prepare record), the parity record
-measured against the laboratory's code, every shard's sha256 and rows, and the
-runs' software and card. Its status is ``complete``, or ``refused`` when a shard
-is missing or changed, or the shards were cut under two cards or software sets.
+measured against the laboratory's code, every shard's sha256 and rows, the
+segments the cut holds, and the runs' software and card. A photos' bank has both
+passes; a population only the segment encoder reads (a UniRef50 sample) has its
+cut alone, and its manifest says so. Its status is ``complete``, or ``refused``
+when a shard is missing or changed, or the shards were cut under two cards or
+software sets.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections.abc import Sequence
@@ -36,6 +49,7 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from protea.core import file_stage
@@ -43,6 +57,12 @@ from protea.core.file_stage import file_sha256, read_record, write_record
 
 PASSES = ("cut", "mass")
 _SOFTWARE = ("torch", "triton", "numpy", "pyarrow")
+#: The residues of each slice a pilot cuts: enough for several of the decoder's batches
+#: (a batch holds at most ``Budget.residues`` padded residues) at every length.
+PILOT_SLICE_RESIDUES = 2_000_000
+#: Sequences a pilot decodes first and does not time, so that compiling the kernels
+#: stays out of the rates.
+PILOT_WARMUP = 64
 
 
 class LexiconBankRefused(RuntimeError):
@@ -192,6 +212,115 @@ def decode_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
+# Pilot ---------------------------------------------------------------------------
+
+
+def spread(shards: int, count: int) -> list[int]:
+    """``count`` shard numbers spread evenly from the first shard to the last."""
+    if count >= shards:
+        return list(range(shards))
+    if count <= 1:
+        return [shards // 2]
+    return sorted({round(i * (shards - 1) / (count - 1)) for i in range(count)})
+
+
+def _slice(sequences: list[str]) -> list[str]:
+    """Every k-th sequence, k chosen so the slice holds about ``PILOT_SLICE_RESIDUES``."""
+    residues = sum(len(s) for s in sequences)
+    return sequences[:: max(1, math.ceil(residues / PILOT_SLICE_RESIDUES))]
+
+
+def _measure(ctx: dict[str, Any], shard: int, sequences: list[str]) -> dict[str, Any]:
+    """One slice cut and timed: its sequences, residues, segments and rates."""
+    from protea.core.lexicon.decode import cut
+
+    started = time.monotonic()
+    out = cut(ctx["lexicon"], sequences, ctx["device"], ctx["budget"])
+    seconds = max(time.monotonic() - started, 1e-9)
+    residues = sum(len(s) for s in sequences)
+    return {
+        "shard": shard,
+        "sequences": len(sequences),
+        "residues": residues,
+        "segments": sum(len(r["segments"]) for r in out),
+        "mean_length": round(residues / max(len(sequences), 1), 1),
+        "seconds": round(seconds, 2),
+        "sequences_per_second": round(len(sequences) / seconds, 1),
+        "residues_per_second": round(residues / seconds),
+    }
+
+
+def project(
+    shards: list[dict[str, Any]], measured: list[dict[str, Any]], job_minutes: float
+) -> dict[str, Any]:
+    """Every shard's projected seconds and the shards grouped into jobs of ``job_minutes``.
+
+    A shard's rate is the residue rate at its mean length, interpolated between the
+    measured slices in log-log and held at the nearest slice's outside them. A range
+    holds consecutive shards whose projected minutes fit ``job_minutes``; a shard that
+    alone needs more is a range of its own.
+    """
+    points = sorted(
+        (math.log(m["mean_length"]), math.log(m["residues_per_second"])) for m in measured
+    )
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    seconds = []
+    for shard in shards:
+        length = shard["residues"] / max(shard["rows"], 1)
+        rate = math.exp(float(np.interp(math.log(max(length, 1.0)), xs, ys)))
+        seconds.append(shard["residues"] / rate)
+    ranges: list[dict[str, Any]] = []
+    for shard, cost in zip(shards, seconds, strict=True):
+        if ranges and ranges[-1]["minutes"] + cost / 60 <= job_minutes:
+            ranges[-1]["last"] = shard["shard"]
+            ranges[-1]["minutes"] += cost / 60
+        else:
+            ranges.append({"first": shard["shard"], "last": shard["shard"], "minutes": cost / 60})
+    return {
+        "hours": round(sum(seconds) / 3600, 2),
+        "job_minutes": job_minutes,
+        "shard_seconds": [round(s, 1) for s in seconds],
+        "ranges": [{**r, "minutes": round(r["minutes"], 1)} for r in ranges],
+    }
+
+
+def pilot_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
+    """Cut a slice of ``run['shards']`` spread shards, time it and project the whole cut.
+
+    ``run`` holds what a cut pass's run holds but the range, plus ``shards`` (how many
+    shards to slice) and ``job_minutes`` (the work one job is given). Nothing is written
+    into the cut: the record is ``lexicon/<name>/pilot-<run>.json``.
+    """
+    started = time.monotonic()
+    sha = checked_lexicon(Path(run["lexicon"]), run["lexicon_sha256"])
+    shards = read_record(bank / "shards.json")["shards"]
+    if not shards:
+        raise LexiconBankRefused(f"{bank} holds no shard to measure")
+    ctx = _context({**run, "pass": "cut"})
+    chosen = spread(len(shards), int(run["shards"]))
+    _measure(ctx, chosen[0], _shard_rows(bank, chosen[0])[1][:PILOT_WARMUP])
+    measured = []
+    for shard in chosen:
+        measured.append(_measure(ctx, shard, _slice(_shard_rows(bank, shard)[1])))
+        print(f"{time.strftime('%H:%M:%S')} pilot {json.dumps(measured[-1])}", flush=True)
+    prepare = read_record(bank / "prepare.json")
+    record = {
+        "pass": "pilot",
+        "lexicon_sha256": sha,
+        "run_id": run["run_id"],
+        "population": {k: prepare[k] for k in ("sequences", "residues", "shards")},
+        "slice_residues": PILOT_SLICE_RESIDUES,
+        "budget": ctx["budget"].__dict__,
+        "environment": file_stage.environment(run["device"], _SOFTWARE),
+        "measured": measured,
+        "projection": project(shards, measured, float(run["job_minutes"])),
+        "seconds": round(time.monotonic() - started),
+    }
+    lexicon_dir(bank, name).mkdir(parents=True, exist_ok=True)
+    write_record(lexicon_dir(bank, name) / f"pilot-{run['run_id']}.json", record)
+    return record
+
+
 def _pass_problems(out: Path, shards: list[dict[str, Any]]) -> tuple[list[str], list[dict]]:
     """Every shard of one pass present, unchanged and complete; its records."""
     problems, records = [], []
@@ -227,17 +356,39 @@ def _first(values: list[str]) -> str | None:
     return values[0] if values else None
 
 
-def manifest_pass(bank: Path, name: str, lexicon: dict[str, Any], revision: str) -> dict[str, Any]:
-    """Write ``lexicon-bank.json`` from the population, the parity record and both passes' shards.
+def _segments(out: Path, records: list[dict[str, Any]]) -> int:
+    """The segments the cut shards of ``records`` hold, counted in the files themselves."""
+    total = 0
+    for record in records:
+        path = out / f"shard-{int(record['shard']):05d}.parquet"
+        lengths = pc.list_value_length(pq.read_table(path, columns=["seg_start"])["seg_start"])
+        total += int(pc.sum(lengths).as_py() or 0)
+    return total
+
+
+def manifest_pass(
+    bank: Path,
+    name: str,
+    lexicon: dict[str, Any],
+    revision: str,
+    passes: Sequence[str] = PASSES,
+) -> dict[str, Any]:
+    """Write ``lexicon-bank.json`` from the population, the parity record and the passes' shards.
 
     ``lexicon`` holds the ``sha256`` the jobs checked, and ``parity``, the path of the
-    parity record measured against the laboratory's code.
+    parity record measured against the laboratory's code. ``passes`` are the passes
+    the bank holds: both for the photos' bank, which the platform loads; the
+    cut alone for a population only the segment encoder reads. The cut's block counts
+    its segments.
     """
     root = lexicon_dir(bank, name)
     prepare = read_record(bank / "prepare.json")
     shards = read_record(bank / "shards.json")["shards"]
-    problems, passes = [], {}
-    for name_ in PASSES:
+    if "cut" not in passes or not set(passes) <= set(PASSES):
+        raise LexiconBankRefused(f"a bank holds the cut and maybe the mass, not {list(passes)}")
+    problems: list[str] = []
+    blocks: dict[str, dict[str, Any]] = {}
+    for name_ in passes:
         missing, records = _pass_problems(root / name_, shards)
         problems += missing
         regime = _regime(root / name_, records) if records and not missing else {}
@@ -246,7 +397,7 @@ def manifest_pass(bank: Path, name: str, lexicon: dict[str, Any], revision: str)
                 problems.append(f"{name_} was computed under {len(regime[key])} values of {key}")
         if regime and regime["lexicon_sha256"] != [lexicon["sha256"]]:
             problems.append(f"{name_} was computed with another lexicon")
-        passes[name_] = {
+        blocks[name_] = {
             "shards": [
                 {"shard": r["shard"], "rows": r["rows"], "sha256": r["sha256"]} for r in records
             ],
@@ -254,6 +405,8 @@ def manifest_pass(bank: Path, name: str, lexicon: dict[str, Any], revision: str)
             "card": _first(regime.get("card", [])),
             "software": _first(regime.get("software", [])),
         }
+        if name_ == "cut" and not missing:
+            blocks[name_]["segments"] = _segments(root / name_, records)
     parity = read_record(Path(lexicon["parity"])) if lexicon.get("parity") else None
     if parity is None:
         problems.append("no parity record against the laboratory's code")
@@ -265,7 +418,7 @@ def manifest_pass(bank: Path, name: str, lexicon: dict[str, Any], revision: str)
         "sequences": prepare["sequences"],
         "residues": prepare["residues"],
         "sequences_parquet_sha256": prepare["sequences_parquet_sha256"],
-        "passes": passes,
+        "passes": blocks,
         "parity": parity,
         "status": "refused" if problems else "complete",
         "refusals": problems,
@@ -293,11 +446,21 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--run-id", required=True)
         p.add_argument("--stop-after", type=int, default=None)
         p.add_argument("--chunk-gb", type=float, default=None)
+    p_pilot = sub.add_parser("pilot")
+    p_pilot.add_argument("--bank", type=Path, required=True)
+    p_pilot.add_argument("--name", required=True)
+    p_pilot.add_argument("--lexicon", type=Path, required=True)
+    p_pilot.add_argument("--lexicon-sha256", required=True)
+    p_pilot.add_argument("--shards", type=int, required=True)
+    p_pilot.add_argument("--job-minutes", type=float, required=True)
+    p_pilot.add_argument("--device", default="cuda")
+    p_pilot.add_argument("--run-id", required=True)
     p_man = sub.add_parser("manifest")
     p_man.add_argument("--bank", type=Path, required=True)
     p_man.add_argument("--name", required=True)
     p_man.add_argument("--lexicon-sha256", required=True)
     p_man.add_argument("--parity", type=Path, default=None)
+    p_man.add_argument("--passes", nargs="+", default=list(PASSES))
     p_man.add_argument("--revision", required=True)
     return parser
 
@@ -307,8 +470,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.pass_name == "manifest":
             lexicon = {"sha256": args.lexicon_sha256, "parity": args.parity}
-            manifest = manifest_pass(args.bank, args.name, lexicon, args.revision)
+            manifest = manifest_pass(args.bank, args.name, lexicon, args.revision, args.passes)
             return 0 if manifest["status"] == "complete" else 3
+        if args.pass_name == "pilot":
+            pilot = {
+                "lexicon": str(args.lexicon),
+                "lexicon_sha256": args.lexicon_sha256,
+                "shards": args.shards,
+                "job_minutes": args.job_minutes,
+                "device": args.device,
+                "run_id": args.run_id,
+            }
+            projection = pilot_pass(args.bank, args.name, pilot)["projection"]
+            print(f"projected cut: {projection['hours']} hours in {len(projection['ranges'])} jobs")
+            return 0
         run = {
             "pass": args.pass_name,
             "lexicon": str(args.lexicon),

@@ -1,0 +1,279 @@
+# Pretraining the segment encoder on UniRef50
+
+ADR-D67, decision 3 (the author, 2026-11-28): for instance 211 the segment encoder
+`jepa-segments` is pretrained on UniRef50 2022_03, the last UniProt release before
+cut 211, a population no label chooses, at a far larger scale than the laboratory's
+run (1,000,000 representatives, memorised after half of a 55-minute plan), and only
+if needed fine-tuned afterwards on the member sequences of photos 160 to 211 as a
+declared variant. Every step below is ONE job submitted by hand: positional
+arguments, never `--export`, never a dependency chain, and never two jobs at once on
+one encoder folder (they share its `state.pt`: a second training job is refused, exit
+2, while the first holds the folder's `training.lock`). The pilots come first; each
+later time limit is two to three times what its pilot measured.
+
+## Values (Picasso, 2026-11-28)
+
+```bash
+PY=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/.venv/bin/python
+REV=<full sha of the shipped commit>
+CODE=/mnt/home/users/bio_364_csic/fmperez/Thesis/protea-fotos/${REV:0:7}
+JOBS=$CODE/deploy/cluster
+BANK=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/bank
+LEX_PT=/mnt/fscratch/users/bio_364_csic/fmperez/sfjepa-store/runs-world/compresion/dominios/tanda-larga-v1/por-trabajo/paso-93080/modelo-ema-1600000.pt
+LEX_SHA=9de26aa2bd7b475de542f354bbcb2458dc28947ba910f21e9fbee806a0bbf2dd
+PARITY=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/paridad/paridad-lexico-93k.json
+UNIREF=/mnt/home/users/bio_364_csic/fmperez/fscratch/uniref-2022_03/uniref2022_03.tar.gz
+UNIREF_MD5=d81da0822efa2f51246499978e4d3a04
+LINES=/mnt/home/users/bio_364_csic/fmperez/fscratch/uniref-2022_03/uniref50-2022_03.lines.gz
+SAMPLE=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/uniref50-2022_03-seed0
+OWN=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/own-encoder
+GPU="-p gpu_partition --gres=gpu:1 --constraint=b200"
+cd /mnt/home/users/bio_364_csic/fmperez/Thesis/protea-fotos   # the job logs land here
+```
+
+`BANK` is the photos' bank (its lexico-93k cut is complete); `LEX_PT` is lexico-93k,
+which must hash to `LEX_SHA`; `PARITY` is its parity record against the laboratory's
+decoder. Ship the code first, from the desktop:
+`bash deploy/cluster/send_builder_code.sh $REV picasso /mnt/home/users/bio_364_csic/fmperez/Thesis/protea-fotos`.
+
+## 1. The UniRef 2022_03 archive (login node)
+
+The UniRef50 FASTA converted on 2026-11-02 went in the cleanup of 2026-11-15, so the
+sample is read from the release's archive again: 189,698,335,699 bytes (177 GiB) in 16
+parts (the photos' fetch took 829 s). fscratch held about 793 GiB of its 953 GiB soft
+quota on 2026-11-29 (1.40 TB hard limit), so the archive takes it past the soft quota,
+which the file system tolerates only for its grace period, until the parts are deleted
+at the end of step 2; the author approved crossing it for that time.
+
+```bash
+nohup bash $JOBS/fetch_source.sh \
+  https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-2022_03/uniref/uniref2022_03.tar.gz \
+  $UNIREF 189698335699 16 $UNIREF_MD5 nojoin > uniref-2022_03-fetch.log 2>&1 &
+```
+
+## 2. The extract (one CPU job), then the parts go
+
+The parts are read once, their md5 checked against the release's metalink, and only
+the lines the sample reads are kept: each UniRef50 entry's opening line and its
+representative's sequence (`LINE_FILTER`, anchored), compressed into `$LINES`, about
+10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256
+and their sha256 uncompressed, by which two extracts compare whatever their compressor,
+the compressor with its version, the lines counted, the revision). No property line, GO terms among them, stays on the cluster. Every 5
+minutes the log gives the bytes read from the parts (`archive:`) and written to
+`$LINES` (`written:`) with their rates. The outer read of this archive has run at
+230 MB/s (the photos' neighbours pass, job 3674234: the stream in 824 s, the job in 14
+minutes), at about 70 MB/s (the laboratory's job 3448891, 2026-11-02, which read it
+twice) and at about 26 MB/s (job 3870186 on `sd014`, out of its two hours): 190 GB at
+26 MB/s take two hours, so the limit is four, which waits in the slower queue. If it
+still stops the job (exit 143), the last `archive:` line gives the rate: submit again
+with two to three times the time it projects.
+
+```bash
+sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 04:00:00 \
+  $JOBS/uniref50_extract.sh $PY $CODE 2022_03 $UNIREF $UNIREF_MD5 $LINES $REV
+```
+
+The success line is `UNIREF50_LINES_EXTRACTED $LINES sha256 <sha>`; that sha256 is
+`LINES_SHA256` below. The record also holds the lines counted as they passed, by each
+of the filter's alternatives (`line_counts`, logged on the line before the success
+line). Check the sha256 against the file and both counts against the release note's
+53,625,855 entries (one entry line and one representative's sequence line each); only
+then announce the deletion and delete the archive's parts, which no later step reads.
+`$LINES` stays on fscratch for later samples (other seeds or sizes) without a new
+download.
+
+```bash
+grep -E 'lines counted|UNIREF50_LINES_EXTRACTED' uniref50-extract-<job>.log
+sha256sum $LINES
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["sha256"], r["archive_md5"], r["line_counts"])' $LINES.json
+$PY -c 'import json, sys; c = json.load(open(sys.argv[1]))["line_counts"]; assert set(c.values()) == {53625855}, c; print("both counts are 53,625,855")' $LINES.json
+rm -f $UNIREF.part*
+```
+
+## 3. The declared sample (one CPU job)
+
+Seed 0, 2,000 held out, every other representative for training (`all`; a count
+instead gives a nested sample), read from `$LINES`, whose sha256 must be
+`LINES_SHA256` and whose record must name it, the release, the uniref50 member and
+the module's filter; lines that count otherwise than the record's `line_counts` are
+refused before anything is written.
+Measured on the desktop with five million entries, the pass reads, ranks and writes
+about 85,000 entries per second at 0.8 GB per million kept: about 11 minutes and
+43 GB for the 53.6 million of 2022_03, so one hour and 96G. Every 5 minutes the log
+gives the lines, entries and rate (`streaming:`), then each phase (`ranked:`,
+`split:`, `written:`). The success line is `UNIREF50_SAMPLE_PREPARED`.
+
+```bash
+sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 01:00:00 \
+  $JOBS/uniref50_prepare.sh $PY $CODE 211 2022-09-16 2022_03 2022-08-03 \
+  $LINES LINES_SHA256 $SAMPLE 0 2000 all 8000000 $REV
+```
+
+Its `prepare.json` holds the `uniref50` block (release, cut, archive md5, the `lines`
+read and their record, seed, rule, both lists' sha256); `entries` must be 53,625,855, the
+release note's count (the log's line `entries 53,625,855; ...`).
+
+## 4. The cut pilot (one B200)
+
+A slice of 8 shards spread over the sample, nothing written into the cut. The record
+`$SAMPLE/lexicon/lexico-93k/pilot-<run>.json` holds each slice's sequences and
+residues per second, `projection.hours` and `projection.ranges` (shards grouped in 50
+projected minutes). The photos' cut ran at 62k residues per second at length 640 and
+20.9k at 5,668, so the pilot takes minutes.
+
+```bash
+sbatch $GPU -c 8 --mem=16G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV pilot 8 50
+```
+
+## 5. The full cut (one B200 job per range)
+
+The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<run>.json`.
+One job per range, every one on a B200 (the manifest refuses a cut under two kinds of
+card); a job stops before a shard it could not finish (exit 4): submit the same range
+again and it resumes.
+
+```bash
+sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV cut FIRST LAST
+```
+
+## 6. The cut's manifest (one CPU job)
+
+The cut alone, with every shard's sha256 and the counts of sequences, segments and
+residues; the success line is `LEXICON_BANK_COMPLETE lexico-93k sha256 <sha>`.
+
+```bash
+sbatch -c 2 --mem=8G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV manifest $PARITY cut
+```
+
+## 7. The training pilot (one B200)
+
+Ten minutes of training on the whole sample, the held-out loss every minute. Read in
+`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`: `load_seconds`,
+`progress.tokens_per_second`, `gpu_peak_gb`, `held_out_curve`, `corpus.segments`; the
+log's last lines give the job's peak memory.
+
+```bash
+sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
+  lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 10
+```
+
+## 8. The pretraining (one B200 job at a time)
+
+`PLAN_MINUTES` is the total of training minutes, declared by the first job and kept by
+every job that resumes it (a job with another plan, seed, corpus, lexicon or start is
+refused); it reads the corpus `PLAN_MINUTES * 60 * tokens_per_second / corpus.segments`
+times. `WALL_MINUTES` is each job's minutes of training: 120 minus three times the
+pilot's load and tail (load 5 minutes and tail 2 give 99). `MEM` is the pilot's peak
+times 1.5. Submit the same command again after each job: exit 4 means stopped (the
+state is saved every 20 minutes, at `WALL_MINUTES` and at the time limit's SIGTERM),
+exit 0 that the plan is spent
+and the record final. Exit 143 is a SIGTERM that came while the job loaded its corpus
+or wrote its files, outside the steps: submit the same command again too, and it
+resumes from the last saved state (the weights and the record are written whole, so
+a killed job never leaves half of either).
+
+```bash
+sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
+  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_MINUTES WALL_MINUTES
+```
+
+`own-encoder.json` names the corpus (`uniref50`, the sample's seed and lists' sha256),
+the lexicon's sha256, the plan, every job in `jobs` and the held-out curve point by
+point with the job that measured it.
+
+## 9. The fine-tune, only if needed (photos' bank)
+
+The members of photos 160, 177, 194 and 211, as the photos' bank read them (each
+photo checked against the bank's `prepare.json`):
+
+```bash
+$PY - > $OWN/members-160-211.txt <<'EOF'
+import hashlib, json
+import pyarrow.parquet as pq
+bank = "/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/bank"
+want = {p["cut_release"]: p["manifest_sha256"] for p in json.load(open(f"{bank}/prepare.json"))["photos"]}
+md5s = set()
+for cut in (160, 177, 194, 211):
+    photo = f"/mnt/home/users/bio_364_csic/fmperez/fscratch/fotos/{cut}/foto-4a052d2-160549"
+    assert hashlib.sha256(open(f"{photo}/photo.json", "rb").read()).hexdigest() == want[cut], cut
+    members = set(pq.read_table(f"{photo}/members.parquet", columns=["accession"])["accession"].to_pylist())
+    for name in ("sequences", "unreviewed_sequences"):
+        table = pq.read_table(f"{photo}/{name}.parquet", columns=["accession", "md5"])
+        pairs = zip(table["accession"].to_pylist(), table["md5"].to_pylist())
+        md5s |= {md5 for accession, md5 in pairs if accession in members}
+print("\n".join(sorted(md5s)))
+EOF
+```
+
+Then a pilot and the fine-tune itself, from the complete pretrained encoder, which
+must have read the same lexicon's themes (both cuts are lexico-93k's); its weights are
+a configuration of their own, whose record's `initial_encoder` names the pretrained
+one and the corpus it was pretrained on. The laboratory's plan was 55 minutes.
+
+```bash
+sbatch $GPU -c 16 --mem=16G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k $OWN/fine-tuned-211 $REV sample $OWN/members-160-211.txt 10 $OWN/pretrained-uniref50
+sbatch $GPU -c 16 --mem=MEM -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt 55 65 $OWN/pretrained-uniref50
+```
+
+## 10. The vectors (photos' bank, either encoder)
+
+One shard first, then the rest; the job that leaves no shard missing writes
+`bank-<config>.json`. `ENC` is `$OWN/pretrained-uniref50` or `$OWN/fine-tuned-211`,
+`SHA` its `encoder.sha256`.
+
+```bash
+sbatch $GPU -c 8 --mem=16G -t 00:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k ENC $REV vectors SHA 0 0
+```
+
+Then shards 1 to 156, the rest of the photos' bank, one job at a time. A job stops
+starting shards after 55 minutes (`STOP_AFTER`, 3,300 s) and exits 4 when shards are
+left: submit the same command again (143, the time limit's signal, the same), and it
+skips the shards done. The job that leaves no shard missing writes the manifest and
+exits 0, or 3 when it is refused (the reasons are in its `refusals`).
+
+```bash
+sbatch $GPU -c 8 --mem=16G -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k ENC $REV vectors SHA 1 156
+```
+
+## 11. Fetch, register and load (the server)
+
+The configuration's id is derived from the weights' sha256; it names the manifest and
+the vectors' folder:
+
+```bash
+CONFIG=$(PYTHONPATH=$CODE $PY -c 'import sys; from protea.core.own_encoder import configuration_id; print(configuration_id(sys.argv[1]))' SHA)
+```
+
+On the server (with the values of the first section and `CONFIG` set in its shell),
+fetch the manifest, the vectors and the encoder's training record into the server's
+copy of the photos' bank (`SERVER_BANK`), and check that the record is the one the
+manifest names (`own_encoder.training_record_sha256`, the two lines must agree):
+
+```bash
+rsync -a picasso:$BANK/bank-$CONFIG.json $SERVER_BANK/
+rsync -a picasso:$BANK/vectors/$CONFIG/ $SERVER_BANK/vectors/$CONFIG/
+rsync -a picasso:ENC/own-encoder.json ./own-encoder.json
+sha256sum own-encoder.json
+python -c 'import json, sys; print(json.load(open(sys.argv[1]))["own_encoder"]["training_record_sha256"])' $SERVER_BANK/bank-$CONFIG.json
+```
+
+Register the configuration (an operator's `POST /embeddings/configs`) with the body
+`protea.core.own_encoder.configuration` returns for the weights' sha256 and that
+record: backend `own-encoder`, kind `pretrained`, no training release (the encoder
+fits no annotation). The platform derives the same id, `CONFIG`.
+
+```bash
+python -c 'import json, sys; from protea.core.own_encoder import configuration; r = json.load(open(sys.argv[1])); print(json.dumps(configuration(r["encoder"]["sha256"], r)))' own-encoder.json > configuration.json
+```
+
+Then run `load_embedding_bank` with `bank_dir` `SERVER_BANK`, `embedding_config_id`
+`CONFIG` and `manifest_sha256` the sha256 of `$SERVER_BANK/bank-$CONFIG.json`. It
+verifies the manifest, the configuration's recipe, the photos, every shard and the
+population before it writes, then loads shard by shard and can be rerun.
