@@ -192,7 +192,7 @@ def _fit(
 ) -> dict[str, Any]:
     payload = {
         "name": name,
-        "fit_windows": world.fit_window_ids(),
+        "fitting_windows": world.fit_window_ids(),
         "sources": sources,
         "strata": strata,
         "folds": {"count": 5, "seed": SEED},
@@ -273,7 +273,7 @@ def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
     registered = records.read_fit(pg, world.store, result["weights_id"], ("regime_calibration",))
     document = registered.document
     assert document["recipe"]["strata"] == ["cell"]
-    assert document["fit_windows"] == sorted(world.fit_window_ids())
+    assert document["fitting_windows"] == sorted(world.fit_window_ids())
     expected = fold_assignment(pg, instance_photos(pg, 211), SEED, 5)
     assert document["fold_assignment"]["digest"] == expected.digest
     assert document["fold_assignment"]["photo_releases"] == [160, 177, 194, 211]
@@ -286,11 +286,11 @@ def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
     assert declared.kind == "regime_calibration" and declared.taus
     artifact = records.out_of_fold_rows(world.store, registered)
     assert set(artifact["aspect"].to_pylist()) == {"BPO"}
-    assert set(artifact["protein"].to_pylist()) == set(TARGETS)
+    assert set(artifact["accession"].to_pylist()) == set(TARGETS)
     assert set(artifact["source"].to_pylist()) == {"term-frequency"}
     assert set(artifact["window"].to_pylist()) == set(world.fit_window_ids())
     assert all(0.0 <= s <= 1.0 for s in artifact["score"].to_pylist())
-    assert read_artifact(world.store.get(document["out_of_fold"]["uri"])).num_rows
+    assert read_artifact(world.store.get(document["out_of_fold_artifact"]["uri"])).num_rows
     method = pg.get(Method, uuid.UUID(result["method_id"]))
     assert method is not None and method.family == "embedding-reranker"
     assert method.instance_release == 211
@@ -397,7 +397,7 @@ def test_a_fit_refuses_a_window_that_is_not_a_fitting_window(
     selection = str(world.selection.id)
     payload = {
         "name": "toy-reading-selection",
-        "fit_windows": [*world.fit_window_ids(), selection],
+        "fitting_windows": [*world.fit_window_ids(), selection],
         "sources": [
             {"label": "term-frequency", "kind": "prior", "fit_inputs": {"prediction_sets": sets}}
         ],
@@ -785,7 +785,7 @@ def _maximum(
 ) -> dict[str, Any]:
     from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 
-    sources = [
+    sub_sources = [
         {
             "label": label,
             "kind": "prior",
@@ -795,8 +795,8 @@ def _maximum(
     ]
     payload = {
         "name": name,
-        "fit_windows": world.fit_window_ids(),
-        "sources": sources,
+        "fitting_windows": world.fit_window_ids(),
+        "sub_sources": sub_sources,
         "folds": {"count": 5, "seed": SEED},
         "information_accretion_set_ids": world.fit_accretion(),
     }
@@ -1059,7 +1059,7 @@ def _two_source_calibration(
     ]
     payload = {
         "name": f"toy-regime-{identity}",
-        "fit_windows": world.fit_window_ids(),
+        "fitting_windows": world.fit_window_ids(),
         "sources": sources,
         "strata": ["cell", "source", "route", "identity_band"],
         "identity": identity,
@@ -1080,8 +1080,8 @@ def _maximum_of_calibrations(
     kinds = {"homology-truth": "homology_vote", "term-frequency": "prior"}
     payload = {
         "name": name,
-        "fit_windows": world.fit_window_ids(),
-        "sources": [
+        "fitting_windows": world.fit_window_ids(),
+        "sub_sources": [
             {
                 "label": label,
                 "kind": kinds[label],
@@ -1132,7 +1132,7 @@ def test_the_calibration_identity_is_picked_once_on_the_maximums_image(
         image_from = result["candidates"][identity]["image_from"]
         assert image_from["weights_id"] == weights and image_from["identity"] == identity
         assert image_from["rule"] == "calibrated_maximum"
-        assert image_from["out_of_fold"]["sha256"]
+        assert image_from["out_of_fold_artifact"]["sha256"]
         assert {sub["weights_id"] for sub in image_from["sub_sources"].values()} == {
             regime[identity]
         }

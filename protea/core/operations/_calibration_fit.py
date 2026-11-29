@@ -174,7 +174,7 @@ def artifact_scores(table: pa.Table, window: str) -> pa.Table:
     mine = table.filter(pc.equal(table["window"], window))
     return pa.table(
         {
-            "protein_accession": mine["protein"],
+            "protein_accession": mine["accession"],
             "go_id": mine["term"],
             "score": mine["score"],
         }

@@ -66,7 +66,7 @@ def test_a_gain_of_exactly_one_hundredth_counts() -> None:
     assert rendered_units(0.41) - rendered_units(0.40) == 100
     pick = pick_on_images([REFERENCE, _image("edge", 0.31, 0.40, 0.50)], "ref", ["ref", "edge"])
     assert pick.picked == "edge"
-    assert pick.rows[1].gains["NK:MFO"] == pytest.approx(0.01)
+    assert pick.rows[1].gains_by_cell["NK:MFO"] == pytest.approx(0.01)
 
 
 def test_a_declaration_out_of_shape_is_refused() -> None:

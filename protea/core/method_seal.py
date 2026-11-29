@@ -665,7 +665,7 @@ READING_RECIPE_KEYS: tuple[str, ...] = (
     "identity",
     "merge",
     "folds",
-    "fit_windows",
+    "fitting_windows",
 )
 
 #: The fields two readings of different inputs may differ in by construction: the

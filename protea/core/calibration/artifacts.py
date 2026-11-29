@@ -7,7 +7,7 @@ rendering is the evaluator's, applied when the scores are written for it). The
 levels above it read these rows, never the level's own fit, and a level reads them
 only under the fold assignment they were fitted under.
 
-One parquet per fit, every source of the fit in it: one row per (window, protein,
+One parquet per fit, every source of the fit in it: one row per (window, accession,
 term, source) with the columns of :data:`OUT_OF_FOLD_COLUMNS`. Its bytes are named
 by their sha256 inside the fit's document, so the weights' digest covers them.
 """
@@ -22,11 +22,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-#: The artifact's columns: the window and the protein, the term's aspect and id, the
-#: score, the protein's fold and the source's label.
+#: The artifact's columns: the window and the protein's accession, the term's aspect and
+#: id, the score, the protein's fold and the source's label.
 OUT_OF_FOLD_COLUMNS: tuple[str, ...] = (
     "window",
-    "protein",
+    "accession",
     "aspect",
     "term",
     "score",
@@ -37,7 +37,7 @@ OUT_OF_FOLD_COLUMNS: tuple[str, ...] = (
 OUT_OF_FOLD_SCHEMA = pa.schema(
     [
         ("window", pa.string()),
-        ("protein", pa.string()),
+        ("accession", pa.string()),
         ("aspect", pa.string()),
         ("term", pa.string()),
         ("score", pa.float64()),
@@ -52,13 +52,13 @@ def out_of_fold_table(
     source: str,
     columns: tuple[Sequence[str], Sequence[str], Sequence[str], np.ndarray, np.ndarray],
 ) -> pa.Table:
-    """One source's rows on one window: ``(proteins, aspects, terms, scores, folds)``."""
-    proteins, aspects, terms, scores, folds = columns
-    n = len(proteins)
+    """One source's rows on one window: ``(accessions, aspects, terms, scores, folds)``."""
+    accessions, aspects, terms, scores, folds = columns
+    n = len(accessions)
     return pa.table(
         {
             "window": pa.array([window] * n, pa.string()),
-            "protein": pa.array(list(proteins), pa.string()),
+            "accession": pa.array(list(accessions), pa.string()),
             "aspect": pa.array(list(aspects), pa.string()),
             "term": pa.array(list(terms), pa.string()),
             "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
@@ -70,13 +70,13 @@ def out_of_fold_table(
 
 
 def artifact_bytes(tables: Sequence[pa.Table]) -> bytes:
-    """The artifact's bytes: every table, ordered by source, window, protein and term."""
+    """The artifact's bytes: every table, ordered by source, window, accession and term."""
     joined = (
         pa.concat_tables([t.select(list(OUT_OF_FOLD_COLUMNS)) for t in tables])
         if tables
         else OUT_OF_FOLD_SCHEMA.empty_table()
     )
-    order = [("source", "ascending"), ("window", "ascending"), ("protein", "ascending")]
+    order = [("source", "ascending"), ("window", "ascending"), ("accession", "ascending")]
     joined = joined.sort_by([*order, ("term", "ascending")])
     buffer = io.BytesIO()
     pq.write_table(joined, buffer, compression="zstd")

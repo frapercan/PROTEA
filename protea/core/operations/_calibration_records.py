@@ -170,7 +170,11 @@ def register_fit(
     store.put(artifact_key, artifact)
     document = {
         **document,
-        "out_of_fold": {"uri": artifact_key, "sha256": artifact_sha, "bytes": len(artifact)},
+        "out_of_fold_artifact": {
+            "uri": artifact_key,
+            "sha256": artifact_sha,
+            "bytes": len(artifact),
+        },
     }
     digest = content_digest(document)
     existing = (
@@ -235,7 +239,7 @@ def read_fit(session: Session, store: Any, weights_id: str, kinds: Iterable[str]
 
 def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
     """A fit's out-of-fold artifact, its bytes checked against the sha256 its document names."""
-    named = registered.document.get("out_of_fold") or {}
+    named = registered.document.get("out_of_fold_artifact") or {}
     blob = store.get(named["uri"])
     if hashlib.sha256(blob).hexdigest() != named.get("sha256"):
         raise CalibrationRefused(
@@ -306,7 +310,7 @@ def named_method(
 
 def fitted_method(session: Session, registered: Registered) -> Method:
     """The fit's method row, created with its fitting windows (role ``fit``) on first use."""
-    windows = [TrainingWindow(uuid.UUID(w), "fit") for w in registered.document["fit_windows"]]
+    windows = [TrainingWindow(uuid.UUID(w), "fit") for w in registered.document["fitting_windows"]]
     return named_method(session, fitted_spec(registered), windows)
 
 

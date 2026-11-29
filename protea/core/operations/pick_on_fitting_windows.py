@@ -98,8 +98,8 @@ def candidate_image(session: Session, store: Any, candidate: ChoiceCandidate) ->
     cells = {cell: float(v["f_micro_w_rendered"]) for cell, v in (entry.get("cells") or {}).items()}
     document = registered.document
     frame = {
-        "fit_windows": sorted(document.get("fit_windows") or []),
-        "fold_digest": (document.get("fold_assignment") or {}).get("digest"),
+        "fitting_windows": sorted(document.get("fitting_windows") or []),
+        "fold_assignment_digest": (document.get("fold_assignment") or {}).get("digest"),
         "th_step": document.get("th_step"),
         "information_accretion_sets": {
             window: found.get("id")
@@ -164,7 +164,7 @@ def identity_image(session: Session, store: Any, candidate: ChoiceCandidate) -> 
         "weights_id": str(registered.weights.id),
         "name": document.get("name"),
         "rule": document.get("rule"),
-        "out_of_fold": document.get("out_of_fold"),
+        "out_of_fold_artifact": document.get("out_of_fold_artifact"),
         "identity": identities[0],
         "sub_sources": subs,
         "alike": alike,

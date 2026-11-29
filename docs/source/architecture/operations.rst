@@ -2678,7 +2678,7 @@ same sub-source's whole cell in another category (no knowledge toward limited; l
 toward no knowledge, then partial; partial toward limited), and it is refused only when
 no such cell exists in any direction it may take; a fold model that would be trained on no row is refused. The full maps
 take their merges from a cross-validation over every fold. The out-of-fold calibrated scores are restored under each
-window's ancestry, kept as the out-of-fold artifact (``window``, ``protein``, ``aspect``,
+window's ancestry, kept as the out-of-fold artifact (``window``, ``accession``, ``aspect``,
 ``term``, ``score``, ``fold``, ``source``), rendered and evaluated by the evaluator's own
 code, and pooled per cell into the source's declared threshold.
 
@@ -2705,7 +2705,7 @@ Payload fields
      - Meaning
    * - ``name``
      - The weights' name (the fitted method's code is the kind with the content digest).
-   * - ``fit_windows``
+   * - ``fitting_windows``
      - The fitting windows (role ``training``).
    * - ``sources``
      - Each source: ``label``, ``kind`` (``own_annotations``, ``homology_vote``,
@@ -2778,8 +2778,9 @@ target's five largest global identities over its hits held by a donor at the hom
 arm's level (a twin at 1), and the cascade the best e-value of the homology vote's best
 voters.
 
-Payload fields: ``name``, ``fit_windows``, ``sources`` (as ``fit_regime_calibration``'s,
-through ``out_of_fold_weights_id``), ``rule``, ``folds``, ``information_accretion_set_ids``.
+Payload fields: ``name``, ``fitting_windows``, ``sub_sources`` (each declared as a source of
+``fit_regime_calibration``'s ``sources``, through ``out_of_fold_weights_id``; the document
+keeps them as ``recipe.sub_sources``), ``rule``, ``folds``, ``information_accretion_set_ids``.
 
 
 apply_calibrated_maximum

@@ -637,7 +637,7 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         FitRegimeCalibrationPayload,
         {
             "name": "ladder-toy-reading",
-            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
             "sources": [
                 {
                     "label": "ours",
@@ -665,7 +665,7 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         FitRegimeCalibrationPayload,
         {
             "name": "ladder-toy-reading",
-            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
             "sources": [
                 {
                     "label": "ours",
@@ -703,8 +703,8 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         FitCalibratedMaximumPayload,
         {
             "name": "ladder-toy-maximum",
-            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
-            "sources": [
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sub_sources": [
                 {
                     "label": "ours",
                     "kind": "nearest_neighbour",

@@ -55,7 +55,7 @@ class PickRow:
 
     label: str
     order: int
-    gains: dict[str, float]
+    gains_by_cell: dict[str, float]
     out: bool
     cells_gaining: int
     smallest_gain: float
@@ -64,7 +64,7 @@ class PickRow:
         return {
             "label": self.label,
             "order": self.order,
-            "gains": self.gains,
+            "gains_by_cell": self.gains_by_cell,
             "out": self.out,
             "cells_gaining": self.cells_gaining,
             "smallest_gain": self.smallest_gain,
@@ -132,7 +132,7 @@ def pick_on_images(
             PickRow(
                 label=label,
                 order=position,
-                gains={cell: units[cell] / SCALE for cell in sorted(units)},
+                gains_by_cell={cell: units[cell] / SCALE for cell in sorted(units)},
                 out=any(u <= -EFFECT_UNITS for u in units.values()),
                 cells_gaining=sum(1 for u in units.values() if u >= EFFECT_UNITS),
                 smallest_gain=min(units.values()) / SCALE if units else 0.0,

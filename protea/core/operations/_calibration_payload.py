@@ -1,7 +1,8 @@
 """The payloads of the calibration operations: what a fit reads and what an apply applies.
 
-One shape for every fit: a ``name`` for its weights, the fitting windows, the
-``sources`` it reads (each by ``label`` and ``kind``, with the inputs of each window:
+One shape for every fit: a ``name`` for its weights, the ``fitting_windows``, the
+``sources`` it reads (the identity gate's ``sub_sources``, as its document's
+``recipe.sub_sources``; each by ``label`` and ``kind``, with the inputs of each window:
 one prediction set per fitting window for an unfitted source, or a lower level's
 out-of-fold artifact by its weights and the label inside them), the shared ``folds``
 (``count`` and ``seed``) and, per fitting window, the information-accretion set its
@@ -120,11 +121,14 @@ def _distinct_labels(sources: list[SourceDeclaration]) -> list[SourceDeclaration
 
 
 class _FitPayload(ProteaPayload, frozen=True):
-    """What every fit shares: its name, its windows, its sources, its folds, its weighting."""
+    """What every fit shares: its name, its fitting windows, its folds, its weighting.
+
+    The sources a fit reads are each fit's own field, checked by :meth:`check_inputs`:
+    a regime calibration's ``sources``, the identity gate's ``sub_sources``.
+    """
 
     name: str
-    fit_windows: Annotated[list[str], Field(min_length=1)]
-    sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
+    fitting_windows: Annotated[list[str], Field(min_length=1)]
     folds: Folds
     information_accretion_set_ids: Annotated[dict[str, str], Field(min_length=1)]
 
@@ -133,18 +137,13 @@ class _FitPayload(ProteaPayload, frozen=True):
     def _a_weights_name(cls, value: str) -> str:
         return weights_service.validate_name(value)
 
-    @field_validator("fit_windows")
+    @field_validator("fitting_windows")
     @classmethod
     def _distinct_windows(cls, value: list[str]) -> list[str]:
         ids = [_uuid(v, "a fitting window") for v in value]
         if len(set(ids)) != len(ids):
             raise ValueError(f"a fitting window is listed twice: {value}")
         return ids
-
-    @field_validator("sources")
-    @classmethod
-    def _distinct_sources(cls, value: list[SourceDeclaration]) -> list[SourceDeclaration]:
-        return _distinct_labels(value)
 
     @field_validator("information_accretion_set_ids")
     @classmethod
@@ -154,16 +153,16 @@ class _FitPayload(ProteaPayload, frozen=True):
             for window, ia_set in value.items()
         }
 
-    def check_inputs(self) -> None:
+    def check_inputs(self, sources: list[SourceDeclaration]) -> None:
         """Each source's sets, and the accretion sets, name exactly the fitting windows."""
-        windows = set(self.fit_windows)
+        windows = set(self.fitting_windows)
         weighted = set(self.information_accretion_set_ids)
         if weighted != windows:
             raise ValueError(
                 f"information_accretion_set_ids names windows {sorted(weighted)}, and the fit "
                 f"reads {sorted(windows)}: one accretion set per fitting window"
             )
-        for source in self.sources:
+        for source in sources:
             sets = source.fit_inputs.prediction_sets
             if sets is not None and set(sets) != windows:
                 raise ValueError(
@@ -175,10 +174,16 @@ class _FitPayload(ProteaPayload, frozen=True):
 class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
     """Rungs 5 and 7: the strata, the identity of the bands, the calibrator and the merges."""
 
+    sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
     strata: Annotated[list[str], Field(min_length=1)]
     identity: Literal["local", "global"] = "local"
     calibrator: Literal["isotonic"] = "isotonic"
     merge: Literal["adjacent_out_of_fold_brier"] = "adjacent_out_of_fold_brier"
+
+    @field_validator("sources")
+    @classmethod
+    def _distinct_sources(cls, value: list[SourceDeclaration]) -> list[SourceDeclaration]:
+        return _distinct_labels(value)
 
     @field_validator("strata")
     @classmethod
@@ -187,7 +192,7 @@ class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
 
     @model_validator(mode="after")
     def _coherent(self) -> FitRegimeCalibrationPayload:
-        self.check_inputs()
+        self.check_inputs(self.sources)
         if "channel" in self.strata:
             silent = [s.label for s in self.sources if s.channel is None]
             if silent:
@@ -199,8 +204,13 @@ class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
 
 
 class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
-    """Rung 8: the rule over sub-sources read through their out-of-fold artifacts."""
+    """Rung 8: the rule over sub-sources read through their out-of-fold artifacts.
 
+    ``sub_sources`` declares each one as a regime calibration's ``sources`` declares a
+    source; the fit's document keeps them as ``recipe.sub_sources``.
+    """
+
+    sub_sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
     rule: Literal[
         "calibrated_maximum",
         "identity_weighted_mix",
@@ -208,17 +218,23 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
         "convex_mix_per_aspect",
     ] = "calibrated_maximum"
 
+    @field_validator("sub_sources")
+    @classmethod
+    def _distinct_sub_sources(cls, value: list[SourceDeclaration]) -> list[SourceDeclaration]:
+        return _distinct_labels(value)
+
     @model_validator(mode="after")
     def _coherent(self) -> FitCalibratedMaximumPayload:
-        self.check_inputs()
-        direct = [s.label for s in self.sources if s.fit_inputs.prediction_sets is not None]
+        self.check_inputs(self.sub_sources)
+        direct = [s.label for s in self.sub_sources if s.fit_inputs.prediction_sets is not None]
         if direct:
             raise ValueError(
-                f"sources {direct} name raw sets; the maximum reads each sub-source's calibrated "
-                "probabilities through its out-of-fold artifact (out_of_fold_weights_id)"
+                f"sub-sources {direct} name raw sets; the maximum reads each sub-source's "
+                "calibrated probabilities through its out-of-fold artifact "
+                "(out_of_fold_weights_id)"
             )
         if self.rule != "calibrated_maximum":
-            kinds = sorted(s.kind for s in self.sources)
+            kinds = sorted(s.kind for s in self.sub_sources)
             if kinds != ["homology_vote", "nearest_neighbour"]:
                 raise ValueError(
                     f"{self.rule} combines one homology_vote source and one nearest_neighbour "

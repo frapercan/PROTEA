@@ -70,7 +70,7 @@ KIND = "calibrated_maximum"
 
 def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
     """The labels of the homology and neighbour sub-sources a comparator reads, by kind."""
-    by_kind = {s.kind: s.label for s in p.sources}
+    by_kind = {s.kind: s.label for s in p.sub_sources}
     if p.rule == "calibrated_maximum":
         return {}
     return {kind: by_kind[kind] for kind in (HOMOLOGY_VOTE, NEAREST_NEIGHBOUR)}
@@ -81,11 +81,11 @@ def sub_sources(
 ) -> dict[str, LowerLevel]:
     """Each sub-source's calibration, checked against this fit, and its out-of-fold rows."""
     found: dict[str, LowerLevel] = {}
-    for source in p.sources:
+    for source in p.sub_sources:
         lower = records.read_fit(
             session, store, str(source.fit_inputs.out_of_fold_weights_id), LOWER_KINDS
         )
-        refuse_lower(lower, source, p.fit_windows, instance)
+        refuse_lower(lower, source, p.fitting_windows, instance)
         label = str(source.fit_inputs.label_in_weights)
         declared_kind = ((lower.document.get("sources") or {}).get(label) or {}).get("kind")
         if declared_kind is not None and declared_kind != source.kind:
@@ -99,12 +99,12 @@ def sub_sources(
 
 
 def window_scores(artifact: pa.Table, window: str) -> dict[tuple[str, str], float]:
-    """One window's ``(protein, term) -> probability`` of a sub-source's artifact."""
+    """One window's ``(accession, term) -> probability`` of a sub-source's artifact."""
     mine = artifact.filter(pc.equal(artifact["window"], window))
     return {
         (str(p), str(t)): float(s)
         for p, t, s in zip(
-            mine["protein"].to_pylist(),
+            mine["accession"].to_pylist(),
             mine["term"].to_pylist(),
             mine["score"].to_pylist(),
             strict=True,
@@ -128,7 +128,7 @@ def homology_set(ctx: MaximumContext, window: str) -> str:
     """The homology sub-source's raw set on a fitting window, as its calibration recorded it."""
     label = labels_by_kind(ctx.p)[HOMOLOGY_VOTE]
     lower = ctx.subs[label]
-    inner = str(next(s for s in ctx.p.sources if s.label == label).fit_inputs.label_in_weights)
+    inner = str(next(s for s in ctx.p.sub_sources if s.label == label).fit_inputs.label_in_weights)
     inputs = (
         (lower.registered.document.get("sources") or {}).get(inner, {}).get("fit_inputs") or {}
     ).get("prediction_sets")
@@ -143,7 +143,7 @@ def homology_set(ctx: MaximumContext, window: str) -> str:
 def window_rows(session: Session, ctx: MaximumContext, fit: FitWindow) -> SideBySide:
     """One fitting window's rows side by side, within its benchmark pairs, with their features."""
     window = str(fit.window.id)
-    labels = sorted(s.label for s in ctx.p.sources)
+    labels = sorted(s.label for s in ctx.p.sub_sources)
     scores = {label: window_scores(ctx.subs[label].artifact, window) for label in labels}
     found = side_by_side(fit.side, scores, labels)
     if ctx.p.rule in ("identity_weighted_mix", "homology_then_neighbour_cascade"):
@@ -255,7 +255,7 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
             "out_of_fold_weights_id": str(s.fit_inputs.out_of_fold_weights_id),
             "label_in_weights": s.fit_inputs.label_in_weights,
         }
-        for s in p.sources
+        for s in p.sub_sources
     }
     return {
         "version": "1",
@@ -263,9 +263,9 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
         "name": p.name,
         "th_step": records.TH_STEP,
         "description": (
-            f"Identity gate {p.name}: rule {p.rule} over {len(p.sources)} calibrated sub-source(s), "
-            f"recalibrated per cell out of fold on {len(ctx.fits)} fitting window(s) under fold "
-            f"assignment {instance.folds.digest[:12]}; a threshold per cell."
+            f"Identity gate {p.name}: rule {p.rule} over {len(p.sub_sources)} calibrated "
+            f"sub-source(s), recalibrated per cell out of fold on {len(ctx.fits)} fitting "
+            f"window(s) under fold assignment {instance.folds.digest[:12]}; a threshold per cell."
         ),
         "recipe": {
             "calibration": "identity gate: a rule over calibrated sub-sources, recalibrated per cell",
@@ -277,14 +277,14 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
                 "seed": p.folds.seed,
                 "digest": instance.folds.digest,
             },
-            "fit_windows": sorted(p.fit_windows),
+            "fitting_windows": sorted(p.fitting_windows),
             "sub_sources": sub_sources,
         },
         "instance": {
             "release": instance.cut.release,
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
-        "fit_windows": sorted(p.fit_windows),
+        "fitting_windows": sorted(p.fitting_windows),
         "information_accretion_sets": ctx.information_accretion_sets,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
@@ -312,14 +312,14 @@ class FitCalibratedMaximumOperation:
     def summarize_payload(self, payload: dict[str, Any]) -> str:
         return (
             f"{payload.get('name', '?')}: {payload.get('rule', 'calibrated_maximum')} over "
-            f"{len(payload.get('sources') or [])} sub-source(s)"
+            f"{len(payload.get('sub_sources') or [])} sub-source(s)"
         )
 
     def execute(
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = FitCalibratedMaximumPayload.model_validate(contract_payload(payload))
-        windows = fitting_windows(session, p.fit_windows)
+        windows = fitting_windows(session, p.fitting_windows)
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)

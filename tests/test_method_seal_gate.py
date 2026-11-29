@@ -29,7 +29,7 @@ RECIPE = {
     "identity": "local",
     "merge": "adjacent_out_of_fold_brier",
     "folds": {"count": 5, "seed": "ladder-folds-1", "digest": "d" * 64},
-    "fit_windows": ["w1", "w2", "w3"],
+    "fitting_windows": ["w1", "w2", "w3"],
     "sources": [{"label": "arm", "kind": "nearest_neighbour"}],
 }
 
@@ -70,7 +70,7 @@ def _at_fitting_windows(arm: dict) -> dict[str, ArmAtWindow]:
                 "meta": {**arm["meta"], "evaluation_set_id": window},
             }
         )
-        for window in RECIPE["fit_windows"]
+        for window in RECIPE["fitting_windows"]
     }
 
 

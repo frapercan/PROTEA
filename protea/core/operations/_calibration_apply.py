@@ -49,7 +49,7 @@ class ApplyContext:
 
 def refuse_undeclared_fitting_window(document: dict[str, Any], window: str, declared: bool) -> None:
     """An apply on one of the fit's own fitting windows is a check against the fit, declared."""
-    own = window in (document.get("fit_windows") or ())
+    own = window in (document.get("fitting_windows") or ())
     if own and not declared:
         raise CalibrationRefused(
             f"window {window} is one of the fit's own fitting windows; an apply there checks the "
@@ -58,7 +58,7 @@ def refuse_undeclared_fitting_window(document: dict[str, Any], window: str, decl
     if declared and not own:
         raise CalibrationRefused(
             f"a fitting-window check applies a fit on one of its own fitting windows, and "
-            f"window {window} is not one of {document.get('fit_windows')}"
+            f"window {window} is not one of {document.get('fitting_windows')}"
         )
 
 

@@ -113,17 +113,17 @@ def certify_inputs(
 def refuse_lower(
     lower: records.Registered,
     source: SourceDeclaration,
-    fit_windows: list[str],
+    fitting_window_ids: list[str],
     instance: Instance,
 ) -> None:
     """A lower level is read only on its own fitting windows, folds and label."""
     document = lower.document
     what = f"the out-of-fold artifact of weights {lower.weights.id}"
     refuse_other_assignment(document.get("fold_assignment") or {}, instance.folds, what=what)
-    if sorted(document.get("fit_windows") or []) != sorted(fit_windows):
+    if sorted(document.get("fitting_windows") or []) != sorted(fitting_window_ids):
         raise CalibrationRefused(
-            f"{what} was fitted on windows {document.get('fit_windows')}, and this fit reads "
-            f"{fit_windows}; a level reads the rows of its own fitting windows only"
+            f"{what} was fitted on windows {document.get('fitting_windows')}, and this fit reads "
+            f"{fitting_window_ids}; a level reads the rows of its own fitting windows only"
         )
     labels = document_labels(document)
     if source.fit_inputs.label_in_weights not in labels:
@@ -144,7 +144,7 @@ def lower_levels(
     session: Session,
     store: Any,
     sources: list[SourceDeclaration],
-    fit_windows: list[str],
+    fitting_window_ids: list[str],
     instance: Instance,
 ) -> dict[str, LowerLevel]:
     """The lower levels the fit reads through their artifacts, checked against this fit."""
@@ -154,7 +154,7 @@ def lower_levels(
         if weights_id is None:
             continue
         lower = records.read_fit(session, store, weights_id, LOWER_KINDS)
-        refuse_lower(lower, source, fit_windows, instance)
+        refuse_lower(lower, source, fitting_window_ids, instance)
         found[source.label] = LowerLevel(lower, records.out_of_fold_rows(store, lower))
     return found
 
@@ -248,7 +248,7 @@ def recipe(p: FitRegimeCalibrationPayload, instance: Instance) -> dict[str, Any]
         "identity": p.identity,
         "merge": p.merge,
         "folds": {"count": p.folds.count, "seed": p.folds.seed, "digest": instance.folds.digest},
-        "fit_windows": sorted(p.fit_windows),
+        "fitting_windows": sorted(p.fitting_windows),
         "sources": [{"label": s.label, "kind": s.kind, "channel": s.channel} for s in p.sources],
     }
 
@@ -271,7 +271,7 @@ def document(ctx: FitContext, sources: dict[str, Any], windows: list[Any]) -> di
             "release": instance.cut.release,
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
-        "fit_windows": sorted(p.fit_windows),
+        "fitting_windows": sorted(p.fitting_windows),
         "information_accretion_sets": ctx.information_accretion_sets,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
@@ -311,12 +311,12 @@ class FitRegimeCalibrationOperation:
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = FitRegimeCalibrationPayload.model_validate(contract_payload(payload))
-        windows = fitting_windows(session, p.fit_windows)
+        windows = fitting_windows(session, p.fitting_windows)
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         certify_inputs(session, p.sources, windows)
-        lower = lower_levels(session, store, p.sources, p.fit_windows, instance)
+        lower = lower_levels(session, store, p.sources, p.fitting_windows, instance)
         with tempfile.TemporaryDirectory(prefix="protea_calibration_") as tmp:
             root = Path(tmp)
             fits = [
@@ -346,7 +346,7 @@ class FitRegimeCalibrationOperation:
             "sha256": registered.weights.sha256,
             "method_id": str(method.id),
             "method": method.short_name,
-            "fold_digest": instance.folds.digest,
+            "fold_assignment_digest": instance.folds.digest,
             "sources": {
                 label: {c: v["tau"] for c, v in entry["declared_thresholds"].items()}
                 for label, entry in sources.items()
