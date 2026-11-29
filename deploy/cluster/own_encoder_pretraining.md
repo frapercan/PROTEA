@@ -100,11 +100,17 @@ instead gives a nested sample), read from `$LINES`, whose sha256 must be
 `LINES_SHA256` and whose record must name it, the release, the uniref50 member and
 the module's filter; lines that count otherwise than the record's `line_counts` are
 refused before anything is written.
-Measured on the desktop with five million entries, the pass reads, ranks and writes
-about 85,000 entries per second at 0.8 GB per million kept: about 11 minutes and
-43 GB for the 53.6 million of 2022_03, so one hour and 96G. Every 5 minutes the log
-gives the lines, entries and rate (`streaming:`), then each phase (`ranked:`,
-`split:`, `written:`). The success line is `UNIREF50_SAMPLE_PREPARED`.
+Measured on the desktop under the cluster venv's Python, CPython 3.14.0, the pass
+reads, ranks and writes 93,161 entries per second with five million entries and 81,995
+with twenty million, at 0.8 GiB per million kept: about 12 minutes and 43 GiB for the
+53.6 million of 2022_03. The cluster ran the same code at about half the desktop's
+rate, so about 25 minutes there: one hour and 96G. Those rates hold because the module
+pauses Python's cyclic garbage collector for the pass. With it running, 3.14.0's
+collector went through every entry held again and again (python/cpython#139951, fixed
+in 3.14.1): job 3871092 on `sd014` ran out of its hour with 34.9 of the 53.6 million
+entries streamed, at 5,587 entries per second over its last five minutes. Every 5
+minutes the log gives the lines, entries and rate (`streaming:`), then each phase
+(`ranked:`, `split:`, `written:`). The success line is `UNIREF50_SAMPLE_PREPARED`.
 
 ```bash
 sbatch -p cpu_partition --constraint=cpu -c 8 --mem=96G -t 01:00:00 \

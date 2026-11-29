@@ -14,8 +14,8 @@
 # and the module's lines, entries and rate are logged, and the module logs each phase.
 #
 # TRAINING is a count of representatives or the word all (every entry but the held-out
-# ones). Memory goes on the sbatch line: about 0.8 GB per million representatives kept
-# (measured on five million), so 96G for all of 2022_03's 53.6 million.
+# ones). Memory goes on the sbatch line: about 0.8 GiB per million representatives kept
+# (measured on five and twenty million), so 96G for all of 2022_03's 53.6 million.
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
