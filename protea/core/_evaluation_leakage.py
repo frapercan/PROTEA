@@ -39,6 +39,12 @@ labels and is not refused here; under the author's rule on weights,
 label-free pretrained weights enter as declared exceptions and weights
 fitted on GO labels are refit in the platform, where they arrive with
 training windows this guard does date.
+
+THE GUARD FOLLOWS INPUTS. A set an apply step wrote (a reading, a regime
+calibration, the calibrated maximum, the coverage guarantee) names the sets
+it read in ``meta.input_sets``, and each of them is certified on the same
+frame, recursively: a fitted method applied to an input fitted too late
+would otherwise pass through the reading, whose own method is clean.
 """
 
 from __future__ import annotations
@@ -101,7 +107,10 @@ def frame_of(session: Session, eval_set: EvaluationSet) -> Frame | None:
 
 
 def refuse_uncertifiable_encoding(
-    session: Session, pred_set: PredictionSet, eval_set: EvaluationSet
+    session: Session,
+    pred_set: PredictionSet,
+    eval_set: EvaluationSet,
+    _seen: frozenset[str] = frozenset(),
 ) -> None:
     """Raise ``LeakageRefusal`` unless this encoding may be scored on this frame.
 
@@ -113,12 +122,14 @@ def refuse_uncertifiable_encoding(
     A set that names a method is also held to :func:`refuse_uncertifiable_method`,
     before and independently of its configuration (a method of the
     embedding-reranker family carries both), and that check refuses a frame
-    without ordinals.
+    without ordinals. Every set it names in ``input_sets`` is then held to
+    this same function, on the same frame.
     """
     frame = frame_of(session, eval_set)
     method_id = getattr(pred_set, "method_id", None)
     if method_id is not None:
         refuse_uncertifiable_method(session, method_id, frame)
+    _refuse_uncertifiable_inputs(session, pred_set, eval_set, _seen)
     if frame is None:
         return
     config_id = pred_set.embedding_config_id
@@ -131,6 +142,32 @@ def refuse_uncertifiable_encoding(
         frame=frame,
         name=f"encoding {config.model_name!r}",
     )
+
+
+def _refuse_uncertifiable_inputs(
+    session: Session, pred_set: PredictionSet, eval_set: EvaluationSet, seen: frozenset[str]
+) -> None:
+    """Certify every set ``pred_set`` read (``meta.input_sets``) on the same frame, recursively."""
+    inputs = (getattr(pred_set, "meta", None) or {}).get("input_sets") or {}
+    if not inputs:
+        return
+    seen = seen | {str(pred_set.id)}
+    for label, set_id in sorted(inputs.items()):
+        if str(set_id) in seen:
+            continue
+        child = session.get(PredictionSet, uuid.UUID(str(set_id)))
+        if child is None:
+            raise LeakageRefusal(
+                f"prediction set {pred_set.id} read its input {label!r} from set {set_id}, which "
+                "is not in the record, so what that input was fitted on cannot be certified."
+            )
+        try:
+            refuse_uncertifiable_encoding(session, child, eval_set, seen)
+        except LeakageRefusal as exc:
+            raise LeakageRefusal(
+                f"prediction set {pred_set.id} read its input {label!r} from set {set_id}, "
+                f"which cannot be scored on this frame: {exc}"
+            ) from exc
 
 
 @dataclass(frozen=True)

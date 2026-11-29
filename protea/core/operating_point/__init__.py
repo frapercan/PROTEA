@@ -10,7 +10,9 @@ reading lives on. The package holds the pieces every reading shares:
 - :mod:`protea.core.operating_point.hierarchy`: hierarchy restoration, with
   the evaluator's own ancestors;
 - :mod:`protea.core.operating_point.window_fields`: which fields one arm's sets
-  may differ in across windows.
+  may differ in across windows;
+- :mod:`protea.core.operating_point.choice`: the pick among a choice's candidates
+  on the fitting windows.
 
 This module holds the declared threshold's document. A weights artifact of a
 kind in :data:`DECLARING_WEIGHT_KINDS` is a JSON document carrying, besides
@@ -21,6 +23,13 @@ whether it is the grid's first or last element (``at_grid_edge``). A reading
 declared threshold ids) and a method that applies the threshold read it through
 :func:`load_declared_threshold`, which checks the bytes against the registered
 sha256 before anything is parsed.
+
+**A fit of several sources declares per source.** A regime calibration fitted over
+several sub-sources writes one calibrated set per sub-source, and each is read at
+its own thresholds: such a document carries, under ``sources``, one entry per input
+label with its own ``declared_thresholds`` block (a fit of one source carries its
+block at the top level too). A set applied from it names its input by that label
+(its ``input_sets``, :func:`applied_label`), and a reader reads the label's block.
 """
 
 from __future__ import annotations
@@ -41,8 +50,14 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 THRESHOLD_DOCUMENT_VERSION = "1"
 
 #: The weights kinds whose artifact declares per-cell thresholds. Each kind that
-#: fits a reading joins this tuple in the pull request that adds it.
-DECLARING_WEIGHT_KINDS: tuple[str, ...] = ("operating_threshold",)
+#: fits a reading joins this tuple in the pull request that adds it: a transport
+#: diagnostic's threshold, a reading's or a regime calibration's, and the
+#: calibrated maximum's.
+DECLARING_WEIGHT_KINDS: tuple[str, ...] = (
+    "operating_threshold",
+    "regime_calibration",
+    "calibrated_maximum",
+)
 
 #: The nine cells, ``<setting>:<CAFA aspect>``, over the evaluator's settings
 #: (:data:`~protea.core.operations._paired_panels_artifact.SETTINGS`), in the report
@@ -105,11 +120,52 @@ def declared_block(
     }
 
 
+def applied_label(meta: Mapping[str, Any] | None) -> str | None:
+    """The label a set applied from a fit names its one input by, or None.
+
+    A set an apply step wrote from one input (a reading, one sub-source of a regime
+    calibration) carries that input under its label in ``input_sets``; a set with no
+    input or several (a combination) names no single label.
+    """
+    inputs = (meta or {}).get("input_sets")
+    if isinstance(inputs, Mapping) and len(inputs) == 1:
+        return str(next(iter(inputs)))
+    return None
+
+
+def _labelled_block(
+    document: Mapping[str, Any], label: str | None, *, weights_id: str, kind: str
+) -> Any:
+    """The block to read: the top-level one, or the label's for a fit of several sources."""
+    sources = document.get("sources")
+    labels = sorted(sources) if isinstance(sources, Mapping) else []
+    if "declared_thresholds" in document:
+        if label is not None and labels and label not in labels:
+            raise DeclaredThresholdUnreadable(
+                f"weights {weights_id} ({kind}) declare the thresholds of {labels}, not of the "
+                f"set's input {label!r}; a set is read at the thresholds its own fit declared"
+            )
+        return document.get("declared_thresholds")
+    if not labels:
+        return None
+    if label is None or label not in labels or not isinstance(sources, Mapping):
+        raise DeclaredThresholdUnreadable(
+            f"weights {weights_id} ({kind}) declare thresholds per source ({labels}); the set "
+            f"read at them names its input {label!r}, so which source's block to read is not "
+            "the set's to choose"
+        )
+    return sources[label].get("declared_thresholds")
+
+
 def parse_declared_threshold(
-    document: Mapping[str, Any], *, weights_id: str, kind: str
+    document: Mapping[str, Any], *, weights_id: str, kind: str, label: str | None = None
 ) -> DeclaredThreshold:
-    """Read the declared block of a weights artifact, refusing one that does not carry it."""
-    block = document.get("declared_thresholds")
+    """Read the declared block of a weights artifact, refusing one that does not carry it.
+
+    ``label`` is the input label of the set being read (:func:`applied_label`); a
+    document of several sources is read at that label's block.
+    """
+    block = _labelled_block(document, label, weights_id=weights_id, kind=kind)
     if document.get("version") != THRESHOLD_DOCUMENT_VERSION or not isinstance(block, Mapping):
         raise DeclaredThresholdUnreadable(
             f"weights {weights_id} ({kind}) carries no declared-threshold block of version "
@@ -134,8 +190,13 @@ def canonical_document(document: Mapping[str, Any]) -> bytes:
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
-def load_declared_threshold(session: Session, weights_id: str, store: Any) -> DeclaredThreshold:
-    """A weights row's declared thresholds, read from its artifact after its bytes are checked."""
+def load_declared_threshold(
+    session: Session, weights_id: str, store: Any, *, label: str | None = None
+) -> DeclaredThreshold:
+    """A weights row's declared thresholds, read from its artifact after its bytes are checked.
+
+    ``label`` is the input label of the set read at them (:func:`applied_label`).
+    """
     from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 
     try:
@@ -157,7 +218,9 @@ def load_declared_threshold(session: Session, weights_id: str, store: Any) -> De
             f"weights {weights_id}: {weights.uri} hashes to {digest}, not to the registered "
             f"{weights.sha256}; a threshold read from other bytes is not the one declared"
         )
-    return parse_declared_threshold(json.loads(blob), weights_id=str(key), kind=weights.kind)
+    return parse_declared_threshold(
+        json.loads(blob), weights_id=str(key), kind=weights.kind, label=label
+    )
 
 
 __all__ = [
@@ -166,6 +229,7 @@ __all__ = [
     "THRESHOLD_DOCUMENT_VERSION",
     "DeclaredThreshold",
     "DeclaredThresholdUnreadable",
+    "applied_label",
     "canonical_document",
     "cell_key",
     "declared_block",

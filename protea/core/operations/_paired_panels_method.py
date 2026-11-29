@@ -9,7 +9,8 @@ asked.
 
 The classification of what a method is lives in :mod:`protea.core.method_seal`,
 which has no operation in it and can be read by any surface that compares two
-prediction sets. This module is only the wiring: fetch both rows, refuse in the
+prediction sets. This module is only the wiring: fetch both rows (and, for the
+gate through a reading, each reading's input and recipe), refuse in the
 operation's own error type, and say in an event what the comparison turned out
 to be of.
 """
@@ -25,8 +26,10 @@ from protea.core.contracts.operation import EmitFn
 from protea.core.method_seal import (
     METHOD_IDENTITY_FIELDS,
     CrossedMethodAxes,
-    assert_one_axis,
+    GateSide,
+    assert_gate,
 )
+from protea.core.operating_point import applied_label
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 
 if TYPE_CHECKING:
@@ -71,6 +74,22 @@ def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
     return dict(row)
 
 
+def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
+    """A set as one side of a gate: with its one input and its method's recipe when it reads one."""
+    name = str(row["id"])
+    label = applied_label(row.get("meta"))
+    if label is None or row.get("method_id") is None:
+        return GateSide(row=row, name=name)
+    input_id = (row.get("meta") or {})["input_sets"][label]
+    found = session.execute(_PREDICTION_SET_SQL, {"psid": str(input_id)}).mappings().first()
+    recipe = session.execute(
+        text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(row["method_id"])}
+    ).scalar_one_or_none()
+    if found is None or recipe is None:
+        return GateSide(row=row, name=name)
+    return GateSide(row=row, name=name, label=label, input_row=dict(found), recipe=recipe)
+
+
 def _method_gate(
     session: Session,
     p: ComparePairedPanelsPayload,
@@ -93,8 +112,12 @@ def _method_gate(
     so a caller that already handles one incomparable pair handles both.
     """
     a, b = (_prediction_set(session, prov[0]), _prediction_set(session, prov[1]))
+    if p.method_gate == "direct":
+        sides = (GateSide(row=a, name=str(a["id"])), GateSide(row=b, name=str(b["id"])))
+    else:
+        sides = (_reading_side(session, a), _reading_side(session, b))
     try:
-        axis = assert_one_axis(p.method_axis, a, b, names=(str(a["id"]), str(b["id"])))
+        axis = assert_gate(p.method_gate, p.method_axis, *sides)
     except CrossedMethodAxes as exc:
         raise PanelComparabilityError(str(exc)) from exc
     emit(
@@ -102,6 +125,7 @@ def _method_gate(
         f"the two arms differ in {list(axis) or 'no method field'} and nothing else",
         {
             "axis": list(axis),
+            "gate": p.method_gate,
             "a_prediction_set_id": str(a["id"]),
             "b_prediction_set_id": str(b["id"]),
             "sealed_fields": [f for f in METHOD_IDENTITY_FIELDS if f not in axis],
