@@ -253,6 +253,8 @@ def _extract_record(path: Path, **change: Any) -> Path:
         "release": "2022_03",
         "archive": "uniref2022_03.tar.gz",
         "archive_md5": "0" * 32,
+        "inner": "uniref50.tar",
+        "xml": "uniref50.xml.gz",
         "filter": LINE_FILTER,
         "file": "lines.gz",
         "sha256": "1" * 64,
@@ -260,6 +262,15 @@ def _extract_record(path: Path, **change: Any) -> Path:
     }
     path.write_text(json.dumps({**record, **change}), encoding="utf-8")
     return path
+
+
+def test_an_entry_that_is_not_a_uniref50_cluster_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    other = {key.replace("UniRef50_", "UniRef90_"): value for key, value in ENTRIES.items()}
+    with pytest.raises(Uniref50Refused, match="UniRef90_A00000 is not a UniRef50 cluster"):
+        prepare_pass(_filtered(other), tmp_path / "out", SAMPLE)
+    assert not (tmp_path / "out").exists()
 
 
 def test_the_command_line_reads_an_extracts_lines_on_stdin(
@@ -291,6 +302,8 @@ def test_the_command_line_reads_an_extracts_lines_on_stdin(
         ({"release": "2022_01"}, "release is '2022_01', not '2022_03'"),
         ({"filter": "^<entry id="}, "filter is"),
         ({"sha256": "2" * 64}, "sha256 is"),
+        ({"inner": "uniref90.tar"}, "inner is 'uniref90.tar', not the uniref50 member"),
+        ({"xml": "uniref90.xml.gz"}, "xml is 'uniref90.xml.gz', not the uniref50 member"),
     ],
 )
 def test_lines_whose_record_is_not_the_declared_extract_are_refused(
@@ -326,16 +339,26 @@ def _member(name: str, payload: bytes) -> tuple[tarfile.TarInfo, io.BytesIO]:
     return info, io.BytesIO(payload)
 
 
-def _archive(folder: Path, entries: dict[str, str]) -> tuple[Path, str]:
-    """A UniRef archive as UniProt ships it, in two parts as fetch_source.sh leaves it."""
+def _inner(name: str, entries: dict[str, str]) -> bytes:
+    """A member of the archive: the tar of one UniRef XML, as UniProt ships it."""
     inner = io.BytesIO()
     with tarfile.open(fileobj=inner, mode="w") as tar:
-        tar.addfile(*_member("README", b"UniRef50\n"))
-        tar.addfile(*_member("uniref50.xml.gz", gzip.compress(_xml(entries).encode())))
+        tar.addfile(*_member("README", name.encode() + b"\n"))
+        tar.addfile(*_member(f"{name}.xml.gz", gzip.compress(_xml(entries).encode())))
+    return inner.getvalue()
+
+
+def _archive(folder: Path, entries: dict[str, str]) -> tuple[Path, str]:
+    """A UniRef archive as UniProt ships it, in two parts as fetch_source.sh leaves it.
+
+    Its uniref90 member holds the same clusters under UniRef90 ids.
+    """
+    uniref90 = {key.replace("UniRef50_", "UniRef90_"): value for key, value in entries.items()}
     outer = io.BytesIO()
     with tarfile.open(fileobj=outer, mode="w:gz") as tar:
         tar.addfile(*_member("uniref100.tar", b"\0" * 4096))
-        tar.addfile(*_member("uniref50.tar", inner.getvalue()))
+        tar.addfile(*_member("uniref90.tar", _inner("uniref90", uniref90)))
+        tar.addfile(*_member("uniref50.tar", _inner("uniref50", entries)))
     data = outer.getvalue()
     folder.mkdir(parents=True)
     archive = folder / "uniref2022_03.tar.gz"
@@ -357,17 +380,9 @@ def _script(name: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _extract(archive: Path, md5: str, lines: Path, release: str = "2022_03") -> Any:
-    return _script(
-        "uniref50_extract.sh",
-        sys.executable,
-        str(ROOT),
-        release,
-        str(archive),
-        md5,
-        str(lines),
-        "rev",
-    )
+def _extract(archive: Path, md5: str, lines: Path, release: str = "2022_03", *members: str) -> Any:
+    head = [sys.executable, str(ROOT), release, str(archive), md5, str(lines), "rev"]
+    return _script("uniref50_extract.sh", *head, *members)
 
 
 def _sample(lines: Path, sha256: str, out: Path, cut: str = "211") -> Any:
@@ -449,6 +464,24 @@ def test_the_sample_refuses_lines_that_are_not_the_declared_ones(tmp_path: Path)
     assert late.returncode == 2 and "after the mark 227" in late.stdout
     missing = _sample(tmp_path / "nowhere.gz", sha, tmp_path / "d")
     assert missing.returncode == 1 and "MISSING" in missing.stdout
+
+
+def test_an_extract_of_another_uniref_member_is_never_sampled(tmp_path: Path) -> None:
+    # The reviewer's case: the archive's uniref90 member extracted, then sampled as UniRef50.
+    archive, md5 = _archive(tmp_path / "sources", ENTRIES)
+    lines = tmp_path / "uniref90-2022_03.lines.gz"
+    members = ("uniref90.tar", "uniref90.xml.gz")
+    assert _extract(archive, md5, lines, "2022_03", *members).returncode == 0
+    sha = file_sha256(lines)
+    refused = _sample(lines, sha, tmp_path / "a")
+    assert refused.returncode == 2 and "inner is 'uniref90.tar', not the uniref50" in refused.stderr
+    # A record made to name the uniref50 member over those lines: their entries refuse them.
+    record = Path(f"{lines}.json")
+    named = {**read_record(record), "inner": "uniref50.tar", "xml": "uniref50.xml.gz"}
+    record.write_text(json.dumps(named), encoding="utf-8")
+    forged = _sample(lines, sha, tmp_path / "b")
+    assert forged.returncode == 2 and "UniRef90_A00000 is not a UniRef50 cluster" in forged.stderr
+    assert not [p.name for p in tmp_path.iterdir() if p.name[0] in "ab"]  # nothing written
 
 
 def _stream(*args: str) -> subprocess.CompletedProcess[str]:

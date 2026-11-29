@@ -70,6 +70,7 @@ uniref50_stream extract "$UNIREF" "$UNIREF_MD5" "$LINES.stream-md5" "$INNER" "$X
 seconds=$(( $(date +%s) - t ))
 log "extract exit $rc in $seconds s (0 extracted, 1 the stream failed or is not the release's)"
 if [ "$rc" != 0 ]; then
+  rm -f "$LINES.stream-md5" "$LINES.stream-sha256"
   [ ! -e "$LINES.partial" ] || log "$LINES.partial kept, not used"
   exit "$rc"
 fi

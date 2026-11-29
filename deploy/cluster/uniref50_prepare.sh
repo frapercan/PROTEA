@@ -49,6 +49,7 @@ uniref50_stream lines "$LINES" "$LINES_SHA256" "$OUT.stream-sha256" \
     --progress-seconds "${PROGRESS_SECONDS:-300}" --revision "$REV" || rc=$?
 log "sample pass exit $rc in $(( $(date +%s) - t )) s (0 written, 1 the stream failed or is not the declared lines, 2 refused)"
 if [ "$rc" != 0 ]; then
+  rm -f "$OUT.stream-sha256"
   [ ! -d "$OUT.partial" ] || log "$OUT.partial kept, not used"
   exit "$rc"
 fi

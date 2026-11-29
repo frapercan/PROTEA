@@ -92,6 +92,8 @@ RULE = (
     "sample and the next training entries (or every other entry) the training sample"
 )
 _EXAMPLES = 20
+#: Every entry a sample reads is a UniRef50 cluster: its id starts so.
+_CLUSTER_PREFIX = "UniRef50_"
 
 
 class Uniref50Refused(RuntimeError):
@@ -131,7 +133,9 @@ def iter_representatives(
     """``(accession, sequence)`` of every entry: its id and its representative's sequence.
 
     An entry's first sequence line is its representative's (members carry none);
-    an entry without one is refused. ``progress`` is told the counts every 65,536 lines.
+    an entry without one is refused, and so is an entry that is not a UniRef50
+    cluster (an extract of the uniref90 or uniref100 member). ``progress`` is told
+    the counts every 65,536 lines.
     """
     accession: str | None = None
     sequence: str | None = None
@@ -142,6 +146,8 @@ def iter_representatives(
                 entries += 1
                 yield accession, _held(accession, sequence)
             accession, sequence = line[11 : line.index('"', 11)], None
+            if not accession.startswith(_CLUSTER_PREFIX):
+                raise Uniref50Refused(f"the entry {accession} is not a UniRef50 cluster")
         elif line.startswith("<sequence ") and accession is not None and sequence is None:
             sequence = line[line.index(">") + 1 : line.index("</sequence>")]
         if progress is not None and not count & 0xFFFF:
@@ -210,7 +216,8 @@ def _split(
 def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str, Any]:
     """The archive's md5 and the extract's block, from the record of the lines read.
 
-    Refused unless the record is an extract's, of ``release``, filtered by this
+    Refused unless the record is an extract's, of ``release``, of the archive's
+    uniref50 member (both names it read start with ``uniref50``), filtered by this
     module's :data:`LINE_FILTER` and of lines whose sha256 is the declared ``sha256``.
     """
     record = read_record(record_path)
@@ -223,6 +230,11 @@ def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str,
             ("sha256", sha256),
         )
         if record.get(key) != want
+    ]
+    problems += [
+        f"{key} is {record.get(key)!r}, not the uniref50 member"
+        for key in ("inner", "xml")
+        if not Path(str(record.get(key, ""))).name.startswith("uniref50")
     ]
     if problems:
         raise Uniref50Refused(f"the extract's record {record_path.name}: {'; '.join(problems)}")
