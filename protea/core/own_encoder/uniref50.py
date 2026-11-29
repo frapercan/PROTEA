@@ -83,6 +83,9 @@ __all__ = [
 #: representative member carries one). Anchored, so a kept line starts with one of the
 #: two tags and no property line can be kept.
 LINE_FILTER = r"^<entry id=|^<sequence "
+#: The filter's alternatives as the line prefixes they are: the extract counts its lines by
+#: them as they pass, and a sample counts the lines it reads the same way.
+LINE_PREFIXES = tuple(alternative.removeprefix("^") for alternative in LINE_FILTER.split("|"))
 #: The files the pass writes beside the population.
 TRAINING_FILE, HELD_OUT_FILE = "training-accessions.txt", "held-out-accessions.txt"
 ACCESSIONS_FILE = "accessions.parquet"
@@ -107,6 +110,7 @@ class _Progress:
         self.every, self.size = every, size
         self.started = self.last = time.monotonic()
         self.lines = self.entries = 0
+        self.line_counts = dict.fromkeys(LINE_PREFIXES, 0)
 
     def counted(self, lines: int, entries: int) -> None:
         """The counts so far; a line once ``every`` seconds have passed since the last."""
@@ -140,7 +144,10 @@ def iter_representatives(
     accession: str | None = None
     sequence: str | None = None
     count = entries = 0
+    starts = dict.fromkeys(LINE_PREFIXES, 0)
     for count, line in enumerate(lines, 1):
+        for prefix in LINE_PREFIXES:
+            starts[prefix] += line.startswith(prefix)
         if line.startswith('<entry id="'):
             if accession is not None:
                 entries += 1
@@ -156,7 +163,7 @@ def iter_representatives(
         entries += 1
         yield accession, _held(accession, sequence)
     if progress is not None:
-        progress.lines, progress.entries = count, entries
+        progress.lines, progress.entries, progress.line_counts = count, entries, starts
 
 
 def _held(accession: str, sequence: str | None) -> str:
@@ -218,7 +225,9 @@ def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str,
 
     Refused unless the record is an extract's, of ``release``, of the archive's
     uniref50 member (both names it read start with ``uniref50``), filtered by this
-    module's :data:`LINE_FILTER` and of lines whose sha256 is the declared ``sha256``.
+    module's :data:`LINE_FILTER`, counts its lines by each of :data:`LINE_PREFIXES` and
+    is of lines whose sha256 is the declared ``sha256``. The sample then refuses lines
+    whose counts are not the record's (:func:`prepare_pass`).
     """
     record = read_record(record_path)
     problems = [
@@ -236,6 +245,8 @@ def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str,
         for key in ("inner", "xml")
         if not Path(str(record.get(key, ""))).name.startswith("uniref50")
     ]
+    if set(record.get("line_counts") or {}) != set(LINE_PREFIXES):
+        problems.append(f"line_counts is {record.get('line_counts')!r}, not one per prefix")
     if problems:
         raise Uniref50Refused(f"the extract's record {record_path.name}: {'; '.join(problems)}")
     return {
@@ -243,6 +254,7 @@ def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str,
         "extract": {
             "file": record["file"],
             "sha256": record["sha256"],
+            "line_counts": record["line_counts"],
             "record": record_path.name,
             "record_sha256": file_sha256(record_path),
         },
@@ -296,8 +308,10 @@ def prepare_pass(
 
     ``sample`` holds ``release`` and ``published`` (the UniProt release and its
     date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5`` and
-    ``extract`` (the extract the lines come from), ``seed``, ``held_out`` and
-    ``training`` (a count, or None for every other entry) and ``revision``.
+    ``extract`` (the extract the lines come from, with the lines it counted by each of
+    :data:`LINE_PREFIXES`: lines read that count otherwise are refused before anything
+    is written), ``seed``, ``held_out`` and ``training`` (a count, or None for every
+    other entry) and ``revision``.
     """
     _check_release(sample)
     if (out / "prepare.json").exists():
@@ -309,6 +323,11 @@ def prepare_pass(
     progress = _Progress(progress_seconds, size)
     kept, read = select(iter_representatives(lines, progress), int(sample["seed"]), size)
     progress.say("ranked")
+    if progress.line_counts != sample["extract"]["line_counts"]:
+        raise Uniref50Refused(
+            f"the lines read count {progress.line_counts} by prefix, their extract's record "
+            f"{sample['extract']['line_counts']}"
+        )
     if len(kept) < (size or held_out + 1):
         raise Uniref50Refused(
             f"the stream holds {read} entries, too few for {held_out} held out and "

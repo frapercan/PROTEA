@@ -14,7 +14,9 @@
 # LINES.partial with their sha256. No property of an entry (GO terms among them) is kept.
 # Only when every step succeeded and the md5 matches does LINES take its place, after its
 # record LINES.json: the release, the archive, its bytes and its md5, the members read, the
-# filter, the lines' bytes and sha256, the seconds, the code's revision and the host. The
+# filter, the lines' bytes and sha256, the lines of each of the filter's alternatives counted
+# as they passed (for 2022_03, 53,625,855 entries and as many sequences, the release note's
+# count, to check before the parts go), the seconds, the code's revision and the host. The
 # success line is UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten.
 #
 # Every PROGRESS_SECONDS (300) the bytes read from the parts and written to LINES are logged
@@ -60,27 +62,29 @@ EOF
 [ ! -e "$LINES" ] || { log "REFUSED: $LINES is already extracted"; exit 2; }
 ls "$UNIREF".part* >/dev/null 2>&1 || { log "MISSING the parts of $UNIREF"; exit 1; }
 source "$CODE/deploy/cluster/uniref50_stream.sh"
-rm -f "$LINES.partial" "$LINES.stream-md5" "$LINES.stream-sha256"
+SIDE=("$LINES.stream-md5" "$LINES.stream-sha256" "$LINES.line-counts")
+rm -f "$LINES.partial" "${SIDE[@]}"
 FILTER=$("$PY" -c 'from protea.core.own_encoder.uniref50 import LINE_FILTER as f; print(f)')
 log "start extract of $XML in $INNER, UniProt $REL, archive $UNIREF, filter '$FILTER', code $REV on $(hostname)"
 t=$(date +%s)
 rc=0
 uniref50_stream extract "$UNIREF" "$UNIREF_MD5" "$LINES.stream-md5" "$INNER" "$XML" "$FILTER" \
-  "$LINES.partial" "$LINES.stream-sha256" || rc=$?
+  "$LINES.partial" "$LINES" || rc=$?
 seconds=$(( $(date +%s) - t ))
 log "extract exit $rc in $seconds s (0 extracted, 1 the stream failed or is not the release's)"
 if [ "$rc" != 0 ]; then
-  rm -f "$LINES.stream-md5" "$LINES.stream-sha256"
+  rm -f "${SIDE[@]}"
   [ ! -e "$LINES.partial" ] || log "$LINES.partial kept, not used"
   exit "$rc"
 fi
 sha=$(cat "$LINES.stream-sha256")
+log "lines counted as they passed: $("$PY" -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))))' "$LINES.line-counts")"
 "$PY" - "$LINES" "$REL" "$UNIREF" "$UNIREF_MD5" "$INNER" "$XML" "$FILTER" "$sha" "$seconds" "$REV" <<'EOF'
 import socket
 import sys
 from pathlib import Path
 
-from protea.core.file_stage import write_record
+from protea.core.file_stage import read_record, write_record
 
 lines, release, archive, md5, inner, xml, line_filter, sha, seconds, revision = sys.argv[1:]
 parts = sorted(Path(archive).parent.glob(Path(archive).name + ".part*"))
@@ -99,6 +103,7 @@ write_record(
         "file": Path(lines).name,
         "bytes": Path(lines + ".partial").stat().st_size,
         "sha256": sha,
+        "line_counts": read_record(Path(lines + ".line-counts")),
         "seconds": int(seconds),
         "revision": revision,
         "host": socket.gethostname(),
@@ -106,6 +111,6 @@ write_record(
 )
 EOF
 mv "$LINES.partial" "$LINES"
-rm -f "$LINES.stream-md5" "$LINES.stream-sha256"
+rm -f "${SIDE[@]}"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 log "UNIREF50_LINES_EXTRACTED $LINES sha256 $sha"

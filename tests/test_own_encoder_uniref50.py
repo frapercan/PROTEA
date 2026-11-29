@@ -47,7 +47,12 @@ SAMPLE = {
     "cut_release": 211,
     "cut_date": "2022-09-16",
     "archive_md5": "0" * 32,
-    "extract": {"file": "lines.gz", "sha256": "1" * 64, "record": "lines.gz.json"},
+    "extract": {
+        "file": "lines.gz",
+        "sha256": "1" * 64,
+        "line_counts": {"<entry id=": 30, "<sequence ": 30},
+        "record": "lines.gz.json",
+    },
     "seed": 0,
     "held_out": 3,
     "training": 10,
@@ -258,6 +263,7 @@ def _extract_record(path: Path, **change: Any) -> Path:
         "filter": LINE_FILTER,
         "file": "lines.gz",
         "sha256": "1" * 64,
+        "line_counts": {"<entry id=": 30, "<sequence ": 30},
         "revision": "r",
     }
     path.write_text(json.dumps({**record, **change}), encoding="utf-8")
@@ -270,6 +276,16 @@ def test_an_entry_that_is_not_a_uniref50_cluster_is_refused_before_anything_is_w
     other = {key.replace("UniRef50_", "UniRef90_"): value for key, value in ENTRIES.items()}
     with pytest.raises(Uniref50Refused, match="UniRef90_A00000 is not a UniRef50 cluster"):
         prepare_pass(_filtered(other), tmp_path / "out", SAMPLE)
+    assert not (tmp_path / "out").exists()
+
+
+def test_lines_that_do_not_count_as_their_extract_did_are_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    fewer = {"<entry id=": 30, "<sequence ": 29}  # one sequence line short of what is read
+    declared = {**SAMPLE, "extract": {**SAMPLE["extract"], "line_counts": fewer}}
+    with pytest.raises(Uniref50Refused, match="the lines read count"):
+        prepare_pass(_filtered(), tmp_path / "out", declared)
     assert not (tmp_path / "out").exists()
 
 
@@ -288,6 +304,7 @@ def test_the_command_line_reads_an_extracts_lines_on_stdin(
     assert block["extract"] == {
         "file": "lines.gz",
         "sha256": "1" * 64,
+        "line_counts": {"<entry id=": 30, "<sequence ": 30},
         "record": "lines.gz.json",
         "record_sha256": file_sha256(record),
     }
@@ -304,6 +321,7 @@ def test_the_command_line_reads_an_extracts_lines_on_stdin(
         ({"sha256": "2" * 64}, "sha256 is"),
         ({"inner": "uniref90.tar"}, "inner is 'uniref90.tar', not the uniref50 member"),
         ({"xml": "uniref90.xml.gz"}, "xml is 'uniref90.xml.gz', not the uniref50 member"),
+        ({"line_counts": {"<entry id=": 30}}, "not one per prefix"),
     ],
 )
 def test_lines_whose_record_is_not_the_declared_extract_are_refused(
@@ -322,7 +340,9 @@ def test_the_pass_says_how_far_it_went_while_streaming_and_after_each_phase(
 ) -> None:
     # Enough lines for the stream's progress line, which is checked every 65,536 lines.
     many = _entries(40_000)
-    prepare_pass(_filtered(many), tmp_path / "s", {**SAMPLE, "training": 5}, 2_000, 0.0)
+    counted = {"<entry id=": 40_000, "<sequence ": 40_000}
+    declared = {**SAMPLE, "training": 5, "extract": {**SAMPLE["extract"], "line_counts": counted}}
+    prepare_pass(_filtered(many), tmp_path / "s", declared, 2_000, 0.0)
     said = capsys.readouterr().err.splitlines()
     phases = [line.split()[1] for line in said]
     assert phases[0] == "streaming:" and phases[-3:] == ["ranked:", "split:", "written:"]
@@ -409,8 +429,15 @@ def test_the_extract_keeps_only_the_filtered_lines_with_their_record(tmp_path: P
         "2022_03",
         "uniref50.tar",
     }
+    assert record["line_counts"] == {"<entry id=": 30, "<sequence ": 30}
+    assert '"<entry id=": 30, "<sequence ": 30' in done.stdout  # logged before the success line
     assert " archive: " in done.stderr and " written: " in done.stderr  # the progress lines
-    assert not list(tmp_path.glob("*.partial")) and not list(tmp_path.glob("*.stream-*"))
+    leftovers = [
+        *tmp_path.glob("*.partial"),
+        *tmp_path.glob("*.stream-*"),
+        *tmp_path.glob("*.line-counts"),
+    ]
+    assert not leftovers
     again = _extract(archive, md5, lines)
     assert again.returncode == 2 and "already extracted" in again.stdout
 
@@ -455,6 +482,15 @@ def test_the_sample_refuses_lines_that_are_not_the_declared_ones(tmp_path: Path)
     sha = file_sha256(lines)
     other = _sample(lines, "0" * 64, tmp_path / "a")  # the record names another sha256
     assert other.returncode == 2 and "sha256 is" in other.stderr and not (tmp_path / "a").exists()
+    # A record counting other lines than the sample reads: refused before anything is written.
+    record = Path(f"{lines}.json")
+    counted = read_record(record)
+    miscounted = {**counted, "line_counts": {"<entry id=": 31, "<sequence ": 31}}
+    record.write_text(json.dumps(miscounted), encoding="utf-8")
+    recount = _sample(lines, sha, tmp_path / "e")
+    assert recount.returncode == 2 and "the lines read count" in recount.stderr
+    assert not (tmp_path / "e").exists() and not (tmp_path / "e.partial").exists()
+    record.write_text(json.dumps(counted), encoding="utf-8")
     # The same lines compressed again are other bytes: not the declared lines.
     lines.write_bytes(gzip.compress(gzip.decompress(lines.read_bytes()), compresslevel=1))
     changed = _sample(lines, sha, tmp_path / "b")
@@ -532,13 +568,15 @@ def test_an_extract_keeps_only_the_filtered_lines_and_the_lines_stream_checks_th
     tmp_path: Path,
 ) -> None:
     archive, md5 = _archive(tmp_path / "sources", ENTRIES)
-    lines, sha_file = tmp_path / "uniref50.lines.gz", tmp_path / "lines.sha256"
-    done = _stream("extract", *_archive_args(archive, md5), str(lines), str(sha_file))
+    lines, stem = tmp_path / "uniref50.lines.gz.partial", tmp_path / "uniref50.lines.gz"
+    done = _stream("extract", *_archive_args(archive, md5), str(lines), str(stem))
     assert "status 0" in done.stdout, done.stdout + done.stderr
     # Only the entry and sequence lines are kept: no property (GO terms among them) stays.
     assert gzip.decompress(lines.read_bytes()).decode() == "".join(_filtered())
     sha = hashlib.sha256(lines.read_bytes()).hexdigest()
-    assert sha_file.read_text().strip() == sha and " written: " in done.stderr
+    assert Path(f"{stem}.stream-sha256").read_text().strip() == sha and " written: " in done.stderr
+    # Counted by the filter's alternatives as they passed, not read again.
+    assert read_record(Path(f"{stem}.line-counts")) == {"<entry id=": 30, "<sequence ": 30}
     assert "status 2" in _stream("extract", *_archive_args(archive, md5), str(lines)).stdout
     read = _stream("lines", str(lines), sha, str(tmp_path / "read.sha256"), "grep", "-c", "<entry")
     assert read.stdout.splitlines()[0] == str(len(ENTRIES)) and "status 0" in read.stdout

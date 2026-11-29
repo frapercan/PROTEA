@@ -8,9 +8,11 @@
 #       read in order, their md5 taken as they pass (MD5_FILE) and compared with MD5, the
 #       release's metalink; the member INNER is taken out of the outer archive and XML out
 #       of it, decompressed, and only the lines grep -E FILTER passes reach COMMAND.
-#   uniref50_stream extract ARCHIVE MD5 MD5_FILE INNER XML FILTER LINES SHA256_FILE
-#       The same stream, whose filtered lines are written compressed (gzip) into LINES,
-#       their sha256 into SHA256_FILE: only those lines stay on disk.
+#   uniref50_stream extract ARCHIVE MD5 MD5_FILE INNER XML FILTER LINES STEM
+#       The same stream, whose filtered lines are written compressed (gzip) into LINES:
+#       only those lines stay on disk. Beside STEM go the sha256 of LINES
+#       (STEM.stream-sha256) and, counted as the lines pass, the lines of each of FILTER's
+#       alternatives, each an anchored literal (STEM.line-counts, JSON).
 #   uniref50_stream lines LINES SHA256 SHA256_FILE COMMAND...
 #       Lines an extract wrote, their sha256 taken as they pass and compared with SHA256,
 #       decompressed into COMMAND.
@@ -30,7 +32,7 @@ uniref50_stream() {
   case "$mode" in
     extract)  # the archive's stream with the compressed lines file as its command
       [ "$#" = 8 ] || { log "REFUSED: an extract takes 8 arguments, not $#"; return 2; }
-      uniref50_stream archive "${@:1:6}" _uniref50_store "$7" "$8"
+      uniref50_stream archive "${@:1:6}" _uniref50_store "$6" "$7" "$8"
       return ;;
     archive)
       local archive=$1 inner=$4 xml=$5 filter=$6
@@ -74,12 +76,21 @@ uniref50_stream() {
   fi
 }
 
-# An extract's command: the filtered lines compressed into $1, metered, their sha256 into $2.
+# An extract's command (FILTER LINES STEM): the filtered lines counted per alternative of
+# FILTER as they pass (STEM.line-counts), compressed into LINES, metered, their sha256 into
+# STEM.stream-sha256.
 _uniref50_store() {
   set -o pipefail
-  local zip=(pigz -c -n -p 4)
+  local filter=$1 lines=$2 stem=$3 every=${PROGRESS_SECONDS:-300} alternative
+  local alternatives=() counting=() zip=(pigz -c -n -p 4)
   command -v pigz >/dev/null || zip=(gzip -c -n)
-  "${zip[@]}" \
-    | "$PY" -m protea.core.file_stage metered-copy --every "${PROGRESS_SECONDS:-300}" \
-      --label written --sha256 "$2" > "$1"
+  IFS='|' read -ra alternatives <<< "$filter"
+  for alternative in "${alternatives[@]}"; do
+    counting+=(--count-lines-starting "${alternative#^}")
+  done
+  "$PY" -m protea.core.file_stage metered-copy --every "$every" --label lines \
+      "${counting[@]}" --line-counts "$stem.line-counts" \
+    | "${zip[@]}" \
+    | "$PY" -m protea.core.file_stage metered-copy --every "$every" --label written \
+      --sha256 "$stem.stream-sha256" > "$lines"
 }

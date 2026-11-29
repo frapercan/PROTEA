@@ -73,14 +73,19 @@ sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 04:00:00 \
 ```
 
 The success line is `UNIREF50_LINES_EXTRACTED $LINES sha256 <sha>`; that sha256 is
-`LINES_SHA256` below. Check it against the file and its record, then announce the
-deletion and delete the archive's parts. `$LINES` stays on fscratch for later samples
-(other seeds or sizes) without a new download.
+`LINES_SHA256` below. The record also holds the lines counted as they passed, by each
+of the filter's alternatives (`line_counts`, logged on the line before the success
+line). Check the sha256 against the file and both counts against the release note's
+53,625,855 entries (one entry line and one representative's sequence line each); only
+then announce the deletion and delete the archive's parts, which no later step reads.
+`$LINES` stays on fscratch for later samples (other seeds or sizes) without a new
+download.
 
 ```bash
-grep 'UNIREF50_LINES_EXTRACTED' uniref50-extract-<job>.log
+grep -E 'lines counted|UNIREF50_LINES_EXTRACTED' uniref50-extract-<job>.log
 sha256sum $LINES
-$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["sha256"], r["archive_md5"])' $LINES.json
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["sha256"], r["archive_md5"], r["line_counts"])' $LINES.json
+$PY -c 'import json, sys; c = json.load(open(sys.argv[1]))["line_counts"]; assert set(c.values()) == {53625855}, c; print("both counts are 53,625,855")' $LINES.json
 rm -f $UNIREF.part*
 ```
 
@@ -88,7 +93,9 @@ rm -f $UNIREF.part*
 
 Seed 0, 2,000 held out, every other representative for training (`all`; a count
 instead gives a nested sample), read from `$LINES`, whose sha256 must be
-`LINES_SHA256` and whose record must name it, the release and the module's filter.
+`LINES_SHA256` and whose record must name it, the release, the uniref50 member and
+the module's filter; lines that count otherwise than the record's `line_counts` are
+refused before anything is written.
 Measured on the desktop with five million entries, the pass reads, ranks and writes
 about 85,000 entries per second at 0.8 GB per million kept: about 11 minutes and
 43 GB for the 53.6 million of 2022_03, so one hour and 96G. Every 5 minutes the log
