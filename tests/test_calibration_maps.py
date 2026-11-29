@@ -3,7 +3,8 @@
 Pool-adjacent-violators on known vectors, ties pooled before it, the step function
 read between and outside its blocks; the merges along bands, routes and channels by
 out-of-fold squared error, never across sources or aspects, a degenerate stratum
-merged into the adjacent category; the Venn-Abers pair against a brute-force
+merged with its matching key's stratum along the author's category directions or
+refused; the Venn-Abers pair against a brute-force
 insertion; one source's nested regime fit, its out-of-fold scores and its records.
 """
 
@@ -19,7 +20,13 @@ from protea.core.calibration.isotonic import (
     fit_isotonic,
     pooled_ties,
 )
-from protea.core.calibration.merging import StratumRows, choose_merges
+from protea.core.calibration.merging import (
+    FoldScorer,
+    StratumRows,
+    UnmergeableStratum,
+    _category_merges,
+    choose_merges,
+)
 from protea.core.calibration.regime import (
     SourceFrame,
     StrataMaps,
@@ -102,9 +109,10 @@ class TestStrata:
     def test_bands_and_categories_follow_their_orders(self) -> None:
         assert band_of(None) == "none" and band_of(30.0) == "<=30" and band_of(95.0) == ">90"
         assert band_of(12.0, twin=True) == ">90"
-        assert adjacent_categories("NK") == ("LK", "PK")
-        assert adjacent_categories("LK") == ("PK", "NK")
-        assert adjacent_categories("PK") == ("LK", "NK")
+        # The author's rule: limited and no knowledge share "nothing known in this aspect".
+        assert adjacent_categories("NK") == ("LK",)
+        assert adjacent_categories("LK") == ("NK", "PK")
+        assert adjacent_categories("PK") == ("LK",)
 
     def test_the_declared_keys_hold_the_cell_and_split_nothing_else(self) -> None:
         assert validate_strata(["identity_band", "cell"]) == ("cell", "identity_band")
@@ -160,14 +168,60 @@ class TestMerges:
         assert len(plan.strata) == 1
         assert [step.level for step in plan.log] == ["route"]
 
-    def test_a_stratum_without_a_positive_merges_into_the_adjacent_category(self) -> None:
+    @staticmethod
+    def _categories(present: tuple[str, ...], empty: str) -> tuple[list[StratumKey], object]:
+        """One stratum per category of ``present``, the ``empty`` one without a positive."""
         rng = np.random.default_rng(4)
-        keys = [StratumKey(c, "MFO", "ours", "*", "*", "*") for c in ("NK", "LK", "PK")]
-        table = _table(rng, keys, 3000, lambda k, s: np.where(k == 0, 0.0, s))
-        plan = choose_merges(table, range(5))
-        merged = [group for group in plan.strata if len(group) > 1]
-        assert merged and {keys[k].category for k in merged[0]} >= {"NK", "LK"}
-        assert any(step.level == "category" for step in plan.log)
+        keys = [StratumKey(c, "MFO", "ours", "*", "*", "*") for c in present]
+        gone = present.index(empty)
+        table = _table(rng, keys, 3000, lambda k, s: np.where(k == gone, 0.0, s))
+        return keys, choose_merges(table, range(5))
+
+    @staticmethod
+    def _merged(keys: list[StratumKey], plan: object) -> list[set[str]]:
+        return [
+            {keys[k].category for k in group}
+            for group in plan.strata  # type: ignore[attr-defined]
+            if len(group) > 1
+        ]
+
+    def test_a_degenerate_stratum_merges_along_the_authors_directions(self) -> None:
+        # No knowledge toward limited, never toward partial.
+        keys, plan = self._categories(("NK", "LK", "PK"), "NK")
+        assert self._merged(keys, plan) == [{"NK", "LK"}]
+        steps = [step for step in plan.log if step.level == "category"]  # type: ignore[attr-defined]
+        assert [step.joined for step in steps] == [("NK", "LK")]
+        # Limited toward no knowledge first, then partial when no knowledge holds no twin.
+        keys, plan = self._categories(("NK", "LK", "PK"), "LK")
+        assert self._merged(keys, plan) == [{"NK", "LK"}]
+        keys, plan = self._categories(("LK", "PK"), "LK")
+        assert self._merged(keys, plan) == [{"LK", "PK"}]
+        # Partial toward limited.
+        keys, plan = self._categories(("NK", "LK", "PK"), "PK")
+        assert self._merged(keys, plan) == [{"LK", "PK"}]
+
+    def test_a_stratum_no_rule_can_merge_is_refused(self) -> None:
+        # No knowledge merges toward limited only: with no limited twin it is refused.
+        with pytest.raises(UnmergeableStratum, match=r"NK:MFO.*\['LK'\]"):
+            self._categories(("NK", "PK"), "NK")
+
+    def test_a_merge_joins_the_stratum_of_the_matching_key_only(self) -> None:
+        rng = np.random.default_rng(8)
+        keys = [
+            StratumKey(c, "MFO", "ours", "*", "*", band)
+            for c in ("NK", "LK")
+            for band in ("30-60", "60-90")
+        ]
+        index = rng.integers(0, 4, 4000)
+        scores = rng.random(4000)
+        labels = np.where(index < 2, 0.0, (rng.random(4000) < scores).astype(float))
+        table = StratumRows(tuple(keys), index, scores, labels, rng.integers(0, 5, 4000))
+        scorer = FoldScorer(table, range(5))
+        # The no-knowledge bands already pooled; the limited ones apart.
+        groups = [frozenset({0, 1}), frozenset({2}), frozenset({3})]
+        merged, log = _category_merges(scorer, groups)
+        assert frozenset({0, 1, 2}) in merged and frozenset({3}) in merged
+        assert len(log) == 1 and log[0].joined == ("NK", "LK")
 
 
 class TestVennAbers:
@@ -283,7 +337,8 @@ class TestRegimeFit:
         assert best_f(scores) == pytest.approx(best_f(scores**3 * 0.5 + 0.1))
 
 
-def test_a_fold_model_without_training_rows_knows_nothing() -> None:
+def test_a_source_whose_rows_all_fall_in_one_fold_is_refused() -> None:
+    # Every training part without the fold holds no row, and no category can be merged.
     keys = (StratumKey("PK", "MFO", "ours", "*", "*", "*"),)
     frame = SourceFrame(
         "ours",
@@ -295,6 +350,5 @@ def test_a_fold_model_without_training_rows_knows_nothing() -> None:
         np.array([0.0, 1.0, 1.0]),
         np.array(["P1", "P1", "P1"], dtype=object),
     )
-    fitted = fit_source(frame, 5)
-    assert fitted.out_of_fold.tolist() == [0.0, 0.0, 0.0]
-    assert fitted.source_mapped == 3 and fitted.nested.fold_fits[2].training_rows == 0
+    with pytest.raises(UnmergeableStratum, match="PK:MFO"):
+        fit_source(frame, 5)

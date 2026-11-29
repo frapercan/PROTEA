@@ -141,23 +141,29 @@ def declared(key: StratumKey, strata: Sequence[str]) -> StratumKey:
     )
 
 
-def adjacent_categories(category: str) -> tuple[str, ...]:
-    """The categories a degenerate stratum of ``category`` merges toward, nearest first.
+#: The categories a degenerate stratum of each category merges toward, in order (the
+#: author's rule, 2026-11-29): no knowledge toward limited; limited toward no knowledge
+#: first, since the two share "nothing known in this aspect", then toward partial;
+#: partial toward limited. A stratum no rule can merge is refused.
+MERGE_DIRECTIONS: dict[str, tuple[str, ...]] = {
+    "NK": ("LK",),
+    "LK": ("NK", "PK"),
+    "PK": ("LK",),
+}
 
-    Along :data:`CATEGORY_ORDER`: the next one, then the ones after it, then the
-    ones before it, the nearest first (no knowledge merges into limited, limited
-    into partial, partial back into limited).
-    """
-    position = CATEGORY_ORDER.index(category)
-    after = CATEGORY_ORDER[position + 1 :]
-    before = tuple(reversed(CATEGORY_ORDER[:position]))
-    return after + before
+
+def adjacent_categories(category: str) -> tuple[str, ...]:
+    """The categories a degenerate stratum of ``category`` merges toward, in order."""
+    if category not in MERGE_DIRECTIONS:
+        raise ValueError(f"{category!r} is not a knowledge category of {list(CATEGORY_ORDER)}")
+    return MERGE_DIRECTIONS[category]
 
 
 __all__ = [
     "BAND_ORDER",
     "CATEGORY_ORDER",
     "DONOR_KINDS",
+    "MERGE_DIRECTIONS",
     "NO_ROUTE",
     "SOURCE_KINDS",
     "STRATUM_KEYS",

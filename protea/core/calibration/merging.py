@@ -18,9 +18,14 @@ A merge happens when the pooled error is at most the sum of the separate ones.
    when no worse.
 3. **Channels into their parent**: within each cell, likewise.
 4. **Categories, only as a last resort**: a stratum without a positive or without
-   a negative row in some training part of the cross-validation merges into the
-   same sub-source's strata of the adjacent category, along
-   :data:`~protea.core.calibration.calibration_stratum.CATEGORY_ORDER`, and the merge is logged.
+   a negative row in some training part of the cross-validation merges with the
+   one stratum holding its matching key in another category: the same source,
+   aspect, channel, route and band (the twin of its first key that has one), along
+   :data:`~protea.core.calibration.calibration_stratum.MERGE_DIRECTIONS` (no
+   knowledge toward limited; limited toward no knowledge, then partial; partial
+   toward limited), each category of a merged stratum adding its own directions in
+   turn. Every merge is logged, and a stratum still degenerate when no direction
+   holds a twin is refused (:class:`UnmergeableStratum`), never left as it is.
 
 The source and the aspect never merge: a plan is built per source, and step 4 is
 the only step that joins two cells, both of one aspect.
@@ -236,43 +241,77 @@ _PARTS: dict[str, Callable[[StratumKey], str]] = {
 }
 
 
+class UnmergeableStratum(ValueError):
+    """A degenerate stratum that no category rule can merge: refused, never left as it is."""
+
+
+def _directions(keys: Sequence[StratumKey], group: Group) -> list[str]:
+    """The categories ``group`` may merge toward, in order: each of its categories' in turn."""
+    held = sorted({keys[k].category for k in group}, key=CATEGORY_ORDER.index)
+    out: list[str] = []
+    for category in held:
+        for toward in adjacent_categories(category):
+            if toward not in held and toward not in out:
+                out.append(toward)
+    return out
+
+
+def _matching_group(
+    keys: Sequence[StratumKey], groups: list[Group], group: Group, category: str
+) -> Group | None:
+    """The one stratum holding the twin, in ``category``, of ``group``'s first key with one."""
+    where = {key: k for k, key in enumerate(keys)}
+    for k in sorted(group, key=lambda k: keys[k].text()):
+        twin = where.get(keys[k].with_category(category))
+        if twin is None:
+            continue
+        for other in groups:
+            if other is not group and twin in other:
+                return other
+    return None
+
+
 def _category_merges(
     scorer: FoldScorer, groups: list[Group]
 ) -> tuple[list[Group], list[MergeStep]]:
-    """Step 4: a degenerate stratum joins the same sub-source's strata of the adjacent category."""
+    """Step 4: each degenerate stratum joins its matching key's stratum, or is refused."""
     keys = scorer.table.keys
-    where = {key: k for k, key in enumerate(keys)}
     log: list[MergeStep] = []
     while True:
-        merged = False
-        for group in sorted(groups, key=lambda g: min(keys[k].text() for k in g)):
-            if not scorer.degenerate(group):
-                continue
-            categories = {keys[k].category for k in group}
-            first = min(categories, key=CATEGORY_ORDER.index)
-            for category in (c for c in adjacent_categories(first) if c not in categories):
-                twins = {where.get(keys[k].with_category(category)) for k in group} - {None}
-                targets = [g for g in groups if g is not group and g & twins]
-                if not targets:
-                    continue
-                joined = frozenset(group.union(*targets))
-                node = f"{keys[next(iter(group))].aspect}"
-                log.append(
-                    MergeStep(
-                        "category",
-                        node,
-                        tuple(sorted(categories)) + (category,),
-                        scorer.partition_error([group, *targets]),
-                        scorer.error(joined),
-                    )
-                )
-                groups = [g for g in groups if g is not group and g not in targets] + [joined]
-                merged = True
-                break
-            if merged:
-                break
-        if not merged:
+        degenerate = [g for g in groups if scorer.degenerate(g)]
+        if not degenerate:
             return groups, log
+        group = min(degenerate, key=lambda g: min(keys[k].text() for k in g))
+        tried = _directions(keys, group)
+        for category in tried:
+            target = _matching_group(keys, groups, group, category)
+            if target is None:
+                continue
+            joined = group | target
+            first = keys[min(group, key=lambda k: keys[k].text())]
+            log.append(
+                MergeStep(
+                    "category",
+                    f"{first.source}/{first.aspect}",
+                    (
+                        "+".join(
+                            sorted({keys[k].category for k in group}, key=CATEGORY_ORDER.index)
+                        ),
+                        category,
+                    ),
+                    scorer.partition_error([group, target]),
+                    scorer.error(joined),
+                )
+            )
+            groups = [g for g in groups if g is not group and g is not target] + [joined]
+            break
+        else:
+            names = sorted(keys[k].text() for k in group)
+            raise UnmergeableStratum(
+                f"stratum {names} lacks a positive or a negative row in a training part of the "
+                f"cross-validation, and no stratum holds its matching key in the categories it "
+                f"may merge toward ({tried}); a stratum no rule can merge is refused"
+            )
 
 
 def choose_merges(table: StratumRows, available: Sequence[int]) -> MergePlan:
@@ -303,5 +342,6 @@ __all__ = [
     "MergePlan",
     "MergeStep",
     "StratumRows",
+    "UnmergeableStratum",
     "choose_merges",
 ]
