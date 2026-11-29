@@ -681,6 +681,21 @@ raw fitting-window grids into a threshold per cell (a transport diagnostic on ra
 scores); ``read_operating_point`` reads a result at the thresholds a weights row declares
 and writes one ``evaluation_operating_point`` row, per cell and per stratum.
 
+**A flat grid.** An arm whose every predicted term scores at or above the grid's top
+threshold (the own annotations score every term 1) holds the same masses at every
+threshold of its per-protein grid: one operating point. Those are the bytes of a
+single-threshold table broadcast across the grid, which the grid loader refuses on its
+content, so ``declare_operating_threshold`` declares no threshold for such an arm and
+``read_operating_point`` reads none. ``compare_paired_panels`` reads it when it re-selects
+the threshold: every resample's maximum ties at every threshold and the evaluator's tie
+rule takes the lowest, so the selection is replayed rather than skipped. The side is read
+beside the cell its evaluation published, which the parity control checks the grid
+against (a flat side without that cell is refused), and it is recorded per setting in the
+result's ``systems.<side>.flat_grid`` and in the ``compare_paired_panels.grid`` event, at
+warning level. At a fixed operating point a flat side is refused: the published cell is
+the panel's maximum, which a flat grid holds at every threshold, so nothing could check
+that the number read belongs to the declared threshold.
+
 **Simultaneous intervals.** ``compare_paired_panels`` takes ``declared_threshold_id`` and
 ``baseline_declared_threshold_id``, which read each arm at its own declared threshold in
 each panel, and ``interval_family``. Under ``simultaneous`` the comparison asks for the

@@ -2555,7 +2555,9 @@ It refuses before writing anything: a result read on a percentile scale, a windo
 not a fitting window, two results on one window, results evaluated on different grids or
 under different evaluator options, and results that are not one arm at several windows,
 judged by the one list of fields an arm may vary in across windows
-(:mod:`protea.core.operating_point.window_fields`), naming the field.
+(:mod:`protea.core.operating_point.window_fields`), naming the field. A result whose grid
+is flat, the same masses at every threshold (an arm that scores every term 1), has no
+threshold to declare and is refused as the grid loader refuses it.
 
 Payload fields
 ~~~~~~~~~~~~~~

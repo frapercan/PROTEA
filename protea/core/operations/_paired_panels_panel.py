@@ -207,8 +207,14 @@ def load_side(
     provenance: dict[str, Any],
     stack: contextlib.ExitStack,
     spec: tuple[tuple[str, ...], str],
+    *,
+    accept_flat_grid: bool = False,
 ) -> Side:
-    """Resolve where one arm's bytes are, then read and gate every setting."""
+    """Resolve where one arm's bytes are, then read and gate every setting.
+
+    ``accept_flat_grid`` is passed to :func:`load_setting_grid`. Only
+    ``compare_paired_panels`` passes it, and it decides what a flat side is read for.
+    """
     settings, variant = spec
     if local_root:
         root = Path(local_root)
@@ -233,7 +239,9 @@ def load_side(
             continue
         meta = read_grid_metadata(path, setting, result_id=result_id)
         require_variant(meta, variant, result_id=result_id)
-        grids[setting] = load_setting_grid(path, meta, variant=variant, result_id=result_id)
+        grids[setting] = load_setting_grid(
+            path, meta, variant=variant, result_id=result_id, accept_flat_grid=accept_flat_grid
+        )
     if not grids:
         raise ThresholdGridUnavailableError(
             f"evaluation result {result_id}: no {GRID_FILENAME} was found for any of the "
@@ -380,7 +388,8 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
     keeps the control answering its own question rather than a new one.
 
     ``None`` when the result row carries no cell for this panel, which is a
-    third state and not a pass: nothing was checked.
+    third state and not a pass: nothing was checked. A flat side never reaches
+    it: ``compare_paired_panels`` refuses one without its cell.
 
     ALWAYS OVER THE WHOLE PANEL, never over a stratum. The stored cell was
     published over the whole population, so recomposing a restricted population

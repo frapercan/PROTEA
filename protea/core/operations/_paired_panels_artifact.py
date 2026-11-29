@@ -76,7 +76,11 @@ deleting at the producer, and that deletion is a separate change: the stored
 legacy files on past results stay either way, and they are what the audit
 counts. The name is not the detection either: the legacy table renamed and
 broadcast across the columns is caught by :func:`_check_curve_varies`, on the
-content, because a name is a claim and a constant curve is evidence.
+content, because a name is a claim and a constant curve is evidence. Evidence
+of one operating point, not proof of that bug: an arm whose every predicted
+term scores at or above the top threshold writes a constant curve too, so the
+one reader that can say what such a file means asks for it (``accept_flat_grid``)
+and is handed the fact as :attr:`SettingGrid.flat`.
 """
 
 from __future__ import annotations
@@ -252,6 +256,10 @@ class SettingGrid:
     meta: GridMeta
     variant: str
     panels: dict[str, PanelArrays]
+    #: The pooled masses are the same at every threshold in every namespace that
+    #: predicts anything (:func:`_check_curve_varies`). True only for a reader that
+    #: accepted such a file; every other reader is refused it.
+    flat: bool = False
 
 
 def _decoded_metadata(path: Path) -> dict[str, str]:
@@ -315,7 +323,9 @@ def resolve_setting_file(root: Path, setting: str, *, result_id: str) -> Path | 
     the grid file should be is not an absence, it is the wrong artefact, and it
     raises. The filename is the cheap half of the detection and not the whole
     of it: a legacy table renamed and broadcast across the grid columns passes
-    here and is refused on its content by :func:`_check_curve_varies`.
+    here and is refused on its content by :func:`_check_curve_varies`, except by
+    the one reader that accepts a flat file, which reads it only beside the
+    published cell it has to recompose.
     """
     grid = root / setting / GRID_FILENAME
     if grid.exists():
@@ -475,7 +485,9 @@ def _variant_population_rows(
     return np.flatnonzero(inside)
 
 
-def _check_curve_varies(panels: dict[str, PanelArrays], *, where: str) -> None:
+def _check_curve_varies(
+    panels: dict[str, PanelArrays], *, where: str, accept_flat_grid: bool = False
+) -> bool:
     """The pooled curve has to move along the grid, or it is not a grid.
 
     This is the content-side detection of the legacy artefact. A producer that
@@ -492,6 +504,15 @@ def _check_curve_varies(panels: dict[str, PanelArrays], *, where: str) -> None:
     namespace would take a whole nine-panel run down for a legitimate small CCO
     file. An arm that predicted nothing is exempt everywhere: its curve is
     constant zero, that is a real result, and it is named downstream.
+
+    A file flat in every namespace is not always that bug, and its bytes cannot
+    say which it is: an arm whose every predicted term scores at or above the top
+    threshold (the own annotations score every term 1) writes the same file, and
+    has one effective operating point. So the refusal stands for every reader but
+    one that says what such a file means by passing ``accept_flat_grid``, and is
+    told the file is flat (True) instead. ``compare_paired_panels`` is that reader:
+    it reads a flat side only when it re-selects the threshold, beside the cell its
+    evaluation published, and records the side as flat.
     """
     flat: list[str] = []
     varying = 0
@@ -506,18 +527,21 @@ def _check_curve_varies(panels: dict[str, PanelArrays], *, where: str) -> None:
             flat.append(namespace)
         else:
             varying += 1
-    if flat and not varying:
-        width = next(iter(panels.values())).n_tau
-        raise ThresholdGridUnavailableError(
-            f"{where}: the pooled mass columns are identical at all {width} declared "
-            f"thresholds in every namespace that predicts anything ({sorted(flat)}), so the "
-            "file carries one operating point written out many times. That is the "
-            "single-threshold table broadcast across the grid: it re-selects nothing, every "
-            "resample returns the same threshold, and the interval would be the "
-            "fixed-threshold one this operation refuses. Write the reverse-cumulative curve "
-            "per protein, or, if every predicted term really does score above the top "
-            "threshold, say so by re-running the evaluation on a grid that reaches it."
-        )
+    if not flat or varying:
+        return False
+    if accept_flat_grid:
+        return True
+    width = next(iter(panels.values())).n_tau
+    raise ThresholdGridUnavailableError(
+        f"{where}: the pooled mass columns are identical at all {width} declared "
+        f"thresholds in every namespace that predicts anything ({sorted(flat)}), so the "
+        "file carries one operating point written out many times. That is the "
+        "single-threshold table broadcast across the grid: it re-selects nothing, every "
+        "resample returns the same threshold, and the interval would be the "
+        "fixed-threshold one this operation refuses. Write the reverse-cumulative curve "
+        "per protein, or, if every predicted term really does score above the top "
+        "threshold, say so by re-running the evaluation on a grid that reaches it."
+    )
 
 
 def _list_matrix(table: object, column: str, n_rows: int, n_tau: int, *, where: str) -> np.ndarray:
@@ -557,12 +581,15 @@ def _list_matrix(table: object, column: str, n_rows: int, n_tau: int, *, where: 
     return flat.reshape(n_rows, n_tau)
 
 
-def load_setting_grid(path: Path, meta: GridMeta, *, variant: str, result_id: str) -> SettingGrid:
+def load_setting_grid(
+    path: Path, meta: GridMeta, *, variant: str, result_id: str, accept_flat_grid: bool = False
+) -> SettingGrid:
     """Read one setting's file into per-namespace arrays of the variant's population.
 
     The gates are vectorised and cheap, and each one is a refusal rather than a
     warning: a producer bug that reaches the estimator arrives as a plausible
-    number, which is the shape this project has been bitten by repeatedly.
+    number, which is the shape this project has been bitten by repeatedly. A
+    flat file is refused unless ``accept_flat_grid`` (:func:`_check_curve_varies`).
 
     The schema is gated BEFORE the table is read. ``pq.read_table(columns=...)``
     raises on an absent column first, and what it raises is an arrow field-ref
@@ -612,8 +639,8 @@ def load_setting_grid(path: Path, meta: GridMeta, *, variant: str, result_id: st
     _check_monotone(tp, pred, n_gt, where=where)
     accs, spaces = [accs[int(i)] for i in keep], [spaces[int(i)] for i in keep]
     panels = _split_namespaces(accs, spaces, tp[keep], pred[keep], n_gt[keep])
-    _check_curve_varies(panels, where=where)
-    return SettingGrid(meta.setting, meta, variant, panels)
+    flat = _check_curve_varies(panels, where=where, accept_flat_grid=accept_flat_grid)
+    return SettingGrid(meta.setting, meta, variant, panels, flat)
 
 
 def _split_namespaces(
