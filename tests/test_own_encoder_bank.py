@@ -18,6 +18,8 @@ import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -517,6 +519,31 @@ def test_a_fine_tune_refuses_a_start_trained_on_another_lexicons_themes(tmp_path
     with pytest.raises(CorpusRefused, match="another lexicon's themes than lexico-other's"):
         train.train_pass(tune, _quiet)
     assert not tune.out.exists()  # refused before the folder, its lock or its record
+
+
+def test_a_state_saved_between_the_checks_and_the_lock_is_refused_before_any_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A job of another plan finds no state.pt, and the first job runs and saves its state
+    # before the second takes the lock: the second is refused inside the lock, unwritten.
+    bank = _bank(tmp_path)
+    first = _run(tmp_path, bank, "encoder", max_steps=1)
+    second = _run(tmp_path, bank, "encoder", max_steps=1, plan_minutes=11.0, run_id="job-2")
+    lock = train.one_job_at_a_time
+
+    @contextmanager
+    def the_first_job_runs_first(*args: Any) -> Iterator[None]:
+        monkeypatch.setattr(train, "one_job_at_a_time", lock)
+        train.train_pass(first, _quiet)
+        with lock(*args):
+            yield
+
+    monkeypatch.setattr(train, "one_job_at_a_time", the_first_job_runs_first)
+    with pytest.raises(CorpusRefused, match="keep its plan"):
+        train.train_pass(second, _quiet)
+    lines = [json.loads(line) for line in (first.out / "metrics.jsonl").read_text().splitlines()]
+    assert [line["run_id"] for line in lines if line["kind"] == "start"] == ["job-1"]
+    assert read_record(first.out / "own-encoder.json")["run_id"] == "job-1"
 
 
 def test_what_needs_no_corpus_is_refused_before_the_corpus_is_read(
