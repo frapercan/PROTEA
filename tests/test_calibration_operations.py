@@ -24,7 +24,9 @@ read and checked as an evaluation reads it) and applied on the selection window:
   declared threshold is read only on a window that starts after its labels end; ``pick_on_fitting_windows`` keeps the reference when no candidate
   gains, and a confirmation of such a pick is refused; the identity gate and the
   coverage guarantee complete a stack; a homology vote is keyed by its best donor's
-  route and band, and a band no fitting window held is refused on the apply.
+  route and band, and a band no fitting window held is refused on the apply; the
+  calibration identity of a calibration of two sources is picked once, on the image of
+  rung 8's maximum fitted under each identity.
 
 Every operation runs from its payload, as a worker would run it.
 """
@@ -942,6 +944,118 @@ def test_the_fold_assignment_is_drawn_once_per_instance_and_checked_when_read(
     world.store.put(key, json.dumps({**stored, "folds": {**stored["folds"], "G1": 9}}).encode())
     with pytest.raises(ValueError, match="does not hash to the digest"):
         fold_assignment(pg, photos, SEED, 5, world.store)
+
+
+def _two_source_calibration(
+    pg: Session, world: CalibrationWorld, raw: dict[str, dict[str, str]], identity: str
+) -> str:
+    """A regime calibration of the homology vote and term frequency under one identity."""
+    sources = [
+        {
+            "label": "homology-truth",
+            "kind": "homology_vote",
+            "fit_inputs": {"prediction_sets": _fitting(world, raw["homology-truth"])},
+        },
+        {
+            "label": "term-frequency",
+            "kind": "prior",
+            "fit_inputs": {"prediction_sets": _fitting(world, raw["term-frequency"])},
+        },
+    ]
+    payload = {
+        "name": f"toy-regime-{identity}",
+        "fit_windows": world.fit_window_ids(),
+        "sources": sources,
+        "strata": ["cell", "source", "route", "identity_band"],
+        "identity": identity,
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+    }
+    result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return str(result["weights_id"])
+
+
+def _maximum_of_calibrations(
+    pg: Session, world: CalibrationWorld, calibrations: dict[str, str], name: str
+) -> str:
+    """Rung 8's maximum over the two sub-sources, each read from the calibration named for it."""
+    from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
+
+    kinds = {"homology-truth": "homology_vote", "term-frequency": "prior"}
+    payload = {
+        "name": name,
+        "fit_windows": world.fit_window_ids(),
+        "sources": [
+            {
+                "label": label,
+                "kind": kinds[label],
+                "fit_inputs": {"out_of_fold_weights_id": weights, "label_in_weights": label},
+            }
+            for label, weights in calibrations.items()
+        ],
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+    }
+    result = FitCalibratedMaximumOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return str(result["weights_id"])
+
+
+@pytest.mark.integration
+def test_the_calibration_identity_is_picked_once_on_the_maximums_image(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    raw = {
+        "homology-truth": _on_every_window(world, lambda w: _homology(pg, w)),
+        "term-frequency": _on_every_window(world, lambda w: _term_frequency(pg, w)),
+    }
+    regime = {
+        identity: _two_source_calibration(pg, world, raw, identity)
+        for identity in ("local", "global")
+    }
+    both = ("homology-truth", "term-frequency")
+    maxima = {
+        identity: _maximum_of_calibrations(
+            pg, world, dict.fromkeys(both, regime[identity]), f"toy-maximum-{identity}"
+        )
+        for identity in regime
+    }
+
+    def pick(candidates: dict[str, str], **extra: Any) -> dict[str, Any]:
+        payload = {
+            "choice": "calibration_identity",
+            "candidates": [{"label": c, "weights_id": w, **extra} for c, w in candidates.items()],
+            "reference": next(iter(candidates)),
+            "order": list(candidates),
+        }
+        return PickOnFittingWindowsOperation().execute(pg, payload, emit=_quiet).result
+
+    result = pick(maxima)
+    assert result["choice"] == "calibration_identity"
+    for identity, weights in maxima.items():
+        image_from = result["candidates"][identity]["image_from"]
+        assert image_from["weights_id"] == weights and image_from["identity"] == identity
+        assert image_from["rule"] == "calibrated_maximum"
+        assert image_from["out_of_fold"]["sha256"]
+        assert {sub["weights_id"] for sub in image_from["sub_sources"].values()} == {
+            regime[identity]
+        }
+        assert {sub["identity"] for sub in image_from["sub_sources"].values()} == {identity}
+    # Never on one sub-source's image, never one pick per sub-source.
+    with pytest.raises(CalibrationRefused, match="one sub-source's image"):
+        pick(regime, label_in_weights="homology-truth")
+    # A maximum whose sub-sources mix identities is no candidate.
+    mixed = _maximum_of_calibrations(
+        pg,
+        world,
+        {"homology-truth": regime["local"], "term-frequency": regime["global"]},
+        "toy-maximum-mixed",
+    )
+    with pytest.raises(CalibrationRefused, match="a candidate is one identity"):
+        pick({"local": maxima["local"], "mixed": mixed})
+    with pytest.raises(CalibrationRefused, match="named once"):
+        pick({"local": maxima["local"], "again": maxima["local"]})
 
 
 def _homology_source(world: CalibrationWorld, sets: dict[str, str]) -> dict[str, Any]:

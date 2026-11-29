@@ -14,6 +14,15 @@ set per window, or their images are not comparable. The pick
 (:func:`protea.core.operating_point.choice.pick_on_images`) and its table are the
 job's result.
 
+**The calibration identity** of a regime calibration of several sources is picked once,
+on the out-of-fold image of rung 8's calibrated maximum fitted under each identity
+(the author's rule, 2026-11-29), never on one sub-source's image and never once per
+sub-source: each candidate's weights are a calibrated maximum whose sub-sources were
+all calibrated under one identity, the candidates differ in that identity and in
+nothing else, and the result records, per candidate, the rung-8 fit its image came
+from (``image_from``: its weights, name, rule, out-of-fold artifact, identity and the
+calibration of each sub-source).
+
 The pick is confirmed once on the selection window by ``compare_paired_panels``, whose
 ladder declaration has the role ``choice_confirmation`` and names this job; when the
 reference stays there is nothing to confirm.
@@ -105,6 +114,79 @@ def candidate_image(session: Session, store: Any, candidate: ChoiceCandidate) ->
     return Imaged(CandidateImage(candidate.label, cells), frame, record)
 
 
+#: The choice made once on the calibrated maximum's image, for every sub-source at once.
+IDENTITY_CHOICE = "calibration_identity"
+
+
+def identity_image(session: Session, store: Any, candidate: ChoiceCandidate) -> dict[str, Any]:
+    """The rung-8 fit a calibration-identity candidate's image comes from, and its identity.
+
+    The identity of a regime calibration of several sources is picked once, on the
+    out-of-fold image of rung 8's calibrated maximum fitted under each identity (the
+    author's rule, 2026-11-29): a candidate's weights are a calibrated maximum whose
+    every sub-source was read from a regime calibration fitted under one identity, the
+    candidate's. A sub-source's own image is refused, as is a maximum whose sub-sources
+    mix identities.
+    """
+    registered = records.read_fit(session, store, candidate.weights_id, IMAGE_KINDS)
+    document = registered.document
+    if registered.weights.kind != "calibrated_maximum":
+        raise CalibrationRefused(
+            f"candidate {candidate.label!r}: the calibration identity is picked once, on the "
+            "out-of-fold image of rung 8's calibrated maximum fitted under each identity; weights "
+            f"{candidate.weights_id} are {registered.weights.kind!r}, one sub-source's image"
+        )
+    subs: dict[str, dict[str, Any]] = {}
+    alike: dict[str, Any] = {"rule": document.get("rule"), "sub_sources": {}}
+    for label, sub in sorted((document.get("sub_sources") or {}).items()):
+        lower = records.read_fit(
+            session, store, str(sub["out_of_fold_weights_id"]), ("regime_calibration",)
+        )
+        recipe = dict(lower.document.get("recipe") or {})
+        subs[label] = {
+            "weights_id": str(lower.weights.id),
+            "label_in_weights": sub.get("label_in_weights"),
+            "identity": recipe.pop("identity", None),
+        }
+        alike["sub_sources"][label] = {
+            "kind": sub.get("kind"),
+            "label_in_weights": sub.get("label_in_weights"),
+            "recipe": recipe,
+        }
+    identities = sorted({str(sub["identity"]) for sub in subs.values()})
+    if len(identities) != 1:
+        raise CalibrationRefused(
+            f"candidate {candidate.label!r}: the sub-sources of maximum {candidate.weights_id} "
+            f"were calibrated under identities {identities}; a candidate is one identity"
+        )
+    return {
+        "weights_id": str(registered.weights.id),
+        "name": document.get("name"),
+        "rule": document.get("rule"),
+        "out_of_fold": document.get("out_of_fold"),
+        "identity": identities[0],
+        "sub_sources": subs,
+        "alike": alike,
+    }
+
+
+def refuse_unless_one_identity_apart(images: dict[str, dict[str, Any]]) -> None:
+    """The candidates' maxima differ in the identity of their calibrations, and in nothing else."""
+    identities = [image["identity"] for image in images.values()]
+    if len(set(identities)) != len(identities):
+        raise CalibrationRefused(
+            f"the candidates' identities are {identities}: each candidate is one identity, "
+            "named once"
+        )
+    distinct = {repr(image["alike"]) for image in images.values()}
+    if len(distinct) > 1:
+        raise CalibrationRefused(
+            "the candidates' maxima differ in more than the calibration identity (their rule, "
+            "their sub-sources or their calibrations' other recipe keys); the choice compares "
+            "the identity alone"
+        )
+
+
 def refuse_incomparable(frames: dict[str, dict[str, Any]]) -> None:
     """Every candidate fitted on the same windows, folds, grid and accretion set per window."""
     distinct = {repr(sorted(f.items())) for f in frames.values()}
@@ -141,6 +223,12 @@ class PickOnFittingWindowsOperation:
         imaged = {c.label: candidate_image(session, store, c) for c in p.candidates}
         frames = {label: found.frame for label, found in imaged.items()}
         refuse_incomparable(frames)
+        if p.choice == IDENTITY_CHOICE:
+            images_from = {c.label: identity_image(session, store, c) for c in p.candidates}
+            refuse_unless_one_identity_apart(images_from)
+            for label, found in images_from.items():
+                found.pop("alike")
+                imaged[label].record["image_from"] = found
         images = [found.image for found in imaged.values()]
         pick = pick_on_images(images, p.reference, p.order)
         result = {
@@ -157,10 +245,13 @@ class PickOnFittingWindowsOperation:
 
 
 __all__ = [
+    "IDENTITY_CHOICE",
     "IMAGE_KINDS",
     "Imaged",
     "PickOnFittingWindowsOperation",
     "candidate_image",
+    "identity_image",
     "image_entry",
     "refuse_incomparable",
+    "refuse_unless_one_identity_apart",
 ]
