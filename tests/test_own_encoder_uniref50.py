@@ -291,6 +291,18 @@ def test_lines_that_do_not_count_as_their_extract_did_are_refused_before_anythin
     assert not (tmp_path / "out").exists()
 
 
+def test_an_entry_line_the_parser_does_not_take_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    # Counted as an entry line by the filter's prefix, skipped by the parser (no quote).
+    lines = _filtered()
+    skipped = next(i for i, line in enumerate(lines) if line.startswith('<entry id="'))
+    lines[skipped] = lines[skipped].replace('<entry id="', "<entry id=", 1)
+    with pytest.raises(Uniref50Refused, match="30 entry lines were read but 29 entries parsed"):
+        prepare_pass(lines, tmp_path / "out", SAMPLE)
+    assert not (tmp_path / "out").exists()
+
+
 def test_the_command_line_reads_an_extracts_lines_on_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

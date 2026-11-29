@@ -275,8 +275,14 @@ def _check_release(sample: dict[str, Any]) -> None:
         raise Uniref50Refused(str(exc)) from exc
 
 
-def _write_samples(out: Path, chosen: dict[str, tuple[str, str, bool]]) -> dict[str, Any]:
-    """Both accession lists and ``accessions.parquet``, each with its sha256."""
+def _write_samples(
+    out: Path, chosen: dict[str, tuple[str, str, bool]], requested: tuple[int, int | None]
+) -> dict[str, Any]:
+    """Both accession lists and ``accessions.parquet``, each with its sha256.
+
+    Each list's block keeps the size it was ``requested`` (held out, then training:
+    a count, or None for all) beside the accessions it holds.
+    """
     held = {a for a, (_, _, is_held) in chosen.items() if is_held}
     ordered = sorted(chosen)
     pq.write_table(
@@ -290,9 +296,16 @@ def _write_samples(out: Path, chosen: dict[str, tuple[str, str, bool]]) -> dict[
         out / ACCESSIONS_FILE,
         compression="zstd",
     )
+    held_out, training = requested
     return {
-        "held_out": _write_list(out / HELD_OUT_FILE, [a for a in ordered if a in held]),
-        "training": _write_list(out / TRAINING_FILE, [a for a in ordered if a not in held]),
+        "held_out": {
+            **_write_list(out / HELD_OUT_FILE, [a for a in ordered if a in held]),
+            "requested": held_out,
+        },
+        "training": {
+            **_write_list(out / TRAINING_FILE, [a for a in ordered if a not in held]),
+            "requested": "all" if training is None else training,
+        },
         "accessions": {"file": ACCESSIONS_FILE, "sha256": file_sha256(out / ACCESSIONS_FILE)},
     }
 
@@ -309,8 +322,8 @@ def prepare_pass(
     ``sample`` holds ``release`` and ``published`` (the UniProt release and its
     date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5`` and
     ``lines`` (the extract's lines that are read, with the lines it counted by each of
-    :data:`LINE_PREFIXES`: lines read that count otherwise are refused before anything
-    is written), ``seed``, ``held_out`` and ``training`` (a count, or None for every
+    :data:`LINE_PREFIXES`: lines read that count otherwise, or entry lines the parser
+    did not take as entries, are refused before anything is written), ``seed``, ``held_out`` and ``training`` (a count, or None for every
     other entry) and ``revision``.
     """
     _check_release(sample)
@@ -328,6 +341,11 @@ def prepare_pass(
             f"the lines read count {progress.line_counts} by prefix, their record "
             f"{sample['lines']['line_counts']}"
         )
+    entry_lines = progress.line_counts[LINE_PREFIXES[0]]  # the filter's entry alternative
+    if progress.entries != entry_lines:
+        raise Uniref50Refused(
+            f"{entry_lines:,} entry lines were read but {progress.entries:,} entries parsed"
+        )
     if len(kept) < (size or held_out + 1):
         raise Uniref50Refused(
             f"the stream holds {read} entries, too few for {held_out} held out and "
@@ -337,10 +355,7 @@ def prepare_pass(
     del kept
     progress.say("split")
     out.mkdir(parents=True, exist_ok=True)
-    samples = _write_samples(out, chosen)
-    # The sizes as they were asked for, beside the counts they gave.
-    samples["held_out"]["requested"] = held_out
-    samples["training"]["requested"] = "all" if training is None else int(training)
+    samples = _write_samples(out, chosen, (held_out, None if training is None else int(training)))
     block = {
         **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
         **{k: sample[k] for k in ("archive_md5", "lines", "seed", "revision")},

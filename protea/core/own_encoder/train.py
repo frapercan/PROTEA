@@ -524,10 +524,13 @@ def _uniref50_sample(bank: Path, cut: LexiconCut) -> tuple[dict[str, Any], set[s
     return declared, set(table.column("md5").to_pylist())
 
 
-def _final(run: TrainRun) -> None:
+def _final(run: TrainRun, identity: dict[str, Any] | None = None) -> None:
+    """Refuse a final record and, given the run's identity, a state of another run."""
     finished = run.out / "own-encoder.json"
     if finished.exists() and read_record(finished).get("status") == "complete":
         raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
+    if identity is not None and _state_path(run).exists():
+        _same_run(torch.load(_state_path(run), map_location="cpu", weights_only=False), identity)
 
 
 def _declared(
@@ -712,10 +715,9 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     model = build(run.seed).to(run.device)
     start = _pretrained(run, model, cut.lexicon_sha256)
     identity = _identity(run, cut, population, start)
-    if _state_path(run).exists():
-        _same_run(torch.load(_state_path(run), map_location="cpu", weights_only=False), identity)
+    _final(run, identity)
     with one_job_at_a_time(run.out, LOCK_FILE, f"job {run.run_id}", CorpusRefused):
-        _final(run)  # a job that completed since
+        _final(run, identity)  # a job that completed, or saved another run's state, since
         corpus = _read_declared(run, cut, population, members, say)
         pool, held = split(corpus) if held_md5s is None else split_declared(corpus, held_md5s)
         if not len(pool):
