@@ -27,6 +27,7 @@ from protea.core.calibration.guarantee import (
     RESERVE,
     TargetFacts,
     apply_guarantee,
+    written,
     written_threshold,
 )
 from protea.core.calibration.maximum import (
@@ -180,6 +181,19 @@ class TestTheGuarantee:
         assert done.rows["P"]["GO:2"] == 0.0601 and done.rows["P"]["GO:3"] == 0.9
         assert done.counts["covered"] == 1 and done.counts[FORCED] == 1
         assert done.counts["cells"]["PK:BPO"][FORCED] == 1
+
+    def test_a_score_counts_as_covered_by_its_written_form(self) -> None:
+        # The grid's element for 0.06 is 0.060000000000000005: a score of 0.06003 is above
+        # it, but written 0.0600 it is not counted there, so it is raised to g4; 0.0601 is.
+        facts = self._facts()
+        for score, forced in ((0.06003, True), (0.0601, False), (0.06005000001, False)):
+            done = apply_guarantee({"P": {"GO:2": score}}, {}, ("P",), facts)
+            assert (("P", "GO:2") in done.flags) is forced, score
+            assert done.rows["P"]["GO:2"] == (0.0601 if forced else score)
+        # 23 of the grid's 99 elements sit above their own four-decimal spelling: at each,
+        # a score just above the element is written below it and must be raised.
+        taus = tau_grid_for(0.01)
+        assert sum(1 for t in taus if written(t + 3e-5) < t) == 23
 
     def test_the_reserve_is_read_only_when_no_candidate_is_left_and_never_a_root(self) -> None:
         facts = self._facts()

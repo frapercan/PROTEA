@@ -8,9 +8,12 @@ the window's t0 side alone:
 2. The candidates ``U(p)``: the set's terms of the aspect, without the roots, the
    terms the protein already holds in its closed t0 experimental state (the
    partial-knowledge known terms) and the terms not alive in the t0 graph.
-3. If the best of ``U(p)`` scores below ``tau*_c``, it is raised to ``g4``
+3. If the best of ``U(p)``, as the evaluator reads it (written with four decimals,
+   :func:`written`), is below ``tau*_c``, it is raised to ``g4``
    (:func:`written_threshold`) and flagged ``forced``; its ancestors take
-   ``max(own, g4)``, so the set stays hierarchy-consistent.
+   ``max(own, g4)``, so the set stays hierarchy-consistent. A score of 0.06003 is
+   written ``0.0600`` and does not count at the grid's element for 0.06, so it is
+   raised although it is numerically above it.
 4. If ``U(p)`` is empty, the reserve set's best eligible term (the term frequency
    set, by the same rule) is forced at ``g4`` and flagged ``reserve``.
 
@@ -40,6 +43,11 @@ RESERVE = "reserve"
 
 #: The digits the evaluator writes a score with.
 WRITTEN_DECIMALS = 4
+
+
+def written(score: float) -> float:
+    """A score as the evaluator reads it: written with :data:`WRITTEN_DECIMALS` digits."""
+    return float(f"{score:.{WRITTEN_DECIMALS}f}")
 
 
 def written_threshold(tau: float) -> float:
@@ -131,7 +139,7 @@ def apply_guarantee(
             candidates = facts.eligible(target, aspect, out[target])
             if candidates:
                 term, score = _best(candidates)
-                if score >= facts.taus[cell]:
+                if written(score) >= facts.taus[cell]:
                     counts["covered"] += 1
                     continue
                 flag = FORCED
@@ -161,5 +169,6 @@ __all__ = [
     "GuaranteeResult",
     "TargetFacts",
     "apply_guarantee",
+    "written",
     "written_threshold",
 ]
