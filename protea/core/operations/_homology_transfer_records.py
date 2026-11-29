@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 import pyarrow as pa
 
-from protea.core.homology.transfer import ScoredTerm, Voter, Voters
+from protea.core.homology.transfer import ScoredTerm, Voter, Voters, vote_total
 
 
 class EvidenceRow(NamedTuple):
@@ -41,7 +41,7 @@ def rows_of(
     targets = twins_voted = twins_left_out = targets_left_out = with_term = 0
     for accession, voters, terms in scored:
         targets += 1
-        total = sum(v.weight for v in voters.voters)
+        total = vote_total(voters.voters)
         twins_voted += sum(1 for v in voters.voters if v.hit.twin)
         twins_left_out += voters.twins_without_self_score
         targets_left_out += voters.twins_without_self_score > 0
