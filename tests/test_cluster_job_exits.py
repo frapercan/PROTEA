@@ -1,8 +1,8 @@
 """The cluster jobs' exits and success lines: a job claims success only when every pass did.
 
 Each job script under ``deploy/cluster/`` runs its passes as ``PYTHON -m <tool> <pass>``
-and reads a manifest's status with the one helper ``manifest_status.sh``, sourced from its
-CODE_DIR.
+(the own encoder's tools, which take no pass, as ``PYTHON -m <tool>``) and reads a
+manifest's status with the one helper ``manifest_status.sh``, sourced from its CODE_DIR.
 Here PYTHON is a stand-in that records each pass, writes the manifests a manifest pass
 writes with the statuses the test gives, and exits with the code the test gives the pass;
 CODE_DIR holds the helper, as send_builder_code.sh ships it. The scripts run unchanged and
@@ -43,13 +43,16 @@ CLUSTER = ROOT / "deploy" / "cluster"
 HELPER = CLUSTER / "manifest_status.sh"
 
 #: The cluster's Python, stood in for. Without ``-m`` it runs the real interpreter (a script
-#: reads a manifest's status with ``-I -c``); ``-m TOOL PASS ...`` records PASS, drains its
-#: input, and, when PASS is the manifest pass and FAKE_STATUS is set, writes each manifest
-#: named in FAKE_MANIFESTS with the next status of FAKE_STATUS (the last one repeated). It
-#: exits with the code FAKE_EXITS gives PASS ("check=4 manifest=3"), else 0.
+#: reads a manifest's status with ``-I -c``); ``-m TOOL PASS ...`` records PASS (a tool that
+#: takes no pass, as the own encoder's, by the last name of its module: ``train`` for
+#: ``-m protea.core.own_encoder.train --bank ...``), drains its input, and, when PASS is the
+#: manifest pass and FAKE_STATUS is set, writes each manifest named in FAKE_MANIFESTS with
+#: the next status of FAKE_STATUS (the last one repeated). It exits with the code FAKE_EXITS
+#: gives PASS ("check=4 manifest=3"), else 0.
 FAKE_PYTHON = r"""#!/bin/bash
 if [ "$1" != "-m" ]; then exec "$REAL_PYTHON" "$@"; fi
 pass=$3
+case $pass in -*) pass=${2##*.} ;; esac
 echo "$pass" >> "$FAKE_CALLS"
 cat > /dev/null
 if [ "$pass" = manifest ] && [ -n "$FAKE_STATUS" ]; then
@@ -228,11 +231,12 @@ def _run(
     exits: str = "",
     status: str = "",
     manifests: list[Path] | None = None,
+    environment: dict[str, str] | None = None,
 ) -> Run:
     """Run a job script with the stand-ins; its exit, log lines and the passes it ran.
 
     Every case's CODE_DIR is ``tmp_path / "code"``, which holds the helper the jobs source,
-    as send_builder_code.sh ships it.
+    as send_builder_code.sh ships it. ``environment`` adds to the job's environment.
     """
     python = _executable(tmp_path / "cluster-python", FAKE_PYTHON)
     for name, body in STAND_INS.items():
@@ -253,6 +257,7 @@ def _run(
         "FAKE_STATUS": status,
         "FAKE_MANIFESTS": " ".join(str(path) for path in manifests or []),
     }
+    env |= environment or {}
     done = subprocess.run(
         ["bash", str(CLUSTER / script), str(python), *arguments],
         stdin=subprocess.DEVNULL,
@@ -496,6 +501,124 @@ def test_the_embedding_bank_names_each_outcome_and_exits_with_it(
     assert run.lines[-1].endswith(f" BANK_{mode[0].upper()}_EXIT {code}"), run
 
 
+@pytest.mark.parametrize(
+    ("mode", "exits", "status", "earlier", "logged", "said", "code"),
+    [
+        pytest.param(
+            ["manifest", "PARITY", "cut"], "", "complete", False, 0, "complete", 0, id="complete"
+        ),
+        pytest.param(
+            ["manifest", "PARITY"], "manifest=3", "refused", False, 3, "refused", 3, id="refused"
+        ),
+        pytest.param(
+            ["manifest", "PARITY"], "", "", False, 0, "failed", 1, id="exit-0-no-manifest"
+        ),
+        pytest.param(
+            ["manifest", "PARITY"], "", "partial", False, 0, "failed", 1, id="another-status"
+        ),
+        # A complete manifest of an earlier run is never read by a pass that wrote none.
+        pytest.param(["manifest", "PARITY"], "manifest=1", "", True, 1, "failed", 1, id="crash"),
+        pytest.param(
+            ["manifest", "PARITY"], "manifest=2", "", True, 2, "refused", 2, id="inputs-refused"
+        ),
+        pytest.param(["cut", "0", "9"], "cut=4", "", False, 4, "stopped for time", 4, id="time"),
+        pytest.param(["mass", "0", "9"], "", "", False, 0, "done", 0, id="mass"),
+        pytest.param(["pilot", "8", "50"], "", "", False, 0, "done", 0, id="pilot"),
+        pytest.param(["shuffle"], "", "", False, 2, "refused", 2, id="unknown-mode"),
+    ],
+)
+def test_the_lexicon_bank_names_each_outcome_and_ends_a_complete_bank_with_its_line(
+    mode: list[str],
+    exits: str,
+    status: str,
+    earlier: bool,
+    logged: int,
+    said: str,
+    code: int,
+    tmp_path: Path,
+) -> None:
+    bank = tmp_path / "bank"
+    _file(bank / "prepare.json", b"{}")
+    lexicon = _file(tmp_path / "lexico-93k.pt")
+    manifest = bank / "lexicon" / "lexico-93k" / "lexicon-bank.json"
+    if earlier:
+        _file(manifest, b'{"status": "complete"}\n')
+    given = [str(tmp_path / "parity.json") if word == "PARITY" else word for word in mode]
+    head = [str(tmp_path / "code"), str(bank), str(lexicon), "0" * 64, "lexico-93k", "rev"]
+    run = _run(
+        tmp_path,
+        "lexicon_bank.sh",
+        [*head, *given],
+        exits=exits,
+        status=status,
+        manifests=[manifest],
+    )
+    assert run.code == code, run
+    assert run.has(rf" {mode[0]} exit {logged} in \d+ s \({said}\)$"), run
+    exit_line = f" LEXICON_{mode[0].upper()}_EXIT {code}"
+    if said == "complete":
+        # The success line comes last, after the job's exit line.
+        assert run.lines[-2].endswith(exit_line), run
+        success = f" LEXICON_BANK_COMPLETE lexico-93k sha256 {_sha256(manifest)}"
+        assert run.lines[-1].endswith(success), run
+    else:
+        assert run.lines[-1].endswith(exit_line), run
+        assert not run.has("LEXICON_BANK_COMPLETE"), run
+
+
+#: The own encoder's modes with their arguments after MODE.
+TRAIN = ["train", "uniref50", "55", "65"]
+SAMPLE = ["sample", "uniref50", "5"]
+VECTORS = ["vectors", "0" * 64, "1", "156"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "exits", "record", "logged", "said", "code"),
+    [
+        pytest.param(TRAIN, "", ("", "complete"), 0, "complete", 0, id="train-complete"),
+        pytest.param(TRAIN, "", None, 0, "failed", 1, id="train-exit-0-no-record"),
+        pytest.param(TRAIN, "", ("", "stopped"), 0, "failed", 1, id="train-exit-0-not-final"),
+        # A complete record of an earlier job is never read after another exit.
+        pytest.param(TRAIN, "train=4", ("", "complete"), 4, "stopped for time", 4, id="train-time"),
+        pytest.param(
+            TRAIN, "train=143", ("", "complete"), 143, "stopped for time", 143, id="train-sigterm"
+        ),
+        pytest.param(TRAIN, "train=1", ("", "complete"), 1, "failed", 1, id="train-crash"),
+        pytest.param(TRAIN, "train=2", None, 2, "refused", 2, id="train-refused"),
+        pytest.param(SAMPLE, "", ("sample-4242", "measurement"), 0, "measurement", 0, id="sample"),
+        pytest.param(SAMPLE, "", None, 0, "failed", 1, id="sample-exit-0-no-record"),
+        pytest.param(VECTORS, "", None, 0, "done", 0, id="vectors"),
+        pytest.param(VECTORS, "vectors=3", None, 3, "refused", 3, id="vectors-manifest-refused"),
+        pytest.param(VECTORS, "vectors=4", None, 4, "stopped for time", 4, id="vectors-time"),
+        pytest.param(["shuffle"], "", None, 2, "refused", 2, id="unknown-mode"),
+    ],
+)
+def test_the_own_encoder_names_each_outcome_and_exits_with_it(
+    mode: list[str],
+    exits: str,
+    record: tuple[str, str] | None,
+    logged: int,
+    said: str,
+    code: int,
+    tmp_path: Path,
+) -> None:
+    # A training's record (own-encoder.json, in ENCODER_DIR or a sample's folder) is its
+    # manifest, written here before the stand-in pass runs; the job is Slurm's job 4242.
+    bank = tmp_path / "bank"
+    _file(bank / "prepare.json", b"{}")
+    _file(bank / "lexicon" / "lexico-93k" / "lexicon-bank.json", b"{}")
+    encoder = tmp_path / "encoder"
+    if record is not None:
+        folder, status = record
+        _file(encoder / folder / "own-encoder.json", f'{{"status": "{status}"}}\n'.encode())
+    arguments = [str(tmp_path / "code"), str(bank), "lexico-93k", str(encoder), "rev", *mode]
+    environment = {"SLURM_JOB_ID": "4242"}
+    run = _run(tmp_path, "own_encoder_bank.sh", arguments, exits=exits, environment=environment)
+    assert run.code == code, run
+    assert run.has(rf" {mode[0]} exit {logged} in \d+ s \({said}\)$"), run
+    assert run.lines[-1].endswith(f" OWN_ENCODER_{mode[0].upper()}_EXIT {code}"), run
+
+
 # ---------------------------------------------------------------- the one helper
 
 
@@ -571,6 +694,8 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "embedding_bank.sh",
         "homology_build.sh",
         "homology_self_scores.sh",
+        "lexicon_bank.sh",
+        "own_encoder_bank.sh",
         "segment_families.sh",
     ]
     for name in readers:
