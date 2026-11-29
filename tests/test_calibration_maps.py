@@ -28,7 +28,7 @@ from protea.core.calibration.regime import (
     seen_values,
     unseen_values,
 )
-from protea.core.calibration.strata import (
+from protea.core.calibration.calibration_stratum import (
     StratumKey,
     adjacent_categories,
     band_of,
@@ -224,7 +224,7 @@ class TestRegimeFit:
         assert {"before", "after", "merges", "nested", "source_map"} <= set(record)
         assert sum(s["rows"] for s in record["after"]) == int(frame.fitting.sum())
         assert all("venn_abers" in s and "map" in s for s in record["after"])
-        assert len(record["nested"]["folds"]) == 5
+        assert len(record["nested"]["outer_folds"]) == 5
 
     def test_a_fold_model_never_reads_its_own_fold(self) -> None:
         frame = _frame(np.random.default_rng(13))

@@ -186,6 +186,15 @@ def register_fit(
     )
 
 
+def document_labels(document: Mapping[str, Any]) -> list[str]:
+    """The labels a fit's out-of-fold artifact holds: a regime calibration's sources, or the
+    identity gate's one output, named by the fit."""
+    sources = document.get("sources")
+    if isinstance(sources, Mapping):
+        return sorted(sources)
+    return [str(document["name"])]
+
+
 def read_fit(session: Session, store: Any, weights_id: str, kinds: Iterable[str]) -> Registered:
     """A fit's weights row and its document, its bytes checked against the registered sha256."""
     weights = session.get(ModelWeights, uuid.UUID(str(weights_id)))
@@ -386,6 +395,7 @@ __all__ = [
     "TH_STEP",
     "AppliedRows",
     "calibration_store",
+    "document_labels",
     "Registered",
     "already_applied",
     "declared_thresholds",

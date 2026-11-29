@@ -12,7 +12,7 @@ image's ``predict`` verb) imports them without the database:
 - :mod:`~protea.core.calibration.nested`: nested selection, shared by every fit
   that chooses from labels (this package's strata merges; the heads, the ranker,
   the trees and the stratum mixture later);
-- :mod:`~protea.core.calibration.strata`: the calibration stratum key;
+- :mod:`~protea.core.calibration.calibration_stratum`: the calibration stratum key;
 - :mod:`~protea.core.calibration.isotonic`: the monotone step function of a
   stratum, fitted by pool-adjacent-violators;
 - :mod:`~protea.core.calibration.merging`: the adaptive merges of strata, chosen

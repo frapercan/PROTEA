@@ -213,7 +213,7 @@ def test_a_reading_is_fitted_on_the_fitting_window_and_records_what_it_read(
         str(world.window.id)
     ]
     expected = fold_assignment(pg, instance_photos(pg, 227), SEED, 5)
-    assert document["folds"]["digest"] == expected.digest
+    assert document["fold_assignment"]["digest"] == expected.digest
     assert (
         document["declared_thresholds"]
         == document["sources"]["term-frequency"]["declared_thresholds"]
@@ -453,7 +453,7 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(pg: Session, world
     )
     pg.commit()
     gate = records.read_fit(pg, world.store, fitted["weights_id"], ("calibrated_maximum",))
-    record = gate.document["sources"]["toy-identity-gate"]["record"]
+    record = gate.document["record"]
     assert record["combination"]["rule"] == "calibrated_maximum"
     assert record["winner_shares"] and gate.document["declared_thresholds"]
 

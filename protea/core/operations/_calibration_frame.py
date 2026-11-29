@@ -41,7 +41,7 @@ from protea.core.operations._run_cafa_data_helpers import (
     write_terms_of_interest,
 )
 from protea.core.operations._run_cafa_setup import window_terms_of_interest
-from protea.core.t0_category import KnownTerms, T0Categories, t0_side
+from protea.core.t0_category import T0Categories, t0_side
 from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -162,7 +162,7 @@ class WindowSide:
     photo: CutPhoto
     targets: tuple[str, ...]
     t0: T0Categories
-    known: KnownTerms
+    t0_state: lafa_frame.ByAspect
     aspect_of: dict[str, str]
     ancestry: Ancestry
     obo_path: str
@@ -178,13 +178,13 @@ def window_side(
     session: Session, eset: EvaluationSet, targets: Sequence[str], obo_path: str
 ) -> WindowSide:
     """The t0 side of ``eset`` for ``targets``: their t0 categories and states, the ancestry."""
-    t0, known = t0_side(session, eset, targets)
+    t0, t0_state = t0_side(session, eset, targets)
     return WindowSide(
         window=eset,
         photo=window_photo(session, eset),
         targets=tuple(sorted(set(targets))),
         t0=t0,
-        known=known,
+        t0_state=t0_state,
         aspect_of=aspect_of_terms(session, eset.pivot_snapshot_id),
         ancestry=ancestry_from_obo(obo_path),
         obo_path=obo_path,

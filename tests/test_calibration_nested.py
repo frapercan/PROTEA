@@ -63,7 +63,7 @@ def test_a_grid_selection_reads_inner_curves_and_pools_them() -> None:
     assert np.allclose(nested.pooled_curve, pooled)
     assert nested.full_choice == [0.9, 0.5, 0.0][int(np.argmin(pooled))]
     record = nested.record()
-    assert record["folds"][0]["inner_fold"] == 1 and record["full"]["rows"] == 200
+    assert record["outer_folds"][0]["inner_fold"] == 1 and record["full"]["rows"] == 200
 
 
 def test_a_choice_of_rounds_is_rescaled_to_the_rows_it_trains_on() -> None:

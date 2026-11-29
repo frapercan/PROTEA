@@ -15,13 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pyarrow as pa
 from sqlalchemy.orm import Session
 
-from protea.core.calibration.strata import UNDECLARED, StratumKey
+from protea.core.calibration.calibration_stratum import UNDECLARED, StratumKey
 from protea.core.method_write import DeclaredTargets
-from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import CAFA_OF
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide, apply_side
@@ -128,21 +126,6 @@ def input_keys(
     ]
 
 
-def restored_output(
-    side: WindowSide, proteins: Sequence[str], terms: Sequence[str], scores: np.ndarray
-) -> tuple[pa.Table, dict[str, int]]:
-    """An output's scores restored under the window's ancestry, and what the restoration moved."""
-    table = pa.table(
-        {
-            "protein_accession": pa.array(list(proteins), pa.string()),
-            "go_id": pa.array(list(terms), pa.string()),
-            "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
-        }
-    )
-    rows, counts = restore_with_counts(table, side.ancestry)
-    return rows, {"raised": counts.raised, "added": counts.added}
-
-
 def applied_rows(table: pa.Table, description: str, meta: dict[str, Any]) -> records.AppliedRows:
     """A restored table as the rows an applied set writes."""
     return records.AppliedRows(
@@ -162,6 +145,5 @@ __all__ = [
     "input_row",
     "input_keys",
     "open_apply",
-    "restored_output",
     "window_input",
 ]

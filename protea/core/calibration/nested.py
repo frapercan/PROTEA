@@ -126,7 +126,7 @@ class NestedFit[Model]:
         return {
             "count": self.layout.count,
             "candidates": [describe(c) for c in self.candidates] if self.candidates else None,
-            "folds": [
+            "outer_folds": [
                 {
                     "fold": fit.fold,
                     "choice": describe(fit.choice),

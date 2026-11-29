@@ -595,7 +595,7 @@ Calibration and the identity gate
 
 ``protea.core.calibration`` holds the pure pieces of rungs 5, 7 and 8, importable without
 the database: the shared fold assignment by protein group (``folds``), nested selection
-(``nested``), the calibration stratum key (``strata``), the isotonic step function
+(``nested``), the calibration stratum key (``calibration_stratum``), the isotonic step function
 (``isotonic``), the adaptive merges of strata by out-of-fold Brier score (``merging``), the
 Venn-Abers pair (``venn_abers``), one source's regime calibration fitted and applied
 (``regime``), the calibrated maximum with the three literature comparators and the per-cell
@@ -613,7 +613,7 @@ artifact (``artifacts``).
    :members:
    :show-inheritance:
 
-.. automodule:: protea.core.calibration.strata
+.. automodule:: protea.core.calibration.calibration_stratum
    :members:
    :show-inheritance:
 

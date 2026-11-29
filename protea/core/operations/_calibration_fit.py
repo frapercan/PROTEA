@@ -25,11 +25,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from protea.core.calibration.artifacts import out_of_fold_table, rows_of
+from protea.core.calibration.calibration_stratum import UNDECLARED, StratumKey, cell_of
 from protea.core.calibration.folds import FoldAssignment
 from protea.core.calibration.regime import SourceFrame
-from protea.core.calibration.strata import UNDECLARED, StratumKey, cell_of
 from protea.core.domain.aspect import Aspect
-from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow
 from protea.core.operations._calibration_rows import (
     AttributeReader,
@@ -187,21 +186,6 @@ def lower_level_rows(artifact: pa.Table, label: str, window: str, fit: FitWindow
     return restored(artifact_scores(rows_of(artifact, label), window), fit.side)
 
 
-def restored_window_scores(
-    fit: FitWindow, slice_: WindowSlice, scores: np.ndarray
-) -> tuple[pa.Table, dict[str, int]]:
-    """A window's out-of-fold calibrated scores, restored under its ancestry, and what moved."""
-    table = pa.table(
-        {
-            "protein_accession": pa.array(slice_.proteins, pa.string()),
-            "go_id": pa.array(slice_.terms, pa.string()),
-            "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
-        }
-    )
-    rows, counts = restore_with_counts(table, fit.side.ancestry)
-    return rows, {"raised": counts.raised, "added": counts.added, "rows": counts.rows_out}
-
-
 def artifact_rows(fit: FitWindow, label: str, scores: pa.Table, folds: FoldAssignment) -> pa.Table:
     """A window's restored out-of-fold scores as rows of the out-of-fold artifact."""
     proteins = [str(p) for p in scores["protein_accession"].to_pylist()]
@@ -271,7 +255,6 @@ __all__ = [
     "coverage_record",
     "covered_pairs",
     "lower_level_rows",
-    "restored_window_scores",
     "scoring_slice",
     "window_record",
 ]

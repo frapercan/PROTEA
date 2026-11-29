@@ -2644,9 +2644,9 @@ benchmark pairs, the partial-knowledge known terms), their terms of interest and
 t0 side. Each source's scores on each window's targets are made hierarchy-consistent, kept
 on the window's benchmark pairs (the scoring rows) and, without the known terms, the terms
 outside the terms of interest and the roots, fitted on (the fitting rows). Each row is keyed
-by its calibration stratum (:mod:`protea.core.calibration.strata`): the t0 category by
-aspect, the source, its channel, its best donor's admission route at the window's photo
-and its identity band (a homology vote's best voter from its evidence; a neighbour's
+by its calibration stratum (:mod:`protea.core.calibration.calibration_stratum`): the t0
+category by aspect, the source, its channel, its best donor's admission route at the
+window's photo (``no_donor`` for a source without donors) and its identity band (a homology vote's best voter from its evidence; a neighbour's
 closest donor through the cut's homology table; a target's placement for a source without
 donors; a row the restoration added takes the donor of the descendant that raised it), as
 ``strata`` declares. The fold assignment is drawn by protein group over the

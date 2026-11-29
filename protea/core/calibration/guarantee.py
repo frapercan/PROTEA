@@ -28,7 +28,7 @@ recipe with it against the same recipe without it) reports its cost.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -53,18 +53,22 @@ def written_threshold(tau: float) -> float:
 
 @dataclass(frozen=True)
 class TargetFacts:
-    """What the guarantee reads of the window's t0 side: cells, thresholds, known and live terms."""
+    """What the guarantee reads of the window's t0 side: cells, thresholds, t0 state and live terms.
+
+    ``t0_state`` is each protein's closed t0 experimental state by aspect code (the
+    terms a method may know it holds), as :func:`protea.core.t0_category.t0_side` reads it.
+    """
 
     cell_of: Mapping[tuple[str, str], str]
     taus: Mapping[str, float]
-    known: Mapping[tuple[str, str], frozenset[str]]
+    t0_state: Mapping[str, Mapping[str, Collection[str]]]
     aspect_of: Mapping[str, str]
     ancestors_of: Callable[[str], frozenset[str]]
     roots: frozenset[str]
 
     def eligible(self, accession: str, aspect: str, terms: Mapping[str, float]) -> dict[str, float]:
         """The terms of ``aspect`` the protein may be forced to: alive, not a root, not known."""
-        known = self.known.get((accession, aspect), frozenset())
+        known = (self.t0_state.get(accession) or {}).get(aspect, ())
         return {
             term: score
             for term, score in terms.items()

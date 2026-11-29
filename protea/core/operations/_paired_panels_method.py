@@ -30,22 +30,22 @@ from protea.core.method_seal import (
     assert_gate,
 )
 from protea.core.operating_point import applied_label
+from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 
 if TYPE_CHECKING:
     from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 
 
-#: The whole prediction_set row behind one side, columns and all.
-#:
-#: SELECT * and not a named column list, deliberately. The method seal is the
-#: COMPLEMENT of the declared axis: it requires every field it has not been told
-#: about to agree. A named list would decide here which fields the seal can ever
-#: see, so a column added to prediction_set next month would be invisible to it
-#: and free to vary -- the silent widening the seal exists to prevent, moved from
-#: the classification into the query. With the star, an unclassified column
-#: arrives at ``method_identity`` and is refused by name.
-_PREDICTION_SET_SQL = text("SELECT * FROM prediction_set WHERE id = CAST(:psid AS uuid)")
+# The whole prediction_set row behind one side, columns and all, is read by
+# ``window_fields.prediction_set_row``: SELECT * and not a named column list,
+# deliberately. The method seal is the COMPLEMENT of the declared axis: it
+# requires every field it has not been told about to agree. A named list would
+# decide here which fields the seal can ever see, so a column added to
+# prediction_set next month would be invisible to it and free to vary -- the
+# silent widening the seal exists to prevent, moved from the classification into
+# the query. With the star, an unclassified column arrives at ``method_identity``
+# and is refused by name.
 
 
 def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
@@ -64,7 +64,7 @@ def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
             "produced its numbers cannot be read. A comparison of two systems that "
             "cannot say what either system was is not a comparison."
         )
-    row = session.execute(_PREDICTION_SET_SQL, {"psid": pset}).mappings().first()
+    row = prediction_set_row(session, pset)
     if row is None:
         raise PanelComparabilityError(
             f"prediction set {pset}, behind evaluation result {prov['id']}, is not in "
@@ -81,7 +81,7 @@ def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
     if label is None or row.get("method_id") is None:
         return GateSide(row=row, name=name)
     input_id = (row.get("meta") or {})["input_sets"][label]
-    found = session.execute(_PREDICTION_SET_SQL, {"psid": str(input_id)}).mappings().first()
+    found = prediction_set_row(session, input_id)
     recipe = session.execute(
         text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(row["method_id"])}
     ).scalar_one_or_none()

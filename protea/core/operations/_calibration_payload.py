@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from protea.core.calibration.strata import SOURCE_KINDS, validate_strata
+from protea.core.calibration.calibration_stratum import SOURCE_KINDS, validate_strata
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.cut_photo.channels import CHANNELS
 from protea.services import model_weights_service as weights_service

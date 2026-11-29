@@ -37,7 +37,10 @@ IMAGE_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum")
 
 
 def image_entry(document: dict[str, Any], candidate: ChoiceCandidate) -> dict[str, Any]:
-    """The source entry a candidate's image is read from."""
+    """The entry a candidate's image is read from: a source of a regime calibration, or the
+    identity gate's one output."""
+    if "sources" not in document:
+        return dict(document)
     sources = document.get("sources") or {}
     label = candidate.label_in_weights
     if label is None:
@@ -64,7 +67,7 @@ def candidate_image(
     cells = {cell: float(v["f_micro_w_rendered"]) for cell, v in (entry.get("cells") or {}).items()}
     frame = {
         "fit_windows": sorted(registered.document.get("fit_windows") or []),
-        "fold_digest": (registered.document.get("folds") or {}).get("digest"),
+        "fold_digest": (registered.document.get("fold_assignment") or {}).get("digest"),
         "th_step": registered.document.get("th_step"),
     }
     return CandidateImage(candidate.label, cells), frame

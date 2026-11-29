@@ -2,7 +2,7 @@
 
 The fit reads one source's **scoring rows** on the fitting windows: every candidate
 (protein, term) of the windows' benchmark pairs, after the raw scores' hierarchy
-restoration, each with its calibration stratum (:mod:`~protea.core.calibration.strata`),
+restoration, each with its calibration stratum (:mod:`~protea.core.calibration.calibration_stratum`),
 its protein's fold and its label. The **fitting rows** are the scoring rows the
 evaluator would score (the partial-knowledge known terms, the terms outside the
 terms of interest and the roots left out); only they choose merges and fit maps.
@@ -29,10 +29,10 @@ from typing import Any
 
 import numpy as np
 
+from protea.core.calibration.calibration_stratum import StratumKey
 from protea.core.calibration.isotonic import StepFunction, constant, fit_isotonic
 from protea.core.calibration.merging import MergePlan, StratumRows, choose_merges
 from protea.core.calibration.nested import NestedFit, nested_cross_validated
-from protea.core.calibration.strata import StratumKey
 from protea.core.calibration.venn_abers import out_of_fold_widths
 
 

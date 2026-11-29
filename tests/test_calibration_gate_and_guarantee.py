@@ -156,20 +156,20 @@ class TestTheGuarantee:
         row = panel.accessions.index("P2")
         assert panel.pred[row, 5] > 0 and panel.pred[row, 6] == 0
 
-    def _facts(self, known: dict[tuple[str, str], frozenset[str]] | None = None) -> TargetFacts:
+    def _facts(self, t0_state: dict[str, dict[str, set[str]]] | None = None) -> TargetFacts:
         parents = {"GO:2": {"GO:1"}, "GO:3": {"GO:2", "GO:1"}, "GO:1": set()}
         taus = tau_grid_for(0.01)
         return TargetFacts(
             cell_of={("P", "P"): "PK:BPO", ("Q", "P"): "NK:BPO"},
             taus={"PK:BPO": taus[5], "NK:BPO": taus[29]},
-            known=known or {},
+            t0_state=t0_state or {},
             aspect_of={"GO:1": "P", "GO:2": "P", "GO:3": "P"},
             ancestors_of=lambda t: frozenset(parents.get(t, set()) | {t}),
             roots=frozenset({"GO:1"}),
         )
 
     def test_the_best_unknown_term_below_the_threshold_is_forced_with_its_ancestors(self) -> None:
-        facts = self._facts(known={("P", "P"): frozenset({"GO:3"})})
+        facts = self._facts(t0_state={"P": {"P": {"GO:3", "GO:1"}}})
         done = apply_guarantee(
             {"P": {"GO:3": 0.9, "GO:2": 0.02, "GO:1": 0.9}, "Q": {"GO:2": 0.5}},
             {},

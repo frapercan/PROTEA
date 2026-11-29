@@ -20,22 +20,16 @@ def test_out_of_fold_scores_are_restored_before_any_grid(tmp_path: Path) -> None
     from types import SimpleNamespace
 
     from protea.core.operating_point.hierarchy import restoration_counts
-    from protea.core.operations._calibration_fit import WindowSlice, restored_window_scores
+    from protea.core.operations._calibration_rows import restored_scores
 
     inputs = write_frame(tmp_path / "frame")
     fit = SimpleNamespace(side=SimpleNamespace(ancestry=ancestry_from_obo(inputs.obo_path)))
-    piece = WindowSlice(
-        window="w",
-        proteins=["P1", "P1"],
-        terms=["GO:0000003", "GO:0000002"],
-        aspects=["P", "P"],
-        scores=np.zeros(2),
-        fitting=np.ones(2, bool),
-        labels=np.zeros(2, bool),
-        keys=[],
-        restoration={},
+    table, moved = restored_scores(
+        fit.side,  # type: ignore[arg-type]
+        ["P1", "P1"],
+        ["GO:0000003", "GO:0000002"],
+        np.array([0.8, 0.3]),
     )
-    table, moved = restored_window_scores(fit, piece, np.array([0.8, 0.3]))  # type: ignore[arg-type]
     scores = dict(zip(table["go_id"].to_pylist(), table["score"].to_pylist(), strict=True))
     assert scores["GO:0000002"] == 0.8 and scores["GO:0008150"] == 0.8
     assert moved["raised"] == 1 and moved["added"] >= 1

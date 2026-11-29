@@ -1,4 +1,4 @@
-"""What the identity-gate comparators read of the homology source, per protein.
+"""What two of the identity gate's comparators read of the homology source, per protein.
 
 Two literature comparators switch or weigh on the homology source's evidence:
 Schutze et al.'s cascade on the protein's best e-value, InterLabelGO+'s mix on
@@ -27,7 +27,7 @@ from protea.core.homology import transfer
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_rows import AttributeReader, set_row
 
-GateFeatures = tuple[dict[str, float], dict[str, float]]
+ComparatorFeatures = tuple[dict[str, float], dict[str, float]]
 
 
 def _evidence(store: Any, row: dict[str, Any]) -> dict[str, list[Any]]:
@@ -43,7 +43,9 @@ def _evidence(store: Any, row: dict[str, Any]) -> dict[str, list[Any]]:
     return {c: table[c].to_pylist() for c in (*columns, "best_evalue", "best_is_twin")}
 
 
-def gate_features(session: Session, reader: AttributeReader, homology_set_id: str) -> GateFeatures:
+def comparator_features(
+    session: Session, reader: AttributeReader, homology_set_id: str
+) -> ComparatorFeatures:
     """Each protein's best e-value and ``IDbar`` under the homology set on the reader's window."""
     data = _evidence(reader.store, set_row(session, homology_set_id))
     proteins = data["accession"]
@@ -77,8 +79,8 @@ def gate_features(session: Session, reader: AttributeReader, homology_set_id: st
     return evalue, idbar
 
 
-def per_row(features: GateFeatures, proteins: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
-    """The gate features of each row's protein: ``IDbar`` (0 without) and e-value (inf without)."""
+def per_row(features: ComparatorFeatures, proteins: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's protein's comparator features: ``IDbar`` (0 without) and e-value (inf without)."""
     evalue, idbar = features
     return (
         np.array([idbar.get(p, 0.0) for p in proteins], dtype=np.float64),
@@ -86,4 +88,4 @@ def per_row(features: GateFeatures, proteins: Sequence[str]) -> tuple[np.ndarray
     )
 
 
-__all__ = ["GateFeatures", "gate_features", "per_row"]
+__all__ = ["ComparatorFeatures", "comparator_features", "per_row"]

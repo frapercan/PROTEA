@@ -135,7 +135,7 @@ def fit_convex_alpha(neighbour: np.ndarray, homology: np.ndarray, labels: np.nda
 
 @dataclass(frozen=True)
 class CombinationRows:
-    """The rows a rung-8 fit or apply combines: each row's sources, cell, aspect and gate inputs."""
+    """The rows a rung-8 fit or apply combines: each row's sources, cell, aspect and comparator features."""
 
     matrix: SourceMatrix
     cells: np.ndarray
@@ -151,11 +151,11 @@ class Combination:
     rule: str
     alphas: dict[str, float]
     cell_maps: dict[str, StepFunction]
-    sources: dict[str, str] = field(default_factory=dict)
+    roles: dict[str, str] = field(default_factory=dict)
 
     def combine(self, rows: CombinationRows) -> np.ndarray:
         """The rule's score per row, before the per-cell recalibration."""
-        return combined(self.rule, rows, self.sources, self.alphas)
+        return combined(self.rule, rows, self.roles, self.alphas)
 
     def recalibrate(self, rows: CombinationRows, raw: np.ndarray) -> np.ndarray:
         """Each row's combined score through its cell's map; a cell never fitted keeps it."""
@@ -173,7 +173,7 @@ class Combination:
     def document(self) -> dict[str, Any]:
         return {
             "rule": self.rule,
-            "sources": dict(self.sources),
+            "roles": dict(self.roles),
             "alphas": dict(self.alphas),
             "cell_maps": {cell: m.document() for cell, m in sorted(self.cell_maps.items())},
         }
@@ -186,18 +186,18 @@ class Combination:
             cell_maps={
                 cell: StepFunction.from_document(m) for cell, m in document["cell_maps"].items()
             },
-            sources=dict(document.get("sources") or {}),
+            roles=dict(document.get("roles") or {}),
         )
 
 
 def combined(
-    rule: str, rows: CombinationRows, sources: dict[str, str], alphas: dict[str, float]
+    rule: str, rows: CombinationRows, roles: dict[str, str], alphas: dict[str, float]
 ) -> np.ndarray:
-    """The rule's score per row. ``sources`` names the ``homology`` and ``neighbour`` columns."""
+    """The rule's score per row. ``roles`` names the ``homology`` and ``neighbour`` columns."""
     if rule == "calibrated_maximum":
         return maximum_of(rows.matrix)[0]
-    neighbour = rows.matrix.column(sources["neighbour"])
-    homology = rows.matrix.column(sources["homology"])
+    neighbour = rows.matrix.column(roles["neighbour"])
+    homology = rows.matrix.column(roles["homology"])
     if rule == "identity_weighted_mix":
         return identity_weighted_mix(neighbour, homology, rows.idbar)
     if rule == "homology_then_neighbour_cascade":
@@ -221,7 +221,7 @@ def subset_rows(rows: CombinationRows, keep: np.ndarray) -> CombinationRows:
 
 
 def fit_combination(
-    rule: str, rows: CombinationRows, labels: np.ndarray, sources: dict[str, str]
+    rule: str, rows: CombinationRows, labels: np.ndarray, roles: dict[str, str]
 ) -> Combination:
     """The rule fitted on ``rows`` (fitting rows only): its ``alpha`` per aspect and its cell maps."""
     alphas: dict[str, float] = {}
@@ -229,16 +229,16 @@ def fit_combination(
         for aspect in np.unique(rows.aspects):
             mine = rows.aspects == aspect
             alphas[str(aspect)] = fit_convex_alpha(
-                rows.matrix.column(sources["neighbour"])[mine],
-                rows.matrix.column(sources["homology"])[mine],
+                rows.matrix.column(roles["neighbour"])[mine],
+                rows.matrix.column(roles["homology"])[mine],
                 labels[mine],
             )
-    raw = combined(rule, rows, sources, alphas)
+    raw = combined(rule, rows, roles, alphas)
     maps = {
         str(cell): fit_isotonic(raw[rows.cells == cell], labels[rows.cells == cell])
         for cell in np.unique(rows.cells)
     }
-    return Combination(rule=rule, alphas=alphas, cell_maps=maps, sources=dict(sources))
+    return Combination(rule=rule, alphas=alphas, cell_maps=maps, roles=dict(roles))
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ def fit_out_of_fold(
     rule: str,
     rows: CombinationRows,
     target: tuple[np.ndarray, np.ndarray, np.ndarray],
-    sources: dict[str, str],
+    roles: dict[str, str],
     count: int,
 ) -> CombinationFit:
     """Fit ``rule`` per outer fold on the fitting rows, and score each scoring row out of fold.
@@ -269,7 +269,7 @@ def fit_out_of_fold(
     fit_rows, fit_labels, fit_folds = subset_rows(rows, keep), labels[keep], folds[keep]
 
     def fit(indices: np.ndarray, _: None) -> Combination:
-        return fit_combination(rule, subset_rows(fit_rows, indices), fit_labels[indices], sources)
+        return fit_combination(rule, subset_rows(fit_rows, indices), fit_labels[indices], roles)
 
     nested = nested_cross_validated(fit_folds, lambda _training: None, fit, count=count)
     out = nested.out_of_fold(folds, lambda model, idx: model(subset_rows(rows, idx)))

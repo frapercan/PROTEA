@@ -1,6 +1,6 @@
 """The adaptive merges of calibration strata, chosen by out-of-fold Brier score.
 
-A source's rows start in their finest strata (:mod:`protea.core.calibration.strata`)
+A source's rows start in their finest strata (:mod:`protea.core.calibration.calibration_stratum`)
 and are merged, with no fixed minimum size, wherever a pooled map predicts the
 held-out labels no worse than separate maps. The score of a group of strata is
 its out-of-fold squared error over the folds the choice may read
@@ -11,7 +11,7 @@ A merge happens when the pooled error is at most the sum of the separate ones.
 **The order** (regime calibration, method 21 of the design):
 
 1. **Bands**: within each (cell, channel, route), along the ordered band axis
-   (:data:`~protea.core.calibration.strata.BAND_ORDER`), the adjacent pair whose
+   (:data:`~protea.core.calibration.calibration_stratum.BAND_ORDER`), the adjacent pair whose
    merge lowers the error most (or keeps it equal) is merged, and this repeats.
 2. **Routes into their parent**: within each (cell, channel), the routes pooled
    (with their bands merged again on the pooled rows) replace the separate routes
@@ -20,7 +20,7 @@ A merge happens when the pooled error is at most the sum of the separate ones.
 4. **Categories, only as a last resort**: a stratum without a positive or without
    a negative row in some training part of the cross-validation merges into the
    same sub-source's strata of the adjacent category, along
-   :data:`~protea.core.calibration.strata.CATEGORY_ORDER`, and the merge is logged.
+   :data:`~protea.core.calibration.calibration_stratum.CATEGORY_ORDER`, and the merge is logged.
 
 The source and the aspect never merge: a plan is built per source, and step 4 is
 the only step that joins two cells, both of one aspect.
@@ -34,13 +34,13 @@ from typing import Any
 
 import numpy as np
 
-from protea.core.calibration.isotonic import fit_isotonic, squared_error
-from protea.core.calibration.strata import (
+from protea.core.calibration.calibration_stratum import (
     BAND_ORDER,
     CATEGORY_ORDER,
     StratumKey,
     adjacent_categories,
 )
+from protea.core.calibration.isotonic import fit_isotonic, squared_error
 
 Group = frozenset[int]
 

@@ -26,6 +26,7 @@ from typing import Any
 import pyarrow as pa
 from sqlalchemy.orm import Session
 
+from protea.core.calibration.calibration_stratum import cell_of
 from protea.core.calibration.guarantee import (
     FORCED,
     GUARANTEE_RULE,
@@ -41,7 +42,6 @@ from protea.core.method_write import store_evidence
 from protea.core.operating_point import applied_label, load_declared_threshold
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import input_row, window_input
-from protea.core.operations._calibration_fit import CAFA_OF
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide, apply_side
 from protea.core.operations._calibration_payload import ApplyCoverageGuaranteePayload
 from protea.core.t0_category import ASPECT_CODES
@@ -86,13 +86,13 @@ def facts_of(side: WindowSide, taus: dict[str, float]) -> TargetFacts:
     alive = set(side.ancestry.terms)
     return TargetFacts(
         cell_of={
-            (target, aspect): f"{side.t0.category(target, aspect).code}:{CAFA_OF[aspect]}"
+            (target, aspect): cell
             for target in side.targets
             for aspect in ASPECT_CODES
-            if f"{side.t0.category(target, aspect).code}:{CAFA_OF[aspect]}" in taus
+            if (cell := cell_of(side.t0.category(target, aspect), aspect)) in taus
         },
         taus=taus,
-        known=side.known,
+        t0_state=side.t0_state,
         aspect_of={t: a for t, a in side.aspect_of.items() if t in alive},
         ancestors_of=side.ancestry.ancestors_of,
         roots=ROOTS,

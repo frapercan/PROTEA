@@ -40,10 +40,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify, fetch_verified_to_file
-from protea.core.calibration.strata import NO_ROUTE, UNDECLARED, band_of
+from protea.core.calibration.calibration_stratum import NO_ROUTE, UNDECLARED, band_of
 from protea.core.cut_photo.members import admission_route
 from protea.core.homology import transfer
 from protea.core.operating_point.hierarchy import RestorationCounts, restore_with_counts
+from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide
 from protea.core.operations._homology_transfer_inputs import sequence_lengths
 from protea.core.operations._method_score_predictions import method_rows, refuse_unless_scored
@@ -69,17 +70,10 @@ _BEST_DONOR = (
 
 def set_row(session: Session, prediction_set_id: str) -> dict[str, Any]:
     """The whole ``prediction_set`` row of an input, or a refusal."""
-    row = (
-        session.execute(
-            text("SELECT * FROM prediction_set WHERE id = CAST(:s AS uuid)"),
-            {"s": str(prediction_set_id)},
-        )
-        .mappings()
-        .first()
-    )
+    row = prediction_set_row(session, prediction_set_id)
     if row is None:
         raise CalibrationRefused(f"prediction set {prediction_set_id} is not in prediction_set")
-    return dict(row)
+    return row
 
 
 def stored_scores(session: Session, prediction_set_id: str, targets: Sequence[str]) -> pa.Table:
@@ -115,6 +109,21 @@ def restored(table: pa.Table, side: WindowSide) -> RestoredRows:
         scores=np.asarray(rows["score"].to_numpy(zero_copy_only=False), dtype=np.float64),
         restoration=counts,
     )
+
+
+def restored_scores(
+    side: WindowSide, proteins: Sequence[str], terms: Sequence[str], scores: np.ndarray
+) -> tuple[pa.Table, dict[str, int]]:
+    """Scores restored under the window's ancestry, and what the restoration moved."""
+    table = pa.table(
+        {
+            "protein_accession": pa.array(list(proteins), pa.string()),
+            "go_id": pa.array(list(terms), pa.string()),
+            "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
+        }
+    )
+    rows, counts = restore_with_counts(table, side.ancestry)
+    return rows, {"raised": counts.raised, "added": counts.added, "rows": counts.rows_out}
 
 
 @dataclass
@@ -372,6 +381,7 @@ __all__ = [
     "RestoredRows",
     "donor_attributes",
     "restored",
+    "restored_scores",
     "row_attributes",
     "set_row",
     "stored_scores",

@@ -37,11 +37,11 @@ from protea.core.operations._calibration_apply import (
     input_keys,
     input_row,
     open_apply,
-    restored_output,
     window_input,
 )
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_payload import ApplyPayload
+from protea.core.operations._calibration_rows import restored_scores
 from protea.core.utils import contract_payload, job_id_from_payload
 
 #: The weights kind this operation applies.
@@ -82,7 +82,7 @@ def apply_one(
             "(feature coverage parity)"
         )
     calibrated, source_mapped = apply_maps(maps, keys, data.rows.scores)
-    table, moved = restored_output(ctx.side, data.rows.proteins, data.rows.terms, calibrated)
+    table, moved = restored_scores(ctx.side, data.rows.proteins, data.rows.terms, calibrated)
     counts = {
         "targets": len(ctx.side.targets),
         "rows_read": data.rows.size + data.dropped,

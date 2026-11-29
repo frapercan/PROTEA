@@ -4,7 +4,7 @@ The inputs are the sub-sources' calibrated sets on the window, by the fit's labe
 each one applied from the calibration the fit read its out-of-fold artifact from (its
 method pins those weights) under the label the fit read. The window is read through
 its declared target set and its t0 side only. Every (target, term) any sub-source
-proposes is combined by the fit's rule (with the gate's e-values and identities read
+proposes is combined by the fit's rule (with the comparators' e-values and identities read
 from the homology source's evidence, for the comparators that read them), recalibrated
 by the cell's map, restored under the window's ancestry and written as one compact set
 named by the fitted method, recording every input. The coverage guarantee is applied
@@ -28,14 +28,13 @@ from protea.core.operations._calibration_apply import (
     applied_rows,
     input_row,
     open_apply,
-    restored_output,
     window_input,
 )
 from protea.core.operations._calibration_frame import CalibrationRefused
-from protea.core.operations._calibration_gate import gate_features, per_row
 from protea.core.operations._calibration_payload import ApplyPayload
-from protea.core.operations._calibration_rows import AttributeReader
-from protea.core.operations._maximum_rows import side_by_side, with_gate
+from protea.core.operations._calibration_rows import AttributeReader, restored_scores
+from protea.core.operations._comparator_features import comparator_features, per_row
+from protea.core.operations._maximum_rows import side_by_side, with_features
 from protea.core.utils import contract_payload, job_id_from_payload
 
 #: The weights kind this operation applies.
@@ -43,9 +42,8 @@ KINDS: tuple[str, ...] = ("calibrated_maximum",)
 
 
 def fit_entry(ctx: ApplyContext) -> dict[str, Any]:
-    """The fit's one output entry: its rule, its inputs and its records."""
-    document = ctx.registered.document
-    return dict(document["sources"][document["name"]])
+    """The fit's document: its rule, its sub-sources and its records."""
+    return dict(ctx.registered.document)
 
 
 def refuse_foreign_input(
@@ -68,14 +66,14 @@ def refuse_foreign_input(
         )
 
 
-def gate_of(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
+def homology_input(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
     """The raw homology set behind the homology sub-source's calibrated input."""
     entry = fit_entry(ctx)
-    label = entry["record"]["combination"]["sources"]["homology"]
+    label = entry["record"]["combination"]["roles"]["homology"]
     inputs = (rows[label].get("meta") or {}).get("input_sets") or {}
     if len(inputs) != 1:
         raise CalibrationRefused(
-            f"the homology input {label!r} names {len(inputs)} inputs; the gate reads the one raw "
+            f"the homology input {label!r} names {len(inputs)} inputs; the comparators read the one raw "
             "homology set it calibrated"
         )
     return str(next(iter(inputs.values())))
@@ -91,7 +89,7 @@ def combined_rows(
     dropped = 0
     for label, set_id in sorted(inputs.items()):
         rows[label] = input_row(session, ctx.side, set_id)
-        refuse_foreign_input(session, label, rows[label], entry["inputs"][label])
+        refuse_foreign_input(session, label, rows[label], entry["sub_sources"][label])
         data = window_input(session, ctx.side, set_id)
         dropped += data.dropped
         scores[label] = {
@@ -101,8 +99,8 @@ def combined_rows(
     found = side_by_side(ctx.side, scores, sorted(inputs))
     if entry["rule"] in ("identity_weighted_mix", "homology_then_neighbour_cascade"):
         reader = AttributeReader(session, ctx.side, "global", ctx.store)
-        features = gate_features(session, reader, gate_of(session, ctx, rows))
-        found = with_gate(found, per_row(features, found.proteins))
+        features = comparator_features(session, reader, homology_input(session, ctx, rows))
+        found = with_features(found, per_row(features, found.proteins))
     return found, rows, dropped
 
 
@@ -130,10 +128,10 @@ class ApplyCalibratedMaximumOperation:
                 session, p.calibration_weights_id, p.evaluation_set_id, KINDS, Path(tmp)
             )
             entry = fit_entry(ctx)
-            if sorted(p.inputs) != sorted(entry["inputs"]):
+            if sorted(p.inputs) != sorted(entry["sub_sources"]):
                 raise CalibrationRefused(
-                    f"the gate was fitted on sub-sources {sorted(entry['inputs'])} and the apply "
-                    f"names {sorted(p.inputs)}"
+                    f"the identity gate was fitted on sub-sources {sorted(entry['sub_sources'])} "
+                    f"and the apply names {sorted(p.inputs)}"
                 )
             window = str(ctx.side.window.id)
             existing = records.already_applied(session, ctx.method, window, p.inputs)
@@ -143,7 +141,7 @@ class ApplyCalibratedMaximumOperation:
                 )
             found, rows, dropped = combined_rows(session, ctx, p.inputs)
             combination = Combination.from_document(entry["record"]["combination"])
-            table, moved = restored_output(
+            table, moved = restored_scores(
                 ctx.side, found.proteins, found.terms, combination(found.rows)
             )
         counts = {

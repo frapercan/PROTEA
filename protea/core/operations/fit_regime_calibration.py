@@ -36,9 +36,9 @@ from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import refuse_uncertifiable_encoding
 from protea.core.calibration.artifacts import artifact_bytes
+from protea.core.calibration.calibration_stratum import UNDECLARED
 from protea.core.calibration.folds import refuse_other_assignment
 from protea.core.calibration.regime import RegimeFit, fit_source, seen_values
-from protea.core.calibration.strata import UNDECLARED
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
@@ -49,7 +49,6 @@ from protea.core.operations._calibration_fit import (
     coverage_record,
     covered_pairs,
     lower_level_rows,
-    restored_window_scores,
     scoring_slice,
     window_record,
 )
@@ -65,9 +64,11 @@ from protea.core.operations._calibration_payload import (
     FitRegimeCalibrationPayload,
     SourceDeclaration,
 )
+from protea.core.operations._calibration_records import document_labels
 from protea.core.operations._calibration_rows import (
     AttributeReader,
     restored,
+    restored_scores,
     set_row,
     stored_scores,
 )
@@ -104,16 +105,16 @@ def refuse_lower(
     """A lower level is read only on its own fitting windows, folds and label."""
     document = lower.document
     what = f"the out-of-fold artifact of weights {lower.weights.id}"
-    refuse_other_assignment(document.get("folds") or {}, instance.folds, what=what)
+    refuse_other_assignment(document.get("fold_assignment") or {}, instance.folds, what=what)
     if sorted(document.get("fit_windows") or []) != sorted(fit_windows):
         raise CalibrationRefused(
             f"{what} was fitted on windows {document.get('fit_windows')}, and this fit reads "
             f"{fit_windows}; a level reads the rows of its own fitting windows only"
         )
-    if source.fit_inputs.label_in_weights not in (document.get("sources") or {}):
+    labels = document_labels(document)
+    if source.fit_inputs.label_in_weights not in labels:
         raise CalibrationRefused(
-            f"{what} holds no source {source.fit_inputs.label_in_weights!r}; it holds "
-            f"{sorted(document.get('sources') or {})}"
+            f"{what} holds no source {source.fit_inputs.label_in_weights!r}; it holds {labels}"
         )
 
 
@@ -188,7 +189,7 @@ def source_document(
     return {
         "kind": source.kind,
         "channel": source.channel,
-        "inputs": source.fit_inputs.model_dump(exclude_none=True),
+        "fit_inputs": source.fit_inputs.model_dump(exclude_none=True),
         **thresholds,
         "maps": fitted.full.document(),
         "record": fitted.record,
@@ -211,7 +212,9 @@ def fit_one(
     start = 0
     for s in slices.slices:
         end = start + len(s.proteins)
-        table, _ = restored_window_scores(by_window[s.window], s, fitted.out_of_fold[start:end])
+        table, _ = restored_scores(
+            by_window[s.window].side, s.proteins, s.terms, fitted.out_of_fold[start:end]
+        )
         scores[s.window] = table
         tables.append(artifact_rows(by_window[s.window], source.label, table, folds))
         start = end
@@ -254,7 +257,7 @@ def document(ctx: FitContext, sources: dict[str, Any], windows: list[Any]) -> di
         },
         "fit_windows": sorted(p.fit_windows),
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
-        "folds": instance.folds.record(),
+        "fold_assignment": instance.folds.record(),
         "windows": windows,
         "read_weights": [
             {"id": str(lower.registered.weights.id), "sha256": lower.registered.weights.sha256}

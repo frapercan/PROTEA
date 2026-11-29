@@ -108,13 +108,9 @@ def t0_categories(session: Session, evaluation_set: Any, accessions: Iterable[st
     return t0_side(session, evaluation_set, accessions)[0]
 
 
-#: Each protein's closed t0 experimental terms, by (accession, aspect code).
-KnownTerms = dict[tuple[str, str], frozenset[str]]
-
-
 def t0_side(
     session: Session, evaluation_set: Any, accessions: Iterable[str]
-) -> tuple[T0Categories, KnownTerms]:
+) -> tuple[T0Categories, lafa_frame.ByAspect]:
     """The t0 categories of ``accessions`` and the closed t0 state they are read from.
 
     The state is what a method may know a protein holds at t0, by aspect: the
@@ -138,14 +134,8 @@ def t0_side(
     )
     state, _ = lafa_frame.end_state(ontology, rows, not_rows, Counter(), "t0")
     asked = set(wanted)
-    known: KnownTerms = {
-        (accession, aspect): frozenset(terms)
-        for accession, by_aspect in state.items()
-        if accession in asked
-        for aspect, terms in by_aspect.items()
-        if terms
-    }
-    return T0Categories(str(evaluation_set.id), categories_of(wanted, state)), known
+    mine = {accession: terms for accession, terms in state.items() if accession in asked}
+    return T0Categories(str(evaluation_set.id), categories_of(wanted, state)), mine
 
 
 def disagreement_table(
@@ -171,7 +161,6 @@ def disagreements(table: Mapping[str, Mapping[str, int]]) -> int:
 
 __all__ = [
     "ASPECT_CODES",
-    "KnownTerms",
     "T0Categories",
     "T0CategoryUndefined",
     "categories_of",

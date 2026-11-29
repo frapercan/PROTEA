@@ -32,6 +32,7 @@ from typing import NamedTuple
 
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
+from protea.core.operating_point import cell_key
 from protea.core.strata import HomologyBand, homology_band_for
 
 #: The keys a fit's ``strata`` may name, in the order the key is written.
@@ -43,8 +44,9 @@ CATEGORY_ORDER: tuple[str, ...] = ("NK", "LK", "PK")
 #: The identity bands in the order adjacent bands merge along.
 BAND_ORDER: tuple[str, ...] = tuple(band.value for band in HomologyBand)
 
-#: The route of a row with no donor and no admission of its own.
-NO_ROUTE = "none"
+#: The route of a row with no donor and no admission of its own. Not ``none``, which is
+#: the identity band of a target without a homolog.
+NO_ROUTE = "no_donor"
 
 #: The value of a key the fit does not declare.
 UNDECLARED = "*"
@@ -77,7 +79,7 @@ class StratumKey(NamedTuple):
     @property
     def cell(self) -> str:
         """The evaluator cell this stratum's rows are read in, ``"<category>:<aspect>"``."""
-        return f"{self.category}:{self.aspect}"
+        return cell_of(self.category, self.aspect)
 
     def text(self) -> str:
         """The key as one line: ``cell|source|channel|route|band``."""
@@ -95,16 +97,14 @@ class StratumKey(NamedTuple):
 
 
 def cell_of(category: Category | str, aspect: Aspect | str) -> str:
-    """The evaluator cell ``"<category code>:<CAFA aspect>"`` of a category and an aspect."""
+    """The evaluator cell of a category and an aspect (code or CAFA code), as ``cell_key`` spells it."""
     code = category.code if isinstance(category, Category) else str(category)
-    if code not in CATEGORY_ORDER:
-        raise ValueError(f"{code!r} is not a knowledge category of {list(CATEGORY_ORDER)}")
-    if isinstance(aspect, Aspect):
-        return f"{code}:{aspect.cafa}"
-    cafa = {a.code: a.cafa for a in Aspect}.get(str(aspect), str(aspect))
-    if cafa not in ("BPO", "MFO", "CCO"):
-        raise ValueError(f"{aspect!r} is not an aspect")
-    return f"{code}:{cafa}"
+    cafa = aspect.cafa if isinstance(aspect, Aspect) else _CAFA.get(str(aspect), str(aspect))
+    return cell_key(code, cafa)
+
+
+#: An aspect's single-character code to its CAFA code.
+_CAFA: dict[str, str] = {a.code: a.cafa for a in Aspect}
 
 
 def band_of(identity_percent: float | None, *, twin: bool = False) -> str:

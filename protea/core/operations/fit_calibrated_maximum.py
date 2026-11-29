@@ -7,7 +7,7 @@ on and under the same fold assignment. On every fitting window's benchmark pairs
 rule combines the sub-sources' calibrated probabilities
 (:mod:`protea.core.calibration.maximum`): the recipe's maximum, with its winner and
 runner-up recorded, or one of the three comparators (the identity-weighted mix and
-the cascade read the homology source's evidence for their gate). The combination is
+the cascade read the homology source's evidence for their features). The combination is
 recalibrated per cell out of fold on the shared folds (a convex mix's ``alpha`` per
 aspect is fitted per fold too), restored under each window's ancestry, kept as the
 out-of-fold artifact and pooled per cell into the declared threshold.
@@ -41,7 +41,6 @@ from protea.core.calibration.maximum import (
 )
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
-from protea.core.operations._calibration_apply import restored_output
 from protea.core.operations._calibration_fit import artifact_rows, window_record
 from protea.core.operations._calibration_frame import (
     CalibrationRefused,
@@ -51,10 +50,10 @@ from protea.core.operations._calibration_frame import (
     fit_window,
     fitting_windows,
 )
-from protea.core.operations._calibration_gate import gate_features, per_row
 from protea.core.operations._calibration_payload import FitCalibratedMaximumPayload
-from protea.core.operations._calibration_rows import AttributeReader
-from protea.core.operations._maximum_rows import SideBySide, side_by_side, stacked, with_gate
+from protea.core.operations._calibration_rows import AttributeReader, restored_scores
+from protea.core.operations._comparator_features import comparator_features, per_row
+from protea.core.operations._maximum_rows import SideBySide, side_by_side, stacked, with_features
 from protea.core.operations.fit_regime_calibration import LOWER_KINDS, LowerLevel, refuse_lower
 from protea.core.term_frequency import ROOTS
 from protea.core.utils import contract_payload
@@ -82,7 +81,7 @@ def sub_sources(
         )
         refuse_lower(lower, source, p.fit_windows, instance)
         label = str(source.fit_inputs.label_in_weights)
-        declared_kind = (lower.document["sources"][label] or {}).get("kind")
+        declared_kind = ((lower.document.get("sources") or {}).get(label) or {}).get("kind")
         if declared_kind is not None and declared_kind != source.kind:
             raise CalibrationRefused(
                 f"source {source.label!r} is declared {source.kind!r} and its calibration fitted "
@@ -123,27 +122,27 @@ def homology_set(ctx: MaximumContext, window: str) -> str:
     label = roles(ctx.p)["homology"]
     lower = ctx.subs[label]
     inner = str(next(s for s in ctx.p.sources if s.label == label).fit_inputs.label_in_weights)
-    inputs = (lower.registered.document["sources"][inner].get("inputs") or {}).get(
-        "prediction_sets"
-    )
+    inputs = (
+        (lower.registered.document.get("sources") or {}).get(inner, {}).get("fit_inputs") or {}
+    ).get("prediction_sets")
     if not inputs or window not in inputs:
         raise CalibrationRefused(
-            f"the calibration of {label!r} read no raw set on window {window}, so the gate's "
+            f"the calibration of {label!r} read no raw set on window {window}, so the comparators' "
             "e-values and identities cannot be read"
         )
     return str(inputs[window])
 
 
 def window_rows(session: Session, ctx: MaximumContext, fit: FitWindow) -> SideBySide:
-    """One fitting window's rows side by side, within its benchmark pairs, with their gate."""
+    """One fitting window's rows side by side, within its benchmark pairs, with their features."""
     window = str(fit.window.id)
     labels = sorted(s.label for s in ctx.p.sources)
     scores = {label: window_scores(ctx.subs[label].artifact, window) for label in labels}
     found = side_by_side(fit.side, scores, labels)
     if ctx.p.rule in ("identity_weighted_mix", "homology_then_neighbour_cascade"):
         reader = AttributeReader(session, fit.side, "global", ctx.store)
-        features = gate_features(session, reader, homology_set(ctx, window))
-        found = with_gate(found, per_row(features, found.proteins))
+        features = comparator_features(session, reader, homology_set(ctx, window))
+        found = with_features(found, per_row(features, found.proteins))
     return found
 
 
@@ -174,7 +173,7 @@ def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[s
         }
     out = {
         "combination": full.document(),
-        "folds": [
+        "outer_folds": [
             {"fold": f.fold, "alphas": f.model.alphas, "training_rows": f.training_rows}
             for f in fitted.nested.fold_fits
         ],
@@ -227,7 +226,7 @@ def fit_rule(ctx: MaximumContext, parts: list[WindowPart], workdir: Path) -> tup
     start = 0
     for part in parts:
         end = start + len(part.found.proteins)
-        table, _ = restored_output(
+        table, _ = restored_scores(
             part.fit.side, part.found.proteins, part.found.terms, fitted.out_of_fold[start:end]
         )
         scores[str(part.fit.window.id)] = table
@@ -240,7 +239,7 @@ def fit_rule(ctx: MaximumContext, parts: list[WindowPart], workdir: Path) -> tup
 def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
     """The weights document of a rung-8 fit."""
     p, instance = ctx.p, ctx.instance
-    sources = {
+    sub_sources = {
         s.label: {
             "kind": s.kind,
             "out_of_fold_weights_id": str(s.fit_inputs.out_of_fold_weights_id),
@@ -277,13 +276,15 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
         },
         "fit_windows": sorted(p.fit_windows),
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
-        "folds": instance.folds.record(),
+        "fold_assignment": instance.folds.record(),
         "read_weights": [
             {"id": str(sub.registered.weights.id), "sha256": sub.registered.weights.sha256}
             for sub in ctx.subs.values()
         ],
-        "declared_thresholds": block["declared_thresholds"],
-        "sources": {p.name: {**block, "rule": p.rule, "inputs": sources, "record": record}},
+        **block,
+        "rule": p.rule,
+        "sub_sources": sub_sources,
+        "record": record,
     }
 
 
