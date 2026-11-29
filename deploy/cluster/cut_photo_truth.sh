@@ -39,19 +39,9 @@ got=$(sha256sum "$GOA" | cut -d' ' -f1)
 log "GOA sha256 ok"
 mkdir -p "$MEAS" "$OUT"
 build() { "$PY" -m protea.core.cut_photo.build "$@"; }
-# The manifest pass's outcome in words: the status its manifest records (complete, measurement
-# or refused), read only when the pass exited 0 or 3, which it does once it has written the
-# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
-# the manifest cannot be read or records another status.
-manifest_status() {  # EXIT MANIFEST
-  local status=failed
-  case $1 in
-    0|3) status=$("$PY" -I -c \
-           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-           "$2" 2>/dev/null) || status=failed ;;
-  esac
-  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
-}
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 at_cut=(--cut-release "$CUT" --cut-date "$CUT_DATE" --out "$OUT")
 goa_file=(--source-url "$GOA_URL" --source-sha256 "$GOA_SHA")
 log "start truth-only photo, cut $CUT, code $REV on $(hostname)"

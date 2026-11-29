@@ -1,11 +1,13 @@
 """The cluster jobs' exits and success lines: a job claims success only when every pass did.
 
-Each job script under ``deploy/cluster/`` runs its passes as ``PYTHON -m <tool> <pass>``.
+Each job script under ``deploy/cluster/`` runs its passes as ``PYTHON -m <tool> <pass>``
+and reads a manifest's status with the one helper ``manifest_status.sh``, sourced from its
+CODE_DIR.
 Here PYTHON is a stand-in that records each pass, writes the manifests a manifest pass
-writes with the statuses the test gives, and exits with the code the test gives the pass.
-The scripts run unchanged and offline, with stand-ins for the commands a test machine may
-lack or should not touch (pigz, nvidia-smi, sstat) and without BASH_ENV, so what is checked
-is what a cluster runs:
+writes with the statuses the test gives, and exits with the code the test gives the pass;
+CODE_DIR holds the helper, as send_builder_code.sh ships it. The scripts run unchanged and
+offline, with stand-ins for the commands a test machine may lack or should not touch (pigz,
+nvidia-smi, sstat) and without BASH_ENV, so what is checked is what a cluster runs:
 
 - the success line is printed, last, only when every pass exited 0 and the manifest says
   complete (or measurement, for a sample);
@@ -14,7 +16,9 @@ is what a cluster runs:
 - the line that reports the manifest pass names the status in one word: complete,
   measurement or refused as the manifest records it, read only when the pass exited 0 or 3,
   or failed (``manifest exit 3 (refused)``), not a legend of exit codes that reads like
-  counts.
+  counts;
+- that status is read by one helper, which every such job sources from its CODE_DIR before
+  its first pass and which alone defines ``manifest_status``.
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "deploy" / "cluster"
+#: The one helper that reads a manifest's status, which the jobs source from their CODE_DIR.
+HELPER = CLUSTER / "manifest_status.sh"
 
 #: The cluster's Python, stood in for. Without ``-m`` it runs the real interpreter (a script
 #: reads a manifest's status with ``-I -c``); ``-m TOOL PASS ...`` records PASS, drains its
@@ -223,10 +229,15 @@ def _run(
     status: str = "",
     manifests: list[Path] | None = None,
 ) -> Run:
-    """Run a job script with the stand-ins; its exit, log lines and the passes it ran."""
+    """Run a job script with the stand-ins; its exit, log lines and the passes it ran.
+
+    Every case's CODE_DIR is ``tmp_path / "code"``, which holds the helper the jobs source,
+    as send_builder_code.sh ships it.
+    """
     python = _executable(tmp_path / "cluster-python", FAKE_PYTHON)
     for name, body in STAND_INS.items():
         _executable(tmp_path / "bin" / name, body)
+    _file(tmp_path / "code" / "deploy" / "cluster" / HELPER.name, HELPER.read_bytes())
     calls = tmp_path / "calls"
     env = {
         key: value
@@ -483,3 +494,100 @@ def test_the_embedding_bank_names_each_outcome_and_exits_with_it(
     assert run.has(rf" {mode[0]} exit {logged} in \d+ s \({said}\)$"), run
     assert not run.has(r"\(complete\)") or said == "complete", run
     assert run.lines[-1].endswith(f" BANK_{mode[0].upper()}_EXIT {code}"), run
+
+
+# ---------------------------------------------------------------- the one helper
+
+
+def _manifest_status(
+    tmp_path: Path, code: int, manifest: bytes | None, *, planted: Path | None = None
+) -> list[str]:
+    """``manifest_status CODE MANIFEST`` as a job calls it, under the jobs' shell options.
+
+    ``planted`` is a folder the read runs in and that PYTHONPATH names.
+    """
+    path = tmp_path / "manifest.json"
+    if manifest is not None:
+        path.write_bytes(manifest)
+    script = 'set -euo pipefail; source "$0"; manifest_status "$@"; echo "returned $?"'
+    env = {key: value for key, value in os.environ.items() if key not in ("BASH_ENV", "ENV")}
+    env["PY"] = sys.executable
+    if planted is not None:
+        env["PYTHONPATH"] = str(planted)
+    done = subprocess.run(
+        ["bash", "-c", script, str(HELPER), str(code), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        cwd=planted,
+        env=env,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("code", "manifest", "said"),
+    [
+        pytest.param(0, b'{"status": "complete"}', "complete", id="complete"),
+        pytest.param(0, b'{"status": "measurement"}', "measurement", id="measurement"),
+        pytest.param(3, b'{"status": "refused"}', "refused", id="refused"),
+        # A job turns an exit 0 whose manifest is refused into its own 3.
+        pytest.param(0, b'{"status": "refused"}', "refused", id="refused-after-exit-0"),
+        pytest.param(0, None, "failed", id="no-manifest"),
+        pytest.param(0, b'{"status": ', "failed", id="unreadable"),
+        pytest.param(0, b'{"state": "complete"}', "failed", id="no-status"),
+        pytest.param(0, b'{"status": "partial"}', "failed", id="another-status"),
+        # Any other exit wrote no manifest of this run: what is there is never read.
+        pytest.param(1, b'{"status": "complete"}', "failed", id="crash"),
+        pytest.param(2, b'{"status": "complete"}', "failed", id="inputs-refused"),
+        pytest.param(4, b'{"status": "complete"}', "failed", id="stopped"),
+    ],
+)
+def test_the_helper_names_a_manifest_pass_in_one_word(
+    code: int, manifest: bytes | None, said: str, tmp_path: Path
+) -> None:
+    assert _manifest_status(tmp_path, code, manifest) == [said, "returned 0"]
+
+
+def test_the_helper_reads_the_status_with_an_isolated_python(tmp_path: Path) -> None:
+    # A json module where the job runs and on its PYTHONPATH would call any manifest complete;
+    # the read runs in isolated mode, so it never imports that module.
+    planted = tmp_path / "planted"
+    _file(planted / "json.py", b'def load(_file):\n    return {"status": "complete"}\n')
+    lines = _manifest_status(tmp_path, 3, b'{"status": "refused"}', planted=planted)
+    assert lines == ["refused", "returned 0"]
+
+
+def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it() -> None:
+    scripts = {path.name: path.read_text(encoding="utf-8") for path in CLUSTER.glob("*.sh")}
+    defined = [name for name, text in scripts.items() if "\nmanifest_status() {" in text]
+    assert defined == [HELPER.name]
+    readers = sorted(name for name, text in scripts.items() if "$(manifest_status " in text)
+    assert readers == [
+        "cut_photo_build.sh",
+        "cut_photo_truth.sh",
+        "embedding_bank.sh",
+        "homology_build.sh",
+        "homology_self_scores.sh",
+        "segment_families.sh",
+    ]
+    for name in readers:
+        assert 'source "$CODE/deploy/cluster/manifest_status.sh"' in scripts[name], name
+        assert name in scripts[HELPER.name], f"the helper's header does not name {name}"
+
+
+@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.script)
+def test_a_job_whose_code_lacks_the_helper_stops_before_its_first_pass(
+    job: Job, tmp_path: Path
+) -> None:
+    # The helper comes from CODE_DIR, the shipped code, never from beside the script, which
+    # Slurm runs from a copy in its spool directory.
+    arguments = job.arguments(tmp_path)
+    arguments[0] = str(tmp_path / "unshipped")
+    run = _run(tmp_path, job.script, arguments, status="complete")
+    assert run.code == 1, run
+    assert run.passes == [], run
+    assert "manifest_status.sh" in run.stderr, run
+    assert not run.has(job.success), run

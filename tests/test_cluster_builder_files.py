@@ -103,6 +103,8 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.
         "deploy/cluster/uniref50_stream.sh",
+        # Sourced by the jobs that read a manifest's status.
+        "deploy/cluster/manifest_status.sh",
         # Not a job: the login node's download, which the runbooks run from the shipped code.
         "deploy/cluster/fetch_source.sh",
     }

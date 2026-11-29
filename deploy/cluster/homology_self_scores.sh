@@ -50,19 +50,9 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 threads=${SLURM_CPUS_PER_TASK:-8}
 stage() { "$PY" -m protea.core.homology.self_scores "$@"; }
-# The manifest pass's outcome in words: the status its manifest records (complete, measurement
-# or refused), read only when the pass exited 0 or 3, which it does once it has written the
-# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
-# the manifest cannot be read or records another status.
-manifest_status() {  # EXIT MANIFEST
-  local status=failed
-  case $1 in
-    0|3) status=$("$PY" -I -c \
-           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-           "$2" 2>/dev/null) || status=failed ;;
-  esac
-  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
-}
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 log "start self scores, $# photos, sample $SAMPLE, code $REV on $(hostname), $threads threads"
 t=$(date +%s)
 stage prepare "${photos[@]}" --out "$OUT" "${sample[@]}"

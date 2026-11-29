@@ -36,19 +36,9 @@ RUN=${SLURM_JOB_ID:-$$}
 # The pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-6600}
 bank() { "$PY" -m protea.core.embedding_bank.build "$@"; }
-# The manifest pass's outcome in words: the status its manifest records (complete, measurement
-# or refused), read only when the pass exited 0 or 3, which it does once it has written the
-# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
-# the manifest cannot be read or records another status.
-manifest_status() {  # EXIT MANIFEST
-  local status=failed
-  case $1 in
-    0|3) status=$("$PY" -I -c \
-           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-           "$2" 2>/dev/null) || status=failed ;;
-  esac
-  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
-}
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 log "start $MODE, config $CONFIG, code $REV on $(hostname) ${CUDA_VISIBLE_DEVICES:+card $CUDA_VISIBLE_DEVICES}"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
