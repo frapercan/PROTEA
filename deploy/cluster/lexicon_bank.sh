@@ -12,7 +12,7 @@
 #   pilot    SHARDS JOB_MINUTES
 #                          the measured first job of a cut: a slice of SHARDS shards spread
 #                          over the population, timed, nothing written into the cut; its
-#                          record lexicon/NAME/pilot-<job>.json projects the whole cut's hours
+#                          record lexicon/NAME/pilot-<run>.json projects the whole cut's hours
 #                          and groups the shards into ranges of at most JOB_MINUTES of work
 #   manifest PARITY_JSON [cut]
 #                          writes lexicon/NAME/lexicon-bank.json (exit 3 when refused): both

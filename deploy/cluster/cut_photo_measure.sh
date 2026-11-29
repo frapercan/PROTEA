@@ -5,11 +5,11 @@
 # Two passes, from sources fetch_source.sh downloaded on the login node:
 #   superset    the paired release's Swiss-Prot archive (its md5 checked at download);
 #   neighbours  the paired release's UniRef archive, streamed from its parts in order
-#               and never joined, by uniref50_stream.sh (sourced, shared with
-#               uniref50_prepare.sh). Only the uniref50 member is read, through
-#               UNIREF_LINE_FILTER, so no GO property of a UniRef entry is ever
-#               written; every step of the stream must succeed and its md5 must be
-#               the release's metalink's before the job reports success.
+#               and never joined, by uniref50_stream.sh (sourced; its archive mode,
+#               which uniref50_extract.sh also runs). Only the uniref50 member is
+#               read, through UNIREF_LINE_FILTER, so no GO property of a UniRef entry
+#               is ever written; every step of the stream must succeed and its md5
+#               must be the release's metalink's before the job reports success.
 # Both write a record beside their table (superset.json, neighbours.json), which the
 # build passes read to name and check what they were measured from.
 #

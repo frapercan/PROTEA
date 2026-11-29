@@ -265,12 +265,12 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    declaration; the encoder's record repeats it.
 2. **Measure first** with a five-minute ``sample`` job; it records the held-out
    loss every minute, the tokens per second and the card's peak in
-   ``ENCODER_DIR/sample-<job>/own-encoder.json``, whose status is
+   ``ENCODER_DIR/sample-<run>/own-encoder.json``, whose status is
    ``measurement``::
 
      sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G \
        -t 00:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
-       ENCODER_DIR REVISION sample MEMBERS 5
+       ENCODER_DIR REVISION sample CORPUS 5
 
    The whole lexico-93k cut (2,523,987 sequences, 9,632,941 segments) loads in
    about 4 seconds and 1.3 GB on the desktop's CPU.
@@ -280,7 +280,7 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
 
      sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=MEM \
        -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
-       ENCODER_DIR REVISION train MEMBERS 55 65
+       ENCODER_DIR REVISION train CORPUS 55 65
 
    A job that runs out of time first, or gets the time limit's SIGTERM, saves its
    state and exits 4: submit it again and it resumes from ``state.pt`` under the

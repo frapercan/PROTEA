@@ -21,7 +21,7 @@
 #           while the first holds ENCODER_DIR/training.lock.
 #   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
 #           the measured first job: MINUTES of training on the same data in
-#           ENCODER_DIR/sample-<job>, the held-out loss every minute, the rate and the
+#           ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate and the
 #           card's peak; its record says "measurement" and no bank reads it.
 #   vectors ENCODER_SHA256 FIRST LAST
 #           the vectors of the bank shards FIRST..LAST not done yet, with the encoder in
@@ -34,9 +34,9 @@
 # (the whole lexico-93k cut of the photos, 9.6 million segments, loads in 1.3 GB on the
 # desktop's CPU):
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G -t 00:15:00 \
-#     own_encoder_bank.sh ... sample MEMBERS 5
+#     own_encoder_bank.sh ... sample CORPUS 5
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=PEAK_TIMES_1_5 \
-#     -t 01:15:00 own_encoder_bank.sh ... train MEMBERS 55 65
+#     -t 01:15:00 own_encoder_bank.sh ... train CORPUS 55 65
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):

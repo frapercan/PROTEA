@@ -116,7 +116,7 @@ release note's count (the log's line `entries 53,625,855; ...`).
 ## 4. The cut pilot (one B200)
 
 A slice of 8 shards spread over the sample, nothing written into the cut. The record
-`$SAMPLE/lexicon/lexico-93k/pilot-<job>.json` holds each slice's sequences and
+`$SAMPLE/lexicon/lexico-93k/pilot-<run>.json` holds each slice's sequences and
 residues per second, `projection.hours` and `projection.ranges` (shards grouped in 50
 projected minutes). The photos' cut ran at 62k residues per second at length 640 and
 20.9k at 5,668, so the pilot takes minutes.
@@ -128,7 +128,7 @@ sbatch $GPU -c 8 --mem=16G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
 
 ## 5. The full cut (one B200 job per range)
 
-The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<job>.json`.
+The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<run>.json`.
 One job per range, every one on a B200 (the manifest refuses a cut under two kinds of
 card); a job stops before a shard it could not finish (exit 4): submit the same range
 again and it resumes.
@@ -151,7 +151,7 @@ sbatch -c 2 --mem=8G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
 ## 7. The training pilot (one B200)
 
 Ten minutes of training on the whole sample, the held-out loss every minute. Read in
-`$OWN/pretrained-uniref50/sample-<job>/own-encoder.json`: `load_seconds`,
+`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`: `load_seconds`,
 `progress.tokens_per_second`, `gpu_peak_gb`, `held_out_curve`, `corpus.segments`; the
 log's last lines give the job's peak memory.
 
@@ -162,13 +162,14 @@ sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAM
 
 ## 8. The pretraining (one B200 job at a time)
 
-`PLAN` is the total of training minutes, declared by the first job and kept by every
-job that resumes it (a job with another plan, seed, corpus, lexicon or start is
-refused); it reads the corpus `PLAN * 60 * tokens_per_second / corpus.segments` times.
-`WALL` is each job's minutes of training: 120 minus three times the pilot's load and
-tail (load 5 minutes and tail 2 give 99). `MEM` is the pilot's peak times 1.5. Submit the
-same command again after each job: exit 4 means stopped (the state is saved every 20
-minutes, at `WALL` and at the time limit's SIGTERM), exit 0 that the plan is spent
+`PLAN_MINUTES` is the total of training minutes, declared by the first job and kept by
+every job that resumes it (a job with another plan, seed, corpus, lexicon or start is
+refused); it reads the corpus `PLAN_MINUTES * 60 * tokens_per_second / corpus.segments`
+times. `WALL_MINUTES` is each job's minutes of training: 120 minus three times the
+pilot's load and tail (load 5 minutes and tail 2 give 99). `MEM` is the pilot's peak
+times 1.5. Submit the same command again after each job: exit 4 means stopped (the
+state is saved every 20 minutes, at `WALL_MINUTES` and at the time limit's SIGTERM),
+exit 0 that the plan is spent
 and the record final. Exit 143 is a SIGTERM that came while the job loaded its corpus
 or wrote its files, outside the steps: submit the same command again too, and it
 resumes from the last saved state (the weights and the record are written whole, so
@@ -176,7 +177,7 @@ a killed job never leaves half of either).
 
 ```bash
 sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN WALL
+  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_MINUTES WALL_MINUTES
 ```
 
 `own-encoder.json` names the corpus (`uniref50`, the sample's seed and lists' sha256),
