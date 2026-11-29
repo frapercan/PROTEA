@@ -279,6 +279,14 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
 }
 
 
+#: Every choice a pick may declare, as its confirmation's label names it, with its rung.
+CHOICE_RUNGS: dict[str, str] = {
+    label: rung
+    for rung, roles in LABELS.items()
+    for label in roles.get("choice_confirmation", _NONE).labels
+}
+
+
 def _with_article(word: str) -> str:
     """A role or a variant with its indefinite article, for a refusal message."""
     return f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"
@@ -410,6 +418,7 @@ def summary_prefix(payload: Mapping[str, Any], kind: str) -> str:
 
 __all__ = [
     "ADOPTION_ROLES",
+    "CHOICE_RUNGS",
     "COMPARISON_ROLES",
     "LABELS",
     "READING_VARIANTS",

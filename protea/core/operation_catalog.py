@@ -25,7 +25,10 @@ from protea.core.operation_spec import OperationSpec
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionOperation,
 )
+from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaximumOperation
+from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
+from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotOperation,
 )
@@ -96,6 +99,8 @@ from protea.core.operations.export_transitions_dataset import (
 )
 from protea.core.operations.extract_goa_universe import ExtractGoaUniverseOperation
 from protea.core.operations.fetch_uniprot_metadata import FetchUniProtMetadataOperation
+from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
+from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
     IngestMethodPredictionsOperation,
@@ -127,6 +132,7 @@ from protea.core.operations.load_swissprot_release import (
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudeOperation,
 )
+from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
 from protea.core.operations.ping import PingOperation
 from protea.core.operations.place_window_targets import PlaceWindowTargetsOperation
 from protea.core.operations.predict_go_terms import (
@@ -369,6 +375,8 @@ _METHOD_JOB = OperationSpec(
     purity="database",
     resource="cpu",
 )
+#: A calibration of the embedding-reranker family, one at a time on the training queue.
+_CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A dataset export, one at a time on the training queue.
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
@@ -431,6 +439,13 @@ _METHOD: tuple[_Row, ...] = (
         RunHomologyTransferOperation,
         replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
     ),
+    # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows
+    # out of fold and applied to a window's declared targets, and the recipe's last step.
+    (FitRegimeCalibrationOperation, _CALIBRATION),
+    (ApplyRegimeCalibrationOperation, _CALIBRATION),
+    (FitCalibratedMaximumOperation, _CALIBRATION),
+    (ApplyCalibratedMaximumOperation, _CALIBRATION),
+    (ApplyCoverageGuaranteeOperation, _CALIBRATION),
     (RegisterIngestedMethodOperation, _METHOD_JOB),
     (
         RunLabMethodOperation,
@@ -477,6 +492,8 @@ _EVALUATION: tuple[_Row, ...] = (
     (ComparePairedPanelsOperation, _EVALUATED),
     (DeclareOperatingThresholdOperation, _EVALUATED),
     (ReadOperatingPointOperation, _EVALUATED),
+    # A choice's pick on the fitting windows: it reads weights documents, so the general queue.
+    (PickOnFittingWindowsOperation, replace(_EVALUATED, queue=queues.JOBS)),
     (SealEvaluationFramesOperation, _EVALUATED),
     (AuditEvaluationFramesOperation, replace(_EVALUATED, status="review")),
     (AuditPerProteinArtifactsOperation, replace(_EVALUATED, status="review")),

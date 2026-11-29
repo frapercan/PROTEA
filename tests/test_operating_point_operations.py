@@ -745,6 +745,25 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
 
 
 @pytest.mark.integration
+def test_a_transport_threshold_is_read_on_the_arm_it_was_declared_on(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    weights_id = _declare(pg, _fitting_results(pg, store, tmp_path))["weights_id"]
+    window = _window(pg, 211, 227, "validation")
+    other_arm = _result(pg, window, _arm(pg, window, 211, "lafa_direct"))
+    _grids(store, other_arm.id, window.id, 0.6, tmp_path)
+    pg.commit()
+    payload = {
+        "evaluation_result_id": str(other_arm.id),
+        "declared_threshold_id": weights_id,
+        "axes": ["category", "aspect"],
+        "_job_id": None,
+    }
+    with pytest.raises(WindowArmsDiffer, match="method_id"):
+        ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None)
+
+
+@pytest.mark.integration
 def test_a_declaration_is_not_added_to_or_changed_on_a_reading_made_before_it(
     pg: Session, store: _MemoryStore, tmp_path: Path
 ) -> None:

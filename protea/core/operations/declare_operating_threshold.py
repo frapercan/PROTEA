@@ -30,7 +30,9 @@ that is not a fitting window (role ``training``), two results on one window,
 results evaluated on different grids or under different evaluator options, and
 results that are not one arm at several windows, judged by the one list of
 window-varying fields (:mod:`protea.core.operating_point.window_fields`), which
-names the field.
+names the field. A result whose grid is flat (the same masses at every
+threshold, as for an arm that scores every term 1) has no threshold to declare,
+and the grid loader refuses it (``_paired_panels_artifact._check_curve_varies``).
 """
 
 from __future__ import annotations
