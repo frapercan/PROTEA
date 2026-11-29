@@ -59,8 +59,8 @@ from protea.core.ladder_declaration import (
 )
 from protea.core.operating_point import (
     DeclaredThreshold,
-    applied_label,
-    load_declared_threshold,
+    ReadAt,
+    load_declared_threshold_for,
 )
 from protea.core.operating_point.grid import extremum, metric_curves, metrics_at
 from protea.core.operations._operating_point_reads import (
@@ -367,17 +367,22 @@ def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any
     )
 
 
-def _applied_label(session: Session, p: ReadOperatingPointPayload) -> str | None:
-    """The input label the result's set applied, which a fit of several sources is read at."""
+def _read_at(session: Session, p: ReadOperatingPointPayload) -> ReadAt:
+    """The result's set and its window: what the declared threshold is read for, and where."""
+    from protea.core.operating_point.window_fields import prediction_set_row
     from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
-    from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
     try:
         result = session.get(EvaluationResult, uuid.UUID(str(p.evaluation_result_id)))
     except ValueError:
-        return None
-    pset = None if result is None else session.get(PredictionSet, result.prediction_set_id)
-    return None if pset is None else applied_label(pset.meta)
+        result = None
+    row = None if result is None else prediction_set_row(session, result.prediction_set_id)
+    if result is None or row is None:
+        raise OperatingPointRefused(
+            f"evaluation result {p.evaluation_result_id} names no stored prediction set, so the "
+            "thresholds it would be read at cannot be checked against what it read"
+        )
+    return ReadAt(row, str(result.evaluation_set_id))
 
 
 class ReadOperatingPointOperation:
@@ -403,8 +408,8 @@ class ReadOperatingPointOperation:
     ) -> OperationResult:
         p = ReadOperatingPointPayload.model_validate(contract_payload(payload))
         store = operating_point_store()
-        declared = load_declared_threshold(
-            session, p.declared_threshold_id, store, label=_applied_label(session, p)
+        declared = load_declared_threshold_for(
+            session, p.declared_threshold_id, store, _read_at(session, p)
         )
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:

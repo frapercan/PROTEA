@@ -45,6 +45,15 @@ calibration, the calibrated maximum, the coverage guarantee) names the sets
 it read in ``meta.input_sets``, and each of them is certified on the same
 frame, recursively: a fitted method applied to an input fitted too late
 would otherwise pass through the reading, whose own method is clean.
+
+WHAT A FIT READS, AND THE THRESHOLD A READING IS READ AT. A fit scores its
+inputs on each fitting window, so besides its method every row a fitting
+input read must be dated by the window's start: its donor corpus
+(``annotation_set_id``), its donor set's photo and every photo its method
+pins (:func:`refuse_late_reads`). A reading or a comparison at a declared
+threshold reads it on a window too, and the weights that declare it were
+fitted on labels that must end at or before that window's start
+(:func:`refuse_late_weights`).
 """
 
 from __future__ import annotations
@@ -62,11 +71,13 @@ from protea.core.leakage_guard import (
     training_cut_verdict,
 )
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method, MethodPin
+from protea.infrastructure.orm.models.query.query_set import QuerySet
 
 #: Backends produced only by fitting against annotations. Anything else is a
 #: pretrained backbone used as it ships, which has no cut to declare.
@@ -262,4 +273,116 @@ def refuse_uncertifiable_method(
             + f". Everything a method read must end at or before release {frame.start}, "
             "where the frame starts, or the evaluation measures its memory of the terms "
             "it scores."
+        )
+
+
+def _photo_cut(session: Session, photo_id: object) -> int | None:
+    """The cut a photo was taken at, or None when it is not stored."""
+    try:
+        photo = session.get(CutPhoto, uuid.UUID(str(photo_id)))
+    except ValueError:
+        return None
+    return None if photo is None else int(photo.cut_release)
+
+
+def _donor_set_cut(session: Session, query_set_id: object) -> int | None:
+    """The cut of the photo a donor set was declared from, or None when it names none."""
+    try:
+        donors = session.get(QuerySet, uuid.UUID(str(query_set_id)))
+    except ValueError:
+        return None
+    if donors is None or donors.cut_photo_id is None:
+        return None
+    return _photo_cut(session, donors.cut_photo_id)
+
+
+def _read_cuts(session: Session, pred_set: PredictionSet) -> list[DeclaredCut]:
+    """The releases a set read beside its method: its corpus, its donor set, its photos."""
+    cuts = [DeclaredCut("its donor corpus", _release(session, pred_set.annotation_set_id))]
+    meta = getattr(pred_set, "meta", None) or {}
+    donor_set = (meta.get("donor_policy") or {}).get("donor_set_id")
+    if donor_set is not None:
+        cuts.append(DeclaredCut(f"its donor set {donor_set}", _donor_set_cut(session, donor_set)))
+    method = session.get(Method, pred_set.method_id) if pred_set.method_id is not None else None
+    for pin in method.pins if method is not None else ():
+        for ref in pin.refs or ():
+            table, _, row = ref.partition(":")
+            if table == "cut_photo":
+                cuts.append(
+                    DeclaredCut(f"its {pin.role} pin through {ref}", _photo_cut(session, row))
+                )
+    return cuts
+
+
+def refuse_late_reads(
+    session: Session,
+    pred_set: PredictionSet,
+    eval_set: EvaluationSet,
+    _seen: frozenset[str] = frozenset(),
+) -> None:
+    """Raise ``LeakageRefusal`` unless every row a set read is dated by the frame's start.
+
+    The donor corpus, the donor set's photo and every photo the set's method pins
+    must be the window's t0 or earlier, and so must those of every set it names in
+    ``input_sets``, recursively. A row that cannot be dated is refused like a late one.
+    """
+    frame = frame_of(session, eval_set)
+    if frame is None:
+        raise LeakageRefusal(
+            f"window {eval_set.id} has no release ordinals, so what set {pred_set.id} read "
+            "cannot be dated against it."
+        )
+    late = [
+        f"{cut.what} " + ("cannot be dated" if cut.release is None else f"is of {cut.release}")
+        for cut in _read_cuts(session, pred_set)
+        if cut.release is None or cut.release > frame.start
+    ]
+    if late:
+        raise LeakageRefusal(
+            f"prediction set {pred_set.id} cannot be fitted on the {frame.start} to "
+            f"{frame.end} window: " + "; ".join(late) + f". Everything a fitting input read "
+            f"must be dated at or before release {frame.start}, where the window starts."
+        )
+    seen = _seen | {str(pred_set.id)}
+    for label, set_id in sorted(((pred_set.meta or {}).get("input_sets") or {}).items()):
+        if str(set_id) in seen:
+            continue
+        child = session.get(PredictionSet, uuid.UUID(str(set_id)))
+        if child is None:
+            raise LeakageRefusal(
+                f"prediction set {pred_set.id} read its input {label!r} from set {set_id}, "
+                "which is not in the record, so what it read cannot be dated."
+            )
+        refuse_late_reads(session, child, eval_set, seen)
+
+
+def refuse_late_weights(session: Session, weights_id: object, eval_set: EvaluationSet) -> None:
+    """Raise ``LeakageRefusal`` unless weights were fitted on labels ending by the frame's start.
+
+    The weights a declared threshold is read from chose it on the labels of the
+    windows they were fitted on; read on a window that starts before those labels
+    end, the threshold has seen what the window scores.
+    """
+    frame = frame_of(session, eval_set)
+    try:
+        weights = session.get(ModelWeights, uuid.UUID(str(weights_id)))
+    except ValueError:
+        weights = None
+    if weights is None:
+        raise LeakageRefusal(
+            f"weights {weights_id} are not in the record, so they cannot be dated."
+        )
+    if frame is None:
+        raise LeakageRefusal(
+            f"window {eval_set.id} has no release ordinals, so weights {weights_id} cannot be "
+            "dated against it."
+        )
+    release = _release(session, weights.trained_on_annotation_set_id)
+    verdict = training_cut_verdict(fitted=True, training_release=release, frame=frame)
+    if verdict != "clean":
+        found = "declare no dated corpus" if release is None else f"end at release {release}"
+        raise LeakageRefusal(
+            f"weights {weights_id} ({weights.kind}) {found}, and window {eval_set.id} starts at "
+            f"release {frame.start}; a threshold is read only on a window that starts at or "
+            "after the labels it was declared on end."
         )

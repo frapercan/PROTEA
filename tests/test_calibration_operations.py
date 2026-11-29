@@ -15,8 +15,9 @@ read and checked as an evaluation reads it) and applied on the selection window:
   window's truth unreachable it writes the same rows; its set names the method, its
   input and the targets;
 - the leakage guard follows a set's inputs; a fit refuses a window that is not a
-  fitting window, and an accretion set of another graph or counted after its window's
-  start; ``pick_on_fitting_windows`` keeps the reference when no candidate
+  fitting window, an accretion set of another graph or counted after its window's
+  start, and an input that read a corpus or a photo later than its window's start; a
+  declared threshold is read only on a window that starts after its labels end; ``pick_on_fitting_windows`` keeps the reference when no candidate
   gains, and a confirmation of such a pick is refused; the identity gate and the
   coverage guarantee complete a stack; a homology vote is keyed by its best donor's
   route and band, and a band no fitting window held is refused on the apply.
@@ -388,6 +389,69 @@ def test_a_window_is_weighted_by_an_accretion_set_of_its_graph_counted_by_its_st
     other_graph = {**world.fit_accretion(), str(first.id): world.accretion[str(second.id)]}
     with pytest.raises(CalibrationRefused, match="table of its own graph"):
         _reading(pg, world, sets, "term-frequency", "toy-reading-other-graph", other_graph)
+
+
+def _late_copy(pg: Session, source: str, **changes: Any) -> str:
+    """A copy of a stored set's row, its method or its corpus changed, with no rows."""
+    found = pg.get(PredictionSet, uuid.UUID(source))
+    assert found is not None
+    copy = PredictionSet(
+        method_id=changes.get("method_id", found.method_id),
+        annotation_set_id=changes.get("annotation_set_id", found.annotation_set_id),
+        ontology_snapshot_id=found.ontology_snapshot_id,
+        query_set_id=found.query_set_id,
+        limit_per_entry=found.limit_per_entry,
+        meta=dict(found.meta or {}),
+    )
+    pg.add(copy)
+    pg.commit()
+    return str(copy.id)
+
+
+@pytest.mark.integration
+def test_what_a_fit_reads_and_the_threshold_a_set_is_read_at_are_dated_by_the_window(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    import dataclasses
+
+    from protea.core.contracts.method import Pin
+    from protea.core.method_write import ensure_method
+    from protea.core.operating_point import ReadAt, load_declared_threshold_for
+
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    first, later_photo = world.fitting[0], world.photos[177]
+    # A fitting input whose donor corpus is the next cut's: its method is the window's,
+    # so only the dating of what it read refuses it.
+    late_corpus = _late_copy(
+        pg, sets[str(first.id)], annotation_set_id=later_photo.annotation_set_id
+    )
+    with pytest.raises(LeakageRefusal, match="donor corpus is of 177"):
+        _reading(pg, world, {**sets, str(first.id): late_corpus}, "term-frequency", "late-a")
+    pg.rollback()
+    # A fitting input whose method also pins a later photo.
+    raw = pg.get(PredictionSet, uuid.UUID(sets[str(first.id)]))
+    assert raw is not None
+    spec = pg.get(Method, raw.method_id).spec()
+    extra = Pin("photo", later_photo.manifest_sha256, (f"cut_photo:{later_photo.id}",))
+    pinned = ensure_method(
+        pg, dataclasses.replace(spec, code=f"{spec.code}-late", pins=(*spec.pins, extra))
+    )
+    pg.commit()
+    late_pin = _late_copy(pg, sets[str(first.id)], method_id=pinned.id)
+    with pytest.raises(LeakageRefusal, match=f"pin through cut_photo:{later_photo.id} is of 177"):
+        _reading(pg, world, {**sets, str(first.id): late_pin}, "term-frequency", "late-b")
+    pg.rollback()
+    # The fitted reading declared its threshold on labels up to 211: it is read on the
+    # selection window, which starts there, and refused on a fitting window.
+    weights = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")["weights_id"]
+    selection = world.selection
+    on_selection = _applied(pg, selection, weights, "term-frequency", sets[str(selection.id)])
+    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)])
+    read = ReadAt(whole_row(pg, uuid.UUID(on_selection)), str(selection.id))
+    assert load_declared_threshold_for(pg, weights, world.store, read).taus
+    early = ReadAt(whole_row(pg, uuid.UUID(in_sample)), str(first.id))
+    with pytest.raises(LeakageRefusal, match="end at release 211.*starts at release 160"):
+        load_declared_threshold_for(pg, weights, world.store, early)
 
 
 @pytest.mark.integration

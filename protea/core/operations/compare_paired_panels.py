@@ -81,7 +81,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
 from protea.core.ladder_declaration import summary_prefix
-from protea.core.operating_point import applied_label
+from protea.core.operating_point import ReadAt
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
     GridMeta,
@@ -290,18 +290,19 @@ def _refuse_if_nothing_was_comparable(
     )
 
 
-def _threshold_loader(session: Session, labels: tuple[str | None, str | None]) -> Any:
+def _threshold_loader(session: Session, reads: tuple[ReadAt, ReadAt]) -> Any:
     """Read a declared threshold's weights from the store, verified, for the arm or the baseline.
 
-    ``labels`` are the input labels the two sets were applied under, so a fit of
-    several sources is read at the block of the source each set applied.
+    ``reads`` are the two sets and the windows they are read on: each side's weights
+    are refused unless they may be read there, and a fit of several sources is read at
+    the block of the source each set applied.
     """
-    from protea.core.operating_point import load_declared_threshold
+    from protea.core.operating_point import load_declared_threshold_for
     from protea.core.operations._operating_point_reads import operating_point_store
 
     def load(weights_id: str, side: int) -> Any:
-        return load_declared_threshold(
-            session, weights_id, operating_point_store(), label=labels[side]
+        return load_declared_threshold_for(
+            session, weights_id, operating_point_store(), reads[side]
         )
 
     return load
@@ -386,7 +387,10 @@ class ComparePairedPanelsOperation(Operation):
         rows = (_prediction_set(session, prov_a), _prediction_set(session, prov_b))
         refuse_unless_its_pick(session, p, payload.get("_job_id"))
         refuse_guaranteed_arms(session, p, rows)
-        labels = (applied_label(rows[0].get("meta")), applied_label(rows[1].get("meta")))
+        reads = (
+            ReadAt(rows[0], str(prov_a["evaluation_set_id"])),
+            ReadAt(rows[1], str(prov_b["evaluation_set_id"])),
+        )
         wanted = {key.split(":")[0] for key in p.panels}
         settings = tuple(s for s in SETTINGS if s in wanted)
         with contextlib.ExitStack() as stack:
@@ -407,7 +411,7 @@ class ComparePairedPanelsOperation(Operation):
             # grid known to be declared by both sides, so one column index can
             # serve both arms. Resolved before it, a grid disagreement would
             # surface as an off-grid tau, the right refusal under a wrong name.
-            loader = _threshold_loader(session, labels)
+            loader = _threshold_loader(session, reads)
             cfg = self._config(sides, p, declared_tau_indices(p, sides, loader))
             keep = (
                 stratum_population(session, p.restrict_to_stratum, prov_b, emit)

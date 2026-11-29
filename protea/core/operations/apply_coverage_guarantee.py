@@ -39,7 +39,7 @@ from protea.core.calibration.guarantee import (
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.method_write import store_evidence
-from protea.core.operating_point import applied_label, load_declared_threshold
+from protea.core.operating_point import ReadAt, load_declared_threshold_for
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import input_row, window_input
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide, apply_side
@@ -211,8 +211,12 @@ class ApplyCoverageGuaranteeOperation:
         if existing is not None:
             return {"prediction_set_id": str(existing.id), "skipped": True}
         rows = self._inputs(session, p, side)
-        label = applied_label(rows["prediction_set"].get("meta"))
-        thresholds = load_declared_threshold(session, p.declared_threshold_id, store, label=label)
+        thresholds = load_declared_threshold_for(
+            session,
+            p.declared_threshold_id,
+            store,
+            ReadAt(rows["prediction_set"], str(side.window.id)),
+        )
         done = apply_guarantee(
             scores_by_target(session, side, p.prediction_set_id),
             scores_by_target(session, side, p.reserve_prediction_set_id),

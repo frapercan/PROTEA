@@ -20,9 +20,11 @@ whatever its kind records, the grid step it was declared on (``th_step``) and
 one block per cell under ``declared_thresholds``: the threshold (``tau``) and
 whether it is the grid's first or last element (``at_grid_edge``). A reading
 (``read_operating_point``), a comparison (``compare_paired_panels`` with
-declared threshold ids) and a method that applies the threshold read it through
-:func:`load_declared_threshold`, which checks the bytes against the registered
-sha256 before anything is parsed.
+declared threshold ids) and the coverage guarantee read it on a window through
+:func:`load_declared_threshold_for`, which checks the bytes against the registered
+sha256 before anything is parsed and refuses weights that are not the set's own or
+were fitted on labels the window has not reached
+(:mod:`protea.core.operating_point.declared_for`).
 
 **A fit of several sources declares per source.** A regime calibration fitted over
 several sub-sources writes one calibrated set per sub-source, and each is read at
@@ -190,13 +192,8 @@ def canonical_document(document: Mapping[str, Any]) -> bytes:
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
-def load_declared_threshold(
-    session: Session, weights_id: str, store: Any, *, label: str | None = None
-) -> DeclaredThreshold:
-    """A weights row's declared thresholds, read from its artifact after its bytes are checked.
-
-    ``label`` is the input label of the set read at them (:func:`applied_label`).
-    """
+def declaring_document(session: Session, weights_id: str, store: Any) -> tuple[Any, dict[str, Any]]:
+    """A declaring weights row and its document, read after its bytes are checked."""
     from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 
     try:
@@ -218,8 +215,49 @@ def load_declared_threshold(
             f"weights {weights_id}: {weights.uri} hashes to {digest}, not to the registered "
             f"{weights.sha256}; a threshold read from other bytes is not the one declared"
         )
+    return weights, json.loads(blob)
+
+
+def load_declared_threshold(
+    session: Session, weights_id: str, store: Any, *, label: str | None = None
+) -> DeclaredThreshold:
+    """A weights row's declared thresholds, read from its artifact after its bytes are checked.
+
+    ``label`` is the input label of the set read at them (:func:`applied_label`).
+    """
+    weights, document = declaring_document(session, weights_id, store)
     return parse_declared_threshold(
-        json.loads(blob), weights_id=str(key), kind=weights.kind, label=label
+        document, weights_id=str(weights.id), kind=weights.kind, label=label
+    )
+
+
+@dataclass(frozen=True)
+class ReadAt:
+    """A set read at a declared threshold: its whole ``prediction_set`` row, and the window."""
+
+    row: Mapping[str, Any]
+    window_id: str
+
+
+def load_declared_threshold_for(
+    session: Session, weights_id: str, store: Any, read: ReadAt
+) -> DeclaredThreshold:
+    """The thresholds a set is read at on a window, refused unless they may be read there.
+
+    The one path a reading, a comparison at a fixed point and the coverage guarantee
+    read a declared threshold by: the weights are checked against the set and the
+    window (:func:`protea.core.operating_point.declared_for.refuse_unless_declared_for`)
+    and read at the block of the input label the set applied (:func:`applied_label`).
+    """
+    from protea.core.operating_point.declared_for import refuse_unless_declared_for
+
+    weights, document = declaring_document(session, weights_id, store)
+    refuse_unless_declared_for(session, weights, document, read)
+    return parse_declared_threshold(
+        document,
+        weights_id=str(weights.id),
+        kind=weights.kind,
+        label=applied_label(read.row.get("meta")),
     )
 
 
@@ -229,10 +267,13 @@ __all__ = [
     "THRESHOLD_DOCUMENT_VERSION",
     "DeclaredThreshold",
     "DeclaredThresholdUnreadable",
+    "ReadAt",
     "applied_label",
     "canonical_document",
     "cell_key",
     "declared_block",
+    "declaring_document",
     "load_declared_threshold",
+    "load_declared_threshold_for",
     "parse_declared_threshold",
 ]

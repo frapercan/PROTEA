@@ -20,8 +20,9 @@ weights and every lower level it read, at the instance of its latest fitting win
 
 It refuses before fitting: a window that is not a fitting window, an
 information-accretion set not computed on its window's graph or counted on a corpus
-later than its start, an input set the leakage guard cannot certify on its window, a
-lower level fitted on other windows or under another fold assignment.
+later than its start, an input set the leakage guard cannot certify on its window or
+that read a corpus, a donor set or a photo later than its start, a lower level fitted
+on other windows or under another fold assignment.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from typing import Any
 import pyarrow as pa
 from sqlalchemy.orm import Session
 
-from protea.core._evaluation_leakage import refuse_uncertifiable_encoding
+from protea.core._evaluation_leakage import refuse_late_reads, refuse_uncertifiable_encoding
 from protea.core.calibration.artifacts import artifact_bytes
 from protea.core.calibration.calibration_stratum import UNDECLARED
 from protea.core.calibration.folds import refuse_other_assignment
@@ -88,7 +89,12 @@ LOWER_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum")
 def certify_inputs(
     session: Session, sources: list[SourceDeclaration], windows: list[EvaluationSet]
 ) -> None:
-    """Every input set may be scored on its fitting window: nothing in it was fitted later."""
+    """Every input set may be scored on its fitting window: nothing in it is later than its t0.
+
+    Its method is certified by the evaluator's guard, and every row it read beside
+    its method (its donor corpus, its donor set's photo, every photo its method pins)
+    is dated by the window's start.
+    """
     by_id = {str(w.id): w for w in windows}
     for source in sources:
         for window, set_id in (source.fit_inputs.prediction_sets or {}).items():
@@ -96,6 +102,7 @@ def certify_inputs(
             if pset is None:
                 raise CalibrationRefused(f"source {source.label!r}: set {set_id} is not stored")
             refuse_uncertifiable_encoding(session, pset, by_id[window])
+            refuse_late_reads(session, pset, by_id[window])
 
 
 def refuse_lower(
