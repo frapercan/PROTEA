@@ -21,7 +21,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.ladder_declaration import LadderDeclaration, refuse_unless_comparison
-from protea.core.method_seal import METHOD_IDENTITY_FIELDS
+from protea.core.method_seal import METHOD_IDENTITY_FIELDS, READING_AXIS
 from protea.core.operating_point import CELLS
 from protea.core.operations._paired_panels_artifact import VARIANT_ESTIMATORS
 from protea.core.operations._paired_panels_stratum import validate_stratum
@@ -129,6 +129,19 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
             ),
         ),
     ]
+    method_gate: Annotated[
+        Literal["direct", "through_reading"],
+        Field(
+            default="direct",
+            description=(
+                "how the two sets are held to method_axis. 'direct' compares the two sets (every "
+                "comparison before this field). 'through_reading' compares two readings, sets "
+                "applied from a calibration fitted on one input each: their recipes must agree "
+                "unless the axis names 'reading', their other fields must agree but their method "
+                "and their inputs, and the axis is then applied to the two inputs"
+            ),
+        ),
+    ]
     declared_threshold_id: Annotated[
         str | None,
         Field(
@@ -219,13 +232,13 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
         that waived the whole seal at once would put the campaign back where D2
         found it, with a delta attributable to nothing.
         """
-        unknown = sorted(set(value) - set(METHOD_IDENTITY_FIELDS))
+        unknown = sorted(set(value) - set(METHOD_IDENTITY_FIELDS) - {READING_AXIS})
         if unknown:
             raise ValueError(
                 f"method_axis names {unknown}, which is not method identity. The fields "
-                f"that can be an axis are {list(METHOD_IDENTITY_FIELDS)}. A misspelled "
-                "axis declares nothing and would be refused one gate later under the "
-                "wrong name."
+                f"that can be an axis are {list(METHOD_IDENTITY_FIELDS)}, and {READING_AXIS!r} "
+                "under the gate through the reading. A misspelled axis declares nothing and "
+                "would be refused one gate later under the wrong name."
             )
         repeated = sorted({key for key in value if value.count(key) > 1})
         if repeated:
@@ -251,6 +264,11 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
             )
         self._one_declared_threshold()
         refuse_unless_comparison(self.ladder_declaration)
+        if READING_AXIS in self.method_axis and self.method_gate != "through_reading":
+            raise ValueError(
+                f"method_axis names {READING_AXIS!r}, which declares that two readings differ; "
+                "only method_gate='through_reading' compares readings"
+            )
         if self.interval_family == "simultaneous" and self.interval_method != "percentile":
             raise ValueError(
                 "interval_family='simultaneous' reads balanced percentile bounds, one per-panel "

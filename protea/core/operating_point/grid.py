@@ -282,6 +282,44 @@ def evaluate_to_grid(
     return GridEvaluation(evaluated, grids)
 
 
+#: The grid artefact's columns of each weighting, as :func:`cell_panels` reads them.
+_VARIANT_COLUMNS: dict[str, tuple[str, str, str]] = {
+    "weighted": ("tp_w", "pred_w", "n_gt_w"),
+    "unweighted": ("tp", "pred", "n_gt"),
+}
+
+
+def cell_panels(evaluation: GridEvaluation, variant: str = "weighted") -> dict[str, PanelArrays]:
+    """Each cell's per-protein rows in one weighting, keyed ``"NK:BPO"``, from in-memory grids.
+
+    The rows of the weighting's population only: those whose ground-truth mass in
+    it is positive, the proteins cafaeval normalised that weighting by, as every
+    reader of a stored grid keeps them. A fit reads its out-of-fold grids this way
+    and pools them into its declared thresholds.
+    """
+    from protea.core.operating_point import cell_key
+
+    tp_col, pred_col, gt_col = _VARIANT_COLUMNS[variant]
+    out: dict[str, PanelArrays] = {}
+    for setting, artifact in evaluation.grids.items():
+        if not artifact.rows:
+            continue
+        if variant not in artifact.variants:
+            raise ValueError(f"the {setting} grid carries no {variant} rows")
+        by_namespace: dict[str, list[dict[str, Any]]] = {}
+        for row in artifact.rows:
+            if float(row[gt_col]) > 0.0:
+                by_namespace.setdefault(str(row["namespace"]), []).append(row)
+        for namespace, rows in sorted(by_namespace.items()):
+            out[cell_key(setting, namespace)] = PanelArrays(
+                tuple(str(r["protein_accession"]) for r in rows),
+                np.vstack([np.asarray(r[tp_col], dtype=np.float64) for r in rows]),
+                np.vstack([np.asarray(r[pred_col], dtype=np.float64) for r in rows]),
+                np.asarray([float(r[gt_col]) for r in rows], dtype=np.float64),
+            )
+    return out
+
+
 def score_table(
     proteins: Sequence[str], go_ids: Sequence[str], scores: Sequence[float] | np.ndarray
 ) -> pa.Table:
@@ -483,6 +521,7 @@ __all__ = [
     "GridEvaluation",
     "PooledThreshold",
     "SettingEvaluation",
+    "cell_panels",
     "default_signals_where_possible",
     "evaluate_setting",
     "evaluate_to_grid",

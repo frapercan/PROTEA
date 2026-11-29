@@ -105,6 +105,18 @@ def t0_categories(session: Session, evaluation_set: Any, accessions: Iterable[st
     Refuses a window that does not state t0 under t0's own ontology (any frame
     but LAFA's): its t0 side is closed under a pivot that may be t1's.
     """
+    return t0_side(session, evaluation_set, accessions)[0]
+
+
+def t0_side(
+    session: Session, evaluation_set: Any, accessions: Iterable[str]
+) -> tuple[T0Categories, lafa_frame.ByAspect]:
+    """The t0 categories of ``accessions`` and the closed t0 state they are read from.
+
+    The state is what a method may know a protein holds at t0, by aspect: the
+    coverage guarantee leaves those terms out of a protein's candidates, as the
+    evaluator leaves a partial-knowledge protein's known terms out of its truth.
+    """
     if evaluation_set.truth_profile != lafa_frame.PROFILE:
         raise T0CategoryUndefined(
             f"window {evaluation_set.id} has truth profile {evaluation_set.truth_profile!r}; "
@@ -121,7 +133,9 @@ def t0_categories(session: Session, evaluation_set: Any, accessions: Iterable[st
         accessions=wanted,
     )
     state, _ = lafa_frame.end_state(ontology, rows, not_rows, Counter(), "t0")
-    return T0Categories(str(evaluation_set.id), categories_of(wanted, state))
+    asked = set(wanted)
+    mine = {accession: terms for accession, terms in state.items() if accession in asked}
+    return T0Categories(str(evaluation_set.id), categories_of(wanted, state)), mine
 
 
 def disagreement_table(
@@ -153,4 +167,5 @@ __all__ = [
     "disagreement_table",
     "disagreements",
     "t0_categories",
+    "t0_side",
 ]

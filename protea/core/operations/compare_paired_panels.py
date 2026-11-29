@@ -93,6 +93,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
 from protea.core.ladder_declaration import summary_prefix
+from protea.core.operating_point import ReadAt
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
     GridMeta,
@@ -100,9 +101,14 @@ from protea.core.operations._paired_panels_artifact import (
     ThresholdGridUnavailableError,
     assert_comparable,
 )
+from protea.core.operations._paired_panels_choice import (
+    refuse_a_confirmed_pair,
+    refuse_guaranteed_arms,
+    refuse_unless_its_pick,
+)
 from protea.core.operations._paired_panels_events import _emit_panel
 from protea.core.operations._paired_panels_flat import flat_grid, refuse_flat_grids
-from protea.core.operations._paired_panels_method import _method_gate
+from protea.core.operations._paired_panels_method import _method_gate, _prediction_set
 from protea.core.operations._paired_panels_panel import (
     PanelConfig,
     Side,
@@ -374,13 +380,20 @@ def _refuse_if_nothing_was_comparable(
     )
 
 
-def _threshold_loader(session: Session) -> Any:
-    """Read a declared threshold's weights from the store, verified, once per id."""
-    from protea.core.operating_point import load_declared_threshold
+def _threshold_loader(session: Session, reads: tuple[ReadAt, ReadAt]) -> Any:
+    """Read a declared threshold's weights from the store, verified, for the arm or the baseline.
+
+    ``reads`` are the two sets and the windows they are read on: each side's weights
+    are refused unless they may be read there, and a fit of several sources is read at
+    the block of the source each set applied.
+    """
+    from protea.core.operating_point import load_declared_threshold_for
     from protea.core.operations._operating_point_reads import operating_point_store
 
-    def load(weights_id: str) -> Any:
-        return load_declared_threshold(session, weights_id, operating_point_store())
+    def load(weights_id: str, side: int) -> Any:
+        return load_declared_threshold_for(
+            session, weights_id, operating_point_store(), reads[side]
+        )
 
     return load
 
@@ -461,6 +474,12 @@ class ComparePairedPanelsOperation(Operation):
         # the same way, and were they PRODUCED by methods that differ in one
         # named way -- and the second is the one the bank comparison needed.
         axis = _method_gate(session, p, (prov_a, prov_b), emit)
+        rows = (_prediction_set(session, prov_a), _prediction_set(session, prov_b))
+        windows = (str(prov_a["evaluation_set_id"]), str(prov_b["evaluation_set_id"]))
+        refuse_unless_its_pick(session, p, payload.get("_job_id"), rows, windows)
+        refuse_a_confirmed_pair(session, p, payload.get("_job_id"))
+        refuse_guaranteed_arms(session, p, rows)
+        reads = (ReadAt(rows[0], windows[0]), ReadAt(rows[1], windows[1]))
         with contextlib.ExitStack() as stack:
             sides = _load_sides(p, (prov_a, prov_b), stack)
             artifact_mismatch = self._grid_events(sides, p, emit)
@@ -468,7 +487,8 @@ class ComparePairedPanelsOperation(Operation):
             # grid known to be declared by both sides, so one column index can
             # serve both arms. Resolved before it, a grid disagreement would
             # surface as an off-grid tau, the right refusal under a wrong name.
-            cfg = self._config(sides, p, declared_tau_indices(p, sides, _threshold_loader(session)))
+            loader = _threshold_loader(session, reads)
+            cfg = self._config(sides, p, declared_tau_indices(p, sides, loader))
             keep = (
                 stratum_population(session, p.restrict_to_stratum, prov_b, emit)
                 if p.restrict_to_stratum

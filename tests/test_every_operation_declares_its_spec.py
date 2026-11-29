@@ -91,6 +91,13 @@ TODAY: dict[str, str] = {
     "run_term_frequency": queues.TRAINING,
     "run_homology_transfer": queues.TRAINING,
     "compute_embedding_space_statistics": queues.TRAINING,
+    # The literature ladder's calibrations: CLAUDE.md's queue routing list.
+    "fit_regime_calibration": queues.TRAINING,
+    "apply_regime_calibration": queues.TRAINING,
+    "fit_calibrated_maximum": queues.TRAINING,
+    "apply_calibrated_maximum": queues.TRAINING,
+    "apply_coverage_guarantee": queues.TRAINING,
+    "pick_on_fitting_windows": queues.JOBS,
     "declare_photo_member_set": queues.JOBS,
     "declare_window_sample": queues.JOBS,
     # Docs and dispatchers: the residue vocabulary's coordinator (architecture/
@@ -301,7 +308,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 79
+    assert len(CATALOG) == len(registry._ops) == 85
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:
