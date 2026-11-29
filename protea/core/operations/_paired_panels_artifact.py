@@ -150,6 +150,12 @@ VARIANT_COLUMNS: dict[str, tuple[str, str, str]] = {
     "unweighted": ("tp", "pred", "n_gt"),
 }
 
+#: The estimator each variant's columns compose, by the name the result row
+#: publishes it under: the comparison's ``estimator`` and the cell its parity
+#: control reads, both, so an unweighted maximum is never read against a
+#: weighted cell.
+VARIANT_ESTIMATORS: dict[str, str] = {"weighted": "f_micro_w", "unweighted": "f_micro"}
+
 #: The unweighted ground-truth count, required whatever variants a file holds.
 #: It is what says a row belongs in the file at all.
 ELIGIBILITY_COLUMN = "n_gt"
@@ -325,7 +331,7 @@ def resolve_setting_file(root: Path, setting: str, *, result_id: str) -> Path | 
     of it: a legacy table renamed and broadcast across the grid columns passes
     here and is refused on its content by :func:`_check_curve_varies`, except by
     the one reader that accepts a flat file, which reads it only beside the
-    published cell it has to recompose.
+    published cells it has to recompose, where they record the tie.
     """
     grid = root / setting / GRID_FILENAME
     if grid.exists():
@@ -511,8 +517,9 @@ def _check_curve_varies(
     has one effective operating point. So the refusal stands for every reader but
     one that says what such a file means by passing ``accept_flat_grid``, and is
     told the file is flat (True) instead. ``compare_paired_panels`` is that reader:
-    it reads a flat side only when it re-selects the threshold, beside the cell its
-    evaluation published, and records the side as flat.
+    it reads a flat side only when it re-selects the threshold, beside the cells
+    its evaluation published and where they record the tie, and records the side
+    as flat (``_paired_panels_flat``).
     """
     flat: list[str] = []
     varying = 0

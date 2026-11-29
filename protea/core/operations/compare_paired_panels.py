@@ -50,11 +50,13 @@ why the vocabulary is closed, and the result records which one ran.
 scores at or above the top threshold (the own annotations score every term 1)
 has one operating point, and its grid holds the same masses at every threshold:
 the bytes of the single-threshold table broadcast across the grid, which every
-other reader of a grid refuses. Re-selected, every resample's maximum ties at
+other caller of the grid loader (``declare_operating_threshold``,
+``read_operating_point``) refuses. Re-selected, every resample's maximum ties at
 every threshold and the evaluator's tie rule takes the lowest, so the selection
-is replayed and not skipped; the side is read beside its published cells and
-recorded in ``systems.<side>.flat_grid``. At a fixed operating point it is
-refused (:func:`_refuse_flat_grids` says why).
+is replayed and not skipped. The side is read beside its published cells, where
+they record that tie (their ``tau`` the grid's lowest), and recorded in
+``systems.<side>.flat_grid``. At a fixed operating point it is refused.
+:mod:`protea.core.operations._paired_panels_flat` says why, for both.
 
 **The comparison declares its axis.** Two evaluation results sit behind two
 prediction sets, and a delta between them is a delta in whatever those two
@@ -98,11 +100,10 @@ from protea.core.operations._paired_panels_artifact import (
     ThresholdGridUnavailableError,
     assert_comparable,
 )
-from protea.core.operations._paired_panels_bootstrap import FIXED
 from protea.core.operations._paired_panels_events import _emit_panel
+from protea.core.operations._paired_panels_flat import flat_grid, refuse_flat_grids
 from protea.core.operations._paired_panels_method import _method_gate
 from protea.core.operations._paired_panels_panel import (
-    CAFA_TO_NAMESPACE,
     PanelConfig,
     Side,
     finish_panel,
@@ -270,82 +271,8 @@ def _system_block(side: Side) -> dict[str, Any]:
     block["producer_git_sha"] = {
         setting: grid.meta.values.get("producer_git_sha") for setting, grid in side.grids.items()
     }
-    block["flat_grid"] = _flat_grid(side)
+    block["flat_grid"] = flat_grid(side)
     return block
-
-
-def _flat_grid(side: Side) -> dict[str, bool]:
-    """Per setting, whether the side's file held one operating point at every threshold."""
-    return {setting: grid.flat for setting, grid in side.grids.items()}
-
-
-def _unpublished_panels(side: Side, setting: str, panels: list[str]) -> list[str]:
-    """The requested panels of ``setting`` the side predicts on and publishes no cell for."""
-    missing = []
-    for key in panels:
-        cell_setting, aspect = key.split(":")
-        if cell_setting != setting:
-            continue
-        arrays = side.panel(setting, CAFA_TO_NAMESPACE[aspect])
-        predicts = arrays is not None and float(arrays.pred.sum()) > 0.0
-        if predicts and side.stored_metric(setting, aspect) is None:
-            missing.append(key)
-    return missing
-
-
-def _refuse_flat_grids(sides: tuple[Side, Side], p: ComparePairedPanelsPayload) -> None:
-    """What a flat side is read for: a re-selected threshold, beside its published cells.
-
-    A flat file holds one operating point at every threshold. An arm whose every
-    predicted term scores at or above the top threshold writes one, and so would
-    the single-threshold table broadcast across the grid; the bytes cannot say
-    which. Re-selecting reads it faithfully: every resample's maximum ties at
-    every threshold and the evaluator's tie rule takes the lowest, which is the
-    selection replayed rather than skipped. The number the side carries is then
-    its maximum, the quantity its published cell holds, and the parity control
-    checks the one against the other; so a cell is required beside every panel
-    the side predicts anything on, because without it every number here would
-    come from the file alone.
-
-    A fixed operating point is refused. It reports each arm under the declared
-    threshold, and on a flat file nothing can check that the number belongs to
-    it: the published cell is the maximum, which a flat file holds at every
-    threshold, so a broadcast slice would be reported under a threshold it was
-    not read at, which is what an off-grid tau is refused for. No caller needs
-    it either: a flat arm has no declared threshold of its own, because
-    ``declare_operating_threshold`` refuses its grid.
-    """
-    for side in sides:
-        for setting, grid in side.grids.items():
-            if not grid.flat:
-                continue
-            fact = (
-                f"evaluation result {side.result_id}, setting {setting}: the pooled mass "
-                f"columns are identical at all {grid.meta.n_tau} declared thresholds in every "
-                "namespace that predicts anything, so the file carries one operating point "
-                "written out many times."
-            )
-            if p.operating_point == FIXED:
-                raise ThresholdGridUnavailableError(
-                    f"{fact} operating_point='fixed' reports each arm under the declared "
-                    "threshold, and on this file nothing can check that the number belongs to "
-                    "it: the published cell is the panel's maximum, which a flat file holds at "
-                    "every threshold, so the single-threshold table broadcast across the grid "
-                    "would be reported under a tau it was not read at. Refused at a fixed "
-                    "operating point; with operating_point='reselected_per_resample' the side "
-                    "is read beside its published cells and recorded as flat."
-                )
-            missing = _unpublished_panels(side, setting, p.panels)
-            if missing:
-                raise ThresholdGridUnavailableError(
-                    f"{fact} The result row publishes no f_micro_w for {missing}. An arm whose "
-                    "every predicted term scores at or above the top threshold and the "
-                    "single-threshold table broadcast across the grid are the same bytes, and "
-                    "the published cell is the one number here not read from this file: the "
-                    "parity control checks the flat side against it, and a slice taken "
-                    "anywhere but at the published maximum does not recompose it. Re-run "
-                    "run_cafa_evaluation, which publishes the cells beside the grid."
-                )
 
 
 def _load_sides(
@@ -364,7 +291,7 @@ def _load_sides(
         load(p.evaluation_result_id, p.artifacts_root, provenance[0]),
         load(p.baseline_evaluation_result_id, p.baseline_artifacts_root, provenance[1]),
     )
-    _refuse_flat_grids(sides, p)
+    refuse_flat_grids(sides, p)
     return sides
 
 
@@ -378,7 +305,7 @@ def _emit_grid(
     invariant it passed is the one stated for it, not the curve varying.
     """
     meta = sides[0].meta()
-    flat = {"a": _flat_grid(sides[0]), "b": _flat_grid(sides[1])}
+    flat = {"a": flat_grid(sides[0]), "b": flat_grid(sides[1])}
     named = {
         side: [setting for setting, is_flat in by_setting.items() if is_flat]
         for side, by_setting in flat.items()
@@ -389,8 +316,8 @@ def _emit_grid(
         "compare_paired_panels.grid",
         f"flat grid on {places}: each flat side's selection ties at every threshold in "
         "every resample and takes the lowest, so it adds no variance from the threshold "
-        "to the interval; it was read beside its published cells and is recorded in "
-        "flat_grid"
+        "to the interval; it was read beside published cells that record the same tie, "
+        "and is recorded in flat_grid"
         if named
         else None,
         {
@@ -415,7 +342,7 @@ def _emit_grid(
                 "mass columns are non-increasing in the threshold",
                 "true positives never exceed predicted or ground-truth mass",
                 "every row carries ground truth, so the rows are the scored population",
-                f"{varies}, or the side is in flat_grid and read beside its published cells"
+                f"{varies}, or the side is in flat_grid and its published cells record the tie"
                 if named
                 else varies,
                 "(protein_accession, namespace) is unique",

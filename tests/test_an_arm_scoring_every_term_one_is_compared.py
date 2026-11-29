@@ -9,8 +9,11 @@ one with the same terms at 1, their grids are written as the evaluator writes
 them, and their results are stored with the cells the evaluation published.
 ``compare_paired_panels`` then reads both results from the database and their
 grids from where they were written: re-selecting the threshold it compares them
-and records the flat side, at a fixed threshold it refuses, and
-``declare_operating_threshold`` still declares no threshold for the flat arm.
+and records the flat side, under either estimator, each against its own cell;
+at a fixed threshold it refuses; a slice of the scored arm broadcast across the
+grid at its own optimum, which the parity control lets through, is refused on
+the threshold the evaluator recorded; and ``declare_operating_threshold`` still
+declares no threshold for the flat arm.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -216,8 +220,10 @@ def test_the_flat_arm_is_compared_at_its_one_operating_point(
     for key, panel in computed.items():
         setting, aspect = key.split(":")
         flat = panel["b"]
-        # Every threshold ties, and the evaluator's rule takes the lowest.
+        # Every threshold ties, and the evaluator's rule takes the lowest, as the
+        # evaluator itself recorded it.
         assert flat["tau"] == pytest.approx(0.01), key
+        assert arms["flat_cells"][setting][aspect]["tau"] == 0.01, key
         assert flat["tau_star_tied"] is True and flat["n_tau_at_max"] == 99, key
         # The cell cafaeval published from the predictions recomposes the flat grid.
         assert flat["estimator_parity_checked"] is True, key
@@ -233,8 +239,85 @@ def test_the_flat_arm_is_compared_at_its_one_operating_point(
 
 @pytest.mark.integration
 def test_a_fixed_threshold_still_refuses_the_flat_arm(pg: Session, arms: dict[str, Any]) -> None:
-    with pytest.raises(ThresholdGridUnavailableError, match="operating_point='fixed'"):
+    with pytest.raises(ThresholdGridUnavailableError, match="cannot be read at a fixed"):
         _compare(pg, arms, operating_point="fixed", declared_tau=0.5)
+
+
+@pytest.mark.integration
+def test_the_unweighted_estimator_reads_its_own_cells(pg: Session, arms: dict[str, Any]) -> None:
+    """``f_micro`` against ``f_micro`` on both sides, the flat one and the scored one."""
+    result = _compare(pg, arms, weighting="unweighted")
+    assert result["estimator"] == "f_micro"
+    assert result["systems"]["b"]["flat_grid"] == {"NK": True, "LK": True, "PK": True}
+    for key, panel in result["panels"].items():
+        setting, aspect = key.split(":")
+        for side, name in (("a", "scored"), ("b", "flat")):
+            cell = arms[f"{name}_cells"][setting][aspect]
+            assert panel[side]["estimator_parity_checked"] is True, (key, side)
+            assert panel[side]["stored_metric"] == pytest.approx(cell["f_micro"]), (key, side)
+
+
+def _broadcast_at_the_optimum(source: Path, target: Path) -> None:
+    """The scored arm's grid with each namespace's best weighted column written at every threshold.
+
+    The likeliest producer bug, at its hardest: the slice is taken where the
+    weighted micro F peaks, so the file's maximum is the published cell and the
+    parity control passes it.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    names = ("tp_w", "pred_w", "tp", "pred")
+    for setting in SETTINGS:
+        table = pq.read_table(source / setting / GRID_FILENAME)
+        spaces = table["namespace"].to_pylist()
+        mass = {name: np.asarray(table[name].to_pylist(), dtype=np.float64) for name in names}
+        gt = np.asarray(table["n_gt_w"].to_pylist(), dtype=np.float64)
+        width = mass["tp_w"].shape[1]
+        for namespace in set(spaces):
+            rows = np.asarray([ns == namespace for ns in spaces])
+            curve = 2 * mass["tp_w"][rows].sum(0) / (mass["pred_w"][rows].sum(0) + gt[rows].sum())
+            best = int(np.argmax(curve))
+            for name in names:
+                mass[name][rows] = mass[name][rows][:, [best]]
+        for name in names:
+            flat = pa.array(mass[name].ravel().astype(np.float32), pa.float32())
+            column = pa.FixedSizeListArray.from_arrays(flat, width)
+            table = table.set_column(table.schema.get_field_index(name), name, column)
+        (target / setting).mkdir(parents=True, exist_ok=True)
+        pq.write_table(table, target / setting / GRID_FILENAME)
+
+
+@pytest.mark.integration
+def test_a_broadcast_at_the_optimum_is_refused_on_the_recorded_threshold(
+    pg: Session, arms: dict[str, Any], tmp_path: Path
+) -> None:
+    """The premise first: the broadcast reproduces every published cell to parity's 5e-5."""
+    from protea.core.operations import _paired_panels_bootstrap as boot
+    from protea.core.operations._paired_panels_artifact import (
+        NAMESPACE_TO_CAFA,
+        load_setting_grid,
+        read_grid_metadata,
+    )
+
+    broadcast = tmp_path / "broadcast"
+    _broadcast_at_the_optimum(arms["scored_root"], broadcast)
+    for setting in SETTINGS:
+        path = broadcast / setting / GRID_FILENAME
+        meta = read_grid_metadata(path, setting, result_id="broadcast")
+        loaded = load_setting_grid(
+            path, meta, variant="weighted", result_id="broadcast", accept_flat_grid=True
+        )
+        assert loaded.flat, setting
+        for namespace, arrays in loaded.panels.items():
+            cell = arms["scored_cells"][setting][NAMESPACE_TO_CAFA[namespace]]
+            value = float(boot.panel_curve(arrays).max())
+            assert abs(value - cell["f_micro_w"]) <= 5e-5, (setting, namespace)
+    with pytest.raises(ThresholdGridUnavailableError, match="recorded the tie") as refused:
+        _compare(pg, arms, artifacts_root=str(broadcast))
+    taus = {cell["tau"] for cells in arms["scored_cells"].values() for cell in cells.values()}
+    assert any(f"at tau {tau}" in str(refused.value) for tau in taus - {0.01})
+    assert "write the reverse-cumulative curve per protein" in str(refused.value)
 
 
 @pytest.mark.integration
