@@ -43,8 +43,11 @@ resumes), or ``measurement`` for the sampled first job (``--measurement``), whos
 weights no bank may use. The record names the corpus
 source and its declaration, the lexicon, the plan, every job's progress and the
 held-out curve, each point with the job that measured it. Inputs it refuses (exit 2)
-leave no record. One job trains in a folder at a time: it holds the lock of
-``training.lock`` while it runs, and a second job is refused (exit 2) until it ends.
+leave no record, and those it can refuse without reading its corpus (a final record,
+the lexicon bank, the declared corpus, the start, a state of another run) are refused
+before the folder is touched. One job trains in a folder at a time: it holds the lock
+of ``training.lock`` while it reads its corpus and runs, and a second job is refused
+(exit 2) until it ends.
 """
 
 from __future__ import annotations
@@ -311,6 +314,14 @@ def save_state(
     os.replace(partial, _state_path(run))
 
 
+def _same_run(state: dict[str, Any], identity: dict[str, Any]) -> None:
+    if state.get("identity") != identity:
+        raise CorpusRefused(
+            "a resumed run must keep its plan, its seed, its corpus, its lexicon and its "
+            "initial encoder"
+        )
+
+
 def _load_modules(model: Model, state: dict[str, Any]) -> None:
     model.encoder.load_state_dict(state["encoder"])
     model.predictor.load_state_dict(state["predictor"])
@@ -332,11 +343,7 @@ def resume_or_start(
         (run.out / "initial-encoder.npz").write_bytes(encoder_bytes(start))
         return Progress()
     state = torch.load(path, map_location=run.device, weights_only=False)
-    if state.get("identity") != identity:
-        raise CorpusRefused(
-            "a resumed run must keep its plan, its seed, its corpus, its lexicon and its "
-            "initial encoder"
-        )
+    _same_run(state, identity)
     _load_modules(model, state)
     optimizer.load_state_dict(state["optimizer"])
     return Progress(**state["progress"])
@@ -517,39 +524,55 @@ def _uniref50_sample(bank: Path, cut: LexiconCut) -> tuple[dict[str, Any], set[s
     return declared, set(table.column("md5").to_pylist())
 
 
-def _population(
-    run: TrainRun, cut: LexiconCut, say: Any
-) -> tuple[dict[str, Any], Corpus, set[str] | None]:
-    """The corpus of the run's source, what the record says of it and its held-out md5s."""
+def _final(run: TrainRun) -> None:
+    finished = run.out / "own-encoder.json"
+    if finished.exists() and read_record(finished).get("status") == "complete":
+        raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
+
+
+def _declared(
+    run: TrainRun, cut: LexiconCut
+) -> tuple[dict[str, Any], set[str] | None, list[str] | None]:
+    """What the run declares of its corpus, checked before any of it is read.
+
+    The record's block (the member list or the UniRef50 sample), the sample's
+    held-out md5s and the listed member md5s.
+    """
     if run.corpus == UNIREF50:
         if run.members is not None:
             raise CorpusRefused("the uniref50 corpus is the sample's whole population: no list")
         sample, held = _uniref50_sample(run.bank, cut)
-        corpus = read_corpus(cut, sorted(cut.shards), None, say)
-        if len(corpus) != sample["sequences"]:
-            raise CorpusRefused(f"the cut holds {len(corpus)} of the sample's sequences")
-        return {"uniref50": sample}, corpus, held
+        return {"uniref50": sample}, held, None
     if run.corpus != PHOTO_MEMBERS or run.members is None:
         raise CorpusRefused(
             f"the corpus is one of {', '.join(CORPUS_SOURCES)}, and photo-members needs a list"
         )
     members, members_sha256 = read_members(run.members)
-    corpus = read_corpus(cut, sorted(cut.shards), set(members), say)
-    if len(corpus) != len(members):
+    listed = {"file": run.members.name, "sha256": members_sha256, "md5s": len(members)}
+    return {"members": listed}, None, members
+
+
+def _read_declared(
+    run: TrainRun, cut: LexiconCut, population: dict[str, Any], members: list[str] | None, say: Any
+) -> Corpus:
+    """The declared corpus's cut, refused unless it holds every declared sequence."""
+    corpus = read_corpus(cut, sorted(cut.shards), None if members is None else set(members), say)
+    if members is None and len(corpus) != population["uniref50"]["sequences"]:
+        raise CorpusRefused(f"the cut holds {len(corpus)} of the sample's sequences")
+    if members is not None and len(corpus) != len(members):
         raise CorpusRefused(
             f"{len(members) - len(corpus)} of the {len(members)} listed md5s have no cut in the "
             f"lexicon bank {run.lexicon}: the list is not of the bank's population"
         )
-    listed = {"file": run.members.name, "sha256": members_sha256, "md5s": len(members)}
-    return {"members": listed}, corpus, None
+    return corpus
 
 
-def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus, set[str] | None]:
-    """The verified lexicon cut of the declared corpus, and what the record says of them."""
-    cut = checked_lexicon_cut(run.bank, run.lexicon)
-    population, corpus, held = _population(run, cut, say)
+def _record(
+    run: TrainRun, cut: LexiconCut, population: dict[str, Any], corpus: Corpus
+) -> dict[str, Any]:
+    """What the record says of the inputs: the lexicon's cut, the corpus and its declaration."""
     counts = corpus.counts()
-    record = {
+    return {
         "lexicon": {
             "name": cut.name,
             "bank_manifest_sha256": cut.manifest_sha256,
@@ -564,19 +587,20 @@ def _inputs(run: TrainRun, say: Any) -> tuple[dict[str, Any], Corpus, set[str] |
             "over_max_segments": int((counts > MAX_SEGMENTS).sum()),
         },
     }
-    return record, corpus, held
 
 
-def _identity(run: TrainRun, record: dict[str, Any], start: dict[str, Any] | None) -> dict:
+def _identity(
+    run: TrainRun, cut: LexiconCut, population: dict[str, Any], start: dict[str, Any] | None
+) -> dict:
     """What every job of one run must share: its plan, seed, corpus, lexicon and start."""
-    population = record.get("members") or record["uniref50"]["training"]
+    declared = population.get("members") or population["uniref50"]["training"]
     return {
         "plan_minutes": run.plan_minutes,
         "seed": run.seed,
         "corpus": run.corpus,
-        "corpus_sha256": population["sha256"],
-        "lexicon_bank_manifest_sha256": record["lexicon"]["bank_manifest_sha256"],
-        "lexicon_sha256": record["lexicon"]["lexicon_sha256"],
+        "corpus_sha256": declared["sha256"],
+        "lexicon_bank_manifest_sha256": cut.manifest_sha256,
+        "lexicon_sha256": cut.lexicon_sha256,
         "initial_encoder_sha256": start["sha256"] if start else None,
     }
 
@@ -676,23 +700,29 @@ def _finish(
 def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     """Train (or resume, or fine-tune) the segment encoder; write its weights and its record.
 
-    The job holds the folder's lock from before it reads the record to after it writes
-    it, so two jobs never train in one folder at once.
+    Every refusal that needs no corpus comes first, before the folder is touched: a
+    final record, the lexicon bank, the declared corpus, the start and a state of
+    another run. Then the job takes the folder's lock (two jobs never train in one
+    folder at once) and reads the corpus, whose own refusals come before any write.
     """
     loaded = time.monotonic()
+    _final(run)
+    cut = checked_lexicon_cut(run.bank, run.lexicon)
+    population, held_md5s, members = _declared(run, cut)
+    model = build(run.seed).to(run.device)
+    start = _pretrained(run, model, cut.lexicon_sha256)
+    identity = _identity(run, cut, population, start)
+    if _state_path(run).exists():
+        _same_run(torch.load(_state_path(run), map_location="cpu", weights_only=False), identity)
     with one_job_at_a_time(run.out, LOCK_FILE, f"job {run.run_id}", CorpusRefused):
-        finished = run.out / "own-encoder.json"
-        if finished.exists() and read_record(finished).get("status") == "complete":
-            raise CorpusRefused(f"the training in {run.out} is complete: its record is final")
-        record, corpus, held_md5s = _inputs(run, say)
+        _final(run)  # a job that completed since
+        corpus = _read_declared(run, cut, population, members, say)
         pool, held = split(corpus) if held_md5s is None else split_declared(corpus, held_md5s)
         if not len(pool):
             raise CorpusRefused("no listed protein has two segments or more: nothing to train on")
+        record = _record(run, cut, population, corpus)
         record["corpus"].update(pool=len(pool), held_out=len(held))
-        model = build(run.seed).to(run.device)
-        start = _pretrained(run, model, record["lexicon"]["lexicon_sha256"])
         record["load_seconds"] = round(time.monotonic() - loaded, 1)
-        identity = _identity(run, record, start)
         with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
             begin = {"run_id": run.run_id, "plan_minutes": run.plan_minutes}
             _log(log, {"kind": "start", **begin, **record["corpus"]})

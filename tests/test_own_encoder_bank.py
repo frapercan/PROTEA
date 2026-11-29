@@ -412,10 +412,17 @@ def test_a_second_job_on_an_encoder_folder_is_refused_while_the_first_holds_it(
         holder.communicate("", timeout=30)
     assert train.train_pass(run, _quiet)["progress"]["steps"] == 1
     assert _lock_is_free(lock) and lock.read_text().startswith("job job-1 on ")
-    # A refused job lets the lock go too.
+    # A job refused before it reads its corpus neither takes the lock nor names itself in it.
     with pytest.raises(CorpusRefused, match="keep its plan"):
-        train.train_pass(_run(tmp_path, bank, "encoder", max_steps=2, plan_minutes=11.0), _quiet)
-    assert _lock_is_free(lock)
+        refused = _run(tmp_path, bank, "encoder", max_steps=2, plan_minutes=11.0, run_id="job-9")
+        train.train_pass(refused, _quiet)
+    assert _lock_is_free(lock) and lock.read_text().startswith("job job-1 on ")
+    # One refused on its corpus (in a fresh folder) took the lock, and lets it go.
+    fresh = _run(tmp_path, bank, "fresh", run_id="job-8")
+    fresh.members.write_text("0" * 32 + "\n", encoding="ascii")
+    with pytest.raises(CorpusRefused, match="no cut in the lexicon bank"):
+        train.train_pass(fresh, _quiet)
+    assert _lock_is_free(fresh.out / train.LOCK_FILE) and not (fresh.out / "state.pt").exists()
 
 
 def test_a_job_killed_while_it_writes_leaves_the_last_weights_and_record_whole(
@@ -509,8 +516,36 @@ def test_a_fine_tune_refuses_a_start_trained_on_another_lexicons_themes(tmp_path
     )
     with pytest.raises(CorpusRefused, match="another lexicon's themes than lexico-other's"):
         train.train_pass(tune, _quiet)
-    assert not (tune.out / "own-encoder.json").exists()
-    assert not (tune.out / "state.pt").exists()
+    assert not tune.out.exists()  # refused before the folder, its lock or its record
+
+
+def test_what_needs_no_corpus_is_refused_before_the_corpus_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bank = _bank(tmp_path)
+    train.train_pass(_run(tmp_path, bank, "pretrained", plan_minutes=1e-6), _quiet)
+    train.train_pass(_run(tmp_path, bank, "stopped", max_steps=1), _quiet)
+    start = tmp_path / "pretrained"
+    write_record(
+        start / "own-encoder.json", {**read_record(start / "own-encoder.json"), "status": "stopped"}
+    )
+
+    def read_corpus(*_: Any) -> None:
+        raise AssertionError("the corpus was read before a refusal that needs none")
+
+    monkeypatch.setattr(train, "read_corpus", read_corpus)
+    refusals = [
+        (_run(tmp_path, bank, "a", initial_encoder=start), "only a complete training"),
+        (_run(tmp_path, bank, "stopped", plan_minutes=11.0), "keep its plan"),
+        (_run(tmp_path, bank, "b", members=tmp_path / "nowhere.txt"), "nowhere.txt"),
+        (_run(tmp_path, bank, "c", corpus="uniref50", members=None), "holds no UniRef50 sample"),
+    ]
+    for run, says in refusals:
+        with pytest.raises((CorpusRefused, FileNotFoundError), match=says):
+            train.train_pass(run, _quiet)
+    # The refused sample-like folders were never made: no lock and no folder left behind.
+    assert not (tmp_path / "a").exists() and not (tmp_path / "b").exists()
+    assert not (tmp_path / "c").exists()
 
 
 def test_a_fine_tune_needs_a_complete_encoder_and_the_state_that_wrote_it(tmp_path: Path) -> None:
