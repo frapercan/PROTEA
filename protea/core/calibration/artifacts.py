@@ -1,0 +1,111 @@
+"""The out-of-fold artifact: the scores a fitted level gives the rows of its fitting windows.
+
+Every fitted level keeps, beside its weights, the scores its fold models gave the
+scoring rows of the fitting windows, each from the model that did not see the row's
+fold, after the level's map, its hierarchy restoration and nothing else (the
+rendering is the evaluator's, applied when the scores are written for it). The
+levels above it read these rows, never the level's own fit, and a level reads them
+only under the fold assignment they were fitted under.
+
+One parquet per fit, every source of the fit in it: one row per (window, protein,
+term, source) with the columns of :data:`OUT_OF_FOLD_COLUMNS`. Its bytes are named
+by their sha256 inside the fit's document, so the weights' digest covers them.
+"""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Sequence
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+#: The artifact's columns: the window and the protein, the term's aspect and id, the
+#: score, the protein's fold and the source's label.
+OUT_OF_FOLD_COLUMNS: tuple[str, ...] = (
+    "window",
+    "protein",
+    "aspect",
+    "term",
+    "score",
+    "fold",
+    "source",
+)
+
+OUT_OF_FOLD_SCHEMA = pa.schema(
+    [
+        ("window", pa.string()),
+        ("protein", pa.string()),
+        ("aspect", pa.string()),
+        ("term", pa.string()),
+        ("score", pa.float64()),
+        ("fold", pa.int16()),
+        ("source", pa.string()),
+    ]
+)
+
+
+def out_of_fold_table(
+    window: str,
+    source: str,
+    columns: tuple[Sequence[str], Sequence[str], Sequence[str], np.ndarray, np.ndarray],
+) -> pa.Table:
+    """One source's rows on one window: ``(proteins, aspects, terms, scores, folds)``."""
+    proteins, aspects, terms, scores, folds = columns
+    n = len(proteins)
+    return pa.table(
+        {
+            "window": pa.array([window] * n, pa.string()),
+            "protein": pa.array(list(proteins), pa.string()),
+            "aspect": pa.array(list(aspects), pa.string()),
+            "term": pa.array(list(terms), pa.string()),
+            "score": pa.array(np.asarray(scores, dtype=np.float64), pa.float64()),
+            "fold": pa.array(np.asarray(folds, dtype=np.int16), pa.int16()),
+            "source": pa.array([source] * n, pa.string()),
+        },
+        schema=OUT_OF_FOLD_SCHEMA,
+    )
+
+
+def artifact_bytes(tables: Sequence[pa.Table]) -> bytes:
+    """The artifact's bytes: every table, ordered by source, window, protein and term."""
+    joined = (
+        pa.concat_tables([t.select(list(OUT_OF_FOLD_COLUMNS)) for t in tables])
+        if tables
+        else OUT_OF_FOLD_SCHEMA.empty_table()
+    )
+    order = [("source", "ascending"), ("window", "ascending"), ("protein", "ascending")]
+    joined = joined.sort_by([*order, ("term", "ascending")])
+    buffer = io.BytesIO()
+    pq.write_table(joined, buffer, compression="zstd")
+    return buffer.getvalue()
+
+
+def read_artifact(blob: bytes) -> pa.Table:
+    """The artifact's rows, refusing a file without its columns."""
+    table = pq.read_table(io.BytesIO(blob))
+    missing = [c for c in OUT_OF_FOLD_COLUMNS if c not in table.column_names]
+    if missing:
+        raise ValueError(f"an out-of-fold artifact without {missing} is not one")
+    return table
+
+
+def rows_of(table: pa.Table, source: str) -> pa.Table:
+    """One source's rows of the artifact, refusing a source it does not hold."""
+    picked = table.filter(pc.equal(table["source"], source))
+    if picked.num_rows == 0:
+        held = sorted(set(table["source"].to_pylist()))
+        raise ValueError(f"the out-of-fold artifact holds no source {source!r}; it holds {held}")
+    return picked
+
+
+__all__ = [
+    "OUT_OF_FOLD_COLUMNS",
+    "OUT_OF_FOLD_SCHEMA",
+    "artifact_bytes",
+    "out_of_fold_table",
+    "read_artifact",
+    "rows_of",
+]

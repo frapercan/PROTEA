@@ -1,0 +1,300 @@
+"""The maps a stratum is calibrated by: isotonic step functions, their merges, Venn-Abers.
+
+Pool-adjacent-violators on known vectors, ties pooled before it, the step function
+read between and outside its blocks; the merges along bands, routes and channels by
+out-of-fold squared error, never across sources or aspects, a degenerate stratum
+merged into the adjacent category; the Venn-Abers pair against a brute-force
+insertion; one source's nested regime fit, its out-of-fold scores and its records.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from protea.core.calibration.isotonic import (
+    StepFunction,
+    brier,
+    constant,
+    fit_isotonic,
+    pooled_ties,
+)
+from protea.core.calibration.merging import StratumRows, choose_merges
+from protea.core.calibration.regime import (
+    SourceFrame,
+    StrataMaps,
+    apply_maps,
+    fit_source,
+    seen_values,
+    unseen_values,
+)
+from protea.core.calibration.strata import (
+    StratumKey,
+    adjacent_categories,
+    band_of,
+    cell_of,
+    declared,
+    validate_strata,
+)
+from protea.core.calibration.venn_abers import (
+    out_of_fold_widths,
+    venn_abers_pairs,
+    width_record,
+)
+
+
+def _pav(y: list[float], w: list[float]) -> list[float]:
+    """Pool-adjacent-violators written out, the reference the library is checked against."""
+    blocks = [[yi * wi, wi, 1] for yi, wi in zip(y, w, strict=True)]
+    i = 0
+    while i < len(blocks) - 1:
+        if blocks[i][0] / blocks[i][1] > blocks[i + 1][0] / blocks[i + 1][1]:
+            a, b = blocks[i], blocks.pop(i + 1)
+            blocks[i] = [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+            i = max(i - 1, 0)
+        else:
+            i += 1
+    return [b[0] / b[1] for b in blocks for _ in range(b[2])]
+
+
+class TestIsotonic:
+    def test_pool_adjacent_violators_on_known_vectors(self) -> None:
+        scores = np.arange(6.0)
+        labels = np.array([1, 0, 0, 1, 0, 1], dtype=float)
+        fitted = fit_isotonic(scores, labels)
+        assert fitted(scores).tolist() == pytest.approx([1 / 3, 1 / 3, 1 / 3, 0.5, 0.5, 1.0])
+        assert fitted.blocks == 3
+
+    def test_it_agrees_with_the_written_out_algorithm(self) -> None:
+        rng = np.random.default_rng(3)
+        scores = rng.random(300)
+        labels = (rng.random(300) < scores).astype(float)
+        order = np.argsort(scores)
+        expected = _pav(labels[order].tolist(), [1.0] * 300)
+        assert fit_isotonic(scores, labels)(scores[order]) == pytest.approx(expected)
+
+    def test_tied_scores_are_pooled_before_the_fit(self) -> None:
+        unique, sums, counts = pooled_ties(np.array([0.2, 0.2, 0.5]), np.array([1.0, 0.0, 1.0]))
+        assert unique.tolist() == [0.2, 0.5] and sums.tolist() == [1.0, 1.0]
+        assert counts.tolist() == [2.0, 1.0]
+        fitted = fit_isotonic(np.array([0.2, 0.2, 0.5]), np.array([1.0, 0.0, 1.0]))
+        assert fitted(np.array([0.2])).tolist() == [0.5]
+
+    def test_the_step_function_reads_between_and_outside_its_blocks(self) -> None:
+        step = StepFunction(np.array([0.1, 0.4, 0.8]), np.array([0.0, 0.3, 0.9]))
+        read = step(np.array([0.0, 0.1, 0.39, 0.4, 0.79, 0.8, 1.0]))
+        assert read.tolist() == [0.0, 0.0, 0.0, 0.3, 0.3, 0.9, 0.9]
+        assert StepFunction.from_document(step.document())(np.array([0.5])).tolist() == [0.3]
+        assert constant(0.25)(np.array([0.0, 0.9])).tolist() == [0.25, 0.25]
+        with pytest.raises(ValueError, match="do not decrease"):
+            StepFunction(np.array([0.1, 0.2]), np.array([0.5, 0.4]))
+
+    def test_the_brier_score_is_the_mean_squared_error(self) -> None:
+        assert brier(np.array([0.5, 1.0]), np.array([1.0, 1.0])) == pytest.approx(0.125)
+
+
+class TestStrata:
+    def test_a_cell_is_the_category_by_the_evaluator_aspect(self) -> None:
+        assert cell_of("PK", "P") == "PK:BPO" and cell_of("NK", "MFO") == "NK:MFO"
+        with pytest.raises(ValueError):
+            cell_of("XK", "P")
+
+    def test_bands_and_categories_follow_their_orders(self) -> None:
+        assert band_of(None) == "none" and band_of(30.0) == "<=30" and band_of(95.0) == ">90"
+        assert band_of(12.0, twin=True) == ">90"
+        assert adjacent_categories("NK") == ("LK", "PK")
+        assert adjacent_categories("LK") == ("PK", "NK")
+        assert adjacent_categories("PK") == ("LK", "NK")
+
+    def test_the_declared_keys_hold_the_cell_and_split_nothing_else(self) -> None:
+        assert validate_strata(["identity_band", "cell"]) == ("cell", "identity_band")
+        with pytest.raises(ValueError, match="must name the cell"):
+            validate_strata(["source"])
+        with pytest.raises(ValueError, match="keys are"):
+            validate_strata(["cell", "depth"])
+        key = StratumKey("PK", "BPO", "ours", "truth", "experimental", ">90")
+        assert declared(key, ["cell"]) == StratumKey("PK", "BPO", "ours", "*", "*", "*")
+        assert StratumKey.from_text(key.text()) == key
+
+
+def _table(rng: np.random.Generator, keys: list[StratumKey], n: int, rate) -> StratumRows:
+    index = rng.integers(0, len(keys), n)
+    scores = rng.random(n)
+    labels = (rng.random(n) < rate(index, scores)).astype(float)
+    return StratumRows(tuple(keys), index, scores, labels, rng.integers(0, 5, n))
+
+
+class TestMerges:
+    def test_bands_that_calibrate_alike_merge_and_bands_that_differ_stay_apart(self) -> None:
+        rng = np.random.default_rng(11)
+        bands = ["none", "<=30", "30-60", "60-90", ">90"]
+        keys = [StratumKey("NK", "BPO", "ours", "*", "*", b) for b in bands]
+        # Two regimes: the three lower bands calibrate alike, the two upper ones alike.
+        table = _table(rng, keys, 6000, lambda k, s: np.where(k < 3, 0.1 * s, 0.2 + 0.8 * s))
+        plan = choose_merges(table, range(5))
+        texts = [sorted(keys[k].band for k in group) for group in plan.strata]
+        assert sorted(texts) == [sorted(bands[:3]), sorted(bands[3:])]
+        assert all(step.level == "band" for step in plan.log)
+
+    def test_sources_and_aspects_never_merge(self) -> None:
+        rng = np.random.default_rng(5)
+        keys = [
+            StratumKey("NK", aspect, source, "*", "*", "*")
+            for aspect in ("BPO", "MFO")
+            for source in ("ours", "homology")
+        ]
+        table = _table(rng, keys, 4000, lambda k, s: 0.5 * s)
+        plan = choose_merges(table, range(5))
+        for group in plan.strata:
+            assert len({keys[k].source for k in group}) == 1
+            assert len({keys[k].aspect for k in group}) == 1
+
+    def test_routes_pool_into_their_parent_when_no_worse(self) -> None:
+        rng = np.random.default_rng(2)
+        keys = [
+            StratumKey("LK", "CCO", "ours", "truth", route, "*")
+            for route in ("experimental", "reviewed")
+        ]
+        table = _table(rng, keys, 3000, lambda k, s: s)
+        plan = choose_merges(table, range(5))
+        assert len(plan.strata) == 1
+        assert [step.level for step in plan.log] == ["route"]
+
+    def test_a_stratum_without_a_positive_merges_into_the_adjacent_category(self) -> None:
+        rng = np.random.default_rng(4)
+        keys = [StratumKey(c, "MFO", "ours", "*", "*", "*") for c in ("NK", "LK", "PK")]
+        table = _table(rng, keys, 3000, lambda k, s: np.where(k == 0, 0.0, s))
+        plan = choose_merges(table, range(5))
+        merged = [group for group in plan.strata if len(group) > 1]
+        assert merged and {keys[k].category for k in merged[0]} >= {"NK", "LK"}
+        assert any(step.level == "category" for step in plan.log)
+
+
+class TestVennAbers:
+    def _brute(self, cal_s, cal_y, s: float, y: float) -> float:
+        scores = np.append(cal_s, s)
+        labels = np.append(cal_y, y)
+        return float(fit_isotonic(scores, labels)(np.array([s]))[0])
+
+    def test_the_pair_is_the_isotonic_value_with_the_test_row_added(self) -> None:
+        rng = np.random.default_rng(9)
+        cal_s = np.round(rng.random(80), 2)
+        cal_y = (rng.random(80) < cal_s).astype(float)
+        tests = np.array([0.0, 0.33, cal_s[5], 0.71, 1.0])
+        p0, p1 = venn_abers_pairs(cal_s, cal_y, tests)
+        for i, s in enumerate(tests):
+            assert p0[i] == pytest.approx(self._brute(cal_s, cal_y, float(s), 0.0))
+            assert p1[i] == pytest.approx(self._brute(cal_s, cal_y, float(s), 1.0))
+        assert np.all(p0 <= p1)
+
+    def test_the_widths_are_read_at_quantiles_and_on_the_folds(self) -> None:
+        rng = np.random.default_rng(8)
+        scores = rng.random(200)
+        labels = (rng.random(200) < scores).astype(float)
+        record = width_record(scores, labels, scores, positions=11)
+        assert record["positions"] <= 11 and 0.0 <= record["width_mean"] <= 1.0
+        folds = rng.integers(0, 5, 200)
+        widths = out_of_fold_widths(scores, labels, folds, 5)
+        assert widths["positions"] > 0 and widths["width_max"] <= 1.0
+
+
+def _frame(rng: np.random.Generator, n: int = 3000) -> SourceFrame:
+    keys = tuple(
+        StratumKey(c, "BPO", "ours", "truth", r, b)
+        for c in ("NK", "PK")
+        for r in ("experimental", "reviewed")
+        for b in ("none", ">90")
+    )
+    index = rng.integers(0, len(keys), n)
+    scores = rng.random(n)
+    labels = (rng.random(n) < scores * np.where(index % 2, 0.9, 0.3)).astype(float)
+    fitting = rng.random(n) < 0.9
+    proteins = np.array([f"P{i % 400}" for i in range(n)], dtype=object)
+    folds = np.array([int(p[1:]) % 5 for p in proteins])
+    return SourceFrame("ours", keys, index, scores, folds, fitting, labels, proteins)
+
+
+class TestRegimeFit:
+    def test_every_scoring_row_gets_an_out_of_fold_probability(self) -> None:
+        frame = _frame(np.random.default_rng(12))
+        fitted = fit_source(frame, 5)
+        assert fitted.out_of_fold.shape == frame.scores.shape
+        assert np.all((fitted.out_of_fold >= 0) & (fitted.out_of_fold <= 1))
+        record = fitted.record
+        assert {"before", "after", "merges", "nested", "source_map"} <= set(record)
+        assert sum(s["rows"] for s in record["after"]) == int(frame.fitting.sum())
+        assert all("venn_abers" in s and "map" in s for s in record["after"])
+        assert len(record["nested"]["folds"]) == 5
+
+    def test_a_fold_model_never_reads_its_own_fold(self) -> None:
+        frame = _frame(np.random.default_rng(13))
+        fitted = fit_source(frame, 5)
+        for fit in fitted.nested.fold_fits:
+            assert fit.fold not in fit.training_folds
+        # Flipping the labels of fold 0 leaves fold 0's out-of-fold scores as they were.
+        flipped = SourceFrame(
+            frame.label,
+            frame.keys,
+            frame.key_index,
+            frame.scores,
+            frame.folds,
+            frame.fitting,
+            np.where(frame.folds == 0, 1.0 - frame.labels, frame.labels),
+            frame.proteins,
+        )
+        again = fit_source(flipped, 5)
+        mine = frame.folds == 0
+        assert np.array_equal(fitted.out_of_fold[mine], again.out_of_fold[mine])
+
+    def test_the_full_maps_survive_their_document_and_map_unseen_keys_by_the_source(self) -> None:
+        frame = _frame(np.random.default_rng(14))
+        maps = fit_source(frame, 5).full
+        again = StrataMaps.from_document(maps.document())
+        keys = [frame.keys[k] for k in frame.key_index[:50]]
+        assert np.array_equal(
+            apply_maps(maps, keys, frame.scores[:50])[0],
+            apply_maps(again, keys, frame.scores[:50])[0],
+        )
+        unseen = StratumKey("LK", "BPO", "ours", "truth", "experimental", "none")
+        values, fallback = apply_maps(again, [unseen], np.array([0.5]))
+        assert fallback == 1 and values[0] == pytest.approx(maps.source_map(np.array([0.5]))[0])
+
+    def test_a_value_no_fitting_row_held_is_named(self) -> None:
+        frame = _frame(np.random.default_rng(15))
+        maps = fit_source(frame, 5).full
+        new = StratumKey("NK", "BPO", "ours", "truth", "uniref_neighbour", "30-60")
+        assert unseen_values(seen_values(maps.plan.keys), [new]) == {
+            "route": ["uniref_neighbour"],
+            "band": ["30-60"],
+        }
+
+    def test_a_monotone_map_per_cell_keeps_each_cells_exact_best_f(self) -> None:
+        rng = np.random.default_rng(16)
+        scores = rng.random(500)
+        labels = (rng.random(500) < scores).astype(float)
+
+        def best_f(s: np.ndarray) -> float:
+            order = np.argsort(-s, kind="stable")
+            hits = np.cumsum(labels[order])
+            ranked = s[order]
+            ends = np.r_[np.flatnonzero(ranked[1:] != ranked[:-1]), ranked.size - 1]
+            return float(np.max(2 * hits[ends] / (ends + 1 + labels.sum())))
+
+        assert best_f(scores) == pytest.approx(best_f(scores**3 * 0.5 + 0.1))
+
+
+def test_a_fold_model_without_training_rows_knows_nothing() -> None:
+    keys = (StratumKey("PK", "MFO", "ours", "*", "*", "*"),)
+    frame = SourceFrame(
+        "ours",
+        keys,
+        np.zeros(3, dtype=np.int64),
+        np.array([0.2, 0.6, 0.9]),
+        np.array([2, 2, 2]),
+        np.ones(3, bool),
+        np.array([0.0, 1.0, 1.0]),
+        np.array(["P1", "P1", "P1"], dtype=object),
+    )
+    fitted = fit_source(frame, 5)
+    assert fitted.out_of_fold.tolist() == [0.0, 0.0, 0.0]
+    assert fitted.source_mapped == 3 and fitted.nested.fold_fits[2].training_rows == 0
