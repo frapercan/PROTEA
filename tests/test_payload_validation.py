@@ -653,9 +653,39 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             ],
             "strata": ["source"],
             "folds": {"count": 5, "seed": "ladder-folds-1"},
-            "information_accretion_set_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
         },
         ("strata",),
+    ),
+    # One information-accretion set per fitting window, each window once.
+    (
+        "fit_regime_calibration",
+        FitRegimeCalibrationPayload,
+        {
+            "name": "ladder-toy-reading",
+            "fit_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {
+                        "prediction_sets": {
+                            "4228a366-3dc4-4c30-b4a4-287482a59edf": (
+                                "6ab4cbfd-711d-432f-be6c-2ad1738cd438"
+                            )
+                        }
+                    },
+                }
+            ],
+            "strata": ["cell"],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "7bc4cbfd-711d-432f-be6c-2ad1738cd438": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        (),
     ),
     (
         "apply_regime_calibration",
@@ -682,7 +712,9 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
                 }
             ],
             "folds": {"count": 5, "seed": "ladder-folds-1"},
-            "information_accretion_set_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
         },
         (),
     ),

@@ -4,8 +4,10 @@ One shape for every fit: a ``name`` for its weights, the fitting windows, the
 ``sources`` it reads (each by ``label`` and ``kind``, with the inputs of each window:
 one prediction set per fitting window for an unfitted source, or a lower level's
 out-of-fold artifact by its weights and the label inside them), the shared ``folds``
-(``count`` and ``seed``) and the information-accretion set the out-of-fold grids are
-weighted by. One shape for every apply: the weights applied
+(``count`` and ``seed``) and, per fitting window, the information-accretion set its
+out-of-fold grid is weighted by (``information_accretion_set_ids``): one table per
+window, computed on the window's own graph from a corpus dated at or before its
+start. One shape for every apply: the weights applied
 (``calibration_weights_id``), the window applied to and its ``inputs`` by label.
 """
 
@@ -121,7 +123,7 @@ class _FitPayload(ProteaPayload, frozen=True):
     fit_windows: Annotated[list[str], Field(min_length=1)]
     sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
     folds: Folds
-    information_accretion_set_id: str
+    information_accretion_set_ids: Annotated[dict[str, str], Field(min_length=1)]
 
     @field_validator("name")
     @classmethod
@@ -141,14 +143,23 @@ class _FitPayload(ProteaPayload, frozen=True):
     def _distinct_sources(cls, value: list[SourceDeclaration]) -> list[SourceDeclaration]:
         return _distinct_labels(value)
 
-    @field_validator("information_accretion_set_id")
+    @field_validator("information_accretion_set_ids")
     @classmethod
-    def _ia_uuid(cls, value: str) -> str:
-        return _uuid(value, "information_accretion_set_id")
+    def _ia_uuids(cls, value: dict[str, str]) -> dict[str, str]:
+        return {
+            _uuid(window, "a fitting window"): _uuid(ia_set, f"the accretion set of {window}")
+            for window, ia_set in value.items()
+        }
 
     def check_inputs(self) -> None:
-        """Each source's sets name exactly the fitting windows."""
+        """Each source's sets, and the accretion sets, name exactly the fitting windows."""
         windows = set(self.fit_windows)
+        weighted = set(self.information_accretion_set_ids)
+        if weighted != windows:
+            raise ValueError(
+                f"information_accretion_set_ids names windows {sorted(weighted)}, and the fit "
+                f"reads {sorted(windows)}: one accretion set per fitting window"
+            )
         for source in self.sources:
             sets = source.fit_inputs.prediction_sets
             if sets is not None and set(sets) != windows:

@@ -46,6 +46,7 @@ from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     FitWindow,
     Instance,
+    accretion_sets,
     fit_instance,
     fit_window,
     fitting_windows,
@@ -108,13 +109,14 @@ def window_scores(artifact: pa.Table, window: str) -> dict[tuple[str, str], floa
 
 @dataclass(frozen=True)
 class MaximumContext:
-    """What every step of one rung-8 fit reads."""
+    """What every step of one rung-8 fit reads, and what it records of each accretion set."""
 
     p: FitCalibratedMaximumPayload
     fits: list[FitWindow]
     instance: Instance
     subs: dict[str, LowerLevel]
     store: Any
+    accretion: dict[str, dict[str, Any]]
 
 
 def homology_set(ctx: MaximumContext, window: str) -> str:
@@ -275,6 +277,7 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
         "fit_windows": sorted(p.fit_windows),
+        "information_accretion_sets": ctx.accretion,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
         "read_weights": [
@@ -310,16 +313,17 @@ class FitCalibratedMaximumOperation:
     ) -> OperationResult:
         p = FitCalibratedMaximumPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
+        accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count)
         store = records.calibration_store()
         subs = sub_sources(session, store, p, instance)
         with tempfile.TemporaryDirectory(prefix="protea_maximum_") as tmp:
             root = Path(tmp)
             fits = [
-                fit_window(session, w, root / str(w.id), p.information_accretion_set_id, emit)
+                fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
-            ctx = MaximumContext(p, fits, instance, subs, store)
+            ctx = MaximumContext(p, fits, instance, subs, store, accretion)
             parts = [window_part(session, ctx, fit) for fit in fits]
             fitted, rows, fitting, block, tables = fit_rule(ctx, parts, root / "grids")
             windows_record = [

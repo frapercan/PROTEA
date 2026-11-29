@@ -18,9 +18,10 @@ restoration counts; per window, the t0 category's disagreement with the evaluato
 and the pairs no source proposes for (the recall gap). The fitted method pins the
 weights and every lower level it read, at the instance of its latest fitting window.
 
-It refuses before fitting: a window that is not a fitting window, an input set the
-leakage guard cannot certify on its window, a lower level fitted on other windows or
-under another fold assignment.
+It refuses before fitting: a window that is not a fitting window, an
+information-accretion set not computed on its window's graph or counted on a corpus
+later than its start, an input set the leakage guard cannot certify on its window, a
+lower level fitted on other windows or under another fold assignment.
 """
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     FitWindow,
     Instance,
+    accretion_sets,
     fit_instance,
     fit_window,
     fitting_windows,
@@ -150,7 +152,8 @@ class FitContext:
     """What every step of one fit reads: its payload, windows, instance and lower levels.
 
     ``readers`` holds one attribute reader per window, shared by every source, so a
-    cut's homology hits are streamed once per window.
+    cut's homology hits are streamed once per window; ``accretion`` what the fit
+    records of each window's information-accretion set.
     """
 
     p: FitRegimeCalibrationPayload
@@ -158,6 +161,7 @@ class FitContext:
     instance: Instance
     lower: dict[str, LowerLevel]
     readers: dict[str, AttributeReader]
+    accretion: dict[str, dict[str, Any]]
 
 
 def source_slices(session: Session, ctx: FitContext, source: SourceDeclaration) -> SourceSlices:
@@ -256,6 +260,7 @@ def document(ctx: FitContext, sources: dict[str, Any], windows: list[Any]) -> di
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
         "fit_windows": sorted(p.fit_windows),
+        "information_accretion_sets": ctx.accretion,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
         "windows": windows,
@@ -295,6 +300,7 @@ class FitRegimeCalibrationOperation:
     ) -> OperationResult:
         p = FitRegimeCalibrationPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
+        accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count)
         certify_inputs(session, p.sources, windows)
         store = records.calibration_store()
@@ -302,13 +308,13 @@ class FitRegimeCalibrationOperation:
         with tempfile.TemporaryDirectory(prefix="protea_calibration_") as tmp:
             root = Path(tmp)
             fits = [
-                fit_window(session, w, root / str(w.id), p.information_accretion_set_id, emit)
+                fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
             readers = {
                 str(f.window.id): AttributeReader(session, f.side, p.identity, store) for f in fits
             }
-            ctx = FitContext(p, fits, instance, lower, readers)
+            ctx = FitContext(p, fits, instance, lower, readers, accretion)
             slices = [source_slices(session, ctx, s) for s in p.sources]
             sources: dict[str, Any] = {}
             tables: list[pa.Table] = []

@@ -8,7 +8,9 @@ with experimental rows). Each photo has its own ontology snapshot over the terms
 local store) and its self scores. Four windows open on them: 160 to 194, 177 to 205 and
 194 to 211 (role ``training``, the fitting windows) and 211 to 227 (role
 ``validation``, the selection window). Every window holds the same truth (each target
-gains biological-process terms only), declares its targets and places them.
+gains biological-process terms only), declares its targets, places them and has its
+information-accretion set: a table on its own graph counted on its opening corpus,
+stored as a local file.
 
 The targets' folds under the ladder's seed (:data:`FOLDS`) cover four of the five folds,
 and every target's candidate rows in biological process hold both a gained and a
@@ -45,6 +47,9 @@ from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.homology_self_scores import HomologySelfScores
 from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
+from protea.infrastructure.orm.models.annotation.information_accretion_set import (
+    InformationAccretionSet,
+)
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.annotation.window_placement import (
     WindowPlacement,
@@ -121,7 +126,9 @@ class CalibrationWorld:
     fitting: list[EvaluationSet]
     selection: EvaluationSet
     store: LocalFsArtifactStore
+    root: Path
     term_ids: dict[int, dict[str, int]] = field(default_factory=dict)
+    accretion: dict[str, str] = field(default_factory=dict)
 
     @property
     def windows(self) -> list[EvaluationSet]:
@@ -129,6 +136,10 @@ class CalibrationWorld:
 
     def fit_window_ids(self) -> list[str]:
         return [str(w.id) for w in self.fitting]
+
+    def fit_accretion(self) -> dict[str, str]:
+        """The fitting windows' information-accretion sets, by window: a fit's weighting."""
+        return {window: self.accretion[window] for window in self.fit_window_ids()}
 
 
 def _members() -> list[Any]:
@@ -342,6 +353,42 @@ def _place(
     )
 
 
+#: The information accretion of every term: the roots carry none.
+ROOTS = frozenset({"GO:0008150", "GO:0003674", "GO:0005575"})
+
+
+def accretion_tsv() -> str:
+    return "".join(f"{t}\t{0.0 if t in ROOTS else 1.5}\n" for t in TERMS)
+
+
+def add_accretion_set(
+    session: Session, snapshot_id: Any, corpus_id: Any, root: Path, regime: str = "lafa"
+) -> InformationAccretionSet:
+    """An information-accretion table on ``snapshot_id`` counted on ``corpus_id``, as a file."""
+    body = accretion_tsv().encode()
+    path = root / f"ia-{snapshot_id}-{corpus_id}-{regime}.tsv"
+    path.write_bytes(body)
+    row = InformationAccretionSet(
+        ontology_snapshot_id=snapshot_id,
+        annotation_set_id=corpus_id,
+        evidence_regime=regime,
+        evidence_codes=["EXP", "IDA", "IPI", "IMP"],
+        artifact_uri=f"file://{path}",
+        content_sha256=_sha256(body),
+        term_count=len(TERMS),
+        nonzero_count=len(TERMS) - len(ROOTS),
+        annotation_count=len(ROWS),
+        protein_count=len(DONORS),
+        propagated_pairs=len(ROWS),
+        ia_max=1.5,
+        ia_mean=1.0,
+        description="The information accretion of the toy ontology.",
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
 def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
     """Every photo, window, table, placement and target set, committed."""
     store = LocalFsArtifactStore(root / "store")
@@ -358,19 +405,26 @@ def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
         tables[cut] = _homology(session, photo, store, hits)
         photos[cut] = photo
     windows: list[EvaluationSet] = []
+    accretion: dict[str, str] = {}
     for start, end in (*FITTING, SELECTION):
         role = "validation" if (start, end) == SELECTION else "training"
-        window = _window(session, photos[start], end, role, store, root)
+        photo = photos[start]
+        window = _window(session, photo, end, role, store, root)
         _declare_targets(session, window)
         identity = 95.0 if (start, end) == SELECTION else 80.0
-        _place(session, window, photos[start], tables[start], identity)
+        _place(session, window, photo, tables[start], identity)
+        ia_set = add_accretion_set(
+            session, photo.ontology_snapshot_id, photo.annotation_set_id, root
+        )
+        accretion[str(window.id)] = str(ia_set.id)
         windows.append(window)
     session.commit()
-    return CalibrationWorld(photos, windows[:-1], windows[-1], store, term_ids)
+    return CalibrationWorld(photos, windows[:-1], windows[-1], store, root, term_ids, accretion)
 
 
 __all__ = [
     "COUNT",
+    "ROOTS",
     "DONORS",
     "FITTING",
     "FITTING_HITS",
@@ -384,6 +438,8 @@ __all__ = [
     "TARGETS",
     "TERMS",
     "CalibrationWorld",
+    "accretion_tsv",
+    "add_accretion_set",
     "make_calibration_world",
     "md5",
 ]

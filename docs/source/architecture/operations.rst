@@ -2701,8 +2701,11 @@ Payload fields
      - ``isotonic``; ``adjacent_out_of_fold_brier``.
    * - ``folds``
      - ``count`` (5) and ``seed`` (``ladder-folds-1`` for instance 211).
-   * - ``information_accretion_set_id``
-     - The weights the out-of-fold grids are scored with.
+   * - ``information_accretion_set_ids``
+     - Per fitting window, the information-accretion set its out-of-fold grid is weighted
+       by: computed on the window's own graph (its pivot) from a corpus dated at or
+       before its start, or refused. The document records each set, and two candidates of
+       a choice are comparable only under the same sets.
 
 
 apply_regime_calibration
@@ -2742,7 +2745,7 @@ into the declared threshold per cell. The document records the per-cell maps and
 shift, the mix's alpha per fold, and the share of rows each sub-source wins per cell.
 
 Payload fields: ``name``, ``fit_windows``, ``sources`` (as ``fit_regime_calibration``'s,
-through ``out_of_fold_weights_id``), ``rule``, ``folds``, ``information_accretion_set_id``.
+through ``out_of_fold_weights_id``), ``rule``, ``folds``, ``information_accretion_set_ids``.
 
 
 apply_calibrated_maximum

@@ -7,7 +7,8 @@ reference first. Each candidate's fitting-window image is read from its weights:
 pooled out-of-fold calibrated ``f_micro_w`` at its own declared threshold, per
 evaluator cell, rendered to four decimals (an unfitted candidate's reading, a fitted
 candidate's own fit). Every candidate must have been fitted on the same fitting
-windows under the same fold assignment, or their images are not comparable. The pick
+windows under the same fold assignment, weighted by the same information-accretion
+set per window, or their images are not comparable. The pick
 (:func:`protea.core.operating_point.choice.pick_on_images`) and its table are the
 job's result.
 
@@ -65,21 +66,26 @@ def candidate_image(
     registered = records.read_fit(session, store, candidate.weights_id, IMAGE_KINDS)
     entry = image_entry(registered.document, candidate)
     cells = {cell: float(v["f_micro_w_rendered"]) for cell, v in (entry.get("cells") or {}).items()}
+    document = registered.document
     frame = {
-        "fit_windows": sorted(registered.document.get("fit_windows") or []),
-        "fold_digest": (registered.document.get("fold_assignment") or {}).get("digest"),
-        "th_step": registered.document.get("th_step"),
+        "fit_windows": sorted(document.get("fit_windows") or []),
+        "fold_digest": (document.get("fold_assignment") or {}).get("digest"),
+        "th_step": document.get("th_step"),
+        "information_accretion_sets": {
+            window: found.get("id")
+            for window, found in sorted((document.get("information_accretion_sets") or {}).items())
+        },
     }
     return CandidateImage(candidate.label, cells), frame
 
 
 def refuse_incomparable(frames: dict[str, dict[str, Any]]) -> None:
-    """Every candidate fitted on the same windows under the same folds and grid."""
+    """Every candidate fitted on the same windows, folds, grid and accretion set per window."""
     distinct = {repr(sorted(f.items())) for f in frames.values()}
     if len(distinct) > 1:
         raise CalibrationRefused(
-            f"the candidates were fitted on different windows, folds or grids ({frames}); their "
-            "fitting-window images are not comparable"
+            f"the candidates were fitted on different windows, folds, grids or accretion sets "
+            f"({frames}); their fitting-window images are not comparable"
         )
 
 

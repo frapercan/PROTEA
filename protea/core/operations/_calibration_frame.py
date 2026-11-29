@@ -27,7 +27,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from protea.core import lafa_frame
-from protea.core._evaluation_leakage import frame_of
+from protea.core._evaluation_leakage import _release, frame_of
 from protea.core.calibration.folds import FoldAssignment, fold_assignment, instance_photos
 from protea.core.contracts.method import InstanceCut
 from protea.core.contracts.operation import EmitFn
@@ -46,6 +46,9 @@ from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.annotation.information_accretion_set import (
+    InformationAccretionSet,
+)
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 
 #: The window role a fit reads: the fitting windows.
@@ -101,6 +104,48 @@ def fitting_windows(session: Session, ids: Sequence[str]) -> list[EvaluationSet]
             )
     ends = {str(w.id): _end_release(session, w) for w in windows}
     return sorted(windows, key=lambda w: (ends[str(w.id)], str(w.id)))
+
+
+def accretion_sets(
+    session: Session, windows: Sequence[EvaluationSet], ids: dict[str, str]
+) -> dict[str, dict[str, Any]]:
+    """Each fitting window's information-accretion set, refused unless the window may read it.
+
+    A window's out-of-fold grid is weighted by a table computed on the window's own
+    graph (its pivot) from a corpus dated at or before the window's start: a table
+    counted on a later corpus would weigh the window's terms by what was learnt after
+    its t0. Returns what the fit records of each set, by window.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for eset in windows:
+        window = str(eset.id)
+        row = session.get(InformationAccretionSet, uuid.UUID(ids[window]))
+        if row is None:
+            raise CalibrationRefused(f"window {window}: accretion set {ids[window]} is not stored")
+        if row.ontology_snapshot_id != eset.pivot_snapshot_id:
+            raise CalibrationRefused(
+                f"window {window}: accretion set {row.id} was computed on ontology snapshot "
+                f"{row.ontology_snapshot_id}, and the window is evaluated on its pivot "
+                f"{eset.pivot_snapshot_id}; a window's grid is weighted by a table of its own graph"
+            )
+        start = _release(session, eset.old_annotation_set_id)
+        counted = _release(session, row.annotation_set_id)
+        if start is None or counted is None or counted > start:
+            raise CalibrationRefused(
+                f"window {window}: accretion set {row.id} counts corpus {row.annotation_set_id} "
+                f"(release {counted}), and the window starts at release {start}; a window's grid "
+                "is weighted by a corpus dated at or before its start"
+            )
+        found[window] = {
+            "id": str(row.id),
+            "content_sha256": row.content_sha256,
+            "ontology_snapshot_id": str(row.ontology_snapshot_id),
+            "annotation_set_id": str(row.annotation_set_id),
+            "corpus_release": counted,
+            "evidence_regime": row.evidence_regime,
+            "cohort": row.cohort,
+        }
+    return found
 
 
 def _end_release(session: Session, eset: EvaluationSet) -> int:
@@ -293,6 +338,7 @@ __all__ = [
     "FitWindow",
     "Instance",
     "WindowSide",
+    "accretion_sets",
     "apply_side",
     "aspect_of_terms",
     "benchmark_pairs",

@@ -2,9 +2,10 @@
 
 On the world of ``tests/helpers/calibration_world.py`` (three fitting windows of
 LAFA's frame and the selection window, nine targets in the no-knowledge category, their
-truth in a local store), term frequency and a homology vote are written on every
-window, readings and regime calibrations are fitted on the fitting windows and applied
-on the selection window:
+truth in a local store, each window's information-accretion set a local file), term
+frequency and a homology vote are written on every window, readings and regime
+calibrations are fitted on the fitting windows (each weighted by its own accretion set,
+read and checked as an evaluation reads it) and applied on the selection window:
 
 - a fit registers ``regime_calibration`` weights whose document declares a threshold
   per cell, records the fold assignment drawn over the instance's photos, keeps the
@@ -14,7 +15,8 @@ on the selection window:
   window's truth unreachable it writes the same rows; its set names the method, its
   input and the targets;
 - the leakage guard follows a set's inputs; a fit refuses a window that is not a
-  fitting window; ``pick_on_fitting_windows`` keeps the reference when no candidate
+  fitting window, and an accretion set of another graph or counted after its window's
+  start; ``pick_on_fitting_windows`` keeps the reference when no candidate
   gains, and a confirmation of such a pick is refused; the identity gate and the
   coverage guarantee complete a stack; a homology vote is keyed by its best donor's
   route and band, and a band no fitting window held is refused on the apply.
@@ -63,6 +65,7 @@ from tests.helpers.calibration_world import (
     SEED,
     TARGETS,
     CalibrationWorld,
+    add_accretion_set,
     make_calibration_world,
 )
 from tests.helpers.cut_photos import make_job
@@ -81,11 +84,6 @@ def _obo() -> str:
         lines += [f"is_a: {parent}" for parent in parents]
         blocks.append("\n".join(lines) + "\n")
     return "\n".join(blocks)
-
-
-def _ia() -> str:
-    roots = {"GO:0008150", "GO:0003674", "GO:0005575"}
-    return "".join(f"{t}\t{0.0 if t in roots else 1.5}\n" for t in TERMS)
 
 
 @pytest.fixture()
@@ -108,18 +106,12 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calib
         path.write_text(_obo())
         return str(path)
 
-    def ia(tmpdir: str, *_args: Any) -> str:
-        path = Path(tmpdir) / "ia.tsv"
-        path.write_text(_ia())
-        return str(path)
-
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
     monkeypatch.setattr(term_frequency, "artifact_store", lambda: built.store)
     monkeypatch.setattr(homology, "artifact_store", lambda: built.store)
     monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
     monkeypatch.setattr(records, "calibration_store", lambda: built.store)
     monkeypatch.setattr(frame, "resolve_obo", obo)
-    monkeypatch.setattr(frame, "resolve_ia_file", ia)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     return built
 
@@ -183,6 +175,7 @@ def _fit(
     sources: list[dict[str, Any]],
     strata: list[str],
     name: str,
+    accretion: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     payload = {
         "name": name,
@@ -190,7 +183,7 @@ def _fit(
         "sources": sources,
         "strata": strata,
         "folds": {"count": 5, "seed": SEED},
-        "information_accretion_set_id": str(uuid.uuid4()),
+        "information_accretion_set_ids": accretion or world.fit_accretion(),
         "_job_id": str(make_job(pg, "fit_regime_calibration")),
     }
     result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
@@ -199,12 +192,17 @@ def _fit(
 
 
 def _reading(
-    pg: Session, world: CalibrationWorld, sets: dict[str, str], label: str, name: str
+    pg: Session,
+    world: CalibrationWorld,
+    sets: dict[str, str],
+    label: str,
+    name: str,
+    accretion: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """An arm's reading: one source, the cell as its only key."""
     fit_inputs = {"prediction_sets": _fitting(world, sets)}
     source = {"label": label, "kind": "prior", "fit_inputs": fit_inputs}
-    return _fit(pg, world, [source], ["cell"], name)
+    return _fit(pg, world, [source], ["cell"], name, accretion)
 
 
 def _apply(
@@ -275,6 +273,13 @@ def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
     assert any(f"model_weights:{weights.id}" in (pin.refs or []) for pin in method.pins)
     assert [w["benchmark_pairs"] for w in document["windows"]] == [len(TARGETS)] * 3
     assert all("t0_category_disagreement" in w for w in document["windows"])
+    # Each fitting window's grid was weighted by its own accretion set, counted on its
+    # opening corpus and computed on its own graph.
+    accretion = document["information_accretion_sets"]
+    assert {w: found["id"] for w, found in accretion.items()} == world.fit_accretion()
+    opening = {str(w.id): w.old_annotation_set_id for w in world.fitting}
+    assert all(found["annotation_set_id"] == str(opening[w]) for w, found in accretion.items())
+    assert [accretion[w]["corpus_release"] for w in world.fit_window_ids()] == [160, 177, 194]
 
 
 @pytest.mark.integration
@@ -360,10 +365,29 @@ def test_a_fit_refuses_a_window_that_is_not_a_fitting_window(
         ],
         "strata": ["cell"],
         "folds": {"count": 5, "seed": SEED},
-        "information_accretion_set_id": str(uuid.uuid4()),
+        "information_accretion_set_ids": world.accretion,
     }
     with pytest.raises(CalibrationRefused, match="role 'validation'"):
         FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet)
+
+
+@pytest.mark.integration
+def test_a_window_is_weighted_by_an_accretion_set_of_its_graph_counted_by_its_start(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    first, second = world.fitting[0], world.fitting[1]
+    later = add_accretion_set(
+        pg, first.pivot_snapshot_id, second.old_annotation_set_id, world.root, "late"
+    )
+    pg.commit()
+    weighting = {**world.fit_accretion(), str(first.id): str(later.id)}
+    with pytest.raises(CalibrationRefused, match="release 177.*starts at release 160"):
+        _reading(pg, world, sets, "term-frequency", "toy-reading-late", weighting)
+    pg.rollback()
+    other_graph = {**world.fit_accretion(), str(first.id): world.accretion[str(second.id)]}
+    with pytest.raises(CalibrationRefused, match="table of its own graph"):
+        _reading(pg, world, sets, "term-frequency", "toy-reading-other-graph", other_graph)
 
 
 @pytest.mark.integration
@@ -433,7 +457,7 @@ def _maximum(
         "fit_windows": world.fit_window_ids(),
         "sources": sources,
         "folds": {"count": 5, "seed": SEED},
-        "information_accretion_set_id": str(uuid.uuid4()),
+        "information_accretion_set_ids": world.fit_accretion(),
     }
     result = FitCalibratedMaximumOperation().execute(pg, payload, emit=_quiet).result
     pg.commit()
