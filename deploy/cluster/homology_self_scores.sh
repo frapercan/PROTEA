@@ -11,8 +11,10 @@
 # "full", or a number of queries of the first photo to align and check against an
 # easy-search of the same queries in that photo's bank, self hits kept: the two bit scores
 # must be equal. A sampled manifest says "measurement" and the platform does not load it.
-# Each cut's manifest says complete, measurement or refused (exit 3 when refused, 2 when a
-# pass refuses its inputs, 4 when the sampled check finds a bit score that differs).
+# Each cut's manifest says complete, measurement or refused, and the log names each. The job
+# logs HOMOLOGY_SELF_SCORES_BUILT only when every pass exited 0; otherwise it exits with the
+# first failing pass's code (4 when the sampled check finds a bit score that differs, 3 when a
+# manifest is refused, 2 when a pass refuses its inputs).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -47,6 +49,14 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 threads=${SLURM_CPUS_PER_TASK:-8}
 stage() { "$PY" -m protea.core.homology.self_scores "$@"; }
+# The manifest pass's outcome in words: the status a manifest records (complete, measurement
+# or refused) when the pass exited 0 or 3, which it does once every manifest is written;
+# "failed" otherwise.
+manifest_status() {  # EXIT MANIFEST
+  case $1 in 0|3) ;; *) echo failed; return ;; esac
+  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+    "$2" 2>/dev/null || echo unreadable
+}
 log "start self scores, $# photos, sample $SAMPLE, code $REV on $(hostname), $threads threads"
 t=$(date +%s)
 stage prepare "${photos[@]}" --out "$OUT" "${sample[@]}"
@@ -59,16 +69,25 @@ if [ "$SAMPLE" != "full" ]; then
   set +e
   stage check --out "$OUT" --mmseqs "$MMSEQS" --threads "$threads" --tmp "$TMP"; checked=$?
   set -e
-  log "check pass in $(( $(date +%s) - t )) s, exit $checked (0 every bit score equal, 4 some differ)"
+  case $checked in
+    0) said="every bit score equal" ;;
+    4) said="some bit scores differ" ;;
+    *) said="failed" ;;
+  esac
+  log "check pass in $(( $(date +%s) - t )) s, exit $checked ($said)"
 fi
 set +e
 stage manifest --out "$OUT" --revision "$REV"; rc=$?
 set -e
+statuses=""
 for manifest in "$OUT"/*/self-scores.json; do
-  log "manifest $manifest sha256 $(sha256sum "$manifest" | cut -d' ' -f1)"
+  [ -e "$manifest" ] || continue
+  status=$(manifest_status "$rc" "$manifest")
+  case ", $statuses, " in *", $status, "*) ;; *) statuses=${statuses:+$statuses, }$status ;; esac
+  log "manifest $manifest status $status sha256 $(sha256sum "$manifest" | cut -d' ' -f1)"
 done
-log "manifest exit $rc (0 complete or measurement, 3 refused)"
+log "manifest exit $rc (${statuses:-no manifest written})"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 [ "$checked" -eq 0 ] || exit "$checked"
+[ "$rc" -eq 0 ] || exit "$rc"
 log "HOMOLOGY_SELF_SCORES_BUILT $OUT"
-exit "$rc"

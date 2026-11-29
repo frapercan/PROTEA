@@ -32,6 +32,13 @@ RUN=${SLURM_JOB_ID:-$$}
 # The pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-6600}
 bank() { "$PY" -m protea.core.embedding_bank.build "$@"; }
+# The manifest pass's outcome in words: the status its manifest records (complete or refused)
+# when it exited 0 or 3, which it does once the manifest is written; "failed" otherwise.
+manifest_status() {  # EXIT MANIFEST
+  case $1 in 0|3) ;; *) echo failed; return ;; esac
+  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+    "$2" 2>/dev/null || echo unreadable
+}
 log "start $MODE, config $CONFIG, code $REV on $(hostname) ${CUDA_VISIBLE_DEVICES:+card $CUDA_VISIBLE_DEVICES}"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
@@ -48,7 +55,14 @@ case "$MODE" in
   *) log "REFUSED: unknown mode $MODE"; rc=2 ;;
 esac
 set -e
-log "$MODE exit $rc in $(( $(date +%s) - t )) s (0 done, 2 refused, 3 manifest refused, 4 stopped for time)"
+case "$MODE:$rc" in
+  *:2) said="refused" ;;
+  manifest:*) said=$(manifest_status "$rc" "$BANK/bank-$CONFIG.json") ;;
+  *:0) said="done" ;;
+  *:4) said="stopped for time" ;;
+  *) said="failed" ;;
+esac
+log "$MODE exit $rc in $(( $(date +%s) - t )) s ($said)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 log "BANK_${MODE^^}_EXIT $rc"
 exit "$rc"

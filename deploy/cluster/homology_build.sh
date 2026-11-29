@@ -9,8 +9,10 @@
 # MMSEQS is the static MMseqs2 binary, fetched on the login node from the release the
 # record pins, and it must hash to MMSEQS_SHA256 before it runs. SAMPLE (optional) keeps
 # that many queries for the measured first job; its manifest says "measurement" and the
-# platform does not load it. The manifest says complete, measurement or refused (the
-# build exits 3 when refused, 2 when a pass refuses its inputs).
+# platform does not load it. The manifest says complete, measurement or refused, and the
+# log names which. The job logs HOMOLOGY_BUILT only when every pass exited 0; otherwise it
+# exits with the first failing pass's code (3 when the manifest is refused, 2 when a pass
+# refuses its inputs).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -38,6 +40,14 @@ threads=${SLURM_CPUS_PER_TASK:-8}
 split=""
 [ -n "${SLURM_MEM_PER_NODE:-}" ] && split="$(( SLURM_MEM_PER_NODE * 7 / 10 ))M"
 build() { "$PY" -m protea.core.homology.build "$@"; }
+# The manifest pass's outcome in words: the status its manifest records (complete, measurement
+# or refused) when it exited 0 or 3, which it does once the manifest is written; "failed"
+# otherwise.
+manifest_status() {  # EXIT MANIFEST
+  case $1 in 0|3) ;; *) echo failed; return ;; esac
+  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+    "$2" 2>/dev/null || echo unreadable
+}
 log "start homology build, photo $PHOTO, code $REV on $(hostname), $threads threads"
 t=$(date +%s)
 build prepare --photo "$PHOTO" --out "$OUT" ${SAMPLE:+--sample "$SAMPLE"}
@@ -48,6 +58,8 @@ log "search pass in $(( $(date +%s) - t )) s"
 set +e
 build manifest --out "$OUT" --revision "$REV"; rc=$?
 set -e
-log "manifest exit $rc (0 complete or measurement, 3 refused); sha256 $(sha256sum "$OUT/homology.json" | cut -d' ' -f1)"
+status=$(manifest_status "$rc" "$OUT/homology.json")
+log "manifest exit $rc ($status); sha256 $(sha256sum "$OUT/homology.json" | cut -d' ' -f1)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+[ "$rc" -eq 0 ] || exit "$rc"
 log "HOMOLOGY_BUILT $OUT"
