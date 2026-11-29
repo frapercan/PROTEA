@@ -96,22 +96,51 @@ def _progress(label: str, total: int, seconds: float, done: bool = False) -> Non
     )
 
 
+class _LineStarts:
+    """The lines of a stream that start with each prefix, counted chunk by chunk.
+
+    A line starts after a newline (or at the stream's start), so each prefix is
+    searched as a newline followed by it, in the chunk and across its boundary
+    with the previous one; no line is read twice and none is missed.
+    """
+
+    def __init__(self, prefixes: Sequence[str]) -> None:
+        self.patterns = {prefix: b"\n" + prefix.encode() for prefix in prefixes}
+        self.counts = dict.fromkeys(prefixes, 0)
+        self.width = max((len(pattern) for pattern in self.patterns.values()), default=1) - 1
+        self.tail = b"\n"  # the stream starts a line
+
+    def feed(self, block: bytearray, count: int) -> None:
+        """The first ``count`` bytes of ``block``, the next chunk of the stream."""
+        for prefix, pattern in self.patterns.items():
+            reach = len(pattern) - 1  # an occurrence across the boundary starts in the tail
+            edge = self.tail[-reach:] + bytes(block[: min(reach, count)])
+            self.counts[prefix] += block.count(pattern, 0, count) + edge.count(pattern)
+        if count >= self.width:
+            self.tail = bytes(block[count - self.width : count])
+        else:
+            self.tail = (self.tail + bytes(block[:count]))[-self.width :]
+
+
 def metered_copy(
     sources: Sequence[Path],
     label: str,
     every: float = PROGRESS_SECONDS,
     digests: Mapping[str, Path] | None = None,
-    out: int = 1,
+    line_prefixes: Sequence[str] = (),
+    line_counts: Path | None = None,
 ) -> dict[str, Any]:
-    """Copy ``sources`` in order (standard input when there is none) to the descriptor ``out``.
+    """Copy ``sources`` in order (standard input when there is none) to standard output.
 
     Every byte is counted and hashed with each of ``digests`` (``md5``, ``sha256``),
-    whose hexadecimal value is written to its file once the last byte has passed: a
-    copy cut short writes none. ``label``'s bytes and rate go to
-    standard error every ``every`` seconds and at the end. Returns the bytes, the
-    seconds and the digests.
+    whose hexadecimal value is written to its file once the last byte has passed,
+    and the lines that start with each of ``line_prefixes`` are counted, the counts
+    written as JSON to ``line_counts`` at the same moment: a copy cut short writes
+    none of them. ``label``'s bytes and rate go to standard error every ``every``
+    seconds and at the end. Returns the bytes, the seconds, the digests and the counts.
     """
     hashes = {name: hashlib.new(name, usedforsecurity=False) for name in digests or {}}
+    starts = _LineStarts(line_prefixes)
     block = bytearray(_COPY_BLOCK)
     view = memoryview(block)
     started = last = time.monotonic()
@@ -128,7 +157,9 @@ def metered_copy(
                 chunk = view[:count]
                 for digest in hashes.values():
                     digest.update(chunk)
-                _write_all(out, chunk)
+                if starts.patterns:
+                    starts.feed(block, count)
+                _write_all(1, chunk)
                 total += count
                 if time.monotonic() - last >= every:
                     last = time.monotonic()
@@ -138,7 +169,9 @@ def metered_copy(
     values = {name: digest.hexdigest() for name, digest in hashes.items()}
     for name, path in (digests or {}).items():
         path.write_text(values[name] + "\n", encoding="ascii")
-    return {"bytes": total, "seconds": round(seconds, 1), **values}
+    if line_counts is not None:
+        write_record(line_counts, starts.counts)
+    return {"bytes": total, "seconds": round(seconds, 1), **values, "line_counts": starts.counts}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -151,10 +184,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     copy.add_argument("--every", type=float, default=PROGRESS_SECONDS)
     for name in _DIGESTS:
         copy.add_argument(f"--{name}", type=Path, default=None, help=f"where the {name} goes")
+    copy.add_argument("--count-lines-starting", action="append", default=[], metavar="PREFIX")
+    copy.add_argument("--line-counts", type=Path, default=None, help="where the counts go")
     args = parser.parse_args(argv)
     digests = {name: path for name in _DIGESTS if (path := getattr(args, name)) is not None}
     try:
-        metered_copy(args.sources, args.label, args.every, digests)
+        metered_copy(
+            args.sources,
+            args.label,
+            args.every,
+            digests,
+            args.count_lines_starting,
+            args.line_counts,
+        )
     except BrokenPipeError:
         # The reader stopped before the end (a refusal): no digest, the status of a SIGPIPE.
         return 141

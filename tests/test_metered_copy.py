@@ -8,6 +8,8 @@ first leaves no digest.
 from __future__ import annotations
 
 import hashlib
+import json
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -73,3 +75,31 @@ def test_a_reader_that_stops_first_or_a_missing_source_leaves_no_digest(tmp_path
     assert stopped.stdout.strip() == "141" and not md5.exists()
     missing = _copy("--label", "a", "--md5", str(md5), str(parts[0]), str(tmp_path / "nowhere"))
     assert missing.returncode == 1 and b"nowhere" in missing.stderr and not md5.exists()
+
+
+def test_the_lines_that_start_with_each_prefix_are_counted_whatever_the_chunks() -> None:
+    from protea.core.file_stage import _LineStarts
+
+    rng = random.Random(3)
+    lines = [
+        rng.choice(["<entry id=", "<sequence ", "<member>", "x<entry id="]) + "a" * rng.randrange(9)
+        for _ in range(500)
+    ]
+    data = ("\n".join(lines) + "\n").encode()
+    want = {p: sum(line.startswith(p) for line in lines) for p in ("<entry id=", "<sequence ")}
+    for _ in range(50):  # the same stream cut at random places, down to one byte a chunk
+        starts = _LineStarts(list(want))
+        cuts = sorted(rng.sample(range(1, len(data)), rng.randrange(1, 200)))
+        for begin, end in zip([0, *cuts], [*cuts, len(data)], strict=True):
+            chunk = bytearray(data[begin:end])
+            starts.feed(chunk, len(chunk))
+        assert starts.counts == want
+
+
+def test_the_copy_writes_its_line_counts_once_every_line_has_passed(tmp_path: Path) -> None:
+    data = b'<entry id="A">\n<sequence n="1">MK</sequence>\n<member>\n<entry id="B">\n'
+    counts = tmp_path / "counts.json"
+    args = ["--label", "lines", "--count-lines-starting", "<entry id=", "--line-counts"]
+    done = _copy(*args, str(counts), "--count-lines-starting", "<sequence ", stdin=data)
+    assert done.returncode == 0 and done.stdout == data
+    assert json.loads(counts.read_text()) == {"<entry id=": 2, "<sequence ": 1}
