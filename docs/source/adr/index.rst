@@ -348,11 +348,11 @@ later revision) or *Superseded* (a named later decision replaces it).
      - Accepted
      - T-PLATFORM
    * - D63
-     - :doc:`The lexicon bank of the photos: the PLM-free arm reads every member sequence through our own lexicon, decoded in the platform <D63-the-lexicon-bank-of-the-photos>`
+     - :doc:`The lexicon bank of the photos: the explainable-units family reads every member sequence through our own lexicon, decoded in the platform <D63-the-lexicon-bank-of-the-photos>`
      - Proposed
      - T-PLATFORM
    * - D64
-     - :doc:`Methods are fitted inside the platform, tuned on 211->227 and decided once on 227->230 <D64-methods-are-fitted-inside-the-platform>`
+     - :doc:`Methods are fitted inside the platform, selected on 211->227 and decided once on 227->230 <D64-methods-are-fitted-inside-the-platform>`
      - Proposed
      - T-PLATFORM
    * - D65

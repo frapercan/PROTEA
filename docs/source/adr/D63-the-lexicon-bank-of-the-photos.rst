@@ -1,21 +1,22 @@
-ADR-D63: The lexicon bank of the photos: the PLM-free arm reads every member sequence through our own lexicon, decoded in the platform
-======================================================================================================================================
+ADR-D63: The lexicon bank of the photos: the explainable-units family reads every member sequence through our own lexicon, decoded in the platform
+==================================================================================================================================================
 
 :Status: Proposed (2026-11-17). The author approved the replication plan with
-         the PLM-free arm first ("Sigamos tus recomendaciones"), whose second
-         step is this bank: port the lexicon's decoding into PROTEA as a file
-         stage, declare the lexicons as label-free weights with a manifest, and
-         compute every member sequence of the photos on the cluster.
+         the explainable-units family first ("Sigamos tus recomendaciones"),
+         whose second step is this bank: port the lexicon's decoding into
+         PROTEA as a file stage, declare the lexicons as label-free weights
+         with a manifest, and compute every member sequence of the photos on
+         the cluster. Amended 2026-11-29 to agree with ADR-D67 and develop.
 :Date: 2026-11-17
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor, phase 4 (representations) for the explainable-units family
 :Depends on: ADR-D62 (the bank pattern: a file stage on the cluster, loaded by
              the platform), ADR-D54 (the model weights registry), ADR-D59 (the
              photos), ADR-D60 (three families on one universe), ADR-D61 (the
-             homology table, the arm's first source)
+             homology table, the explainable-units family's first source)
 
-Context: the arm's representation is a lexicon that lives in the laboratory
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Context: the explainable-units family's representation is a lexicon that lives in the laboratory
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The explainable-units family reads proteins without any language model. Its
 units come from our lexicon: a segmental model, one hidden Markov model per
@@ -26,10 +27,11 @@ principle of the author's ("es imprescindible que el lexico no vea la
 funcion"), on UniRef50 2022_03 representatives and UniRef90 variants: 146.8
 million proteins, three passes, minimising the bits per residue.
 
-Its outputs fed the arm's best clean reading on 211->227: the family map of
-``lexico-93k`` (0.3417) and the fusion of a family map with word fingerprints
-(0.3765). Two lexicons remain, kept as label-free weights when the laboratory
-stores were cleared on 2026-11-15:
+Its outputs fed the laboratory's best explainable readings on its own 211->227
+frame (laboratory numbers, which do not carry over: ADR-D64): the segment family
+map of ``lexico-93k`` (0.3417) and the fusion of a segment family map with word
+fingerprints (0.3765). Two lexicons remain, kept as label-free weights when the
+laboratory stores were cleared on 2026-11-15:
 
 - ``lexico-93k``: step 93,080, held-out bound 3.8200 bits per residue;
 - ``lexico-final``: step 160,640, held-out bound 3.8052 bits per residue.
@@ -68,19 +70,25 @@ saw a function.
 The Triton kernels are exempt from the platform's parameter limit only (their
 arguments are the pointers the launch requires); they keep the length limit,
 each split into jitted pieces. Training stays in the laboratory. The port is
-accepted only on parity: on a
-sample of the bank spread over the lengths, its segments equal the laboratory's
-and its theme masses agree within the tolerance of the kernels. The parity
-record is part of the bank's manifest.
+accepted only on parity: on a seeded random sample of 300 sequences of
+photo 211, its segments equal the laboratory's and its theme masses agree
+within the tolerance of the kernels. The parity record is part of the bank's
+manifest.
 
 **3. Two outputs per lexicon, at full length.** Over the bank's population
 (``sequences.parquet`` of ADR-D62: 2,523,987 member sequences of the six photos,
 with no length cut):
 
-- **the cut:** per segment the sequence md5, start, end and theme, and per
-  residue its theme column, which the column fingerprints read;
+- **the cut:** one row per sequence: its md5, the bits of its best path, its
+  segments (start, end, theme) and every residue's column on that path (the
+  match column, -2 minus the column for an insert, -1 for the background), from
+  which the segment families take each segment's core;
 - **the theme mass:** per protein, the expected residues of each theme over its
   length, a sparse vector over the 32,768 themes (few are active in a protein).
+
+The same stage also cuts a declared UniRef50 sample, the population the segment
+encoder is pretrained on (ADR-D67, decision 3): the cut alone, whose manifest
+says so; ``load_lexicon_bank`` refuses it, and it stays on the cluster.
 
 The two lost lexicons' theme masses are not rebuilt: the theme mass is computed
 with the two kept lexicons.
@@ -103,12 +111,15 @@ before their limit, and a manifest that refuses a missing or changed shard or a
 mix of cards or software. A ``load_lexicon_bank`` operation verifies everything
 again before it writes the row.
 
-**6. What reads it.** The arm's sources are built from the bank by later
-operations of the family, each per photo:
+**6. What reads it.** Later operations read the bank:
 
-- the segment families (MMseqs2 between segments);
-- the column fingerprints and the theme-mass neighbours;
-- the theme and family maps to GO.
+- the segment families (MMseqs2 between segment cores) and the count maps over
+  themes or segment families (ADR-D65);
+- the segment encoder (rung 12b of ADR-D67), pretrained on the cut of a
+  UniRef50 sample, which reads the photos' cut to write its vectors.
+
+The column fingerprints and the theme-mass neighbours are parked as recorded
+research (the author, 2026-11-29), so nothing reads the theme mass yet.
 
 The maps count annotations of the photo at t0 only, so they are fitted per cut
 and never with anything after it.
@@ -116,14 +127,14 @@ and never with anything after it.
 Consequences
 ~~~~~~~~~~~~
 
-- The arm reads proteins at full length. The PLM banks read 1,022 residues at
-  most.
+- The explainable-units family reads proteins at full length. The PLM banks
+  read 1,022 residues at most.
 - The cost is set by measurement, as in ADR-D62. ``lexico-final`` cut a
   92-million-residue frame in 13 minutes on a B200, so the 1,402 million
   residues of the population should take some hours of B200 per lexicon. The
   pilot measures it.
-- The store grows by the shards: the columns take about two bytes per residue
-  per lexicon, and the cut and the theme mass are small next to them.
+- The store grows by the shards: about 430 MiB per lexicon over the photos, the
+  cut and the theme mass together, after compression.
 - The decoder becomes platform code under its gates (size, tests, typing), so
   the port refactors the laboratory's functions rather than copying them.
 

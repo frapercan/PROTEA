@@ -1,12 +1,13 @@
-ADR-D64: Methods are fitted inside the platform, tuned on 211->227 and decided once on 227->230
-===============================================================================================
+ADR-D64: Methods are fitted inside the platform, selected on 211->227 and decided once on 227->230
+==================================================================================================
 
 :Status: Proposed (2026-11-17). It writes down two of the author's decisions of
-         that day. The first is the replication frame: "estamos ajustando todo
-         en 211-227... y la evaluacion decisiva sera 227->230, nos olvidamos de
-         los resultados que obtuvimos... como si estuviera limpio. La decision
-         se toma sobre anterior a 227-230". The second is the plan, whose fourth
-         step is this mechanism ("Sigamos tus recomendaciones").
+         that day. The first is the replication frame: everything is tuned on
+         211->227, and the decisive evaluation is 227->230; every decision is
+         taken before it (the author, 2026-11-17, restated on 2026-11-23). The
+         second is the plan, whose fourth step is this mechanism ("Sigamos tus
+         recomendaciones"). Amended 2026-11-29 to agree with ADR-D67 and
+         develop.
 :Date: 2026-11-17
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor, phases 5 and 6 (methods and the unified evaluation)
@@ -38,14 +39,17 @@ fitted parts:
 Decision
 ~~~~~~~~
 
-**1. A fit is a platform operation of its family.** It takes a ``MethodSpec`` and
-the fit windows by evaluation set id, builds its training set from the universe,
-fits, and declares the result:
+**1. A fit is a platform operation of its family.** It takes its inputs and its
+fitting windows by evaluation set id, derives its ``MethodSpec``, builds its
+training set from the universe, fits, and declares the result:
 
 - the weights in ``model_weights``, with the windows they saw;
 - the ``method`` row, whose id derives from the spec;
 - one ``method_training_window`` row per window (role ``fit``);
 - one ``method_pin`` per weight file, by sha256.
+
+A fit at one cut, such as a count map (ADR-D65), names no window: its instance
+is the cut and it reads labels at t0 only.
 
 The leakage guard refuses a window that ends after the instance's cut before
 anything runs.
@@ -64,11 +68,13 @@ sha256 and is never read from a laboratory file.
   operation verifies (ADR-D60, decision 4).
 - Data sent to the cluster is logged, as for the photos.
 
-**4. Instance 211 is fitted and tuned before anything of 230 exists.**
+**4. Instance 211 is fitted on three windows and selected on 211->227.**
 
 - It fits on 160->194, 177->205 and 194->211.
-- It is read on 211->227 as often as tuning needs. Reading selects; it never
-  fits.
+- It is read on 211->227 to select, never to fit: each comparison with its
+  reference once, under the adoption rule of ADR-D67 (decisions 8 and 9), and
+  each choice among several candidates picked on the fitting windows'
+  out-of-fold readings and confirmed there once (ADR-D67, decision 10).
 - A variant is a new ``MethodSpec``: its recipe differs, so its id differs. It
   is fitted, predicts the targets of 211->227 and is compared with the current
   reference by the evaluator:
@@ -79,21 +85,18 @@ sha256 and is never read from a laboratory file.
 
 - Each comparison is stored as an evaluated exploration (ADR-D55) with its
   verdict. The rule that decides a selection is written before its numbers are
-  read.
+  read. Only the nine cells adopt; identity and length bands are reported and
+  never adopt (ADR-D67, decisions 7 and 9).
 
 **5. One frozen recipe, one decisive read.**
 
-- When the author freezes the recipe, instance 227 is the same spec refit up to
-  227, with 211->227 added as a fit window.
-- It is read on 227->230 exactly once. Every decision is taken before that
-  read.
-- The earlier results on 227->230 (October and the talk) are set aside and
-  never used to decide anything. The window is treated as clean by the
-  author's decision, and the record says that it had been read before.
-- 230 stays outside development until the read. The mark stays at 227. The
-  read goes through a single-read path opened by the author's word, as the
-  October test did. There, the evaluator refuses a second read of the same
-  frame for the same frozen recipe.
+- When the author freezes the recipe, instance 227 refits its rules, not its
+  numbers, on the four windows 160->194, 177->205, 194->211 and 211->227, with
+  every source rebuilt at each window's opening cut (ADR-D67, decision 3).
+- It is read on 227->230 once, the decisive held-out test, by the author's
+  word. Every decision is taken before that read.
+- Nothing from GOA 228 onward enters development before that read; the mark
+  stays at 227.
 
 **6. Fitting needs the author's word.** No fit is launched without it, as for
 every training since October.
@@ -105,9 +108,12 @@ Consequences
   pins and the evaluator's commit. Laboratory numbers do not carry over.
 - Tuning is cheap to repeat and safe from leakage: windows after the cut are
   refused, and 211->227 never enters a fit of instance 211.
-- The spent-frame refusal of ADR-D60, decision 5, gains one declared exception:
-  the single decisive read of 227->230 for a frozen recipe, on the author's
-  word.
+- The evaluation contract of ADR-D60 (decision 5) gains one declared path: the
+  single decisive read of 227->230 for the frozen recipe, on the author's word;
+  every other read of it stays refused. The path and its guard are planned
+  (step H2 of the experimentation route), and the name of the window's role is
+  open (``test_spent`` in the code and the semantic model, ``held_out_test`` in
+  the route).
 
 Alternatives considered
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -117,5 +123,3 @@ Alternatives considered
   labels. Rejected.
 - **Cross-fit inside 211->227.** It carries the period's trends into the
   method: card 10 was voided for that. Rejected.
-- **A post-235 window as the decisive read.** None exists yet, and the author
-  chose 227->230. Rejected.
