@@ -75,6 +75,18 @@ class FoldLayout:
         """The folds a candidate trains on while choosing for ``outer``."""
         return tuple(f for f in self.all if f not in (outer, self.inner(outer)))
 
+    def training_parts(self, available: Sequence[int]) -> tuple[tuple[int, ...], ...]:
+        """The training folds of each outer fold a choice from ``available`` serves.
+
+        A fold's choice ``S_f`` (every fold but ``f``) serves one model, trained on those
+        folds as one part; the full choice ``S*`` (every fold) serves every outer fold's
+        model, each trained on every fold but its own.
+        """
+        folds = tuple(sorted(int(f) for f in available))
+        if folds != self.all:
+            return (folds,)
+        return tuple(self.outer_training(outer) for outer in self.all)
+
 
 def in_folds(folds: np.ndarray, which: Sequence[int]) -> np.ndarray:
     """The rows whose fold is one of ``which``."""

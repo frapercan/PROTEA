@@ -18,8 +18,10 @@ A merge happens when the pooled error is at most the sum of the separate ones.
    when no worse.
 3. **Channels into their parent**: within each cell, likewise.
 4. **Categories, only as a last resort**: a stratum without a positive or without
-   a negative row in some training part of the cross-validation merges with the
-   one stratum holding its matching key in another category: the same source,
+   a negative row in some outer fold's training folds (each taken whole, as one
+   part: a fold's choice judges the folds its model trains on, the full choice
+   every outer fold's) merges with the one stratum holding its matching key in
+   another category: the same source,
    aspect, channel, route and band (the twin of its first key that has one), along
    :data:`~protea.core.calibration.calibration_stratum.MERGE_DIRECTIONS` (no
    knowledge toward limited; limited toward no knowledge, then partial; partial
@@ -106,11 +108,24 @@ class MergePlan:
 
 
 class FoldScorer:
-    """The out-of-fold squared error of a group of strata over the folds a choice may read."""
+    """The out-of-fold squared error of a group of strata over the folds a choice may read.
 
-    def __init__(self, table: StratumRows, available: Sequence[int]) -> None:
+    ``parts`` are the training parts a stratum must hold a positive and a negative in
+    (:meth:`degenerate`): the training folds of each outer fold the choice serves, one
+    part for a fold's choice (all of ``available``), by default.
+    """
+
+    def __init__(
+        self,
+        table: StratumRows,
+        available: Sequence[int],
+        parts: Sequence[Sequence[int]] | None = None,
+    ) -> None:
         self.table = table
         self.available = tuple(int(f) for f in available)
+        self.parts = tuple(
+            tuple(int(f) for f in part) for part in (parts if parts is not None else [available])
+        )
         usable = np.isin(table.folds, np.asarray(self.available, dtype=np.int64))
         self._rows: dict[int, np.ndarray] = {}
         for k in range(len(table.keys)):
@@ -152,11 +167,16 @@ class FoldScorer:
         return float(sum(self.error(g) for g in groups))
 
     def degenerate(self, group: Group) -> bool:
-        """True when some training part of the cross-validation lacks a positive or a negative."""
+        """True when some outer fold's training folds hold no positive or no negative of it.
+
+        Judged on :attr:`parts`, each a training part taken whole (design-final 3.10):
+        the folds a fold's model trains on, not the smaller unions the merges' own
+        cross-validation reads.
+        """
         rows = self.rows(group)
         folds, labels = self.table.folds[rows], self.table.labels[rows]
-        for g in self.available:
-            train = labels[folds != g]
+        for part in self.parts:
+            train = labels[np.isin(folds, np.asarray(part, dtype=np.int64))]
             if train.size == 0 or train.min() == train.max():
                 return True
         return False
@@ -308,15 +328,24 @@ def _category_merges(
         else:
             names = sorted(keys[k].text() for k in group)
             raise UnmergeableStratum(
-                f"stratum {names} lacks a positive or a negative row in a training part of the "
-                f"cross-validation, and no stratum holds its matching key in the categories it "
+                f"stratum {names} lacks a positive or a negative row in an outer fold's "
+                f"training folds, and no stratum holds its matching key in the categories it "
                 f"may merge toward ({tried}); a stratum no rule can merge is refused"
             )
 
 
-def choose_merges(table: StratumRows, available: Sequence[int]) -> MergePlan:
-    """The final strata of one source, chosen by cross-validation over ``available`` folds."""
-    scorer = FoldScorer(table, available)
+def choose_merges(
+    table: StratumRows,
+    available: Sequence[int],
+    parts: Sequence[Sequence[int]] | None = None,
+) -> MergePlan:
+    """The final strata of one source, chosen by cross-validation over ``available`` folds.
+
+    ``parts`` are the training parts of the outer folds the choice serves, which a
+    stratum's degeneracy is judged on (:meth:`FoldScorer.degenerate`); by default
+    ``available`` as one part, a fold's choice.
+    """
+    scorer = FoldScorer(table, available, parts)
     merger = _Merger(scorer)
     present = {int(k) for k in np.unique(table.key_index[np.isin(table.folds, list(available))])}
     nodes: dict[tuple[str, str, str], list[int]] = {}

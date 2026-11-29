@@ -32,7 +32,12 @@ import numpy as np
 from protea.core.calibration.calibration_stratum import StratumKey
 from protea.core.calibration.isotonic import StepFunction, fit_isotonic
 from protea.core.calibration.merging import MergePlan, StratumRows, choose_merges
-from protea.core.calibration.nested import EmptyFoldModel, NestedFit, nested_cross_validated
+from protea.core.calibration.nested import (
+    EmptyFoldModel,
+    FoldLayout,
+    NestedFit,
+    nested_cross_validated,
+)
 from protea.core.calibration.venn_abers import out_of_fold_widths
 
 
@@ -197,8 +202,10 @@ def fit_source(frame: SourceFrame, count: int) -> RegimeFit:
     if table.key_index.size == 0:
         raise ValueError(f"source {frame.label} has no fitting row on the fitting windows")
 
+    layout = FoldLayout(count)
+
     def choose(training: tuple[int, ...]) -> MergePlan:
-        return choose_merges(table, training)
+        return choose_merges(table, training, layout.training_parts(training))
 
     def fit(rows: np.ndarray, plan: MergePlan) -> StrataMaps:
         return fit_maps(table, rows, plan)

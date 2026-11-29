@@ -27,7 +27,7 @@ from protea.core.calibration.merging import (
     _category_merges,
     choose_merges,
 )
-from protea.core.calibration.nested import EmptyFoldModel
+from protea.core.calibration.nested import EmptyFoldModel, FoldLayout
 from protea.core.calibration.regime import (
     SourceFrame,
     StrataMaps,
@@ -347,8 +347,73 @@ def test_a_map_fitted_on_no_row_is_refused() -> None:
         fit_maps(table, np.array([], dtype=np.int64), plan)
 
 
+def _rows_of(keys: tuple[StratumKey, ...], index, folds, labels) -> SourceFrame:
+    """A source's scoring rows, every row fitted, one protein per row, scores rising."""
+    n = len(labels)
+    return SourceFrame(
+        "ours",
+        keys,
+        np.asarray(index, dtype=np.int64),
+        np.linspace(0.05, 0.95, n),
+        np.asarray(folds, dtype=np.int64),
+        np.ones(n, bool),
+        np.asarray(labels, dtype=float),
+        np.array([f"P{i}" for i in range(n)], dtype=object),
+    )
+
+
+class TestDegeneracyIsJudgedOnTheOuterFoldsTrainingFolds:
+    """design-final 3.10: a stratum with no positive or no negative in some outer fold's
+    training folds, each taken whole, never the smaller unions of the merges' own
+    cross-validation."""
+
+    def test_positives_in_two_proteins_of_two_folds_need_no_merge(self) -> None:
+        # The positives sit in folds 0 and 1 only. Every outer fold's training folds hold
+        # one of them, so no plan is degenerate: the full plan, and S_0 and S_1, whose
+        # inner unions without fold 1 or fold 0 would hold none.
+        keys = (StratumKey("NK", "BPO", "ours", "*", "*", "*"),)
+        folds = [0, 1, 2, 3, 4] * 6
+        labels = [1.0 if i in (0, 1) else 0.0 for i in range(30)]
+        fitted = fit_source(_rows_of(keys, [0] * 30, folds, labels), 5)
+        assert fitted.out_of_fold.shape == (30,)
+        layout = FoldLayout(5)
+        table = _rows_of(keys, [0] * 30, folds, labels).fitting_rows()
+        for outer in (0, 1):
+            training = layout.outer_training(outer)
+            scorer = FoldScorer(table, training, layout.training_parts(training))
+            assert not scorer.degenerate(frozenset({0}))
+            # The unions the merges' own cross-validation reads would call it degenerate.
+            inner = FoldScorer(
+                table, training, [tuple(f for f in training if f != g) for g in training]
+            )
+            assert inner.degenerate(frozenset({0}))
+
+    def test_a_small_stratum_without_a_positive_still_needs_its_matching_key(self) -> None:
+        # The author's rule decides a fallback: today such a stratum reaches the category
+        # step, merges with its twin when one exists and is refused when none does.
+        big = [StratumKey(c, "BPO", "ours", "*", "*", "60-90") for c in ("NK", "LK")]
+        small = StratumKey("NK", "BPO", "ours", "*", "*", ">90")
+        rng = np.random.default_rng(3)
+        n = 400
+        index = np.where(np.arange(n) < 40, 2, rng.integers(0, 2, n))
+        labels = np.where(index == 2, 0.0, (rng.random(n) < 0.4).astype(float))
+        folds = np.arange(n) % 5
+        twinless = _rows_of((*big, small), index, folds, labels)
+        with pytest.raises(UnmergeableStratum, match=">90"):
+            fit_source(twinless, 5)
+        twin = StratumKey("LK", "BPO", "ours", "*", "*", ">90")
+        index = np.where(np.arange(n) < 40, 2, np.where(np.arange(n) < 80, 3, index))
+        labels = np.where(index == 3, (rng.random(n) < 0.5).astype(float), labels)
+        fitted = fit_source(_rows_of((*big, small, twin), index, folds, labels), 5)
+        (merged,) = [group for group in fitted.full.plan.strata if 2 in group]
+        # It joins the stratum holding its twin, the limited cell's merged bands.
+        assert 3 in merged and 0 not in merged
+        steps = [step for step in fitted.full.plan.log if step.level == "category"]
+        assert [step.joined for step in steps] == [("NK", "LK")]
+
+
 def test_a_source_whose_rows_all_fall_in_one_fold_is_refused() -> None:
-    # Every training part without the fold holds no row, and no category can be merged.
+    # The model of that fold would be trained on no row.
     keys = (StratumKey("PK", "MFO", "ours", "*", "*", "*"),)
     frame = SourceFrame(
         "ours",
@@ -360,5 +425,5 @@ def test_a_source_whose_rows_all_fall_in_one_fold_is_refused() -> None:
         np.array([0.0, 1.0, 1.0]),
         np.array(["P1", "P1", "P1"], dtype=object),
     )
-    with pytest.raises(UnmergeableStratum, match="PK:MFO"):
+    with pytest.raises(EmptyFoldModel, match="fold 2"):
         fit_source(frame, 5)
