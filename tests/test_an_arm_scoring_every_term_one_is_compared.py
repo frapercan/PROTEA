@@ -36,6 +36,7 @@ from protea.core.operations import declare_operating_threshold as declare_module
 from protea.core.operations._paired_panels_artifact import SETTINGS, ThresholdGridUnavailableError
 from protea.core.operations._run_cafa_eval_driver import CafaEvalRunContext, _grid_frame
 from protea.core.operations._run_cafa_grid_artifact import GRID_FILENAME, write_grid_parquet
+from protea.core.operations._run_cafa_scale import annotate_maxima
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsOperation
 from protea.core.operations.declare_operating_threshold import DeclareOperatingThresholdOperation
 from protea.infrastructure.orm.base import Base
@@ -144,6 +145,9 @@ def _evaluated(
             artifact,
             _grid_frame(ctx, setting).stamp(artifact.variants),
         )
+    # Each F variant's peak, as the evaluation driver records it beside the cells.
+    for setting in SETTINGS:
+        annotate_maxima(evaluation.settings[setting].curve, evaluation.settings[setting].metrics)
     return {setting: evaluation.settings[setting].metrics for setting in SETTINGS}
 
 
@@ -224,6 +228,7 @@ def test_the_flat_arm_is_compared_at_its_one_operating_point(
         # evaluator itself recorded it.
         assert flat["tau"] == pytest.approx(0.01), key
         assert arms["flat_cells"][setting][aspect]["tau"] == 0.01, key
+        assert arms["flat_cells"][setting][aspect]["maxima"]["f_micro_w"]["tau"] == 0.01, key
         assert flat["tau_star_tied"] is True and flat["n_tau_at_max"] == 99, key
         # The cell cafaeval published from the predictions recomposes the flat grid.
         assert flat["estimator_parity_checked"] is True, key

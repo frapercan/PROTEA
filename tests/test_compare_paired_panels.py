@@ -2493,11 +2493,17 @@ class TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected:
         return float(np.max(2.0 * tp / (pred + gt)))
 
     def _cell(self, rows: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
-        """The cell an evaluation publishes for a panel, with its tie at the lowest threshold."""
+        """The cell an evaluation publishes for a panel, with its tie at the lowest threshold.
+
+        ``maxima`` as ``annotate_maxima`` writes it: each F variant's peak, ties at
+        the lowest threshold, which is an edge.
+        """
+        lowest = {"tau": round(TAUS[0], 4), "edge": "bottom"}
         return {
             "f_micro_w": round(self._maximum(rows), 4),
             "f_micro": round(self._maximum(rows, "_u"), 4),
             "tau": round(TAUS[0], 4),
+            "maxima": {"f": lowest, "f_w": lowest, "f_micro": lowest, "f_micro_w": lowest},
             **extra,
         }
 
@@ -2658,6 +2664,18 @@ class TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected:
             ({"tau": round(TAUS[1], 4)}, "NK:MFO at tau 0.8"),
             ({"tau": None}, "NK:MFO at tau None"),
             ({"coverage_w": 0.9, "coverage_w_at_tau": 0.8}, "coverage_w 0.9"),
+            # The protein-mean optimum at the lowest threshold, the weighted micro
+            # one not, and the weighted coverage the same at both: only the
+            # estimator's own peak says the curve moved.
+            (
+                {
+                    "coverage_w": 0.9,
+                    "coverage_w_at_tau": 0.9,
+                    "maxima": {"f": {"tau": 0.4}, "f_micro_w": {"tau": 0.8, "edge": "top"}},
+                },
+                "NK:MFO with maxima f_micro_w at tau 0.8",
+            ),
+            ({"maxima": {"f": {"tau": 0.4}}}, "NK:MFO with maxima f_micro_w at tau None"),
         ],
     )
     def test_a_slice_beside_the_optimum_is_refused_by_the_cells_record_of_the_tie(

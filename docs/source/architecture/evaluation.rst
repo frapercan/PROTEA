@@ -693,7 +693,8 @@ only where its evaluation published, for every requested panel it predicts anyth
 the cell of the comparison's estimator (``f_micro_w``, or ``f_micro`` when unweighted),
 which the parity control checks the grid against, and where that cell records the same
 tie: its ``tau`` is the grid's lowest threshold (cafaeval breaks a full tie by taking the
-lowest), and where it records both, ``coverage_w`` equals ``coverage_w_at_tau``. Parity
+lowest), so is the estimator's own peak in ``maxima`` where the cell carries it, and where
+it records both, ``coverage_w`` equals ``coverage_w_at_tau``. Parity
 alone would let through a slice taken beside the optimum, since it accepts anything
 within half a unit of the cell's fourth decimal. A flat side is recorded per setting in
 the result's ``systems.<side>.flat_grid`` and in the ``compare_paired_panels.grid``

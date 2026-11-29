@@ -21,11 +21,14 @@ The parity control alone would not do. It passes any slice within half a unit
 of the cell's fourth decimal, which reaches about 1e-4 below the true maximum,
 and a threshold beside the optimum is often that close. So a flat side is read
 only where every panel it predicts anything on has its cell, and that cell
-records the tie: its best threshold, ``tau``, is the grid's lowest, and where it
-records both, the coverage at the threshold of the weighted micro F is the
-largest coverage over the grid. The legacy table is cut at the cell's own
-``tau``, so a broadcast of it passes only when the arm's optimum already sits at
-the lowest threshold, and it is then recorded as flat like any other.
+records the tie. Its best threshold, ``tau``, is the grid's lowest: that is where
+the protein-mean F peaked, which is where the legacy table is cut, and every
+cell carries it. Where the cell carries ``maxima`` (``run_cafa_evaluation``
+writes it through ``annotate_maxima``, ties at the lowest threshold), the
+estimator's own peak is the lowest threshold too. And where it records both,
+the coverage at the threshold of the weighted micro F is the largest coverage
+over the grid. A broadcast passes all three only when the arm's optimum already
+sits at the lowest threshold, and it is then recorded as flat like any other.
 """
 
 from __future__ import annotations
@@ -79,15 +82,23 @@ def _predicted_panels(side: Side, setting: str, panels: list[str]) -> list[str]:
     return out
 
 
-def _untied(side: Side, setting: str, lowest: float, keys: list[str]) -> list[str]:
-    """What each cell records in place of a tie at the lowest threshold, per panel."""
+def _untied(side: Side, setting: str, lowest: float, metric: str, keys: list[str]) -> list[str]:
+    """What each cell records in place of a tie at the lowest threshold, per panel.
+
+    ``tau`` is where the protein-mean F peaked; ``maxima`` holds where each F
+    variant peaked, ``metric`` (the comparison's estimator) among them.
+    """
     found = []
     for key in keys:
         cell = side.stored_cell(setting, key.split(":")[1])
         tau = cell.get("tau")
+        maxima = cell.get("maxima")
+        peak = (maxima.get(metric) or {}).get("tau") if isinstance(maxima, dict) else None
         coverage = tuple(cell.get(name) for name in _COVERAGE_PAIR)
         if tau is None or round(float(tau), 4) != lowest:
             found.append(f"{key} at tau {tau}")
+        elif isinstance(maxima, dict) and (peak is None or round(float(peak), 4) != lowest):
+            found.append(f"{key} with maxima {metric} at tau {peak}")
         elif None not in coverage and coverage[0] != coverage[1]:
             found.append(f"{key} with coverage_w {coverage[0]} and coverage_w_at_tau {coverage[1]}")
     return found
@@ -123,7 +134,7 @@ def _refusal(side: Side, setting: str, grid: SettingGrid, p: ComparePairedPanels
             "re-run run_cafa_evaluation, which publishes the cells beside the grid."
         )
     lowest = round(float(grid.meta.tau_grid[0]), 4)
-    untied = _untied(side, setting, lowest, keys)
+    untied = _untied(side, setting, lowest, metric, keys)
     if untied:
         return (
             f"{opening} is read only where its evaluation recorded the tie, and it did not. A "
@@ -144,7 +155,8 @@ def refuse_flat_grids(sides: tuple[Side, Side], p: ComparePairedPanelsPayload) -
     predicts anything on carries the published cell of its estimator
     (``f_micro_w`` or ``f_micro``, :data:`VARIANT_ESTIMATORS`), and that cell's
     ``tau`` is the grid's lowest threshold, rounded as the cell is (cafaeval breaks
-    a full tie by taking the lowest), with ``coverage_w`` equal to
+    a full tie by taking the lowest), as is the estimator's own peak in
+    ``maxima`` where the cell carries it, with ``coverage_w`` equal to
     ``coverage_w_at_tau`` where it records both. The parity control then checks
     the file against the cell.
 

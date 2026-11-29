@@ -219,7 +219,11 @@ def load_side(
     *,
     accept_flat_grid: bool = False,
 ) -> Side:
-    """Resolve where one arm's bytes are, then read and gate every setting."""
+    """Resolve where one arm's bytes are, then read and gate every setting.
+
+    ``accept_flat_grid`` is passed to :func:`load_setting_grid`. Only
+    ``compare_paired_panels`` passes it, and it decides what a flat side is read for.
+    """
     settings, variant = spec
     if local_root:
         root = Path(local_root)
