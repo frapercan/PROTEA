@@ -18,8 +18,9 @@ missed term, so the only cell scored, no knowledge in biological process, never 
 positive or a negative in a training part of the cross-validation.
 
 On the fitting photos every target hits ``D1`` and ``D2`` at 80 % identity over 100
-residues; on the selection photo it hits ``D1`` at 95 % and ``D2`` at 30 %, identity bands
-no fitting window holds.
+residues, and ``N1`` (a UniRef neighbour with no row, a donor of nothing) at 95 %; on the
+selection photo it hits ``D1`` at 95 % and ``D2`` at 30 %, identity bands no fitting window
+holds.
 """
 
 from __future__ import annotations
@@ -72,11 +73,14 @@ SELECTION: tuple[int, int] = (211, 227)
 
 TARGETS: tuple[str, ...] = tuple(f"G{i}" for i in range(1, 10))
 DONORS: tuple[str, ...] = ("D1", "D2", "D3")
+#: A UniRef neighbour with no row at any cut: hit by every target, a donor of nothing.
+NEIGHBOUR = "N1"
 
 #: Each member's sequence: distinct, so every member is its own protein group.
 _RESIDUES = "ACDEFGHIKLNPQRSTVWY"
 SEQUENCES: dict[str, str] = {
-    accession: "M" + _RESIDUES[i] * (99 + i) for i, accession in enumerate((*TARGETS, *DONORS))
+    accession: "M" + _RESIDUES[i] * (99 + i)
+    for i, accession in enumerate((*TARGETS, *DONORS, NEIGHBOUR))
 }
 
 #: The targets' folds under the ladder's seed: four of the five folds hold targets.
@@ -103,6 +107,7 @@ GAINS: dict[str, set[str]] = {
 FITTING_HITS: tuple[tuple[str, float, int, float, float], ...] = (
     ("D1", 0.8, 100, 1e-30, 150.0),
     ("D2", 0.8, 100, 1e-25, 140.0),
+    (NEIGHBOUR, 0.95, 100, 1e-45, 190.0),
 )
 SELECTION_HITS: tuple[tuple[str, float, int, float, float], ...] = (
     ("D1", 0.95, 100, 1e-40, 180.0),
@@ -143,8 +148,8 @@ class CalibrationWorld:
 
 
 def _members() -> list[Any]:
-    flags = {**dict.fromkeys(TARGETS, "s"), **dict.fromkeys(DONORS, "ts")}
-    return [member(a, flags[a], residues=SEQUENCES[a]) for a in (*TARGETS, *DONORS)]
+    flags = {**dict.fromkeys(TARGETS, "s"), **dict.fromkeys(DONORS, "ts"), NEIGHBOUR: "n"}
+    return [member(a, flags[a], residues=SEQUENCES[a]) for a in (*TARGETS, *DONORS, NEIGHBOUR)]
 
 
 def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int]) -> None:
@@ -424,6 +429,7 @@ def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
 
 __all__ = [
     "COUNT",
+    "NEIGHBOUR",
     "ROOTS",
     "DONORS",
     "FITTING",

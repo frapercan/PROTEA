@@ -5,10 +5,12 @@ Schutze et al.'s cascade on the protein's best e-value, InterLabelGO+'s mix on
 ``IDbar``, the mean of the protein's five largest global identities over its hits.
 
 - ``IDbar`` is read from the cut's homology table (:meth:`AttributeReader.hits`): every
-  hit of the target's sequence, at its global identity ``nident / max(qlen, slen)``
-  (:func:`protea.core.homology.transfer.global_identity`), and a member sharing the
-  target's sequence under another accession (a twin, which the table cannot hold, as
-  it drops self hits) at 1; the five largest are averaged
+  hit of the target's sequence held by a donor at the homology arm's level (a member, in
+  the arm's donor set when it names one, with an admitted state at t0 under the arm's
+  donor policy, as the vote reads its donors), at its global identity
+  ``nident / max(qlen, slen)`` (:func:`protea.core.homology.transfer.global_identity`),
+  and such a donor sharing the target's sequence under another accession (a twin, which
+  the table cannot hold, as it drops self hits) at 1; the five largest are averaged
   (:func:`protea.core.calibration.maximum.top_identity_mean`).
 - The best e-value is read from the homology vote's evidence artifact, which names
   each written row's best voter: the smallest e-value among the protein's best voters,
@@ -23,11 +25,12 @@ from __future__ import annotations
 
 import io
 from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
-from sqlalchemy import text
+from protea_contracts.payloads import DonorPolicy
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
@@ -35,14 +38,9 @@ from protea.core.calibration.maximum import top_identity_mean
 from protea.core.homology import transfer
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_rows import AttributeReader, set_row
+from protea.core.operations._homology_transfer_inputs import donor_states, donors_by_md5
 
 ComparatorFeatures = tuple[dict[str, float], dict[str, float]]
-
-#: The sequences of a photo held by more than one member: each member's twin is a hit at 1.
-_TWINNED = text(
-    "SELECT sequence_md5 FROM cut_photo_member WHERE photo_id = CAST(:p AS uuid) "
-    "AND sequence_md5 = ANY(:m) GROUP BY sequence_md5 HAVING count(*) > 1"
-)
 
 
 def _best_evalues(store: Any, row: dict[str, Any]) -> dict[str, float]:
@@ -81,26 +79,46 @@ def top_global_identities(
     return top_identity_mean(values)
 
 
+def arm_donors(
+    session: Session, reader: AttributeReader, row: dict[str, Any], md5s: set[str]
+) -> dict[str, list[str]]:
+    """Each of ``md5s`` held by a donor at the homology arm's level, to those donors.
+
+    The arm's donors as its vote reads them (``run_homology_transfer``): the photo's
+    members of each sequence, in the arm's donor set when its policy names one, with a
+    non-empty state at t0 from the rows its policy admits.
+    """
+    policy = DonorPolicy.model_validate((row.get("meta") or {}).get("donor_policy") or {})
+    side = reader.side
+    by_md5 = donors_by_md5(session, side.photo, md5s, policy.donor_set_id)
+    accessions = {a for found in by_md5.values() for a in found}
+    states = donor_states(
+        session, SimpleNamespace(photo=side.photo, eset=side.window), accessions, policy
+    )
+    donors = {md5: [a for a in found if a in states.terms] for md5, found in by_md5.items()}
+    return {md5: found for md5, found in donors.items() if found}
+
+
 def comparator_features(
     session: Session, reader: AttributeReader, homology_set_id: str
 ) -> ComparatorFeatures:
-    """Each protein's best e-value (from the vote) and ``IDbar`` (from the cut's hits)."""
-    evalue = _best_evalues(reader.store, set_row(session, homology_set_id))
+    """Each protein's best e-value (from the vote) and ``IDbar`` (from its donors' hits)."""
+    row = set_row(session, homology_set_id)
+    evalue = _best_evalues(reader.store, row)
     targets = set(reader.side.targets)
     members = reader.members(reader.side.targets)
     queries = {p: m for p, m in members.md5.items() if m and p in targets}
     hits = reader.hits()
-    lengths = reader.lengths(
-        [*queries.values(), *(md5 for q in queries.values() for md5 in hits.get(q, {}))]
-    )
-    twinned = {
-        str(md5)
-        for (md5,) in session.execute(
-            _TWINNED, {"p": str(reader.side.photo.id), "m": sorted(set(queries.values()))}
-        )
-    }
+    hit_md5s = {md5 for q in queries.values() for md5 in hits.get(q, {})}
+    donors = arm_donors(session, reader, row, {*queries.values(), *hit_md5s})
+    lengths = reader.lengths([*queries.values(), *(m for m in hit_md5s if m in donors)])
     idbar = {
-        protein: top_global_identities(query, hits.get(query, {}), lengths, query in twinned)
+        protein: top_global_identities(
+            query,
+            {md5: hit for md5, hit in hits.get(query, {}).items() if md5 in donors},
+            lengths,
+            any(accession != protein for accession in donors.get(query, ())),
+        )
         for protein, query in queries.items()
     }
     return evalue, idbar
@@ -115,4 +133,10 @@ def per_row(features: ComparatorFeatures, proteins: Sequence[str]) -> tuple[np.n
     )
 
 
-__all__ = ["ComparatorFeatures", "comparator_features", "per_row", "top_global_identities"]
+__all__ = [
+    "ComparatorFeatures",
+    "arm_donors",
+    "comparator_features",
+    "per_row",
+    "top_global_identities",
+]

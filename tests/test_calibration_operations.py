@@ -960,30 +960,32 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
 
 
 @pytest.mark.integration
-def test_the_comparators_read_idbar_from_the_hits_and_the_evalue_from_the_vote(
+def test_the_comparators_read_idbar_from_the_donors_hits_and_the_evalue_from_the_vote(
     pg: Session, world: CalibrationWorld, tmp_path: Path
 ) -> None:
     from protea.core.homology import transfer
     from protea.core.operations._calibration_rows import AttributeReader
     from protea.core.operations._comparator_features import comparator_features
-    from tests.helpers.calibration_world import FITTING_HITS, SEQUENCES
+    from tests.helpers.calibration_world import DONORS, FITTING_HITS, SEQUENCES
 
     first = world.fitting[0]
     vote = _homology(pg, first)
     side, _ = frame.apply_side(pg, str(first.id), tmp_path / "side")
     reader = AttributeReader(pg, side, "global", world.store)
     evalue, idbar = comparator_features(pg, reader, vote)
+    donors = [hit for hit in FITTING_HITS if hit[0] in DONORS]
     for target in TARGETS:
-        # Every target hits D1 and D2 at 80 % over 100 residues: IDbar is the mean of the two
-        # global identities, and the best e-value is the smaller of its best voters'.
+        # Every target hits D1 and D2 at 80 % over 100 residues, and N1 at 95 %: N1 holds no
+        # row, so it is no donor at the arm's level and IDbar is the mean of the donors' two
+        # global identities; the best e-value is the smaller of its best voters'.
         expected = np.mean(
             [
                 transfer.global_identity(f, n, len(SEQUENCES[target]), len(SEQUENCES[d]))
-                for d, f, n, _, _ in FITTING_HITS
+                for d, f, n, _, _ in donors
             ]
         )
         assert idbar[target] == pytest.approx(expected)
-        assert evalue[target] == pytest.approx(min(e for _, _, _, e, _ in FITTING_HITS))
+        assert evalue[target] == pytest.approx(min(e for _, _, _, e, _ in donors))
 
 
 @pytest.mark.integration
