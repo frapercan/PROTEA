@@ -33,11 +33,11 @@ It writes, in ``--out``:
 
 ``prepare.json`` holds ``photos`` empty and the block ``uniref50``: the release,
 its publication date, the instance's cut, the archive's md5 the extract checked its
-stream against, the extract (its lines' file and sha256, its record's name and
-sha256), the seed, the rule, both samples (file, accessions, sha256) and
-``accessions.parquet``'s sha256. A representative's sequence already taken by an
-earlier entry of the ranking (never seen in UniRef50, whose clusters share no
-sequence) is left out and counted. The source guards refuse a release published
+stream against, the extract (its lines' file, sha256 and counts, its record's name
+and sha256), the seed, the rule, both samples (file, accessions, sha256 and the size
+requested: a count, or ``all``) and ``accessions.parquet``'s sha256. A
+representative's sequence already taken by an earlier entry of the ranking (never
+seen in UniRef50, whose clusters share no sequence) is left out and counted. The source guards refuse a release published
 after the cut or at the UniProt ceiling before a line is read.
 
 The pass says how far it went on standard error: every ``progress_seconds`` (300 by
@@ -337,12 +337,16 @@ def prepare_pass(
     del kept
     progress.say("split")
     out.mkdir(parents=True, exist_ok=True)
+    samples = _write_samples(out, chosen)
+    # The sizes as they were asked for, beside the counts they gave.
+    samples["held_out"]["requested"] = held_out
+    samples["training"]["requested"] = "all" if training is None else int(training)
     block = {
         **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
         **{k: sample[k] for k in ("archive_md5", "extract", "seed", "revision")},
         "entries": read,
         "rule": RULE,
-        **_write_samples(out, chosen),
+        **samples,
         "repeated_sequences": len(repeated),
         "repeated_examples": repeated[:_EXAMPLES],
     }

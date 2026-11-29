@@ -151,6 +151,7 @@ def test_the_sample_declares_two_disjoint_lists_and_a_population_every_bank_read
     for name in ("held_out", "training"):
         assert block[name]["sha256"] == file_sha256(out / block[name]["file"])
     assert block["held_out"]["accessions"] == 3 and block["training"]["accessions"] == 10
+    assert block["held_out"]["requested"] == 3 and block["training"]["requested"] == 10
     assert block["entries"] == len(ENTRIES) and block["seed"] == 0
     assert block["release"] == "2022_03" and block["cut_release"] == 211
     assert block["accessions"]["sha256"] == file_sha256(out / "accessions.parquet")
@@ -184,6 +185,7 @@ def test_one_seed_nests_the_training_samples_and_keeps_the_held_out_one(tmp_path
     assert small_training < every_training
     assert every_training == set(ENTRIES) - set(_ranked()[:3])
     assert every["sequences"] == len(ENTRIES) and small["sequences"] == 13
+    assert every["uniref50"]["training"]["requested"] == "all"  # beside its 27 accessions
     other = prepare_pass(_filtered(), tmp_path / "other-seed", {**SAMPLE, "seed": 1})
     assert other["uniref50"]["held_out"]["sha256"] != small["uniref50"]["held_out"]["sha256"]
 
