@@ -714,28 +714,39 @@ Calibration, the identity gate and choices among candidates
 
 Every reading of an arm and every fitted level of the literature ladder is fitted on the
 benchmark pairs of the fitting windows (role ``training``) only, out of fold, and nothing
-is fitted on the selection window's labels, not even cross-fitted.
+is fitted on the selection window's labels, not even cross-fitted. Each fitting window's
+grid is weighted by its own information-accretion set, computed on its graph from a
+corpus dated at or before its start; every row an input read is dated by its window's
+start, and a source's sets at the fitting windows are one arm.
 
 **One fold assignment.** The folds are drawn by protein group (accessions linked by a
 shared sequence at any cut of the instance, :mod:`protea.core.calibration.folds`) with a
-recorded seed (``ladder-folds-1`` for instance 211), and every fit records the
-assignment's digest and refuses an input fitted under another.
+recorded seed (``ladder-folds-1`` for instance 211), drawn once per instance and kept in
+the store, and every fit records the assignment's digest and refuses an input fitted
+under another.
 
 **Nested selection.** Every choice a fit makes from labels is nested in the folds
 (:mod:`protea.core.calibration.nested`): the model that scores a fold never chose
-anything with that fold's labels.
+anything with that fold's labels, and a fold model that would be trained on no row is
+refused.
 
 **Regime calibration (rungs 5 and 7).** ``fit_regime_calibration`` fits, per source, an
 isotonic map per calibration stratum (the t0 category by aspect, never the evaluator's
 category; the sub-source; its channel; the best donor's admission route; its identity
 band), with adjacent bands, then routes, then channels merged where a pooled map is no
-worse out of fold, and a stratum without a positive or a negative row merged into the
-adjacent category as a last resort. The out-of-fold calibrated scores are restored,
+worse out of fold. As a last resort a stratum without a positive or a negative row in a
+training part merges with the stratum of its matching key in another category, along
+the author's rule (no knowledge toward limited; limited toward no knowledge, then
+partial; partial toward limited), every merge logged; a stratum no rule can merge is
+refused. The out-of-fold calibrated scores are restored,
 rendered and evaluated by the evaluator's own code, and pooled into each source's
 declared threshold per cell; they are kept as the out-of-fold artifact the levels above
 read. A reading of one arm (rung 5) is the same fit with one source and the cell as its
 only key. ``apply_regime_calibration`` applies the full maps to a window's declared
-targets, reading its t0 side only.
+targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
+of the fit's own fitting windows only as a declared parity check. One calibration is one
+method, whatever its name: the method's code is its weights kind with its content
+digest, and its weights are registered once per content.
 
 **The identity gate (rung 8).** ``fit_calibrated_maximum`` combines the sub-sources'
 calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one
@@ -743,23 +754,38 @@ of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze 
 cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
 fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
 
+**Thresholds are a set's own.** A set is read at a declared threshold (a reading, a
+comparison at a fixed point, the coverage guarantee) only when the threshold is its own:
+the calibration it was applied from (its method pins the weights as the weights it
+applied, and a regime calibration's block is read at the source the set applied, never
+for a raw set), or the transport threshold of its own arm; and only on a window that
+starts at or after the labels the threshold was declared on end
+(:mod:`protea.core.operating_point.declared_for`).
+
 **The coverage guarantee.** ``apply_coverage_guarantee`` is the recipe's last step: each
-target's best term not known at t0 is raised to the smallest four-decimal value the
-evaluator counts at its cell's declared threshold (or the reserve's best term is forced),
-and every adoption comparison reads arms without it; its cost is read by its own
-comparison (role ``coverage_guarantee_cost``).
+target's best term not known at t0, read as the evaluator reads it (written with four
+decimals), is raised to the smallest four-decimal value the evaluator counts at its
+cell's declared threshold (or the reserve's best term is forced). It completes only a set
+applied from the final arm's weights (the calibrated maximum), no apply reads a set it
+wrote, and every adoption comparison reads arms without it, at any depth of their inputs;
+its cost is read by its own comparison (role ``coverage_guarantee_cost``).
 
 **Choices among candidates.** ``pick_on_fitting_windows`` picks among a choice's declared
 candidates on their fitting-window images (:mod:`protea.core.operating_point.choice`); the
 pick is confirmed once on the selection window by a comparison whose ladder declaration has
 the role ``choice_confirmation`` and names the pick's job, which ``compare_paired_panels``
-holds to the picked candidate and the reference at their declared thresholds, with
-simultaneous intervals, and refuses a second time.
+holds to the picked candidate's set and the reference's at their declared thresholds, on
+the selection window, with simultaneous intervals. The selection window is read once per
+choice: any other comparison of it, queued, running or done (a confirmation of a pick of
+the same declaration, or the same pick against its reference), refuses it. The
+calibration identity of a regime calibration of several sources is one choice, picked on
+the image of rung 8's calibrated maximum fitted under each identity.
 
 **The gate through a reading.** ``compare_paired_panels`` takes ``method_gate``:
 ``direct`` holds the two sets to the declared axis; ``through_reading`` holds two readings
-to the same recipe (unless the axis names ``reading``) and to the same fields but their
-method and their inputs, and then applies the axis to the two inputs it read. The leakage
+to the same recipe (unless the axis names ``reading``), each to weights fitted on its
+input's own arm, and to the same fields but their method and their inputs, and then
+applies the axis to the two inputs it read. The leakage
 guard follows every set's ``input_sets``, so an input fitted too late cannot pass through
 a reading.
 

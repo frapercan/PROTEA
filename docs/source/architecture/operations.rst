@@ -2646,20 +2646,29 @@ on the window's benchmark pairs (the scoring rows) and, without the known terms,
 outside the terms of interest and the roots, fitted on (the fitting rows). Each row is keyed
 by its calibration stratum (:mod:`protea.core.calibration.calibration_stratum`): the t0
 category by aspect, the source, its channel, its best donor's admission route at the
-window's photo (``no_donor`` for a source without donors) and its identity band (a homology vote's best voter from its evidence; a neighbour's
-closest donor through the cut's homology table; a target's placement for a source without
-donors; a row the restoration added takes the donor of the descendant that raised it), as
-``strata`` declares. The fold assignment is drawn by protein group over the
-instance's photos with the declared seed (:mod:`protea.core.calibration.folds`), and every
-input set is certified by the leakage guard on its window; a lower level read through its
-out-of-fold artifact must have been fitted on the same windows under the same assignment.
+window's photo (``no_donor`` for a source without donors) and its identity band (a
+homology vote's best voter from its evidence; a neighbour's closest donor through the
+cut's homology table; a target's placement for a source without donors; a row the
+restoration added takes the donor of the descendant that raised it), as ``strata``
+declares. The fold assignment is drawn by protein group over the instance's photos with
+the declared seed (:mod:`protea.core.calibration.folds`), once per instance: the store
+keeps it and every later fit reads it back, its digest checked. Every input set is
+certified by the leakage guard on its window, and every row it read beside its method
+(its donor corpus, its donor set's photo, every photo its method pins) is dated by the
+window's start; a source's sets at the fitting windows must be one arm
+(:mod:`protea.core.operating_point.window_fields`); a lower level read through its
+out-of-fold artifact must have been fitted on the same windows under the same
+assignment.
 
 Per source (:mod:`protea.core.calibration.regime`): for each outer fold, the merges are
 chosen by a cross-validation inside the other folds (adjacent bands, then routes, then
-channels, where a pooled isotonic map is no worse out of fold; a stratum without a
-positive or a negative row merged into the adjacent category as a last resort) and a map
-per final stratum fitted on them scores the fold; the full maps take their merges from a
-cross-validation over every fold. The out-of-fold calibrated scores are restored under each
+channels, where a pooled isotonic map is no worse out of fold; as a last resort, a
+stratum without a positive or a negative row in a training part merges with the one
+stratum holding its matching key in another category, no knowledge toward limited,
+limited toward no knowledge then partial, partial toward limited, every merge logged,
+and a stratum no rule can merge is refused) and a map per final stratum fitted on them
+scores the fold; a fold model that would be trained on no row is refused. The full maps
+take their merges from a cross-validation over every fold. The out-of-fold calibrated scores are restored under each
 window's ancestry, kept as the out-of-fold artifact (``window``, ``protein``, ``aspect``,
 ``term``, ``score``, ``fold``, ``source``), rendered and evaluated by the evaluator's own
 code, and pooled per cell into the source's declared threshold.
@@ -2668,10 +2677,13 @@ The document records, per source, the declared block, the stratum tree before an
 the merges with rows, positives and proteins, the merges with the out-of-fold squared
 errors behind them, the step functions, the Venn-Abers widths, the nested choices, the
 feature coverage per window and the restoration counts; per window, the t0 category's
-disagreement with the evaluator's and the benchmark pairs no source proposes for. The
-weights are registered as fitted on the latest window's t1 corpus; the fitted method lives
-at the instance the latest window ends at, names the fitting windows (role ``fit``) and
-pins its weights and every lower level it read.
+disagreement with the evaluator's and the benchmark pairs no source proposes for; and
+each window's information-accretion set. The weights are registered as fitted on the
+latest window's t1 corpus, once per content: the same calibration under another name is
+the row already registered. The fitted method's code is fixed per weights kind with the
+fit's content digest (``regime-calibration-<12 hex>``); it lives at the instance the
+latest window ends at, names the fitting windows (role ``fit``) and pins its weights and
+every lower level it read.
 
 Payload fields
 ~~~~~~~~~~~~~~
@@ -2683,7 +2695,7 @@ Payload fields
    * - Field
      - Meaning
    * - ``name``
-     - The weights' name, and the fitted method's code.
+     - The weights' name (the fitted method's code is the kind with the content digest).
    * - ``fit_windows``
      - The fitting windows (role ``training``).
    * - ``sources``
@@ -2720,11 +2732,16 @@ its calibration stratum as the fit keyed it, mapped by the full model's map, res
 written as a compact set named by the fitted method, with ``evaluation_set_id``,
 ``input_identities``, ``input_sets`` and ``written_counts``. A channel, route or band
 value no row of the fitting windows held is refused; a stratum combination the fit never
-saw is mapped by the source's own map and counted. The same calibration on the same input and window again
-is a no-op.
+saw is mapped by the source's own map and counted. A set of another arm than the one the
+source was fitted on is refused (its sets at the fitting windows and the set given are
+held to one arm), as is a calibrated input not applied from the lower level the fit read
+under its label, and a set the coverage guarantee wrote. The same calibration on the
+same input and window again is a no-op. On one of the fit's own fitting windows the
+apply is refused unless the payload declares it a parity check, which ``written_counts``
+records; such a set is never scored there.
 
-Payload fields: ``calibration_weights_id``, ``evaluation_set_id`` and ``inputs`` (one set
-per source of the fit, by its label).
+Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` (one set per
+source of the fit, by its label) and ``parity_check`` (false by default).
 
 
 fit_calibrated_maximum
@@ -2742,7 +2759,10 @@ comparator: ``identity_weighted_mix`` (InterLabelGO+), ``homology_then_neighbour
 ``homology_vote`` and one ``nearest_neighbour`` source. The combination is recalibrated per
 cell out of fold on the shared folds, restored, kept as the out-of-fold artifact and pooled
 into the declared threshold per cell. The document records the per-cell maps and their
-shift, the mix's alpha per fold, and the share of rows each sub-source wins per cell.
+shift, the mix's alpha per fold, and the share of rows each sub-source wins and is
+runner-up in per cell. The identity-weighted mix reads ``IDbar``, the mean of the
+target's five largest global identities over the cut's hits (a twin at 1), and the
+cascade the best e-value of the homology vote's best voters.
 
 Payload fields: ``name``, ``fit_windows``, ``sources`` (as ``fit_regime_calibration``'s,
 through ``out_of_fold_weights_id``), ``rule``, ``folds``, ``information_accretion_set_ids``.
@@ -2754,10 +2774,11 @@ apply_calibrated_maximum
 Applies ``calibrated_maximum`` weights to a window. A job on ``protea.training``, of the
 embedding-reranker family. Its inputs are the sub-sources' calibrated sets on the window,
 each applied from the calibration the fit read for it (its method pins those weights) under
-the label the fit read; any other set is refused. Every (target, term) a sub-source
-proposes is combined by the fit's rule, recalibrated by the cell's map, restored and
-written as one compact set recording every input. Payload fields:
-``calibration_weights_id``, ``evaluation_set_id`` and ``inputs``.
+the label the fit read; any other set, and a set the coverage guarantee wrote, is
+refused. Every (target, term) a sub-source proposes is combined by the fit's rule,
+recalibrated by the cell's map, restored and written as one compact set recording every
+input. Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and
+``parity_check``, as ``apply_regime_calibration``'s.
 
 
 apply_coverage_guarantee
@@ -2767,13 +2788,17 @@ The recipe's last step, rule ``raise_best_unknown_term_to_declared_threshold``
 (:mod:`protea.core.calibration.guarantee`). A job on ``protea.training``, of the
 embedding-reranker family. On a window's declared targets, read through its t0 side only,
 each target's best term in each aspect (not a root, not in the protein's closed t0
-experimental state, alive in the t0 graph) below its cell's declared threshold is raised to
-the smallest four-decimal value the evaluator counts at that threshold and flagged
-``forced``, its ancestors raised with it; a target with no such term gets the reserve set's
-best eligible term, flagged ``reserve``. Never to 1. The delivered set holds every input
-row, the flags as its evidence artifact and the counts per cell; every adoption comparison
-reads arms without it, and its cost is its own comparison (role
-``coverage_guarantee_cost``).
+experimental state, alive in the t0 graph) whose score, written with four decimals as the
+evaluator reads it, is below its cell's declared threshold is raised to the smallest
+four-decimal value the evaluator counts at that threshold and flagged ``forced``, its
+ancestors raised with it; a target with no such term gets the reserve set's best eligible
+term, flagged ``reserve``. Never to 1. A pair whose cell declares no threshold is counted
+and left as it is. The delivered set holds every input row, the flags as its evidence
+artifact and the counts overall and per cell; every adoption comparison reads arms
+without it (nor any set computed from it), and its cost is its own comparison (role
+``coverage_guarantee_cost``). It stays the last step: the thresholds are the final arm's
+(``calibrated_maximum`` weights only, fitted on labels that end by the window's start),
+the completed set must have been applied from them, and no apply reads a set it wrote.
 
 Payload fields: ``prediction_set_id`` (the combined set), ``evaluation_set_id``,
 ``declared_threshold_id`` (the combined arm's weights), ``reserve_prediction_set_id`` (the
@@ -2784,16 +2809,31 @@ pick_on_fitting_windows
 -----------------------
 
 Picks among a choice's declared candidates on the fitting windows, the fitting-window
-image of the adoption rule. A job on ``protea.jobs``. Its payload is the declaration, written before
-anything is read: ``candidates`` (each ``label``, ``weights_id`` and, for weights of several
-sources, ``label_in_weights``), the ``reference`` and the ``order``, reference first. Each
-candidate's image is its pooled out-of-fold calibrated ``f_micro_w`` per cell, rendered to
-four decimals, read from its weights; candidates fitted on other windows or under another
-fold assignment are refused. Out on a loss of 0.01 or more in some cell; then the most
-cells gaining 0.01 or more, the largest smallest gain and the declared order; the reference
-stays when nothing gains (:mod:`protea.core.operating_point.choice`). The table and the
-pick are the job's result; the pick is confirmed once by ``compare_paired_panels`` with the
-role ``choice_confirmation``, naming this job.
+image of the adoption rule. A job on ``protea.jobs``. Its payload is the declaration, written
+before anything is read: the ``choice`` (the label its confirmation declares, one of
+:data:`protea.core.ladder_declaration.CHOICE_RUNGS`), ``candidates`` (each ``label``,
+``weights_id`` and, for weights of several sources, ``label_in_weights``), the
+``reference`` and the ``order``, reference first. Each candidate's image is its pooled
+out-of-fold calibrated ``f_micro_w`` per cell, rendered to four decimals, read from its
+weights; candidates fitted on other windows, under another fold assignment or another
+information-accretion set per window are refused. Out on a loss of 0.01 or more in some
+cell; then the most cells gaining 0.01 or more, the largest smallest gain and the
+declared order; the reference stays when nothing gains
+(:mod:`protea.core.operating_point.choice`). The table, the pick, the declaration and its
+digest (``choice_digest``) are the job's result.
+
+The calibration identity (``calibration_identity``) of a regime calibration of several
+sources is picked once, on the out-of-fold image of rung 8's calibrated maximum fitted
+under each identity: every candidate is a calibrated maximum whose sub-sources were all
+calibrated under one identity, the candidates differ in that identity alone, and the
+result records the rung-8 fit each image came from (``image_from``).
+
+The pick is confirmed once by ``compare_paired_panels`` with the role
+``choice_confirmation``, naming this job: on the selection window (role ``validation``),
+the picked candidate's set against the reference's, each applied from its weights under
+the label its image was read at. Any other comparison of the choice, queued, running or
+done, refuses it: a confirmation of a pick of the same declaration (its
+``choice_digest``), or the same pick against its reference under any role.
 
 
 

@@ -547,7 +547,10 @@ stored set and for a fit's in-memory scores, the metrics read off a grid at a th
 with the evaluator's formulas, and the threshold pooled over an arm's fitting windows.
 ``protea.core.operating_point.hierarchy`` restores hierarchy consistency with the
 evaluator's own ancestors. ``protea.core.operating_point.window_fields`` lists the fields
-one arm's sets may differ in across windows and compares everything else.
+one arm's sets may differ in across windows and compares everything else, and reads a
+set's whole row. ``protea.core.operating_point.declared_for`` says whose threshold a set
+is read at: a calibration's weights its own method applied, or the transport threshold
+of its own arm, fitted on labels that end by the window's start.
 ``protea.core.t0_category`` reads the knowledge category a method may use from a window's
 t0 side alone.
 
@@ -564,6 +567,10 @@ t0 side alone.
    :show-inheritance:
 
 .. automodule:: protea.core.operating_point.window_fields
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operating_point.declared_for
    :members:
    :show-inheritance:
 
