@@ -571,12 +571,77 @@ t0 side alone.
    :members:
    :show-inheritance:
 
+``protea.core.operating_point.choice`` is the pick among a choice's declared candidates on
+the fitting windows: each candidate's pooled out-of-fold ``f_micro_w`` per cell, rendered to
+four decimals, read against the reference's; out on a loss of 0.01 or more in some cell,
+then the most cells gaining 0.01 or more, the largest smallest gain and the declared order,
+and the reference when nothing gains.
+
+.. automodule:: protea.core.operating_point.choice
+   :members:
+   :show-inheritance:
+
 ``protea.core.ladder_declaration`` is the vocabulary a reading or a comparison declares its
 rung of the literature ladder with: the rungs in ladder order, the comparison roles and the
 adoption roles, the reading variants, the labels each rung takes, and the declaration's own
 validation.
 
 .. automodule:: protea.core.ladder_declaration
+   :members:
+   :show-inheritance:
+
+Calibration and the identity gate
+---------------------------------
+
+``protea.core.calibration`` holds the pure pieces of rungs 5, 7 and 8, importable without
+the database: the shared fold assignment by protein group (``folds``), nested selection
+(``nested``), the calibration stratum key (``strata``), the isotonic step function
+(``isotonic``), the adaptive merges of strata by out-of-fold Brier score (``merging``), the
+Venn-Abers pair (``venn_abers``), one source's regime calibration fitted and applied
+(``regime``), the calibrated maximum with the three literature comparators and the per-cell
+recalibration (``maximum``), the coverage guarantee (``guarantee``) and the out-of-fold
+artifact (``artifacts``).
+
+.. automodule:: protea.core.calibration
+   :members:
+
+.. automodule:: protea.core.calibration.folds
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.nested
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.strata
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.isotonic
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.merging
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.venn_abers
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.regime
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.maximum
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.guarantee
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.artifacts
    :members:
    :show-inheritance:
 
