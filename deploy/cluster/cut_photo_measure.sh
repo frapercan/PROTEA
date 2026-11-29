@@ -48,7 +48,7 @@ log "superset pass in $(( $(date +%s) - t )) s"
 t=$(date +%s)
 FILTER=$("$PY" -c 'from protea.core.cut_photo.formats import UNIREF_LINE_FILTER as f; print(f)')
 source "$CODE/deploy/cluster/uniref50_stream.sh"
-uniref50_stream "$UNIREF" "$UNIREF_MD5" "$OUT/uniref-stream.md5" "$INNER" "$XML" "$FILTER" \
+uniref50_stream archive "$UNIREF" "$UNIREF_MD5" "$OUT/uniref-stream.md5" "$INNER" "$XML" "$FILTER" \
   "$PY" -m protea.core.cut_photo.measure neighbours --superset "$OUT/superset.tsv" \
     --release "$REL" --published "$REL_DATE" "${COMMON[@]}" || exit $?
 log "neighbours pass in $(( $(date +%s) - t )) s, stream md5 ok"

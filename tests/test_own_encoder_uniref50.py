@@ -13,6 +13,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -344,35 +345,66 @@ def test_the_stage_refuses_a_cut_after_the_mark_and_a_missing_archive(tmp_path: 
     assert missing.returncode == 1 and "MISSING the parts" in missing.stdout
 
 
-def _stream(archive: Path, md5: str, *command: str) -> subprocess.CompletedProcess[str]:
-    """The shared stream (``uniref50_stream.sh``), sourced as the jobs source it, into a command."""
+def _stream(*args: str) -> subprocess.CompletedProcess[str]:
+    """The shared stream (``uniref50_stream.sh``), sourced as the jobs source it."""
     script = 'set -euo pipefail; log() { echo "$*"; }; source "$0"; rc=0; uniref50_stream "$@" || rc=$?; echo "status $rc"'
     stream = ROOT / "deploy" / "cluster" / "uniref50_stream.sh"
-    md5_file = archive.parent / "stream.md5"
-    members = ["uniref50.tar", "uniref50.xml.gz", LINE_FILTER]
+    env = {**os.environ, "PY": sys.executable, "PYTHONPATH": str(ROOT), "PROGRESS_SECONDS": "0"}
     return subprocess.run(
-        ["bash", "-c", script, str(stream), str(archive), md5, str(md5_file), *members, *command],
+        ["bash", "-c", script, str(stream), *args],
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
+        env=env,
     )
 
 
-def test_the_shared_stream_checks_every_step_and_the_published_md5(tmp_path: Path) -> None:
+def _archive_args(archive: Path, md5: str) -> list[str]:
+    """ARCHIVE MD5 MD5_FILE INNER XML FILTER of the archive and extract streams."""
+    md5_file = str(archive.parent / "stream.md5")
+    return [str(archive), md5, md5_file, "uniref50.tar", "uniref50.xml.gz", LINE_FILTER]
+
+
+def test_the_archive_stream_checks_every_step_and_the_published_md5(tmp_path: Path) -> None:
     archive, md5 = _archive(tmp_path / "sources", ENTRIES)
-    read = _stream(archive, md5, "grep", "-c", "^<entry id=")
+    read = _stream("archive", *_archive_args(archive, md5), "grep", "-c", "^<entry id=")
     assert read.stdout.splitlines()[0] == str(len(ENTRIES)) and "status 0" in read.stdout
     assert (archive.parent / "stream.md5").read_text().strip() == md5
+    assert " archive: " in read.stderr and " MB/s, done" in read.stderr  # the metered parts
     # The command's own status comes back; the stream's steps are logged.
-    refused = _stream(archive, md5, "bash", "-c", "cat > /dev/null; exit 2")
+    refused = _stream(
+        "archive", *_archive_args(archive, md5), "bash", "-c", "cat >/dev/null; exit 2"
+    )
     assert "status 2" in refused.stdout and "exited 0 0 0 0 0 0 2" in refused.stdout
-    mismatch = _stream(archive, "f" * 32, "wc", "-l")
+    mismatch = _stream("archive", *_archive_args(archive, "f" * 32), "wc", "-l")
     assert "UNIREF STREAM MD5 MISMATCH" in mismatch.stdout and "status 1" in mismatch.stdout
     # A part cut short: the command reads what came and succeeds, but the stream failed.
     part = archive.parent / f"{archive.name}.part1"
     part.write_bytes(part.read_bytes()[:-50])
-    broken = _stream(archive, md5, "wc", "-l")
+    broken = _stream("archive", *_archive_args(archive, md5), "wc", "-l")
     assert "THE STREAM FAILED" in broken.stdout and "status 1" in broken.stdout
-    missing = _stream(tmp_path / "nowhere.tar.gz", md5, "wc", "-l")
+    missing = _stream("archive", *_archive_args(tmp_path / "nowhere.tar.gz", md5), "wc", "-l")
     assert "MISSING the parts" in missing.stdout and "status 1" in missing.stdout
+    assert "status 2" in _stream("unknown").stdout
+
+
+def test_an_extract_keeps_only_the_filtered_lines_and_the_lines_stream_checks_them(
+    tmp_path: Path,
+) -> None:
+    archive, md5 = _archive(tmp_path / "sources", ENTRIES)
+    lines, sha_file = tmp_path / "uniref50.lines.gz", tmp_path / "lines.sha256"
+    done = _stream("extract", *_archive_args(archive, md5), str(lines), str(sha_file))
+    assert "status 0" in done.stdout, done.stdout + done.stderr
+    # Only the entry and sequence lines are kept: no property (GO terms among them) stays.
+    assert gzip.decompress(lines.read_bytes()).decode() == "".join(_filtered())
+    sha = hashlib.sha256(lines.read_bytes()).hexdigest()
+    assert sha_file.read_text().strip() == sha and " written: " in done.stderr
+    assert "status 2" in _stream("extract", *_archive_args(archive, md5), str(lines)).stdout
+    read = _stream("lines", str(lines), sha, str(tmp_path / "read.sha256"), "grep", "-c", "<entry")
+    assert read.stdout.splitlines()[0] == str(len(ENTRIES)) and "status 0" in read.stdout
+    assert " lines: " in read.stderr
+    wrong = _stream("lines", str(lines), "0" * 64, str(tmp_path / "read.sha256"), "wc", "-l")
+    assert "UNIREF50 LINES SHA256 MISMATCH" in wrong.stdout and "status 1" in wrong.stdout
+    missing = _stream("lines", str(tmp_path / "nowhere.gz"), sha, str(tmp_path / "x"), "wc")
+    assert "MISSING" in missing.stdout and "status 1" in missing.stdout

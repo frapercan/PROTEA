@@ -45,7 +45,7 @@ log "start UniRef50 sample, UniProt $REL ($REL_DATE) for cut $CUT, seed $SEED, h
 FILTER=$("$PY" -c 'from protea.core.own_encoder.uniref50 import LINE_FILTER as f; print(f)')
 t=$(date +%s)
 rc=0
-uniref50_stream "$UNIREF" "$UNIREF_MD5" "$OUT.stream-md5" "$INNER" "$XML" "$FILTER" \
+uniref50_stream archive "$UNIREF" "$UNIREF_MD5" "$OUT.stream-md5" "$INNER" "$XML" "$FILTER" \
   "$PY" -m protea.core.own_encoder.uniref50 --out "$OUT.partial" --release "$REL" \
     --published "$REL_DATE" --cut-release "$CUT" --cut-date "$CUT_DATE" \
     --archive-md5 "$UNIREF_MD5" --seed "$SEED" --held-out "$HELD_OUT" --training "$TRAINING" \
