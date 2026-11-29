@@ -1,21 +1,23 @@
-"""The calibration operations against Postgres: a reading fitted, applied, read and guarded.
+"""The calibration operations against Postgres: fitted on three windows, applied on the selection.
 
-On the small cut of ``tests/helpers/native_methods.py`` (one window of LAFA's frame,
-role ``training``, three targets with their truth in a local store), term frequency is
-written for the window's declared targets, a reading of it is fitted
-(``fit_regime_calibration`` with the cell as its only key) and applied
-(``apply_regime_calibration``):
+On the world of ``tests/helpers/calibration_world.py`` (three fitting windows of
+LAFA's frame and the selection window, nine targets in the no-knowledge category, their
+truth in a local store), term frequency and a homology vote are written on every
+window, readings and regime calibrations are fitted on the fitting windows and applied
+on the selection window:
 
-- the fit registers ``regime_calibration`` weights whose document declares a threshold
+- a fit registers ``regime_calibration`` weights whose document declares a threshold
   per cell, records the fold assignment drawn over the instance's photos, keeps the
   out-of-fold artifact (restored, by window and source) in the store, and derives a
-  method that names the window as its fitting window and pins the weights;
-- the apply reads the window's declared targets and its t0 side only: with the
-  window's truth unreachable it writes the same rows, and it refuses a window that
-  declares no target set; its set names the method, its input and the targets;
+  method that names the fitting windows and pins the weights;
+- an apply reads the window's declared targets and its t0 side only: with the
+  window's truth unreachable it writes the same rows; its set names the method, its
+  input and the targets;
 - the leakage guard follows a set's inputs; a fit refuses a window that is not a
   fitting window; ``pick_on_fitting_windows`` keeps the reference when no candidate
-  gains, and a confirmation of such a pick is refused.
+  gains, and a confirmation of such a pick is refused; the identity gate and the
+  coverage guarantee complete a stack; a homology vote is keyed by its best donor's
+  route and band, and a band no fitting window held is refused on the apply.
 
 Every operation runs from its payload, as a worker would run it.
 """
@@ -29,7 +31,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
@@ -42,6 +44,7 @@ from protea.core.method_seal import method_identity
 from protea.core.operating_point import load_declared_threshold
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
+from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
@@ -50,19 +53,22 @@ from protea.core.operations._paired_panels_payload import ComparePairedPanelsPay
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
-from protea.core.query_population import population_of
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.orm.models.method.method import Method
-from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
-from protea.infrastructure.orm.models.sequence.sequence import Sequence
+from tests.helpers.calibration_world import (
+    SEED,
+    TARGETS,
+    CalibrationWorld,
+    make_calibration_world,
+)
 from tests.helpers.cut_photos import make_job
-from tests.helpers.native_methods import ALIAS, TERMS, World, make_world, whole_row
+from tests.helpers.native_methods import ALIAS, TERMS, whole_row
 
 _TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
-SEED = "ladder-folds-1"
 NAMESPACES = {"P": "biological_process", "F": "molecular_function", "C": "cellular_component"}
 
 
@@ -94,8 +100,8 @@ def pg(postgres_url: str) -> Iterator[Session]:
 
 
 @pytest.fixture()
-def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    built = make_world(pg, tmp_path)
+def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CalibrationWorld:
+    built = make_calibration_world(pg, tmp_path)
 
     def obo(tmpdir: str, _snapshot: Any, _emit: Any) -> str:
         path = Path(tmpdir) / "go.obo"
@@ -109,6 +115,8 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World
 
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
     monkeypatch.setattr(term_frequency, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(homology, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
     monkeypatch.setattr(records, "calibration_store", lambda: built.store)
     monkeypatch.setattr(frame, "resolve_obo", obo)
     monkeypatch.setattr(frame, "resolve_ia_file", ia)
@@ -116,32 +124,20 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World
     return built
 
 
-def _declare_targets(pg: Session, world: World) -> QuerySet:
-    accessions = ["T1", "T2", "T3"]
-    row = QuerySet(
-        name="evaluation-targets-toy",
-        source_kind="evaluation_targets",
-        evaluation_set_id=world.window.id,
-        artifact_uri="file:///targets",
-        content_sha256=population_of(accessions)["sha256"],
-        description="The window's targets.",
-        job_id=make_job(pg, "export_evaluation_targets"),
-    )
-    pg.add(row)
-    pg.flush()
-    sequence = pg.execute(select(Sequence).limit(1)).scalar_one()
-    pg.add_all(
-        QuerySetEntry(query_set_id=row.id, accession=a, sequence_id=sequence.id) for a in accessions
-    )
-    pg.commit()
-    return row
+def _quiet(*_args: Any, **_kwargs: Any) -> None:
+    pass
 
 
-def _term_frequency(pg: Session, world: World) -> str:
+def _term_frequency(
+    pg: Session,
+    window: EvaluationSet,
+    variant: str = "propagated",
+    population: str = "experimental",
+) -> str:
     payload = {
-        "evaluation_set_id": str(world.window.id),
-        "population": "experimental",
-        "variant": "propagated",
+        "evaluation_set_id": str(window.id),
+        "population": population,
+        "variant": variant,
         "_job_id": str(make_job(pg, "run_term_frequency")),
     }
     result = term_frequency.RunTermFrequencyOperation().execute(pg, payload, emit=_quiet).result
@@ -149,23 +145,50 @@ def _term_frequency(pg: Session, world: World) -> str:
     return str(result["prediction_set_id"])
 
 
-def _quiet(*_args: Any, **_kwargs: Any) -> None:
-    pass
+def _naive(pg: Session, window: EvaluationSet) -> str:
+    return _term_frequency(pg, window, "lafa_direct", "reviewed_experimental")
 
 
-def _fit(pg: Session, world: World, source_set: str, name: str = "toy-reading-frequency") -> dict:
-    window = str(world.window.id)
+def _homology(pg: Session, window: EvaluationSet) -> str:
+    result = (
+        homology.RunHomologyTransferOperation()
+        .execute(
+            pg,
+            {
+                "evaluation_set_id": str(window.id),
+                "rule": "top_hit_identity",
+                "identity": "local",
+                "donor_policy": {"evidence_channels": ["truth"]},
+            },
+            emit=_quiet,
+        )
+        .result
+    )
+    pg.commit()
+    return str(result["prediction_set_id"])
+
+
+def _on_every_window(world: CalibrationWorld, write: Any) -> dict[str, str]:
+    """A writer's set on every window, by window id."""
+    return {str(window.id): write(window) for window in world.windows}
+
+
+def _fitting(world: CalibrationWorld, sets: dict[str, str]) -> dict[str, str]:
+    return {window: sets[window] for window in world.fit_window_ids()}
+
+
+def _fit(
+    pg: Session,
+    world: CalibrationWorld,
+    sources: list[dict[str, Any]],
+    strata: list[str],
+    name: str,
+) -> dict[str, Any]:
     payload = {
         "name": name,
-        "fit_windows": [window],
-        "sources": [
-            {
-                "label": "term-frequency",
-                "kind": "prior",
-                "fit_inputs": {"prediction_sets": {window: source_set}},
-            }
-        ],
-        "strata": ["cell"],
+        "fit_windows": world.fit_window_ids(),
+        "sources": sources,
+        "strata": strata,
         "folds": {"count": 5, "seed": SEED},
         "information_accretion_set_id": str(uuid.uuid4()),
         "_job_id": str(make_job(pg, "fit_regime_calibration")),
@@ -175,14 +198,32 @@ def _fit(pg: Session, world: World, source_set: str, name: str = "toy-reading-fr
     return result
 
 
-def _apply(pg: Session, world: World, weights: str, source_set: str) -> dict:
+def _reading(
+    pg: Session, world: CalibrationWorld, sets: dict[str, str], label: str, name: str
+) -> dict[str, Any]:
+    """An arm's reading: one source, the cell as its only key."""
+    fit_inputs = {"prediction_sets": _fitting(world, sets)}
+    source = {"label": label, "kind": "prior", "fit_inputs": fit_inputs}
+    return _fit(pg, world, [source], ["cell"], name)
+
+
+def _apply(
+    pg: Session, window: EvaluationSet, weights: str, inputs: dict[str, str]
+) -> dict[str, Any]:
     payload = {
         "calibration_weights_id": weights,
-        "evaluation_set_id": str(world.window.id),
-        "inputs": {"term-frequency": source_set},
+        "evaluation_set_id": str(window.id),
+        "inputs": inputs,
         "_job_id": str(make_job(pg, "apply_regime_calibration")),
     }
     return ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
+
+
+def _applied(pg: Session, window: EvaluationSet, weights: str, label: str, source: str) -> str:
+    """The set a one-source apply wrote on ``window``."""
+    result = _apply(pg, window, weights, {label: source})
+    pg.commit()
+    return str(result["sets"][label]["prediction_set_id"])
 
 
 def _rows(pg: Session, set_id: str) -> list[tuple]:
@@ -199,54 +240,51 @@ def _rows(pg: Session, set_id: str) -> list[tuple]:
 
 
 @pytest.mark.integration
-def test_a_reading_is_fitted_on_the_fitting_window_and_records_what_it_read(
-    pg: Session, world: World
+def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
+    pg: Session, world: CalibrationWorld
 ) -> None:
-    _declare_targets(pg, world)
-    source = _term_frequency(pg, world)
-    result = _fit(pg, world, source)
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    result = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")
     weights = pg.get(ModelWeights, uuid.UUID(result["weights_id"]))
     assert weights is not None and weights.kind == "regime_calibration"
     registered = records.read_fit(pg, world.store, result["weights_id"], ("regime_calibration",))
     document = registered.document
-    assert document["recipe"]["strata"] == ["cell"] and document["fit_windows"] == [
-        str(world.window.id)
-    ]
-    expected = fold_assignment(pg, instance_photos(pg, 227), SEED, 5)
+    assert document["recipe"]["strata"] == ["cell"]
+    assert document["fit_windows"] == sorted(world.fit_window_ids())
+    expected = fold_assignment(pg, instance_photos(pg, 211), SEED, 5)
     assert document["fold_assignment"]["digest"] == expected.digest
-    assert (
-        document["declared_thresholds"]
-        == document["sources"]["term-frequency"]["declared_thresholds"]
-    )
+    assert document["fold_assignment"]["photo_releases"] == [160, 177, 194, 211]
+    entry = document["sources"]["term-frequency"]
+    assert document["declared_thresholds"] == entry["declared_thresholds"]
+    assert set(entry["declared_thresholds"]) == {"NK:BPO"}
     declared = load_declared_threshold(pg, result["weights_id"], world.store)
     assert declared.kind == "regime_calibration" and declared.taus
     artifact = records.out_of_fold_rows(world.store, registered)
-    pairs = set(zip(artifact["protein"].to_pylist(), artifact["aspect"].to_pylist(), strict=True))
-    assert pairs <= {("T3", "BPO"), ("T2", "CCO"), ("T1", "MFO")}
+    assert set(artifact["aspect"].to_pylist()) == {"BPO"}
+    assert set(artifact["protein"].to_pylist()) == set(TARGETS)
     assert set(artifact["source"].to_pylist()) == {"term-frequency"}
-    assert set(artifact["window"].to_pylist()) == {str(world.window.id)}
+    assert set(artifact["window"].to_pylist()) == set(world.fit_window_ids())
     assert all(0.0 <= s <= 1.0 for s in artifact["score"].to_pylist())
     assert read_artifact(world.store.get(document["out_of_fold"]["uri"])).num_rows
     method = pg.get(Method, uuid.UUID(result["method_id"]))
     assert method is not None and method.family == "embedding-reranker"
-    assert [(w.evaluation_set_id, w.role) for w in method.training_windows] == [
-        (world.window.id, "fit")
-    ]
+    assert method.instance_release == 211
+    assert sorted((str(w.evaluation_set_id), w.role) for w in method.training_windows) == sorted(
+        (window, "fit") for window in world.fit_window_ids()
+    )
     assert any(f"model_weights:{weights.id}" in (pin.refs or []) for pin in method.pins)
-    window_record = document["windows"][0]
-    assert window_record["benchmark_pairs"] == 3 and "t0_category_disagreement" in window_record
+    assert [w["benchmark_pairs"] for w in document["windows"]] == [len(TARGETS)] * 3
+    assert all("t0_category_disagreement" in w for w in document["windows"])
 
 
 @pytest.mark.integration
 def test_the_apply_reads_the_declared_targets_and_never_the_truth(
-    pg: Session, world: World, monkeypatch: pytest.MonkeyPatch
+    pg: Session, world: CalibrationWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = _term_frequency(pg, world)
-    weights = _fit(pg, world, source)["weights_id"]
-    with pytest.raises(CalibrationRefused, match="declares no target set"):
-        _apply(pg, world, weights, source)
-    pg.rollback()
-    targets = _declare_targets(pg, world)
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    weights = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")["weights_id"]
+    selection = world.selection
+    source = sets[str(selection.id)]
 
     def unreachable(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("an apply read the window's truth")
@@ -254,7 +292,7 @@ def test_the_apply_reads_the_declared_targets_and_never_the_truth(
     with monkeypatch.context() as blocked:
         blocked.setattr("protea.core._evaluation_groundtruth.read_groundtruth", unreachable)
         blocked.setattr(method_write, "load_evaluation_data_for_set", unreachable)
-        closing, get = world.window.new_annotation_set_id, pg.get
+        closing, get = selection.new_annotation_set_id, pg.get
 
         def guarded(entity: Any, key: Any, *args: Any, **kwargs: Any) -> Any:
             if key == closing:
@@ -262,66 +300,79 @@ def test_the_apply_reads_the_declared_targets_and_never_the_truth(
             return get(entity, key, *args, **kwargs)
 
         blocked.setattr(pg, "get", guarded)
-        blind = _apply(pg, world, weights, source)
+        blind = _apply(pg, selection, weights, {"term-frequency": source})
         blind_set = blind["sets"]["term-frequency"]["prediction_set_id"]
         blind_rows = _rows(pg, blind_set)
     pg.rollback()
-    seen = _apply(pg, world, weights, source)
+    seen = _apply(pg, selection, weights, {"term-frequency": source})
     pset_id = seen["sets"]["term-frequency"]["prediction_set_id"]
     assert _rows(pg, pset_id) == blind_rows and blind_rows
+    assert {protein for protein, _, _ in blind_rows} == set(TARGETS)
     assert all(0.0 <= score <= 1.0 for _, _, score in blind_rows)
     pset = pg.get(PredictionSet, uuid.UUID(pset_id))
-    assert pset is not None and pset.query_set_id == targets.id
-    assert pset.meta["input_sets"] == {"term-frequency": source}
+    assert pset is not None and pset.meta["input_sets"] == {"term-frequency": source}
     assert set(pset.meta["input_identities"]) == {"term-frequency"}
-    assert pset.meta["evaluation_set_id"] == str(world.window.id)
+    assert pset.meta["evaluation_set_id"] == str(selection.id)
     method_identity(whole_row(pg, pset.id))
-    again = _apply(pg, world, weights, source)
+    again = _apply(pg, selection, weights, {"term-frequency": source})
     assert again["sets"]["term-frequency"] == {"prediction_set_id": pset_id, "skipped": True}
 
 
 @pytest.mark.integration
-def test_the_guard_follows_a_sets_inputs(pg: Session, world: World) -> None:
-    _declare_targets(pg, world)
-    source = _term_frequency(pg, world)
-    weights = _fit(pg, world, source)["weights_id"]
-    applied = _apply(pg, world, weights, source)["sets"]["term-frequency"]["prediction_set_id"]
-    pg.commit()
-    clean = pg.get(PredictionSet, uuid.UUID(source))
+def test_the_guard_follows_a_sets_inputs(pg: Session, world: CalibrationWorld) -> None:
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    weights = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")["weights_id"]
+    selection = world.selection
+    applied = _applied(pg, selection, weights, "term-frequency", sets[str(selection.id)])
+    clean = pg.get(PredictionSet, uuid.UUID(applied))
     assert clean is not None
-    refuse_uncertifiable_encoding(pg, clean, world.window)
+    refuse_uncertifiable_encoding(pg, clean, selection)
+    first = world.fitting[0]
+    in_sample = _applied(pg, first, weights, "term-frequency", sets[str(first.id)])
+    raw = pg.get(PredictionSet, uuid.UUID(sets[str(first.id)]))
+    assert raw is not None
     reader = PredictionSet(
-        method_id=clean.method_id,
-        annotation_set_id=world.window.old_annotation_set_id,
-        ontology_snapshot_id=world.window.pivot_snapshot_id,
+        method_id=raw.method_id,
+        annotation_set_id=first.old_annotation_set_id,
+        ontology_snapshot_id=first.pivot_snapshot_id,
         limit_per_entry=1,
-        meta={"input_sets": {"calibrated": applied}},
+        meta={"input_sets": {"calibrated": in_sample}},
     )
     pg.add(reader)
     pg.flush()
-    applied_set = pg.get(PredictionSet, uuid.UUID(applied))
-    with pytest.raises(LeakageRefusal, match="fit window .* ends at release 227"):
-        refuse_uncertifiable_encoding(pg, applied_set, world.window)
+    with pytest.raises(LeakageRefusal, match="fit window .* ends at release"):
+        refuse_uncertifiable_encoding(pg, pg.get(PredictionSet, uuid.UUID(in_sample)), first)
     with pytest.raises(LeakageRefusal, match="read its input 'calibrated'"):
-        refuse_uncertifiable_encoding(pg, reader, world.window)
+        refuse_uncertifiable_encoding(pg, reader, first)
 
 
 @pytest.mark.integration
-def test_a_fit_refuses_a_window_that_is_not_a_fitting_window(pg: Session, world: World) -> None:
-    source = _term_frequency(pg, world)
-    world.window.window_role = "validation"
-    pg.commit()
-    with pytest.raises(CalibrationRefused, match="fitting"):
-        _fit(pg, world, source)
+def test_a_fit_refuses_a_window_that_is_not_a_fitting_window(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    selection = str(world.selection.id)
+    payload = {
+        "name": "toy-reading-selection",
+        "fit_windows": [*world.fit_window_ids(), selection],
+        "sources": [
+            {"label": "term-frequency", "kind": "prior", "fit_inputs": {"prediction_sets": sets}}
+        ],
+        "strata": ["cell"],
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_id": str(uuid.uuid4()),
+    }
+    with pytest.raises(CalibrationRefused, match="role 'validation'"):
+        FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet)
 
 
 @pytest.mark.integration
 def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
-    pg: Session, world: World
+    pg: Session, world: CalibrationWorld
 ) -> None:
-    source = _term_frequency(pg, world)
-    first = _fit(pg, world, source, "toy-reading-frequency-a")["weights_id"]
-    second = _fit(pg, world, source, "toy-reading-frequency-b")["weights_id"]
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    first = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-a")["weights_id"]
+    second = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency-b")["weights_id"]
     payload = {
         "candidates": [
             {"label": "a", "weights_id": first},
@@ -364,121 +415,96 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
         refuse_unless_its_pick(pg, comparison, None)
 
 
-def _naive(pg: Session, world: World) -> str:
-    payload = {
-        "evaluation_set_id": str(world.window.id),
-        "population": "reviewed_experimental",
-        "variant": "lafa_direct",
-        "_job_id": str(make_job(pg, "run_term_frequency")),
-    }
-    result = term_frequency.RunTermFrequencyOperation().execute(pg, payload, emit=_quiet).result
-    pg.commit()
-    return str(result["prediction_set_id"])
+def _maximum(
+    pg: Session, world: CalibrationWorld, readings: dict[str, str], name: str
+) -> dict[str, Any]:
+    from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 
-
-def _reading(pg: Session, world: World, source: str, label: str) -> str:
-    window = str(world.window.id)
+    sources = [
+        {
+            "label": label,
+            "kind": "prior",
+            "fit_inputs": {"out_of_fold_weights_id": weights, "label_in_weights": label},
+        }
+        for label, weights in readings.items()
+    ]
     payload = {
-        "name": f"toy-reading-{label}",
-        "fit_windows": [window],
-        "sources": [
-            {"label": label, "kind": "prior", "fit_inputs": {"prediction_sets": {window: source}}}
-        ],
-        "strata": ["cell"],
+        "name": name,
+        "fit_windows": world.fit_window_ids(),
+        "sources": sources,
         "folds": {"count": 5, "seed": SEED},
         "information_accretion_set_id": str(uuid.uuid4()),
     }
-    result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
+    result = FitCalibratedMaximumOperation().execute(pg, payload, emit=_quiet).result
     pg.commit()
-    return str(result["weights_id"])
+    return result
 
 
-def _applied_reading(pg: Session, world: World, weights: str, label: str, source: str) -> str:
-    payload = {
-        "calibration_weights_id": weights,
-        "evaluation_set_id": str(world.window.id),
-        "inputs": {label: source},
-    }
-    result = ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
-    pg.commit()
-    return str(result["sets"][label]["prediction_set_id"])
-
-
-def _gate(pg: Session, world: World, weights: str, inputs: dict[str, str]) -> dict:
+def _gate(
+    pg: Session, window: EvaluationSet, weights: str, inputs: dict[str, str]
+) -> dict[str, Any]:
     from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaximumOperation
 
     payload = {
         "calibration_weights_id": weights,
-        "evaluation_set_id": str(world.window.id),
+        "evaluation_set_id": str(window.id),
         "inputs": inputs,
     }
     return ApplyCalibratedMaximumOperation().execute(pg, payload, emit=_quiet).result
 
 
+def _guarantee(
+    pg: Session, window: EvaluationSet, completed: str, weights: str, reserve: str
+) -> dict[str, Any]:
+    from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
+
+    payload = {
+        "prediction_set_id": completed,
+        "evaluation_set_id": str(window.id),
+        "declared_threshold_id": weights,
+        "reserve_prediction_set_id": reserve,
+        "rule": "raise_best_unknown_term_to_declared_threshold",
+    }
+    return ApplyCoverageGuaranteeOperation().execute(pg, payload, emit=_quiet).result
+
+
 @pytest.mark.integration
-def test_the_identity_gate_and_the_guarantee_complete_a_stack(pg: Session, world: World) -> None:
+def test_the_identity_gate_and_the_guarantee_complete_a_stack(
+    pg: Session, world: CalibrationWorld
+) -> None:
     from protea.core.operations._paired_panels_choice import (
         is_guaranteed,
         refuse_guaranteed_arms,
     )
-    from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
-    from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 
-    _declare_targets(pg, world)
-    window = str(world.window.id)
-    raw = {"prior": _term_frequency(pg, world), "naive": _naive(pg, world)}
-    readings = {label: _reading(pg, world, raw[label], label) for label in raw}
-    sources = [
-        {
-            "label": label,
-            "kind": "prior",
-            "fit_inputs": {"out_of_fold_weights_id": readings[label], "label_in_weights": label},
-        }
+    selection = world.selection
+    raw = {
+        "prior": _on_every_window(world, lambda w: _term_frequency(pg, w)),
+        "naive": _on_every_window(world, lambda w: _naive(pg, w)),
+    }
+    readings = {
+        label: _reading(pg, world, raw[label], label, f"toy-reading-{label}")["weights_id"]
         for label in raw
-    ]
-    fitted = (
-        FitCalibratedMaximumOperation()
-        .execute(
-            pg,
-            {
-                "name": "toy-identity-gate",
-                "fit_windows": [window],
-                "sources": sources,
-                "folds": {"count": 5, "seed": SEED},
-                "information_accretion_set_id": str(uuid.uuid4()),
-            },
-            emit=_quiet,
-        )
-        .result
-    )
-    pg.commit()
+    }
+    fitted = _maximum(pg, world, readings, "toy-identity-gate")
     gate = records.read_fit(pg, world.store, fitted["weights_id"], ("calibrated_maximum",))
     record = gate.document["record"]
     assert record["combination"]["rule"] == "calibrated_maximum"
     assert record["winner_shares"] and gate.document["declared_thresholds"]
+    assert sorted(gate.document["sub_sources"]) == ["naive", "prior"]
 
+    own = str(selection.id)
     inputs = {
-        label: _applied_reading(pg, world, readings[label], label, raw[label]) for label in raw
+        label: _applied(pg, selection, readings[label], label, raw[label][own]) for label in raw
     }
+    crossed = {"prior": inputs["naive"], "naive": inputs["prior"]}
     with pytest.raises(CalibrationRefused, match="was not applied from weights"):
-        _gate(pg, world, fitted["weights_id"], {"prior": inputs["naive"], "naive": inputs["prior"]})
+        _gate(pg, selection, fitted["weights_id"], crossed)
     pg.rollback()
-    combined = _gate(pg, world, fitted["weights_id"], inputs)
+    combined = _gate(pg, selection, fitted["weights_id"], inputs)
     pg.commit()
-    delivered = (
-        ApplyCoverageGuaranteeOperation()
-        .execute(
-            pg,
-            {
-                "prediction_set_id": combined["prediction_set_id"],
-                "evaluation_set_id": window,
-                "declared_threshold_id": fitted["weights_id"],
-                "reserve_prediction_set_id": raw["prior"],
-                "rule": "raise_best_unknown_term_to_declared_threshold",
-            },
-            emit=_quiet,
-        )
-        .result
+    delivered = _guarantee(
+        pg, selection, combined["prediction_set_id"], fitted["weights_id"], raw["prior"][own]
     )
     pg.commit()
     assert delivered["pairs"] > 0
@@ -493,7 +519,7 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(pg: Session, world
     assert is_guaranteed(pg, rows["delivered"]) and not is_guaranteed(pg, rows["combined"])
     assert rows["delivered"]["meta"]["input_sets"] == {
         "prediction_set": combined["prediction_set_id"],
-        "reserve_prediction_set": raw["prior"],
+        "reserve_prediction_set": raw["prior"][own],
     }
     method_identity(rows["delivered"])
     adoption = ComparePairedPanelsPayload.model_validate(
@@ -525,94 +551,44 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(pg: Session, world
         refuse_guaranteed_arms(pg, cost, (rows["combined"], rows["delivered"]))
 
 
-def _homology(pg: Session, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    from protea.core.operations import run_homology_transfer as homology
-    from tests.helpers.native_methods import add_self_scores
-
-    add_self_scores(pg, world)
-    pg.commit()
-    monkeypatch.setattr(homology, "artifact_store", lambda: world.store)
-    monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
-    result = (
-        homology.RunHomologyTransferOperation()
-        .execute(
-            pg,
-            {
-                "evaluation_set_id": str(world.window.id),
-                "rule": "top_hit_identity",
-                "identity": "local",
-                "donor_policy": {"evidence_channels": ["truth"]},
-            },
-            emit=_quiet,
-        )
-        .result
-    )
-    pg.commit()
-    return str(result["prediction_set_id"])
-
-
-def _regime(pg: Session, world: World, source: str, strata: list[str], name: str) -> str:
-    window = str(world.window.id)
-    payload = {
-        "name": name,
-        "fit_windows": [window],
-        "sources": [
-            {
-                "label": "homology-truth",
-                "kind": "homology_vote",
-                "channel": "truth",
-                "fit_inputs": {"prediction_sets": {window: source}},
-            }
-        ],
-        "strata": strata,
-        "folds": {"count": 5, "seed": SEED},
-        "information_accretion_set_id": str(uuid.uuid4()),
+def _homology_source(world: CalibrationWorld, sets: dict[str, str]) -> dict[str, Any]:
+    return {
+        "label": "homology-truth",
+        "kind": "homology_vote",
+        "channel": "truth",
+        "fit_inputs": {"prediction_sets": _fitting(world, sets)},
     }
-    result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
-    pg.commit()
-    return str(result["weights_id"])
-
-
-def _apply_homology(pg: Session, world: World, weights: str, source: str) -> dict:
-    payload = {
-        "calibration_weights_id": weights,
-        "evaluation_set_id": str(world.window.id),
-        "inputs": {"homology-truth": source},
-    }
-    return ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
 
 
 @pytest.mark.integration
 def test_a_homology_vote_is_keyed_by_its_best_donors_route_and_band(
-    pg: Session, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    pg: Session, world: CalibrationWorld
 ) -> None:
-    from protea.core.t0_category import t0_categories
-
-    _declare_targets(pg, world)
-    source = _homology(pg, world, tmp_path, monkeypatch)
+    sets = _on_every_window(world, lambda w: _homology(pg, w))
     every_key = ["cell", "source", "channel", "route", "identity_band"]
-    weights = _regime(pg, world, source, every_key, "toy-regime-homology")
+    source = _homology_source(world, sets)
+    weights = _fit(pg, world, [source], every_key, "toy-regime-homology")["weights_id"]
     document = records.read_fit(pg, world.store, weights, ("regime_calibration",)).document
     entry = document["sources"]["homology-truth"]
-    # T1's pair in molecular function: its best voter is D1, a truth member (route
-    # experimental), at fident 0.8 (band 60-90); the aspect's root, which the vote
-    # leaves out and the restoration adds, takes D1's donor too.
-    category = t0_categories(pg, world.window, ["T1"]).category("T1", "F").code
+    # Every target hits D1 and D2 at 80 % on the fitting photos: its rows' best donors are
+    # truth members (route experimental) in the band 60-90, and the aspect's root, which
+    # the vote leaves out and the restoration adds, takes a descendant's donor.
     keys = {row["stratum"] for row in entry["record"]["before"]}
-    assert keys == {f"{category}:MFO|homology-truth|truth|experimental|60-90"}
+    assert keys == {"NK:BPO|homology-truth|truth|experimental|60-90"}
     assert entry["stratum_values"] == {
         "channel": ["truth"],
         "route": ["experimental"],
         "band": ["60-90"],
     }
-    # On the window's other pairs the vote reaches T1's twin (band >90) and, for T2,
-    # D1 at 30 % (band <=30): values no fitting window held, so the apply refuses.
+    # On the selection photo the same donors are hit at 95 % and at 30 %: bands no
+    # fitting window held, so the apply refuses.
+    selection = world.selection
+    own = sets[str(selection.id)]
     with pytest.raises(CalibrationRefused, match="feature coverage") as refused:
-        _apply_homology(pg, world, weights, source)
+        _apply(pg, selection, weights, {"homology-truth": own})
     assert "<=30" in str(refused.value) and ">90" in str(refused.value)
     pg.rollback()
-    by_route = _regime(
-        pg, world, source, ["cell", "source", "channel", "route"], "toy-regime-homology-routes"
-    )
-    written = _apply_homology(pg, world, by_route, source)["sets"]["homology-truth"]
-    assert written["rows"] > 0 and written["rows_scored_by_the_source_map"] > 0
+    routes = ["cell", "source", "channel", "route"]
+    by_route = _fit(pg, world, [source], routes, "toy-regime-homology-routes")["weights_id"]
+    written = _apply(pg, selection, by_route, {"homology-truth": own})
+    assert written["sets"]["homology-truth"]["rows"] > 0

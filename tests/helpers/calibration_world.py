@@ -1,0 +1,389 @@
+"""Three fitting windows and a selection window, for the calibration operations.
+
+Four full photos (cuts 160, 177, 194 and 211) hold the same members: nine targets
+``G1`` to ``G9`` (Swiss-Prot, no experimental row at any cut, so every pair of theirs is
+in the no-knowledge category) and three donors ``D1`` to ``D3`` (truth and Swiss-Prot,
+with experimental rows). Each photo has its own ontology snapshot over the terms of
+:data:`tests.helpers.native_methods.TERMS`, its corpus, its homology table (its hits in a
+local store) and its self scores. Four windows open on them: 160 to 194, 177 to 205 and
+194 to 211 (role ``training``, the fitting windows) and 211 to 227 (role
+``validation``, the selection window). Every window holds the same truth (each target
+gains biological-process terms only), declares its targets and places them.
+
+The targets' folds under the ladder's seed (:data:`FOLDS`) cover four of the five folds,
+and every target's candidate rows in biological process hold both a gained and a
+missed term, so the only cell scored, no knowledge in biological process, never lacks a
+positive or a negative in a training part of the cross-validation.
+
+On the fitting photos every target hits ``D1`` and ``D2`` at 80 % identity over 100
+residues; on the selection photo it hits ``D1`` at 95 % and ``D2`` at 30 %, identity bands
+no fitting window holds.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from protea.core.calibration.folds import group_fold
+from protea.core.evaluation import (
+    EvaluationData,
+    groundtruth_key_for,
+    serialize_evaluation_data_to_parquet,
+)
+from protea.core.query_population import population_of
+from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.annotation.homology_self_scores import HomologySelfScores
+from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
+from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
+from protea.infrastructure.orm.models.annotation.window_placement import (
+    WindowPlacement,
+    WindowPlacementTarget,
+)
+from protea.infrastructure.orm.models.protein.protein import Protein
+from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.orm.models.sequence.sequence import Sequence
+from protea.infrastructure.storage.local import LocalFsArtifactStore
+from tests.helpers.cut_photos import make_job, make_photo, member
+from tests.helpers.native_methods import TERMS, _ontology
+
+#: The ladder's fold seed and count.
+SEED = "ladder-folds-1"
+COUNT = 5
+
+#: The fitting windows (opening and closing cut) and the selection window.
+FITTING: tuple[tuple[int, int], ...] = ((160, 194), (177, 205), (194, 211))
+SELECTION: tuple[int, int] = (211, 227)
+
+TARGETS: tuple[str, ...] = tuple(f"G{i}" for i in range(1, 10))
+DONORS: tuple[str, ...] = ("D1", "D2", "D3")
+
+#: Each member's sequence: distinct, so every member is its own protein group.
+_RESIDUES = "ACDEFGHIKLNPQRSTVWY"
+SEQUENCES: dict[str, str] = {
+    accession: "M" + _RESIDUES[i] * (99 + i) for i, accession in enumerate((*TARGETS, *DONORS))
+}
+
+#: The targets' folds under the ladder's seed: four of the five folds hold targets.
+FOLDS: dict[str, int] = {a: group_fold(a, SEED, COUNT) for a in TARGETS}
+
+#: The donors' experimental rows at every cut: (protein, term, code).
+ROWS: tuple[tuple[str, str, str], ...] = (
+    ("D1", "GO:0000002", "IMP"),
+    ("D1", "GO:0000006", "IPI"),
+    ("D2", "GO:0000005", "IDA"),
+    ("D3", "GO:0000005", "IDA"),
+    ("D3", "GO:0000004", "IDA"),
+)
+
+#: Each target's gains between the cuts of every window, in biological process only:
+#: the odd ones gain GO:0000005, the even ones GO:0000002 and its parent.
+GAINS: dict[str, set[str]] = {
+    target: ({"GO:0000005"} if i % 2 else {"GO:0000002", "GO:0000001"})
+    for i, target in enumerate(TARGETS, start=1)
+}
+
+#: The hits of every target on the fitting photos and on the selection photo:
+#: (donor, fident, alnlen, evalue, bits).
+FITTING_HITS: tuple[tuple[str, float, int, float, float], ...] = (
+    ("D1", 0.8, 100, 1e-30, 150.0),
+    ("D2", 0.8, 100, 1e-25, 140.0),
+)
+SELECTION_HITS: tuple[tuple[str, float, int, float, float], ...] = (
+    ("D1", 0.95, 100, 1e-40, 180.0),
+    ("D2", 0.3, 100, 1e-3, 40.0),
+)
+
+
+def md5(accession: str) -> str:
+    return hashlib.md5(SEQUENCES[accession].encode()).hexdigest()
+
+
+def _sha256(blob: bytes) -> str:
+    return hashlib.sha256(blob).hexdigest()
+
+
+@dataclass
+class CalibrationWorld:
+    """The photos by cut, the windows in order (the fitting ones, then the selection one)."""
+
+    photos: dict[int, CutPhoto]
+    fitting: list[EvaluationSet]
+    selection: EvaluationSet
+    store: LocalFsArtifactStore
+    term_ids: dict[int, dict[str, int]] = field(default_factory=dict)
+
+    @property
+    def windows(self) -> list[EvaluationSet]:
+        return [*self.fitting, self.selection]
+
+    def fit_window_ids(self) -> list[str]:
+        return [str(w.id) for w in self.fitting]
+
+
+def _members() -> list[Any]:
+    flags = {**dict.fromkeys(TARGETS, "s"), **dict.fromkeys(DONORS, "ts")}
+    return [member(a, flags[a], residues=SEQUENCES[a]) for a in (*TARGETS, *DONORS)]
+
+
+def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int]) -> None:
+    session.add_all(
+        ProteinGOAnnotation(
+            annotation_set_id=photo.annotation_set_id,
+            protein_accession=protein,
+            go_term_id=ids[go_id],
+            evidence_code=code,
+            qualifier=None,
+            db_reference="PMID:1",
+        )
+        for protein, go_id, code in ROWS
+    )
+
+
+def _hits_blob(hits: tuple[tuple[str, float, int, float, float], ...]) -> bytes:
+    rows = [(md5(t), md5(d), f, n, e, b) for t in TARGETS for d, f, n, e, b in hits]
+    columns = list(zip(*rows, strict=True))
+    table = pa.table(
+        {
+            "query_md5": pa.array(columns[0], pa.large_string()),
+            "target_md5": pa.array(columns[1], pa.large_string()),
+            "fident": pa.array(columns[2], pa.float32()),
+            "alnlen": pa.array(columns[3], pa.int32()),
+            "evalue": pa.array(columns[4], pa.float64()),
+            "bits": pa.array(columns[5], pa.float32()),
+        }
+    )
+    buffer = io.BytesIO()
+    pq.write_table(table, buffer)
+    return buffer.getvalue()
+
+
+def _queries_fasta_sha256() -> str:
+    """The sha256 of the table's queries as its prepare pass writes them: every member's sequence."""
+    superset = {md5(a): SEQUENCES[a] for a in (*TARGETS, *DONORS)}
+    return _sha256("".join(f">{m}\n{superset[m]}\n" for m in sorted(superset)).encode())
+
+
+def _homology(
+    session: Session,
+    photo: CutPhoto,
+    store: LocalFsArtifactStore,
+    hits: tuple[tuple[str, float, int, float, float], ...],
+) -> HomologyTable:
+    blob = _hits_blob(hits)
+    cut = photo.cut_release
+    table = HomologyTable(
+        cut_photo_id=photo.id,
+        cut_release=cut,
+        mmseqs_version="8cc5ce367b5638c4306c2d7cfc652dd099a4643f",
+        mmseqs_binary_sha256=_sha256(b"mmseqs"),
+        command=["mmseqs", "easy-search", "queries.fasta", "bank.fasta", "hits.m8"],
+        queries=len(TARGETS) + len(DONORS),
+        bank=len(SEQUENCES),
+        hits=len(TARGETS) * len(hits),
+        self_hits_dropped=0,
+        queries_with_hits=len(TARGETS),
+        members_without_sequence=0,
+        hits_uri=store.put(f"homology/{cut}/hits.parquet", blob),
+        hits_sha256=_sha256(blob),
+        manifest={"counts": {"prepare": {"queries_fasta_sha256": _queries_fasta_sha256()}}},
+        manifest_uri=f"file:///homology-{cut}.json",
+        manifest_sha256=_sha256(f"homology-{cut}".encode()),
+        short_name=f"homology-{cut}",
+        description=f"The homology table of cut {cut}.",
+    )
+    session.add(table)
+    session.flush()
+    scored = sorted(md5(a) for a in TARGETS)
+    lengths = {md5(a): len(SEQUENCES[a]) for a in TARGETS}
+    scores = pa.table(
+        {
+            "query_md5": pa.array(scored, pa.string()),
+            "fident": pa.array([1.0] * len(scored), pa.float32()),
+            "alnlen": pa.array([lengths[m] for m in scored], pa.int32()),
+            "evalue": pa.array([1e-50] * len(scored), pa.float64()),
+            "bits": pa.array([300.0] * len(scored), pa.float64()),
+        }
+    )
+    buffer = io.BytesIO()
+    pq.write_table(scores, buffer)
+    session.add(
+        HomologySelfScores(
+            homology_table_id=table.id,
+            mmseqs_version=table.mmseqs_version,
+            mmseqs_binary_sha256=table.mmseqs_binary_sha256,
+            command=[["mmseqs", "align"]],
+            queries=len(TARGETS) + len(DONORS),
+            queries_without_self_score=len(DONORS),
+            scores_uri=store.put(
+                f"homology-self-scores/{cut}/self-scores.parquet", buffer.getvalue()
+            ),
+            scores_sha256=_sha256(buffer.getvalue()),
+            manifest={},
+            manifest_uri=f"file:///self-scores-{cut}.json",
+            manifest_sha256=_sha256(f"self-scores-{cut}".encode()),
+            short_name=f"homology-self-scores-{cut}",
+            description=f"The self scores of cut {cut}.",
+        )
+    )
+    session.flush()
+    return table
+
+
+def _truth() -> EvaluationData:
+    return EvaluationData(
+        nk={target: set(gains) for target, gains in GAINS.items()},
+        lk={},
+        pk={},
+        known={},
+        pk_known={},
+    )
+
+
+def _window(
+    session: Session,
+    photo: CutPhoto,
+    end: int,
+    role: str,
+    store: LocalFsArtifactStore,
+    root: Path,
+) -> EvaluationSet:
+    closing = AnnotationSet(
+        source="goa", source_version=str(end), ontology_snapshot_id=photo.ontology_snapshot_id
+    )
+    session.add(closing)
+    session.flush()
+    snapshot = photo.ontology_snapshot_id
+    window = EvaluationSet(
+        old_annotation_set_id=photo.annotation_set_id,
+        new_annotation_set_id=closing.id,
+        pivot_snapshot_id=snapshot,
+        old_native_snapshot_id=snapshot,
+        new_native_snapshot_id=snapshot,
+        truth_profile="own_graph",
+        toi_rule="both_ends_trimmed",
+        not_codes="experimental",
+        target_population="swissprot_same_sequence",
+        binding_rule="cafa",
+        window_role=role,
+        stats={"pivot_ontology_snapshot_id": str(snapshot), "mode": "lafa"},
+    )
+    session.add(window)
+    session.flush()
+    local = serialize_evaluation_data_to_parquet(_truth(), root / f"truth-{window.id}.parquet")
+    window.groundtruth_uri = store.put(groundtruth_key_for(window.id), local)
+    window.groundtruth_sha256 = _sha256(local.read_bytes())
+    return window
+
+
+def _declare_targets(session: Session, window: EvaluationSet) -> None:
+    row = QuerySet(
+        name=f"evaluation-targets-{str(window.id)[:8]}",
+        source_kind="evaluation_targets",
+        evaluation_set_id=window.id,
+        artifact_uri=f"file:///targets-{window.id}",
+        content_sha256=population_of(list(TARGETS))["sha256"],
+        description="The window's targets.",
+        job_id=make_job(session, "export_evaluation_targets"),
+    )
+    session.add(row)
+    session.flush()
+    ids = dict(
+        session.execute(
+            select(Sequence.sequence_hash, Sequence.id).where(
+                Sequence.sequence_hash.in_([md5(a) for a in TARGETS])
+            )
+        ).all()
+    )
+    session.add_all(
+        QuerySetEntry(query_set_id=row.id, accession=a, sequence_id=ids[md5(a)]) for a in TARGETS
+    )
+
+
+def _place(
+    session: Session, window: EvaluationSet, photo: CutPhoto, table: HomologyTable, identity: float
+) -> None:
+    placement = WindowPlacement(
+        evaluation_set_id=window.id,
+        cut_photo_id=photo.id,
+        homology_table_id=table.id,
+        rule="closest_truth_member",
+        targets=len(TARGETS),
+        targets_with_twin=0,
+        targets_with_hit=len(TARGETS),
+        targets_without_homolog=0,
+        short_name=f"placement-{photo.cut_release}-{str(window.id)[:8]}",
+        description="The placement.",
+    )
+    session.add(placement)
+    session.flush()
+    session.add_all(
+        WindowPlacementTarget(
+            placement_id=placement.id,
+            accession=a,
+            sequence_md5=md5(a),
+            residues=len(SEQUENCES[a]),
+            closest_by="hit",
+            closest_identity=identity,
+            closest_md5=md5("D1"),
+            bits=150.0,
+        )
+        for a in TARGETS
+    )
+
+
+def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
+    """Every photo, window, table, placement and target set, committed."""
+    store = LocalFsArtifactStore(root / "store")
+    session.add_all(Protein(accession=a, canonical_accession=a) for a in SEQUENCES)
+    session.flush()
+    photos: dict[int, CutPhoto] = {}
+    term_ids: dict[int, dict[str, int]] = {}
+    tables: dict[int, HomologyTable] = {}
+    for cut in sorted({start for start, _ in (*FITTING, SELECTION)}):
+        photo = make_photo(session, _members(), cut=cut)
+        term_ids[cut] = _ontology(session, photo)
+        _corpus_rows(session, photo, term_ids[cut])
+        hits = SELECTION_HITS if cut == SELECTION[0] else FITTING_HITS
+        tables[cut] = _homology(session, photo, store, hits)
+        photos[cut] = photo
+    windows: list[EvaluationSet] = []
+    for start, end in (*FITTING, SELECTION):
+        role = "validation" if (start, end) == SELECTION else "training"
+        window = _window(session, photos[start], end, role, store, root)
+        _declare_targets(session, window)
+        identity = 95.0 if (start, end) == SELECTION else 80.0
+        _place(session, window, photos[start], tables[start], identity)
+        windows.append(window)
+    session.commit()
+    return CalibrationWorld(photos, windows[:-1], windows[-1], store, term_ids)
+
+
+__all__ = [
+    "COUNT",
+    "DONORS",
+    "FITTING",
+    "FITTING_HITS",
+    "FOLDS",
+    "GAINS",
+    "ROWS",
+    "SEED",
+    "SELECTION",
+    "SELECTION_HITS",
+    "SEQUENCES",
+    "TARGETS",
+    "TERMS",
+    "CalibrationWorld",
+    "make_calibration_world",
+    "md5",
+]
