@@ -59,7 +59,8 @@ Rules the scripts assume
   again (``protea.core.source_guards``).
 - **A success line means every pass exited 0.** A job ends its log with its success
   line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
-  ``SEGMENT_FAMILIES_DONE``) only then, and only when its manifest says ``complete``
+  ``HOMOLOGY_DIAGNOSTICS_BUILT``, ``SEGMENT_FAMILIES_DONE``) only then, and only when its
+  manifest says ``complete``
   (or ``measurement`` for a sample); otherwise it exits with the first failing pass's
   code, 3 for a refused manifest, so neither Slurm nor a reader of the log takes a
   refused build as built. The line that reports the manifest pass gives the pass's
@@ -196,6 +197,40 @@ downloaded but the MMseqs2 binary and no data is sent.
    recorded by their sha256 and can be deleted.
 5. **Fetch** ``hits.parquet`` and ``homology.json`` and check the output against
    the manifest before loading.
+
+The homology diagnostics of the toy windows
+-------------------------------------------
+
+The literature ladder's toy (ADR-D67) asks whether a pool-restricted search finds what
+the homology tables hold: each toy window's targets are searched against the level-1 pool
+of the photo of the cut that opens the window (the members entered by truth, as the
+platform's level-1 declaration chooses them), with MMseqs2's defaults as the tables ran
+(``defaults``) and with ``-e 10 --max-seqs 500``, BLAST-like settings
+(``search-parity``): eight searches for the four toy windows, in one CPU job. The photos
+are already on the cluster; the only data sent are the targets' md5 lists, and nothing is
+loaded.
+
+1. **Send the targets' md5 lists** into one folder on the cluster, one file per window
+   named by the cut that opens it (``<cut>.md5``), one sequence md5 per line, each send
+   logged with its sha256.
+2. **Submit the job** from the shipped code, with the pinned MMseqs2 binary::
+
+     sbatch -p cpu_partition --constraint=cpu -c 16 --mem=32G -t 00:30:00 \
+       homology_diagnostics.sh PYTHON CODE_DIR OUT REVISION MMSEQS_BIN MMSEQS_SHA256 \
+       TARGETS PHOTO_DIR [PHOTO_DIR ...]
+
+   It refuses an ``OUT`` that already holds a run, a list line that is not an md5, a
+   list no photo reads and a target md5 the photo lacks (exit 2); a missing input exits
+   1 and a search that failed 3. It writes ``<cut>/targets.fasta`` and
+   ``<cut>/pool.fasta`` (recorded by their sha256), ``<cut>/<setting>/hits.parquet``
+   and ``diagnostics.json``, which is its manifest: per cut, the pool's size and the
+   sha256 of its sorted md5 list (to compare with the level-1 set the platform declared
+   at that cut); per setting, the hits, the targets with hits, the hits per target and
+   the top hit's identity as quantiles; and the targets whose top hit differs between
+   the two settings.
+3. **Fetch** ``diagnostics.json`` with its sha256 once the log ends with
+   ``HOMOLOGY_DIAGNOSTICS_BUILT <OUT>``, which it does only when the report says
+   ``complete``.
 
 The embedding bank of the photos
 --------------------------------
