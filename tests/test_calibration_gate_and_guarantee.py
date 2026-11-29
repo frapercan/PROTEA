@@ -39,7 +39,9 @@ from protea.core.calibration.maximum import (
     fit_convex_alpha,
     fit_out_of_fold,
     identity_weighted_mix,
+    NO_RUNNER_UP,
     maximum_of,
+    runner_up_shares,
     top_identity_mean,
     winner_shares,
 )
@@ -62,8 +64,13 @@ class TestTheMaximumAndItsComparators:
         assert value.tolist() == [0.7, 0.9, 0.4]
         assert np.all(value[:, None] >= np.where(matrix.proposed, matrix.scores, 0))
         assert winner.tolist() == [1, 0, 1] and runner.tolist() == [0, 1, -1]
-        shares = winner_shares(matrix, np.array(["NK:BPO"] * 3, dtype=object), winner)
+        cells = np.array(["NK:BPO"] * 3, dtype=object)
+        shares = winner_shares(matrix, cells, winner)
         assert shares["NK:BPO"] == pytest.approx({"homology": 1 / 3, "ours": 2 / 3})
+        second = runner_up_shares(matrix, cells, runner)
+        assert second["NK:BPO"] == pytest.approx(
+            {"homology": 1 / 3, "ours": 1 / 3, NO_RUNNER_UP: 1 / 3}
+        )
 
     def test_the_identity_weighted_mix_is_interlabelgos_formula(self) -> None:
         assert top_identity_mean([0.9, 0.2, 0.8, 0.7, 0.6, 0.5]) == pytest.approx(0.7)
@@ -215,6 +222,28 @@ class TestTheGuarantee:
         done = apply_guarantee({}, {}, ("P", "Q"), facts)
         assert done.counts["uncovered"] == 2 and not done.flags
         assert max((v for r in done.rows.values() for v in r.values()), default=0.0) < 1.0
+
+    def test_every_pair_is_counted_overall_and_per_cell(self) -> None:
+        facts = self._facts()
+        # Q's molecular function falls in a cell that declares no threshold: counted, untouched.
+        cells = {**facts.cell_of, ("Q", "F"): "NK:MFO"}
+        facts = TargetFacts(
+            cells, facts.taus, facts.t0_state, facts.aspect_of, facts.ancestors_of, facts.roots
+        )
+        done = apply_guarantee({"P": {"GO:2": 0.9}, "Q": {"GO:2": 0.01}}, {}, ("P", "Q"), facts)
+        counts = done.counts
+        assert counts["pairs"] == 3 and counts["without_a_threshold"] == 1
+        assert counts["covered"] + counts[FORCED] + counts["without_a_threshold"] == 3
+        assert counts["cells"]["PK:BPO"]["covered"] == 1
+        assert counts["cells"]["NK:BPO"][FORCED] == 1
+        assert counts["cells"]["NK:MFO"] == {
+            "pairs": 1,
+            "covered": 0,
+            FORCED: 0,
+            RESERVE: 0,
+            "uncovered": 0,
+            "without_a_threshold": 1,
+        }
 
 
 def test_a_table_of_scores_keeps_its_columns() -> None:

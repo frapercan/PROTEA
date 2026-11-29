@@ -23,6 +23,11 @@ accession the photos hold. Every fit records it, with the seed, the count and th
 photos, and refuses an input fitted under another digest
 (:func:`refuse_other_assignment`).
 
+**Drawn once per instance.** Given a store, :func:`fold_assignment` keeps the
+assignment it draws under a key named by the seed, the count and the photos (each by
+id and manifest sha256), and every later fit of the instance reads it back, its
+digest checked against its folds before it is used.
+
 Nothing here imports the database at module level: the one reader,
 :func:`fold_assignment`, takes a session, and the rest is pure.
 """
@@ -30,6 +35,7 @@ Nothing here imports the database at module level: the one reader,
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -129,6 +135,27 @@ class FoldAssignment:
         """How many of ``accessions`` no photo of the instance holds (each its own group)."""
         return sum(1 for a in set(accessions) if a not in self.folds)
 
+    def document(self) -> dict[str, Any]:
+        """The whole assignment, every accession's fold included, as the store keeps it."""
+        return {**self.record(), "folds": dict(sorted(self.folds.items()))}
+
+    @classmethod
+    def from_document(cls, document: Mapping[str, Any]) -> FoldAssignment:
+        """An assignment read back from the store, refused unless its folds hash to its digest."""
+        folds = {str(a): int(f) for a, f in document["folds"].items()}
+        if assignment_digest(folds) != document["digest"]:
+            raise ValueError("a stored fold assignment does not hash to the digest it records")
+        return cls(
+            seed=str(document["seed"]),
+            count=int(document["count"]),
+            photo_ids=tuple(str(p) for p in document["photo_ids"]),
+            folds=folds,
+            groups=int(document["groups"]),
+            largest_group=int(document["largest_group"]),
+            digest=str(document["digest"]),
+            photo_releases=tuple(int(r) for r in document["photo_releases"]),
+        )
+
     def record(self) -> dict[str, Any]:
         """What a fit records about the assignment it used."""
         return {
@@ -193,19 +220,56 @@ def instance_photos(session: Session, release: int) -> list[tuple[str, int]]:
     return [(str(photo), int(cut)) for photo, cut in rows]
 
 
+_PHOTO_MANIFESTS = (
+    "SELECT id::text, manifest_sha256 FROM cut_photo WHERE id = ANY(CAST(:photos AS uuid[]))"
+)
+
+
+def assignment_key(seed: str, count: int, photos: Mapping[str, str]) -> str:
+    """The store key of an assignment: its seed, count and photos (id to manifest sha256)."""
+    named = json.dumps(
+        {"seed": seed, "count": count, "photos": dict(sorted(photos.items()))},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return f"calibration-folds/{hashlib.sha256(named.encode()).hexdigest()}.json"
+
+
 def fold_assignment(
-    session: Session, photos: Sequence[tuple[str, int]], seed: str, count: int
+    session: Session,
+    photos: Sequence[tuple[str, int]],
+    seed: str,
+    count: int,
+    store: Any | None = None,
 ) -> FoldAssignment:
-    """The instance's assignment, read from the truth and superset members of ``photos``."""
+    """The instance's assignment, read from the truth and superset members of ``photos``.
+
+    With a ``store``, an assignment drawn before over the same photos (by id and
+    manifest) under the same seed and count is read back, checked, instead of drawn
+    again, and a new one is kept there.
+    """
     from sqlalchemy import text
 
     if not photos:
         raise ValueError("a fold assignment is drawn over at least one photo of the instance")
-    rows = session.execute(
-        text(_MEMBER_PAIRS), {"photos": [str(photo) for photo, _ in photos]}
-    ).all()
+    ids = [str(photo) for photo, _ in photos]
+    key = None
+    if store is not None:
+        manifests: dict[str, str] = {
+            str(photo): str(sha)
+            for photo, sha in session.execute(text(_PHOTO_MANIFESTS), {"photos": ids}).all()
+        }
+        key = assignment_key(seed, count, {photo: str(manifests.get(photo)) for photo in ids})
+        if store.exists(key):
+            found = FoldAssignment.from_document(json.loads(store.get(key)))
+            if (found.seed, found.count, found.photo_ids) == (seed, count, tuple(ids)):
+                return found
+    rows = session.execute(text(_MEMBER_PAIRS), {"photos": ids}).all()
     pairs = [(str(accession), None if md5 is None else str(md5)) for accession, md5 in rows]
-    return assign_folds(pairs, seed=seed, count=count, photos=photos)
+    assignment = assign_folds(pairs, seed=seed, count=count, photos=photos)
+    if store is not None and key is not None:
+        store.put(key, json.dumps(assignment.document(), sort_keys=True).encode())
+    return assignment
 
 
 def refuse_other_assignment(
@@ -235,6 +299,7 @@ __all__ = [
     "FoldsDiffer",
     "assign_folds",
     "assignment_digest",
+    "assignment_key",
     "fold_assignment",
     "group_fold",
     "instance_photos",

@@ -287,6 +287,20 @@ def winner_shares(
     return out
 
 
+#: The share of a cell's rows that only one sub-source proposes, so none is runner-up.
+NO_RUNNER_UP = "no_runner_up"
+
+
+def runner_up_shares(
+    matrix: SourceMatrix, cells: np.ndarray, runner: np.ndarray
+) -> dict[str, dict[str, float]]:
+    """Per cell, the share of rows each sub-source is runner-up in, and of rows with none."""
+    out = winner_shares(matrix, cells, runner)
+    for cell in out:
+        out[cell][NO_RUNNER_UP] = float((runner[cells == cell] < 0).mean())
+    return out
+
+
 __all__ = [
     "CASCADE_EVALUE",
     "CONVEX_ALPHA_GRID",
@@ -294,6 +308,7 @@ __all__ = [
     "IDENTITY_MIX_ALPHA",
     "IDENTITY_MIX_K",
     "IDENTITY_MIX_TOP",
+    "NO_RUNNER_UP",
     "RULES",
     "TWO_SOURCE_RULES",
     "Combination",
@@ -309,6 +324,7 @@ __all__ = [
     "fit_out_of_fold",
     "identity_weighted_mix",
     "maximum_of",
+    "runner_up_shares",
     "subset_rows",
     "top_identity_mean",
     "winner_shares",

@@ -14,8 +14,8 @@ out-of-fold artifact and pooled per cell into the declared threshold.
 
 The weights (kind ``calibrated_maximum``) carry the rule, the sources by weights and
 label, the per-cell maps and their shift, the mix's ``alpha`` per fold and in full,
-the share of rows each sub-source wins per cell, the declared block and the records
-of every fitting window. The coverage guarantee is not part of the fit: it is the
+the share of rows each sub-source wins and is runner-up in per cell, the declared
+block and the records of every fitting window. The coverage guarantee is not part of the fit: it is the
 recipe's last step, applied to the maximum's applied set.
 """
 
@@ -36,6 +36,7 @@ from protea.core.calibration.maximum import (
     CombinationFit,
     fit_out_of_fold,
     maximum_of,
+    runner_up_shares,
     subset_rows,
     winner_shares,
 )
@@ -182,8 +183,10 @@ def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[s
         "shift_per_cell": shift,
     }
     if full.rule == "calibrated_maximum":
-        _, winner, _ = maximum_of(rows.matrix)
-        out["winner_shares"] = winner_shares(rows.matrix, rows.cells[fitting], winner[fitting])
+        _, winner, runner = maximum_of(rows.matrix)
+        cells = rows.cells[fitting]
+        out["winner_shares"] = winner_shares(rows.matrix, cells, winner[fitting])
+        out["runner_up_shares"] = runner_up_shares(rows.matrix, cells, runner[fitting])
     return out
 
 
@@ -314,8 +317,8 @@ class FitCalibratedMaximumOperation:
         p = FitCalibratedMaximumPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
         accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
-        instance = fit_instance(session, windows, p.folds.seed, p.folds.count)
         store = records.calibration_store()
+        instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         subs = sub_sources(session, store, p, instance)
         with tempfile.TemporaryDirectory(prefix="protea_maximum_") as tmp:
             root = Path(tmp)

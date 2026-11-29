@@ -815,11 +815,19 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
         pg, selection, combined["prediction_set_id"], fitted["weights_id"], raw["prior"][own]
     )
     pg.commit()
-    assert delivered["pairs"] > 0
+    # Every target in every aspect is a pair; the cells the fit declared no threshold
+    # for (molecular function, cellular component) are counted and left as they are.
+    assert delivered["pairs"] == 3 * len(TARGETS)
+    assert delivered["without_a_threshold"] == 2 * len(TARGETS)
     assert (
-        delivered["covered"] + delivered["forced"] + delivered["reserve"] + delivered["uncovered"]
+        delivered["covered"]
+        + delivered["forced"]
+        + delivered["reserve"]
+        + delivered["uncovered"]
+        + delivered["without_a_threshold"]
         == delivered["pairs"]
     )
+    assert record["runner_up_shares"]["NK:BPO"]
     rows = {
         "delivered": whole_row(pg, uuid.UUID(delivered["prediction_set_id"])),
         "combined": whole_row(pg, uuid.UUID(combined["prediction_set_id"])),
@@ -883,6 +891,57 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
     refuse_guaranteed_arms(pg, cost, (rows["delivered"], rows["combined"]))
     with pytest.raises(PanelComparabilityError, match="the set it completed"):
         refuse_guaranteed_arms(pg, cost, (rows["combined"], rows["delivered"]))
+
+
+@pytest.mark.integration
+def test_the_comparators_read_idbar_from_the_hits_and_the_evalue_from_the_vote(
+    pg: Session, world: CalibrationWorld, tmp_path: Path
+) -> None:
+    from protea.core.homology import transfer
+    from protea.core.operations._calibration_rows import AttributeReader
+    from protea.core.operations._comparator_features import comparator_features
+    from tests.helpers.calibration_world import FITTING_HITS, SEQUENCES
+
+    first = world.fitting[0]
+    vote = _homology(pg, first)
+    side, _ = frame.apply_side(pg, str(first.id), tmp_path / "side")
+    reader = AttributeReader(pg, side, "global", world.store)
+    evalue, idbar = comparator_features(pg, reader, vote)
+    for target in TARGETS:
+        # Every target hits D1 and D2 at 80 % over 100 residues: IDbar is the mean of the two
+        # global identities, and the best e-value is the smaller of its best voters'.
+        expected = np.mean(
+            [
+                transfer.global_identity(f, n, len(SEQUENCES[target]), len(SEQUENCES[d]))
+                for d, f, n, _, _ in FITTING_HITS
+            ]
+        )
+        assert idbar[target] == pytest.approx(expected)
+        assert evalue[target] == pytest.approx(min(e for _, _, _, e, _ in FITTING_HITS))
+
+
+@pytest.mark.integration
+def test_the_fold_assignment_is_drawn_once_per_instance_and_checked_when_read(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    import json
+
+    from protea.core.calibration.folds import assignment_key
+
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")
+    photos = instance_photos(pg, 211)
+    manifests = {
+        str(world.photos[cut].id): world.photos[cut].manifest_sha256 for cut in world.photos
+    }
+    key = assignment_key(SEED, 5, {photo: manifests[photo] for photo, _ in photos})
+    assert world.store.exists(key)
+    stored = json.loads(world.store.get(key))
+    assert stored["digest"] == fold_assignment(pg, photos, SEED, 5).digest
+    assert fold_assignment(pg, photos, SEED, 5, world.store).folds == stored["folds"]
+    world.store.put(key, json.dumps({**stored, "folds": {**stored["folds"], "G1": 9}}).encode())
+    with pytest.raises(ValueError, match="does not hash to the digest"):
+        fold_assignment(pg, photos, SEED, 5, world.store)
 
 
 def _homology_source(world: CalibrationWorld, sets: dict[str, str]) -> dict[str, Any]:

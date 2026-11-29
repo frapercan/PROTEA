@@ -165,9 +165,17 @@ class Instance:
 
 
 def fit_instance(
-    session: Session, windows: Sequence[EvaluationSet], seed: str, count: int
+    session: Session,
+    windows: Sequence[EvaluationSet],
+    seed: str,
+    count: int,
+    store: Any | None = None,
 ) -> Instance:
-    """The instance of a fit: the cut its latest fitting window ends at, and its folds."""
+    """The instance of a fit: the cut its latest fitting window ends at, and its folds.
+
+    With a ``store``, the instance's assignment is drawn once and read back by every
+    later fit (:func:`protea.core.calibration.folds.fold_assignment`).
+    """
     latest = windows[-1]
     release = _end_release(session, latest)
     corpus = session.get(AnnotationSet, latest.new_annotation_set_id)
@@ -179,7 +187,7 @@ def fit_instance(
     return Instance(
         cut=InstanceCut(release, corpus.ontology_snapshot_id),
         latest_window=latest,
-        folds=fold_assignment(session, photos, seed, count),
+        folds=fold_assignment(session, photos, seed, count, store),
     )
 
 

@@ -313,9 +313,9 @@ class FitRegimeCalibrationOperation:
         p = FitRegimeCalibrationPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fit_windows)
         accretion = accretion_sets(session, windows, p.information_accretion_set_ids)
-        instance = fit_instance(session, windows, p.folds.seed, p.folds.count)
-        certify_inputs(session, p.sources, windows)
         store = records.calibration_store()
+        instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
+        certify_inputs(session, p.sources, windows)
         lower = lower_levels(session, store, p.sources, p.fit_windows, instance)
         with tempfile.TemporaryDirectory(prefix="protea_calibration_") as tmp:
             root = Path(tmp)

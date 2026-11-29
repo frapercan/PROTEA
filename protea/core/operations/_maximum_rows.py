@@ -45,15 +45,15 @@ def side_by_side(
     """
     keys = sorted({k for label in labels for k in scores[label] if k[1] in side.aspect_of})
     n, width = len(keys), len(labels)
+    where = {key: i for i, key in enumerate(keys)}
     matrix = np.zeros((n, width), dtype=np.float64)
     proposed = np.zeros((n, width), dtype=bool)
     for j, label in enumerate(labels):
-        found = scores[label]
-        for i, key in enumerate(keys):
-            value = found.get(key)
-            if value is not None:
-                matrix[i, j] = value
-                proposed[i, j] = True
+        found = [(where[key], value) for key, value in scores[label].items() if key in where]
+        if found:
+            at = np.fromiter((i for i, _ in found), dtype=np.int64, count=len(found))
+            matrix[at, j] = np.fromiter((v for _, v in found), dtype=np.float64, count=len(found))
+            proposed[at, j] = True
     proteins = [p for p, _ in keys]
     terms = [t for _, t in keys]
     aspects = [side.aspect_of[t] for t in terms]

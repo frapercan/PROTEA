@@ -91,14 +91,13 @@ def guarantee_spec(weights: Any, document: dict[str, Any]) -> MethodSpec:
 
 
 def facts_of(side: WindowSide, taus: dict[str, float]) -> TargetFacts:
-    """What the guarantee reads of the window's t0 side."""
+    """What the guarantee reads of the window's t0 side: every target's cell in every aspect."""
     alive = set(side.ancestry.terms)
     return TargetFacts(
         cell_of={
-            (target, aspect): cell
+            (target, aspect): cell_of(side.t0.category(target, aspect), aspect)
             for target in side.targets
             for aspect in ASPECT_CODES
-            if (cell := cell_of(side.t0.category(target, aspect), aspect)) in taus
         },
         taus=taus,
         t0_state=side.t0_state,

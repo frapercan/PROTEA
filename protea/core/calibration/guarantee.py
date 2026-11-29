@@ -115,46 +115,68 @@ def _raise(rows: dict[str, float], term: str, value: float, facts: TargetFacts) 
     return raised, added
 
 
+#: What the guarantee counts per pair, overall and per cell.
+_TALLIES: tuple[str, ...] = (
+    "pairs",
+    "covered",
+    FORCED,
+    RESERVE,
+    "uncovered",
+    "without_a_threshold",
+)
+
+
 def apply_guarantee(
     rows: Mapping[str, Mapping[str, float]],
     reserve: Mapping[str, Mapping[str, float]],
     targets: tuple[str, ...],
     facts: TargetFacts,
 ) -> GuaranteeResult:
-    """The guarantee over ``targets``: ``rows`` and ``reserve`` are each target's term scores."""
+    """The guarantee over ``targets``: ``rows`` and ``reserve`` are each target's term scores.
+
+    Every (target, aspect) of ``facts.cell_of`` is a pair; a pair whose cell declares no
+    threshold is counted (``without_a_threshold``) and left as it is. The counts are
+    kept overall and per cell.
+    """
     out = {target: dict(rows.get(target) or {}) for target in targets}
     result = GuaranteeResult(rows=out)
-    counts = dict.fromkeys(
-        ("pairs", "covered", FORCED, RESERVE, "uncovered", "ancestors_raised", "ancestors_added"),
-        0,
-    )
+    counts = dict.fromkeys((*_TALLIES, "ancestors_raised", "ancestors_added"), 0)
     per_cell: dict[str, dict[str, int]] = {}
+    aspects_of: dict[str, list[str]] = {}
+    for target, aspect in facts.cell_of:
+        aspects_of.setdefault(target, []).append(aspect)
     for target in targets:
-        for aspect in sorted({a for (t, a) in facts.cell_of if t == target}):
+        for aspect in sorted(aspects_of.get(target, ())):
             cell = facts.cell_of[(target, aspect)]
-            g4 = written_threshold(facts.taus[cell])
-            counts["pairs"] += 1
-            tally = per_cell.setdefault(cell, {"pairs": 0, FORCED: 0, RESERVE: 0, "uncovered": 0})
-            tally["pairs"] += 1
+            tally = per_cell.setdefault(cell, dict.fromkeys(_TALLIES, 0))
+            for found in (counts, tally):
+                found["pairs"] += 1
+            tau = facts.taus.get(cell)
+            if tau is None:
+                for found in (counts, tally):
+                    found["without_a_threshold"] += 1
+                continue
+            g4 = written_threshold(tau)
             candidates = facts.eligible(target, aspect, out[target])
             if candidates:
                 term, score = _best(candidates)
-                if written(score) >= facts.taus[cell]:
-                    counts["covered"] += 1
+                if written(score) >= tau:
+                    for found in (counts, tally):
+                        found["covered"] += 1
                     continue
                 flag = FORCED
             else:
                 spare = facts.eligible(target, aspect, reserve.get(target) or {})
                 if not spare:
-                    counts["uncovered"] += 1
-                    tally["uncovered"] += 1
+                    for found in (counts, tally):
+                        found["uncovered"] += 1
                     continue
                 term, _ = _best(spare)
                 flag = RESERVE
             raised, added = _raise(out[target], term, g4, facts)
             result.flags[(target, term)] = flag
-            counts[flag] += 1
-            tally[flag] += 1
+            for found in (counts, tally):
+                found[flag] += 1
             counts["ancestors_raised"] += raised
             counts["ancestors_added"] += added
     result.counts = {**counts, "cells": per_cell}
