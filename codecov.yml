@@ -14,7 +14,17 @@
 # refactors that move statements between covered branches without
 # regressing real behaviour.
 #
+# Two jobs upload a report for each commit: the unit suite (test.yml,
+# without Postgres) and the integration suite (integration.yml, the whole
+# tree with Postgres). Codecov merges them, so a line counts as covered
+# when either suite reaches it, and it posts the statuses only once both
+# reports have arrived.
+#
 # Reference: https://docs.codecov.com/docs/codecov-yaml
+
+codecov:
+  notify:
+    after_n_builds: 2
 
 coverage:
   status:

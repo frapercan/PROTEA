@@ -43,7 +43,7 @@ Rules the scripts assume
   first and read from the shared scratch.
 - **Only code is shipped.** ``send_builder_code.sh`` sends the files listed in
   ``deploy/cluster/builder_files.txt`` from a commit, never the working tree: the
-  two job scripts and the import closure of the two tools, and
+  job scripts, ``fetch_source.sh`` and the import closure of their tools, and
   ``tests/test_cluster_builder_files.py`` fails when that list stops being the
   closure. The closure needs the standard library and
   pyarrow only; the cluster provides a Python with pyarrow, passed as the first
@@ -53,7 +53,10 @@ Rules the scripts assume
 - **Jobs stay within two hours.** Longer jobs fall in a slower queue; on Picasso a
   nine-hour job was placed two and a half days ahead while a two-hour one started at
   once. Pass the partition on the command line (Picasso: ``-p cpu_partition
-  --constraint=cpu``).
+  --constraint=cpu``). The two jobs that read a UniRef archive (the measure and the
+  UniRef50 extract) ask for four hours: the outer read of the 190 GB archive of
+  2022_03 has run from 230 MB/s (job 3674234, the stream in 824 s) down to about
+  26 MB/s (job 3870186), which takes two hours.
 - **The mark is checked twice.** The scripts refuse a GOA release after 227 and a
   UniProt release from 2025_04 on before touching a byte, and the tools refuse them
   again (``protea.core.source_guards``).
@@ -81,7 +84,7 @@ Steps
    The files land in ``<code-root>/<short revision>``: that directory is the
    ``CODE_DIR`` of both jobs, and its ``deploy/cluster/`` holds the job scripts of
    the same revision, which is where steps 3 and 4 submit them from.
-   ``fetch_source.sh`` runs on the login node and is copied there by hand.
+   ``fetch_source.sh`` is shipped with them and runs from there on the login node.
 
 2. **Fetch the sources** (on the login node, each with ``nohup``)::
 
@@ -240,6 +243,82 @@ and no data is sent but the recipes.
 8. **Fetch** ``bank-<config>.json`` and ``vectors/<config>/`` and run
    ``load_embedding_bank`` with the manifest's sha256. It verifies everything
    again before writing, then loads shard by shard and can be rerun.
+
+The own segment encoder's bank
+------------------------------
+
+The segment encoder (``jepa-segments``, ``protea.core.own_encoder``) is trained on
+the cut of a complete lexicon bank (ADR-D63), and its vectors join the photos' bank
+directory as one more configuration's bank. It reads no label and no protein
+language model. For an instance it is pretrained on a declared UniRef50 sample of
+the last UniProt release before the cut and, only if needed, fine-tuned on the
+photos' members (ADR-D67, decision 3): that path, from the release's archive to
+the pretrained encoder, with every single-job command, is
+``deploy/cluster/own_encoder_pretraining.md``. The steps below train on the photos'
+members (``CORPUS`` a member list), from scratch or, with a pretrained encoder's
+folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPUS``
+``uniref50`` instead reads the whole sample whose population ``BANK_DIR`` holds.
+
+1. **Declare the training population** as a file of member md5s, one per line: for
+   the instance of a cut, the members of the photos up to that cut (for instance
+   211, the photos of 160, 177, 194 and 211). Its sha256 is the population's
+   declaration; the encoder's record repeats it.
+2. **Measure first** with a five-minute ``sample`` job; it records the held-out
+   loss every minute, the tokens per second and the card's peak in
+   ``ENCODER_DIR/sample-<run>/own-encoder.json``, whose status is
+   ``measurement``::
+
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G \
+       -t 00:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
+       ENCODER_DIR REVISION sample CORPUS 5
+
+   The whole lexico-93k cut (2,523,987 sequences, 9,632,941 segments) loads in
+   about 4 seconds and 1.3 GB on the desktop's CPU.
+
+3. **Train** for the plan (55 minutes of training time), the memory from the
+   sample's peak times 1.5 and the limit the plan plus its measured tail::
+
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=MEM \
+       -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
+       ENCODER_DIR REVISION train CORPUS 55 65
+
+   A job that runs out of time first, or gets the time limit's SIGTERM, saves its
+   state and exits 4: submit it again and it resumes from ``state.pt`` under the
+   same plan, seed, corpus, lexicon and start (the state is also saved every 20
+   minutes). A SIGTERM while the job loads its corpus or writes its files ends it
+   with 143: submit it again too (the weights and the record are written whole).
+   One job trains in a folder at a time: a second one is refused (exit 2) while
+   the first holds the folder's ``training.lock``.
+   The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,
+   final), whose ``model_name`` is ``jepa-segments/<sha256 of encoder.npz>``; the
+   record lists every job in ``jobs``.
+4. **Vectors**: one shard first (``FIRST`` equal to ``LAST``)::
+
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=16G \
+       -t 00:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
+       ENCODER_DIR REVISION vectors ENCODER_SHA256 0 0
+
+   then the rest of the bank's shards (1 to 156 in the photos' bank of cuts 160 to
+   227), one job at a time. A job stops starting shards after 55 minutes and exits
+   4 when shards are left: submit the same command again (143, the time limit's
+   signal, the same), and it skips the shards done. The job that leaves no shard
+   missing writes ``bank-<config>.json`` (exit 0, or 3 when refused)::
+
+     sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=16G \
+       -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
+       ENCODER_DIR REVISION vectors ENCODER_SHA256 1 156
+
+5. **Fetch** ``bank-<config>.json``, ``vectors/<config>/`` and the encoder's
+   record, ``ENCODER_DIR/own-encoder.json``, whose sha256 must be the manifest's
+   ``own_encoder.training_record_sha256`` (``<config>`` is
+   ``protea.core.own_encoder.configuration_id`` of the encoder's sha256).
+6. **Register the configuration** through ``POST /embeddings/configs`` with the
+   body ``protea.core.own_encoder.configuration`` returns for the encoder's sha256
+   and that record (backend ``own-encoder``, no training release: the encoder fits
+   no annotation); the platform derives the same ``<config>``.
+7. **Load**: run ``load_embedding_bank`` with the manifest's sha256, as for any
+   bank. ``deploy/cluster/own_encoder_pretraining.md`` gives every command of
+   these three steps.
 
 The run at 211, measured
 ------------------------

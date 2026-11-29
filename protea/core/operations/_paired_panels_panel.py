@@ -33,6 +33,7 @@ from protea.core.operations._paired_panels_artifact import (
     GRID_FILENAME,
     LEGACY_FILENAME,
     NAMESPACE_TO_CAFA,
+    VARIANT_ESTIMATORS,
     GridMeta,
     PanelComparabilityError,
     SettingGrid,
@@ -141,11 +142,19 @@ class Side:
         grid = self.grids.get(setting)
         return None if grid is None else grid.panels.get(namespace)
 
-    def stored_metric(self, setting: str, aspect: str) -> float | None:
-        """The published cell for this panel, when the result row carries one."""
+    def stored_cell(self, setting: str, aspect: str) -> dict[str, Any]:
+        """The cell the result row published for this panel; empty when it published none."""
         blob = self.provenance.get("results") or {}
-        cell = (blob.get(setting) or {}).get(aspect) or {}
-        value = cell.get("f_micro_w")
+        return (blob.get(setting) or {}).get(aspect) or {}
+
+    def stored_metric(self, setting: str, aspect: str) -> float | None:
+        """The published value of the estimator this side's grid composes, if any.
+
+        Keyed by the variant read (:data:`VARIANT_ESTIMATORS`). Reading ``f_micro_w``
+        for both variants set an unweighted maximum against a weighted cell.
+        """
+        metric = VARIANT_ESTIMATORS[self.grids[setting].variant]
+        value = self.stored_cell(setting, aspect).get(metric)
         return None if value is None else float(value)
 
 
@@ -207,8 +216,14 @@ def load_side(
     provenance: dict[str, Any],
     stack: contextlib.ExitStack,
     spec: tuple[tuple[str, ...], str],
+    *,
+    accept_flat_grid: bool = False,
 ) -> Side:
-    """Resolve where one arm's bytes are, then read and gate every setting."""
+    """Resolve where one arm's bytes are, then read and gate every setting.
+
+    ``accept_flat_grid`` is passed to :func:`load_setting_grid`. Only
+    ``compare_paired_panels`` passes it, and it decides what a flat side is read for.
+    """
     settings, variant = spec
     if local_root:
         root = Path(local_root)
@@ -233,7 +248,9 @@ def load_side(
             continue
         meta = read_grid_metadata(path, setting, result_id=result_id)
         require_variant(meta, variant, result_id=result_id)
-        grids[setting] = load_setting_grid(path, meta, variant=variant, result_id=result_id)
+        grids[setting] = load_setting_grid(
+            path, meta, variant=variant, result_id=result_id, accept_flat_grid=accept_flat_grid
+        )
     if not grids:
         raise ThresholdGridUnavailableError(
             f"evaluation result {result_id}: no {GRID_FILENAME} was found for any of the "
@@ -365,8 +382,10 @@ def exact_path_control(arrays: boot.PanelArrays, op: boot.OperatingPoint) -> Non
         )
 
 
-def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None:
-    """Do these components describe the run that published that cell.
+def estimator_parity(
+    curve_own: np.ndarray, stored: float | None, metric: str = "f_micro_w"
+) -> bool | None:
+    """Do these components describe the run that published that cell (``metric``).
 
     Always against the MAXIMUM over the grid, whatever operating point the
     caller declared for the comparison itself. The stored cell is an Fmax
@@ -380,7 +399,8 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
     keeps the control answering its own question rather than a new one.
 
     ``None`` when the result row carries no cell for this panel, which is a
-    third state and not a pass: nothing was checked.
+    third state and not a pass: nothing was checked. A flat side's panel that
+    predicts anything never reaches it (``_paired_panels_flat`` refuses it).
 
     ALWAYS OVER THE WHOLE PANEL, never over a stratum. The stored cell was
     published over the whole population, so recomposing a restricted population
@@ -398,7 +418,7 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
     if abs(published.value - stored) > STORED_PARITY_ATOL:
         raise PanelComparabilityError(
             f"recomposing the panel from the grid artefact gives {published.value:.6f} at "
-            f"its best threshold, where the evaluation result stores {stored:.4f}. The "
+            f"its best threshold, where the evaluation result stores {metric} {stored:.4f}. The "
             "components and the published number do not describe the same run; refusing "
             "before any resampling, because this is the guard whose absence let a "
             "wrong-tau slice sit unnoticed."
@@ -409,12 +429,12 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
 def arm_block(
     shared: boot.PanelArrays,
     own: boot.PanelArrays,
-    meta: GridMeta,
+    grid: SettingGrid,
     stored: float | None,
     tau_index: int | None,
     parity_from: boot.PanelArrays | None = None,
 ) -> tuple[boot.OperatingPoint, dict[str, Any]]:
-    """One arm's numbers, on the paired population and on its own.
+    """One arm's numbers, on the paired population and on its own, from its setting's ``grid``.
 
     Both are carried because the delta is defined on the intersection while the
     published marginal is over each system's own coverage. Printing only the
@@ -436,17 +456,17 @@ def arm_block(
     exact_path_control(shared, op_shared)
     exact_path_control(own, op_own)
     curve_parity = curve_own if parity_from is None else boot.panel_curve(parity_from)
-    parity = estimator_parity(curve_parity, stored)
+    parity = estimator_parity(curve_parity, stored, VARIANT_ESTIMATORS[grid.variant])
     scored = int(np.count_nonzero(shared.pred[:, op_shared.tau_index] > 0.0))
     scored_own = int(np.count_nonzero(own.pred[:, op_own.tau_index] > 0.0))
     return op_shared, {
         "estimate": float(op_shared.value),
-        "tau": float(meta.tau_grid[op_shared.tau_index]),
+        "tau": float(grid.meta.tau_grid[op_shared.tau_index]),
         "tau_index": op_shared.tau_index,
         "tau_star_tied": op_shared.tied,
         "n_tau_at_max": op_shared.n_tau_at_max,
         "estimate_own_population": float(op_own.value),
-        "tau_own_population": float(meta.tau_grid[op_own.tau_index]),
+        "tau_own_population": float(grid.meta.tau_grid[op_own.tau_index]),
         "n_own": own.n,
         # The rows of the artefact ARE the proteins cafaeval scored, so the
         # coverage that sits beside every published cell is recoverable here
@@ -462,8 +482,6 @@ def arm_block(
         "estimator_parity_checked": parity,
         "silent": bool(float(shared.pred.sum()) == 0.0),
     }
-
-
 
 
 def empty_panel(stats: dict[str, Any], reason: str, status: str) -> dict[str, Any]:
@@ -601,7 +619,7 @@ def _arms(
     op_a, block_a = arm_block(
         aligned[0],
         raw[0],
-        sides[0].grids[setting].meta,
+        sides[0].grids[setting],
         sides[0].stored_metric(setting, aspect),
         taus[0],
         None if whole is None else whole[0],
@@ -609,7 +627,7 @@ def _arms(
     op_b, block_b = arm_block(
         aligned[1],
         raw[1],
-        sides[1].grids[setting].meta,
+        sides[1].grids[setting],
         sides[1].stored_metric(setting, aspect),
         taus[1],
         None if whole is None else whole[1],
