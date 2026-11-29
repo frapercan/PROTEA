@@ -28,6 +28,7 @@ from protea.core.homology.transfer import (
     global_identity,
     read_hits,
     score_target,
+    total_weight,
     twin_hit,
     voters_of,
 )
@@ -218,7 +219,7 @@ def test_the_rules_are_the_literatures_formulas_and_consistent_with_the_ontology
     )
     assert set(got) == set(expected)
     assert all(got[t] == pytest.approx(expected[t], rel=1e-12) for t in expected)
-    assert all(0.0 < s <= 1.0 + 1e-12 for s in got.values())
+    assert all(0.0 < s <= 1.0 for s in got.values())
     # Closed donor states make the scores hierarchy-consistent: an ancestor never below.
     for term, score in got.items():
         for ancestor in ANCESTORS[term]:
@@ -240,6 +241,21 @@ def test_weights_that_sum_to_nothing_score_nothing() -> None:
     rule = TransferRule("bitscore_vote", denominator="any_aspect")
     voters = voters_of([_hit("m1", 0.5, 0.0)], {"m1": ["D1"]}, {"D1": _closed({1})}, rule)
     assert score_target(voters.voters, ASPECT_OF, rule) == []
+
+
+def test_a_term_every_voter_carries_scores_exactly_one() -> None:
+    # Weights 212 x 0.33, 120 x 0.707 and 84 x 0.254 add up, one by one, to
+    # 176.13600000000002, and sum() gives 176.136 since Python 3.12: a denominator taken
+    # with sum() made this share 1.0000000000000002, which a native set refuses.
+    for denominator in ("any_aspect", "same_aspect"):
+        rule = TransferRule("bitscore_identity_vote", identity="local", denominator=denominator)
+        hits = [_hit("m1", 0.707, 120.0), _hit("m2", 0.254, 84.0), _hit("m3", 0.33, 212.0)]
+        states = {"D1": _closed({1}), "D2": _closed({1}), "D3": _closed({1})}
+        voters = voters_of(hits, {"m1": ["D1"], "m2": ["D2"], "m3": ["D3"]}, states, rule)
+        scored = score_target(voters.voters, ASPECT_OF, rule)
+        assert {t.term: t.score for t in scored} == {0: 1.0, 1: 1.0}
+        # The evidence's total weight is the denominator of a vote over every aspect.
+        assert all(t.denominator == total_weight(voters.voters) for t in scored)
 
 
 def test_a_neighbourhood_split_by_aspect() -> None:

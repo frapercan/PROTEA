@@ -240,12 +240,35 @@ def _rank(voter: Voter) -> tuple[float, float, str]:
     return (-voter.weight, -float(voter.hit.bits or 0.0), voter.label)
 
 
+def _added_one_by_one(voters: Iterable[Voter]) -> float:
+    total = 0.0
+    for voter in voters:
+        total += voter.weight
+    return total
+
+
+def total_weight(voters: Sequence[Voter]) -> float:
+    """The evidence's ``total_weight``: every voter's weight, added one by one best first.
+
+    It is the denominator of a vote over every aspect, bit for bit, because it is added
+    the way the vote adds it.
+    """
+    return _added_one_by_one(sorted(voters, key=_rank))
+
+
 def _denominators(
     voters: Sequence[Voter], aspect_of: Sequence[str], rule: TransferRule
 ) -> dict[str | None, tuple[float, int]]:
-    """The vote's denominators and how many voters each sums: over every voter, or per aspect."""
+    """The vote's denominators and how many voters each sums: over every voter, or per aspect.
+
+    Each is accumulated voter by voter in the order the numerators are, so the voters a
+    numerator adds are a subsequence of its denominator's and a share never exceeds 1; a
+    term every voter carries scores exactly 1. ``sum()`` would break this: since Python
+    3.12 it compensates its rounding, so ``sum([0.1, 0.2, 0.3])`` is ``0.6`` while adding
+    one by one gives ``0.6000000000000001``.
+    """
     if rule.denominator == "any_aspect":
-        return {None: (sum(v.weight for v in voters), len(voters))}
+        return {None: (_added_one_by_one(voters), len(voters))}
     weight: dict[str | None, float] = defaultdict(float)
     count: dict[str | None, int] = defaultdict(int)
     for voter in voters:
@@ -313,6 +336,7 @@ __all__ = [
     "global_identity",
     "read_hits",
     "score_target",
+    "total_weight",
     "twin_hit",
     "voters_of",
 ]
