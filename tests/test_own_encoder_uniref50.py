@@ -47,6 +47,7 @@ SAMPLE = {
     "cut_release": 211,
     "cut_date": "2022-09-16",
     "archive_md5": "0" * 32,
+    "extract": {"file": "lines.gz", "sha256": "1" * 64, "record": "lines.gz.json"},
     "seed": 0,
     "held_out": 3,
     "training": 10,
@@ -245,17 +246,62 @@ def test_the_lexicon_cut_runs_over_the_sample_unchanged(
     assert cut_rows == 13
 
 
-def test_the_command_line_reads_the_stream_on_stdin(
+def _extract_record(path: Path, **change: Any) -> Path:
+    """An extract's record as uniref50_extract.sh writes it."""
+    record = {
+        "pass": "extract",
+        "release": "2022_03",
+        "archive": "uniref2022_03.tar.gz",
+        "archive_md5": "0" * 32,
+        "filter": LINE_FILTER,
+        "file": "lines.gz",
+        "sha256": "1" * 64,
+        "revision": "r",
+    }
+    path.write_text(json.dumps({**record, **change}), encoding="utf-8")
+    return path
+
+
+def test_the_command_line_reads_an_extracts_lines_on_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    record = _extract_record(tmp_path / "lines.gz.json")
     args = ["--release", "2022_03", "--published", "2022-08-03", "--cut-release", "211"]
-    args += ["--cut-date", "2022-09-16", "--archive-md5", "0" * 32, "--held-out", "3"]
-    args += ["--revision", "r"]
+    args += ["--cut-date", "2022-09-16", "--held-out", "3", "--revision", "r"]
+    args += ["--extract-record", str(record), "--extract-sha256", "1" * 64]
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(_filtered())))
     assert uniref50.main(["--out", str(tmp_path / "a"), "--training", "all", *args]) == 0
     assert "held out 3, training 27" in capsys.readouterr().out
+    block = read_record(tmp_path / "a" / "prepare.json")["uniref50"]
+    assert block["archive_md5"] == "0" * 32
+    assert block["extract"] == {
+        "file": "lines.gz",
+        "sha256": "1" * 64,
+        "record": "lines.gz.json",
+        "record_sha256": file_sha256(record),
+    }
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(_filtered())))
     assert uniref50.main(["--out", str(tmp_path / "a"), "--training", "5", *args]) == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"pass": "prepare"}, "pass is 'prepare', not 'extract'"),
+        ({"release": "2022_01"}, "release is '2022_01', not '2022_03'"),
+        ({"filter": "^<entry id="}, "filter is"),
+        ({"sha256": "2" * 64}, "sha256 is"),
+    ],
+)
+def test_lines_whose_record_is_not_the_declared_extract_are_refused(
+    tmp_path: Path, change: dict[str, Any], says: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record = _extract_record(tmp_path / "lines.gz.json", **change)
+    args = ["--out", str(tmp_path / "a"), "--release", "2022_03", "--published", "2022-08-03"]
+    args += ["--cut-release", "211", "--cut-date", "2022-09-16", "--training", "all"]
+    args += ["--extract-record", str(record), "--extract-sha256", "1" * 64, "--revision", "r"]
+    assert uniref50.main(args) == 2
+    assert says in capsys.readouterr().err and not (tmp_path / "a").exists()
 
 
 def test_the_pass_says_how_far_it_went_while_streaming_and_after_each_phase(
@@ -299,50 +345,110 @@ def _archive(folder: Path, entries: dict[str, str]) -> tuple[Path, str]:
     return archive, hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
-def _stage(*args: str) -> subprocess.CompletedProcess[str]:
+def _script(name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PROGRESS_SECONDS": "0"}
     return subprocess.run(
-        ["bash", str(ROOT / "deploy" / "cluster" / "uniref50_prepare.sh"), *args],
+        ["bash", str(ROOT / "deploy" / "cluster" / name), *args],
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
+        env=env,
     )
 
 
-def _stage_args(archive: Path, md5: str, out: Path, cut: str = "211") -> list[str]:
+def _extract(archive: Path, md5: str, lines: Path, release: str = "2022_03") -> Any:
+    return _script(
+        "uniref50_extract.sh",
+        sys.executable,
+        str(ROOT),
+        release,
+        str(archive),
+        md5,
+        str(lines),
+        "rev",
+    )
+
+
+def _sample(lines: Path, sha256: str, out: Path, cut: str = "211") -> Any:
     head = [sys.executable, str(ROOT), cut, "2022-09-16", "2022_03", "2022-08-03"]
-    return [*head, str(archive), md5, str(out), "0", "3", "10", "2000", "rev"]
+    tail = [str(out), "0", "3", "10", "2000", "rev"]
+    return _script("uniref50_prepare.sh", *head, str(lines), sha256, *tail)
 
 
-def test_the_stage_streams_the_archive_and_places_the_sample_once_its_md5_matches(
+def test_the_extract_keeps_only_the_filtered_lines_with_their_record(tmp_path: Path) -> None:
+    archive, md5 = _archive(tmp_path / "sources", ENTRIES)
+    lines = tmp_path / "uniref50-2022_03.lines.gz"
+    done = _extract(archive, md5, lines)
+    assert done.returncode == 0, done.stdout + done.stderr
+    sha = file_sha256(lines)
+    assert f"UNIREF50_LINES_EXTRACTED {lines} sha256 {sha}" in done.stdout
+    assert gzip.decompress(lines.read_bytes()).decode() == "".join(_filtered())
+    record = read_record(Path(f"{lines}.json"))
+    parts = sum(p.stat().st_size for p in archive.parent.glob(f"{archive.name}.part*"))
+    assert record["sha256"] == sha and record["bytes"] == lines.stat().st_size
+    assert record["archive_md5"] == md5 and record["archive_bytes"] == parts
+    assert record["filter"] == LINE_FILTER and record["revision"] == "rev"
+    assert {record["pass"], record["release"], record["inner"]} == {
+        "extract",
+        "2022_03",
+        "uniref50.tar",
+    }
+    assert " archive: " in done.stderr and " written: " in done.stderr  # the progress lines
+    assert not list(tmp_path.glob("*.partial")) and not list(tmp_path.glob("*.stream-*"))
+    again = _extract(archive, md5, lines)
+    assert again.returncode == 2 and "already extracted" in again.stdout
+
+
+def test_the_extract_keeps_lines_whose_archive_is_not_the_releases_out_of_use(
     tmp_path: Path,
 ) -> None:
+    archive, _ = _archive(tmp_path / "sources", ENTRIES)
+    lines = tmp_path / "uniref50-2022_03.lines.gz"
+    done = _extract(archive, "f" * 32, lines)
+    assert done.returncode == 1 and "UNIREF STREAM MD5 MISMATCH" in done.stdout
+    assert not lines.exists() and not Path(f"{lines}.json").exists()
+    assert Path(f"{lines}.partial").exists()
+    late = _extract(archive, "f" * 32, tmp_path / "x.gz", release="2025_04")
+    assert late.returncode == 2 and "REFUSED" in late.stdout
+    missing = _extract(tmp_path / "nowhere.tar.gz", "f" * 32, tmp_path / "y.gz")
+    assert missing.returncode == 1 and "MISSING the parts" in missing.stdout
+
+
+def test_the_sample_reads_the_extracted_lines_and_is_placed_once_they_hash(tmp_path: Path) -> None:
     archive, md5 = _archive(tmp_path / "sources", ENTRIES)
-    out = tmp_path / "uniref50"
-    done = _stage(*_stage_args(archive, md5, out))
+    lines = tmp_path / "uniref50-2022_03.lines.gz"
+    assert _extract(archive, md5, lines).returncode == 0
+    sha, out = file_sha256(lines), tmp_path / "uniref50"
+    done = _sample(lines, sha, out)
     assert done.returncode == 0, done.stdout + done.stderr
     digest = file_sha256(out / "prepare.json")
     assert f"UNIREF50_SAMPLE_PREPARED {out} prepare.json sha256 {digest}" in done.stdout
-    assert read_record(out / "prepare.json")["uniref50"]["archive_md5"] == md5
+    block = read_record(out / "prepare.json")["uniref50"]
+    assert block["archive_md5"] == md5 and block["extract"]["sha256"] == sha
+    assert block["extract"]["record_sha256"] == file_sha256(Path(f"{lines}.json"))
     assert (out / "held-out-accessions.txt").read_text().split() == sorted(_ranked()[:3])
-    again = _stage(*_stage_args(archive, md5, out))
+    assert " lines: " in done.stderr and " written: " in done.stderr  # the progress lines
+    again = _sample(lines, sha, out)
     assert again.returncode == 2 and "already holds a population" in again.stdout
 
 
-def test_the_stage_keeps_a_sample_whose_stream_does_not_match_out_of_use(tmp_path: Path) -> None:
-    archive, _ = _archive(tmp_path / "sources", ENTRIES)
-    out = tmp_path / "uniref50"
-    done = _stage(*_stage_args(archive, "f" * 32, out))
-    assert done.returncode == 1 and "UNIREF STREAM MD5 MISMATCH" in done.stdout
-    assert not out.exists() and (tmp_path / "uniref50.partial" / "prepare.json").exists()
-
-
-def test_the_stage_refuses_a_cut_after_the_mark_and_a_missing_archive(tmp_path: Path) -> None:
+def test_the_sample_refuses_lines_that_are_not_the_declared_ones(tmp_path: Path) -> None:
     archive, md5 = _archive(tmp_path / "sources", ENTRIES)
-    late = _stage(*_stage_args(archive, md5, tmp_path / "out", cut="228"))
+    lines = tmp_path / "uniref50-2022_03.lines.gz"
+    assert _extract(archive, md5, lines).returncode == 0
+    sha = file_sha256(lines)
+    other = _sample(lines, "0" * 64, tmp_path / "a")  # the record names another sha256
+    assert other.returncode == 2 and "sha256 is" in other.stderr and not (tmp_path / "a").exists()
+    # The same lines compressed again are other bytes: not the declared lines.
+    lines.write_bytes(gzip.compress(gzip.decompress(lines.read_bytes()), compresslevel=1))
+    changed = _sample(lines, sha, tmp_path / "b")
+    assert changed.returncode == 1 and "UNIREF50 LINES SHA256 MISMATCH" in changed.stdout
+    assert not (tmp_path / "b").exists()
+    late = _sample(lines, sha, tmp_path / "c", cut="228")
     assert late.returncode == 2 and "after the mark 227" in late.stdout
-    missing = _stage(*_stage_args(tmp_path / "nowhere.tar.gz", md5, tmp_path / "out"))
-    assert missing.returncode == 1 and "MISSING the parts" in missing.stdout
+    missing = _sample(tmp_path / "nowhere.gz", sha, tmp_path / "d")
+    assert missing.returncode == 1 and "MISSING" in missing.stdout
 
 
 def _stream(*args: str) -> subprocess.CompletedProcess[str]:

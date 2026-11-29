@@ -4,10 +4,14 @@ ADR-D67, decision 3 (the author, 2026-11-28): for an instance, the segment encod
 (``jepa-segments``) is pretrained on UniRef50 of the last UniProt release before the
 instance's cut (2022_03 for instance 211), a population no label chooses, as the
 lexicon's is, and may then be fine-tuned on the photos' members. This pass declares
-that population. It reads the release's UniRef50 entries on stdin, streamed from
-the release's archive and pre-filtered by :data:`LINE_FILTER` to each entry's
-opening line and its representative's sequence, so no property of an entry (its
-GO terms among them) ever reaches it, and it ranks them:
+that population, the second of two steps, as the laboratory took it (2026-11-02).
+The first, ``deploy/cluster/uniref50_extract.sh``, streams the release's archive
+once and keeps only the lines :data:`LINE_FILTER` passes (each entry's opening line
+and its representative's sequence, so no property of an entry, its GO terms among
+them, is kept), compressed, with a record of the archive's md5, the filter, the
+lines' sha256 and the code's revision. This pass reads those lines on stdin, from the
+extract whose record it is given (``--extract-record``: refused unless it names the
+declared sha256, the release and this module's filter), and ranks the entries:
 
 - every entry by ``blake2b("<seed>:<accession>", digest_size=8)`` read as a
   big-endian integer (the laboratory's sampling hash, ``muestra_uniref50.py``),
@@ -28,8 +32,9 @@ It writes, in ``--out``:
   whether it is held out, the link between the lists and the population.
 
 ``prepare.json`` holds ``photos`` empty and the block ``uniref50``: the release,
-its publication date, the instance's cut, the archive's md5 the stream is checked
-against, the seed, the rule, both samples (file, accessions, sha256) and
+its publication date, the instance's cut, the archive's md5 the extract checked its
+stream against, the extract (its lines' file and sha256, its record's name and
+sha256), the seed, the rule, both samples (file, accessions, sha256) and
 ``accessions.parquet``'s sha256. A representative's sequence already taken by an
 earlier entry of the ranking (never seen in UniRef50, whose clusters share no
 sequence) is left out and counted. The source guards refuse a release published
@@ -57,7 +62,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from protea.core.embedding_bank.build import DEFAULT_SHARD_TOKENS, _md5, write_population
-from protea.core.file_stage import PROGRESS_SECONDS, file_sha256
+from protea.core.file_stage import PROGRESS_SECONDS, file_sha256, read_record
 from protea.core.source_guards import (
     SourceGuardError,
     refuse_a_dated_source,
@@ -73,8 +78,10 @@ __all__ = [
     "select",
 ]
 
-#: The lines of UniRef's XML this pass reads, as ``grep -E`` takes them: each entry's
-#: opening line and the sequence lines (only the representative member carries one).
+#: The lines of UniRef's XML the extract keeps and this pass reads, as ``grep -E`` takes
+#: them (in the C locale): each entry's opening line and the sequence lines (only the
+#: representative member carries one). Anchored, so a kept line starts with one of the
+#: two tags and no property line can be kept.
 LINE_FILTER = r"^<entry id=|^<sequence "
 #: The files the pass writes beside the population.
 TRAINING_FILE, HELD_OUT_FILE = "training-accessions.txt", "held-out-accessions.txt"
@@ -200,6 +207,36 @@ def _split(
     return chosen, repeated
 
 
+def _declared_extract(record_path: Path, release: str, sha256: str) -> dict[str, Any]:
+    """The archive's md5 and the extract's block, from the record of the lines read.
+
+    Refused unless the record is an extract's, of ``release``, filtered by this
+    module's :data:`LINE_FILTER` and of lines whose sha256 is the declared ``sha256``.
+    """
+    record = read_record(record_path)
+    problems = [
+        f"{key} is {record.get(key)!r}, not {want!r}"
+        for key, want in (
+            ("pass", "extract"),
+            ("release", release),
+            ("filter", LINE_FILTER),
+            ("sha256", sha256),
+        )
+        if record.get(key) != want
+    ]
+    if problems:
+        raise Uniref50Refused(f"the extract's record {record_path.name}: {'; '.join(problems)}")
+    return {
+        "archive_md5": record["archive_md5"],
+        "extract": {
+            "file": record["file"],
+            "sha256": record["sha256"],
+            "record": record_path.name,
+            "record_sha256": file_sha256(record_path),
+        },
+    }
+
+
 def _check_release(sample: dict[str, Any]) -> None:
     """The source guards: the release before the UniProt ceiling and published by the cut."""
     try:
@@ -246,9 +283,9 @@ def prepare_pass(
     """Declare the sample and write its population, its lists and ``prepare.json``.
 
     ``sample`` holds ``release`` and ``published`` (the UniProt release and its
-    date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5``,
-    ``seed``, ``held_out`` and ``training`` (a count, or None for every other entry)
-    and ``revision``.
+    date), ``cut_release`` and ``cut_date`` (the instance's cut), ``archive_md5`` and
+    ``extract`` (the extract the lines come from), ``seed``, ``held_out`` and
+    ``training`` (a count, or None for every other entry) and ``revision``.
     """
     _check_release(sample)
     if (out / "prepare.json").exists():
@@ -271,7 +308,7 @@ def prepare_pass(
     out.mkdir(parents=True, exist_ok=True)
     block = {
         **{k: sample[k] for k in ("release", "published", "cut_release", "cut_date")},
-        **{k: sample[k] for k in ("archive_md5", "seed", "revision")},
+        **{k: sample[k] for k in ("archive_md5", "extract", "seed", "revision")},
         "entries": read,
         "rule": RULE,
         **_write_samples(out, chosen),
@@ -295,14 +332,15 @@ def _training(value: str) -> int | None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m protea.core.own_encoder.uniref50",
-        description="The filtered UniRef50 XML on stdin; the declared sample in --out.",
+        description="An extract's UniRef50 lines on stdin; the declared sample in --out.",
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--release", required=True)
     parser.add_argument("--published", required=True)
     parser.add_argument("--cut-release", type=int, required=True)
     parser.add_argument("--cut-date", required=True)
-    parser.add_argument("--archive-md5", required=True)
+    parser.add_argument("--extract-record", type=Path, required=True)
+    parser.add_argument("--extract-sha256", required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--held-out", type=int, default=2_000)
     parser.add_argument("--training", type=_training, required=True)
@@ -320,13 +358,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "published": args.published,
         "cut_release": args.cut_release,
         "cut_date": args.cut_date,
-        "archive_md5": args.archive_md5,
         "seed": args.seed,
         "held_out": args.held_out,
         "training": args.training,
         "revision": args.revision,
     }
     try:
+        sample |= _declared_extract(args.extract_record, args.release, args.extract_sha256)
         record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens, args.progress_seconds)
     except Uniref50Refused as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)

@@ -99,8 +99,9 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/lexicon_bank.sh",
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
+        "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
-        # Sourced by the two jobs that stream a UniRef archive.
+        # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.
         "deploy/cluster/uniref50_stream.sh",
         # Not a job: the login node's download, which the runbooks run from the shipped code.
         "deploy/cluster/fetch_source.sh",
