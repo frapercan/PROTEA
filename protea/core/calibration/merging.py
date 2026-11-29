@@ -8,7 +8,9 @@ its out-of-fold squared error over the folds the choice may read
 fitted on the others, and the errors are summed (a Brier score times the rows).
 A merge happens when the pooled error is at most the sum of the separate ones.
 
-**The order** (regime calibration, method 21 of the design):
+**The order** (regime calibration, method 21 of the design; section 3.10 of its
+second version, as design-final 3.10 amends it: bands, then the route into its parent,
+then the channel, the category only as a last resort):
 
 1. **Bands**: within each (cell, channel, route), along the ordered band axis
    (:data:`~protea.core.calibration.calibration_stratum.BAND_ORDER`), the adjacent pair whose
@@ -17,19 +19,25 @@ A merge happens when the pooled error is at most the sum of the separate ones.
    (with their bands merged again on the pooled rows) replace the separate routes
    when no worse.
 3. **Channels into their parent**: within each cell, likewise.
-4. **Categories, only as a last resort**: a stratum without a positive or without
-   a negative row in some outer fold's training folds (each taken whole, as one
-   part: a fold's choice judges the folds its model trains on, the full choice
-   every outer fold's) merges with the one stratum holding its matching key in
-   another category: the same source,
-   aspect, channel, route and band (the twin of its first key that has one), along
-   :data:`~protea.core.calibration.calibration_stratum.MERGE_DIRECTIONS` (no
+4. **A degenerate stratum, coarsened within its cell**: a stratum without a positive
+   or without a negative row in some outer fold's training folds (each taken whole,
+   as one part: a fold's choice judges the folds its model trains on, the full choice
+   every outer fold's) is merged, inside its sub-source's cell, with its nearest band
+   in the same channel and route (level ``forced_band``); with no other band there,
+   with every stratum of its channel, the routes pooled (``forced_route``); with no
+   other route there, with every stratum of its cell, the channels pooled
+   (``forced_channel``). These forced merges are logged under their own levels, apart
+   from the Brier merges, and repeat until no stratum of the cell is degenerate or
+   the cell is one stratum.
+5. **Categories, only as a last resort**: a sub-source's cell that is degenerate as
+   one stratum merges with the same sub-source's whole cell in another category,
+   along :data:`~protea.core.calibration.calibration_stratum.MERGE_DIRECTIONS` (no
    knowledge toward limited; limited toward no knowledge, then partial; partial
    toward limited), each category of a merged stratum adding its own directions in
-   turn. Every merge is logged, and a stratum still degenerate when no direction
-   holds a twin is refused (:class:`UnmergeableStratum`), never left as it is.
+   turn (level ``category``). A cell still degenerate when no direction holds a cell
+   of the sub-source is refused (:class:`UnmergeableStratum`), never left as it is.
 
-The source and the aspect never merge: a plan is built per source, and step 4 is
+The source and the aspect never merge: a plan is built per source, and step 5 is
 the only step that joins two cells, both of one aspect.
 """
 
@@ -262,7 +270,95 @@ _PARTS: dict[str, Callable[[StratumKey], str]] = {
 
 
 class UnmergeableStratum(ValueError):
-    """A degenerate stratum that no category rule can merge: refused, never left as it is."""
+    """A sub-source's cell, degenerate as one stratum, that no category rule can merge."""
+
+
+#: The levels of the forced merges of a degenerate stratum inside its cell, in order.
+FORCED_LEVELS: tuple[str, ...] = ("forced_band", "forced_route", "forced_channel")
+
+
+def _node(keys: Sequence[StratumKey], group: Group) -> tuple[str, str, frozenset[str]]:
+    """A group's sub-source, aspect and categories: the cell (or cells) it belongs to."""
+    first = keys[next(iter(group))]
+    return first.source, first.aspect, frozenset(keys[k].category for k in group)
+
+
+def _values(
+    keys: Sequence[StratumKey], group: Group, part: Callable[[StratumKey], str]
+) -> frozenset[str]:
+    return frozenset(part(keys[k]) for k in group)
+
+
+def _band_distance(keys: Sequence[StratumKey], a: Group, b: Group) -> int:
+    """The smallest distance along the band axis between a band of ``a`` and one of ``b``."""
+    return min(
+        abs(_band_position(keys[i].band)[0] - _band_position(keys[j].band)[0]) for i in a for j in b
+    )
+
+
+def _forced_partners(
+    keys: Sequence[StratumKey], group: Group, cell: list[Group]
+) -> tuple[str, list[Group]]:
+    """The level and the strata a degenerate ``group`` is forced into, from its cell's others.
+
+    Its nearest band in the same channel and route; else every stratum of its channel,
+    the routes pooled; else every stratum of its cell, the channels pooled.
+    """
+    channels = _values(keys, group, lambda key: key.channel)
+    routes = _values(keys, group, lambda key: key.route)
+    same_route = [
+        g
+        for g in cell
+        if _values(keys, g, lambda key: key.channel) == channels
+        and _values(keys, g, lambda key: key.route) == routes
+    ]
+    if same_route:
+        nearest = min(
+            same_route,
+            key=lambda g: (_band_distance(keys, group, g), min(keys[k].text() for k in g)),
+        )
+        return "forced_band", [nearest]
+    same_channel = [g for g in cell if _values(keys, g, lambda key: key.channel) == channels]
+    if same_channel:
+        return "forced_route", same_channel
+    return "forced_channel", list(cell)
+
+
+def _first_text(keys: Sequence[StratumKey], group: Group) -> str:
+    return min(keys[k].text() for k in group)
+
+
+def _forced_within_cells(
+    scorer: FoldScorer, groups: list[Group]
+) -> tuple[list[Group], list[MergeStep]]:
+    """Step 4: each degenerate stratum coarsened inside its sub-source's cell, logged."""
+    keys = scorer.table.keys
+    log: list[MergeStep] = []
+    while True:
+        forced = None
+        for group in sorted(groups, key=lambda g: _first_text(keys, g)):
+            if not scorer.degenerate(group):
+                continue
+            cell = [g for g in groups if g is not group and _node(keys, g) == _node(keys, group)]
+            if cell:
+                forced = (group, *_forced_partners(keys, group, cell))
+                break
+        if forced is None:
+            return groups, log
+        group, level, partners = forced
+        joined = group.union(*partners)
+        source, aspect, categories = _node(keys, group)
+        log.append(
+            MergeStep(
+                level,
+                f"{source}/{'+'.join(sorted(categories, key=CATEGORY_ORDER.index))}:{aspect}",
+                tuple(_first_text(keys, g) for g in (group, *partners)),
+                scorer.partition_error([group, *partners]),
+                scorer.error(joined),
+            )
+        )
+        groups = [g for g in groups if g is not group and all(g is not p for p in partners)]
+        groups.append(joined)
 
 
 def _directions(keys: Sequence[StratumKey], group: Group) -> list[str]:
@@ -276,61 +372,56 @@ def _directions(keys: Sequence[StratumKey], group: Group) -> list[str]:
     return out
 
 
-def _matching_group(
+def _cell_of_category(
     keys: Sequence[StratumKey], groups: list[Group], group: Group, category: str
-) -> Group | None:
-    """The one stratum holding the twin, in ``category``, of ``group``'s first key with one."""
-    where = {key: k for k, key in enumerate(keys)}
-    for k in sorted(group, key=lambda k: keys[k].text()):
-        twin = where.get(keys[k].with_category(category))
-        if twin is None:
-            continue
-        for other in groups:
-            if other is not group and twin in other:
-                return other
-    return None
+) -> list[Group]:
+    """The strata of ``group``'s sub-source and aspect in ``category``: that whole cell."""
+    source, aspect, _ = _node(keys, group)
+    return [
+        g
+        for g in groups
+        if g is not group
+        and _node(keys, g)[:2] == (source, aspect)
+        and _node(keys, g)[2] == frozenset({category})
+    ]
 
 
 def _category_merges(
     scorer: FoldScorer, groups: list[Group]
 ) -> tuple[list[Group], list[MergeStep]]:
-    """Step 4: each degenerate stratum joins its matching key's stratum, or is refused."""
+    """Step 5: each cell degenerate as one stratum joins the sub-source's cell of another category."""
     keys = scorer.table.keys
     log: list[MergeStep] = []
     while True:
         degenerate = [g for g in groups if scorer.degenerate(g)]
         if not degenerate:
             return groups, log
-        group = min(degenerate, key=lambda g: min(keys[k].text() for k in g))
+        group = min(degenerate, key=lambda g: _first_text(keys, g))
         tried = _directions(keys, group)
         for category in tried:
-            target = _matching_group(keys, groups, group, category)
-            if target is None:
+            target = _cell_of_category(keys, groups, group, category)
+            if not target:
                 continue
-            joined = group | target
-            first = keys[min(group, key=lambda k: keys[k].text())]
+            joined = group.union(*target)
+            source, aspect, categories = _node(keys, group)
             log.append(
                 MergeStep(
                     "category",
-                    f"{first.source}/{first.aspect}",
-                    (
-                        "+".join(
-                            sorted({keys[k].category for k in group}, key=CATEGORY_ORDER.index)
-                        ),
-                        category,
-                    ),
-                    scorer.partition_error([group, target]),
+                    f"{source}/{aspect}",
+                    ("+".join(sorted(categories, key=CATEGORY_ORDER.index)), category),
+                    scorer.partition_error([group, *target]),
                     scorer.error(joined),
                 )
             )
-            groups = [g for g in groups if g is not group and g is not target] + [joined]
+            groups = [g for g in groups if g is not group and all(g is not t for t in target)]
+            groups.append(joined)
             break
         else:
             names = sorted(keys[k].text() for k in group)
             raise UnmergeableStratum(
-                f"stratum {names} lacks a positive or a negative row in an outer fold's "
-                f"training folds, and no stratum holds its matching key in the categories it "
-                f"may merge toward ({tried}); a stratum no rule can merge is refused"
+                f"the cell {names} lacks a positive or a negative row in an outer fold's "
+                f"training folds as one stratum, and the sub-source has no cell in the "
+                f"categories it may merge toward ({tried}); a stratum no rule can merge is refused"
             )
 
 
@@ -360,13 +451,15 @@ def choose_merges(
         found, steps = merger.channels(members, f"{source}/{category}:{aspect}")
         groups += found
         log += steps
-    groups, steps = _category_merges(scorer, groups)
-    log += steps
+    for step in (_forced_within_cells, _category_merges):
+        groups, steps = step(scorer, groups)
+        log += steps
     ordered = sorted((tuple(sorted(g)) for g in groups), key=lambda g: table.keys[g[0]].text())
     return MergePlan(keys=table.keys, strata=tuple(ordered), log=tuple(log))
 
 
 __all__ = [
+    "FORCED_LEVELS",
     "FoldScorer",
     "MergePlan",
     "MergeStep",

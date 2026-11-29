@@ -21,10 +21,10 @@ from protea.core.calibration.isotonic import (
     pooled_ties,
 )
 from protea.core.calibration.merging import (
+    FORCED_LEVELS,
     FoldScorer,
     StratumRows,
     UnmergeableStratum,
-    _category_merges,
     choose_merges,
 )
 from protea.core.calibration.nested import EmptyFoldModel, FoldLayout
@@ -207,23 +207,70 @@ class TestMerges:
         with pytest.raises(UnmergeableStratum, match=r"NK:MFO.*\['LK'\]"):
             self._categories(("NK", "PK"), "NK")
 
-    def test_a_merge_joins_the_stratum_of_the_matching_key_only(self) -> None:
-        rng = np.random.default_rng(8)
+
+class TestADegenerateStratumIsCoarsenedInsideItsCell:
+    """Section 3.10 of the design's second version, as the final design amends it: bands,
+    then the route into its parent, then the channel, the category only as a last resort;
+    each forced merge under its own level."""
+
+    @staticmethod
+    def _plan(keys: list[StratumKey], degenerate: int, seed: int = 21) -> object:
+        """Rows over ``keys``: the others calibrate apart, ``degenerate`` holds no positive."""
+        rng = np.random.default_rng(seed)
+        n = 6000
+        index = rng.integers(0, len(keys), n)
+        scores = rng.random(n)
+        slopes = np.linspace(0.15, 0.9, len(keys))[index]
+        labels = (rng.random(n) < slopes * scores).astype(float)
+        labels[index == degenerate] = 0.0
+        table = StratumRows(tuple(keys), index, scores, labels, rng.integers(0, 5, n))
+        return choose_merges(table, range(5))
+
+    @staticmethod
+    def _forced(plan: object) -> list[object]:
+        return [s for s in plan.log if s.level in FORCED_LEVELS]  # type: ignore[attr-defined]
+
+    @staticmethod
+    def _group_of(plan: object, k: int) -> set[int]:
+        (group,) = [set(g) for g in plan.strata if k in g]  # type: ignore[attr-defined]
+        return group
+
+    def test_first_with_its_nearest_band_in_its_channel_and_route(self) -> None:
+        bands = ("30-60", "60-90", ">90")
+        keys = [StratumKey("NK", "BPO", "ours", "*", "*", band) for band in bands]
+        plan = self._plan(keys, degenerate=2)
+        assert [step.level for step in self._forced(plan)] == ["forced_band"]
+        assert self._group_of(plan, 2) == {1, 2} and self._group_of(plan, 0) == {0}
+
+    def test_then_with_its_channel_the_routes_pooled(self) -> None:
+        routes = ("experimental", "reviewed", "curated")
+        keys = [StratumKey("NK", "BPO", "ours", "truth", route, "*") for route in routes]
+        plan = self._plan(keys, degenerate=2)
+        assert [step.level for step in self._forced(plan)] == ["forced_route"]
+        assert self._group_of(plan, 2) == {0, 1, 2}
+
+    def test_then_with_its_cell_the_channels_pooled(self) -> None:
+        channels = ("truth", "curated", "phylogenetic")
+        keys = [StratumKey("NK", "BPO", "ours", channel, "*", "*") for channel in channels]
+        plan = self._plan(keys, degenerate=2)
+        assert [step.level for step in self._forced(plan)] == ["forced_channel"]
+        assert self._group_of(plan, 2) == {0, 1, 2}
+        assert not [step for step in plan.log if step.level == "category"]  # type: ignore[attr-defined]
+
+    def test_a_cell_degenerate_as_one_stratum_joins_the_sub_sources_cell_of_another_category(
+        self,
+    ) -> None:
+        # The no-knowledge cell is one stratum without a positive; the limited cell keeps two
+        # bands apart. The category step joins the whole limited cell, no exact twin needed.
         keys = [
-            StratumKey(c, "MFO", "ours", "*", "*", band)
-            for c in ("NK", "LK")
-            for band in ("30-60", "60-90")
+            StratumKey("NK", "MFO", "ours", "*", "*", ">90"),
+            StratumKey("LK", "MFO", "ours", "*", "*", "30-60"),
+            StratumKey("LK", "MFO", "ours", "*", "*", "60-90"),
         ]
-        index = rng.integers(0, 4, 4000)
-        scores = rng.random(4000)
-        labels = np.where(index < 2, 0.0, (rng.random(4000) < scores).astype(float))
-        table = StratumRows(tuple(keys), index, scores, labels, rng.integers(0, 5, 4000))
-        scorer = FoldScorer(table, range(5))
-        # The no-knowledge bands already pooled; the limited ones apart.
-        groups = [frozenset({0, 1}), frozenset({2}), frozenset({3})]
-        merged, log = _category_merges(scorer, groups)
-        assert frozenset({0, 1, 2}) in merged and frozenset({3}) in merged
-        assert len(log) == 1 and log[0].joined == ("NK", "LK")
+        plan = self._plan(keys, degenerate=0)
+        steps = [s for s in plan.log if s.level == "category"]  # type: ignore[attr-defined]
+        assert [step.joined for step in steps] == [("NK", "LK")]
+        assert self._group_of(plan, 0) == {0, 1, 2}
 
 
 class TestVennAbers:
@@ -388,28 +435,24 @@ class TestDegeneracyIsJudgedOnTheOuterFoldsTrainingFolds:
             )
             assert inner.degenerate(frozenset({0}))
 
-    def test_a_small_stratum_without_a_positive_still_needs_its_matching_key(self) -> None:
-        # The author's rule decides a fallback: today such a stratum reaches the category
-        # step, merges with its twin when one exists and is refused when none does.
+    def test_a_small_stratum_without_a_positive_is_coarsened_inside_its_cell(self) -> None:
+        # Its rows sit where the pooled map would predict positives, so the Brier merges keep
+        # it apart; it joins its nearest band in its cell, in every nested plan, and no
+        # category step is needed: the twin in the limited cell is not asked for.
         big = [StratumKey(c, "BPO", "ours", "*", "*", "60-90") for c in ("NK", "LK")]
         small = StratumKey("NK", "BPO", "ours", "*", "*", ">90")
         rng = np.random.default_rng(3)
         n = 400
-        index = np.where(np.arange(n) < 40, 2, rng.integers(0, 2, n))
+        index = np.where(np.arange(n) >= n - 40, 2, rng.integers(0, 2, n))
         labels = np.where(index == 2, 0.0, (rng.random(n) < 0.4).astype(float))
         folds = np.arange(n) % 5
-        twinless = _rows_of((*big, small), index, folds, labels)
-        with pytest.raises(UnmergeableStratum, match=">90"):
-            fit_source(twinless, 5)
-        twin = StratumKey("LK", "BPO", "ours", "*", "*", ">90")
-        index = np.where(np.arange(n) < 40, 2, np.where(np.arange(n) < 80, 3, index))
-        labels = np.where(index == 3, (rng.random(n) < 0.5).astype(float), labels)
-        fitted = fit_source(_rows_of((*big, small, twin), index, folds, labels), 5)
+        fitted = fit_source(_rows_of((*big, small), index, folds, labels), 5)
         (merged,) = [group for group in fitted.full.plan.strata if 2 in group]
-        # It joins the stratum holding its twin, the limited cell's merged bands.
-        assert 3 in merged and 0 not in merged
-        steps = [step for step in fitted.full.plan.log if step.level == "category"]
-        assert [step.joined for step in steps] == [("NK", "LK")]
+        assert set(merged) == {0, 2}
+        levels = [step.level for step in fitted.full.plan.log]
+        assert "forced_band" in levels and "category" not in levels
+        for fold in fitted.nested.fold_fits:
+            assert any(step.level == "forced_band" for step in fold.model.plan.log)
 
 
 def test_a_source_whose_rows_all_fall_in_one_fold_is_refused() -> None:
