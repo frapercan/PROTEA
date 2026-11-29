@@ -852,7 +852,16 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
         for label in raw
     }
     fitted = _maximum(pg, world, readings, "toy-identity-gate")
+    # The name is in nothing hashed: the same maximum under another name is one weights row
+    # and one method, and its out-of-fold artifact labels its output by the kind.
+    renamed = _maximum(pg, world, readings, "toy-identity-gate-renamed")
+    assert (renamed["weights_id"], renamed["method_id"]) == (
+        fitted["weights_id"],
+        fitted["method_id"],
+    )
     gate = records.read_fit(pg, world.store, fitted["weights_id"], ("calibrated_maximum",))
+    artifact = records.out_of_fold_rows(world.store, gate)
+    assert set(artifact["source"].to_pylist()) == {"calibrated_maximum"}
     record = gate.document["record"]
     assert record["combination"]["rule"] == "calibrated_maximum"
     assert record["winner_shares"] and gate.document["declared_thresholds"]

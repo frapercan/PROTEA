@@ -201,11 +201,12 @@ def register_fit(
 
 def document_labels(document: Mapping[str, Any]) -> list[str]:
     """The labels a fit's out-of-fold artifact holds: a regime calibration's sources, or the
-    identity gate's one output, named by the fit."""
+    identity gate's one output, labelled by its weights kind (never by the fit's name, which
+    nothing hashed carries)."""
     sources = document.get("sources")
     if isinstance(sources, Mapping):
         return sorted(sources)
-    return [str(document["name"])]
+    return [str(document["kind"])]
 
 
 def read_fit(session: Session, store: Any, weights_id: str, kinds: Iterable[str]) -> Registered:

@@ -10,7 +10,9 @@ runner-up recorded, or one of the three comparators (the identity-weighted mix a
 the cascade read the homology source's evidence for their features). The combination is
 recalibrated per cell out of fold on the shared folds (a convex mix's ``alpha`` per
 aspect is fitted per fold too), restored under each window's ancestry, kept as the
-out-of-fold artifact and pooled per cell into the declared threshold.
+out-of-fold artifact (its one source labelled by the weights kind, never by the fit's
+name, so nothing hashed depends on the name) and pooled per cell into the declared
+threshold.
 
 The weights (kind ``calibrated_maximum``) carry the rule, the sources by weights and
 label, the per-cell maps and their shift, the mix's ``alpha`` per fold and in full,
@@ -235,7 +237,7 @@ def fit_rule(ctx: MaximumContext, parts: list[WindowPart], workdir: Path) -> tup
             part.fit.side, part.found.proteins, part.found.terms, fitted.out_of_fold[start:end]
         )
         scores[str(part.fit.window.id)] = table
-        tables.append(artifact_rows(part.fit, ctx.p.name, table, ctx.instance.folds))
+        tables.append(artifact_rows(part.fit, KIND, table, ctx.instance.folds))
         start = end
     pooled = records.declared_thresholds(ctx.fits, scores, workdir)
     return fitted, rows, fitting, records.threshold_document(pooled), tables
