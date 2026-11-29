@@ -86,6 +86,33 @@ def test_a_method_code_is_the_kind_with_the_fits_content_digest() -> None:
     assert content_digest(document) != content_digest({**document, "maps": [2]})
 
 
+def test_a_choices_digest_is_the_same_whatever_order_its_candidates_are_listed_in() -> None:
+    from protea.core.operations._calibration_payload import PickOnFittingWindowsPayload
+
+    ids = {label: str(uuid.uuid4()) for label in ("raw", "whiten", "centre")}
+
+    def declared(listed: list[str], order: list[str]) -> PickOnFittingWindowsPayload:
+        return PickOnFittingWindowsPayload.model_validate(
+            {
+                "choice": "search_space_transform",
+                "candidates": [{"label": c, "weights_id": ids[c].upper()} for c in listed],
+                "reference": "raw",
+                "order": order,
+            }
+        )
+
+    one = declared(["raw", "whiten", "centre"], ["raw", "whiten", "centre"])
+    listed_otherwise = declared(["centre", "whiten", "raw"], ["raw", "whiten", "centre"])
+    assert one.digest() == listed_otherwise.digest()
+    # The reference first, the others sorted by their canonical form, ids spelt canonically.
+    candidates = one.declaration()["candidates"]
+    assert [c["label"] for c in candidates] == ["raw", "centre", "whiten"]
+    assert candidates[0]["weights_id"] == ids["raw"]
+    # The declared order breaks ties, so it is part of what was declared.
+    reordered = declared(["raw", "whiten", "centre"], ["raw", "centre", "whiten"])
+    assert reordered.digest() != one.digest()
+
+
 class TestTheMethodGatePayload:
     IDS = {
         "evaluation_result_id": str(uuid.uuid4()),

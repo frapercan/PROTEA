@@ -58,12 +58,16 @@ from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
-from protea.core.operations._paired_panels_choice import refuse_unless_its_pick
+from protea.core.operations._paired_panels_choice import (
+    refuse_a_confirmed_pair,
+    refuse_unless_its_pick,
+)
 from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -666,6 +670,57 @@ def test_a_confirmation_reads_the_picked_set_against_the_references_at_their_wei
         refuse_unless_its_pick(pg, comparison, None, arms, selection)
     # The comparison's own job is not an earlier read of itself.
     refuse_unless_its_pick(pg, comparison, running.upper(), arms, selection)
+    pg.get(Job, uuid.UUID(running)).status = JobStatus.CANCELLED
+    pg.commit()
+
+    # Keyed on the choice and the selection window too: a confirmation of the same choice
+    # on the same window refuses this one, whatever declaration and pair it read.
+    read_on_selection = EvaluationResult(
+        evaluation_set_id=world.selection.id,
+        prediction_set_id=applied["naive"]["id"],
+        results={},
+    )
+    pg.add(read_on_selection)
+    pg.commit()
+    elsewhere = _confirmation_body(
+        _succeeded_pick(pg, {**result, "choice_digest": "e" * 64}),
+        str(uuid.uuid4()),
+        str(uuid.uuid4()),
+    )
+    elsewhere["evaluation_result_id"] = str(read_on_selection.id)
+    same_choice = _comparison_job(pg, elsewhere, JobStatus.SUCCEEDED)
+    with pytest.raises(PanelComparabilityError, match=f"by job {same_choice}"):
+        refuse_unless_its_pick(pg, comparison, None, arms, selection)
+    pg.get(Job, uuid.UUID(same_choice)).status = JobStatus.FAILED
+    pg.commit()
+
+    # Once confirmed, the pair is read by no other adoption comparison, either way round,
+    # by its weights or by its results; a comparison that adopts nothing still reads it.
+    confirmed_body = _confirmation_body(pick, weights["naive"], weights["prior"])
+    confirmed = _comparison_job(pg, confirmed_body, JobStatus.SUCCEEDED)
+
+    def later(role: str, arm: str, base: str, results: tuple[str, str] | None = None) -> Any:
+        body = {
+            **{k: v for k, v in _confirmation_body(pick, arm, base).items()},
+            "ladder_declaration": {"rung": "calibrated_maximum", "role": role, "stack_version": 1},
+        }
+        if results is not None:
+            body["evaluation_result_id"], body["baseline_evaluation_result_id"] = results
+        return ComparePairedPanelsPayload.model_validate(body)
+
+    pair = (weights["naive"], weights["prior"])
+    results_pair = (
+        confirmed_body["baseline_evaluation_result_id"],
+        confirmed_body["evaluation_result_id"],
+    )
+    for after in (
+        later("against_reference", *pair),
+        later("against_reference", *reversed(pair)),
+        later("against_reference", str(uuid.uuid4()), str(uuid.uuid4()), results_pair),
+    ):
+        with pytest.raises(PanelComparabilityError, match=f"job {confirmed} confirmed"):
+            refuse_a_confirmed_pair(pg, after, None)
+    refuse_a_confirmed_pair(pg, later("coverage_guarantee_cost", *pair), None)
 
 
 @pytest.mark.integration

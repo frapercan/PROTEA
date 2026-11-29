@@ -310,23 +310,33 @@ class PickOnFittingWindowsPayload(ProteaPayload, frozen=True):
         return value
 
     def declaration(self) -> dict[str, Any]:
-        """The choice as declared: its name, its candidates by canonical id, reference, order."""
+        """The choice as declared, in one canonical form whatever order it was listed in.
+
+        Its name; the reference's candidate first, then the others sorted by their
+        canonical form (label, weights id spelt canonically, label in the weights); the
+        reference; and the declared order, which breaks ties, kept as a field.
+        """
+        listed = {
+            c.label: {
+                "label": c.label,
+                "weights_id": str(uuid.UUID(c.weights_id)),
+                "label_in_weights": c.label_in_weights,
+            }
+            for c in self.candidates
+        }
+        others = sorted(
+            (found for label, found in listed.items() if label != self.reference),
+            key=lambda found: json.dumps(found, sort_keys=True),
+        )
         return {
             "choice": self.choice,
-            "candidates": [
-                {
-                    "label": c.label,
-                    "weights_id": str(uuid.UUID(c.weights_id)),
-                    "label_in_weights": c.label_in_weights,
-                }
-                for c in self.candidates
-            ],
+            "candidates": [listed[self.reference], *others],
             "reference": self.reference,
             "order": list(self.order),
         }
 
     def digest(self) -> str:
-        """The sha256 of the declaration's canonical JSON: what "one read per choice" keys on."""
+        """The sha256 of the canonical declaration's JSON: one of the keys "once per choice" reads."""
         blob = json.dumps(self.declaration(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode()).hexdigest()
 

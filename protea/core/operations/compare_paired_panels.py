@@ -90,6 +90,7 @@ from protea.core.operations._paired_panels_artifact import (
     assert_comparable,
 )
 from protea.core.operations._paired_panels_choice import (
+    refuse_a_confirmed_pair,
     refuse_guaranteed_arms,
     refuse_unless_its_pick,
 )
@@ -387,6 +388,7 @@ class ComparePairedPanelsOperation(Operation):
         rows = (_prediction_set(session, prov_a), _prediction_set(session, prov_b))
         windows = (str(prov_a["evaluation_set_id"]), str(prov_b["evaluation_set_id"]))
         refuse_unless_its_pick(session, p, payload.get("_job_id"), rows, windows)
+        refuse_a_confirmed_pair(session, p, payload.get("_job_id"))
         refuse_guaranteed_arms(session, p, rows)
         reads = (ReadAt(rows[0], windows[0]), ReadAt(rows[1], windows[1]))
         wanted = {key.split(":")[0] for key in p.panels}

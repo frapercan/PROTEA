@@ -67,6 +67,10 @@ class _StubResult:
     def first(self) -> dict[str, Any] | None:
         return self._row
 
+    def all(self) -> list[Any]:
+        """No earlier comparison of the selection window: the stub's job table is empty."""
+        return []
+
 
 class _StubSession:
     """The rows the two provenance gates read: two results and their prediction sets.
