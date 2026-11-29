@@ -44,11 +44,20 @@ The pass says how far it went on standard error: every ``progress_seconds`` (300
 default) while the lines pass, the lines read, the entries parsed and kept and their
 rate, and the same counts with the time spent at the end of each phase (ranked, split,
 written), so a job its time limit stops still tells where it was and how fast.
+
+Its command line pauses Python's cyclic garbage collector while the pass runs and
+restores it after. The pass holds a few small objects for every entry, tens of millions
+of them, and none can be part of a cycle: reference counting frees each one, and a
+collection finds nothing to free. CPython 3.14.0's collector went through all of them
+again and again, more often the more there were (python/cpython#139951, fixed in
+3.14.1): with it running, the stream's rate at ten million entries was a tenth of the
+rate with it paused, and at twenty million a twentieth.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import heapq
 import sys
@@ -401,7 +410,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """0 written, 2 refused (nothing written)."""
+    """0 written, 2 refused (nothing written); the cyclic collector is paused meanwhile."""
     args = _parser().parse_args(argv)
     sample = {
         "release": args.release,
@@ -413,12 +422,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "training": args.training,
         "revision": args.revision,
     }
+    collecting = gc.isenabled()
+    gc.disable()
     try:
         sample |= _declared_lines(args.lines_record, args.release, args.lines_sha256)
         record = prepare_pass(sys.stdin, args.out, sample, args.shard_tokens, args.progress_seconds)
     except Uniref50Refused as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)
         return 2
+    finally:
+        if collecting:
+            gc.enable()
     block = record["uniref50"]
     print(
         f"entries {block['entries']:,}; held out {block['held_out']['accessions']:,}, "

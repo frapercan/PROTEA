@@ -9,6 +9,7 @@ The cluster stage runs over a real archive of tar, tar and gzip in two parts.
 
 from __future__ import annotations
 
+import gc
 import gzip
 import hashlib
 import io
@@ -18,6 +19,7 @@ import re
 import subprocess
 import sys
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -324,6 +326,33 @@ def test_the_command_line_reads_an_extracts_lines_on_stdin(
     }
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(_filtered())))
     assert uniref50.main(["--out", str(tmp_path / "a"), "--training", "5", *args]) == 2
+
+
+def test_the_command_line_pauses_the_cyclic_collector_while_the_pass_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CPython 3.14.0's collector slowed the pass as its entries grew (the module's
+    # docstring); paused, it is restored after a sample and after a refusal alike.
+    collector_on: set[bool] = set()
+
+    def lines() -> Iterator[str]:
+        for line in _filtered():
+            collector_on.add(gc.isenabled())
+            yield line
+
+    args = ["--out", str(tmp_path / "a"), "--release", "2022_03", "--published", "2022-08-03"]
+    args += ["--cut-release", "211", "--cut-date", "2022-09-16", "--held-out", "3"]
+    args += ["--training", "all", "--lines-record", str(_lines_record(tmp_path / "lines.json"))]
+    args += ["--lines-sha256", "1" * 64, "--revision", "r"]
+    monkeypatch.setattr(sys, "stdin", lines())
+    assert uniref50.main(args) == 0
+    assert collector_on == {False} and gc.isenabled()
+    assert uniref50.main(args) == 2 and gc.isenabled()  # a population is never rewritten
+    gc.disable()
+    try:
+        assert uniref50.main(args) == 2 and not gc.isenabled()  # paused by the caller, it stays
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize(
