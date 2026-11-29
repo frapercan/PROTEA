@@ -28,8 +28,8 @@ from protea.core.homology.transfer import (
     global_identity,
     read_hits,
     score_target,
+    total_weight,
     twin_hit,
-    vote_total,
     voters_of,
 )
 
@@ -255,7 +255,7 @@ def test_a_term_every_voter_carries_scores_exactly_one() -> None:
         scored = score_target(voters.voters, ASPECT_OF, rule)
         assert {t.term: t.score for t in scored} == {0: 1.0, 1: 1.0}
         # The evidence's total weight is the denominator of a vote over every aspect.
-        assert all(t.denominator == vote_total(voters.voters) for t in scored)
+        assert all(t.denominator == total_weight(voters.voters) for t in scored)
 
 
 def test_a_neighbourhood_split_by_aspect() -> None:

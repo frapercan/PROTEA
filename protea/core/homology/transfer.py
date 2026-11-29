@@ -247,10 +247,11 @@ def _added_one_by_one(voters: Iterable[Voter]) -> float:
     return total
 
 
-def vote_total(voters: Sequence[Voter]) -> float:
-    """Every voter's weight, added one by one best first, as a vote adds it.
+def total_weight(voters: Sequence[Voter]) -> float:
+    """The evidence's ``total_weight``: every voter's weight, added one by one best first.
 
-    It is the denominator of a vote over every aspect, bit for bit.
+    It is the denominator of a vote over every aspect, bit for bit, because it is added
+    the way the vote adds it.
     """
     return _added_one_by_one(sorted(voters, key=_rank))
 
@@ -335,7 +336,7 @@ __all__ = [
     "global_identity",
     "read_hits",
     "score_target",
+    "total_weight",
     "twin_hit",
-    "vote_total",
     "voters_of",
 ]
