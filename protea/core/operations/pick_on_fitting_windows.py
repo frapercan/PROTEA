@@ -138,7 +138,8 @@ def identity_image(session: Session, store: Any, candidate: ChoiceCandidate) -> 
         )
     subs: dict[str, dict[str, Any]] = {}
     alike: dict[str, Any] = {"rule": document.get("rule"), "sub_sources": {}}
-    for label, sub in sorted((document.get("sub_sources") or {}).items()):
+    recipe = document.get("recipe") or {}
+    for label, sub in sorted((recipe.get("sub_sources") or {}).items()):
         lower = records.read_fit(
             session, store, str(sub["out_of_fold_weights_id"]), ("regime_calibration",)
         )

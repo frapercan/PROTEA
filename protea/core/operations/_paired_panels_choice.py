@@ -8,12 +8,12 @@ simultaneous intervals. A comparison whose ladder declaration has the role
 confirmation names and picked a candidate other than the reference, its two arms are
 the picked candidate's and the reference's sets (applied from their weights, under
 the label each image was read at) read at those weights' thresholds on the selection
-window (role ``validation``), and no other comparison has read it for the choice.
+window (window role ``validation``), and no other comparison has read it for the choice.
 
 **Which comparisons count as a read of the selection window.** Every other
 ``compare_paired_panels`` job that is QUEUED, RUNNING or SUCCEEDED (a FAILED or
 CANCELLED one read nothing) and whose ladder declaration has an adoption role
-(:data:`SELECTION_READ_ROLES`: ``against_reference``, ``choice_confirmation``,
+(:data:`~protea.core.ladder_declaration.ADOPTION_ROLES`: ``against_reference``, ``choice_confirmation``,
 ``sub_source_calibration``, ``comparator``, ``against_previous_stack_version``). A
 confirmation is refused when one of them read the same pair, either way round (the
 same two declared-threshold weights, or the same two evaluation results); when
@@ -54,12 +54,11 @@ _PICK_RESULT = (
     "ORDER BY e.id DESC LIMIT 1"
 )
 
-#: The comparisons that read the selection window for a choice: ``compare_paired_panels``
-#: jobs that are QUEUED, RUNNING or SUCCEEDED and whose ladder declaration has an
-#: adoption role (:data:`protea.core.ladder_declaration.ADOPTION_ROLES`: against_reference,
+#: The statuses of a comparison that read, reads or will read the selection window: a
+#: ``compare_paired_panels`` job whose ladder declaration has an adoption role
+#: (:data:`protea.core.ladder_declaration.ADOPTION_ROLES`: against_reference,
 #: choice_confirmation, sub_source_calibration, comparator, against_previous_stack_version).
 #: Matched in Python on canonical ids, so no spelling of a uuid escapes it.
-SELECTION_READ_ROLES: tuple[str, ...] = ADOPTION_ROLES
 SELECTION_READ_STATUSES: tuple[str, ...] = ("QUEUED", "RUNNING", "SUCCEEDED")
 
 _SELECTION_READS = (
@@ -72,8 +71,8 @@ _SELECTION_READS = (
     "AND payload -> 'ladder_declaration' ->> 'role' = ANY(:roles)"
 )
 
-#: The role of the selection window: a confirmation reads it and no other.
-SELECTION_ROLE = "validation"
+#: The window role of the selection window: a confirmation reads it and no other.
+SELECTION_WINDOW_ROLE = "validation"
 
 
 def _canonical(value: Any) -> str:
@@ -99,7 +98,7 @@ def pick_result(session: Session, job_id: str) -> dict[str, Any]:
 
 
 def _refuse_unless_its_arm(
-    session: Session, row: dict[str, Any], candidate: dict[str, Any], role: str
+    session: Session, row: dict[str, Any], candidate: dict[str, Any], side: str
 ) -> None:
     """The arm compared for a candidate is the candidate's set: applied from its weights."""
     weights = _canonical(candidate["weights_id"])
@@ -107,7 +106,7 @@ def _refuse_unless_its_arm(
     label, found = candidate.get("label_in_weights"), applied_label(row.get("meta"))
     if weights not in applied or (label is not None and found != label):
         raise PanelComparabilityError(
-            f"the {role} arm ({row['id']}) applies {found!r} from weights {sorted(applied)}; the "
+            f"the {side} arm ({row['id']}) applies {found!r} from weights {sorted(applied)}; the "
             f"candidate's set is applied from weights {weights}"
             + (f" under its label {label!r}" if label is not None else "")
         )
@@ -115,10 +114,10 @@ def _refuse_unless_its_arm(
 
 @dataclass(frozen=True)
 class _Read:
-    """A comparison of the selection window: its job, role, label, pick and the pair it read."""
+    """A comparison of the selection window: its job, its ladder role, label, pick and pair."""
 
     job: str
-    role: str | None
+    ladder_role: str | None
     label: str | None
     pick_job: str | None
     weights: frozenset[str]
@@ -141,11 +140,11 @@ def _selection_reads(session: Session, job_id: str | None) -> list[_Read]:
     me = None if job_id is None else _canonical(job_id)
     rows = session.execute(
         text(_SELECTION_READS),
-        {"statuses": list(SELECTION_READ_STATUSES), "roles": list(SELECTION_READ_ROLES)},
+        {"statuses": list(SELECTION_READ_STATUSES), "roles": list(ADOPTION_ROLES)},
     ).all()
     return [
-        _Read(str(job), role, label, pick, _pair(arm, base), _pair(first, second), first)
-        for job, role, label, pick, arm, base, first, second in rows
+        _Read(str(job), ladder_role, label, pick, _pair(arm, base), _pair(first, second), first)
+        for job, ladder_role, label, pick, arm, base, first, second in rows
         if me is None or _canonical(job) != me
     ]
 
@@ -177,7 +176,7 @@ def _earlier_read(
     for read in _selection_reads(session, job_id):
         if read.reads(*pair):
             return read.job
-        if read.role != "choice_confirmation":
+        if read.ladder_role != "choice_confirmation":
             continue
         if read.label == name and _window_of_result(session, read.first_result) == window:
             return read.job
@@ -205,7 +204,7 @@ def refuse_a_confirmed_pair(
     weights = _pair(p.declared_threshold_id, p.baseline_declared_threshold_id)
     results = _pair(p.evaluation_result_id, p.baseline_evaluation_result_id)
     for read in _selection_reads(session, job_id):
-        if read.role == "choice_confirmation" and read.reads(weights, results):
+        if read.ladder_role == "choice_confirmation" and read.reads(weights, results):
             raise PanelComparabilityError(
                 f"job {read.job} confirmed a choice on this pair; the selection window is read "
                 "once per choice, so no other adoption comparison of it, either way round, "
@@ -215,17 +214,17 @@ def refuse_a_confirmed_pair(
 
 def _refuse_outside_the_selection(session: Session, windows: tuple[str, str]) -> None:
     """A confirmation reads the selection window, both arms on it."""
-    roles = []
-    for window in windows:
-        role = session.execute(
+    window_roles = [
+        session.execute(
             text("SELECT window_role FROM evaluation_set WHERE id = CAST(:w AS uuid)"),
             {"w": str(window)},
         ).scalar_one_or_none()
-        roles.append(role)
-    if any(role != SELECTION_ROLE for role in roles):
+        for window in windows
+    ]
+    if any(found != SELECTION_WINDOW_ROLE for found in window_roles):
         raise PanelComparabilityError(
-            f"a choice's confirmation reads the selection window (role {SELECTION_ROLE!r}); "
-            f"its arms are read on windows of roles {roles}"
+            f"a choice's confirmation reads the selection window (window role "
+            f"{SELECTION_WINDOW_ROLE!r}); its arms are read on windows of roles {window_roles}"
         )
 
 
@@ -348,9 +347,8 @@ def refuse_guaranteed_arms(
 
 
 __all__ = [
-    "SELECTION_READ_ROLES",
     "SELECTION_READ_STATUSES",
-    "SELECTION_ROLE",
+    "SELECTION_WINDOW_ROLE",
     "is_guaranteed",
     "pick_result",
     "refuse_a_confirmed_pair",

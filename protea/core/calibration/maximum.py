@@ -33,6 +33,7 @@ from typing import Any
 
 import numpy as np
 
+from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_NEIGHBOUR
 from protea.core.calibration.isotonic import StepFunction, fit_isotonic
 from protea.core.calibration.nested import NestedFit, nested_cross_validated
 
@@ -67,11 +68,6 @@ class SourceMatrix:
 
     def column(self, label: str) -> np.ndarray:
         return self.scores[:, self.labels.index(label)]
-
-
-#: The sub-source kinds a two-source comparator reads, as a fit names their labels.
-HOMOLOGY_KIND = "homology_vote"
-NEIGHBOUR_KIND = "nearest_neighbour"
 
 
 def maximum_of(matrix: SourceMatrix) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -205,8 +201,8 @@ def combined(
     """
     if rule == "calibrated_maximum":
         return maximum_of(rows.matrix)[0]
-    neighbour = rows.matrix.column(labels_by_kind[NEIGHBOUR_KIND])
-    homology = rows.matrix.column(labels_by_kind[HOMOLOGY_KIND])
+    neighbour = rows.matrix.column(labels_by_kind[NEAREST_NEIGHBOUR])
+    homology = rows.matrix.column(labels_by_kind[HOMOLOGY_VOTE])
     if rule == "identity_weighted_mix":
         return identity_weighted_mix(neighbour, homology, rows.idbar)
     if rule == "homology_then_neighbour_cascade":
@@ -238,8 +234,8 @@ def fit_combination(
         for aspect in np.unique(rows.aspects):
             mine = rows.aspects == aspect
             alphas[str(aspect)] = fit_convex_alpha(
-                rows.matrix.column(labels_by_kind[NEIGHBOUR_KIND])[mine],
-                rows.matrix.column(labels_by_kind[HOMOLOGY_KIND])[mine],
+                rows.matrix.column(labels_by_kind[NEAREST_NEIGHBOUR])[mine],
+                rows.matrix.column(labels_by_kind[HOMOLOGY_VOTE])[mine],
                 labels[mine],
             )
     raw = combined(rule, rows, labels_by_kind, alphas)
@@ -316,11 +312,9 @@ __all__ = [
     "CASCADE_EVALUE",
     "CONVEX_ALPHA_GRID",
     "CONVEX_THRESHOLDS",
-    "HOMOLOGY_KIND",
     "IDENTITY_MIX_ALPHA",
     "IDENTITY_MIX_K",
     "IDENTITY_MIX_TOP",
-    "NEIGHBOUR_KIND",
     "RULES",
     "TWO_SOURCE_RULES",
     "Combination",

@@ -53,6 +53,10 @@ class FoldsDiffer(ValueError):
     """An input was fitted under another fold assignment than the fit reading it."""
 
 
+class PhotoWithoutManifest(ValueError):
+    """A photo of the instance has no manifest, so the assignment kept for it cannot be named."""
+
+
 def _root(parent: dict[str, str], node: str) -> str:
     """The representative of ``node``'s component, compressing the path behind it."""
     root = node
@@ -249,7 +253,8 @@ def fold_assignment(
     manifests (:func:`assignment_key`), and every later draw is checked against it: a
     kept assignment that does not hash to its own digest, or whose digest is not the
     fresh draw's (its photos' members, or the drawing rule, changed since), is refused
-    (:class:`FoldsDiffer`), and so is a photo without a manifest to name it by.
+    (:class:`FoldsDiffer`); a photo without a manifest to name it by is refused on its own
+    (:class:`PhotoWithoutManifest`).
     """
     from sqlalchemy import text
 
@@ -268,7 +273,7 @@ def fold_assignment(
     }
     unnamed = [photo for photo in ids if photo not in manifests]
     if unnamed:
-        raise FoldsDiffer(
+        raise PhotoWithoutManifest(
             f"photos {unnamed} have no manifest, so the assignment kept for the instance cannot "
             "be named by what its photos hold"
         )
@@ -311,6 +316,7 @@ __all__ = [
     "SEED_SEPARATOR",
     "FoldAssignment",
     "FoldsDiffer",
+    "PhotoWithoutManifest",
     "assign_folds",
     "assignment_digest",
     "assignment_key",

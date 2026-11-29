@@ -19,7 +19,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from protea.core.calibration.maximum import HOMOLOGY_KIND, Combination
+from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE
+from protea.core.calibration.maximum import Combination
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import (
@@ -49,7 +50,7 @@ def fit_entry(ctx: ApplyContext) -> dict[str, Any]:
 def homology_input(session: Session, ctx: ApplyContext, rows: dict[str, dict[str, Any]]) -> str:
     """The raw homology set behind the homology sub-source's calibrated input."""
     entry = fit_entry(ctx)
-    label = entry["record"]["combination"]["labels_by_kind"][HOMOLOGY_KIND]
+    label = entry["record"]["combination"]["labels_by_kind"][HOMOLOGY_VOTE]
     inputs = (rows[label].get("meta") or {}).get("input_sets") or {}
     if len(inputs) != 1:
         raise CalibrationRefused(
@@ -69,7 +70,7 @@ def combined_rows(
     dropped = 0
     for label, set_id in sorted(inputs.items()):
         rows[label] = input_row(session, ctx.side, set_id)
-        expected = entry["sub_sources"][label]
+        expected = entry["recipe"]["sub_sources"][label]
         refuse_unless_applied_from(
             session,
             rows[label],
@@ -120,9 +121,10 @@ class ApplyCalibratedMaximumOperation:
                 p.fitting_window_check,
             )
             entry = fit_entry(ctx)
-            if sorted(p.inputs) != sorted(entry["sub_sources"]):
+            if sorted(p.inputs) != sorted(entry["recipe"]["sub_sources"]):
                 raise CalibrationRefused(
-                    f"the identity gate was fitted on sub-sources {sorted(entry['sub_sources'])} "
+                    f"the identity gate was fitted on sub-sources "
+                    f"{sorted(entry['recipe']['sub_sources'])} "
                     f"and the apply names {sorted(p.inputs)}"
                 )
             window = str(ctx.side.window.id)

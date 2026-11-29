@@ -34,9 +34,8 @@ import pyarrow.compute as pc
 from sqlalchemy.orm import Session
 
 from protea.core.calibration.artifacts import artifact_bytes, rows_of
+from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_NEIGHBOUR
 from protea.core.calibration.maximum import (
-    HOMOLOGY_KIND,
-    NEIGHBOUR_KIND,
     CombinationFit,
     fit_out_of_fold,
     maximum_of,
@@ -74,7 +73,7 @@ def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
     by_kind = {s.kind: s.label for s in p.sources}
     if p.rule == "calibrated_maximum":
         return {}
-    return {kind: by_kind[kind] for kind in (HOMOLOGY_KIND, NEIGHBOUR_KIND)}
+    return {kind: by_kind[kind] for kind in (HOMOLOGY_VOTE, NEAREST_NEIGHBOUR)}
 
 
 def sub_sources(
@@ -122,12 +121,12 @@ class MaximumContext:
     instance: Instance
     subs: dict[str, LowerLevel]
     store: Any
-    accretion: dict[str, dict[str, Any]]
+    information_accretion_sets: dict[str, dict[str, Any]]
 
 
 def homology_set(ctx: MaximumContext, window: str) -> str:
     """The homology sub-source's raw set on a fitting window, as its calibration recorded it."""
-    label = labels_by_kind(ctx.p)[HOMOLOGY_KIND]
+    label = labels_by_kind(ctx.p)[HOMOLOGY_VOTE]
     lower = ctx.subs[label]
     inner = str(next(s for s in ctx.p.sources if s.label == label).fit_inputs.label_in_weights)
     inputs = (
@@ -279,14 +278,14 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
                 "digest": instance.folds.digest,
             },
             "fit_windows": sorted(p.fit_windows),
-            "sub_sources": [{"label": s.label, "kind": s.kind} for s in p.sources],
+            "sub_sources": sub_sources,
         },
         "instance": {
             "release": instance.cut.release,
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
         "fit_windows": sorted(p.fit_windows),
-        "information_accretion_sets": ctx.accretion,
+        "information_accretion_sets": ctx.information_accretion_sets,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
         "read_weights": [
@@ -295,7 +294,6 @@ def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any])
         ],
         **block,
         "rule": p.rule,
-        "sub_sources": sub_sources,
         "record": record,
     }
 

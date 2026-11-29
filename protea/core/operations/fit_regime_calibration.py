@@ -164,8 +164,8 @@ class FitContext:
     """What every step of one fit reads: its payload, windows, instance and lower levels.
 
     ``readers`` holds one attribute reader per window, shared by every source, so a
-    cut's homology hits are streamed once per window; ``accretion`` what the fit
-    records of each window's information-accretion set.
+    cut's homology hits are streamed once per window; ``information_accretion_sets``
+    what the fit records of each window's information-accretion set.
     """
 
     p: FitRegimeCalibrationPayload
@@ -173,7 +173,7 @@ class FitContext:
     instance: Instance
     lower: dict[str, LowerLevel]
     readers: dict[str, AttributeReader]
-    accretion: dict[str, dict[str, Any]]
+    information_accretion_sets: dict[str, dict[str, Any]]
 
 
 def source_slices(session: Session, ctx: FitContext, source: SourceDeclaration) -> SourceSlices:
@@ -272,7 +272,7 @@ def document(ctx: FitContext, sources: dict[str, Any], windows: list[Any]) -> di
             "ontology_snapshot_id": str(instance.cut.ontology_snapshot_id),
         },
         "fit_windows": sorted(p.fit_windows),
-        "information_accretion_sets": ctx.accretion,
+        "information_accretion_sets": ctx.information_accretion_sets,
         "trained_on_annotation_set_id": str(instance.latest_window.new_annotation_set_id),
         "fold_assignment": instance.folds.record(),
         "windows": windows,

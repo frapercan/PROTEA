@@ -51,14 +51,19 @@ NO_ROUTE = "no_donor"
 #: The value of a key the fit does not declare.
 UNDECLARED = "*"
 
+#: The two source kinds with a donor behind each row, named once: the homology vote's
+#: and the nearest neighbour's (B40), which the identity gate's comparators read.
+HOMOLOGY_VOTE = "homology_vote"
+NEAREST_NEIGHBOUR = "nearest_neighbour"
+
 #: The source kinds whose rows have a donor behind them.
-DONOR_KINDS: frozenset[str] = frozenset({"homology_vote", "nearest_neighbour"})
+DONOR_KINDS: frozenset[str] = frozenset({HOMOLOGY_VOTE, NEAREST_NEIGHBOUR})
 
 #: The source kinds a fit reads (B40), each with what stands for its donor.
 SOURCE_KINDS: tuple[str, ...] = (
     "own_annotations",
-    "homology_vote",
-    "nearest_neighbour",
+    HOMOLOGY_VOTE,
+    NEAREST_NEIGHBOUR,
     "prior",
     "own_annotations_ranked",
     "supervised_head",
@@ -163,7 +168,9 @@ __all__ = [
     "BAND_ORDER",
     "CATEGORY_ORDER",
     "DONOR_KINDS",
+    "HOMOLOGY_VOTE",
     "MERGE_DIRECTIONS",
+    "NEAREST_NEIGHBOUR",
     "NO_ROUTE",
     "SOURCE_KINDS",
     "STRATUM_KEYS",

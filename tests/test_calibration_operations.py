@@ -865,7 +865,7 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
     record = gate.document["record"]
     assert record["combination"]["rule"] == "calibrated_maximum"
     assert record["winner_shares"] and gate.document["declared_thresholds"]
-    assert sorted(gate.document["sub_sources"]) == ["naive", "prior"]
+    assert sorted(gate.document["recipe"]["sub_sources"]) == ["naive", "prior"]
 
     own = str(selection.id)
     inputs = {
@@ -994,7 +994,12 @@ def test_the_fold_assignment_is_kept_once_per_instance_and_every_draw_checked_ag
 ) -> None:
     import json
 
-    from protea.core.calibration.folds import FoldsDiffer, assign_folds, assignment_key
+    from protea.core.calibration.folds import (
+        FoldsDiffer,
+        PhotoWithoutManifest,
+        assign_folds,
+        assignment_key,
+    )
 
     sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
     first = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")
@@ -1013,7 +1018,7 @@ def test_the_fold_assignment_is_kept_once_per_instance_and_every_draw_checked_ag
     world.store.put(key, json.dumps(other.document()).encode())
     with pytest.raises(FoldsDiffer, match="is not the one its photos' members draw"):
         fold_assignment(pg, photos, SEED, 5, world.store)
-    with pytest.raises(FoldsDiffer, match="have no manifest"):
+    with pytest.raises(PhotoWithoutManifest, match="have no manifest"):
         fold_assignment(pg, [*photos, (str(uuid.uuid4()), 211)], SEED, 5, world.store)
     world.store.put(key, json.dumps(kept).encode())
     # Two registrations of one content that raced each other: every later one reads the
