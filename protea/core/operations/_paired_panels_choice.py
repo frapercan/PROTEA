@@ -11,9 +11,9 @@ weights' thresholds, and no earlier comparison confirmed the same pick.
 
 **The coverage guarantee** is the recipe's last step, and every adoption comparison
 reads arms without it (decision 13). A comparison of an adoption role is refused when
-either arm was written by ``apply_coverage_guarantee``; the guarantee's own comparison
-(role ``coverage_guarantee_cost``) reads the delivered set against the very set it
-completed.
+either arm was written by ``apply_coverage_guarantee`` or read a set it wrote, at any
+depth of ``input_sets`` (:func:`is_guaranteed`); the guarantee's own comparison (role
+``coverage_guarantee_cost``) reads the delivered set against the very set it completed.
 """
 
 from __future__ import annotations
@@ -125,15 +125,40 @@ def refuse_unless_its_pick(
         )
 
 
-def is_guaranteed(session: Session, row: dict[str, Any]) -> bool:
-    """Whether a set was written by the coverage guarantee: its method's rule is the guarantee's."""
+_RULE_OF_SET = (
+    "SELECT m.recipe ->> 'rule' AS rule, p.meta -> 'input_sets' AS inputs "
+    "FROM prediction_set p LEFT JOIN method m ON m.id = p.method_id "
+    "WHERE p.id = CAST(:p AS uuid)"
+)
+
+
+def is_guaranteed(
+    session: Session, row: dict[str, Any], _seen: frozenset[str] = frozenset()
+) -> bool:
+    """Whether the coverage guarantee wrote a set or any set it read, through ``input_sets``.
+
+    A set is guaranteed when its method's rule is the guarantee's, or when one of the
+    sets it names in ``input_sets`` is, recursively: a set computed from a delivered
+    set carries the guarantee's raised terms as much as the delivered set does.
+    """
     method_id = row.get("method_id")
-    if method_id is None:
-        return False
-    recipe = session.execute(
-        text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(method_id)}
-    ).scalar_one_or_none()
-    return isinstance(recipe, dict) and recipe.get("rule") == GUARANTEE_RULE
+    if method_id is not None:
+        recipe = session.execute(
+            text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(method_id)}
+        ).scalar_one_or_none()
+        if isinstance(recipe, dict) and recipe.get("rule") == GUARANTEE_RULE:
+            return True
+    seen = _seen | {str(row.get("id"))}
+    for set_id in sorted(((row.get("meta") or {}).get("input_sets") or {}).values()):
+        if str(set_id) in seen:
+            continue
+        found = session.execute(text(_RULE_OF_SET), {"p": str(set_id)}).mappings().first()
+        if found is None:
+            continue
+        child = {"id": str(set_id), "method_id": None, "meta": {"input_sets": found["inputs"]}}
+        if found["rule"] == GUARANTEE_RULE or is_guaranteed(session, child, seen):
+            return True
+    return False
 
 
 def refuse_guaranteed_arms(

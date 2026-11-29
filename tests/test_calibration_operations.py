@@ -47,7 +47,7 @@ from protea.core.calibration.artifacts import read_artifact
 from protea.core.calibration.folds import fold_assignment, instance_photos
 from protea.core.leakage_guard import LeakageRefusal
 from protea.core.method_seal import method_identity
-from protea.core.operating_point import load_declared_threshold
+from protea.core.operating_point import DeclaredThresholdUnreadable, load_declared_threshold
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import _operating_point_reads as reads
@@ -465,11 +465,7 @@ def test_what_a_fit_reads_and_the_threshold_a_set_is_read_at_are_dated_by_the_wi
 def test_a_source_is_one_arm_at_every_fitting_window_and_on_its_apply(
     pg: Session, world: CalibrationWorld
 ) -> None:
-    from protea.core.operating_point import (
-        DeclaredThresholdUnreadable,
-        ReadAt,
-        load_declared_threshold_for,
-    )
+    from protea.core.operating_point import ReadAt, load_declared_threshold_for
 
     propagated = _on_every_window(world, lambda w: _term_frequency(pg, w))
     naive = _on_every_window(world, lambda w: _naive(pg, w))
@@ -741,6 +737,32 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
         "reserve_prediction_set": raw["prior"][own],
     }
     method_identity(rows["delivered"])
+    # The guarantee stays the last step: a set read from a delivered set is guaranteed
+    # too, no apply reads one, and the guarantee completes only a set applied from the
+    # final arm's weights, at those weights.
+    producer = pg.get(PredictionSet, uuid.UUID(raw["prior"][own]))
+    assert producer is not None
+    downstream = PredictionSet(
+        method_id=producer.method_id,
+        annotation_set_id=selection.old_annotation_set_id,
+        ontology_snapshot_id=selection.pivot_snapshot_id,
+        limit_per_entry=1,
+        meta={"input_sets": {"delivered": delivered["prediction_set_id"]}},
+    )
+    pg.add(downstream)
+    pg.flush()
+    assert is_guaranteed(pg, whole_row(pg, downstream.id))
+    with pytest.raises(CalibrationRefused, match="completed by the coverage guarantee"):
+        _guarantee(
+            pg, selection, delivered["prediction_set_id"], fitted["weights_id"], raw["prior"][own]
+        )
+    pg.rollback()
+    with pytest.raises(CalibrationRefused, match=r"this step reads \['calibrated_maximum'\]"):
+        _guarantee(pg, selection, inputs["prior"], readings["prior"], raw["naive"][own])
+    pg.rollback()
+    with pytest.raises(DeclaredThresholdUnreadable, match="was not applied from weights"):
+        _guarantee(pg, selection, inputs["prior"], fitted["weights_id"], raw["naive"][own])
+    pg.rollback()
     adoption = ComparePairedPanelsPayload.model_validate(
         {
             "evaluation_result_id": str(uuid.uuid4()),

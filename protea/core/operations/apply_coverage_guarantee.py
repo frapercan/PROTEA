@@ -15,6 +15,11 @@ the guarantee's method (pinned to the declared threshold's weights), recording b
 inputs, the flags as its evidence artifact and the counts per cell. Every adoption
 comparison reads arms without it; its own comparison (``coverage_guarantee_cost``)
 reads it against the set it completed.
+
+It stays the last step: the thresholds are the final arm's (``calibrated_maximum``
+weights only), the completed set must have been applied from those weights (its
+method pins them as the weights it applied), and neither input may be a set the
+guarantee wrote or computed from one, which every apply refuses as well.
 """
 
 from __future__ import annotations
@@ -51,6 +56,10 @@ from protea.infrastructure.orm.models.method.method import Method
 
 #: The input labels the delivered set records, after the payload's fields.
 INPUT_LABELS: tuple[str, str] = ("prediction_set", "reserve_prediction_set")
+
+#: The weights a guarantee completes a set at: the final arm's, the calibrated
+#: maximum's. A sub-source's regime calibration is not a stack's last calibration.
+FINAL_KINDS: tuple[str, ...] = ("calibrated_maximum",)
 
 
 def guarantee_spec(weights: Any, document: dict[str, Any]) -> MethodSpec:
@@ -198,9 +207,7 @@ class ApplyCoverageGuaranteeOperation:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         side, declared, store = opened
-        registered = records.read_fit(
-            session, store, p.declared_threshold_id, ("calibrated_maximum", "regime_calibration")
-        )
+        registered = records.read_fit(session, store, p.declared_threshold_id, FINAL_KINDS)
         spec = guarantee_spec(registered.weights, registered.document)
         method: Method = records.named_method(session, spec)
         inputs = {
@@ -242,6 +249,7 @@ class ApplyCoverageGuaranteeOperation:
 
 
 __all__ = [
+    "FINAL_KINDS",
     "INPUT_LABELS",
     "ApplyCoverageGuaranteeOperation",
     "delivered_rows",

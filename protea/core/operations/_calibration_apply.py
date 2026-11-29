@@ -31,6 +31,7 @@ from protea.core.operations._calibration_rows import (
     set_row,
     stored_scores,
 )
+from protea.core.operations._paired_panels_choice import is_guaranteed
 from protea.infrastructure.orm.models.method.method import Method
 
 
@@ -62,7 +63,9 @@ def input_row(session: Session, side: WindowSide, set_id: str) -> dict[str, Any]
     The leakage guard is not asked here: an apply may write a set on any window,
     its own fitting windows included (to check it against its fit), and the
     evaluator's guard refuses to score it where it cannot be certified, following
-    ``input_sets`` to every input.
+    ``input_sets`` to every input. A set the coverage guarantee wrote, or computed
+    from one, is refused: the guarantee is the recipe's last step, so nothing is
+    applied after it.
     """
     row = set_row(session, set_id)
     window = (row.get("meta") or {}).get("evaluation_set_id")
@@ -70,6 +73,11 @@ def input_row(session: Session, side: WindowSide, set_id: str) -> dict[str, Any]
         raise CalibrationRefused(
             f"input set {set_id} was written for window {window}, not for {side.window.id}; an "
             "apply reads its inputs on the window it applies to"
+        )
+    if is_guaranteed(session, row):
+        raise CalibrationRefused(
+            f"input set {set_id} was completed by the coverage guarantee, or read a set it "
+            "completed; the guarantee is the recipe's last step, and no step is applied after it"
         )
     return row
 
