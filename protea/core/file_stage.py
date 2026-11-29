@@ -5,16 +5,32 @@ with records; the platform's ingest verifies them. The embedding bank (ADR-D62)
 and the lexicon bank (ADR-D63) write their records and name their software and
 card the same way, through these helpers. Standard library only, but for the
 optional torch the environment asks about the card.
+
+A stage that streams a large source through a pipe (a UniRef archive of 190 GB)
+reads it with :func:`metered_copy` (``python -m protea.core.file_stage metered-copy``),
+which hashes it as it passes and says every few minutes how far it went, so a job
+its time limit stops still tells its rate.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import os
 import socket
-from collections.abc import Sequence
+import sys
+import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+#: Seconds between two progress lines of a long copy.
+PROGRESS_SECONDS = 300.0
+#: Bytes read at a time: large reads keep a parallel file system's prefetch busy.
+_COPY_BLOCK = 1 << 24
+#: The digests a metered copy takes.
+_DIGESTS = ("md5", "sha256")
 
 
 def file_sha256(path: Path) -> str:
@@ -59,3 +75,94 @@ def environment(device: str, packages: Sequence[str]) -> dict[str, Any]:
     except ImportError:
         pass
     return {"software": software, "card": card, "host": socket.gethostname()}
+
+
+# A metered copy ----------------------------------------------------------------------
+
+
+def _write_all(out: int, chunk: memoryview) -> None:
+    while chunk:
+        chunk = chunk[os.write(out, chunk) :]
+
+
+def _progress(label: str, total: int, seconds: float, done: bool = False) -> None:
+    rate = total / 1e6 / max(seconds, 1e-9)
+    end = ", done" if done else ""
+    print(
+        f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {label}: {total / 1e9:,.2f} GB in "
+        f"{seconds:,.0f} s, {rate:,.1f} MB/s{end}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def metered_copy(
+    sources: Sequence[Path],
+    label: str,
+    every: float = PROGRESS_SECONDS,
+    digests: Mapping[str, Path] | None = None,
+    out: int = 1,
+) -> dict[str, Any]:
+    """Copy ``sources`` in order (standard input when there is none) to the descriptor ``out``.
+
+    Every byte is counted and hashed with each of ``digests`` (``md5``, ``sha256``),
+    whose hexadecimal value is written to its file once the last byte has passed: a
+    copy cut short writes none. ``label``'s bytes and rate go to
+    standard error every ``every`` seconds and at the end. Returns the bytes, the
+    seconds and the digests.
+    """
+    hashes = {name: hashlib.new(name, usedforsecurity=False) for name in digests or {}}
+    block = bytearray(_COPY_BLOCK)
+    view = memoryview(block)
+    started = last = time.monotonic()
+    total = 0
+    inputs: Sequence[Path | None] = sources or [None]  # None: standard input
+    for source in inputs:
+        handle = (
+            open(source, "rb", buffering=0)
+            if source is not None
+            else open(0, "rb", buffering=0, closefd=False)
+        )
+        with handle:
+            while count := handle.readinto(block):
+                chunk = view[:count]
+                for digest in hashes.values():
+                    digest.update(chunk)
+                _write_all(out, chunk)
+                total += count
+                if time.monotonic() - last >= every:
+                    last = time.monotonic()
+                    _progress(label, total, last - started)
+    seconds = time.monotonic() - started
+    _progress(label, total, seconds, done=True)
+    values = {name: digest.hexdigest() for name, digest in hashes.items()}
+    for name, path in (digests or {}).items():
+        path.write_text(values[name] + "\n", encoding="ascii")
+    return {"bytes": total, "seconds": round(seconds, 1), **values}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """``metered-copy``: 0 copied, 1 a source could not be read, 141 the reader stopped first."""
+    parser = argparse.ArgumentParser(prog="python -m protea.core.file_stage")
+    sub = parser.add_subparsers(dest="command", required=True)
+    copy = sub.add_parser("metered-copy", help="copy files (or stdin) to stdout, metered")
+    copy.add_argument("sources", nargs="*", type=Path)
+    copy.add_argument("--label", required=True)
+    copy.add_argument("--every", type=float, default=PROGRESS_SECONDS)
+    for name in _DIGESTS:
+        copy.add_argument(f"--{name}", type=Path, default=None, help=f"where the {name} goes")
+    args = parser.parse_args(argv)
+    digests = {name: path for name in _DIGESTS if (path := getattr(args, name)) is not None}
+    try:
+        metered_copy(args.sources, args.label, args.every, digests)
+    except BrokenPipeError:
+        # The reader stopped before the end (a refusal): no digest, the status of a SIGPIPE.
+        return 141
+    except OSError as failed:
+        print(f"{args.label}: {failed}", file=sys.stderr, flush=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
