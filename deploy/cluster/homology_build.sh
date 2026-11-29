@@ -10,9 +10,10 @@
 # record pins, and it must hash to MMSEQS_SHA256 before it runs. SAMPLE (optional) keeps
 # that many queries for the measured first job; its manifest says "measurement" and the
 # platform does not load it. The manifest says complete, measurement or refused, and the
-# log names which. The job logs HOMOLOGY_BUILT only when every pass exited 0; otherwise it
-# exits with the first failing pass's code (3 when the manifest is refused, 2 when a pass
-# refuses its inputs).
+# log names which. The job logs HOMOLOGY_BUILT only when every pass exited 0 and the
+# manifest reads complete or measurement; otherwise it exits with the first failing pass's
+# code (3 when the manifest is refused, 2 when a pass refuses its inputs, 1 when the
+# manifest cannot be read).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -41,12 +42,17 @@ split=""
 [ -n "${SLURM_MEM_PER_NODE:-}" ] && split="$(( SLURM_MEM_PER_NODE * 7 / 10 ))M"
 build() { "$PY" -m protea.core.homology.build "$@"; }
 # The manifest pass's outcome in words: the status its manifest records (complete, measurement
-# or refused) when it exited 0 or 3, which it does once the manifest is written; "failed"
-# otherwise.
+# or refused), read only when the pass exited 0 or 3, which it does once it has written the
+# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
+# the manifest cannot be read or records another status.
 manifest_status() {  # EXIT MANIFEST
-  case $1 in 0|3) ;; *) echo failed; return ;; esac
-  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-    "$2" 2>/dev/null || echo unreadable
+  local status=failed
+  case $1 in
+    0|3) status=$("$PY" -I -c \
+           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+           "$2" 2>/dev/null) || status=failed ;;
+  esac
+  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
 }
 log "start homology build, photo $PHOTO, code $REV on $(hostname), $threads threads"
 t=$(date +%s)
@@ -62,4 +68,6 @@ status=$(manifest_status "$rc" "$OUT/homology.json")
 log "manifest exit $rc ($status); sha256 $(sha256sum "$OUT/homology.json" | cut -d' ' -f1)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 [ "$rc" -eq 0 ] || exit "$rc"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+case $status in refused) exit 3 ;; failed) exit 1 ;; esac
 log "HOMOLOGY_BUILT $OUT"

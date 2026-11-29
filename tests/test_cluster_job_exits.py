@@ -2,14 +2,19 @@
 
 Each job script under ``deploy/cluster/`` runs its passes as ``PYTHON -m <tool> <pass>``.
 Here PYTHON is a stand-in that records each pass, writes the manifests a manifest pass
-writes with the status the test gives, and exits with the code the test gives the pass.
-The scripts run unchanged, offline, so what is checked is what a cluster runs:
+writes with the statuses the test gives, and exits with the code the test gives the pass.
+The scripts run unchanged and offline, with stand-ins for the commands a test machine may
+lack or should not touch (pigz, nvidia-smi, sstat) and without BASH_ENV, so what is checked
+is what a cluster runs:
 
-- the success line is printed, last, only when every pass exited 0;
-- otherwise the job exits with the first failing pass's code (3 for a refused manifest),
-  never 0;
-- the line that reports the manifest pass names the manifest's status in words
-  (``manifest exit 3 (refused)``), not a legend of exit codes that reads like counts.
+- the success line is printed, last, only when every pass exited 0 and the manifest says
+  complete (or measurement, for a sample);
+- otherwise the job exits with the first failing pass's code (3 for a refused manifest, 1
+  when the manifest pass exited 0 but left no manifest that can be read), never 0;
+- the line that reports the manifest pass names the status in one word: complete,
+  measurement or refused as the manifest records it, read only when the pass exited 0 or 3,
+  or failed (``manifest exit 3 (refused)``), not a legend of exit codes that reads like
+  counts.
 """
 
 from __future__ import annotations
@@ -31,19 +36,23 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "deploy" / "cluster"
 
-#: The cluster's Python, stood in for. ``-c`` runs the real interpreter (a script reads a
-#: manifest's status with it); ``-m TOOL PASS ...`` records PASS, drains its input, writes
-#: each manifest named in FAKE_MANIFESTS with FAKE_STATUS when PASS is the manifest pass and
-#: FAKE_STATUS is set, and exits with the code FAKE_EXITS gives PASS ("manifest=3"), else 0.
+#: The cluster's Python, stood in for. Without ``-m`` it runs the real interpreter (a script
+#: reads a manifest's status with ``-I -c``); ``-m TOOL PASS ...`` records PASS, drains its
+#: input, and, when PASS is the manifest pass and FAKE_STATUS is set, writes each manifest
+#: named in FAKE_MANIFESTS with the next status of FAKE_STATUS (the last one repeated). It
+#: exits with the code FAKE_EXITS gives PASS ("check=4 manifest=3"), else 0.
 FAKE_PYTHON = r"""#!/bin/bash
-if [ "$1" = "-c" ]; then exec "$REAL_PYTHON" "$@"; fi
+if [ "$1" != "-m" ]; then exec "$REAL_PYTHON" "$@"; fi
 pass=$3
 echo "$pass" >> "$FAKE_CALLS"
 cat > /dev/null
 if [ "$pass" = manifest ] && [ -n "$FAKE_STATUS" ]; then
+  read -ra statuses <<< "$FAKE_STATUS"
+  i=0
   for manifest in $FAKE_MANIFESTS; do
     mkdir -p "$(dirname "$manifest")"
-    printf '{"status": "%s"}\n' "$FAKE_STATUS" > "$manifest"
+    printf '{"status": "%s"}\n' "${statuses[i]:-${statuses[-1]}}" > "$manifest"
+    i=$((i + 1))
   done
 fi
 code=0
@@ -57,6 +66,10 @@ args=()
 while [ "$#" -gt 0 ]; do case $1 in -p) shift 2 ;; *) args+=("$1"); shift ;; esac; done
 exec gzip "${args[@]}"
 """
+
+#: The machine's card and the scheduler's accounting, stood in for: never read by a test.
+ABSENT = "#!/bin/sh\nexit 1\n"
+STAND_INS = {"pigz": FAKE_PIGZ, "nvidia-smi": ABSENT, "sstat": ABSENT}
 
 #: The line a reader of a log takes as "the manifest pass exited 0".
 MANIFEST_EXIT_ZERO = re.compile(r"\bmanifest exit 0\b")
@@ -74,11 +87,15 @@ def _executable(path: Path, content: str) -> Path:
     return path
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _goa(tmp_path: Path) -> str:
     """A GOA file of cut 211 and a Swiss-Prot archive; the GOA sha256, which the job checks."""
     goa = _file(tmp_path / "src" / "goa_uniprot_all.gaf.211.gz", gzip.compress(b"!gaf\n"))
     _file(tmp_path / "src" / "uniprot_sprot-only2022_03.tar.gz")
-    return hashlib.sha256(goa.read_bytes()).hexdigest()
+    return _sha256(goa)
 
 
 def _knowledgebase(archive: Path) -> None:
@@ -140,6 +157,10 @@ def _self_scores(tmp_path: Path, sample: str = "full") -> list[str]:
     head = [str(tmp_path / "code"), str(tmp_path / "out"), "rev"]
     photos = [_photo(tmp_path, 160), _photo(tmp_path, 177)]
     return [*head, *_mmseqs(tmp_path), sample, *photos]
+
+
+def _self_score_manifests(tmp_path: Path, cuts: tuple[int, ...] = (160, 177)) -> list[Path]:
+    return [tmp_path / "out" / str(cut) / "self-scores.json" for cut in cuts]
 
 
 @dataclass(frozen=True)
@@ -204,9 +225,14 @@ def _run(
 ) -> Run:
     """Run a job script with the stand-ins; its exit, log lines and the passes it ran."""
     python = _executable(tmp_path / "cluster-python", FAKE_PYTHON)
-    _executable(tmp_path / "bin" / "pigz", FAKE_PIGZ)
+    for name, body in STAND_INS.items():
+        _executable(tmp_path / "bin" / name, body)
     calls = tmp_path / "calls"
-    env = {key: value for key, value in os.environ.items() if not key.startswith("SLURM_")}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("SLURM_") and key not in ("BASH_ENV", "ENV")
+    }
     env |= {
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
         "TMPDIR": str(tmp_path),
@@ -248,8 +274,17 @@ def test_a_complete_manifest_ends_with_the_success_line(job: Job, tmp_path: Path
     run = _job_run(tmp_path, job, status="complete")
     assert run.code == 0, run
     assert run.lines[-1].endswith(f" {job.success} {tmp_path / 'out'}"), run
-    assert run.has(r" manifest exit 0 \(complete\)(; sha256 [0-9a-f]{64})?$"), run
+    manifests = [tmp_path / "out" / name for name in job.manifests]
+    if len(manifests) == 1:
+        assert run.has(rf" manifest exit 0 \(complete\); sha256 {_sha256(manifests[0])}$"), run
+    else:
+        for path in manifests:
+            line = rf" manifest {re.escape(str(path))} status complete sha256 {_sha256(path)}$"
+            assert run.has(line), run
+        assert run.has(r" manifest exit 0 \(complete\)$"), run
     assert any(MANIFEST_EXIT_ZERO.search(line) for line in run.lines)
+    # The stand-in sstat answered, not the machine's.
+    assert run.has(r" peak memory unknown$"), run
     assert run.passes[-1] == "manifest"
 
 
@@ -260,6 +295,26 @@ def test_a_refused_manifest_exits_3_without_the_success_line(job: Job, tmp_path:
     assert not run.has(job.success), run
     assert run.has(r" manifest exit 3 \(refused\)"), run
     assert not any(MANIFEST_EXIT_ZERO.search(line) for line in run.lines)
+
+
+@pytest.mark.parametrize(
+    ("status", "said", "code"),
+    [
+        pytest.param("", "failed", 1, id="no-manifest"),
+        pytest.param("partial", "failed", 1, id="another-status"),
+        pytest.param("refused", "refused", 3, id="refused"),
+    ],
+)
+@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.script)
+def test_an_exit_0_succeeds_only_with_a_manifest_that_says_so(
+    job: Job, status: str, said: str, code: int, tmp_path: Path
+) -> None:
+    # The manifest pass exits 0 but leaves no manifest, one with a status outside the
+    # vocabulary, or a refused one: the job names it and fails instead of claiming success.
+    run = _job_run(tmp_path, job, status=status)
+    assert run.code == code, run
+    assert run.has(rf" manifest exit 0 \({said}\)"), run
+    assert not run.has(job.success), run
 
 
 @pytest.mark.parametrize("job", JOBS, ids=lambda job: job.script)
@@ -275,25 +330,37 @@ def test_a_manifest_pass_that_crashes_reads_no_status(job: Job, tmp_path: Path) 
     # A pass that crashes writes no manifest, so no status is read; its exit is the job's.
     run = _job_run(tmp_path, job, exits="manifest=1")
     assert run.code == 1, run
-    assert run.has(r" manifest exit 1 \((failed|no manifest written)\)"), run
+    assert run.has(r" manifest exit 1 \(failed\)"), run
     assert not run.has(job.success), run
 
 
+def test_a_manifest_left_by_an_earlier_run_is_never_read(tmp_path: Path) -> None:
+    # The families' OUT keeps an earlier run's complete manifest; this manifest pass crashes.
+    _file(tmp_path / "out" / "segment-families.json", b'{"status": "complete"}\n')
+    arguments = _families(tmp_path, mode="manifest")
+    run = _run(tmp_path, "segment_families.sh", arguments, exits="manifest=1")
+    assert run.code == 1, run
+    assert run.has(r" manifest exit 1 \(failed\); sha256 "), run
+    assert not run.has(r"\(complete\)"), run
+    assert not run.has("SEGMENT_FAMILIES_DONE"), run
+
+
 def test_a_sampled_homology_table_is_named_a_measurement(tmp_path: Path) -> None:
+    manifest = tmp_path / "out" / "homology.json"
     run = _run(
         tmp_path,
         "homology_build.sh",
         _homology(tmp_path, sample="1000"),
         status="measurement",
-        manifests=[tmp_path / "out" / "homology.json"],
+        manifests=[manifest],
     )
     assert run.code == 0, run
-    assert run.has(r" manifest exit 0 \(measurement\); sha256 [0-9a-f]{64}$"), run
+    assert run.has(rf" manifest exit 0 \(measurement\); sha256 {_sha256(manifest)}$"), run
     assert run.lines[-1].endswith(f" HOMOLOGY_BUILT {tmp_path / 'out'}"), run
 
 
 def test_the_self_scores_log_names_each_manifest_with_its_sha256(tmp_path: Path) -> None:
-    manifests = [tmp_path / "out" / str(cut) / "self-scores.json" for cut in (160, 177)]
+    manifests = _self_score_manifests(tmp_path)
     run = _run(
         tmp_path,
         "homology_self_scores.sh",
@@ -306,9 +373,26 @@ def test_the_self_scores_log_names_each_manifest_with_its_sha256(tmp_path: Path)
     for manifest in manifests:
         words = next(line.split() for line in run.lines if str(manifest) in line.split())
         assert words[words.index("status") + 1] == "measurement"
-        assert words[words.index("sha256") + 1] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        assert words[words.index("sha256") + 1] == _sha256(manifest)
     assert run.has(r" manifest exit 0 \(measurement\)$"), run
     assert run.lines[-1].endswith(f" HOMOLOGY_SELF_SCORES_BUILT {tmp_path / 'out'}"), run
+
+
+def test_the_self_scores_summary_names_each_status_once(tmp_path: Path) -> None:
+    manifests = _self_score_manifests(tmp_path, cuts=(160, 177, 194))
+    run = _run(
+        tmp_path,
+        "homology_self_scores.sh",
+        _self_scores(tmp_path),
+        exits="manifest=3",
+        status="complete refused complete",
+        manifests=manifests,
+    )
+    assert run.code == 3, run
+    for manifest, status in zip(manifests, ("complete", "refused", "complete"), strict=True):
+        assert run.has(rf" manifest {re.escape(str(manifest))} status {status} sha256 "), run
+    assert run.has(r" manifest exit 3 \(complete, refused\)$"), run
+    assert not run.has("HOMOLOGY_SELF_SCORES_BUILT"), run
 
 
 def test_a_sampled_check_that_differs_exits_4_after_the_manifests(tmp_path: Path) -> None:
@@ -318,12 +402,28 @@ def test_a_sampled_check_that_differs_exits_4_after_the_manifests(tmp_path: Path
         _self_scores(tmp_path, sample="2000"),
         exits="check=4",
         status="measurement",
-        manifests=[tmp_path / "out" / str(cut) / "self-scores.json" for cut in (160, 177)],
+        manifests=_self_score_manifests(tmp_path),
     )
     # The check pass came first, so its code is the job's; the manifests are still written.
     assert run.code == 4, run
     assert run.passes[-2:] == ["check", "manifest"]
     assert run.has(r"check pass in \d+ s, exit 4 \(some bit scores differ\)$"), run
+    assert not run.has("HOMOLOGY_SELF_SCORES_BUILT"), run
+
+
+def test_a_check_that_differs_comes_before_a_refused_manifest(tmp_path: Path) -> None:
+    run = _run(
+        tmp_path,
+        "homology_self_scores.sh",
+        _self_scores(tmp_path, sample="2000"),
+        exits="check=4 manifest=3",
+        status="refused",
+        manifests=_self_score_manifests(tmp_path),
+    )
+    # Both failed; the check pass ran first, so the job exits with its 4, not the 3.
+    assert run.code == 4, run
+    assert run.has(r"check pass in \d+ s, exit 4 \(some bit scores differ\)$"), run
+    assert run.has(r" manifest exit 3 \(refused\)$"), run
     assert not run.has("HOMOLOGY_SELF_SCORES_BUILT"), run
 
 
@@ -344,27 +444,42 @@ def test_an_unknown_mode_of_the_segment_families_runs_no_pass(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize(
-    ("mode", "exits", "status", "code", "said"),
+    ("mode", "exits", "status", "earlier", "logged", "said", "code"),
     [
-        (["manifest"], "", "complete", 0, "complete"),
-        (["manifest"], "manifest=3", "refused", 3, "refused"),
-        (["manifest"], "manifest=1", "", 1, "failed"),
-        (["embed", "0", "9", "65536"], "embed=4", "", 4, "stopped for time"),
-        (["compare", "2000", "65536"], "", "", 0, "done"),
-        (["shuffle"], "", "", 2, "refused"),
+        pytest.param(["manifest"], "", "complete", False, 0, "complete", 0, id="complete"),
+        pytest.param(["manifest"], "manifest=3", "refused", False, 3, "refused", 3, id="refused"),
+        pytest.param(["manifest"], "", "", False, 0, "failed", 1, id="exit-0-no-manifest"),
+        # A complete manifest of an earlier run is never read by a pass that wrote none.
+        pytest.param(["manifest"], "manifest=1", "", True, 1, "failed", 1, id="crash"),
+        pytest.param(["manifest"], "manifest=2", "", True, 2, "refused", 2, id="inputs-refused"),
+        pytest.param(
+            ["embed", "0", "9", "65536"], "embed=4", "", False, 4, "stopped for time", 4, id="time"
+        ),
+        pytest.param(["compare", "2000", "65536"], "", "", False, 0, "done", 0, id="compare"),
+        pytest.param(["shuffle"], "", "", False, 2, "refused", 2, id="unknown-mode"),
     ],
 )
 def test_the_embedding_bank_names_each_outcome_and_exits_with_it(
-    mode: list[str], exits: str, status: str, code: int, said: str, tmp_path: Path
+    mode: list[str],
+    exits: str,
+    status: str,
+    earlier: bool,
+    logged: int,
+    said: str,
+    code: int,
+    tmp_path: Path,
 ) -> None:
     bank = tmp_path / "bank"
     _file(bank / "prepare.json", b"{}")
     _file(bank / "recipes.json", b"{}")
+    if earlier:
+        _file(bank / "bank-c0ffee.json", b'{"status": "complete"}\n')
     arguments = [str(tmp_path / "code"), str(bank), str(tmp_path / "hf"), "rev", "c0ffee", *mode]
     manifests = [bank / "bank-c0ffee.json"]
     run = _run(
         tmp_path, "embedding_bank.sh", arguments, exits=exits, status=status, manifests=manifests
     )
     assert run.code == code, run
-    assert run.has(rf" {mode[0]} exit {code} in \d+ s \({said}\)$"), run
+    assert run.has(rf" {mode[0]} exit {logged} in \d+ s \({said}\)$"), run
+    assert not run.has(r"\(complete\)") or said == "complete", run
     assert run.lines[-1].endswith(f" BANK_{mode[0].upper()}_EXIT {code}"), run

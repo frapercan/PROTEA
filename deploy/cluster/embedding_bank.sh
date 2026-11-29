@@ -8,7 +8,11 @@
 #            job's limit (exit 4: resubmit the same range, it resumes).
 #   compare  SAMPLE TOKEN_BUDGET      embeds SAMPLE rows spread over the length order one
 #            sequence per pass and padded, and records the gap and both speeds.
-#   manifest                          writes bank-<config>.json (exit 3 when refused).
+#   manifest                          writes bank-<config>.json (exit 3 when refused, 1 when
+#                                     the pass exits 0 without a manifest that can be read).
+#
+# The log names each pass's outcome in words (done, complete, refused, stopped for time or
+# failed); BANK_<MODE>_EXIT gives the job's exit.
 #
 # Resources go on the sbatch line, so one script serves a card and a CPU:
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=64G embedding_bank.sh ...
@@ -32,12 +36,18 @@ RUN=${SLURM_JOB_ID:-$$}
 # The pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-6600}
 bank() { "$PY" -m protea.core.embedding_bank.build "$@"; }
-# The manifest pass's outcome in words: the status its manifest records (complete or refused)
-# when it exited 0 or 3, which it does once the manifest is written; "failed" otherwise.
+# The manifest pass's outcome in words: the status its manifest records (complete, measurement
+# or refused), read only when the pass exited 0 or 3, which it does once it has written the
+# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
+# the manifest cannot be read or records another status.
 manifest_status() {  # EXIT MANIFEST
-  case $1 in 0|3) ;; *) echo failed; return ;; esac
-  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-    "$2" 2>/dev/null || echo unreadable
+  local status=failed
+  case $1 in
+    0|3) status=$("$PY" -I -c \
+           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+           "$2" 2>/dev/null) || status=failed ;;
+  esac
+  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
 }
 log "start $MODE, config $CONFIG, code $REV on $(hostname) ${CUDA_VISIBLE_DEVICES:+card $CUDA_VISIBLE_DEVICES}"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
@@ -64,5 +74,7 @@ case "$MODE:$rc" in
 esac
 log "$MODE exit $rc in $(( $(date +%s) - t )) s ($said)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+if [ "$rc" -eq 0 ]; then case $said in refused) rc=3 ;; failed) rc=1 ;; esac; fi
 log "BANK_${MODE^^}_EXIT $rc"
 exit "$rc"

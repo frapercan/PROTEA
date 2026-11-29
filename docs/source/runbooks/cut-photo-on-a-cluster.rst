@@ -59,12 +59,17 @@ Rules the scripts assume
   again (``protea.core.source_guards``).
 - **A success line means every pass exited 0.** A job ends its log with its success
   line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
-  ``SEGMENT_FAMILIES_DONE``) only then; otherwise it exits with the first failing
-  pass's code, 3 for a refused manifest, so neither Slurm nor a reader of the log
-  takes a refused build as built. The line that reports the manifest pass names the
-  status the manifest records next to the pass's exit, for example
-  ``manifest exit 3 (refused)``. ``tests/test_cluster_job_exits.py`` runs each job
-  with stand-in passes and checks both.
+  ``SEGMENT_FAMILIES_DONE``) only then, and only when its manifest says ``complete``
+  (or ``measurement`` for a sample); otherwise it exits with the first failing pass's
+  code, 3 for a refused manifest, so neither Slurm nor a reader of the log takes a
+  refused build as built. The line that reports the manifest pass gives the pass's
+  exit and one status word, for example ``manifest exit 3 (refused)``: ``complete``,
+  ``measurement`` or ``refused`` as the manifest records it, read only when the pass
+  exited 0 or 3, or ``failed`` when it exited otherwise or left no manifest with one
+  of those statuses (a pass that exited 0 then fails the job with 1). The embedding
+  bank's passes that write no manifest say ``done`` or ``stopped for time``.
+  ``tests/test_cluster_job_exits.py`` runs each job with stand-in passes and checks
+  all of this.
 
 Before you start
 ----------------

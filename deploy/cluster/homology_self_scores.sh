@@ -12,9 +12,10 @@
 # easy-search of the same queries in that photo's bank, self hits kept: the two bit scores
 # must be equal. A sampled manifest says "measurement" and the platform does not load it.
 # Each cut's manifest says complete, measurement or refused, and the log names each. The job
-# logs HOMOLOGY_SELF_SCORES_BUILT only when every pass exited 0; otherwise it exits with the
-# first failing pass's code (4 when the sampled check finds a bit score that differs, 3 when a
-# manifest is refused, 2 when a pass refuses its inputs).
+# logs HOMOLOGY_SELF_SCORES_BUILT only when every pass exited 0 and every manifest reads
+# complete or measurement; otherwise it exits with the first failing pass's code (4 when the
+# sampled check finds a bit score that differs, 3 when a manifest is refused, 2 when a pass
+# refuses its inputs, 1 when no manifest was written or one cannot be read).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -49,13 +50,18 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 threads=${SLURM_CPUS_PER_TASK:-8}
 stage() { "$PY" -m protea.core.homology.self_scores "$@"; }
-# The manifest pass's outcome in words: the status a manifest records (complete, measurement
-# or refused) when the pass exited 0 or 3, which it does once every manifest is written;
-# "failed" otherwise.
+# The manifest pass's outcome in words: the status its manifest records (complete, measurement
+# or refused), read only when the pass exited 0 or 3, which it does once it has written the
+# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
+# the manifest cannot be read or records another status.
 manifest_status() {  # EXIT MANIFEST
-  case $1 in 0|3) ;; *) echo failed; return ;; esac
-  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
-    "$2" 2>/dev/null || echo unreadable
+  local status=failed
+  case $1 in
+    0|3) status=$("$PY" -I -c \
+           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+           "$2" 2>/dev/null) || status=failed ;;
+  esac
+  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
 }
 log "start self scores, $# photos, sample $SAMPLE, code $REV on $(hostname), $threads threads"
 t=$(date +%s)
@@ -86,8 +92,12 @@ for manifest in "$OUT"/*/self-scores.json; do
   case ", $statuses, " in *", $status, "*) ;; *) statuses=${statuses:+$statuses, }$status ;; esac
   log "manifest $manifest status $status sha256 $(sha256sum "$manifest" | cut -d' ' -f1)"
 done
-log "manifest exit $rc (${statuses:-no manifest written})"
+statuses=${statuses:-failed}
+log "manifest exit $rc ($statuses)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
 [ "$checked" -eq 0 ] || exit "$checked"
 [ "$rc" -eq 0 ] || exit "$rc"
+# An exit 0 is a success only when every manifest says so: a refused one exits 3, none written
+# or one without a readable status 1.
+case ", $statuses, " in *", failed, "*) exit 1 ;; *", refused, "*) exit 3 ;; esac
 log "HOMOLOGY_SELF_SCORES_BUILT $OUT"
