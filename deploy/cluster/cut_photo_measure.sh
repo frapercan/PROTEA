@@ -20,10 +20,15 @@
 # UNIREF_ARCHIVE is the path fetch_source.sh wrote the parts beside (FILE.part<N>).
 # UNIREF_INNER and UNIREF_XML name the uniref50 members inside it (uniref50.tar and
 # uniref50.xml.gz in the 2022_03 archive); list an older archive's members first.
+# The outer read of a UniRef archive has run at 230 MB/s (the photos' neighbours pass of
+# 2022_03, job 3674234: the stream in 824 s, the job in 14 minutes), at about 70 MB/s (the
+# laboratory's job 3448891, which read the archive twice) and at about 26 MB/s (job 3870186
+# on sd014, out of its two hours): 190 GB at 26 MB/s take two hours, so the limit is four,
+# which waits in the cluster's slower queue.
 #SBATCH -J cut-photo-measure
 #SBATCH -c 8
 #SBATCH --mem=32G
-#SBATCH -t 02:00:00
+#SBATCH -t 04:00:00
 #SBATCH -o cut-photo-measure-%j.log
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; CUT=${3:?cut}; CUT_DATE=${4:?cut date}

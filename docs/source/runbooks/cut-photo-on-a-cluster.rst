@@ -53,7 +53,10 @@ Rules the scripts assume
 - **Jobs stay within two hours.** Longer jobs fall in a slower queue; on Picasso a
   nine-hour job was placed two and a half days ahead while a two-hour one started at
   once. Pass the partition on the command line (Picasso: ``-p cpu_partition
-  --constraint=cpu``).
+  --constraint=cpu``). The two jobs that read a UniRef archive (the measure and the
+  UniRef50 extract) ask for four hours: the outer read of the 190 GB archive of
+  2022_03 has run from 230 MB/s (job 3674234, the stream in 824 s) down to about
+  26 MB/s (job 3870186), which takes two hours.
 - **The mark is checked twice.** The scripts refuse a GOA release after 227 and a
   UniProt release from 2025_04 on before touching a byte, and the tools refuse them
   again (``protea.core.source_guards``).

@@ -59,13 +59,16 @@ representative's sequence (`LINE_FILTER`, anchored), compressed into `$LINES`, a
 10 GB, with its record `$LINES.json` (the archive's md5, the filter, the lines' sha256,
 the revision). No property line, GO terms among them, stays on the cluster. Every 5
 minutes the log gives the bytes read from the parts (`archive:`) and written to
-`$LINES` (`written:`) with their rates. The laboratory's one pass of the same archive
-took about 45 minutes (job 3448891, 2026-11-02), so the limit is two hours; if it stops
-the job (exit 143), the last `archive:` line gives the rate: submit again with two to
-three times the time it projects (a limit over two hours waits in the slower queue).
+`$LINES` (`written:`) with their rates. The outer read of this archive has run at
+230 MB/s (the photos' neighbours pass, job 3674234: the stream in 824 s, the job in 14
+minutes), at about 70 MB/s (the laboratory's job 3448891, 2026-11-02, which read it
+twice) and at about 26 MB/s (job 3870186 on `sd014`, out of its two hours): 190 GB at
+26 MB/s take two hours, so the limit is four, which waits in the slower queue. If it
+still stops the job (exit 143), the last `archive:` line gives the rate: submit again
+with two to three times the time it projects.
 
 ```bash
-sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 02:00:00 \
+sbatch -p cpu_partition --constraint=cpu -c 8 --mem=8G -t 04:00:00 \
   $JOBS/uniref50_extract.sh $PY $CODE 2022_03 $UNIREF $UNIREF_MD5 $LINES $REV
 ```
 

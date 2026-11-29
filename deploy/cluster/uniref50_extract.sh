@@ -18,9 +18,13 @@
 # success line is UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten.
 #
 # Every PROGRESS_SECONDS (300) the bytes read from the parts and written to LINES are logged
-# with their rate, so a job its limit stops still says how far it went: the next limit is
-# two to three times the time it shows. The laboratory's one pass of the outer archive took
-# about 45 minutes (job 3448891).
+# with their rate, so a job its limit stops still says how far it went, and the next limit
+# can be two to three times the time it projects.
+# The outer read of a UniRef archive has run at 230 MB/s (the photos' neighbours pass of
+# 2022_03, job 3674234: the stream in 824 s, the job in 14 minutes), at about 70 MB/s (the
+# laboratory's job 3448891, which read the archive twice) and at about 26 MB/s (job 3870186
+# on sd014, out of its two hours): 190 GB at 26 MB/s take two hours, so the limit is four,
+# which waits in the cluster's slower queue.
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -30,7 +34,7 @@
 # uniref50.xml.gz in the 2022_03 archive).
 #SBATCH -J uniref50-extract
 #SBATCH -c 8
-#SBATCH -t 02:00:00
+#SBATCH -t 04:00:00
 #SBATCH -o uniref50-extract-%j.log
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; REL=${3:?uniprot release}; UNIREF=${4:?uniref archive}
