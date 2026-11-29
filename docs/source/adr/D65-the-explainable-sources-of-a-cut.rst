@@ -4,7 +4,7 @@ ADR-D65: The explainable sources of a cut: segment families and count maps, buil
 :Status: Proposed (2026-11-17). Step 5 of the replication plan the author
          approved that day ("Sigamos tus recomendaciones"): the
          explainable-units family, rebuilt from zero inside the platform. This
-         record covers its first two sources, the count map (rung 12a of
+         record covers two of its sources, the count map (rung 12a of
          ADR-D67) and the segment families it reads. Homology transfer and the
          combination of sources are rungs 2a, 2b and 7 to 11 of ADR-D67; the
          fingerprints are parked as recorded research (the author,

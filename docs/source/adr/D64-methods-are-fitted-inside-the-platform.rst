@@ -106,14 +106,15 @@ Consequences
 
 - Every number of the replication comes with the method id, its windows, its
   pins and the evaluator's commit. Laboratory numbers do not carry over.
-- Tuning is cheap to repeat and safe from leakage: windows after the cut are
-  refused, and 211->227 never enters a fit of instance 211.
+- A fit is cheap to repeat and safe from leakage: windows after the cut are
+  refused, and 211->227 never enters a fit of instance 211. What is not
+  repeated is the selection read: once per comparison (decision 4).
 - The evaluation contract of ADR-D60 (decision 5) gains one declared path: the
   single decisive read of 227->230 for the frozen recipe, on the author's word;
   every other read of it stays refused. The path and its guard are planned
-  (step H2 of the experimentation route), and the name of the window's role is
-  open (``test_spent`` in the code and the semantic model, ``held_out_test`` in
-  the route).
+  (step H2 of the experimentation route), and the window role's name is open:
+  the route proposes ``held_out_test`` in place of the name the code and the
+  semantic model use today.
 
 Alternatives considered
 ~~~~~~~~~~~~~~~~~~~~~~~
