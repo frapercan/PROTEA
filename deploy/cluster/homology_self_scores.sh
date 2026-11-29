@@ -67,6 +67,7 @@ if [ "$SAMPLE" != "full" ]; then
   set -e
   case $checked in
     0) said="every bit score equal" ;;
+    2) said="refused" ;;
     4) said="some bit scores differ" ;;
     *) said="failed" ;;
   esac

@@ -501,6 +501,21 @@ def test_the_embedding_bank_names_each_outcome_and_exits_with_it(
     assert run.lines[-1].endswith(f" BANK_{mode[0].upper()}_EXIT {code}"), run
 
 
+def test_a_sampled_check_that_refuses_its_inputs_is_named_refused(tmp_path: Path) -> None:
+    run = _run(
+        tmp_path,
+        "homology_self_scores.sh",
+        _self_scores(tmp_path, sample="2000"),
+        exits="check=2",
+        status="measurement",
+        manifests=_self_score_manifests(tmp_path),
+    )
+    # The check refuses its inputs (exit 2) and its line says so; its code is the job's.
+    assert run.code == 2, run
+    assert run.has(r"check pass in \d+ s, exit 2 \(refused\)$"), run
+    assert not run.has("HOMOLOGY_SELF_SCORES_BUILT"), run
+
+
 @pytest.mark.parametrize(
     ("mode", "exits", "status", "earlier", "logged", "said", "code"),
     [
