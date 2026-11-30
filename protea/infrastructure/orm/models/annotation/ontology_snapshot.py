@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import DateTime, Index, String, func
 from sqlalchemy.dialects.postgresql import UUID
@@ -42,9 +42,14 @@ class OntologySnapshot(Base):
     automatically — no manual path is required in the job payload.  Set a new
     ``ia_url`` on each future snapshot (CAFA7, etc.) to keep evaluations
     comparable across benchmark generations.
+
+    One row per loaded OBO file release, versioned by ``obo_version`` (unique constraint).
+    Idempotent load: if a snapshot already exists with its relationships, it is skipped.
+    If relationships are missing they are backfilled automatically.
     """
 
     __tablename__ = "ontology_snapshot"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("ontology_snapshot",)
     __table_args__ = (
         # T3.5: ``latest snapshot`` lookups order by ``loaded_at DESC``.
         Index("ix_ontology_snapshot_loaded_at", "loaded_at"),

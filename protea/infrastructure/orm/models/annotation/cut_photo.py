@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -64,6 +65,7 @@ class CutPhoto(Base):
     """One cut's photo, as its verified manifest declared it."""
 
     __tablename__ = "cut_photo"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("cut_photo",)
     __table_args__ = (
         CheckConstraint("cut_release > 0", name="ck_cut_photo_cut_release"),
         CheckConstraint(SHORT_NAME_CHECK, name="ck_cut_photo_short_name"),
@@ -121,6 +123,16 @@ class CutPhoto(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    #: How far the rows of the photo's annotation set carry their evidence channel
+    #: (``protein_go_annotation.evidence_channel``): every row with an id at or below
+    #: this one does. The cursor of ``store_evidence_channels``; NULL before it starts.
+    evidence_channels_stored_through: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: When every row of the set came to carry its channel: by its load, or when
+    #: ``store_evidence_channels`` passed its last row. A donor policy's channels read
+    #: the stored column only once this is set, and compute them as they read until then.
+    evidence_channels_stored_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 #: Every member entered by at least one set, and a neighbour by that set alone.
@@ -132,6 +144,7 @@ class CutPhotoMember(Base):
     """One member of one photo: its sets, its UniRef50 cluster and its paired sequence."""
 
     __tablename__ = "cut_photo_member"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("cut_photo",)
     __table_args__ = (
         CheckConstraint(MEMBER_SETS_CHECK, name="ck_cut_photo_member_sets"),
         CheckConstraint(NEIGHBOUR_ALONE_CHECK, name="ck_cut_photo_member_neighbour_alone"),

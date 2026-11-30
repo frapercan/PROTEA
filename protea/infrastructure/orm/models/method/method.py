@@ -25,7 +25,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from sqlalchemy import (
     JSON,
@@ -105,9 +105,19 @@ def method_description(spec: MethodSpec) -> str:
 
 
 class Method(Base):
-    """A method with an identity of its own, as its spec derives it."""
+    """A method with an identity of its own, as its spec derives it.
+
+    One row per ``MethodSpec``: its family (``embedding-reranker``,
+    ``world-model`` or ``explainable-units``), its code, the instance cut it
+    lives at (``instance_release`` and ``ontology_snapshot_id``), its recipe as
+    JSONB, its runtime (``native`` or ``container``) and whether it explains its
+    predictions. ``id`` is the uuid5 of the spec's canonical JSON and
+    ``spec_sha256`` the sha256 of the same bytes, so the row is identity: a
+    method that changes is another method.
+    """
 
     __tablename__ = "method"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("method",)
     __table_args__ = (
         UniqueConstraint("spec_sha256", name="uq_method_spec_sha256"),
         UniqueConstraint("short_name", name="uq_method_short_name"),
@@ -195,9 +205,16 @@ class Method(Base):
 
 
 class MethodTrainingWindow(Base):
-    """One window a method's fitted pins were trained on, by evaluation set id."""
+    """One window a method's fitted pins were trained on, by evaluation set id.
+
+    The windows a method's fitted pins were trained on, by evaluation set id,
+    with the role ``fit`` or ``holdout``; at most one holdout per method. The
+    leakage guard refuses to score a method on a frame that starts before its
+    instance cut, any of these windows or any dated pin reference ends.
+    """
 
     __tablename__ = "method_training_window"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("method",)
     __table_args__ = (
         CheckConstraint(closed_over("role", WINDOW_ROLES), name="ck_method_training_window_role"),
         # A training identity holds at most one holdout window.
@@ -231,9 +248,13 @@ class MethodPin(Base):
     ``refs`` is the pin's references as a JSON array of strings, sorted. A
     reference spelled ``"<table>:<uuid>"`` names a platform row the leakage
     guard can date (``DATED_REFERENCES``); any other is a locator.
+
+    One row per (method, role, sha256). The references the leakage guard dates are spelled
+    ``annotation_set:<uuid>``, ``evaluation_set:<uuid>`` or ``model_weights:<uuid>``.
     """
 
     __tablename__ = "method_pin"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("method",)
     __table_args__ = (CheckConstraint("length(sha256) = 64", name="ck_method_pin_sha256"),)
 
     method_id: Mapped[uuid.UUID] = mapped_column(

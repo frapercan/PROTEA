@@ -1,0 +1,56 @@
+name: Names gate
+
+# ADR-D67, decision 16: a new name is accepted by the author and recorded in the
+# semantic model before the code that carries it merges. This job runs the model's
+# names report on the pull request's base and on its head, against the model PROTEA
+# pins (protea/core/semantic_model/pin.json), and reports every public name the head
+# introduces that the pinned model does not record. The backlog of names that predate
+# the model never shows, only what the pull request adds.
+#
+# A REPORT, NOT A GATE YET (WP-S4): the step exits 0 whatever it finds, and the check
+# is not among develop's required checks. To make it blocking, pass --strict to the
+# report step (it then exits 1 when the head introduces an unrecorded name) and add
+# "new names absent from the model" to develop's required status checks; the steps
+# are in docs/source/architecture/naming.rst.
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  names-absent-from-the-model:
+    name: new names absent from the model
+    runs-on: ubuntu-24.04
+    steps:
+      # The merge commit, with the history that holds the base.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The model's report reads PROTEA's code with git and parses it, never imports
+      # it: the standard library and PyYAML are all it needs.
+      - name: Install the report's one dependency
+        run: python -m pip install --quiet "pyyaml==6.0.3"
+
+      - name: Fetch the pinned model
+        run: |
+          read -r tag repository < <(python -c "import json; p = json.load(open('protea/core/semantic_model/pin.json')); print(p['tag'], p['repository'])")
+          git clone --quiet --depth 1 --branch "$tag" "$repository" "$RUNNER_TEMP/semantic-model"
+
+      - name: Report the names the head introduces that the pinned model does not record
+        run: >-
+          python scripts/new_names_absent_from_the_model.py
+          --model "$RUNNER_TEMP/semantic-model"
+          --base "${{ github.event.pull_request.base.sha }}"
+          --head HEAD
+          --summary "$GITHUB_STEP_SUMMARY"

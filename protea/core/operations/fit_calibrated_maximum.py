@@ -19,6 +19,32 @@ label, the per-cell maps and their shift, the mix's ``alpha`` per fold and in fu
 the share of rows each sub-source wins and is runner-up in per cell, the declared
 block and the records of every fitting window. The coverage guarantee is not part of the fit: it is the
 recipe's last step, applied to the maximum's applied set.
+
+Fits the identity gate (rung 8) on the fitting windows and registers
+``calibrated_maximum`` weights. A job on ``protea.training``, of the embedding-reranker
+family. Its sources are the sub-sources' calibrated probabilities, each read through the
+out-of-fold artifact of the calibration adopted for it (``out_of_fold_weights_id`` and
+``label_in_weights``), fitted on the same windows under the same fold assignment. The rule
+(:mod:`protea.core.calibration.maximum`) is the recipe's ``calibrated_maximum`` (the
+maximum over the sub-sources, its winner and runner-up recorded) or a literature
+comparator: ``identity_weighted_mix`` (InterLabelGO+), ``homology_then_neighbour_cascade``
+(Schutze et al.) or ``convex_mix_per_aspect`` (DeepGOPlus), which read one
+``homology_vote`` and one ``nearest_neighbour`` source (the combination's
+``labels_by_kind``). The combination is recalibrated per cell out of fold on the shared
+folds, restored, kept as the out-of-fold artifact (its one source labelled
+``calibrated_maximum``, never by the fit's name, so the same maximum under another name is
+one weights row and one method) and pooled into the declared threshold per cell. The
+document records the per-cell maps and their shift, the mix's alpha per fold, and per
+cell the share of rows each sub-source wins (``winner_shares``) and is runner-up in
+(``runner_up_shares``), with the share only one sub-source proposes
+(``no_runner_up_shares``). The identity-weighted mix reads ``IDbar``, the mean of the
+target's five largest global identities over its hits held by a donor at the homology
+arm's level (a twin at 1), and the cascade the best e-value of the homology vote's best
+voters.
+
+Payload fields: ``name``, ``fitting_windows``, ``sub_sources`` (each declared as a source of
+``fit_regime_calibration``'s ``sources``, through ``out_of_fold_weights_id``; the document
+keeps them as ``recipe.sub_sources``), ``rule``, ``folds``, ``information_accretion_set_ids``.
 """
 
 from __future__ import annotations

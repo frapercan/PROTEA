@@ -16,6 +16,104 @@ Why a dedicated operation instead of dump-only mode of the helper?
   the API host.
 * Records ``producer_version`` / ``producer_git_sha`` in the manifest
   so any lab run can be traced back to a PROTEA HEAD.
+
+| **How to invoke this:** see *Registering a reranker from protea-reranker-lab* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** read-only over existing ``PredictionSet`` / feature data. Writes blobs via the configured ``ArtifactStore`` (no ORM writes).
+
+Runs the same KNN + feature-generation pipeline as ``train_reranker_auto``
+but **skips LightGBM training entirely** and publishes the resulting
+``train.parquet`` / ``eval.parquet`` / ``manifest.json`` triple through the
+configured :class:`~protea.infrastructure.storage.ArtifactStore`. The
+produced dataset is the canonical input consumed by
+``protea-reranker-lab`` for offline re-ranker training.
+
+The manifest embeds ``schema_version=2``, the PROTEA
+``producer_version`` (``protea.__version__``) and ``producer_git_sha`` so
+any lab run can be traced back to the exact PROTEA HEAD that produced
+its training data.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Field
+     - Default
+     - Description
+   * - ``embedding_config_id``
+     - *(required)*
+     - UUID of the ``EmbeddingConfig`` used for KNN.
+   * - ``ontology_snapshot_id``
+     - *(required)*
+     - UUID of the ``OntologySnapshot`` used to resolve GO terms.
+   * - ``train_versions``
+     - *(required)*
+     - List of historical annotation-set versions forming the training
+       snapshot pairs (must contain at least 2 entries; sorted
+       ascending).
+   * - ``test_versions``
+     - *(required)*
+     - List of annotation-set versions reserved for evaluation
+       (non-empty; sorted ascending).
+   * - ``annotation_source``
+     - ``"goa"``
+     - Annotation source tag recorded in the manifest.
+   * - ``output_name``
+     - *(required)*
+     - Human label for the published dataset. Used as ``name`` in the
+       manifest and as the store key prefix ``datasets/<output_name>/``.
+   * - ``k``
+     - ``5``
+     - KNN neighbour count.
+   * - ``search_backend``
+     - ``"faiss"``
+     - KNN backend (``"numpy"`` or ``"faiss"``).
+   * - ``compute_alignments``
+     - ``false``
+     - Include NW alignment and length feature families.
+   * - ``compute_taxonomy``
+     - ``false``
+     - Include the taxonomy-pair feature family.
+   * - ``expand_votes_to_ancestors``
+     - ``false``
+     - Propagate neighbour votes up the GO DAG before feature
+       materialisation.
+   * - ``use_embedding_pca``
+     - ``false``
+     - Include embedding PCA and ``v6_features`` family (enables
+       ``anc2vec_*``, ``emb_pca``, ``taxonomy_voters``, ``go_context``).
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. validate payload (Pydantic 2.x, strict mode)
+   2. load Settings; resolve ArtifactStore via get_artifact_store(settings)
+   3. run train_reranker_auto in dump-only mode against a temp dir
+      (per_cell training_scope, no booster trained)
+   4. for each of train.parquet / eval.parquet / manifest.json:
+        store.put("datasets/<output_name>/<file>", path)
+   5. emit export_research_dataset.published {backend, key_prefix, files}
+   6. return OperationResult(result={
+        output_name, key_prefix, storage_backend,
+        train_uri, eval_uri, manifest_uri, ...auto_result
+      })
+
+.. rubric:: Emitted events
+
+The operation relays the underlying ``train_reranker_auto`` events
+under its own namespace (``train_reranker_auto.*`` →
+``export_research_dataset.*``) and additionally emits:
+
+- ``export_research_dataset.started``: payload echoed back with
+  resolved backend.
+- ``export_research_dataset.rows_written``: n_train_rows / n_eval_rows
+  per shard once the parquets are materialised.
+- ``export_research_dataset.published``: ``{backend, key_prefix, files}``
+  when the three artefacts have been uploaded successfully.
+- ``export_research_dataset.completed``: final summary including the
+  three resulting URIs (``file://...`` or ``s3://bucket/key``).
 """
 
 from __future__ import annotations

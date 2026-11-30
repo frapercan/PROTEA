@@ -1,6 +1,15 @@
 """Write worker: bulk-insert GOPrediction rows + close parent job.
 
 Extracted from the monolithic ``predict_go_terms.py`` as part of T2B.6.
+
+Bulk-inserts ``GOPrediction`` rows (one row per predicted ``(protein, go_term)``
+pair) and atomically increments ``Job.progress_current`` on the parent
+``predict_go_terms`` job. Uses ``INSERT ... ON CONFLICT DO NOTHING`` so that
+re-delivered messages are a no-op.
+
+All feature-engineering columns declared in :class:`GOPrediction`
+(``identity_nw``, ``similarity_sw``, ``taxonomic_distance``, etc.) are written
+in the same insert when they are present in the payload.
 """
 
 from __future__ import annotations

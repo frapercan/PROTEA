@@ -1,3 +1,51 @@
+"""Load a GO release (its ``go.obo``) as an ontology snapshot: its GO terms and their relations.
+
+| **How to invoke this:** see *Load a GO ontology snapshot* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``OntologySnapshot``, ``GOTerm``, ``GOTermRelationship`` (see *GO ontology* in :doc:`/architecture/data_model`).
+
+Downloads a GO OBO file and populates ``OntologySnapshot`` + ``GOTerm`` +
+``GOTermRelationship`` rows. Idempotent: if a snapshot with the same
+``obo_version`` already exists and its relationships are present, the
+operation returns immediately without writing anything.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 10 65
+
+   * - Field
+     - Default
+     - Description
+   * - ``obo_url``
+     - *(required)*
+     - Direct HTTP(S) URL to the ``.obo`` file (e.g. the EBI GO release).
+   * - ``timeout_seconds``
+     - ``120``
+     - HTTP download timeout in seconds.
+   * - ``force_relationships``
+     - ``false``
+     - Re-insert relationships even if the snapshot already exists with relationships.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. validate payload
+   2. download OBO text (HTTP GET, single request)
+   3. extract ``data-version`` header → obo_version
+   4. check DB for existing OntologySnapshot with that obo_version
+      a. exists + has relationships → skip (idempotent)
+      b. exists + no relationships → backfill relationships only
+      c. does not exist → full insert
+   5. parse OBO stanzas → GOTerm rows (aspect mapped from namespace)
+   6. session.add_all(go_terms)
+   7. parse relationship edges → GOTermRelationship rows
+   8. session.add_all(relationships)
+   9. emit("load_ontology_snapshot.done", ...)
+   10. return OperationResult(result={snapshot_id, term_count, rel_count})
+"""
+
 from __future__ import annotations
 
 import re

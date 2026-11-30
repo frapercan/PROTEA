@@ -7,10 +7,13 @@ delegates directly to the legacy ``ExportResearchDatasetOperation`` so
 today's monolithic path is completely unaffected.
 
 When ``PROTEA_EXPORT_MINIJOBS=1``:
+
 1. Validate the cell payload.
 2. Partition snapshot versions into per-snapshot KNN minijob payloads:
+
    - One ``export_knn_batch`` per training version (len(train_versions)).
    - One ``export_knn_batch`` for the eval (test) version.
+
    Total dispatched = len(train_versions) + len(test_versions).
 3. Publish each to ``protea.training.knn-batch``.
 4. Return a deferred ``OperationResult``: the coordinator stays RUNNING

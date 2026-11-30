@@ -19,6 +19,58 @@ Out of scope for IP.3 (see slice spec):
 * The payload class lives in PROTEA for now; promotion to
   ``protea-contracts`` is a follow-up bookkeeping commit.
 * InterProScan installation runbook (post-defensa).
+
+| **Tables touched:** writes ``interpro_annotation`` (insert).
+
+Annotates proteins in fixed-size chunks via an InterProScan subprocess
+(IP.3). Inputs are resolved from either a ``QuerySet`` or an explicit
+accession list. An optional ``ipr_release_floor`` makes the run resumable:
+proteins whose latest persisted annotation already meets the floor are
+skipped, so re-dispatching the same payload picks up where the prior run
+left off.
+
+.. list-table:: Payload fields
+   :header-rows: 1
+   :widths: 30 20 50
+
+   * - Field
+     - Default
+     - Description
+   * - ``query_set_id``
+     - ``null``
+     - UUID of a ``QuerySet``. Exactly one of ``query_set_id`` /
+       ``accessions`` must be provided.
+   * - ``accessions``
+     - ``null``
+     - Explicit list of UniProt accessions. Exactly one of
+       ``query_set_id`` / ``accessions`` must be provided.
+   * - ``ipr_release_floor``
+     - ``null``
+     - Lexicographic floor on ``ipr_release``. Proteins already
+       annotated at or above this release are skipped.
+   * - ``chunk_size``
+     - ``50``
+     - Proteins per ``interproscan.sh`` invocation. Small enough to
+       bound subprocess wall-clock; large enough to amortise JVM
+       startup.
+   * - ``timeout_seconds``
+     - ``3600``
+     - Per-chunk subprocess timeout in seconds.
+   * - ``binary_path``
+     - ``null``
+     - Full path to the ``interproscan.sh`` executable. Required if
+       it is not on ``$PATH``.
+   * - ``extra_args``
+     - ``[]``
+     - Additional arguments forwarded to ``interproscan.sh``.
+   * - ``commit_every_chunk``
+     - ``true``
+     - Commit after each chunk so partial progress is durable.
+
+The result dict reports ``chunks_done``, ``proteins_processed``,
+``proteins_skipped``, ``annotations_inserted``, and
+``ipr_releases_seen``. Progress events (``run_interproscan_batch.chunk_done``)
+are emitted after each chunk.
 """
 
 from __future__ import annotations

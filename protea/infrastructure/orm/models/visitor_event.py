@@ -19,6 +19,10 @@ class VisitorEvent(Base):
     visitor across days becomes cryptographically infeasible. This is the same
     approach Plausible and Fathom use to avoid storing PII while still being
     able to report "unique visitors per day".
+
+    Append-only; it powers the Grafana "unique visitors" dashboard. The ``(day,
+    visitor_hash)`` index drives unique-visitor counts per day; the ``path`` index drives
+    top-page reports.
     """
 
     __tablename__ = "visitor_event"

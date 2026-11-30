@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
@@ -57,6 +57,7 @@ class GOTermAlias(Base):
     """
 
     __tablename__ = "go_term_alias"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("ontology_snapshot",)
     __table_args__ = (
         UniqueConstraint(
             "ontology_snapshot_id",

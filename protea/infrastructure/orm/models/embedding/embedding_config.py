@@ -150,6 +150,19 @@ class EmbeddingConfig(Base):
     Long sequences can be split into overlapping chunks before pooling.
     Each chunk produces one ``SequenceEmbedding`` row identified by
     ``chunk_index_s`` and ``chunk_index_e``.
+
+    Defines a reproducible embedding recipe (model, layer selection, pooling strategy,
+    chunking). Referenced by both ``SequenceEmbedding`` rows and ``PredictionSet`` rows
+    to ensure query and reference embeddings are always comparable.
+
+    Valid values for ``model_backend`` are ``esm`` (HuggingFace ``EsmModel`` /
+    ESM-2), ``esm3c`` (ESM SDK ``ESMC``), ``t5`` (``T5EncoderModel`` for ProstT5
+    and ``prot_t5_xl_uniref50``), ``ankh`` (``T5EncoderModel`` for
+    ``ElnaggarLab/ankh-base`` / ``ankh-large``, loaded via ``AutoTokenizer``,
+    forced to ``bfloat16`` on CUDA because Ankh overflows to ``NaN`` under
+    FP16, and tokenised char-by-char with ``is_split_into_words=True`` because
+    its SentencePiece vocabulary maps literal spaces to ``<unk>``; the
+    ``<AA2fold>`` prefix is never injected), and ``auto`` (alias for ``esm``).
     """
 
     __tablename__ = "embedding_config"

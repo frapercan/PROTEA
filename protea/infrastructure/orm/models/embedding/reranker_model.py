@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -25,9 +25,40 @@ class RerankerModel(Base):
     load-bearing at inference time: the predict operation refuses to use
     a booster whose expected feature schema does not match the live
     pipeline (fallback to no-reranking).
+
+    Stores a trained LightGBM binary (or LambdaRank) re-ranker. References the
+    ``PredictionSet`` and ``EvaluationSet`` used for training (both
+    ``SET NULL`` on delete). Two storage modes coexist:
+
+    - **Inline (legacy).** ``model_data`` (``Text``, now nullable) holds the
+      serialized booster string. Rows created before the 2026-04 integration
+      with ``protea-reranker-lab`` use this path.
+    - **Artifact-backed (preferred).** ``artifact_uri`` (``String(512)``)
+      points at a ``file://`` or ``s3://`` URI resolved by the
+      ``ArtifactStore``. Rows inserted via ``scripts/register_reranker.py``
+      always use this path and leave ``model_data`` NULL.
+
+    Additional provenance columns record the lab run that produced the model:
+
+    - ``feature_schema_sha`` (``String(16)``): 12-hex-char fingerprint
+      of the feature families the booster was trained on, computed via
+      ``protea_reranker_lab.contracts.compute_feature_schema_sha``.
+      **Load-bearing at inference time**: ``predict_go_terms`` refuses to
+      apply a booster whose ``feature_schema_sha`` does not match the live
+      feature set, falling back to KNN ordering rather than scoring with
+      NaN-filled columns.
+    - ``embedding_config_id`` / ``ontology_snapshot_id`` (FKs, both
+      ``SET NULL``): the embedding recipe and ontology release the
+      booster was trained against.
+    - ``producer_version`` (``String(64)``) / ``producer_git_sha``
+      (``String(40)``): PROTEA ``__version__`` and HEAD sha at export
+      time, recorded in the dataset manifest and propagated here.
+    - ``spec_yaml`` (``Text``): the full ``ExperimentSpec`` YAML used to
+      drive the lab training run, for reproducibility.
     """
 
     __tablename__ = "reranker_model"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("reranker_over_sources",)
     __table_args__ = (
         # T3.5: ``latest reranker`` lookups order by ``created_at DESC``.
         Index("ix_reranker_model_created_at", "created_at"),

@@ -1,3 +1,67 @@
+"""Compute protein language model embeddings of sequences under an embedding configuration.
+
+A coordinator, serialised: it waits through ``RetryLaterError`` while the card is busy (see
+*The card is one resource* in :doc:`/architecture/operations`).
+
+| **How to invoke this:** see *Compute sequence embeddings* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``EmbeddingConfig``, ``SequenceEmbedding`` (see *Embeddings* in :doc:`/architecture/data_model`).
+| **Lifecycle pattern:** parent-child coordinator with deferred completion (see :doc:`/architecture/job_lifecycle`).
+
+Coordinator operation: determines which sequences need embeddings and fans
+out ``ComputeEmbeddingsBatchOperation`` messages to ``protea.embeddings.batch``.
+Does **not** run GPU inference directly; returns ``OperationResult(deferred=True)``
+immediately after publishing batch messages.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Field
+     - Default
+     - Description
+   * - ``embedding_config_id``
+     - *(required)*
+     - UUID of the ``EmbeddingConfig`` that defines model, layers, pooling.
+   * - ``accessions``
+     - ``null``
+     - List of UniProt accessions to embed; ``null`` = embed all proteins.
+   * - ``query_set_id``
+     - ``null``
+     - UUID of a ``QuerySet`` (alternative to ``accessions``).
+   * - ``sequences_per_job``
+     - ``64``
+     - Sequences per batch message. Tune to GPU memory.
+   * - ``device``
+     - ``"cuda"``
+     - Device for batch workers (``"cuda"`` or ``"cpu"``).
+   * - ``skip_existing``
+     - ``true``
+     - Skip sequences that already have an embedding for this config.
+   * - ``batch_size``
+     - ``1``
+     - Model forward-pass batch size inside each batch worker. Default of
+       ``1`` is deliberate: the largest supported backend
+       (``prot_t5_xl_uniref50`` at ``max_length=2048``) OOMs on a 12 GB
+       GPU with anything higher. Callers running smaller models on roomier
+       GPUs can raise this explicitly.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. resolve embedding config; raise RetryLaterError(delay=60s) if another
+      embedding job is RUNNING (GPU exclusive lock)
+   2. resolve sequence IDs from accessions or query_set_id
+   3. if skip_existing: filter out sequence IDs that already have embeddings
+   4. partition sequence IDs into batches of sequences_per_job
+   5. publish N ComputeEmbeddingsBatch messages to protea.embeddings.batch
+   6. publish N StoreEmbeddings slots to protea.embeddings.write
+   7. update Job.progress_total = N
+   8. return OperationResult(deferred=True, result={"batches": N})
+"""
+
 from __future__ import annotations
 
 import time

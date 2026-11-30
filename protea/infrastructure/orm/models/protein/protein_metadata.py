@@ -25,6 +25,10 @@ class ProteinUniProtMetadata(Base):
     evaluates on a cut reads this table, because what an entry says now was
     not known at an earlier cut
     (tests/test_current_metadata_stays_out_of_experiments.py).
+
+    One row per canonical accession. Stores raw UniProt functional annotations
+    (functional description, EC numbers, pathways, kinetics, etc.) as ``Text`` fields.
+    Isoforms inherit metadata via the ``canonical_accession`` join.
     """
 
     __tablename__ = "protein_uniprot_metadata"
