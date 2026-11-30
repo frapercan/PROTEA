@@ -21,8 +21,11 @@ Three IA tables were on disk:
 - LAFA-knn t0 (Sep 2025): `protea-lafa-knn/lafa_t0_Sep_2025/IA.tsv`, 39906 terms.
 - Lab recompute (v227): `protea-reranker-lab:datasets/ia/IA-swissprot-exp-v227.txt`
   (branch `ia/lafa-aligned-ia`, PR #55), 38739 terms.
-- Generic CAFA6: `PROTEA/data/benchmarks/IA_cafa6.tsv` (snapshot `35c3ad67`
-  `ia_url`), 40122 terms.
+- Generic CAFA6: `IA_cafa6.tsv` (snapshot `35c3ad67` `ia_url`), 40122 terms.
+  The repository shipped it then under `data/benchmarks/`; it no longer does
+  (`git show b7b36a14:data/benchmarks/IA_cafa6.tsv` keeps it). The operator
+  supplies a copy, checked against its sha256 in
+  `protea.core.supplied_ia_tables`.
 
 Pairwise comparison:
 
