@@ -24,6 +24,53 @@ target its placement does not, when a target has no sequence at the opening cut,
 when the window already has a set with the same bytes. ``dry_run`` returns the
 allocation table and the targets it would declare, and writes nothing, so the size
 of a sample is reached by dry runs and only the final one is declared.
+
+Declares a stratified sample of a window's targets, a ``window_sample`` query set of
+the window: the targets a smaller window over the same identity scores
+(``generate_evaluation_set`` restricted to it). A job on ``protea.jobs``.
+
+The units are the window's benchmark pairs, a target in each aspect where it gained
+terms, with its category in that aspect (its cell) read from the window's truth,
+fetched and verified against the sha256 its row records, and its identity band and
+length band (its stratum) read from the window's placement. The rule
+``equal_cells_proportional_strata`` (:mod:`protea.core.sampling.window_sample`) gives
+each of the nine cells ``units_per_cell`` units, or all of them when it has fewer; within
+a cell, one unit to each nonempty stratum first (the largest first when the quota is
+smaller than their number) and the rest in proportion to what each stratum holds beyond
+it, by largest remainder; within a stratum, units are taken in ascending
+``sha256(seed|window|accession)``. The targets are the union of the selected units'
+proteins, and a target keeps every cell it has, so each cell's realised count is at or
+above its quota.
+
+The entries are the targets with their sequence at the window's opening cut; the
+accession list and the allocation table (per cell and stratum: units, quota, selected,
+realised) go to the store under ``query-sets/window-samples/<window>/<sha256>/``, and
+the job result carries the table too. It refuses a window without a placement, a truth
+with no recorded sha256, a term the pivot does not hold, a target the placement does
+not, a target with no sequence at the opening cut, and a sample the window already
+holds. ``dry_run`` returns the table and writes nothing, so a size is reached by dry runs
+and only the last one is declared.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window whose targets are sampled; it must have a placement.
+   * - ``units_per_cell``
+     - The quota of each cell of category and aspect.
+   * - ``seed``
+     - The declared seed of the hash order.
+   * - ``rule``
+     - ``equal_cells_proportional_strata``.
+   * - ``dry_run``
+     - Draw and report without writing anything.
+   * - ``output_name``
+     - The set's name, which gets the digest's first twelve characters.
 """
 
 from __future__ import annotations

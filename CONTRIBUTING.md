@@ -97,13 +97,21 @@ cutoff, OpenAPI cross-references, declared sets).
 
 ## Adding a new operation
 
-1. Create `protea/core/operations/my_operation.py` implementing `name` and
-   `execute(session, payload, *, emit)`.
-2. Add one row to `CATALOG` in `protea/core/operation_catalog.py`: the class and the
-   `OperationSpec` it declares (ADR-D60, decision 6); the registry refuses an operation
-   without one.
-3. Add tests in `tests/`.
-4. Document it in `docs/source/architecture/operations.rst`.
+1. Create `protea/core/operations/my_operation.py` implementing `name`, a short `description` and `execute(session, payload, *, emit)`; its module docstring is its documentation (what it does, what it reads and writes, what it refuses, its payload fields)
+2. Add one row to `CATALOG` in `protea/core/operation_catalog.py`: the class and the `OperationSpec` it declares (ADR-D60, decision 6), with `implements`, the concepts of the semantic model it implements; the registry refuses an operation without a spec, and the tests and the docs build refuse one without a concept
+3. Add tests in `tests/`
+4. Its page is generated from that code at every docs build (`docs/source/reference/components/`); a new table declares `implements_concepts` on its model class and documents itself in the class docstring
+
+## Names
+
+Every new canonical name (an operation, a table, a column, a payload or record key, a weights kind, a meta key, a feature family, a record vocabulary) is accepted by the author before the code that carries it merges (ADR-D67, decision 16), in four steps:
+
+1. **Accept the name**: the pull request that introduces it proposes it, as a new card of the [semantic model](https://github.com/frapercan/protein-function-prediction-semantic-model) or as a current name of an existing card, and the author accepts it.
+2. **Release the model**: a pull request on the model records it; the author merges it and tags the release.
+3. **Bump the pin**: `python scripts/sync_semantic_model.py --tag <tag> --commit <its commit>` vendors that release into `protea/core/semantic_model/`.
+4. **Merge**: the names gate (`.github/workflows/names-gate.yml`) shows no new name the pinned model does not record.
+
+The details are in `docs/source/architecture/naming.rst`.
 
 ## Licence
 

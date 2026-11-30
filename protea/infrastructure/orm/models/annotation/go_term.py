@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, Boolean, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
@@ -23,9 +23,13 @@ class GOTerm(Base):
     term at a specific ontology release is preserved. ``(go_id,
     ontology_snapshot_id)`` is unique — the same ``GO:XXXXXXX`` can exist in
     multiple snapshots with potentially different names or definitions.
+
+    One row per GO term per snapshot. ``aspect`` is one of ``F`` (molecular function),
+    ``P`` (biological process), or ``C`` (cellular component).
     """
 
     __tablename__ = "go_term"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("go_term",)
     __table_args__ = (
         UniqueConstraint("go_id", "ontology_snapshot_id", name="uq_go_term_snapshot"),
     )

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -41,9 +41,14 @@ class PredictionSet(Base):
     is not a vote over one embedding, and ``method_id`` is NULL for every set
     written before methods had rows of their own. A set with neither names no
     producer and is refused by ``ck_prediction_set_has_a_producer``.
+
+    It references the ``OntologySnapshot`` used too, and the ``QuerySet`` when the predictions
+    were run from a FASTA upload. Every set written before the method tables has a
+    configuration and no method.
     """
 
     __tablename__ = "prediction_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``; Postgres
         # walks an ASC b-tree backwards just as efficiently.

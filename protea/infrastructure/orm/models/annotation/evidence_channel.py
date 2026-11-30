@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     Boolean,
@@ -115,6 +115,7 @@ class EvidenceChannelTable(Base):
     """One version of the channel table, named by the digest a photo records."""
 
     __tablename__ = "evidence_channel_table"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("evidence_channel",)
     __table_args__ = (
         CheckConstraint(SHORT_NAME_CHECK, name="ck_evidence_channel_table_short_name"),
         CheckConstraint(TABLE_CHECK, name="ck_evidence_channel_table_identity"),
@@ -140,6 +141,7 @@ class EvidenceChannel(Base):
     """One key of a channel table and its channel."""
 
     __tablename__ = "evidence_channel"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("evidence_channel",)
     __table_args__ = (CheckConstraint(CHANNEL_CHECK, name="ck_evidence_channel_channel"),)
 
     table_sha256: Mapped[str] = mapped_column(
@@ -160,6 +162,7 @@ class EvidenceChannelEmptyGoRef(Base):
     """How a channel table reads a ``GO_REF`` with no number: by its with/from."""
 
     __tablename__ = "evidence_channel_empty_go_ref"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("evidence_channel",)
 
     table_sha256: Mapped[str] = mapped_column(
         String(64),

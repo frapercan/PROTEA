@@ -85,6 +85,7 @@ from protea.core.operations.declare_exam_population import (
     DeclareExamPopulationPayload,
 )
 from protea.core.operations.declare_member_taxa import DeclareMemberTaxaPayload
+from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsPayload
 from protea.core.operations.declare_photo_member_set import (
     DeclarePhotoMemberSetPayload,
 )
@@ -800,6 +801,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         DeclareMemberTaxaPayload,
         {"photo_dir": "/srv/photos/211", "manifest_sha256": "not-a-digest"},
         ("manifest_sha256",),
+    ),
+    # A batch spans at least one primary key.
+    (
+        "store_evidence_channels",
+        StoreEvidenceChannelsPayload,
+        {"ids_per_batch": 0},
+        ("ids_per_batch",),
     ),
     # missing-required: source_version
     (

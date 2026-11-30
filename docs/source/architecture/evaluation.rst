@@ -470,7 +470,8 @@ band binds two derived artefacts that are pinned rather than free-floated:
    (``Band.ia_sha256s``): the row id is a uuid4 minted by the database that
    computed it, so the same table rebuilt in another universe keeps its digest
    and gets another id. A table supplied from outside is identified by its
-   file name (``Band.ia_tokens``).
+   file name (``Band.ia_tokens``), and a pinned one also by its bytes
+   (``protea.core.supplied_ia_tables``).
 
 The registry is ``protea.core.band_registry.BANDS``. Authoritative pairs:
 
@@ -485,7 +486,7 @@ The registry is ``protea.core.band_registry.BANDS``. Authoritative pairs:
    * - v226
      - goa 226 (2025-05-03)
      - ``releases/2025-03-16``
-     - ``IA_cafa6.tsv``
+     - ``IA_cafa6.tsv``, supplied by the operator, sha256 ``e5421386...``
    * - v211
      - goa 211 (2022-09-16)
      - ``releases/2022-07-01``
@@ -502,6 +503,20 @@ ids stay in ``Band.legacy_ia_set_ids`` so the evaluations that pinned them keep
 resolving, and nothing new is added there. When a run pins its IA by
 ``information_accretion_set_id``, the guard reads that row's digest and checks
 the band by it; the set id still resolves a legacy row.
+
+**The CAFA 6 table is supplied, not shipped.** ``IA_cafa6.tsv``, band ``v226``'s
+IA, is the information accretion table of the CAFA 6 challenge. It comes from the
+challenge's files on Kaggle, which need a sign-in, and the conditions attached to
+those files could not be read without one, so the platform does not redistribute
+it: the repository's history keeps the copy it used to ship
+(``git show b7b36a14:data/benchmarks/IA_cafa6.tsv``). No public URL serves it.
+The operator keeps a copy and sets the ontology snapshot's ``ia_url``, or a run's
+``ia_file``, to its local path or ``s3://`` URI. Both readers, the evaluation and
+the prediction feature, check the copy against the sha256 pinned in
+``protea.core.supplied_ia_tables``, 40122 lines hashing to
+``e5421386844b537dc400840d467ada7ec21215d79cc2c9d47af67d83ed15535d``, and
+refuse any other bytes under that name. The resolved event reports the sha256
+it checked.
 
 Adding a new band requires one new ``Band`` row in ``BANDS``. No
 ``obo_version`` and no IA identity may be shared by two bands; the CI guard

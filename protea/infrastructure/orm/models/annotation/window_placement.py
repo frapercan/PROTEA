@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -63,6 +64,7 @@ class WindowPlacement(Base):
     """One window's placement on the sequence axes, and what it was read from."""
 
     __tablename__ = "window_placement"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("closest_identity",)
     __table_args__ = (
         CheckConstraint(SHORT_NAME_CHECK, name="ck_window_placement_short_name"),
         CheckConstraint(DESCRIPTIONS_CHECK, name="ck_window_placement_descriptions"),
@@ -112,6 +114,7 @@ class WindowPlacementTarget(Base):
     """
 
     __tablename__ = "window_placement_target"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("closest_identity",)
     __table_args__ = (
         CheckConstraint("residues > 0", name="ck_window_placement_target_residues"),
         CheckConstraint(CLOSEST_CHECK, name="ck_window_placement_target_closest"),

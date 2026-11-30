@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
@@ -40,6 +40,7 @@ class TermCooccurrence(Base):
     """
 
     __tablename__ = "term_cooccurrence"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("reranker_over_sources",)
     __table_args__ = (
         Index(
             "ix_term_cooccurrence_set_known",
@@ -89,6 +90,7 @@ class TermFrequency(Base):
     """
 
     __tablename__ = "term_frequency"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("reranker_over_sources",)
     __table_args__ = (
         Index(
             "ix_term_frequency_set_go",

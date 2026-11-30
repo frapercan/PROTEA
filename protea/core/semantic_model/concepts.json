@@ -1,0 +1,6246 @@
+{
+ "id": "protein_function_prediction_semantic_model",
+ "title": "Semantic model of protein function prediction",
+ "version": "0.2.10",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables.",
+ "concepts": [
+  {
+   "id": "go_term",
+   "status": "accepted",
+   "label_en": "GO term",
+   "label_es": "término GO",
+   "candidate_names": [
+    "GO term"
+   ],
+   "canonical_name": "GO term",
+   "top_category": "data",
+   "definition_en": "A class of the Gene Ontology, with an identifier GO:nnnnnnn, in an ontology snapshot; the only thing the project calls a term.",
+   "external_match": "Gene Ontology: term",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "go_term"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "término"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "término",
+      "term"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind term_text_vectors (one vector per GO term, from the text of its name and definition)",
+     "names": [
+      "GO term text vectors"
+     ]
+    }
+   ],
+   "naming_conflict": "No conflict in the code; the closure reserves the word for this use and avoids it in criteria and texts."
+  },
+  {
+   "id": "knowledge_cut",
+   "status": "accepted",
+   "label_en": "knowledge cut",
+   "label_es": "corte de conocimiento",
+   "candidate_names": [
+    "knowledge cut"
+   ],
+   "canonical_name": "knowledge cut",
+   "top_category": "data",
+   "definition_en": "An ordinal GOA release whose knowledge is frozen, with its GOA date and its paired GO and UniProt releases.",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "cut_release"
+     ]
+    },
+    {
+     "where": "method contract",
+     "names": [
+      "instance_release"
+     ]
+    },
+    {
+     "where": "decoder",
+     "names": [
+      "corte = segmentación"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "frozen training cuts"
+     ]
+    },
+    {
+     "where": "PROTEA, the code's short forms, recorded in the naming round of 2026-11-30",
+     "names": [
+      "cut",
+      "cut_date"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/refresh_goa_release_dates.py",
+     "names": [
+      "refresh_goa_release_dates"
+     ]
+    }
+   ],
+   "naming_conflict": "The word names a date, an export, a segmentation and a threshold; cut 211 appears as GO 2022-07 and as GOA 2022-09-16."
+  },
+  {
+   "id": "cut_photo",
+   "status": "accepted",
+   "label_en": "cut photo",
+   "label_es": "foto del corte",
+   "candidate_names": [
+    "cut photo"
+   ],
+   "canonical_name": "cut photo",
+   "top_category": "data",
+   "definition_en": "The declared member sets of a cut (ADR-D59), with a sha256 manifest, the job and the code revision that built them.",
+   "external_match": "W3C PROV-O: prov:Collection",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "cut_photo",
+      "cut_photo_member"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "corpus de la foto 211"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "banco del marco en 211"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_cut_photo.py",
+     "names": [
+      "load_cut_photo"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/declare_member_taxa.py",
+     "names": [
+      "declare_member_taxa"
+     ]
+    }
+   ],
+   "naming_conflict": "Invisible in the API, the user interface and the glossary; the laboratory calls it a bank; the metaphor is never explained."
+  },
+  {
+   "id": "universe_of_a_cut",
+   "status": "accepted",
+   "label_en": "universe of a cut",
+   "label_es": "universo de un corte",
+   "candidate_names": [
+    "universe of a cut"
+   ],
+   "canonical_name": "universe of a cut",
+   "top_category": "data",
+   "definition_en": "The photo, annotation state, windows, information accretion tables, homology table and banks of a cut, all referenced by id.",
+   "current_names": [
+    {
+     "where": "ADR-D60",
+     "names": [
+      "one universe"
+     ]
+    },
+    {
+     "where": "ADR-D49 and D59",
+     "names": [
+      "corpus"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "corpus de la foto"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation catalog's domain value, recorded in the naming round of 2026-11-30",
+     "names": [
+      "universe"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/insert_proteins.py",
+     "names": [
+      "insert_proteins"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/extract_goa_universe.py",
+     "names": [
+      "extract_goa_universe"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/resolve_protein_sequences.py",
+     "names": [
+      "resolve_protein_sequences"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/link_protein_sequences.py",
+     "names": [
+      "link_protein_sequences"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/declare_corpus_population.py",
+     "names": [
+      "declare_corpus_population"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of Sequence in protea/infrastructure/orm/models/sequence/sequence.py",
+     "names": [
+      "sequence"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of Protein in protea/infrastructure/orm/models/protein/protein.py",
+     "names": [
+      "protein"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), the prediction column that names a protein (on the method card until version 0.2.10)",
+     "names": [
+      "protein"
+     ]
+    }
+   ],
+   "naming_conflict": "Universe, corpus, photo and bank overlap; no record lists the ids of a universe."
+  },
+  {
+   "id": "homology_table",
+   "status": "accepted",
+   "label_en": "homology table",
+   "label_es": "tabla de homología",
+   "candidate_names": [
+    "homology table"
+   ],
+   "canonical_name": "homology table",
+   "top_category": "data",
+   "definition_en": "The hits of every superset member of a cut's photo against the photo's members, computed once per cut by MMseqs2 away from the server and verified by its manifest, which every rung and axis that reads homology reads (ADR-D61).",
+   "current_names": [
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_homology_table.py",
+     "names": [
+      "load_homology_table"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of HomologyTable in protea/infrastructure/orm/models/annotation/homology_table.py",
+     "names": [
+      "homology_table"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "current_uniprot_entry",
+   "status": "accepted",
+   "label_en": "current UniProt entry",
+   "label_es": "entrada actual de UniProt",
+   "candidate_names": [
+    "current UniProt entry"
+   ],
+   "canonical_name": "current UniProt entry",
+   "top_category": "data",
+   "definition_en": "A protein's entry as UniProt serves it now (names, organism, function, keywords), stamped with the release that served it: shown on protein pages and never read by a prediction or an evaluation on a cut.",
+   "current_names": [
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/fetch_uniprot_metadata.py",
+     "names": [
+      "fetch_uniprot_metadata"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/resolve_protein_metadata.py",
+     "names": [
+      "resolve_protein_metadata"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ProteinUniProtMetadata in protea/infrastructure/orm/models/protein/protein_metadata.py",
+     "names": [
+      "protein_uniprot_metadata"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ontology_snapshot",
+   "status": "accepted",
+   "label_en": "ontology snapshot",
+   "label_es": "instantánea de ontología",
+   "candidate_names": [
+    "ontology snapshot"
+   ],
+   "canonical_name": "ontology snapshot",
+   "top_category": "data",
+   "definition_en": "A loaded GO release: its GO terms and the relations between them, as the release published them.",
+   "external_match": "Gene Ontology: release (data-version)",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "OntologySnapshot"
+     ]
+    },
+    {
+     "where": "docstring",
+     "names": [
+      "snapshot = annotation set"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_ontology_snapshot.py",
+     "names": [
+      "load_ontology_snapshot"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/archive_ontology_snapshot.py",
+     "names": [
+      "archive_ontology_snapshot"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_ontology_aliases.py",
+     "names": [
+      "load_ontology_aliases"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of GOTermRelationship in protea/infrastructure/orm/models/annotation/go_term_relationship.py",
+     "names": [
+      "go_term_relationship"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of GOTermAlias in protea/infrastructure/orm/models/annotation/go_term_alias.py",
+     "names": [
+      "go_term_alias"
+     ]
+    }
+   ],
+   "naming_conflict": "Snapshot also names annotation sets and exports; the laboratory calls the pivot a frame."
+  },
+  {
+   "id": "pivot_snapshot",
+   "status": "accepted",
+   "label_en": "pivot snapshot",
+   "label_es": "instantánea pivote",
+   "candidate_names": [
+    "pivot snapshot"
+   ],
+   "canonical_name": "pivot snapshot",
+   "top_category": "data",
+   "definition_en": "The ontology snapshot in whose universe of GO terms a window is scored.",
+   "current_names": [
+    {
+     "where": "user interface",
+     "names": [
+      "Pivot snapshot"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "marco de 211"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted code name of protea.core.evaluation, the rule that gives a window's pivot",
+     "names": [
+      "pivot_snapshot_id_of"
+     ]
+    },
+    {
+     "where": "PROTEA #1348, one parse and one read per evaluation, accepted code name of the window's pivot snapshot as the evaluator parses it, once per inputs",
+     "names": [
+      "EvaluatorInputs.ontology"
+     ]
+    },
+    {
+     "where": "cafaeval-protea #29, one parse and one read for several calls, accepted public names of the evaluator's parse of the pivot snapshot",
+     "names": [
+      "parse_ontology",
+      "ParsedOntology",
+      "ParsedOntology.obo_file",
+      "ParsedOntology.ia",
+      "ParsedOntology.no_orphans",
+      "ParsedOntology.graphs",
+      "ParsedOntology.parsed_from",
+      "ParsedOntology.graphs_for_call",
+      "cafa_eval(ontology=)"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "pivot ontology"
+   ]
+  },
+  {
+   "id": "annotation_set",
+   "status": "accepted",
+   "label_en": "annotation set",
+   "label_es": "conjunto de anotaciones",
+   "candidate_names": [
+    "annotation set"
+   ],
+   "canonical_name": "annotation set",
+   "top_category": "data",
+   "definition_en": "One loaded release of an annotation source, for example GOA 211.",
+   "examples": [
+    "GOA 211"
+   ],
+   "external_match": "Gene Ontology: GAF 2.2 file",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "annotation_set"
+     ]
+    },
+    {
+     "where": "docs",
+     "names": [
+      "annotation snapshot",
+      "reference set"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "t0 como ground truth"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_goa_annotations.py",
+     "names": [
+      "load_goa_annotations"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_quickgo_annotations.py",
+     "names": [
+      "load_quickgo_annotations"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ProteinGOAnnotation in protea/infrastructure/orm/models/annotation/protein_go_annotation.py",
+     "names": [
+      "protein_go_annotation"
+     ]
+    }
+   ],
+   "naming_conflict": "It is called snapshot, reference set and release; the annotations at t0 are called truth."
+  },
+  {
+   "id": "source_release",
+   "status": "accepted",
+   "label_en": "source release",
+   "label_es": "versión de fuente",
+   "candidate_names": [
+    "source release"
+   ],
+   "canonical_name": "source release",
+   "top_category": "data",
+   "definition_en": "The qualified identifier of a release of a source or of a piece of software; never a bare number.",
+   "examples": [
+    "GOA 211",
+    "GO 2022-07-01",
+    "UniProt 2022_03"
+   ],
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "ordinal GOA 211"
+     ]
+    },
+    {
+     "where": "inventory",
+     "names": [
+      "releases/2022-07-01"
+     ]
+    },
+    {
+     "where": "ADR-D60",
+     "names": [
+      "UniProt 2025_03"
+     ]
+    },
+    {
+     "where": "changelog",
+     "names": [
+      "0.8.0"
+     ]
+    }
+   ],
+   "naming_conflict": "Bare numbers and an unqualified 'release' are ambiguous between GOA, GO, UniProt and software."
+  },
+  {
+   "id": "evaluation_window",
+   "status": "accepted",
+   "label_en": "evaluation window",
+   "label_es": "ventana de evaluación",
+   "candidate_names": [
+    "evaluation window"
+   ],
+   "canonical_name": "evaluation window",
+   "top_category": "data",
+   "definition_en": "Cut t0, cut t1, truth rules, target population and pivot snapshot, with a descriptor of its population rule.",
+   "external_match": "CAFA: time-delayed evaluation",
+   "current_names": [
+    {
+     "where": "ORM and API",
+     "names": [
+      "evaluation_set"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "window",
+      "time window"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "Ventana 211->227 (4244033e)"
+     ]
+    },
+    {
+     "where": "production",
+     "names": [
+      "tres filas 211->227 valid"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted store prefix of the inputs a window's results share",
+     "names": [
+      "eval_inputs/<sha256>"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted fields of a result's record",
+     "names": [
+      "results.artifacts.shared_inputs",
+      "results.artifacts.rebuilt_on_demand"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted fields of the run_cafa_evaluation.artifacts_uploaded event",
+     "names": [
+      "shared_inputs",
+      "shared_inputs_written",
+      "rebuilt_on_demand"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted answer of the zip and single-file routes to a rebuilt file whose sha256 differs",
+     "names": [
+      "409"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted script that deletes the copies a result stored of its inputs",
+     "names": [
+      "scripts/delete_rebuildable_evaluation_inputs.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted options of the deletion script",
+     "names": [
+      "--dry-run",
+      "--delete",
+      "--evaluation-set",
+      "--limit",
+      "--record"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted decisions of the deletion script",
+     "names": [
+      "delete",
+      "deleted",
+      "keep",
+      "gone"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted summary keys of the deletion script",
+     "names": [
+      "bytes_it_would_free",
+      "bytes_freed"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted modules",
+     "names": [
+      "protea/core/operations/_evaluation_inputs.py",
+      "protea/core/operations/_evaluation_input_rebuild.py",
+      "protea/services/_evaluation_artifact_files.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted code names",
+     "names": [
+      "store_evaluation_files",
+      "StoredEvaluationFiles",
+      "recorded_files",
+      "RecordedFile",
+      "shared_input_key",
+      "EvaluationFileUnavailable",
+      "RebuiltFileDiffers",
+      "RebuildSources",
+      "materialise_recorded_file",
+      "rebuild_recorded_file",
+      "stored_key_of",
+      "ServedFile",
+      "write_evaluation_artifacts_zip",
+      "locate_evaluation_artifact",
+      "iter_served_file",
+      "iter_file_then_remove",
+      "get_eval_result_with_files"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's name of a window",
+     "names": [
+      "{from} -> {to}, {use}, {population}"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted field of a window the API now serves",
+     "names": [
+      "description"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted route of one result's record",
+     "names": [
+      "GET /v1/annotations/evaluation-sets/{eval_id}/results/{result_id}"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words of the results table",
+     "names": [
+      "result",
+      "open the record",
+      "close the record"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted receipt's words for the window a September campaign declared on its job",
+     "names": [
+      "window W"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code names of a window's name",
+     "names": [
+      "lib/windowLabel.ts",
+      "windowLabelParts",
+      "lib/useWindowName.ts"
+     ]
+    },
+    {
+     "where": "PROTEA #1348, one parse and one read per evaluation, accepted parameter of invoke_cafaeval and evaluate_setting",
+     "names": [
+      "prediction_columns"
+     ]
+    },
+    {
+     "where": "cafaeval-protea #29, one parse and one read for several calls, accepted public names of a prediction file read once",
+     "names": [
+      "read_prediction_columns",
+      "PredictionColumns",
+      "cafa_eval(prediction_columns=)",
+      "pred_parser(prediction_columns=)"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/generate_evaluation_set.py",
+     "names": [
+      "generate_evaluation_set"
+     ]
+    }
+   ],
+   "naming_conflict": "Stored as evaluation_set and read as window; 211->227 names four records."
+  },
+  {
+   "id": "window_role",
+   "status": "accepted",
+   "label_en": "window role",
+   "label_es": "papel de ventana",
+   "candidate_names": [
+    "window role"
+   ],
+   "canonical_name": "window role",
+   "top_category": "data",
+   "definition_en": "The use a study allows for a window: fitting, selection, or the held-out test, on which only the final frozen method is evaluated, once, by the author's word.",
+   "values": [
+    "training",
+    "validation",
+    "held_out_test"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA, legacy",
+     "names": [
+      "valid",
+      "test"
+     ]
+    },
+    {
+     "where": "ADR-D60",
+     "names": [
+      "training",
+      "validation",
+      "held_out_test"
+     ]
+    },
+    {
+     "where": "split_registry",
+     "names": [
+      "train",
+      "adjustment",
+      "validation"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "validación",
+      "test"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "SELECTION_WINDOW_ROLE"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a window's use",
+     "names": [
+      "fitting",
+      "selection",
+      "held-out test",
+      "no role declared"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code name of a window's use",
+     "names": [
+      "windowUse"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "SELECTION_ROLE",
+    "test_spent"
+   ],
+   "naming_conflict": "Two vocabularies in one column; test is 227->230 in the laboratory and v226-v230 in the reranker's."
+  },
+  {
+   "id": "frame",
+   "status": "accepted",
+   "label_en": "frame",
+   "label_es": "marco",
+   "candidate_names": [
+    "frame"
+   ],
+   "canonical_name": "frame",
+   "top_category": "data",
+   "definition_en": "The windows of a study with their roles and the truth rules they share.",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "ventanas con papeles"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "protocolo"
+     ]
+    },
+    {
+     "where": "PROTEA, a result's old harness label (lafa or internal), recorded in the naming round of 2026-11-30",
+     "names": [
+      "evaluation_result.frame"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/supersede_evaluation_sets.py",
+     "names": [
+      "supersede_evaluation_sets"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/retire_evaluation_sets.py",
+     "names": [
+      "retire_evaluation_sets"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/audit_evaluation_frames.py",
+     "names": [
+      "audit_evaluation_frames"
+     ]
+    },
+    {
+     "where": "PROTEA #1358, merged as 13338171, the truth rule set a frame's windows share whose two ends and pivot are closed under the graph of t0, which sets it apart from lafa-frame; its name and constant, accepted by the author on 2026-11-30 for the set formerly called october-headline-frame, which protea/core/window_declarations.py keeps as an alias for stored records (RULE_SET_ALIASES)",
+     "names": [
+      "t0-graph-frame",
+      "T0_GRAPH_FRAME"
+     ]
+    },
+    {
+     "where": "PROTEA, the truth rule set of LAFA's frame in protea/core/window_declarations.py (NAMED_TRUTH_RULES), each end closed under its own graph, already in develop beside t0-graph-frame",
+     "names": [
+      "lafa-frame",
+      "LAFA_FRAME"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "october-headline-frame"
+   ],
+   "naming_conflict": "One word for the study and for the comparability key; the laboratory also uses it for a lexicon cut."
+  },
+  {
+   "id": "frame_digest",
+   "status": "accepted",
+   "label_en": "frame digest",
+   "label_es": "resumen del marco",
+   "candidate_names": [
+    "frame digest"
+   ],
+   "canonical_name": "frame digest",
+   "top_category": "data",
+   "definition_en": "The comparability key of a number: the digest of its window, pivot snapshot, information accretion table and population.",
+   "current_names": [
+    {
+     "where": "user interface",
+     "names": [
+      "frame = ventana + grafo + acreción + población"
+     ]
+    },
+    {
+     "where": "results",
+     "names": [
+      "frame_digest"
+     ]
+    },
+    {
+     "where": "operation catalog",
+     "names": [
+      "seal_evaluation_frames"
+     ]
+    },
+    {
+     "where": "PROTEA, the seal's docstring for the measured context, recorded in the naming round of 2026-11-30",
+     "names": [
+      "the frame it was produced under"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "frame digest stamp"
+   ]
+  },
+  {
+   "id": "window_truth",
+   "status": "accepted",
+   "label_en": "window truth",
+   "label_es": "verdad de una ventana",
+   "candidate_names": [
+    "window truth"
+   ],
+   "canonical_name": "window truth",
+   "top_category": "data",
+   "definition_en": "The experimental GO terms gained from t0 to t1 under the rules of the window; what is known at t0 are known annotations.",
+   "external_match": "CAFA: benchmark annotations",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "truth_rules"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "ground truth (también t0)"
+     ]
+    },
+    {
+     "where": "user interface (es)",
+     "names": [
+      "ground truth",
+      "verdad de referencia"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "verdad completa"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/generate_evaluation_set.py",
+     "names": [
+      "generate_evaluation_set"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/seal_evaluation_groundtruth.py",
+     "names": [
+      "seal_evaluation_groundtruth"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/verify_window_against_reference.py",
+     "names": [
+      "verify_window_against_reference"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ReferenceReproduction in protea/infrastructure/orm/models/annotation/reference_reproduction.py",
+     "names": [
+      "reference_reproduction"
+     ]
+    }
+   ],
+   "naming_conflict": "The glossary calls t0 the truth; the user interface mixes two names; the panel says full truth with two policies."
+  },
+  {
+   "id": "knowledge_category",
+   "status": "accepted",
+   "label_en": "knowledge category",
+   "label_es": "categoría de conocimiento",
+   "candidate_names": [
+    "knowledge category"
+   ],
+   "canonical_name": "knowledge category",
+   "top_category": "data",
+   "definition_en": "The category of a target in an aspect: no knowledge when it has no experimental annotation at t0 in any aspect, limited knowledge when it has one only in other aspects, partial knowledge when it already has one in the aspect being evaluated.",
+   "values": [
+    "no_knowledge",
+    "limited_knowledge",
+    "partial_knowledge"
+   ],
+   "external_match": "CAFA: no-, limited- and partial-knowledge",
+   "current_names": [
+    {
+     "where": "code",
+     "names": [
+      "Category"
+     ]
+    },
+    {
+     "where": "PROTEA codes",
+     "names": [
+      "NK",
+      "LK",
+      "PK"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "NK por espacio de nombres"
+     ]
+    },
+    {
+     "where": "README",
+     "names": [
+      "tiers"
+     ]
+    },
+    {
+     "where": "docs",
+     "names": [
+      "regimes",
+      "buckets",
+      "settings"
+     ]
+    }
+   ],
+   "naming_conflict": "Three definitions of NK and five names; tier is left only for the levels of the corpus."
+  },
+  {
+   "id": "aspect",
+   "status": "accepted",
+   "label_en": "aspect",
+   "label_es": "aspecto",
+   "candidate_names": [
+    "aspect"
+   ],
+   "canonical_name": "aspect",
+   "top_category": "data",
+   "definition_en": "A branch of GO: biological process, molecular function or cellular component, the Gene Ontology's own namespace names.",
+   "values": [
+    "biological_process",
+    "molecular_function",
+    "cellular_component"
+   ],
+   "external_match": "Gene Ontology: aspect",
+   "current_names": [
+    {
+     "where": "code",
+     "names": [
+      "Aspect"
+     ]
+    },
+    {
+     "where": "PROTEA codes",
+     "names": [
+      "P",
+      "F",
+      "C"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "namespaces BPO",
+      "MFO",
+      "CCO"
+     ]
+    },
+    {
+     "where": "overview",
+     "names": [
+      "branches"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "proceso",
+      "función",
+      "componente"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values",
+     "names": [
+      "BPO"
+     ]
+    }
+   ],
+   "naming_conflict": "Aspect, namespace, branch and sub-ontology; two sets of codes."
+  },
+  {
+   "id": "cell",
+   "status": "accepted",
+   "label_en": "cell",
+   "label_es": "celda",
+   "candidate_names": [
+    "cell"
+   ],
+   "canonical_name": "cell",
+   "top_category": "data",
+   "definition_en": "The reporting unit: one knowledge category by one aspect; nine per window.",
+   "current_names": [
+    {
+     "where": "panel",
+     "names": [
+      "nueve celdas"
+     ]
+    },
+    {
+     "where": "strata page",
+     "names": [
+      "panel",
+      "setting"
+     ]
+    },
+    {
+     "where": "ledger",
+     "names": [
+      "nine-cell board"
+     ]
+    },
+    {
+     "where": "operations",
+     "names": [
+      "paired panels"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted spellings",
+     "names": [
+      "<category>:<CAFA aspect>"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a cell's size, and for its weighted coverage and weighted size once a result's record is open",
+     "names": [
+      "n",
+      "cov ..., n_w ..."
+     ]
+    }
+   ],
+   "naming_conflict": "Cell, panel and setting name the same thing; panel is also the validation page."
+  },
+  {
+   "id": "information_accretion_table",
+   "status": "accepted",
+   "label_en": "information accretion table",
+   "label_es": "tabla de acreción de información",
+   "candidate_names": [
+    "information accretion table"
+   ],
+   "canonical_name": "information accretion table",
+   "top_category": "data",
+   "definition_en": "A weight per GO term, computed per corpus and evidence regime and identified by its sha256 (ADR-D46).",
+   "external_match": "Clark and Radivojac 2013: information accretion",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "information_accretion_set"
+     ]
+    },
+    {
+     "where": "data",
+     "names": [
+      "IA_cafa6.tsv"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "IA URL",
+      "Acreción de información"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "información ganada"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of the fits",
+     "names": [
+      "information_accretion_set_ids"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a fit's document",
+     "names": [
+      "information_accretion_sets"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a fit's record of an accretion set",
+     "names": [
+      "content_sha256",
+      "annotation_set_id",
+      "corpus_release",
+      "evidence_regime",
+      "cohort"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/compute_information_accretion.py",
+     "names": [
+      "compute_information_accretion"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "FitContext.accretion",
+    "MaximumContext.accretion",
+    "accretion_sets"
+   ],
+   "naming_conflict": "The glossary describes a fixed CAFA6 table; the user interface and the panel use different names."
+  },
+  {
+   "id": "experimental_evidence_codes",
+   "status": "accepted",
+   "label_en": "experimental evidence codes",
+   "label_es": "códigos de evidencia experimental",
+   "candidate_names": [
+    "experimental evidence codes"
+   ],
+   "canonical_name": "experimental evidence codes",
+   "top_category": "data",
+   "definition_en": "The GO evidence codes that count as experimental: evidence_codes.EXPERIMENTAL (13), cited and never retyped.",
+   "external_match": "Evidence and Conclusion Ontology: experimental evidence",
+   "current_names": [
+    {
+     "where": "code",
+     "names": [
+      "EXPERIMENTAL (13)"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "5 códigos"
+     ]
+    },
+    {
+     "where": "evaluation docs",
+     "names": [
+      "6"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "CODES (13 retecleados)"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "truth evidence codes"
+   ],
+   "naming_conflict": "5, 6 and 13 codes in three places; six strict codes in the strata against thirteen in the truth."
+  },
+  {
+   "id": "evidence_channel",
+   "status": "accepted",
+   "label_en": "evidence channel",
+   "label_es": "canal de evidencia",
+   "candidate_names": [
+    "evidence channel"
+   ],
+   "canonical_name": "evidence channel",
+   "top_category": "data",
+   "definition_en": "The declared class of the evidence of a GOA row in a cut (ADR-D59). Read on a donated annotation, it is the transfer channel the literature ladder names in its donor policy.",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "evidence_channel_table"
+     ]
+    },
+    {
+     "where": "ADR-D59",
+     "names": [
+      "evidence channel"
+     ]
+    },
+    {
+     "where": "notes",
+     "names": [
+      "canal = dimensión de embedding"
+     ]
+    },
+    {
+     "where": "literature ladder",
+     "names": [
+      "transfer channel"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "channel_mask"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted API fields",
+     "names": [
+      "evidence_channels"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted column",
+     "names": [
+      "protein_go_annotation.evidence_channel"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted check and index",
+     "names": [
+      "ck_pga_evidence_channel",
+      "ix_pga_set_evidence_channel"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted result and event key of load_cut_photo and load_goa_annotations",
+     "names": [
+      "rows_given_a_channel"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted job event",
+     "names": [
+      "load_cut_photo.channels"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted temporary table, dropped at the end of the statements",
+     "names": [
+      "photo_electronic_keys"
+     ]
+    },
+    {
+     "where": "PROTEA #1343, the evidence channel stored at photo load, accepted code names",
+     "names": [
+      "STORE_CHANNELS",
+      "store_channels",
+      "RAISE_WORK_MEM",
+      "ANNOTATION_CHANNEL_CHECK",
+      "CHANNEL_NAMES"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of EvidenceChannelEmptyGoRef in protea/infrastructure/orm/models/annotation/evidence_channel.py",
+     "names": [
+      "evidence_channel_empty_go_ref"
+     ]
+    },
+    {
+     "where": "PROTEA #1360, the channel column is schema only and a job fills it while the store runs, accepted operation",
+     "names": [
+      "store_evidence_channels"
+     ]
+    },
+    {
+     "where": "PROTEA #1360, the channel column is schema only and a job fills it while the store runs, accepted payload keys of store_evidence_channels",
+     "names": [
+      "annotation_set_id",
+      "ids_per_batch",
+      "batches_per_job"
+     ]
+    },
+    {
+     "where": "PROTEA #1360, the channel column is schema only and a job fills it while the store runs, accepted columns of cut_photo, how far a photo's set is filled and when it was completed",
+     "names": [
+      "cut_photo.evidence_channels_stored_through",
+      "cut_photo.evidence_channels_stored_at",
+      "evidence_channels_stored_through",
+      "evidence_channels_stored_at"
+     ]
+    },
+    {
+     "where": "PROTEA #1360, the channel column is schema only and a job fills it while the store runs, accepted job events of store_evidence_channels",
+     "names": [
+      "store_evidence_channels.set_started",
+      "store_evidence_channels.progress",
+      "store_evidence_channels.set_complete",
+      "store_evidence_channels.waiting",
+      "store_evidence_channels.check_validated",
+      "store_evidence_channels.index_dropped",
+      "store_evidence_channels.index_built",
+      "store_evidence_channels.done"
+     ]
+    },
+    {
+     "where": "PROTEA #1360, the channel column is schema only and a job fills it while the store runs, accepted result keys of store_evidence_channels",
+     "names": [
+      "batches",
+      "rows_given_a_channel",
+      "sets_completed",
+      "sets_left",
+      "check",
+      "index"
+     ]
+    }
+   ],
+   "naming_conflict": "In the notes a channel is an embedding dimension; absent from the user interface and the glossary."
+  },
+  {
+   "id": "target_population",
+   "status": "accepted",
+   "label_en": "target population",
+   "label_es": "población objetivo",
+   "candidate_names": [
+    "target population"
+   ],
+   "canonical_name": "target population",
+   "top_category": "data",
+   "definition_en": "The declared rule and the list of proteins a window scores; a query set is only the stored list. A toy window scores a window sample of its parent window's targets.",
+   "current_names": [
+    {
+     "where": "ADR-D60",
+     "names": [
+      "superset_at_t0"
+     ]
+    },
+    {
+     "where": "ORM",
+     "names": [
+      "query set"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "objetivos",
+      "dianas"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "consultas"
+     ]
+    },
+    {
+     "where": "docs",
+     "names": [
+      "test set",
+      "delta"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "window_sample",
+      "target_query_set_id"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a window's population",
+     "names": [
+      "toy sample of N targets",
+      "N targets"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_swissprot_release.py",
+     "names": [
+      "load_swissprot_release"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_evaluation_targets.py",
+     "names": [
+      "export_evaluation_targets"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/declare_query_set_provenance.py",
+     "names": [
+      "declare_query_set_provenance"
+     ]
+    },
+    {
+     "where": "PROTEA, the tables of QuerySet and QuerySetEntry in protea/infrastructure/orm/models/query/query_set.py",
+     "names": [
+      "query_set",
+      "query_set_entry"
+     ]
+    },
+    {
+     "where": "PROTEA, the tables of SwissProtRelease and SwissProtMembership in protea/infrastructure/orm/models/protein/swissprot_release.py",
+     "names": [
+      "swissprot_release",
+      "swissprot_membership"
+     ]
+    }
+   ],
+   "naming_conflict": "Seven names; the exam populations of the laboratory are another concept."
+  },
+  {
+   "id": "donor_set",
+   "status": "accepted",
+   "label_en": "donor set",
+   "label_es": "conjunto donante",
+   "candidate_names": [
+    "donor set"
+   ],
+   "canonical_name": "donor set",
+   "top_category": "data",
+   "definition_en": "The members of the photo whose t0 annotations may be transferred, with their evidence rule; counts are read from records. The literature ladder declares it as a set of photo members and names it in the donor policy.",
+   "current_names": [
+    {
+     "where": "panel",
+     "names": [
+      "donantes 142.476 y 142.502"
+     ]
+    },
+    {
+     "where": "count map",
+     "names": [
+      "miembros de verdad"
+     ]
+    },
+    {
+     "where": "ADR-D41",
+     "names": [
+      "reference pool"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "banco de B0"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "photo_members"
+     ]
+    },
+    {
+     "where": "protea-contracts, accepted names",
+     "names": [
+      "donor_set_id"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted API fields",
+     "names": [
+      "donor_set"
+     ]
+    }
+   ],
+   "naming_conflict": "Donors, reference and bank are mixed up; the counts are typed in two ways."
+  },
+  {
+   "id": "embedding_configuration",
+   "status": "accepted",
+   "label_en": "embedding configuration",
+   "label_es": "configuración de embedding",
+   "candidate_names": [
+    "embedding configuration"
+   ],
+   "canonical_name": "embedding configuration",
+   "top_category": "data",
+   "definition_en": "A protein language model with the layers, pooling, normalisation and precision its vectors are computed with, identified by an id derived from that recipe: the vectors of one configuration make one space.",
+   "current_names": [
+    {
+     "where": "PROTEA, the operations defined in protea/core/operations/compute_embeddings.py",
+     "names": [
+      "compute_embeddings",
+      "compute_embeddings_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/store_embeddings.py",
+     "names": [
+      "store_embeddings"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/measure_embedding_magnitude.py",
+     "names": [
+      "measure_embedding_magnitude"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/count_backend_parameters.py",
+     "names": [
+      "count_backend_parameters"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/apply_learned_encoder.py",
+     "names": [
+      "apply_learned_encoder"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of EmbeddingConfig in protea/infrastructure/orm/models/embedding/embedding_config.py",
+     "names": [
+      "embedding_config"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of SequenceEmbedding in protea/infrastructure/orm/models/embedding/sequence_embedding.py",
+     "names": [
+      "sequence_embedding"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted field of the annotate tool's configuration route (on the nearest neighbour card until version 0.2.10)",
+     "names": [
+      "embedding_config"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "embedding_bank",
+   "status": "accepted",
+   "label_en": "embedding bank",
+   "label_es": "banco de embeddings",
+   "candidate_names": [
+    "embedding bank"
+   ],
+   "canonical_name": "embedding bank",
+   "top_category": "data",
+   "definition_en": "The vectors of one embedding configuration, stored per member of a photo and verified by a manifest (ADR-D62).",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "embedding_bank"
+     ]
+    },
+    {
+     "where": "ADR-D60",
+     "names": [
+      "reference bank"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "banco corto = tanda de prueba"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted code names",
+     "names": [
+      "protea.core.embedding_bank.build.write_population",
+      "protea.core.embedding_bank.build.write_bank_manifest"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_embedding_bank.py",
+     "names": [
+      "load_embedding_bank"
+     ]
+    }
+   ],
+   "naming_conflict": "Bank names representations, donor sets and trial batches."
+  },
+  {
+   "id": "lexicon_bank",
+   "status": "accepted",
+   "label_en": "lexicon bank",
+   "label_es": "banco del léxico",
+   "candidate_names": [
+    "lexicon bank"
+   ],
+   "canonical_name": "lexicon bank",
+   "top_category": "data",
+   "definition_en": "The segmental lexicon's segmentation of the members of a photo into spans of themes, stored per member and verified by a manifest (ADR-D63).",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "lexicon_bank"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted stage vocabulary",
+     "names": [
+      "pilot",
+      "lexicon/<name>/pilot-<run>.json"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arguments of lexicon_bank.sh",
+     "names": [
+      "SHARDS",
+      "JOB_MINUTES",
+      "cut"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted lexicon bank flags",
+     "names": [
+      "--passes"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted success lines",
+     "names": [
+      "LEXICON_BANK_COMPLETE <name> sha256 <sha>"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted keys of lexicon-bank.json",
+     "names": [
+      "passes.cut.segments"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted keys of the pilot's record",
+     "names": [
+      "pass",
+      "population",
+      "slice_residues",
+      "budget",
+      "environment",
+      "measured",
+      "shard",
+      "sequences",
+      "residues",
+      "segments",
+      "mean_length",
+      "seconds",
+      "sequences_per_second",
+      "residues_per_second",
+      "projection",
+      "hours",
+      "job_minutes",
+      "shard_seconds",
+      "ranges",
+      "first",
+      "last",
+      "minutes"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted code names",
+     "names": [
+      "protea.core.lexicon_bank.build.pilot_pass",
+      "project",
+      "PILOT_SLICE_RESIDUES"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted mode of lexicon_bank.sh and of protea.core.lexicon_bank.build, with its positional argument and its options",
+     "names": [
+      "replan",
+      "PLAN_JSON",
+      "--plan",
+      "--job-minutes"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted option of the pilot",
+     "names": [
+      "--stop-after"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted files, and the line of one range in a ranges file",
+     "names": [
+      "lexicon/<name>/replan-<run>.json",
+      "lexicon/<name>/ranges-<run>.txt",
+      "FIRST LAST MINUTES"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted keys of the pilot's record",
+     "names": [
+      "placement",
+      "placement.slices",
+      "placement.rules",
+      "measured[].placement",
+      "measured[].placement.rule",
+      "measured[].placement.target_length",
+      "measured[].placement.stretch",
+      "measured[].placement.stretch_projected_seconds",
+      "measured[].placement.interpolated_residues_per_second",
+      "stopped_for_time",
+      "ranges_file",
+      "ranges_file.file",
+      "ranges_file.sha256",
+      "ranges_file.ranges"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted rules of a slice's placement",
+     "names": [
+      "first shard",
+      "last shard",
+      "log-length grid",
+      "largest projected stretch",
+      "every shard"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted keys of the replan's record",
+     "names": [
+      "plan",
+      "plan.file",
+      "plan.sha256",
+      "plan.pass",
+      "plan.run_id",
+      "shards_written",
+      "shards_left",
+      "written_hours",
+      "plan_ranges",
+      "plan_ranges[].first",
+      "plan_ranges[].last",
+      "plan_ranges[].minutes",
+      "plan_ranges[].shards",
+      "plan_ranges[].written",
+      "plan_ranges[].actual_seconds",
+      "plan_ranges[].projected_seconds",
+      "plan_ranges[].actual_over_projected",
+      "plan_ranges[].runs",
+      "plan_actual_over_projected",
+      "rate_points",
+      "rate_points.slices",
+      "rate_points.shards",
+      "projection",
+      "measured",
+      "ranges_file"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted module and its code names",
+     "names": [
+      "protea.core.lexicon_bank.plan",
+      "place_slices",
+      "grid_slices",
+      "refinement_slice",
+      "rate_curve",
+      "group_ranges",
+      "compare_ranges",
+      "replan",
+      "ranges_text",
+      "mean_length",
+      "SLOWEST_MARGIN"
+     ]
+    },
+    {
+     "where": "PROTEA #1346, the cut pilot by length, accepted code name of protea.core.lexicon_bank.build",
+     "names": [
+      "replan_pass"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_lexicon_bank.py",
+     "names": [
+      "load_lexicon_bank"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "spread"
+   ]
+  },
+  {
+   "id": "stratum",
+   "status": "accepted",
+   "label_en": "stratum",
+   "label_es": "estrato",
+   "candidate_names": [
+    "stratum"
+   ],
+   "canonical_name": "stratum",
+   "top_category": "data",
+   "definition_en": "A point on declared axes, one band of each.",
+   "current_names": [
+    {
+     "where": "user interface",
+     "names": [
+      "identidad del brazo"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/stratify_evaluation.py",
+     "names": [
+      "stratify_evaluation"
+     ]
+    }
+   ],
+   "naming_conflict": "Two schemes for the same axes; band is also a window and an interval; identity per method or per target."
+  },
+  {
+   "id": "band",
+   "status": "accepted",
+   "label_en": "band",
+   "label_es": "banda",
+   "candidate_names": [
+    "band"
+   ],
+   "canonical_name": "band",
+   "top_category": "data",
+   "definition_en": "An interval of one axis under a single scheme, such as a length band or an identity band.",
+   "current_names": [
+    {
+     "where": "strata.py",
+     "names": [
+      "<=512..>2048; none",
+      "<=30",
+      "30-60"
+     ]
+    },
+    {
+     "where": "panel and laboratory",
+     "names": [
+      "<100..>=2000; <30..>=99"
+     ]
+    },
+    {
+     "where": "band_registry",
+     "names": [
+      "banda = ventana"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "closest_identity",
+   "status": "accepted",
+   "label_en": "closest identity",
+   "label_es": "identidad más cercana",
+   "candidate_names": [
+    "closest identity"
+   ],
+   "canonical_name": "closest identity",
+   "top_category": "data",
+   "definition_en": "The identity of a target to the closest protein whose function was measured when the window opened, taken from the homology table of the cut; not rung 2a's top-hit identity, which is a method.",
+   "external_match": "MMseqs2: fident",
+   "current_names": [
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/place_window_targets.py",
+     "names": [
+      "place_window_targets"
+     ]
+    },
+    {
+     "where": "PROTEA, the tables of WindowPlacement and WindowPlacementTarget in protea/infrastructure/orm/models/annotation/window_placement.py",
+     "names": [
+      "window_placement",
+      "window_placement_target"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "nearest experimental donor identity"
+   ]
+  },
+  {
+   "id": "method",
+   "status": "accepted",
+   "label_en": "method",
+   "label_es": "método",
+   "candidate_names": [
+    "method"
+   ],
+   "canonical_name": "method",
+   "top_category": "component",
+   "definition_en": "A PROTEA method row: family, semantic code, instance cut and recipe, with an id derived from its specification.",
+   "external_match": "W3C PROV-O: prov:Plan",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "method"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "fam-perm",
+      "propias-ord"
+     ]
+    },
+    {
+     "where": "ingestion",
+     "names": [
+      "arm"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "receta"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted store layout",
+     "names": [
+      "method-evidence/<method>/<window>/<sha256>.parquet"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted field names of a method's receipt",
+     "names": [
+      "method",
+      "family",
+      "instance",
+      "runtime",
+      "explains"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code name of a prediction set's receipt",
+     "names": [
+      "lib/receipt.ts"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), names accepted on 2026-11-30 (route question Q13): the runtime image tagged by revision, the bundle's compartment, the three verbs, the run with its alias and the parity check",
+     "names": [
+      "method-runtime",
+      "protea-method-runtime:<revision>",
+      "method_bundle",
+      "describe",
+      "build",
+      "predict",
+      "run_method",
+      "run_lab_method",
+      "check_method_parity"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted operation, on the queue protea.training",
+     "names": [
+      "build_method_bundle"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted payload fields of build_method_bundle (inputs, each with path, uri, sha256 and refs)",
+     "names": [
+      "method_code",
+      "inputs",
+      "path"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted keys of build_method_bundle's result",
+     "names": [
+      "bundle_sha256",
+      "compartment",
+      "inputs_manifest_sha256",
+      "compartment_found"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted job events of build_method_bundle (fields bytes, bundle_sha256 and the result)",
+     "names": [
+      "build_method_bundle.fetching",
+      "build_method_bundle.inputs",
+      "build_method_bundle.built",
+      "build_method_bundle.storing",
+      "build_method_bundle.done"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted error code",
+     "names": [
+      "BundleRefused"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted pin role of a method's bundle, and the existing weights kind it pins (ADR-D54)",
+     "names": [
+      "bundle",
+      "method_bundle"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted rule of an image-run method's code, the native code plus the suffix the author confirmed",
+     "names": [
+      "<code>-container"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted weights row of a bundle, its name (the method's short name) and its meta key",
+     "names": [
+      "<code>-<release>",
+      "files"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted store layout of a bundle's compartment, without a method id level, as the author confirmed",
+     "names": [
+      "methods/<family>/<code>/bundle/<bundle_sha256>/"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted files of a bundle and of its inputs folder",
+     "names": [
+      "MANIFEST.json",
+      "SHA256SUMS",
+      "inputs.json",
+      "manifest.json"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted keys of the runtime's documents (describe, MANIFEST.json, inputs.json and the predict record)",
+     "names": [
+      "contract_version",
+      "size",
+      "about",
+      "methods",
+      "resources",
+      "device",
+      "determinism",
+      "output",
+      "columns",
+      "score_significant_digits",
+      "bundle",
+      "queries",
+      "queries.read",
+      "queries.with_rows"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted value of determinism (the device takes an operation's resource values, cpu and gpu)",
+     "names": [
+      "same-bytes"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted command line of the runtime, its flags and its refusal line",
+     "names": [
+      "python -m protea.core.method_runtime",
+      "--method",
+      "--bundle",
+      "--inputs",
+      "--out",
+      "--method_id",
+      "<verb>: refused: <reason>"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted exit statuses of the runtime: 0 done, 1 refused, 2 a call it does not take",
+     "names": [
+      "0",
+      "1",
+      "2"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted modules",
+     "names": [
+      "protea.core.method_runtime",
+      "protea.core.method_runtime.contract",
+      "protea.core.method_runtime.methods",
+      "protea.core.method_runtime.bundle",
+      "protea.core.method_runtime.verbs",
+      "protea.core.method_runtime.__main__",
+      "protea.core.operations.build_method_bundle"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted code names of protea.core.method_runtime",
+     "names": [
+      "CONTRACT_VERSION",
+      "PREDICTION_COLUMNS",
+      "RUNTIME_PACKAGES",
+      "DECLARED",
+      "DeclaredInput",
+      "Device",
+      "MethodDeclaration",
+      "PredictionRow",
+      "Predictor",
+      "declaration",
+      "INPUTS_FILE",
+      "INPUTS_MANIFEST",
+      "LINES_FILE",
+      "MANIFEST_FILE",
+      "RESERVED",
+      "BundleInput",
+      "InputsManifest",
+      "VerifiedBundle",
+      "build_bundle",
+      "checked_path",
+      "checked_reference",
+      "checked_sha256",
+      "compartment",
+      "manifest_lines",
+      "read_inputs_manifest",
+      "verify_bundle",
+      "write_inputs_manifest",
+      "ASPECTS",
+      "SAME_BYTES",
+      "describe_document",
+      "read_queries",
+      "main"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted code names of the operation build_method_bundle",
+     "names": [
+      "BUNDLE_ROLE",
+      "KIND",
+      "PHOTO_REFERENCE",
+      "BuildMethodBundleOperation",
+      "BuildMethodBundlePayload",
+      "BundleInputPayload",
+      "resolve_window",
+      "with_registered_weights",
+      "date_inputs",
+      "latest_corpus",
+      "fitting_windows",
+      "fetch_inputs",
+      "refuse_a_second_method",
+      "store_bundle",
+      "weights_info",
+      "method_spec"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted code names of the evaluator's guard, which dates every reference a method reads",
+     "names": [
+      "ReachedCorpus",
+      "reached_corpus"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted script that builds the runtime image, and its arguments",
+     "names": [
+      "deploy/method_runtime/build_image.sh",
+      "<revision> [<record folder>]"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted environment variable and build arguments of the runtime image",
+     "names": [
+      "TORCH_CUDA",
+      "PROTEA_REVISION",
+      "TORCH_VERSION"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted record of the image's build and its keys (beside digest, host, image, image_id and revision, already in use)",
+     "names": [
+      "method-runtime-<commit>.json",
+      "built_at",
+      "protea_method_ref",
+      "torch",
+      "tree"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted page of the documentation that states the contract",
+     "names": [
+      "architecture/method-interface"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), existing names it reuses with the same meaning, in develop or in the model",
+     "names": [
+      "cpu",
+      "gpu",
+      "bytes",
+      "rows",
+      "container",
+      "fit",
+      "annotation_set:<uuid>",
+      "evaluation_set:<uuid>",
+      "model_weights:<uuid>",
+      "cut_photo:<uuid>",
+      "refs",
+      "evaluation_set_id",
+      "recipe",
+      "uri",
+      "sha256",
+      "method_id",
+      "method",
+      "model_weights_id",
+      "trained_on_annotation_set_id",
+      "training_windows",
+      "instance",
+      "instance.release",
+      "instance.ontology_snapshot_id",
+      "code",
+      "family",
+      "runtime",
+      "explains",
+      "code_revision",
+      "sibling_revisions",
+      "environment",
+      "environment.software",
+      "environment.card",
+      "environment.host",
+      "name",
+      "cut",
+      "query_file",
+      "predictions",
+      "predictions.sha256",
+      "--query_file",
+      "--output",
+      "go_id",
+      "aspect",
+      "score",
+      "PROTEA_CODE_REVISION",
+      "PROTEA_METHOD_REF",
+      "LeakageRefusal",
+      "operation.method_scratch_dir",
+      "operation.method_bundle_root",
+      "org.opencontainers.image.revision"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/ingest_method_predictions.py",
+     "names": [
+      "ingest_method_predictions"
+     ]
+    },
+    {
+     "where": "PROTEA, the tables of MethodPin and MethodTrainingWindow in protea/infrastructure/orm/models/method/method.py",
+     "names": [
+      "method_pin",
+      "method_training_window"
+     ]
+    }
+   ],
+   "naming_conflict": "The panel uses its own ids; recipe names parameters and the October method."
+  },
+  {
+   "id": "method_family",
+   "status": "accepted",
+   "label_en": "method family",
+   "label_es": "familia de métodos",
+   "candidate_names": [
+    "method family"
+   ],
+   "canonical_name": "method family",
+   "top_category": "component",
+   "definition_en": "One of three: explainable-units, embedding-reranker or world-model (ADR-D60); baselines carry their family. A method that combines families belongs to the family of its own kind (the author, 2026-11-28): the reranker over sources, a set of trees, to embedding-reranker; the set-attention reader to world-model.",
+   "values": [
+    "explainable-units",
+    "embedding-reranker",
+    "world-model"
+   ],
+   "current_names": [
+    {
+     "where": "code",
+     "names": [
+      "families.py (3)"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "cuatro valores"
+     ]
+    },
+    {
+     "where": "author",
+     "names": [
+      "3 brazos"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "PLM family",
+      "feature families"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for the family of a rung's method",
+     "names": [
+      "{family} family"
+     ]
+    }
+   ],
+   "naming_conflict": "The panel shows four families; the user interface calls PLM lines and feature groups families."
+  },
+  {
+   "id": "model_weights",
+   "status": "accepted",
+   "label_en": "model weights",
+   "label_es": "pesos del modelo",
+   "candidate_names": [
+    "model weights"
+   ],
+   "canonical_name": "model weights",
+   "top_category": "data",
+   "definition_en": "A registered file of fitted parameters (a lexicon, a calibration, a declared threshold, a method's bundle), identified by its kind and sha256 and pinned by the methods that read it (ADR-D54).",
+   "current_names": [
+    {
+     "where": "PROTEA, the table of ModelWeights in protea/infrastructure/orm/models/embedding/model_weights.py (on the declared threshold card until version 0.2.10)",
+     "names": [
+      "model_weights"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "arm",
+   "status": "accepted",
+   "label_en": "arm",
+   "label_es": "configuración evaluada",
+   "candidate_names": [
+    "arm"
+   ],
+   "canonical_name": "arm",
+   "top_category": "data",
+   "definition_en": "One evaluated configuration within an exploration; never a family nor a method.",
+   "current_names": [
+    {
+     "where": "ADR-D60",
+     "names": [
+      "arm"
+     ]
+    },
+    {
+     "where": "ingestion",
+     "names": [
+      "register an arm"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "189 brazos"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "arms stratified"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted keys of an applied set's meta",
+     "names": [
+      "input_identities",
+      "input_sets"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "window_fields.prediction_set_row",
+      "refuse_other_arms"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "WindowArmsDiffer"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted column of the results table",
+     "names": [
+      "arm"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code names of an arm's name",
+     "names": [
+      "ARM_SEPARATOR",
+      "donorFactors"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/register_ingested_method.py",
+     "names": [
+      "register_ingested_method"
+     ]
+    }
+   ],
+   "naming_conflict": "Arm names a configuration, a method and a family."
+  },
+  {
+   "id": "annotation_source",
+   "status": "accepted",
+   "label_en": "annotation source",
+   "label_es": "fuente de anotaciones",
+   "candidate_names": [
+    "annotation source"
+   ],
+   "canonical_name": "annotation source",
+   "top_category": "data",
+   "definition_en": "A data origin of GO annotations, such as GOA or QuickGO.",
+   "examples": [
+    "GOA",
+    "QuickGO"
+   ],
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "source goa",
+      "quickgo"
+     ]
+    },
+    {
+     "where": "satellite",
+     "names": [
+      "protea-sources"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "source",
+   "status": "accepted",
+   "label_en": "source",
+   "label_es": "fuente",
+   "candidate_names": [
+    "source"
+   ],
+   "canonical_name": "source",
+   "top_category": "data",
+   "definition_en": "A component of a family that feeds a combiner.",
+   "current_names": [
+    {
+     "where": "count map",
+     "names": [
+      "first source"
+     ]
+    },
+    {
+     "where": "ADR-D65, merged (PROTEA c3107993, status Proposed)",
+     "names": [
+      "explainable sources"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "evidence source"
+   ],
+   "naming_conflict": "A data origin and a component of a family share the word."
+  },
+  {
+   "id": "segmental_lexicon",
+   "status": "accepted",
+   "label_en": "segmental lexicon",
+   "label_es": "léxico segmental",
+   "candidate_names": [
+    "segmental lexicon"
+   ],
+   "canonical_name": "segmental lexicon",
+   "top_category": "component",
+   "definition_en": "A model learned without labels that cuts each sequence into spans of themes; the themes are its units.",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "lexicon",
+      "lexico-93k",
+      "lexico-final"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "Mapa de temas"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "léxico"
+     ]
+    },
+    {
+     "where": "Sphinx",
+     "names": [
+      "una mención"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind lexicon",
+     "names": [
+      "Segmental lexicon"
+     ]
+    }
+   ],
+   "naming_conflict": "Spanish words inside shared identifiers; absent from the docs and the glossary."
+  },
+  {
+   "id": "theme",
+   "status": "accepted",
+   "label_en": "theme",
+   "label_es": "tema",
+   "candidate_names": [
+    "theme"
+   ],
+   "canonical_name": "theme",
+   "top_category": "data",
+   "definition_en": "One unit of a segmental lexicon: a profile learned without labels, whose hits are the spans the lexicon cuts a sequence into.",
+   "current_names": [
+    {
+     "where": "laboratory",
+     "names": [
+      "temas"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "residue_vocabulary",
+   "status": "accepted",
+   "label_en": "residue vocabulary",
+   "label_es": "vocabulario de residuos",
+   "candidate_names": [
+    "residue vocabulary"
+   ],
+   "canonical_name": "residue vocabulary",
+   "top_category": "component",
+   "definition_en": "A frozen sparse dictionary over a protein language model's residue states that gives every residue of a sequence a code (ADR-D51), with the populations its exams read (ADR-D57); both records are deferred.",
+   "current_names": [
+    {
+     "where": "PROTEA, the operations defined in protea/core/operations/encode_residue_vocabulary.py",
+     "names": [
+      "encode_residue_vocabulary",
+      "encode_residue_vocabulary_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/upload_residue_shard.py",
+     "names": [
+      "upload_residue_shard"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/store_residue_codes.py",
+     "names": [
+      "store_residue_codes"
+     ]
+    },
+    {
+     "where": "PROTEA, the operations defined in protea/core/operations/encode_residue_sparse.py",
+     "names": [
+      "encode_residue_sparse",
+      "encode_residue_sparse_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/declare_exam_population.py",
+     "names": [
+      "declare_exam_population"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ResidueCode in protea/infrastructure/orm/models/embedding/residue_code.py",
+     "names": [
+      "residue_code"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "segment_family",
+   "status": "accepted",
+   "label_en": "segment family",
+   "label_es": "familia de tramos",
+   "candidate_names": [
+    "segment family"
+   ],
+   "canonical_name": "segment family",
+   "top_category": "data",
+   "definition_en": "A group of own spans joined by residue homology with MMseqs2; never shortened to family.",
+   "values": [
+    "strict",
+    "permissive"
+   ],
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "segment_families"
+     ]
+    },
+    {
+     "where": "port",
+     "names": [
+      "familias_tramos.py"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "fam-perm",
+      "fam-estr"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_segment_families.py",
+     "names": [
+      "load_segment_families"
+     ]
+    }
+   ],
+   "naming_conflict": "Shortened to family, it clashes with method family; zero mentions in the docs."
+  },
+  {
+   "id": "count_map",
+   "status": "accepted",
+   "label_en": "count map",
+   "label_es": "mapa de conteos",
+   "candidate_names": [
+    "count map"
+   ],
+   "canonical_name": "count map",
+   "top_category": "method",
+   "definition_en": "Per aspect, counts of GO terms per unit at t0, p = (K + m pi) / (N + m), read for the targets with a witness.",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "count_map",
+      "run_count_map"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "count_map"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted method code suffixes",
+     "names": [
+      "-accession",
+      "-grid"
+     ]
+    },
+    {
+     "where": "port",
+     "names": [
+      "mapa_cuentas.py"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "Mapa de familias",
+      "Mapa de temas"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted record vocabulary",
+     "names": [
+      "rows_past_rank_100"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted recipe keys",
+     "names": [
+      "floor"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, existing script of the reader of recall beyond rank",
+     "names": [
+      "scripts/count_map_recall_beyond_rank.py"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, existing record keys of the reader of recall beyond rank",
+     "names": [
+      "prediction_set_id",
+      "evaluation_set_id",
+      "limit_per_entry",
+      "rows",
+      "rank",
+      "recall",
+      "nk",
+      "lk",
+      "pk",
+      "all",
+      "true_pairs",
+      "within_rank",
+      "past_rank",
+      "missed",
+      "recall_within_rank",
+      "recall_at_the_floor",
+      "recall_past_rank"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind count_map",
+     "names": [
+      "Count map"
+     ]
+    }
+   ],
+   "naming_conflict": "The panel names it after its units; the docs are silent; its ADRs are unmerged.",
+   "ladder_order": 160,
+   "ladder_position": "12a",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "world_model",
+   "status": "accepted",
+   "label_en": "world model",
+   "label_es": "modelo del mundo",
+   "candidate_names": [
+    "world model"
+   ],
+   "canonical_name": "world model",
+   "top_category": "method_family",
+   "definition_en": "The world-model family: a JEPA predictor of the future state of knowledge; SF-JEPA only as the name of the laboratory code.",
+   "current_names": [
+    {
+     "where": "code",
+     "names": [
+      "world-model"
+     ]
+    },
+    {
+     "where": "user interface",
+     "names": [
+      "World model"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "SF-JEPA",
+      "un único modelo del mundo"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_gate_bundle.py",
+     "names": [
+      "export_gate_bundle"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "knowledge world model"
+   ],
+   "naming_conflict": "SF-JEPA, JEPA and world model are used as synonyms."
+  },
+  {
+   "id": "knowledge_transition",
+   "status": "accepted",
+   "label_en": "knowledge transition",
+   "label_es": "transición de conocimiento",
+   "candidate_names": [
+    "knowledge transition"
+   ],
+   "canonical_name": "knowledge transition",
+   "top_category": "data",
+   "definition_en": "The change of the annotations of a protein between two releases (ADR-D56).",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "transitions dataset"
+     ]
+    },
+    {
+     "where": "notes",
+     "names": [
+      "transición"
+     ]
+    },
+    {
+     "where": "glossary",
+     "names": [
+      "transición de estado de un Job"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/analyze_annotation_evolution.py",
+     "names": [
+      "analyze_annotation_evolution"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_transitions_dataset.py",
+     "names": [
+      "export_transitions_dataset"
+     ]
+    }
+   ],
+   "naming_conflict": "The same word names state changes of jobs."
+  },
+  {
+   "id": "prediction_set",
+   "status": "accepted",
+   "label_en": "prediction set",
+   "label_es": "conjunto de predicciones",
+   "candidate_names": [
+    "prediction set"
+   ],
+   "canonical_name": "prediction set",
+   "top_category": "data",
+   "definition_en": "The predictions one run of a method wrote for one population, a score per protein and GO term, with the method, the configuration and the job that wrote them: what the evaluator reads.",
+   "current_names": [
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/summarize_prediction_sets.py",
+     "names": [
+      "summarize_prediction_sets"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of PredictionSet in protea/infrastructure/orm/models/embedding/prediction_set.py",
+     "names": [
+      "prediction_set"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of GOPrediction in protea/infrastructure/orm/models/embedding/go_prediction.py",
+     "names": [
+      "go_prediction"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of PredictionScore in protea/infrastructure/orm/models/embedding/prediction_score.py",
+     "names": [
+      "prediction_score"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of PredictionSetProtein in protea/infrastructure/orm/models/embedding/prediction_set_protein.py",
+     "names": [
+      "prediction_set_protein"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted input label of the delivered set (on the coverage guarantee card until version 0.2.10)",
+     "names": [
+      "prediction_set"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "prediction_explanation",
+   "status": "accepted",
+   "label_en": "prediction explanation",
+   "label_es": "explicación de predicción",
+   "candidate_names": [
+    "prediction explanation"
+   ],
+   "canonical_name": "prediction explanation",
+   "top_category": "data",
+   "definition_en": "Why a GO term was predicted for a protein, with a type declared per family and checkable against stored data.",
+   "external_match": "W3C PROV-O: prov:wasDerivedFrom",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "prediction_explanation"
+     ]
+    },
+    {
+     "where": "count map",
+     "names": [
+      "witness"
+     ]
+    },
+    {
+     "where": "web",
+     "names": [
+      "Explain = ayuda"
+     ]
+    },
+    {
+     "where": "API",
+     "names": [
+      "sin ruta"
+     ]
+    }
+   ],
+   "naming_conflict": "Stored but not readable; Explain on the web is help text.",
+   "review_note": "The re-scoring of 2026-11-20 found that the per-protein route GET /v1/embeddings/prediction-sets/{set_id}/proteins/{accession} serves the kNN donor; whether it also serves prediction_explanation rows is not checked yet."
+  },
+  {
+   "id": "weighted_micro_f_measure",
+   "status": "accepted",
+   "label_en": "weighted micro F-measure",
+   "label_es": "medida F micro ponderada",
+   "candidate_names": [
+    "weighted micro F-measure"
+   ],
+   "canonical_name": "weighted micro F-measure",
+   "top_category": "data",
+   "definition_en": "The micro-averaged F-measure with each GO term weighted by its information accretion: the platform's headline, always named by its field, f_micro_w.",
+   "external_match": "CAFA-evaluator: weighted F",
+   "current_names": [
+    {
+     "where": "API",
+     "names": [
+      "f_micro_w"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "f_micro_w"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/run_cafa_evaluation.py",
+     "names": [
+      "run_cafa_evaluation"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/audit_per_protein_artifacts.py",
+     "names": [
+      "audit_per_protein_artifacts"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of EvaluationResult in protea/infrastructure/orm/models/annotation/evaluation_result.py",
+     "names": [
+      "evaluation_result"
+     ]
+    }
+   ],
+   "naming_conflict": "Weighted Fmax names two measures; the headline of the panel differs from the platform's."
+  },
+  {
+   "id": "weighted_maximum_f_measure",
+   "status": "accepted",
+   "label_en": "weighted maximum F-measure",
+   "label_es": "medida F máxima ponderada",
+   "candidate_names": [
+    "weighted maximum F-measure"
+   ],
+   "canonical_name": "weighted maximum F-measure",
+   "top_category": "data",
+   "definition_en": "The protein-centred maximum F-measure over thresholds that cafaeval computes, with each GO term weighted by its information accretion; always named by its field, fmax_w.",
+   "external_match": "CAFA-evaluator: weighted F",
+   "current_names": [
+    {
+     "where": "PROTEA and cafaeval, the field, recorded in the naming round of 2026-11-30",
+     "names": [
+      "fmax_w"
+     ]
+    },
+    {
+     "where": "writer",
+     "names": [
+      "fmax_w = f_w"
+     ]
+    },
+    {
+     "where": "panel",
+     "names": [
+      "Fmax ponderada (= fmax_w)"
+     ]
+    },
+    {
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted options of scripts/bootstrap_fmax_ci.py, which reads a result's files through the API",
+     "names": [
+      "--api",
+      "--evaluation-set-id"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/run_cafa_evaluation.py",
+     "names": [
+      "run_cafa_evaluation"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of EvaluationResult in protea/infrastructure/orm/models/annotation/evaluation_result.py",
+     "names": [
+      "evaluation_result"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "f_w"
+   ]
+  },
+  {
+   "id": "exploration",
+   "status": "accepted",
+   "label_en": "exploration",
+   "label_es": "exploración",
+   "candidate_names": [
+    "exploration"
+   ],
+   "canonical_name": "exploration",
+   "top_category": "activity",
+   "definition_en": "The record of an evaluated hypothesis: frozen rules, configurations, report, review and decision (ADR-D55).",
+   "external_match": "W3C PROV-O: prov:Activity",
+   "current_names": [
+    {
+     "where": "ORM",
+     "names": [
+      "exploration"
+     ]
+    },
+    {
+     "where": "ORM",
+     "names": [
+      "experiment_run"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "ficha"
+     ]
+    },
+    {
+     "where": "reranker",
+     "names": [
+      "study"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ExplorationEvent in protea/infrastructure/orm/models/exploration/exploration_event.py",
+     "names": [
+      "exploration_event"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ExplorationLink in protea/infrastructure/orm/models/exploration/exploration_link.py",
+     "names": [
+      "exploration_link"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ExternalReference in protea/infrastructure/orm/models/exploration/external_reference.py",
+     "names": [
+      "external_reference"
+     ]
+    }
+   ],
+   "naming_conflict": "Four names; the cards do not link explorations."
+  },
+  {
+   "id": "decision_record",
+   "status": "accepted",
+   "label_en": "decision record",
+   "label_es": "registro de decisión",
+   "candidate_names": [
+    "decision record"
+   ],
+   "canonical_name": "decision record",
+   "top_category": "document",
+   "definition_en": "A dated decision with context and consequences, cited with the prefix of its ledger (PLATFORM-D60, LAB-D46).",
+   "examples": [
+    "PLATFORM-D60",
+    "LAB-D46"
+   ],
+   "external_match": "Nygard 2011: architecture decision record",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "ADR D1-D65"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "D1-D46",
+      "D47 en una ficha"
+     ]
+    },
+    {
+     "where": "October line",
+     "names": [
+      "decisiones 1 a 42"
+     ]
+    },
+    {
+     "where": "agent farm",
+     "names": [
+      "D31-D34"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted record file of ADR-D70, drafted as Proposed",
+     "names": [
+      "adr/D70-one-method-interface"
+     ]
+    }
+   ],
+   "naming_conflict": "Five series reuse D numbers."
+  },
+  {
+   "id": "held_out_test_window",
+   "status": "accepted",
+   "label_en": "held-out test window",
+   "label_es": "ventana de prueba reservada",
+   "candidate_names": [
+    "held-out test window"
+   ],
+   "canonical_name": "held-out test window",
+   "top_category": "data",
+   "definition_en": "The held-out test 227->230, kept for the final frozen method alone.",
+   "current_names": [
+    {
+     "where": "user interface",
+     "names": [
+      "sealed board"
+     ]
+    }
+   ],
+   "naming_conflict": "Seal names three things; the mark is 227 (last allowed) or 228 (first refused)."
+  },
+  {
+   "id": "code_revision",
+   "status": "accepted",
+   "label_en": "code revision",
+   "label_es": "revisión del código",
+   "candidate_names": [
+    "code revision"
+   ],
+   "canonical_name": "code revision",
+   "top_category": "data",
+   "definition_en": "The revision of the code a record was produced under, which every record stamps.",
+   "current_names": [
+    {
+     "where": "ADR-D60",
+     "names": [
+      "revisión seal"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted key of the runtime's documents and code name: the revision seal of ADR-D60 decision 4, the revision the process loaded with the commit of every sibling",
+     "names": [
+      "revision_seal"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "revision stamp"
+   ]
+  },
+  {
+   "id": "mark_release",
+   "status": "accepted",
+   "label_en": "mark release",
+   "label_es": "versión de la marca",
+   "candidate_names": [
+    "mark release"
+   ],
+   "canonical_name": "mark release",
+   "top_category": "data",
+   "definition_en": "The last GOA release the universe may read, 227.",
+   "current_names": [
+    {
+     "where": "laboratory",
+     "names": [
+      "marca 228"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "guard boundary"
+   ]
+  },
+  {
+   "id": "literature_ladder",
+   "status": "accepted",
+   "label_en": "literature ladder",
+   "label_es": "escalera de la literatura",
+   "candidate_names": [
+    "literature ladder"
+   ],
+   "canonical_name": "literature ladder",
+   "top_category": "activity",
+   "definition_en": "The published ways of transferring GO terms to a protein, reproduced inside PROTEA as an ordered sequence of rungs, from GO term frequency to the platform's own representations: every rung is produced on every window, read with one instrument and compared with the rung below it, cell by cell. A toy of a few thousand targets per window runs it end to end before the full corpus does.",
+   "examples": [
+    "rung 0: GO term frequency",
+    "rung 3: the protein language model nearest neighbour",
+    "rung 8: the calibrated maximum"
+   ],
+   "current_names": [
+    {
+     "where": "literature ladder driver, stage S9, accepted job descriptions",
+     "names": [
+      "Ladder toy, stage S9, rung 12a: <what the job does>",
+      "Ladder toy, stage S9, rung 5: <what the job does>"
+     ]
+    },
+    {
+     "where": "literature ladder driver, stage S9, accepted record keys",
+     "names": [
+      "lexicon_variant_choice",
+      "known_optimism",
+      "expected_axis",
+      "deferred",
+      "count_maps",
+      "evaluations",
+      "recall_beyond_rank",
+      "transport_threshold",
+      "readings",
+      "comparisons"
+     ]
+    },
+    {
+     "where": "literature ladder driver, stage S9, accepted record file",
+     "names": [
+      "records/S9-count-map-recall.json"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a comparison's stack version",
+     "names": [
+      "stack version N"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rung",
+   "status": "accepted",
+   "label_en": "rung",
+   "label_es": "peldaño",
+   "candidate_names": [
+    "rung"
+   ],
+   "canonical_name": "rung",
+   "top_category": "method",
+   "definition_en": "One step of the literature ladder: a method, with its literal variants and its recipe variant, produced on every window and compared with the rung below it. The rungs run from 0, GO term frequency, to 12, the platform's own representations.",
+   "current_names": [
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a comparison's rung",
+     "names": [
+      "Rung {position}, {name}"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code name of the chip that leads a comparison's row with its rung",
+     "names": [
+      "LadderDeclarationChip"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "literal_variant",
+   "status": "accepted",
+   "label_en": "literal variant",
+   "label_es": "variante literal",
+   "candidate_names": [
+    "literal variant"
+   ],
+   "canonical_name": "literal variant",
+   "top_category": "method",
+   "definition_en": "A variant of a rung that reproduces a published method as its own code does, kept for fidelity and for parity with that code, and never adopted. Beside it, the recipe variant is the one that may enter the recipe.",
+   "examples": [
+    "LAFA's unpropagated Naive, at rung 0",
+    "the LAFA and CAFA5 neighbour arms, at rung 3",
+    "remove_dominant_directions_fixed_count, at rung 6"
+   ]
+  },
+  {
+   "id": "recipe",
+   "status": "accepted",
+   "label_en": "recipe",
+   "label_es": "receta",
+   "candidate_names": [
+    "recipe"
+   ],
+   "canonical_name": "recipe",
+   "top_category": "method",
+   "definition_en": "The method the ladder assembles: the declared choice of every rung (donor pool breadth, channels, search space, depth and scoring, homology rule, calibration and combination). A toy runs one recipe fixed in advance; the full run makes each choice on the fitting windows and confirms it on the selection window. A refit at a later cut keeps the frozen recipe's rules, not its numbers.",
+   "review_note": "The laboratory also says recipe for a set of parameters and for the October method (card method); this card names only the ladder's recipe."
+  },
+  {
+   "id": "recipe_channels",
+   "status": "accepted",
+   "label_en": "recipe channels",
+   "label_es": "canales de la receta",
+   "candidate_names": [
+    "recipe channels"
+   ],
+   "canonical_name": "recipe channels",
+   "top_category": "data",
+   "definition_en": "The five evidence channels the recipe reads, for a donor and for the protein itself: truth, curated, phylogenetic, orthology_electronic and reviewed_field_electronic (the author, 2026-11-15).",
+   "values": [
+    "truth",
+    "curated",
+    "phylogenetic",
+    "orthology_electronic",
+    "reviewed_field_electronic"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "RECIPE_CHANNELS"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mirror_channel",
+   "status": "accepted",
+   "label_en": "mirror channel",
+   "label_es": "canal espejo",
+   "candidate_names": [
+    "mirror channel"
+   ],
+   "canonical_name": "mirror channel",
+   "top_category": "data",
+   "definition_en": "The evidence channel of electronic annotations made from signatures and of field translations on unreviewed entries: stored, measured in one mirror arm, and never read by the recipe, whether the annotation belongs to a donor or to the protein itself (the author, 2026-11-15).",
+   "values": [
+    "signature_electronic"
+   ],
+   "examples": [
+    "InterPro2GO",
+    "UniRule",
+    "ARBA"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "signature_electronic"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_interpro_go_mapping.py",
+     "names": [
+      "load_interpro_go_mapping"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/run_interproscan_batch.py",
+     "names": [
+      "run_interproscan_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/predict_go_terms_from_interpro.py",
+     "names": [
+      "predict_go_terms_from_interpro"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of InterProAnnotation in protea/infrastructure/orm/models/annotation/interpro_annotation.py",
+     "names": [
+      "interpro_annotation"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of InterProGoMapping in protea/infrastructure/orm/models/annotation/interpro_go_mapping.py",
+     "names": [
+      "interpro_go_mapping"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mirror_arm",
+   "status": "accepted",
+   "label_en": "mirror arm",
+   "label_es": "configuración espejo",
+   "candidate_names": [
+    "mirror arm"
+   ],
+   "canonical_name": "mirror arm",
+   "top_category": "data",
+   "definition_en": "The one arm that reads the mirror channel beside the recipe channels, \"recipe + signatures\", over every member of the photo: it measures what the mirror channel would add, on the four windows, and is never adopted.",
+   "current_names": [
+    {
+     "where": "ladder design",
+     "names": [
+      "recipe + signatures"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted web labels",
+     "names": [
+      "recipe channels + mirror channel"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "donor_admission_route",
+   "status": "accepted",
+   "label_en": "donor admission route",
+   "label_es": "vía de admisión del donante",
+   "candidate_names": [
+    "donor admission route"
+   ],
+   "canonical_name": "donor admission route",
+   "top_category": "data",
+   "definition_en": "The first admission flag a photo member carries, in the order truth, superset, curated, neighbour: experimental, reviewed, curated inference or UniRef50 neighbour. Every member has exactly one.",
+   "values": [
+    "experimental",
+    "reviewed",
+    "curated_inference",
+    "uniref_neighbour"
+   ]
+  },
+  {
+   "id": "donor_pool_breadth",
+   "status": "accepted",
+   "label_en": "donor pool breadth",
+   "label_es": "amplitud del conjunto donante",
+   "candidate_names": [
+    "donor pool breadth"
+   ],
+   "canonical_name": "donor pool breadth",
+   "top_category": "data",
+   "definition_en": "The ladder's axis of which photo members may donate, in four cumulative levels declared at each opening cut as sets of photo members: experimental; experimental or reviewed; plus curated inference; every member.",
+   "values": [
+    "experimental",
+    "experimental-or-reviewed",
+    "plus-curated-inference",
+    "every-member"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "photo_members",
+      "declare_photo_member_set"
+     ]
+    },
+    {
+     "where": "protea-contracts, accepted names",
+     "names": [
+      "donor_set_id"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "window_sample",
+   "status": "accepted",
+   "label_en": "window sample",
+   "label_es": "muestra de la ventana",
+   "candidate_names": [
+    "window sample"
+   ],
+   "canonical_name": "window sample",
+   "top_category": "data",
+   "definition_en": "A declared, stratified sample of a window's targets: each of the nine cells gets the same quota of (protein, aspect) units, spread over its identity and length strata by largest remainder and taken in hash order under a declared seed. Stored as a query set, it is the target set a toy window restricts its parent's truth to.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "window_sample",
+      "declare_window_sample",
+      "equal_cells_proportional_strata",
+      "target_query_set_id"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "benchmark_pairs",
+   "status": "accepted",
+   "label_en": "benchmark pairs",
+   "label_es": "pares de evaluación",
+   "candidate_names": [
+    "benchmark pairs"
+   ],
+   "canonical_name": "benchmark pairs",
+   "top_category": "data",
+   "definition_en": "The (protein, aspect) pairs of a window's NK, LK and PK buckets: the pairs the evaluator averages over, since a target is scored only in the aspects where it gained GO terms. Every fit reads only these pairs.",
+   "external_match": "CAFA-evaluator: the benchmark of each aspect",
+   "current_names": [
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a fitting window's record",
+     "names": [
+      "evaluation_set_id",
+      "pairs_without_a_candidate"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "search_space_transform",
+   "status": "accepted",
+   "label_en": "search-space transform",
+   "label_es": "transformación del espacio de búsqueda",
+   "candidate_names": [
+    "search-space transform"
+   ],
+   "canonical_name": "search-space transform",
+   "top_category": "method",
+   "definition_en": "A label-free map applied to a bank's vectors and to the queries before the cosine search, built from the space statistics of the bank at the cut. The literal variant removes a fixed count of directions, floor(d / 100), and is never adopted.",
+   "values": [
+    "center",
+    "standardize",
+    "whiten",
+    "remove_dominant_directions",
+    "remove_dominant_directions_fixed_count"
+   ],
+   "external_match": "Mu and Viswanath 2018 (all-but-the-top); Su et al. (whitening); Bouras and Edwards 2026 (preprint)",
+   "current_names": [
+    {
+     "where": "protea-contracts, accepted names",
+     "names": [
+      "EmbeddingTransform",
+      "embedding_transform"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "search_space"
+     ]
+    }
+   ],
+   "review_note": "A sixth value, whiten_above_storage_noise, enters only if the space statistics count directions below the shrinkage or the storage floor, and then with the contracts' second release.",
+   "ladder_order": 80,
+   "ladder_position": "6",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "space_statistics",
+   "status": "accepted",
+   "label_en": "space statistics",
+   "label_es": "estadísticas del espacio",
+   "candidate_names": [
+    "space statistics"
+   ],
+   "canonical_name": "space statistics",
+   "top_category": "data",
+   "definition_en": "Label-free statistics of a configuration's space at a cut, over the distinct member sequences of the photo: mean, variances, the Ledoit-Wolf shrunk covariance and its eigendecomposition, the elbow count of dominant directions, the fixed count floor(d / 100), the float16 storage noise and the counts of directions below the shrinkage and the storage floors.",
+   "external_match": "Ledoit and Wolf 2004 (shrinkage); Zhu and Ghodsi 2006 (profile-likelihood elbow)",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "embedding_space_statistics",
+      "compute_embedding_space_statistics"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "declared_threshold",
+   "status": "accepted",
+   "label_en": "declared threshold",
+   "label_es": "umbral declarado",
+   "candidate_names": [
+    "declared threshold"
+   ],
+   "canonical_name": "declared threshold",
+   "top_category": "data",
+   "definition_en": "The per-cell threshold of an arm, fixed before the selection window is read: the grid argmax of F on the pooled out-of-fold calibrated scores of the fitting windows.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "declare_operating_threshold",
+      "operating_threshold",
+      "declared_threshold_id"
+     ]
+    },
+    {
+     "where": "ladder design",
+     "names": [
+      "tau*_c"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted names",
+     "names": [
+      "declared_thresholds"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted modules",
+     "names": [
+      "protea/core/operating_point/declared_for.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "ReadAt",
+      "load_declared_threshold_for",
+      "declaring_document",
+      "refuse_unless_declared_for",
+      "declared_for.applied_weights",
+      "APPLIED_PIN_ROLES",
+      "refuse_late_weights"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values of APPLIED_PIN_ROLES",
+     "names": [
+      "regime-calibration",
+      "calibrated-maximum",
+      "declared-threshold"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "DeclaredThresholdUnreadable"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's line of a comparison read at declared thresholds",
+     "names": [
+      "Read at declared thresholds: the arm's from ..., the baseline's from ..."
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind operating_threshold",
+     "names": [
+      "Declared threshold"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "pinned_weights"
+   ]
+  },
+  {
+   "id": "transport_diagnostic",
+   "status": "accepted",
+   "label_en": "transport diagnostic",
+   "label_es": "diagnóstico de transporte",
+   "candidate_names": [
+    "transport diagnostic"
+   ],
+   "canonical_name": "transport diagnostic",
+   "top_category": "data",
+   "definition_en": "A threshold declared on raw scores on the fitting windows and read on another window: it shows how a raw scale travels from window to window, and decides nothing.",
+   "current_names": [
+    {
+     "where": "literature ladder driver, stage S9, accepted weights names",
+     "names": [
+      "ladder-toy-transport-threshold-count-map-families-permissive-lexico-93k-raw"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "reading_of_an_arm",
+   "status": "accepted",
+   "label_en": "reading of an arm",
+   "label_es": "lectura de una configuración evaluada",
+   "candidate_names": [
+    "reading of an arm"
+   ],
+   "canonical_name": "reading of an arm",
+   "top_category": "method",
+   "definition_en": "The per-cell calibration of an arm, rung 5: fitted out of fold on the benchmark pairs of the fitting windows and applied to the arm's set on the selection window. Every arm is compared through its reading, and its declared threshold lives on that scale. Every single-source reading compared against another arm labels its one source single-source, so both sides of a comparison carry one label; distinct sub-source labels appear only inside the multi-source fits of rung 7 (the author, 2026-11-30).",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted fields of compare_paired_panels",
+     "names": [
+      "method_gate"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted values of method_gate",
+     "names": [
+      "direct",
+      "through_reading"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted axis pseudo-fields",
+     "names": [
+      "reading"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of the compare_paired_panels.method_axis event",
+     "names": [
+      "gate"
+     ]
+    },
+    {
+     "where": "literature ladder driver, accepted source label of a single-source reading (sources[].label)",
+     "names": [
+      "single-source"
+     ]
+    },
+    {
+     "where": "literature ladder driver, stage S9, accepted weights names",
+     "names": [
+      "ladder-toy-reading-count-map-families-permissive-lexico-93k",
+      "ladder-toy-reading-ankh-base-level-1-truth",
+      "ladder-toy-reading-ankh-base-ours"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for a comparison's method axis",
+     "names": [
+      "axis: ...",
+      "method held still"
+     ]
+    }
+   ],
+   "ladder_order": 70,
+   "ladder_position": "5"
+  },
+  {
+   "id": "operating_point_reading",
+   "status": "accepted",
+   "label_en": "operating point reading",
+   "label_es": "lectura en el punto de operación",
+   "candidate_names": [
+    "operating point reading"
+   ],
+   "canonical_name": "operating point reading",
+   "top_category": "data",
+   "definition_en": "F, precision, recall, coverage and S of a result read at its declared threshold, per cell and per stratum, beside the oracle Fmax with its threshold and its grid-edge flags.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "read_operating_point",
+      "evaluation_operating_point"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted columns of evaluation_operating_point",
+     "names": [
+      "cells",
+      "t0_category_disagreement",
+      "strata_uri",
+      "strata_sha256"
+     ]
+    },
+    {
+     "where": "PROTEA #1350, each grid file read once, accepted code name of the reading's grid reads",
+     "names": [
+      "_operating_point_reads.load_sides"
+     ]
+    },
+    {
+     "where": "PROTEA #1350, each grid file read once, accepted code names of _paired_panels_artifact, the three steps of load_setting_grid",
+     "names": [
+      "grid_columns",
+      "grid_columns_checked",
+      "setting_grid_from_table"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "simultaneous_intervals",
+   "status": "accepted",
+   "label_en": "simultaneous intervals",
+   "label_es": "intervalos simultáneos",
+   "candidate_names": [
+    "simultaneous intervals"
+   ],
+   "canonical_name": "simultaneous intervals",
+   "top_category": "method",
+   "definition_en": "The 95 % percentile intervals of a paired comparison that hold for its nine cells together: one per-cell level, raised until 95 % of the shared protein resamples keep every cell inside its interval, with the number of resamples raised until the Monte Carlo error of every bound is below 0.001.",
+   "external_match": "Beran 1988: balanced simultaneous confidence sets",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "interval_family",
+      "simultaneous",
+      "simultaneous_level",
+      "joint_coverage",
+      "monte_carlo_error"
+     ]
+    },
+    {
+     "where": "PROTEA comparison of a flat arm, accepted key of the compare_paired_panels result and of its grid event",
+     "names": [
+      "flat_grid"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's lines of a comparison's intervals, simultaneous over the nine cells or read cell by cell",
+     "names": [
+      "Intervals: joint X % over the N cells (per-cell level Y %), percentile.",
+      "Intervals: X % BCa, each cell read alone."
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code names of a comparison's interval family",
+     "names": [
+      "intervalFamily",
+      "intervalFamilyText"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/compare_paired_panels.py",
+     "names": [
+      "compare_paired_panels"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adoption_rule",
+   "status": "accepted",
+   "label_en": "adoption rule",
+   "label_es": "regla de adopción",
+   "candidate_names": [
+    "adoption rule"
+   ],
+   "canonical_name": "adoption rule",
+   "top_category": "method",
+   "definition_en": "An arm replaces its reference in the recipe when some cell is resolved in its favour by the simultaneous intervals with an estimated gain of at least 0.01, and no cell is resolved against it (the author, 2026-11-27). The family is always the nine cells; a verdict never deletes an arm.",
+   "values": [
+    "for",
+    "against",
+    "equal",
+    "below_effect",
+    "underpowered"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "adoption_rule",
+      "one_cell_at_effect_none_against",
+      "below_effect"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "ADOPTION_ROLES"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted visitor's words for the eleven roles of a comparison (COMPARISON_ROLES)",
+     "names": [
+      "against the reference",
+      "against the secondary reference",
+      "axis",
+      "choice confirmation",
+      "sub-source calibration",
+      "comparator",
+      "against the previous stack version",
+      "coverage guarantee cost",
+      "axis check",
+      "diagnostic",
+      "reported only"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted tooltips of a comparison's role, for a role in ADOPTION_ROLES and for any other",
+     "names": [
+      "can adopt its arm when its verdict resolves in the arm's favour",
+      "decides nothing: it is read and reported"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web copies of the roles",
+     "names": [
+      "COMPARISON_ROLES",
+      "ADOPTION_ROLES"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/compare_paired_panels.py",
+     "names": [
+      "compare_paired_panels"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "SELECTION_READ_ROLES"
+   ]
+  },
+  {
+   "id": "coverage_guarantee",
+   "status": "accepted",
+   "label_en": "coverage guarantee",
+   "label_es": "garantía de cobertura",
+   "candidate_names": [
+    "coverage guarantee"
+   ],
+   "canonical_name": "coverage guarantee",
+   "top_category": "method",
+   "definition_en": "The recipe's last step: per protein and aspect, when no candidate GO term not yet known reaches the declared threshold, the best one is raised to it and flagged forced; when there is none, the best GO term of the frequency set is forced instead and flagged reserve. Adoption comparisons read arms without it, and its cost is its own declared comparison.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "apply_coverage_guarantee",
+      "raise_best_unknown_term_to_declared_threshold",
+      "forced",
+      "reserve",
+      "delivered_reading"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the guarantee's counts",
+     "names": [
+      "without_a_threshold",
+      "pairs",
+      "covered",
+      "uncovered",
+      "ancestors_raised",
+      "ancestors_added"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "FINAL_KINDS",
+      "written"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of apply_coverage_guarantee",
+     "names": [
+      "prediction_set_id",
+      "reserve_prediction_set_id"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the guarantee's result",
+     "names": [
+      "prediction_set_id",
+      "method_id",
+      "skipped"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted input labels of the delivered set",
+     "names": [
+      "reserve_prediction_set"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted columns of the guarantee's evidence artifact",
+     "names": [
+      "go_id",
+      "flag"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the guarantee's method recipe",
+     "names": [
+      "step",
+      "raise"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted job events",
+     "names": [
+      "apply_coverage_guarantee.done"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted method codes",
+     "names": [
+      "coverage-guarantee-<12 hex of the content digest>"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "regime_calibration",
+   "status": "accepted",
+   "label_en": "regime calibration",
+   "label_es": "calibración por régimen",
+   "candidate_names": [
+    "regime calibration"
+   ],
+   "canonical_name": "regime calibration",
+   "top_category": "method",
+   "definition_en": "Rung 7: an isotonic map per calibration stratum that turns each source's scores into probabilities, fitted out of fold on the benchmark pairs of the fitting windows, with its merges chosen by nested selection.",
+   "external_match": "GOtcha 2004 and COFACTOR 2019: calibration of a score by its regime",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "fit_regime_calibration",
+      "apply_regime_calibration",
+      "regime_calibration"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted fields of a fit's sources",
+     "names": [
+      "fit_inputs"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted fields of fit_inputs",
+     "names": [
+      "prediction_sets"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted fields of fit_regime_calibration",
+     "names": [
+      "identity"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted values of identity",
+     "names": [
+      "local",
+      "global"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted values of calibrator and merge",
+     "names": [
+      "isotonic",
+      "adjacent_out_of_fold_brier"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted fields of the calibration applies",
+     "names": [
+      "inputs"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of the calibration applies",
+     "names": [
+      "fitting_window_check",
+      "calibration_weights_id",
+      "evaluation_set_id"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the weights' meta",
+     "names": [
+      "content_digest"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "calibration_stratum.SOURCE_KINDS",
+      "content_digest",
+      "refuse_late_reads",
+      "refuse_undeclared_fitting_window"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted modules",
+     "names": [
+      "protea/core/operations/_calibration_provenance.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted test helpers",
+     "names": [
+      "tests/helpers/calibration_world.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of the fits' payload",
+     "names": [
+      "name",
+      "fitting_windows",
+      "label"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of fit_regime_calibration's payload",
+     "names": [
+      "sources"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fit's result",
+     "names": [
+      "weights_id",
+      "method_id",
+      "fold_assignment_digest",
+      "sources"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the apply's result",
+     "names": [
+      "sets",
+      "prediction_set_id",
+      "skipped"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fits' weights documents",
+     "names": [
+      "version",
+      "th_step",
+      "description",
+      "instance",
+      "ontology_snapshot_id",
+      "trained_on_annotation_set_id",
+      "windows",
+      "read_weights",
+      "id",
+      "sources",
+      "out_of_fold_artifact",
+      "uri"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fitted method's recipe",
+     "names": [
+      "calibration",
+      "digest"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a source's entry",
+     "names": [
+      "maps",
+      "coverage",
+      "stratum_values",
+      "restoration",
+      "rows_scored_by_the_source_map"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a source's record",
+     "names": [
+      "before",
+      "after",
+      "nested",
+      "keys",
+      "map",
+      "venn_abers",
+      "positives"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the coverage record",
+     "names": [
+      "fitting_rows"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the maps",
+     "names": [
+      "maps",
+      "source_map",
+      "starts",
+      "values"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the Venn-Abers widths",
+     "names": [
+      "positions",
+      "width_mean",
+      "width_median",
+      "width_max"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the applies' written counts",
+     "names": [
+      "targets",
+      "rows_read",
+      "rows_without_an_aspect"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted job events",
+     "names": [
+      "fit_regime_calibration.source",
+      "fit_regime_calibration.done",
+      "apply_regime_calibration.done",
+      "calibration.fitting_window"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted pin roles",
+     "names": [
+      "calibration-input"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values of the fitted methods",
+     "names": [
+      "fit",
+      "native"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted method codes",
+     "names": [
+      "regime-calibration-<12 hex of the content digest>"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "CalibrationRefused",
+      "LeakageRefusal"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind regime_calibration",
+     "names": [
+      "Regime calibration"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "parity_check",
+    "fit_windows",
+    "fold_digest",
+    "out_of_fold"
+   ],
+   "ladder_order": 100,
+   "ladder_position": "7",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "calibration_stratum",
+   "status": "accepted",
+   "label_en": "calibration stratum",
+   "label_es": "estrato de calibración",
+   "candidate_names": [
+    "calibration stratum"
+   ],
+   "canonical_name": "calibration stratum",
+   "top_category": "data",
+   "definition_en": "The unit in which regime calibration fits one map: t0 category and aspect, sub-source, channel, admission route and identity band. Adjacent bands, then routes, then channels merge where one pooled map is no worse out of fold. A stratum without a positive or a negative row in some outer fold's training folds is first coarsened inside its sub-source's cell: into its nearest band in the same channel and route, else into its channel with the routes pooled, else into the whole cell. Only a cell that is degenerate as one stratum joins the same sub-source's whole cell in another category (no knowledge toward limited; limited toward no knowledge, then partial; partial toward limited), and a cell that no direction can take is refused. Every merge is logged (the author, 2026-11-29).",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "cell",
+      "source",
+      "channel",
+      "route",
+      "identity_band"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted modules",
+     "names": [
+      "protea/core/calibration/calibration_stratum.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values of route",
+     "names": [
+      "no_donor"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted merge levels",
+     "names": [
+      "forced_band",
+      "forced_route",
+      "forced_channel",
+      "category"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "MERGE_DIRECTIONS",
+      "FORCED_LEVELS",
+      "UnmergeableStratum"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the merge log",
+     "names": [
+      "merges",
+      "level",
+      "node",
+      "joined",
+      "out_of_fold_squared_error_separate",
+      "out_of_fold_squared_error_pooled"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values",
+     "names": [
+      "*"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values of identity_band (beside <=30 and 30-60 on the band card)",
+     "names": [
+      "none",
+      "60-90",
+      ">90"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted spellings of stratum keys and merge nodes",
+     "names": [
+      "<category>:<aspect>|<source>|<channel>|<route>|<band>",
+      "<source>/<category>:<aspect>",
+      "<node>/<route or channel>=<value or pooled>",
+      "<source>/<aspect>"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "protea/core/calibration/strata.py"
+   ]
+  },
+  {
+   "id": "calibrated_maximum",
+   "status": "accepted",
+   "label_en": "calibrated maximum",
+   "label_es": "máximo calibrado",
+   "candidate_names": [
+    "calibrated maximum"
+   ],
+   "canonical_name": "calibrated maximum",
+   "top_category": "method",
+   "definition_en": "Rung 8, the identity gate: for each GO term, the maximum over a protein's calibrated sub-sources, recalibrated per cell out of fold and restored to the hierarchy, with the winner and the runner-up recorded. Three comparators from the literature are read against it.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "fit_calibrated_maximum",
+      "apply_calibrated_maximum",
+      "calibrated_maximum"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted values of rule",
+     "names": [
+      "calibrated_maximum",
+      "identity_weighted_mix",
+      "homology_then_neighbour_cascade",
+      "convex_mix_per_aspect"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fit's document",
+     "names": [
+      "recipe.sub_sources",
+      "labels_by_kind",
+      "runner_up_shares",
+      "no_runner_up_shares"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "ComparatorFeatures",
+      "comparator_features",
+      "with_features",
+      "homology_input",
+      "arm_donors",
+      "top_global_identities"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted modules",
+     "names": [
+      "protea/core/operations/_comparator_features.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fit's result",
+     "names": [
+      "weights_id",
+      "method_id"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of fit_calibrated_maximum's payload",
+     "names": [
+      "sub_sources"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the apply's result",
+     "names": [
+      "prediction_set_id",
+      "skipped"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the applies' written counts",
+     "names": [
+      "rows_combined"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fit's record",
+     "names": [
+      "combination",
+      "alphas",
+      "shift_per_cell",
+      "mean_before",
+      "mean_after",
+      "winner_shares",
+      "cell_maps"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted job events",
+     "names": [
+      "fit_calibrated_maximum.done",
+      "apply_calibrated_maximum.done"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted method codes",
+     "names": [
+      "calibrated-maximum-<12 hex of the content digest>"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted label of the weight kind calibrated_maximum",
+     "names": [
+      "Calibrated maximum"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "recipe.sources",
+    "no_runner_up",
+    "protea/core/operations/_calibration_gate.py",
+    "GateFeatures",
+    "gate_features",
+    "with_gate",
+    "gate_of"
+   ],
+   "ladder_order": 110,
+   "ladder_position": "8",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "shared_fold_assignment",
+   "status": "accepted",
+   "label_en": "shared fold assignment",
+   "label_es": "asignación compartida de pliegues",
+   "candidate_names": [
+    "shared fold assignment"
+   ],
+   "canonical_name": "shared fold assignment",
+   "top_category": "data",
+   "definition_en": "The one assignment of protein groups to five folds in an instance, from the sha256 of a declared seed and each group's smallest accession, shared by every fit of the instance and recorded by its digest.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "folds",
+      "ladder-folds-1"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted keys of folds",
+     "names": [
+      "count",
+      "seed"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of a fit's document",
+     "names": [
+      "fold_assignment"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "PhotoWithoutManifest",
+      "assignment_key"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the fold assignment's record",
+     "names": [
+      "photo_ids",
+      "photo_releases",
+      "digest",
+      "groups",
+      "largest_group",
+      "photos"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted store layout",
+     "names": [
+      "calibration-folds/<sha256>.json"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "FoldsDiffer"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cross_fitting",
+   "status": "accepted",
+   "label_en": "cross-fitting",
+   "label_es": "ajuste cruzado",
+   "candidate_names": [
+    "cross-fitting"
+   ],
+   "canonical_name": "cross-fitting",
+   "top_category": "method",
+   "definition_en": "Scoring every row with a model fitted on the other folds of the shared assignment, so no score comes from a model that saw the row's labels. The supervised heads are cross-fitted inside each cut.",
+   "external_match": "Cross-fitting, as in double machine learning (Chernozhukov et al. 2018)"
+  },
+  {
+   "id": "out_of_fold_artifact",
+   "status": "accepted",
+   "label_en": "out-of-fold artifact",
+   "label_es": "artefacto fuera de pliegue",
+   "candidate_names": [
+    "out-of-fold artifact"
+   ],
+   "canonical_name": "out-of-fold artifact",
+   "top_category": "data",
+   "definition_en": "The scores a fitted level gives the rows of the fitting windows from the fold models that did not see them, kept with the level's weights; the levels above it read these scores, never the level's own fit.",
+   "external_match": "Wolpert 1992: the level-one data of stacked generalisation",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "out_of_fold_weights_id"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted fields of fit_inputs",
+     "names": [
+      "label_in_weights"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "_calibration_provenance.refuse_unless_applied_from"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted columns of the out-of-fold artifact",
+     "names": [
+      "accession",
+      "score",
+      "fold"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted store layout",
+     "names": [
+      "model-weights/<kind>/out-of-fold-<sha256>.parquet"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "refuse_foreign_input"
+   ]
+  },
+  {
+   "id": "supervised_head",
+   "status": "accepted",
+   "label_en": "supervised head",
+   "label_es": "cabeza supervisada",
+   "candidate_names": [
+    "supervised head"
+   ],
+   "canonical_name": "supervised head",
+   "top_category": "method",
+   "definition_en": "Rung 10: a model fitted on a cut's own t0 labels that scores GO terms from a protein's embedding vector, either a logistic regression per GO term or a multilayer perceptron, cross-fitted inside the cut with its choices nested in the shared folds.",
+   "values": [
+    "per_term_logistic",
+    "multilayer_perceptron"
+   ],
+   "external_match": "NetGO 3.0 LR-ESM and GOLabeler: a logistic regression per GO term",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "export_head_training_set",
+      "load_head_weights",
+      "apply_supervised_head",
+      "supervised_head"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "supervised_head"
+     ]
+    }
+   ],
+   "ladder_order": 130,
+   "ladder_position": "10",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "reranker_over_sources",
+   "status": "accepted",
+   "label_en": "reranker over sources",
+   "label_es": "reordenador sobre las fuentes",
+   "candidate_names": [
+    "reranker over sources"
+   ],
+   "canonical_name": "reranker over sources",
+   "top_category": "method",
+   "definition_en": "Rung 11, the platform's reranker read last: gradient-boosted trees that rank each candidate (protein, GO term) from features over the stored sources' readings, fitted nested on the fitting windows. It belongs to the embedding-reranker family.",
+   "external_match": "GOLabeler and NetGO: learning to rank over the scores of components",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "export_reranker_dataset_from_sources",
+      "fit_reranker_over_sources",
+      "apply_reranker_over_sources"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/build_go_cooccurrence.py",
+     "names": [
+      "build_go_cooccurrence"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_research_dataset.py",
+     "names": [
+      "export_research_dataset"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_minijobs/export_coordinator.py",
+     "names": [
+      "export_coordinator"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_minijobs/_export_knn_batch.py",
+     "names": [
+      "export_knn_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_minijobs/_export_features_batch.py",
+     "names": [
+      "export_features_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/export_minijobs/_export_write.py",
+     "names": [
+      "export_write"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of TermCooccurrence in protea/infrastructure/orm/models/annotation/term_cooccurrence.py",
+     "names": [
+      "term_cooccurrence"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of Dataset in protea/infrastructure/orm/models/embedding/dataset.py",
+     "names": [
+      "dataset"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of RerankerModel in protea/infrastructure/orm/models/embedding/reranker_model.py",
+     "names": [
+      "reranker_model"
+     ]
+    }
+   ],
+   "ladder_order": 140,
+   "ladder_position": "11a",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "t0_category",
+   "status": "accepted",
+   "label_en": "t0 category",
+   "label_es": "categoría en t0",
+   "candidate_names": [
+    "t0 category"
+   ],
+   "canonical_name": "t0 category",
+   "top_category": "data",
+   "definition_en": "The knowledge category a method may use, decided from the protein's closed t0 experimental state alone, under the t0 rules for NOT rows and remapping: PK in an aspect where that state has a GO term, LK where it has one only in another aspect, NK otherwise. It never reads t1 or the window's truth; its disagreements with the evaluator's category are counted per window.",
+   "values": [
+    "nk",
+    "lk",
+    "pk"
+   ],
+   "external_match": "CAFA: no-, limited- and partial-knowledge targets, decided from t0 alone",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "protea/core/t0_category.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "t0_state",
+      "lafa_frame.ByAspect"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "T0CategoryUndefined"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "KnownTerms"
+   ]
+  },
+  {
+   "id": "hierarchy_restoration",
+   "status": "accepted",
+   "label_en": "hierarchy restoration",
+   "label_es": "restauración de la jerarquía",
+   "candidate_names": [
+    "hierarchy restoration"
+   ],
+   "canonical_name": "hierarchy restoration",
+   "top_category": "method",
+   "definition_en": "After a fitted map, every GO term takes the maximum of its own score and those of its predicted descendants under the window's t0 graph, before the evaluator's four-decimal rendering and the grid, so that the evaluator's fill propagation and a maximum propagation give the same result.",
+   "external_match": "Gene Ontology: the true path rule",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "protea/core/operating_point/hierarchy.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "restored_scores"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the restoration counts",
+     "names": [
+      "rows_in",
+      "rows_out",
+      "raised",
+      "added"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "restored_output",
+    "restored_window_scores"
+   ]
+  },
+  {
+   "id": "protein_group",
+   "status": "accepted",
+   "label_en": "protein group",
+   "label_es": "grupo de proteínas",
+   "candidate_names": [
+    "protein group"
+   ],
+   "canonical_name": "protein group",
+   "top_category": "data",
+   "definition_en": "The accessions linked by a shared sequence at any cut of an instance: the connected components of the accession and sequence pairs of the photos' truth and superset members. An accession whose sequence changed between cuts joins both groups; the shared fold assignment assigns whole groups.",
+   "external_match": "Grouped cross-validation: a group never spans two folds"
+  },
+  {
+   "id": "nested_selection",
+   "status": "accepted",
+   "label_en": "nested selection",
+   "label_es": "selección anidada",
+   "candidate_names": [
+    "nested selection"
+   ],
+   "canonical_name": "nested selection",
+   "top_category": "method",
+   "definition_en": "Every choice a fit makes from labels (merges, rounds, leaves, penalties, epochs) is made without the labels of the fold it scores: for each outer fold, the choice comes from an inner fold of the others, and the full model's choice from the pooled inner curves.",
+   "external_match": "Nested cross-validation",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "protea/core/calibration/nested.py"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the nested record",
+     "names": [
+      "outer_folds",
+      "fold",
+      "training_folds",
+      "training_rows",
+      "inner_fold",
+      "inner_curve",
+      "rescale",
+      "full",
+      "pooled_curve"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "EmptyFoldModel",
+      "FoldLayout.training_parts"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fitting_window_image_of_the_adoption_rule",
+   "status": "accepted",
+   "label_en": "fitting-window image of the adoption rule",
+   "label_es": "imagen de la regla de adopción en las ventanas de ajuste",
+   "candidate_names": [
+    "fitting-window image of the adoption rule"
+   ],
+   "canonical_name": "fitting-window image of the adoption rule",
+   "top_category": "method",
+   "definition_en": "How a choice among several declared candidates is picked, on the out-of-fold readings of the fitting windows: candidates that lose 0.01 or more in some cell are out; then the most cells gaining 0.01 or more, the largest smallest gain and the declared order decide. When no candidate gains 0.01 in a cell, the reference stays.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "pick_on_fitting_windows",
+      "candidates",
+      "reference",
+      "order"
+     ]
+    },
+    {
+     "where": "PROTEA, accepted choice labels of the ladder declaration",
+     "names": [
+      "homology_variant",
+      "donor_pool_breadth",
+      "recipe_channels",
+      "depth_and_preset",
+      "search_space_transform",
+      "calibration_identity",
+      "reranker_objective",
+      "lexicon_variant"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the pick's payload and result",
+     "names": [
+      "choice",
+      "choice_declaration",
+      "choice_digest",
+      "image_from"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "CHOICE_RUNGS",
+      "IDENTITY_CHOICE"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted fields of pick_on_fitting_windows",
+     "names": [
+      "label",
+      "weights_id"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted keys of the pick's result",
+     "names": [
+      "pick",
+      "images",
+      "fitting",
+      "out_of_fold_artifact",
+      "fold_assignment_digest",
+      "th_step",
+      "picked",
+      "reference_stays",
+      "reason",
+      "table",
+      "gains_by_cell",
+      "out",
+      "cells_gaining",
+      "smallest_gain"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted job events",
+     "names": [
+      "pick_on_fitting_windows.picked"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "confirmation_comparison",
+   "status": "accepted",
+   "label_en": "confirmation comparison",
+   "label_es": "comparación de confirmación",
+   "candidate_names": [
+    "confirmation comparison"
+   ],
+   "canonical_name": "confirmation comparison",
+   "top_category": "activity",
+   "definition_en": "The one comparison of a choice's pick against its reference on the selection window, under the adoption rule: if the verdict is not for the pick, the reference stays. The selection window is read once per choice.",
+   "current_names": [
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "SELECTION_READ_STATUSES",
+      "refuse_a_confirmed_pair"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted values read by the selection-read check",
+     "names": [
+      "QUEUED",
+      "RUNNING",
+      "SUCCEEDED"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted error codes",
+     "names": [
+      "PanelComparabilityError"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "term_frequency",
+   "status": "accepted",
+   "label_en": "GO term frequency",
+   "label_es": "frecuencia de términos GO",
+   "candidate_names": [
+    "GO term frequency"
+   ],
+   "canonical_name": "GO term frequency",
+   "top_category": "method",
+   "definition_en": "Rung 0: each GO term scored by how often it annotates the window's population at t0, per aspect, the same for every target. The literal variant is LAFA's Naive (the direct experimental rows of the reviewed proteins, not propagated, every score at or below its aspect's 500th largest set to zero, so at most 499 GO terms per aspect, as LAFA's n_terms of 1500 gives); the recipe variant counts the propagated annotations.",
+   "external_match": "CAFA Naive baseline; DeepGOPlus N_f / N_total; LAFA naive.py",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "run_term_frequency",
+      "lafa_direct",
+      "propagated"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "prior"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted method codes",
+     "names": [
+      "term-frequency-lafa-direct",
+      "term-frequency-propagated-reviewed-experimental",
+      "term-frequency-propagated-experimental"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted recipe keys",
+     "names": [
+      "literal",
+      "rows",
+      "cap",
+      "floor"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted record vocabulary",
+     "names": [
+      "denominators",
+      "branch",
+      "root_counts",
+      "proteins_per_aspect",
+      "root_direct_proteins",
+      "proteins_with_a_row",
+      "proteins_with_a_term",
+      "capped",
+      "threshold_proteins",
+      "terms_below_the_floor",
+      "root_proteins",
+      "proteins",
+      "denominator",
+      "population_sha256"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted method codes of rung 0 run through the runtime image, the native codes plus -container",
+     "names": [
+      "term-frequency-lafa-direct-container",
+      "term-frequency-propagated-reviewed-experimental-container",
+      "term-frequency-propagated-experimental-container"
+     ]
+    },
+    {
+     "where": "PROTEA #1356, the method interface (ADR-D70), accepted input file of rung 0's bundle",
+     "names": [
+      "term-frequency.parquet"
+     ]
+    }
+   ],
+   "ladder_order": 10,
+   "ladder_position": "0",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "own_annotations",
+   "status": "accepted",
+   "label_en": "own annotations",
+   "label_es": "anotaciones propias",
+   "candidate_names": [
+    "own annotations"
+   ],
+   "canonical_name": "own annotations",
+   "top_category": "method",
+   "definition_en": "Rung 1: a protein's own annotations at t0 that are not experimental (curated, phylogenetic and electronic evidence), given to it as predictions: the floor every transfer has to clear. The literal variant reproduces democafa's non-experimental baseline; the recipe variant reads the recipe channels.",
+   "external_match": "democafa goa_nonexp baseline",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "run_own_annotations"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "own_annotations"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted method codes",
+     "names": [
+      "own-annotations-recipe-channels",
+      "own-annotations-<channel words>",
+      "reviewed-field",
+      "-lafa"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted record vocabulary",
+     "names": [
+      "channel_bits"
+     ]
+    }
+   ],
+   "ladder_order": 20,
+   "ladder_position": "1",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "top_hit_identity",
+   "status": "accepted",
+   "label_en": "top-hit identity",
+   "label_es": "identidad del mejor acierto",
+   "candidate_names": [
+    "top-hit identity"
+   ],
+   "canonical_name": "top-hit identity",
+   "top_category": "method",
+   "definition_en": "Rung 2a: the GO terms of a target's best hit in the cut's homology table, each scored by the hit's sequence identity: the CAFA BLAST baseline. Its literal variant reads the CAFA5 donors.",
+   "external_match": "CAFA BLAST baseline",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "run_homology_transfer",
+      "top_hit_identity"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted method codes",
+     "names": [
+      "homology-top-hit"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted success line",
+     "names": [
+      "HOMOLOGY_DIAGNOSTICS_BUILT <OUT>"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted job script, its Slurm name and its positional argument",
+     "names": [
+      "deploy/cluster/homology_diagnostics.sh",
+      "homology-diagnostics",
+      "TARGETS"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted log lines",
+     "names": [
+      "targets <list> sha256 <sha>",
+      "report exit <code> (<status>); sha256 <sha>"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted module, pass and flag",
+     "names": [
+      "protea.core.homology.diagnostics",
+      "report",
+      "--targets"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted code names",
+     "names": [
+      "REPORT",
+      "SETTINGS",
+      "POOL_BREADTH",
+      "TARGETS_FASTA",
+      "POOL_FASTA",
+      "md5_list_sha256",
+      "target_md5s",
+      "pool_md5s",
+      "search_command",
+      "report_pass"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted code names spelled as in the homology table's builder",
+     "names": [
+      "OUTPUTS",
+      "HIT_COLUMNS",
+      "prepare_pass",
+      "search_pass",
+      "hits_table"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted layout of its targets and its output folder",
+     "names": [
+      "TARGETS/<cut>.md5",
+      "OUT/<cut>/targets.fasta",
+      "OUT/<cut>/pool.fasta",
+      "OUT/<cut>/<setting>/hits.parquet",
+      "OUT/diagnostics.json"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted layout spelled as in the homology table's builder",
+     "names": [
+      "OUT/prepare.json",
+      "OUT/search.json",
+      "OUT/mmseqs.log"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted settings, as the author renamed them on 2026-11-30",
+     "names": [
+      "mmseqs2-defaults",
+      "blast-like-breadth"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted keys of diagnostics.json",
+     "names": [
+      "settings",
+      "cuts",
+      "searches",
+      "targets",
+      "targets_md5_list_sha256",
+      "targets_fasta_sha256",
+      "pool",
+      "pool.members",
+      "pool.sequences",
+      "pool.md5_list_sha256",
+      "pool.fasta_sha256",
+      "targets_with_hits",
+      "hits_per_target",
+      "top_hit_identity",
+      "p10",
+      "p25",
+      "p75",
+      "p90",
+      "targets_with_hits_in_both_settings",
+      "targets_whose_top_hit_differs"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, accepted column of hits.parquet",
+     "names": [
+      "nident"
+     ]
+    },
+    {
+     "where": "PROTEA homology diagnostics, existing spellings it reuses",
+     "names": [
+      "status",
+      "complete",
+      "refused",
+      "revision",
+      "mmseqs.version",
+      "mmseqs.binary_sha256",
+      "command",
+      "seconds",
+      "hits",
+      "self_hits_dropped",
+      "photo",
+      "outputs",
+      "refusals.missing_outputs",
+      "refusals.search_ran",
+      "breadth_level",
+      "experimental",
+      "members_without_sequence",
+      "members_without_sequence_examples",
+      "min",
+      "p50",
+      "max",
+      "query_md5",
+      "target_md5",
+      "fident",
+      "alnlen",
+      "evalue",
+      "bits"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "search-parity"
+   ],
+   "ladder_order": 30,
+   "ladder_position": "2a",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "homology_vote",
+   "status": "accepted",
+   "label_en": "homology vote",
+   "label_es": "voto por homología",
+   "candidate_names": [
+    "homology vote"
+   ],
+   "canonical_name": "homology vote",
+   "top_category": "method",
+   "definition_en": "Rung 2b: a vote over all of a target's hits in the cut's homology table, each GO term scored by the bit score times the identity of the hits that carry it, over those of all the hits; its variants change the rule, the denominator, a cap on the hits and how twins are counted.",
+   "external_match": "DeepGOPlus DiamondScore: a bit-score weighted vote over homologs",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "run_homology_transfer",
+      "bitscore_vote",
+      "bitscore_identity_vote",
+      "homology_self_scores",
+      "scores_uri",
+      "scores_sha256",
+      "queries_without_self_score"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "homology_vote"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted method codes",
+     "names": [
+      "homology-bits",
+      "homology-bits-identity",
+      "-local",
+      "-global",
+      "-same-aspect",
+      "-top-<n>",
+      "-by-sequence"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted recipe keys",
+     "names": [
+      "formula",
+      "twins",
+      "search"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted pin roles",
+     "names": [
+      "homology-table",
+      "homology-self-scores"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted fields",
+     "names": [
+      "scores_dir",
+      "homology_self_scores_id"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted record vocabulary",
+     "names": [
+      "targets_scored",
+      "hits_read",
+      "donors_with_a_state",
+      "voted",
+      "without_self_score",
+      "targets_with_twins_without_self_score",
+      "target_sequences_without_self_score",
+      "numerator",
+      "denominator",
+      "voters",
+      "voters_carrying",
+      "best_donor",
+      "best_donor_md5",
+      "best_fident",
+      "best_alnlen",
+      "best_evalue",
+      "best_is_twin",
+      "total_weight",
+      "without_self_score_examples",
+      "union"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted stage vocabulary",
+     "names": [
+      "align",
+      "check",
+      "SAMPLE=full",
+      "self-scores.parquet",
+      "self-scores.json"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted store layout",
+     "names": [
+      "homology-self-scores/<cut>/<manifest sha256>/",
+      "homology-self-scores-<cut>"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "calibration_stratum.HOMOLOGY_VOTE"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/load_homology_self_scores.py",
+     "names": [
+      "load_homology_self_scores"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "self_scores_id",
+    "left_out_without_a_self_score",
+    "targets_with_twins_left_out",
+    "target_sequences_without_a_self_score",
+    "unscored",
+    "unscored_examples",
+    "HOMOLOGY_KIND"
+   ],
+   "ladder_order": 40,
+   "ladder_position": "2b",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "nearest_neighbour",
+   "status": "accepted",
+   "label_en": "nearest neighbour",
+   "label_es": "vecino más cercano",
+   "candidate_names": [
+    "nearest neighbour"
+   ],
+   "canonical_name": "nearest neighbour",
+   "top_category": "method",
+   "definition_en": "Rung 3: the GO terms of a target's nearest neighbours in a protein language model's space, among the donors the declared pool admits at the cut, the target itself excluded by accession. Its literal variants reproduce FANTASIA, LAFA's ProtT5 search and the CAFA5 search; the mirror arm adds the signature channel.",
+   "external_match": "goPredSim and FANTASIA: GO annotation transfer by embedding similarity",
+   "current_names": [
+    {
+     "where": "PROTEA",
+     "names": [
+      "predict_go_terms"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "nearest_neighbour"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arm identity values",
+     "names": [
+      "donor set <id8>",
+      "channels <a+b>",
+      "self-excluded-after-retrieval"
+     ]
+    },
+    {
+     "where": "PROTEA calibration and identity gate, accepted code names",
+     "names": [
+      "calibration_stratum.NEAREST_NEIGHBOUR"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted heading of the annotate page's block on the nearest neighbour search its tool runs, and the block's five lines",
+     "names": [
+      "What this tool runs",
+      "Embeddings computed with <model>.",
+      "Neighbours: the <depth> nearest annotated proteins of each sequence in that space, with no distance cut; a sequence the store already holds is its own nearest neighbour.",
+      "Donors: every annotation of <source> release <release>, published <date>, the newest the store holds.",
+      "The predictions of a run open with its receipt, which records the model, the depth, the donors and the release they were read with.",
+      "No score is shown for this tool: none of its runs has been read under the literature ladder's protocol."
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted route of the annotate tool's configuration and its fields",
+     "names": [
+      "GET /v1/annotate/configuration",
+      "default_model_name",
+      "depth",
+      "self_excluded",
+      "distance_threshold",
+      "donors"
+     ]
+    },
+    {
+     "where": "PROTEA #1344, the ladder in the web, accepted web code name of the block",
+     "names": [
+      "WhatTheToolRuns"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/predict_go_terms/_batch_op.py",
+     "names": [
+      "predict_go_terms_batch"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/predict_go_terms/_store.py",
+     "names": [
+      "store_predictions"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of SequenceAlignment in protea/infrastructure/orm/models/alignment/sequence_alignment.py",
+     "names": [
+      "sequence_alignment"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "NEIGHBOUR_KIND"
+   ],
+   "ladder_order": 50,
+   "ladder_position": "3",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "neighbourhood_vote",
+   "status": "accepted",
+   "label_en": "neighbourhood vote",
+   "label_es": "voto del vecindario",
+   "candidate_names": [
+    "neighbourhood vote"
+   ],
+   "canonical_name": "neighbourhood vote",
+   "top_category": "method",
+   "definition_en": "Rung 4: the depth of the neighbourhood and the vote over it: how many neighbours are read and how their GO terms are aggregated, the nearest one alone, the fraction of votes, a similarity-weighted vote or a kernel fraction.",
+   "external_match": "goPredSim: k nearest neighbours; NetGO and InterLabelGO+: similarity-weighted votes",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "embedding_only",
+      "vote_fraction",
+      "similarity_vote",
+      "kernel_fraction"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted table and its columns",
+     "names": [
+      "prediction_neighbourhood",
+      "aspect",
+      "neighbour_accessions",
+      "neighbour_distances",
+      "neighbour_sequence_ranks"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted value of aspect for a unified list",
+     "names": [
+      "*"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted constraints and foreign key",
+     "names": [
+      "ck_prediction_neighbourhood_aligned",
+      "ck_prediction_neighbourhood_not_empty",
+      "ck_prediction_neighbourhood_aspect",
+      "fk_prediction_neighbourhood_prediction_set_id"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted key of the receipt (execution in the seal) and of the batch's result",
+     "names": [
+      "neighbourhoods_recorded"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted job event and its field",
+     "names": [
+      "predict_go_terms_batch.neighbourhoods",
+      "recorded"
+     ]
+    },
+    {
+     "where": "PROTEA #1352, every neighbour a search returned, recorded for the vote, accepted code names",
+     "names": [
+      "RecordedNeighbourhood",
+      "RecordedNeighbourhoodMismatch",
+      "NEIGHBOURHOODS_RECORDED"
+     ]
+    },
+    {
+     "where": "PROTEA, the operation defined in protea/core/operations/score_prediction_set.py",
+     "names": [
+      "score_prediction_set"
+     ]
+    },
+    {
+     "where": "PROTEA, the table of ScoringConfig in protea/infrastructure/orm/models/embedding/scoring_config.py",
+     "names": [
+      "scoring_config"
+     ]
+    }
+   ],
+   "ladder_order": 60,
+   "ladder_position": "4",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "recipe_across_language_models",
+   "status": "accepted",
+   "label_en": "recipe across language models",
+   "label_es": "receta en los modelos de lenguaje",
+   "candidate_names": [
+    "recipe across language models"
+   ],
+   "canonical_name": "recipe across language models",
+   "top_category": "method",
+   "definition_en": "Rung 6b: the recipe selected for Ankh base, read with each of the eight protein language models in turn, with the participation ratio of each model's space beside it. It reports; the ladder's model stays Ankh base.",
+   "current_names": [
+    {
+     "where": "design",
+     "names": [
+      "the eight models"
+     ]
+    }
+   ],
+   "ladder_order": 90,
+   "ladder_position": "6b",
+   "method_family": "embedding-reranker"
+  },
+  {
+   "id": "own_annotation_ranker",
+   "status": "accepted",
+   "label_en": "own-annotation ranker",
+   "label_es": "ordenador de anotaciones propias",
+   "candidate_names": [
+    "own-annotation ranker"
+   ],
+   "canonical_name": "own-annotation ranker",
+   "top_category": "method",
+   "definition_en": "Rung 9, the champion: gradient-boosted trees that rank a protein's own annotation candidates from their features, refit on the fitting windows with their rounds and leaves chosen by nested selection in the shared folds.",
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "fit_own_annotation_ranker",
+      "apply_own_annotation_ranker",
+      "own_annotation_ranker"
+     ]
+    },
+    {
+     "where": "calibration vocabulary",
+     "names": [
+      "own_annotations_ranked"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "ordena_propias.py"
+     ]
+    }
+   ],
+   "ladder_order": 120,
+   "ladder_position": "9",
+   "method_family": "explainable-units"
+  },
+  {
+   "id": "segment_encoder",
+   "status": "accepted",
+   "label_en": "segment encoder",
+   "label_es": "codificador de segmentos",
+   "candidate_names": [
+    "segment encoder"
+   ],
+   "canonical_name": "segment encoder",
+   "top_category": "method",
+   "definition_en": "Rung 12b: the platform's own label-free encoder of protein segments (jepa-segments), pretrained for each instance on a UniRef50 release before its cut (UniRef50 2022_03 for instance 211) and, as a declared variant, optionally fine-tuned afterwards on the member sequences of the instance's photos; its vectors are searched as a protein language model's are. Each trained encoder is one embedding configuration, named after the sha256 of its weights.",
+   "examples": [
+    "jepa-segments/<sha256 of the encoder weights>"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA, accepted names",
+     "names": [
+      "own-encoder"
+     ]
+    },
+    {
+     "where": "laboratory",
+     "names": [
+      "SF-JEPA",
+      "tramos"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted values",
+     "names": [
+      "jepa-segments"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted bank manifest keys",
+     "names": [
+      "own_encoder",
+      "training_record_sha256",
+      "max_segments",
+      "over_max_segments",
+      "corpus",
+      "uniref50",
+      "initial_encoder",
+      "lexicon",
+      "plan",
+      "jobs",
+      "held_out_curve"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted training record keys",
+     "names": [
+      "arm",
+      "encoder",
+      "initial_encoder",
+      "config_id",
+      "corpus",
+      "two_or_more_segments",
+      "pool",
+      "held_out",
+      "plan",
+      "tokens_per_batch",
+      "tokens_per_step",
+      "weight_decay",
+      "betas",
+      "gradient_clip",
+      "warmup_share",
+      "final_share",
+      "momentum",
+      "hidden_share",
+      "width",
+      "eval_minutes",
+      "progress",
+      "spent_seconds",
+      "tokens_per_second",
+      "held_out_curve",
+      "gpu_peak_gb",
+      "corpus.source",
+      "uniref50",
+      "prepare_sha256",
+      "sequences",
+      "jobs",
+      "run_id",
+      "revision",
+      "first_step",
+      "last_step",
+      "tokens",
+      "seconds",
+      "card",
+      "ended_by",
+      "plan.save_minutes",
+      "initial_encoder.model_name",
+      "initial_encoder.training_record_sha256",
+      "initial_encoder.corpus",
+      "initial_encoder.uniref50",
+      "initial_encoder.members"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted stage vocabulary",
+     "names": [
+      "train",
+      "sample",
+      "vectors",
+      "encoder.npz",
+      "initial-encoder.npz",
+      "own-encoder.json",
+      "state.pt",
+      "metrics.jsonl",
+      "stopped",
+      "training.lock",
+      "encoder.npz.partial",
+      "own-encoder.json.partial",
+      "sample-<run>"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted corpus sources",
+     "names": [
+      "photo-members",
+      "uniref50"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted values of ended_by",
+     "names": [
+      "plan",
+      "wall_minutes",
+      "signal",
+      "max_steps"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted keys of state.pt",
+     "names": [
+      "identity",
+      "seed",
+      "corpus",
+      "corpus_sha256",
+      "lexicon_bank_manifest_sha256",
+      "lexicon_sha256",
+      "initial_encoder_sha256"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arguments of own_encoder_bank.sh",
+     "names": [
+      "CORPUS",
+      "WALL_MINUTES",
+      "INITIAL_ENCODER_DIR"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted training flags",
+     "names": [
+      "--corpus",
+      "--initial-encoder"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted code names",
+     "names": [
+      "protea.core.own_encoder.training_phrase",
+      "PHOTO_MEMBERS",
+      "UNIREF50",
+      "CORPUS_SOURCES",
+      "train.split_declared",
+      "protea.core.own_encoder.uniref50",
+      "LINE_FILTER",
+      "prepare_pass",
+      "rank_key",
+      "select",
+      "iter_representatives",
+      "Uniref50Refused",
+      "uniref50_stream",
+      "uniref50.LINE_PREFIXES"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted stage scripts and runbook",
+     "names": [
+      "deploy/cluster/uniref50_extract.sh",
+      "deploy/cluster/uniref50_prepare.sh",
+      "deploy/cluster/uniref50_stream.sh",
+      "deploy/cluster/own_encoder_pretraining.md"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted modes of uniref50_stream",
+     "names": [
+      "archive",
+      "extract",
+      "lines"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arguments of uniref50_stream extract",
+     "names": [
+      "ARCHIVE",
+      "MD5",
+      "MD5_FILE",
+      "INNER",
+      "XML",
+      "FILTER",
+      "LINES",
+      "STEM"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arguments of uniref50_extract.sh",
+     "names": [
+      "PYTHON",
+      "CODE_DIR",
+      "UNIPROT_RELEASE",
+      "UNIREF_ARCHIVE",
+      "UNIREF_MD5",
+      "LINES",
+      "REVISION",
+      "UNIREF_INNER",
+      "UNIREF_XML"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted arguments of uniref50_prepare.sh",
+     "names": [
+      "LINES",
+      "LINES_SHA256",
+      "TRAINING",
+      "all"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted UniRef50 sample flags",
+     "names": [
+      "--lines-record",
+      "--lines-sha256",
+      "--progress-seconds"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted success lines",
+     "names": [
+      "UNIREF50_LINES_EXTRACTED <lines> sha256 <sha>",
+      "UNIREF50_SAMPLE_PREPARED <dir> prepare.json sha256 <sha>"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted UniRef50 sample files",
+     "names": [
+      "training-accessions.txt",
+      "held-out-accessions.txt",
+      "accessions.parquet",
+      "<dir>.partial",
+      "<dir>.stream-sha256",
+      "<lines>.json",
+      "<lines>.partial",
+      "<lines>.stream-md5",
+      "<lines>.stream-sha256",
+      "<stem>.line-counts",
+      "<stem>.uncompressed-sha256",
+      "<stem>.compressor"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted columns of accessions.parquet",
+     "names": [
+      "accession",
+      "md5",
+      "held_out"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted keys of the UniRef50 sample's prepare.json",
+     "names": [
+      "photos: []",
+      "uniref50",
+      "release",
+      "published",
+      "cut_release",
+      "cut_date",
+      "archive_md5",
+      "seed",
+      "revision",
+      "entries",
+      "rule",
+      "held_out",
+      "training",
+      "file",
+      "accessions",
+      "sha256",
+      "repeated_sequences",
+      "repeated_examples",
+      "uniref50.lines",
+      "record",
+      "record_sha256",
+      "line_counts",
+      "requested"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted keys of the lines' record",
+     "names": [
+      "pass",
+      "release",
+      "archive",
+      "archive_bytes",
+      "archive_md5",
+      "inner",
+      "xml",
+      "filter",
+      "grep",
+      "file",
+      "bytes",
+      "sha256",
+      "uncompressed_sha256",
+      "compressor",
+      "line_counts",
+      "seconds",
+      "revision",
+      "host"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted progress labels",
+     "names": [
+      "archive:",
+      "written:",
+      "lines:",
+      "streaming:",
+      "ranked:",
+      "split:"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted Picasso layout",
+     "names": [
+      "fscratch/uniref-2022_03/",
+      "fscratch/uniref-2022_03/uniref50-2022_03.lines.gz",
+      "fscratch/uniref-2022_03/uniref50-2022_03.lines.gz.json",
+      "fscratch/protea-emb/uniref50-2022_03-seed0",
+      "fscratch/protea-emb/own-encoder/pretrained-uniref50",
+      "fscratch/protea-emb/own-encoder/fine-tuned-211",
+      "fscratch/protea-emb/own-encoder/members-160-211.txt"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted argument of own_encoder_bank.sh's train and sample modes",
+     "names": [
+      "PLAN_STEPS"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted placeholders of the runbook",
+     "names": [
+      "PILOT_STEPS",
+      "TRAINING_MINUTES"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted training flags",
+     "names": [
+      "--plan-steps",
+      "--draw-workers",
+      "--profile-steps"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted training record keys",
+     "names": [
+      "plan.plan_steps",
+      "progress.steps_per_minute",
+      "jobs[].draw_wait_seconds",
+      "jobs[].draw_workers",
+      "host_peak_gb",
+      "profile",
+      "profile.steps",
+      "profile.first_step",
+      "profile.wall_ms_per_step",
+      "profile.card_ms_per_step",
+      "profile.table",
+      "profile.trace"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted files of a measured job's profile",
+     "names": [
+      "profile-table.txt",
+      "profile-trace.json.gz"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted key of the start line of metrics.jsonl",
+     "names": [
+      "plan_steps"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted keys of state.pt",
+     "names": [
+      "plan_steps",
+      "identity.plan"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted module",
+     "names": [
+      "protea.core.own_encoder.steps"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted code names of protea.core.own_encoder.steps",
+     "names": [
+      "DrawnStep",
+      "StepDraws",
+      "drawn_steps",
+      "step_schedule",
+      "update",
+      "on_card",
+      "adamw",
+      "stop_at_sigterm",
+      "profiled",
+      "DRAW_WORKERS",
+      "DRAWS_AHEAD",
+      "PROFILE_AFTER",
+      "PROFILE_TABLE",
+      "PROFILE_TRACE"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted code names of the model and the training",
+     "names": [
+      "model.collate_arrays",
+      "train.CADENCES",
+      "TrainRun.plan_steps",
+      "TrainRun.draw_workers",
+      "TrainRun.profile_steps"
+     ]
+    },
+    {
+     "where": "PROTEA #1340, the segment encoder's plan of steps, accepted key of the port check's record",
+     "names": [
+      "draw.trainer_step_identical"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted training flag and its field",
+     "names": [
+      "--parent-bank",
+      "TrainRun.parent_bank"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted argument of own_encoder_bank.sh's train and sample modes, after INITIAL_ENCODER_DIR",
+     "names": [
+      "PARENT_BANK_DIR"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted word of INITIAL_ENCODER_DIR for no pretrained start when a PARENT_BANK_DIR follows",
+     "names": [
+      "none"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted keys of own-encoder.json, copied into bank-<config>.json",
+     "names": [
+      "uniref50.parent_cut",
+      "uniref50.parent_cut.folder",
+      "uniref50.parent_cut.bank_manifest_sha256",
+      "uniref50.parent_cut.prepare_sha256",
+      "uniref50.parent_cut.sequences"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted runbook names of the nested sample's folder and of the two 20 % encoders",
+     "names": [
+      "NESTED",
+      "pretrained-nested-10724771-lexico-93k",
+      "pretrained-nested-10724771-lexico-final"
+     ]
+    },
+    {
+     "where": "PROTEA #1351, the nested reading, accepted code names",
+     "names": [
+      "corpus.uniref50_sample",
+      "corpus.population_md5s",
+      "corpus.SAMPLE_FILES",
+      "uniref50.NESTED_KEYS",
+      "uniref50.missing_accessions"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "--archive-md5",
+    "<dir>.stream-md5",
+    "--extract-record",
+    "--extract-sha256",
+    "uniref50.extract",
+    "segments_read",
+    "read_on_their_first_segments",
+    "--plan-minutes",
+    "PLAN_MINUTES",
+    "plan_minutes"
+   ],
+   "ladder_order": 170,
+   "ladder_position": "12b",
+   "method_family": "world-model"
+  },
+  {
+   "id": "file_stage",
+   "status": "accepted",
+   "label_en": "file stage",
+   "label_es": "etapa de ficheros",
+   "candidate_names": [
+    "file stage"
+   ],
+   "canonical_name": "file stage",
+   "top_category": "activity",
+   "definition_en": "A step of the platform that runs away from the server, on files only and with no database: it checks the digests of what it reads, records the digests of what it writes, and prints its success line only when every step succeeded. Every cluster job runs one: the measure and the build of a cut photo, the homology table of a cut, its self scores and the homology diagnostics of the toy windows, the banks, and the training and the vectors of the segment encoder, with the UniRef50 sample it is pretrained on.",
+   "examples": [
+    "cut_photo_build.sh: the build of a cut photo",
+    "homology_build.sh: the homology table of a cut",
+    "homology_self_scores.sh: the self scores of the homology vote",
+    "homology_diagnostics.sh: the homology diagnostics of the toy windows",
+    "embedding_bank.sh and lexicon_bank.sh: the banks",
+    "own_encoder_bank.sh: the segment encoder"
+   ],
+   "current_names": [
+    {
+     "where": "PROTEA third batch, accepted code names",
+     "names": [
+      "protea.core.file_stage",
+      "file_stage.metered_copy",
+      "PROGRESS_SECONDS",
+      "file_stage.one_job_at_a_time"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted environment variables",
+     "names": [
+      "PROGRESS_SECONDS"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted commands",
+     "names": [
+      "python -m protea.core.file_stage metered-copy"
+     ]
+    },
+    {
+     "where": "PROTEA third batch, accepted flags of metered-copy",
+     "names": [
+      "--label",
+      "--progress-seconds",
+      "--md5",
+      "--sha256",
+      "--count-lines-starting",
+      "--line-counts"
+     ]
+    },
+    {
+     "where": "PROTEA cluster status helper, accepted file name",
+     "names": [
+      "deploy/cluster/manifest_status.sh"
+     ]
+    }
+   ]
+  }
+ ]
+}

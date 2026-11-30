@@ -1,3 +1,139 @@
+"""Score a prediction set on a window with the CAFA evaluator, cell by cell.
+
+| **How to invoke this:** see *Run a CAFA evaluation* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``EvaluationSet``, ``EvaluationResult`` (see *Evaluation* in :doc:`/architecture/data_model`).
+| **Protocol:** :doc:`/architecture/evaluation` for the NK/LK/PK semantics.
+
+Runs the ``cafaeval`` evaluator against NK, LK, and PK ground-truth settings
+for a given ``EvaluationSet`` × ``PredictionSet`` pair. Persists an
+``EvaluationResult`` row with per-namespace Fmax, precision, recall, τ, and
+coverage for each setting.
+
+It scores what a method stored and nothing else: the prediction set's
+``method_score``, read as it is. Scoring a transfer method's candidates,
+cutting them to a depth, reranking them, grafting InterPro onto them and
+honouring the bank's denials are the method's work, done when it predicts and
+written in its prediction set's record (:doc:`/architecture/scoring`). A set
+that stores candidates without scores is refused before anything is staged.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Field
+     - Default
+     - Description
+   * - ``evaluation_set_id``
+     - *(required)*
+     - UUID of the ``EvaluationSet`` to evaluate against.
+   * - ``prediction_set_id``
+     - *(required)*
+     - UUID of the ``PredictionSet`` whose stored scores are evaluated.
+   * - ``ia_file``
+     - ``null``
+     - Path to an Information Accretion (IA) TSV file (two columns:
+       ``go_id``, ``ia_value``). When provided, ``cafaeval`` weights each
+       GO term by its IC so rare, specific terms count more than common,
+       easy-to-predict ones. Without this file ``cafaeval`` runs with
+       uniform IC=1, which inflates Fmax. For CAFA6 evaluations use the
+       ``IA_cafa6.tsv`` file shipped with the benchmark.
+
+Retired in the closure (steps 4 and 5, 2026-11-20 and 21), with where the work
+happens now. A payload that still carries one of these with a value is refused
+with the pointer; one that carries it empty asked for nothing and is accepted.
+
+- ``scoring_config_id``, ``max_distance``, ``max_k_position``,
+  ``max_sequence_rank``: ``score_prediction_set`` takes the configuration and
+  the cut, and stores the scores as a set of their own.
+- ``reranker_id_nk``, ``reranker_id_lk``, ``reranker_id_pk``, ``rerankers``:
+  a reranker runs when the method predicts, and its score is stored as the
+  row's ``method_score``.
+- ``interpro_graft`` and its files and weight: the InterPro BP graft runs when
+  predicting, on top of a reranker, and the record says so.
+- ``softprop``: the platform no longer propagates scores; a method that
+  propagates its scores stores them propagated.
+- ``toi_file``, ``toi_rule``: the terms of interest are the window's. The
+  evaluator scores over the terms its gain rule names, and records the rule,
+  the count and the file's sha256 on the result.
+- ``restrict_gt_to_predicted``: the population is the window's. Every target
+  counts, an unpredicted one as a failure, with coverage beside the number, as
+  LAFA scores, and the result records it as ``results.population``. A request
+  that passed ``false`` asked for exactly that and is accepted.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. load EvaluationSet + PredictionSet + OntologySnapshot from DB
+   2. compute_evaluation_data(): same delta as generate_evaluation_set
+   3. download OBO file from snapshot.obo_url to a temp directory
+   4. write ground-truth TSVs, the window's whole truth: gt_NK.tsv, gt_LK.tsv,
+      gt_PK.tsv, pk_known_terms.tsv, and the window's terms of interest
+   5. write predictions in CAFA format (protein, go_id and score, separated by tabs): the
+      stored method_score of the delta proteins, as stored, at four decimals
+   6. session.commit(): releases DB connection before cafaeval forks workers
+   7. for each setting in (NK, LK, PK):
+      a. NK pass: cafa_eval(obo, predictions/, gt_NK.tsv)
+      b. LK pass: cafa_eval(obo, predictions/, gt_LK.tsv)
+      c. PK pass: cafa_eval(obo, predictions/, gt_PK.tsv, exclude=pk_known_terms.tsv)
+      d. parse per-namespace Fmax / precision / recall / τ / coverage
+      e. write cafaeval outputs (the curve, the best tables) and the
+         per-protein grid into the staging directory
+   8. store them through the configured ``ArtifactStore``: the run's own
+      files under ``eval_artifacts/<result>/``, each window input once under
+      ``eval_inputs/<sha256>`` (skipped when another result already stored
+      those bytes), and the prediction file nowhere: its sha256 is recorded
+      and a copy is rebuilt from the prediction set when one is asked for
+   9. INSERT EvaluationResult row with results dict (NK → {BPO, MFO, CCO}),
+      beside the terms of interest and the population it was scored over
+   10. return OperationResult(result={evaluation_result_id, results})
+
+.. rubric:: What a result stores
+
+``results.artifacts`` records every file the run staged, in three kinds
+(``protea.core.operations._evaluation_inputs``):
+
+- ``keys`` and ``sha256``: the files only the run produces, stored under the
+  result's own prefix: each setting's ``evaluation_all.tsv``, its
+  ``evaluation_best_*.tsv`` tables and its ``per_protein_grid.parquet``.
+  Deleting the result deletes these.
+- ``shared_inputs``: the window's inputs (``gt_NK.tsv``, ``gt_LK.tsv``,
+  ``gt_PK.tsv``, ``pk_known_terms.tsv``, ``terms_of_interest.txt``), each the
+  same bytes for every result on the window, so each stored once under
+  ``eval_inputs/<sha256>``; the record maps the path under the result to the
+  key and the sha256. Deleting a result never deletes them.
+- ``rebuilt_on_demand``: the prediction file, ``predictions/predictions.tsv``,
+  not stored: its bytes are the set's stored scores as the run read them, and
+  its sha256 is recorded so a rebuilt copy can be checked.
+
+``artifacts.zip`` and the route for one recorded file read each file from the
+store when it is there and otherwise rebuild it through the writer that
+staged it, refusing (``409``) a rebuilt file whose sha256 differs from the
+recorded one. Until 2026-11-30 every result stored all of them under its own
+prefix, with ``known_terms.tsv`` (read by nothing; the window serves its known
+terms from its truth) and a single-threshold ``per_protein.parquet`` beside the
+grid; on the development store those copies were 49.45 GB of 51.07 GB.
+``scripts/delete_rebuildable_evaluation_inputs.py`` deletes the ones it can
+prove rebuildable, read only unless ``--delete`` is given.
+
+.. rubric:: PK known-terms
+
+For the PK pass, ``pk_known_terms.tsv`` is passed to ``cafa_eval`` as the
+``-known`` (``exclude``) argument. This file contains all experimental
+annotations from the *old* snapshot for PK proteins in the relevant namespace.
+``cafaeval`` uses this to exclude known annotations from scoring; methods
+that simply repeat prior annotations receive no credit for PK predictions.
+
+.. rubric:: SIGTERM handling
+
+``cafaeval`` uses Python ``multiprocessing.Pool`` internally. Before each
+``cafa_eval()`` call, the operation temporarily resets ``SIGTERM`` and
+``SIGINT`` handlers to defaults so that forked pool workers can be terminated
+cleanly. The original handlers are restored afterwards.
+"""
+
 from __future__ import annotations
 
 import os
