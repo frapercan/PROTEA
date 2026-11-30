@@ -1285,9 +1285,24 @@
     "campaignStep": "passo de campanha {step}",
     "campaignWindow": "janela {window}",
     "unfinished": "<b>Esta execução não terminou.</b> O trabalho terminou {status} após {done} de {total} lotes, por isso estas previsões cobrem parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedStatus": "<b>Esta execução não terminou.</b> O trabalho terminou {status}, por isso estas previsões podem cobrir apenas parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedChildJobs": "<b>Esta execução não terminou.</b> {failed} dos {total} trabalhos filhos do trabalho não terminaram com êxito, por isso estas previsões podem cobrir apenas parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedUpstream": "A execução que ficou a meio escreveu o conjunto de previsões {set}, do qual este conjunto foi derivado.",
+    "completionUnknown": "O registo não diz se a execução por trás deste conjunto cobriu todo o seu conjunto de consulta.",
+    "status": {
+      "queued": "em fila",
+      "running": "em execução",
+      "succeeded": "concluído",
+      "failed": "falhado",
+      "cancelled": "cancelado"
+    },
     "noParameters": "Esta execução não registou parâmetros. Foi produzida antes de os conjuntos de previsões terem recibo, por isso o motor de pesquisa, a métrica de distância e a política de dadores são desconhecidos, não os valores por omissão.",
     "instanceRelease": "instância {release}",
     "statistics": "estatísticas {id}, sha256 {sha256}",
+    "depthOfSearch": "K = {depth} dos {searched} que a pesquisa devolveu",
+    "sequenceDepthOfSearch": "as primeiras {depth} sequências distintas dos {searched} vizinhos que a pesquisa devolveu",
+    "sequenceDepth": "as primeiras {depth} sequências distintas",
+    "distanceCut": "{distance} (o da pesquisa: {searched})",
     "donors": "dadores:",
     "evidenceCodes": "{count, plural, one {# código de evidência} other {# códigos de evidência}}",
     "donorSet": "conjunto de dadores {id}",
@@ -1305,6 +1320,104 @@
       "donorBank": "banco de dadores",
       "threshold": "limiar",
       "selfExclusion": "autoexclusão"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "enquadramento de paridade",
+        "title": "Pontuado no enquadramento bloqueado por paridade: o número é comparável com a classificação do benchmark externo."
+      },
+      "internal": {
+        "label": "enquadramento interno",
+        "title": "Pontuado no enquadramento interno sobre toda a verdade de referência: não é diretamente comparável com a classificação do benchmark externo."
+      },
+      "other": {
+        "label": "enquadramento {frame}",
+        "title": "O enquadramento de pontuação que este resultado registou."
+      }
+    },
+    "frame": {
+      "label": "enquadramento: {reading}, {population}",
+      "title": "O que o selo deste resultado representa: {reading}; {population}; {terms}; {weighting}; passo da grelha de limiares {step}; {caps}; pivô ontológico {pivot}. Dois resultados só podem ser lidos lado a lado quando os seus selos coincidem.",
+      "reading": {
+        "raw": "em bruto",
+        "percentileRank": "por percentil"
+      },
+      "population": {
+        "all": "todos os alvos",
+        "predicted": "apenas os alvos com previsão"
+      },
+      "terms": {
+        "liveInBothEnds": "termos vigentes em ambos os extremos da janela",
+        "pivotTerms": "os termos do pivô ontológico",
+        "file": "termos de um ficheiro fornecido",
+        "rule": "termos segundo a regra {rule}"
+      },
+      "weighting": {
+        "weighted": "ponderado pelo conjunto de acreção de informação {id}",
+        "unweighted": "sem ponderação"
+      },
+      "caps": {
+        "none": "sem limite de termos nem de distância dos dadores",
+        "terms": "no máximo {terms} termos por proteína",
+        "distance": "dadores a uma distância de no máximo {distance}",
+        "both": "no máximo {terms} termos por proteína, dadores a uma distância de no máximo {distance}"
+      },
+      "notRecorded": "não registado"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Selo do enquadramento {digest}. Dois resultados só podem ser lidos lado a lado quando os seus selos coincidem; o selo é um resumo da janela, do pivô ontológico, do conjunto de acreção e das definições da avaliação."
+      },
+      "unsealed": {
+        "label": "sem selo",
+        "title": "Sem selo de enquadramento: não é possível mostrar que este resultado partilha o enquadramento com qualquer outro, por isso não se fez nenhuma comparação com ele."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "janela: {name}",
+        "title": "A janela de avaliação em que este resultado foi medido ({id})."
+      },
+      "selection": {
+        "title": "Uma janela de seleção: aqui podem escolher-se campeões."
+      },
+      "test": {
+        "title": "Uma janela de teste reportada uma só vez: reservada, e pontuada só depois de a seleção ser congelada."
+      },
+      "other": {
+        "title": "Uma janela de avaliação fora do protocolo de origem móvel."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "seleção",
+        "title": "Usado para selecionar modelo ou limiar; pertence a uma janela de seleção."
+      },
+      "test": {
+        "label": "teste",
+        "title": "Uma medição reportada uma só vez na janela reservada: o número a publicar."
+      },
+      "probe": {
+        "label": "sondagem",
+        "title": "Uma leitura exploratória, que não deve alimentar a seleção."
+      },
+      "other": {
+        "label": "papel {role}",
+        "title": "O papel de higiene contra fugas que este resultado registou."
+      }
+    },
+    "arms": {
+      "group": "Braços do método",
+      "enabled": "{arm}: ativado nesta avaliação",
+      "disabled": "{arm}: desativado nesta avaliação",
+      "names": {
+        "nearestNeighbours": "vizinhos mais próximos",
+        "reranker": "reordenador",
+        "perceptronTower": "torre de perceptrões",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {
@@ -2826,6 +2939,8 @@
       "oracles": "Onde existe uma implementação publicada, o seu próprio código foi executado como referência independente em cada janela. A frequência de termos GO e a identidade do melhor acerto coincidem com ela (diferença máxima {difference}). As anotações próprias afastam-se dela em {fewest, number} a {most, number} de cerca de {pairsFewest, number} a {pairsMost, number} pares de proteína e termo por janela, por desenho: a plataforma retira os termos NOT experimentais de uma proteína e os seus descendentes, enquanto o código publicado só descarta as linhas NOT.",
       "reproduced": "Uma nova implantação e uma nova execução desde zero reproduziram exatamente as {readings, number} leituras, em duas revisões do código (<fromLink>{from}</fromLink> e <toLink>{to}</toLink>).",
       "comparison": "A comparação emparelhada sobre as nove células, com os seus intervalos simultâneos, funcionou do princípio ao fim: o voto por homologia face às anotações próprias.",
+      "latest": "Etapas posteriores leram mais degraus na amostra, cada um marcado com a sua etapa na tabela acima; a última, {stage}, leu {rungs} na revisão <link>{revision}</link>.",
+      "latestRung": "o degrau {position} ({name})",
       "running": "A etapa {stage}, degraus {first} a {last}, está agora a ser executada na amostra."
     },
     "readNote": "Os números da amostra não decidem nada (ADR-D67, decisão 14), por isso nenhum é citado aqui. Essas leituras estão no armazém de desenvolvimento, que não é público.",
@@ -2840,7 +2955,7 @@
     },
     "nextTitle": "O que vem a seguir",
     "next": {
-      "toy": "Terminar a amostra: agora os degraus 3 a 6b, depois os degraus de calibração 7 e 8 e as nossas próprias representações, o degrau 12.",
+      "toy": "Terminar a amostra: a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324. Os degraus 9, 10 e 11a ainda não estão construídos.",
       "build": "Construir os degraus 9 a 11: o ordenador de anotações próprias, duas cabeças supervisionadas e o reordenador sobre as fontes.",
       "corpus": "Ler cada degrau no corpus completo de 211->227, no armazém público.",
       "release": "Depois, a instância 227 e o seu único teste reservado, e os métodos escolhidos servidos aqui, sobre as suas sequências, com a sua documentação no PyPI."
@@ -2866,7 +2981,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Onde está cada degrau da escada da literatura",
-    "summary": "{built} de {total} degraus estão construídos, {toy} foram lidos na amostra e {running} estão agora a ser executados nela; {corpus, plural, =0 {nenhum foi ainda lido no corpus completo} one {# foi lido no corpus completo} other {# foram lidos no corpus completo}}.",
+    "summary": "{built} de {total} degraus estão construídos{running, plural, =0 { e {toy} foram lidos na amostra} one {, {toy} foram lidos na amostra e # está agora a ser executado nela} other {, {toy} foram lidos na amostra e # estão agora a ser executados nela}}; {corpus, plural, =0 {nenhum foi ainda lido no corpus completo} one {# foi lido no corpus completo} other {# foram lidos no corpus completo}}.",
     "caption": "À data de {date}. Cada degrau é designado como o <model>modelo semântico</model> o designa (versão {version}). Construído: o seu método é executado dentro da plataforma em develop, com os pull requests que o construíram. Amostra: lido numa amostra declarada de cada janela, que não decide nada. Corpus completo: lido nas janelas completas, no armazém público.",
     "columns": {
       "position": "Degrau",
@@ -2882,9 +2997,7 @@
       "running": "em curso ({stage})",
       "notStarted": "ainda não"
     },
-    "notes": {
-      "pretraining": "O seu codificador está a ser pré-treinado no UniRef50."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "unidades explicáveis",
       "embedding-reranker": "embeddings e reordenador",

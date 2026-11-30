@@ -1285,9 +1285,24 @@
     "campaignStep": "Kampagnenschritt {step}",
     "campaignWindow": "Fenster {window}",
     "unfinished": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status} nach {done} von {total} Stapeln, daher decken diese Vorhersagen nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedStatus": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status}, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedChildJobs": "<b>Dieser Lauf wurde nicht beendet.</b> {failed} von {total} Kind-Jobs des Jobs waren nicht erfolgreich, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedUpstream": "Der vorzeitig beendete Lauf schrieb die Vorhersagemenge {set}, aus der diese Menge abgeleitet wurde.",
+    "completionUnknown": "Der Datensatz sagt nicht, ob der Lauf hinter dieser Menge ihre ganze Abfragemenge abgedeckt hat.",
+    "status": {
+      "queued": "Status wartend",
+      "running": "Status laufend",
+      "succeeded": "Erfolg",
+      "failed": "Fehler",
+      "cancelled": "Abbruch"
+    },
     "noParameters": "Dieser Lauf hat keine Parameter verzeichnet. Er entstand, bevor Vorhersagemengen einen Beleg trugen; Such-Backend, Distanzmetrik und Spenderregel sind daher unbekannt, nicht voreingestellt.",
     "instanceRelease": "Instanz {release}",
     "statistics": "Statistiken {id}, sha256 {sha256}",
+    "depthOfSearch": "K = {depth} von den {searched}, die die Suche lieferte",
+    "sequenceDepthOfSearch": "die ersten {depth} verschiedenen Sequenzen der {searched} Nachbarn, die die Suche lieferte",
+    "sequenceDepth": "die ersten {depth} verschiedenen Sequenzen",
+    "distanceCut": "{distance} (Schwelle der Suche: {searched})",
     "donors": "Spender:",
     "evidenceCodes": "{count, plural, one {# Evidenzcode} other {# Evidenzcodes}}",
     "donorSet": "Spendermenge {id}",
@@ -1305,6 +1320,104 @@
       "donorBank": "Spenderbestand",
       "threshold": "Schwelle",
       "selfExclusion": "Selbstausschluss"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "Paritätsrahmen",
+        "title": "Im paritätsgebundenen Rahmen bewertet: Die Zahl ist mit der Rangliste des externen Benchmarks vergleichbar."
+      },
+      "internal": {
+        "label": "interner Rahmen",
+        "title": "Im internen Rahmen über die gesamte Referenz bewertet: nicht direkt mit der Rangliste des externen Benchmarks vergleichbar."
+      },
+      "other": {
+        "label": "Rahmen {frame}",
+        "title": "Der Bewertungsrahmen, den dieses Ergebnis verzeichnet hat."
+      }
+    },
+    "frame": {
+      "label": "Rahmen: {reading}, {population}",
+      "title": "Wofür das Siegel dieses Ergebnisses steht: {reading}; {population}; {terms}; {weighting}; Schrittweite des Schwellenrasters {step}; {caps}; Ontologie-Pivot {pivot}. Zwei Ergebnisse dürfen nur nebeneinander gelesen werden, wenn ihre Siegel übereinstimmen.",
+      "reading": {
+        "raw": "rohe Scores",
+        "percentileRank": "nach Perzentilrang"
+      },
+      "population": {
+        "all": "alle Zielproteine",
+        "predicted": "nur die Zielproteine mit einer Vorhersage"
+      },
+      "terms": {
+        "liveInBothEnds": "Terme, die an beiden Enden des Fensters gültig sind",
+        "pivotTerms": "die Terme des Ontologie-Pivots",
+        "file": "Terme aus einer bereitgestellten Datei",
+        "rule": "Terme nach der Regel {rule}"
+      },
+      "weighting": {
+        "weighted": "gewichtet mit der Information-Accretion-Menge {id}",
+        "unweighted": "ungewichtet"
+      },
+      "caps": {
+        "none": "keine Obergrenze für Terme oder Spenderdistanz",
+        "terms": "höchstens {terms} Terme pro Protein",
+        "distance": "Spender höchstens {distance} entfernt",
+        "both": "höchstens {terms} Terme pro Protein, Spender höchstens {distance} entfernt"
+      },
+      "notRecorded": "nicht verzeichnet"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Rahmensiegel {digest}. Zwei Ergebnisse dürfen nur nebeneinander gelesen werden, wenn ihre Siegel übereinstimmen; das Siegel ist ein Digest aus Fenster, Ontologie-Pivot, Accretion-Menge und den Einstellungen der Auswertung."
+      },
+      "unsealed": {
+        "label": "unversiegelt",
+        "title": "Kein Rahmensiegel: Es lässt sich nicht zeigen, dass dieses Ergebnis einen Rahmen mit einem anderen teilt, daher wurde kein Vergleich damit angestellt."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "Fenster: {name}",
+        "title": "Das Auswertungsfenster, in dem dieses Ergebnis gemessen wurde ({id})."
+      },
+      "selection": {
+        "title": "Ein Auswahlfenster: Hier dürfen Champions gewählt werden."
+      },
+      "test": {
+        "title": "Ein nur einmal berichtetes Testfenster: zurückgehalten und erst bewertet, nachdem die Auswahl eingefroren ist."
+      },
+      "other": {
+        "title": "Ein Auswertungsfenster außerhalb des Rolling-Origin-Protokolls."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "Auswahl",
+        "title": "Wird zur Modell- oder Schwellenauswahl verwendet; gehört in ein Auswahlfenster."
+      },
+      "test": {
+        "label": "Test",
+        "title": "Eine nur einmal berichtete Messung im zurückgehaltenen Fenster: die Zahl, die veröffentlicht wird."
+      },
+      "probe": {
+        "label": "Sondierung",
+        "title": "Eine explorative Lesung, die nicht in die Auswahl einfließen darf."
+      },
+      "other": {
+        "label": "Rolle {role}",
+        "title": "Die Rolle gegen Datenlecks, die dieses Ergebnis verzeichnet hat."
+      }
+    },
+    "arms": {
+      "group": "Methodenarme",
+      "enabled": "{arm}: in dieser Auswertung aktiviert",
+      "disabled": "{arm}: in dieser Auswertung deaktiviert",
+      "names": {
+        "nearestNeighbours": "nächste Nachbarn",
+        "reranker": "Reranker",
+        "perceptronTower": "Perzeptron-Turm",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {
@@ -2826,6 +2939,8 @@
       "oracles": "Wo es eine veröffentlichte Implementierung gibt, lief ihr eigener Code als unabhängige Referenz auf jedem Fenster. GO-Begriffshäufigkeit und Identität des besten Treffers stimmen mit ihr überein (größte Abweichung {difference}). Die eigenen Annotationen weichen in {fewest, number} bis {most, number} von etwa {pairsFewest, number} bis {pairsMost, number} Protein-Begriff-Paaren pro Fenster ab, und zwar gewollt: Die Plattform entfernt die experimentellen NOT-Begriffe eines Proteins und ihre Nachfahren, während der veröffentlichte Code nur die NOT-Zeilen verwirft.",
       "reproduced": "Eine Neuinstallation und ein Neulauf von null haben alle {readings, number} Auswertungen exakt reproduziert, bei zwei Code-Revisionen (<fromLink>{from}</fromLink> und <toLink>{to}</toLink>).",
       "comparison": "Der gepaarte Vergleich über die neun Zellen mit seinen simultanen Intervallen lief vollständig durch: die Homologie-Abstimmung gegen die eigenen Annotationen.",
+      "latest": "Spätere Stufen haben weitere Sprossen auf der Stichprobe gelesen, jede in der Tabelle oben mit ihrer Stufe gekennzeichnet; die letzte davon, {stage}, hat {rungs} bei Revision <link>{revision}</link> gelesen.",
+      "latestRung": "Sprosse {position} ({name})",
       "running": "Stufe {stage}, Sprossen {first} bis {last}, läuft gerade auf der Stichprobe."
     },
     "readNote": "Die Zahlen der Stichprobe entscheiden nichts (ADR-D67, Entscheidung 14), deshalb wird hier keine genannt. Diese Auswertungen liegen im Entwicklungsbestand, der nicht öffentlich ist.",
@@ -2840,7 +2955,7 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: jetzt die Sprossen 3 bis 6b, dann die Kalibrierungssprossen 7 und 8 und unsere eigenen Repräsentationen, Sprosse 12.",
+      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324. Die Sprossen 9, 10 und 11a sind noch nicht gebaut.",
       "build": "Die Sprossen 9 bis 11 bauen: den Ranker der eigenen Annotationen, zwei überwachte Köpfe und den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
@@ -2866,7 +2981,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Wo jede Sprosse der Leiter der Literatur steht",
-    "summary": "{built} von {total} Sprossen sind gebaut, {toy} sind auf der Stichprobe gelesen und {running} laufen dort gerade; {corpus, plural, =0 {noch keine ist auf dem vollständigen Korpus gelesen} one {# ist auf dem vollständigen Korpus gelesen} other {# sind auf dem vollständigen Korpus gelesen}}.",
+    "summary": "{built} von {total} Sprossen sind gebaut{running, plural, =0 { und {toy} sind auf der Stichprobe gelesen} one {, {toy} sind auf der Stichprobe gelesen und # läuft dort gerade} other {, {toy} sind auf der Stichprobe gelesen und # laufen dort gerade}}; {corpus, plural, =0 {noch keine ist auf dem vollständigen Korpus gelesen} one {# ist auf dem vollständigen Korpus gelesen} other {# sind auf dem vollständigen Korpus gelesen}}.",
     "caption": "Stand {date}. Jede Sprosse heißt so, wie das <model>semantische Modell</model> sie nennt (Version {version}). Gebaut: ihre Methode läuft in der Plattform auf develop, mit den Pull Requests, die sie gebaut haben. Stichprobe: gelesen auf einer festgelegten Stichprobe jedes Fensters, die nichts entscheidet. Vollständiger Korpus: gelesen auf den vollständigen Fenstern, im öffentlichen Bestand.",
     "columns": {
       "position": "Sprosse",
@@ -2882,9 +2997,7 @@
       "running": "läuft ({stage})",
       "notStarted": "noch nicht"
     },
-    "notes": {
-      "pretraining": "Sein Encoder wird gerade auf UniRef50 vortrainiert."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "erklärbare Einheiten",
       "embedding-reranker": "Embeddings und Reranker",

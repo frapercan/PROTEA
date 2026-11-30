@@ -34,6 +34,7 @@ def evaluation_result_to_dict(
     code_revision: str | None = None,
     score_reading: str | None = None,
     arm: dict[str, Any] | None = None,
+    frame_material: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialise an :class:`EvaluationResult` to its API dict shape.
 
@@ -47,6 +48,11 @@ def evaluation_result_to_dict(
     live rows carry ``NULL`` in both. ``compare_paired_panels`` already reads
     the digest and refuses a pair without one; until now nothing else could see
     what it was refusing on.
+
+    ``frame_material`` is what the digest stands for, the fields it was taken
+    over, where the code can resolve it
+    (:func:`protea.core.operations.seal_evaluation_frames.frame_materials`); None
+    when the result is unsealed or its seal resolves neither way.
     """
     return {
         "id": str(r.id),
@@ -71,6 +77,7 @@ def evaluation_result_to_dict(
         # rows so the UI shows an "unknown" empty state).
         "frame": r.frame,
         "frame_digest": r.frame_digest,
+        "frame_material": frame_material,
         "temporal_window": r.temporal_window,
         "arms_enabled": r.arms_enabled,
         "leakage_role": r.leakage_role,
@@ -120,7 +127,8 @@ def get_evaluation_result_data(
 
 
 def _results_to_dicts(session: Session, rows: list[EvaluationResult]) -> list[dict[str, Any]]:
-    """Each row with the revision and the reading its job recorded and its set's arm."""
+    """Each row with the revision and the reading its job recorded, its set's arm and its frame."""
+    from protea.core.operations.seal_evaluation_frames import frame_materials
     from protea.services._window_summary import window_arms
 
     jobs = [r.job_id for r in rows if r.job_id]
@@ -133,12 +141,16 @@ def _results_to_dicts(session: Session, rows: list[EvaluationResult]) -> list[di
     arms: dict[str, dict[str, Any]] = {}
     for window in {r.evaluation_set_id for r in rows}:
         arms.update(window_arms(session, window))
+    # What each seal stands for. A current result records no harness label and
+    # no window token, and its seal is the one frame it carries.
+    frames = frame_materials(session, [r.id for r in rows if r.frame_digest])
     return [
         evaluation_result_to_dict(
             r,
             revisions.get(str(r.job_id)) if r.job_id else None,
             readings.get(str(r.job_id)) if r.job_id else None,
             arms.get(str(r.id)),
+            frames.get(str(r.id)),
         )
         for r in rows
     ]

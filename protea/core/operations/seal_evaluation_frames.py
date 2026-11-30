@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -198,6 +199,10 @@ _ROWS = text(_ROW_MATERIAL + "\n    ORDER BY r.created_at\n")
 #: it just created needs.
 _ONE_ROW = text(_ROW_MATERIAL + "\n    WHERE r.id = CAST(:id AS uuid)\n")
 
+#: The same material for the rows a reader asks about, which is what resolving a
+#: seal back to its frame needs (:func:`frame_materials`).
+_SOME_ROWS = text(_ROW_MATERIAL + "\n    WHERE r.id = ANY(CAST(:ids AS uuid[]))\n")
+
 #: Width of the seal.
 #:
 #: The seal goes in ``frame_digest`` and not in ``frame``. ``frame`` is
@@ -315,6 +320,52 @@ def frame_digest(row: dict[str, Any]) -> str | None:
         return None
     canonical = json.dumps(frame_material(row), sort_keys=True, separators=(",", ":"))
     return "f-" + hashlib.sha256(canonical.encode()).hexdigest()[:_DIGEST_WIDTH]
+
+
+#: The material a bulk seal stored under each digest (:data:`_RECORD_FRAME`). The
+#: table is a migration's and no model's, so a reader asks whether it is there.
+_STORED_FRAMES = text("SELECT digest, material FROM evaluation_frame WHERE digest = ANY(:digests)")
+_HAS_STORED_FRAMES = text("SELECT to_regclass('evaluation_frame') IS NOT NULL")
+
+
+def frame_materials(session: Session, result_ids: Iterable[Any]) -> dict[str, dict[str, Any]]:
+    """What each result's seal stands for, by result id, where the code can say.
+
+    A seal alone names no window, no accretion table and no threshold grid. Two
+    ways lead back to the fields it was taken over:
+
+    - the row's own material, read as the seal reads it, when it still hashes
+      to the stored seal. Every row its evaluation sealed (:func:`seal_one`)
+      does while its producing job is kept, and :func:`seal_one` records the
+      material nowhere else;
+    - the material the bulk seal stored beside the digest in ``evaluation_frame``,
+      for a row whose own fields no longer hash to it.
+
+    A row with no seal, and one whose seal resolves neither way, is left out:
+    its frame is unknown, which is not the same as a frame of nothing.
+    """
+    ids = sorted({str(i) for i in result_ids})
+    if not ids:
+        return {}
+    resolved: dict[str, dict[str, Any]] = {}
+    pending: dict[str, str] = {}
+    for row in session.execute(_SOME_ROWS, {"ids": ids}).mappings():
+        seal = row["frame"]
+        if not seal:
+            continue
+        try:
+            recomputed = frame_digest(row)
+        except Exception:  # noqa: BLE001  (a reader never fails over a provenance column)
+            recomputed = None
+        if recomputed == seal:
+            resolved[row["id"]] = frame_material(row)
+        else:
+            pending[row["id"]] = seal
+    if pending and session.execute(_HAS_STORED_FRAMES).scalar():
+        digests = sorted(set(pending.values()))
+        stored = dict(session.execute(_STORED_FRAMES, {"digests": digests}).tuples().all())
+        resolved |= {rid: stored[seal] for rid, seal in pending.items() if seal in stored}
+    return resolved
 
 
 def _sealable_digest(row: Any, result_id: Any, emit: EmitFn) -> str | None:

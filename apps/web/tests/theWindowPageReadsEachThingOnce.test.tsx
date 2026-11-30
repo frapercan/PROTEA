@@ -93,6 +93,20 @@ const RECORD = {
   created_at: "2026-11-29T13:35:25+00:00",
   frame: null,
   frame_digest: "f-c353408429d4871b759c1072",
+  // What the seal stands for, as the API resolves it: this generation records
+  // no harness label, window token, arms or role of its own.
+  frame_material: {
+    evaluation_set_id: WINDOW,
+    pivot_snapshot_id: "fb8fef9b-1ed6-43eb-84f7-369149285d9e",
+    information_accretion_set_id: "4c77dc1e-c010-4fd3-9386-c9fc531ce65a",
+    temporal_window: null,
+    max_terms: null,
+    max_distance: null,
+    restrict_gt_to_predicted: false,
+    th_step: 0.01,
+    toi_file: null,
+    toi_rule: "live_in_both_ends",
+  },
   temporal_window: null,
   arms_enabled: null,
   leakage_role: null,
@@ -178,6 +192,29 @@ describe("a window's page", () => {
     fireEvent.click(within(row).getByRole("button", { name: "open the record" }));
     await screen.findByText("code 7c22867");
     expect(asked(`/annotations/evaluation-sets/${WINDOW}/results/${OPENED.id}`)).toBe(1);
+  });
+});
+
+describe("a result's record", () => {
+  it("shows the window and the frame its seal stands for, and no chip for a field it does not record", async () => {
+    const { default: EvaluationDetailPage } = await import("@/app/[locale]/instrument/evaluation/[id]/page");
+    inEnglish(<EvaluationDetailPage />);
+
+    const named = await screen.findAllByText("homology-bits-identity / recipe channels");
+    const row = named
+      .map((element) => element.closest("tr"))
+      .find((tr) => tr && within(tr).queryByRole("button", { name: "open the record" })) as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "open the record" }));
+
+    const strip = await screen.findByTestId("eval-provenance-badges");
+    expect(within(strip).getByTestId("window-badge")).toHaveTextContent(
+      "window: 211 -> 227, selection, toy sample of 2,116 targets",
+    );
+    expect(within(strip).getByTestId("frame-badge")).toHaveTextContent("frame: raw scores, every target");
+    expect(within(strip).getByTestId("seal-badge")).toHaveTextContent("f-c353408429");
+    expect(within(strip).queryByTestId("harness-badge")).toBeNull();
+    expect(within(strip).queryByTestId("role-badge")).toBeNull();
+    expect(strip).not.toHaveTextContent("?");
   });
 });
 

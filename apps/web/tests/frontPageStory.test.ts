@@ -7,6 +7,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createTranslator, type AbstractIntlMessages } from "next-intl";
 import { describe, expect, it } from "vitest";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
@@ -18,7 +19,7 @@ import modelEn from "@/messages/model/en.json";
 import modelEs from "@/messages/model/es.json";
 import modelPt from "@/messages/model/pt.json";
 import modelZh from "@/messages/model/zh.json";
-import { LADDER_STATUS, ladderCounts } from "@/lib/ladderStatus";
+import { LADDER_STATUS, ladderCounts, rungsReadIn, toyStages } from "@/lib/ladderStatus";
 import { SURFACES, publicSurfaces, visibleSurfaces } from "@/lib/navigation";
 
 const CATALOGUES: ReadonlyArray<[string, unknown]> = [
@@ -36,6 +37,16 @@ function resolves(catalogue: unknown, key: string): boolean {
     node = (node as Record<string, unknown>)[part];
   }
   return typeof node === "string" && node.trim().length > 0;
+}
+
+/** A translator over one catalogue, typed by the keys these tests name rather than by the catalogue. */
+type LooseTranslator = {
+  (key: string, values?: Record<string, string | number>): string;
+  markup(key: string, values: Record<string, string | number | ((chunks: string) => string)>): string;
+};
+
+function translatorOf(locale: string, catalogue: unknown): LooseTranslator {
+  return createTranslator({ locale, messages: catalogue as AbstractIntlMessages }) as unknown as LooseTranslator;
 }
 
 describe("the rung manifest", () => {
@@ -75,21 +86,53 @@ describe("the rung manifest", () => {
       for (const n of rung.builtBy) expect(Number.isInteger(n) && n > 0, `${rung.concept} #${n}`).toBe(true);
       if (rung.toy.state !== "not_started") {
         expect(rung.builtBy.length, `${rung.concept} is read before it is built`).toBeGreaterThan(0);
-        expect(rung.toy.stage, `${rung.concept} names no stage`).toBeTruthy();
+        const stages = toyStages(rung);
+        expect(stages.length, `${rung.concept} names no stage`).toBeGreaterThan(0);
+        expect(stages.every((s) => s.trim().length > 0), `${rung.concept} names an empty stage`).toBe(true);
+        expect(new Set(stages).size, `${rung.concept} names a stage twice`).toBe(stages.length);
       }
       if (rung.corpus.state !== "not_started") expect(rung.toy.state, rung.concept).toBe("read");
     }
   });
 
   it("agrees with the reading it reports", () => {
+    // The reading block reports one stage of the toy: the rungs that stage read are its
+    // first to its last, in ladder order. A rung a later stage read names that stage.
     const counts = ladderCounts(rungs);
     expect(counts.total).toBe(rungs.length);
-    const read = rungs.filter((r) => r.toy.state === "read");
-    expect(read[0].position).toBe(LADDER_STATUS.toyReading.firstRung);
-    expect(read[read.length - 1].position).toBe(LADDER_STATUS.toyReading.lastRung);
-    expect(read.every((r) => r.toy.stage === LADDER_STATUS.toyReading.stage)).toBe(true);
-    expect(LADDER_STATUS.toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
-    expect(LADDER_STATUS.toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
+    const { toyReading } = LADDER_STATUS;
+    const positions = rungs.map((r) => r.position);
+    const first = positions.indexOf(toyReading.firstRung);
+    const last = positions.indexOf(toyReading.lastRung);
+    expect(first, toyReading.firstRung).toBeGreaterThanOrEqual(0);
+    expect(last, toyReading.lastRung).toBeGreaterThanOrEqual(first);
+    const readInItsStage = rungsReadIn(rungs, toyReading.stage);
+    expect(readInItsStage.map((r) => r.position)).toEqual(positions.slice(first, last + 1));
+    expect(toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("claims a stage runs only when one is declared, and the table agrees", () => {
+    // The file is kept by hand and cannot know what runs now: the page says a stage runs
+    // only when the file declares it, and then the rungs it names are the ones running.
+    const { running } = LADDER_STATUS.toyReading;
+    const positions = rungs.map((r) => r.position);
+    const runningRungs = rungs.filter((r) => r.toy.state === "running");
+    if (!running) {
+      expect(runningRungs.map((r) => r.position)).toEqual([]);
+      return;
+    }
+    const range = positions.slice(positions.indexOf(running.firstRung), positions.indexOf(running.lastRung) + 1);
+    expect(runningRungs.map((r) => r.position)).toEqual(range);
+    expect(runningRungs.every((r) => toyStages(r).includes(running.stage))).toBe(true);
+  });
+
+  it("names a last stage read that came after the reported one and read some rung", () => {
+    const { latest, stage } = LADDER_STATUS.toyReading;
+    if (!latest) return;
+    expect(latest.stage).not.toBe(stage);
+    expect(rungsReadIn(rungs, latest.stage).length, latest.stage).toBeGreaterThan(0);
+    expect(latest.revision).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("names the version of the semantic model the platform pins", () => {
@@ -123,6 +166,37 @@ describe("the front page's words", () => {
     for (const [name, catalogue] of CATALOGUES) {
       for (const key of keys) expect(resolves(catalogue, `landing.${key}`), `${name}: landing.${key}`).toBe(true);
     }
+  });
+
+  it("formats the ladder's summary, the last stage read and the next step in every locale", () => {
+    // Plural forms, markup and a literal "#" outside a plural: a slip shows only in the
+    // locale that has it, so each message is formatted here in all five.
+    const counts = { total: 16, built: 13, toy: 11, corpus: 0 };
+    for (const [name, catalogue] of CATALOGUES) {
+      const t = translatorOf(name, catalogue);
+      // With nothing running the sentence names no count of running rungs: the only
+      // zero it could print is that one, as every other count here has no 0 digit.
+      const quiet = t("ladder.summary", { ...counts, running: 0 });
+      expect(quiet, name).not.toContain("0");
+      expect(t("ladder.summary", { ...counts, running: 2 }), name).toContain("2");
+      const rung = t("landing.read.latestRung", { position: "12b", name: "segment" });
+      const latest = t.markup("landing.read.latest", {
+        stage: "S9b",
+        rungs: rung,
+        revision: "5878972",
+        link: (chunks: string) => `[${chunks}]`,
+      });
+      for (const part of ["S9b", "12b", "segment", "[5878972]"]) expect(latest, `${name}: ${part}`).toContain(part);
+      const next = t("landing.next.toy");
+      for (const part of ["S6", "#1324", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
+    }
+    const english = translatorOf("en", en);
+    expect(english("ladder.summary", { ...counts, running: 0 })).toBe(
+      "13 of 16 rungs are built and 11 are read on the toy; none is read on the full corpus yet.",
+    );
+    expect(english("ladder.summary", { ...counts, running: 1 })).toBe(
+      "13 of 16 rungs are built, 11 are read on the toy and 1 is running on it now; none is read on the full corpus yet.",
+    );
   });
 
   it("never calls the held-out test window read, spent or used up", () => {

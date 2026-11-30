@@ -1,54 +1,66 @@
-// Pure resolvers for the method-surface provenance badges
-// (slice F-METHOD-EVAL-SURFACE).
+// Pure resolvers for an evaluation result's provenance strip
+// (slice F-METHOD-EVAL-SURFACE): from a result's record to the chips it draws.
 //
-// Every EvaluationResult can carry four optional provenance markers that
-// make a figure self-describing on /evaluation and in each window's panel:
+// Two generations of results record different things. The earlier one carried
+// four markers a harness wrote:
 //
-//   - frame:           "parity" | "internal" | null  (scoring frame; a row
-//                      stamped before 2026-11-30 may say "lafa", the earlier
-//                      spelling of "parity")
+//   - frame:           "parity" | "internal"  (the harness label; "parity" is the
+//                      frame held at parity with the reference pipeline, which a
+//                      result stored before 2026-11-30 spells "lafa")
 //   - temporal_window: free text, e.g. "SELECT_220_227" | "FINAL_227_230"
 //   - arms_enabled:    flag dict { knn, reranker, mlp_tower, interpro }
-//   - leakage_role:    "select" | "test" | "probe" | null  (ADR D40)
+//   - leakage_role:    "select" | "test" | "probe"  (ADR D40)
 //
-// All four are nullable: rows written before the columns existed read
-// back as null/undefined and these resolvers return an explicit
-// "unknown" empty state so the UI never blanks out or throws.
+// The current generation records none of the first three. Each of its results
+// carries a seal instead (`frame_digest`), a digest of the fields that make two
+// numbers comparable, which the API resolves back to those fields
+// (`frame_material`) when it can, and it is measured on the window it is listed
+// under. A chip for a field a result does not record reads as an error: "frame ?",
+// "window ?" and "arms ?" stood on every current result of the public window,
+// 341 of 341, on 2026-11-30. So a resolver returns null for a field its result
+// does not record, and the strip draws what is known in its place.
+//
+// The words are the catalogue's, under `resultProvenance`, in the five locales:
+// every resolver takes that namespace's translator.
 
-export type EvalFrame = "parity" | "internal";
-
-/** Earlier spellings of a frame, each with the frame it names now. */
-const EARLIER_FRAMES: Record<string, EvalFrame> = { "lafa": "parity" };
-export type EvalLeakageRole = "select" | "test" | "probe";
 export type EvalArms = Record<string, boolean>;
 
-/** Minimal provenance shape shared by the matrix rows and the
- *  evaluation-result list. Every field is optional so legacy payloads
- *  (which omit them entirely) type-check unchanged. */
-export type EvalProvenance = {
-  frame?: EvalFrame | string | null;
-  /** The frame seal: a digest of the window, the pivot, the accretion set and
-   *  the evaluation caps. ``frame`` says which harness wrote the number;
-   *  this says whether it may be read beside another one. */
-  frame_digest?: string | null;
+/**
+ * The fields a seal stands for, as the API resolved them: the material its
+ * digest was taken over (protea/core/operations/seal_evaluation_frames.py).
+ * Every field optional, so a record from before a field joined the frame reads.
+ */
+export type FrameMaterial = {
+  evaluation_set_id?: string | null;
+  pivot_snapshot_id?: string | null;
+  information_accretion_set_id?: string | null;
   temporal_window?: string | null;
-  arms_enabled?: EvalArms | null;
-  leakage_role?: EvalLeakageRole | string | null;
-  /** Which generation of the prediction set produced the row, from the
-   *  self-hit audit. A cell can hold several generations of one measurement,
-   *  and the API now hands us the winner rather than the highest scorer, so
-   *  the reader should be able to see which one they are looking at. */
-  prediction_set_status?: EvalGeneration | string | null;
-  /** Share of queries that retrieved themselves. Near 0.99 on a healthy run;
-   *  a low value is the signature of the search misattributing neighbours. */
-  self_hit_rate?: number | null;
+  max_terms?: number | string | null;
+  max_distance?: number | string | null;
+  restrict_gt_to_predicted?: boolean | null;
+  th_step?: number | string | null;
+  toi_file?: string | null;
+  toi_rule?: string | null;
+  /** Absent when the scores were read raw: the field joined the frame later and
+   *  is left out of it at that value, so no earlier seal moved. */
+  score_reading?: string | null;
 };
 
-export type EvalGeneration =
-  | "current"
-  | "superseded"
-  | "damaged"
-  | "incomplete";
+/** The fields of a result the strip reads. Every one optional: a result of one
+ *  generation lacks the fields of the other. */
+export type EvalProvenance = {
+  /** The earlier generation's harness label: which harness wrote the number. */
+  frame?: string | null;
+  /** The frame seal: a digest of the window, the pivot, the accretion set and the
+   *  evaluation's settings. `frame` says which harness wrote the number; this
+   *  says whether it may be read beside another one. */
+  frame_digest?: string | null;
+  /** What the seal stands for, when the API could resolve it. */
+  frame_material?: FrameMaterial | null;
+  temporal_window?: string | null;
+  arms_enabled?: EvalArms | null;
+  leakage_role?: string | null;
+};
 
 export type Badge = {
   label: string;
@@ -56,241 +68,219 @@ export type Badge = {
   title: string;
 };
 
-const UNKNOWN_BADGE_CLASS =
-  "bg-slate-50 text-slate-400 ring-1 ring-inset ring-slate-200";
+/** The translator of the catalogue's `resultProvenance` namespace. */
+export type Translate = (key: string, values?: Record<string, string | number>) => string;
 
-// ── Frame ────────────────────────────────────────────────────────────────
+const NEUTRAL = "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300";
+const FRAME = "bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-200";
+const AMBER = "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200";
+const EMERALD = "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200";
+const SKY = "bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200";
 
-const FRAME_BADGE: Record<EvalFrame, Badge> = {
-  parity: {
-    label: "LAFA-frame",
-    className: "bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-200",
-    title:
-      "Scored in the parity-locked LAFA frame: the number is comparable to the LAFA / CAFA leaderboards.",
-  },
-  internal: {
-    label: "internal",
-    className: "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300",
-    title:
-      "Scored in the internal lab / full-GT frame: not directly comparable to the LAFA leaderboard.",
-  },
-};
-
-const FRAME_UNKNOWN: Badge = {
-  label: "frame ?",
-  className: UNKNOWN_BADGE_CLASS,
-  title: "Scoring frame not recorded for this result (predates the provenance fields).",
-};
-
-/** Badge for the scoring frame, with an explicit unknown state. An earlier
- *  spelling of a frame reads as the frame it names now. */
-export function frameBadge(frame: string | null | undefined): Badge {
-  const current = frame ? (EARLIER_FRAMES[frame] ?? frame) : frame;
-  if (current === "parity" || current === "internal") return FRAME_BADGE[current];
-  return FRAME_UNKNOWN;
+function recorded(value: string | null | undefined): string | null {
+  const v = (value ?? "").trim();
+  return v === "" ? null : v;
 }
 
-// ── Seal ─────────────────────────────────────────────────────────────────
-//
-// The frame badge above says which harness produced a number. The seal says
-// whether it may be read beside another one, which is a different question and
-// the one the page exists to answer. Two results are comparable when their
-// digests match; an unsealed result is comparable with nothing, including
-// itself scored again.
+/** `table[key]` when the table itself holds the key: a recorded value is data,
+ *  and "constructor" must not find a function on the prototype. */
+function own<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
 
-const SEAL_ABSENT: Badge = {
-  label: "unsealed",
-  className: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
-  title:
-    "No frame digest: this result cannot be shown to share a frame with any other, so no comparison with it has been made. Seal the results with seal_evaluation_frames.",
+// --- Harness label (earlier generation) ---
+
+/** Each stored harness label, a value of the record, with the catalogue key its words
+ *  are under. A result stored before 2026-11-30 spells the parity frame by its earlier
+ *  name. */
+const HARNESS: Record<string, { key: string; className: string }> = {
+  "parity": { key: "parity", className: FRAME },
+  "lafa": { key: "parity", className: FRAME },
+  "internal": { key: "internal", className: NEUTRAL },
 };
 
-/** Badge for the frame seal, shortened for display but never truncated to the
- *  point of ambiguity: the digest is 24 hex chars after the ``f-`` prefix and
- *  the first ten distinguish every frame the record holds. */
-export function sealBadge(digest: string | null | undefined): Badge {
-  const d = (digest ?? "").trim();
-  if (d === "") return SEAL_ABSENT;
+/** The harness label an earlier result recorded, or null when it recorded none. */
+export function frameBadge(frame: string | null | undefined, t: Translate): Badge | null {
+  const value = recorded(frame);
+  if (value === null) return null;
+  const known = own(HARNESS, value);
+  if (known) {
+    return { label: t(`harness.${known.key}.label`), title: t(`harness.${known.key}.title`), className: known.className };
+  }
+  return { label: t("harness.other.label", { frame: value }), title: t("harness.other.title"), className: NEUTRAL };
+}
+
+// --- Frame, from its seal ---
+
+/** Each score reading and each terms rule the evaluator writes, with its catalogue key. */
+const READINGS: Record<string, string> = { raw: "raw", percentile_rank: "percentileRank" };
+const TERMS_RULES: Record<string, string> = { live_in_both_ends: "liveInBothEnds", pivot_terms: "pivotTerms" };
+
+function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
+function readingWords(m: FrameMaterial, t: Translate): string {
+  const reading = recorded(m.score_reading) ?? "raw";
+  const key = own(READINGS, reading);
+  return key ? t(`frame.reading.${key}`) : reading;
+}
+
+function populationWords(m: FrameMaterial, t: Translate): string {
+  if (m.restrict_gt_to_predicted == null) return t("frame.notRecorded");
+  return t(m.restrict_gt_to_predicted ? "frame.population.predicted" : "frame.population.all");
+}
+
+function termsWords(m: FrameMaterial, t: Translate): string {
+  if (recorded(m.toi_file)) return t("frame.terms.file");
+  const rule = recorded(m.toi_rule);
+  if (rule === null) return t("frame.notRecorded");
+  const key = own(TERMS_RULES, rule);
+  return key ? t(`frame.terms.${key}`) : t("frame.terms.rule", { rule });
+}
+
+function capsWords(m: FrameMaterial, t: Translate): string {
+  const terms = m.max_terms ?? null;
+  const distance = m.max_distance ?? null;
+  if (terms !== null && distance !== null) return t("frame.caps.both", { terms, distance });
+  if (terms !== null) return t("frame.caps.terms", { terms });
+  if (distance !== null) return t("frame.caps.distance", { distance });
+  return t("frame.caps.none");
+}
+
+/**
+ * The frame a current result's seal stands for, in words, or null when the API
+ * could not resolve the seal. The label names the score reading and the
+ * population, the two settings that tell the frames of one window apart; the
+ * title names every field the seal was taken over.
+ */
+export function resolvedFrameBadge(material: FrameMaterial | null | undefined, t: Translate): Badge | null {
+  if (!material) return null;
+  const reading = readingWords(material, t);
+  const population = populationWords(material, t);
+  const accretion = recorded(material.information_accretion_set_id);
+  const pivot = recorded(material.pivot_snapshot_id);
+  const step = material.th_step ?? null;
   return {
-    label: d.slice(0, 12),
-    className: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200",
-    title: `Frame seal ${d}. Two results are comparable when this digest matches; it is computed from the window, the pivot snapshot, the accretion set and the evaluation caps.`,
+    label: t("frame.label", { reading, population }),
+    title: t("frame.title", {
+      reading,
+      population,
+      terms: termsWords(material, t),
+      weighting: accretion
+        ? t("frame.weighting.weighted", { id: shortId(accretion) })
+        : t("frame.weighting.unweighted"),
+      step: step === null ? t("frame.notRecorded") : String(step),
+      caps: capsWords(material, t),
+      pivot: pivot ? shortId(pivot) : t("frame.notRecorded"),
+    }),
+    className: FRAME,
   };
 }
 
-// ── Temporal window ────────────────────────────────────────────────────────
+// --- Seal ---
+//
+// The frame says what a number was measured under. The seal says whether it may
+// be read beside another one, which is the question the page exists to answer:
+// two results are comparable when their digests match, and an unsealed result is
+// comparable with nothing, including itself scored again.
 
-export type WindowKind = "select" | "final" | "other" | "unknown";
-
-export type WindowLabel = {
-  kind: WindowKind;
-  label: string;
-  className: string;
-  title: string;
-};
-
-/** Resolve a free-text temporal-window token into a kind + display label.
- *  Tokens conventionally read ``SELECT_<t-1>_<t0>`` (selection window) or
- *  ``FINAL_<t0>_<t1>`` (report-once test window); anything else is "other",
- *  and a missing token is "unknown". The raw token is preserved as the
- *  label so the exact band stays visible. */
-export function windowLabel(token: string | null | undefined): WindowLabel {
-  if (token == null || token.trim() === "") {
-    return {
-      kind: "unknown",
-      label: "window ?",
-      className: UNKNOWN_BADGE_CLASS,
-      title: "Temporal window not recorded for this result.",
-    };
+/** The frame seal, shortened for display but never to the point of ambiguity:
+ *  the digest is 24 hex characters after the `f-` prefix and the first ten tell
+ *  every frame the record holds apart. */
+export function sealBadge(digest: string | null | undefined, t: Translate): Badge {
+  const d = recorded(digest);
+  if (d === null) {
+    return { label: t("seal.unsealed.label"), title: t("seal.unsealed.title"), className: AMBER };
   }
-  const upper = token.toUpperCase();
+  return { label: d.slice(0, 12), title: t("seal.sealed.title", { digest: d }), className: EMERALD };
+}
+
+// --- Window ---
+
+export type WindowKind = "select" | "final" | "other";
+
+export type WindowLabel = Badge & { kind: WindowKind };
+
+/** An earlier result's window token, classified, or null when it recorded none.
+ *  Tokens conventionally read `SELECT_<t-1>_<t0>` (selection window) or
+ *  `FINAL_<t0>_<t1>` (report-once test window); anything else is "other". The
+ *  raw token is the label, so the exact band stays visible. */
+export function windowLabel(token: string | null | undefined, t: Translate): WindowLabel | null {
+  const value = recorded(token);
+  if (value === null) return null;
+  const upper = value.toUpperCase();
   if (upper.startsWith("SELECT")) {
-    return {
-      kind: "select",
-      label: token,
-      className: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
-      title: "Selection / threshold-tuning window. Champions may be picked here.",
-    };
+    return { kind: "select", label: value, className: AMBER, title: t("window.selection.title") };
   }
   if (upper.startsWith("FINAL") || upper.startsWith("TEST")) {
-    return {
-      kind: "final",
-      label: token,
-      className: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200",
-      title: "Report-once test window. Held out; scored only after selection is frozen.",
-    };
+    return { kind: "final", label: value, className: EMERALD, title: t("window.test.title") };
   }
+  return { kind: "other", label: value, className: NEUTRAL, title: t("window.other.title") };
+}
+
+/** The evaluation window a result was measured on: its evaluation set, by the
+ *  name the page gives it, or by its id while the name is not known. */
+export type MeasuredWindow = { id: string; name: string | null };
+
+export function measuredWindowBadge(window: MeasuredWindow | null | undefined, t: Translate): Badge | null {
+  if (!window) return null;
   return {
-    kind: "other",
-    label: token,
-    className: "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300",
-    title: "Ad-hoc evaluation window (not bound to the rolling-origin protocol).",
+    label: t("window.measured.label", { name: window.name ?? shortId(window.id) }),
+    title: t("window.measured.title", { id: window.id }),
+    className: NEUTRAL,
   };
 }
 
-// ── Method arms ────────────────────────────────────────────────────────────
+// --- Method arms (earlier generation) ---
 
-/** Canonical arm order + display label. Driven by a constant (not the
- *  payload keys) so the badge row is stable and new arms slot in here. */
-export const ARM_ORDER: { key: string; label: string }[] = [
-  { key: "knn", label: "KNN" },
-  { key: "reranker", label: "Reranker" },
-  { key: "mlp_tower", label: "MLP" },
-  { key: "interpro", label: "InterPro" },
+/** Canonical arm order, each arm's key in the record with the catalogue key its
+ *  name is under. Driven by a constant (not the payload keys) so the chips keep
+ *  their order and a new arm slots in here and in the catalogue. */
+export const ARM_ORDER: readonly { key: string; name: string }[] = [
+  { key: "knn", name: "nearestNeighbours" },
+  { key: "reranker", name: "reranker" },
+  { key: "mlp_tower", name: "perceptronTower" },
+  { key: "interpro", name: "interPro" },
 ];
 
-export type ArmBadge = { key: string; label: string; enabled: boolean };
+export type ArmBadge = { key: string; label: string; title: string; enabled: boolean };
 
-/** One badge per canonical arm with its enabled flag, or ``null`` when the
- *  composition was never recorded (so the caller can show an empty state
- *  rather than a row of all-off badges). */
-export function armsList(arms: EvalArms | null | undefined): ArmBadge[] | null {
+/** One chip per canonical arm with its enabled flag, or null when the result
+ *  recorded no composition. */
+export function armsList(arms: EvalArms | null | undefined, t: Translate): ArmBadge[] | null {
   if (arms == null || typeof arms !== "object") return null;
-  return ARM_ORDER.map((a) => ({
-    key: a.key,
-    label: a.label,
-    enabled: Boolean(arms[a.key]),
-  }));
+  return ARM_ORDER.map(({ key, name }) => {
+    const label = t(`arms.names.${name}`);
+    const enabled = Boolean(arms[key]);
+    return { key, label, enabled, title: t(enabled ? "arms.enabled" : "arms.disabled", { arm: label }) };
+  });
 }
 
-// ── Leakage role ───────────────────────────────────────────────────────────
+// --- Leakage role ---
 
-const LEAKAGE_BADGE: Record<EvalLeakageRole, Badge> = {
-  select: {
-    label: "select",
-    className: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
-    title: "Used for model / threshold selection. Must sit on the SELECT window.",
-  },
-  test: {
-    label: "test",
-    className: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200",
-    title: "Report-once measurement on the held-out window. The publishable number.",
-  },
-  probe: {
-    label: "probe",
-    className: "bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200",
-    title: "Exploratory read. Must not feed selection (winner's-curse guard, ADR D40).",
-  },
-};
+const ROLES: Record<string, string> = { select: AMBER, test: EMERALD, probe: SKY };
 
-const LEAKAGE_UNKNOWN: Badge = {
-  label: "role ?",
-  className: UNKNOWN_BADGE_CLASS,
-  title: "Leakage-hygiene role not recorded for this result.",
-};
-
-/** Badge for the ADR D40 leakage-hygiene role, with an unknown state. */
-export function leakageBadge(role: string | null | undefined): Badge {
-  if (role === "select" || role === "test" || role === "probe") {
-    return LEAKAGE_BADGE[role];
+/** The ADR D40 leakage-hygiene role a result recorded, or null when it recorded none. */
+export function leakageBadge(role: string | null | undefined, t: Translate): Badge | null {
+  const value = recorded(role);
+  if (value === null) return null;
+  const className = own(ROLES, value);
+  if (className) {
+    return { label: t(`role.${value}.label`), title: t(`role.${value}.title`), className };
   }
-  return LEAKAGE_UNKNOWN;
-}
-
-// ── Generation ───────────────────────────────────────────────────────────
-
-const GENERATION_BADGE: Record<EvalGeneration, Badge> = {
-  current: {
-    label: "current",
-    className: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200",
-    title:
-      "From the live generation of this cell. The self-hit audit found no sign of the search misattributing neighbours.",
-  },
-  superseded: {
-    label: "superseded",
-    className: "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300",
-    title:
-      "A clean earlier generation, kept as evidence and displaced by a later recompute of the same cell.",
-  },
-  damaged: {
-    label: "damaged",
-    className: "bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200",
-    title:
-      "Fewer than 95 per cent of queries retrieved themselves, the signature of the out-of-memory defect that assigned each query a later query's neighbours. Do not read this number.",
-  },
-  incomplete: {
-    label: "incomplete",
-    className: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
-    title:
-      "The run never covered the whole evaluation population, so the score is over a subset nobody chose.",
-  },
-};
-
-const GENERATION_UNKNOWN: Badge = {
-  label: "ungraded",
-  className: UNKNOWN_BADGE_CLASS,
-  title:
-    "This prediction set predates the self-hit audit, so nothing is known for or against it.",
-};
-
-/** Badge for the generation a row came from, plus its self-hit rate when known.
- *
- *  Returns null only when the field is absent entirely, so a graded row always
- *  shows its verdict and an ungraded one says so rather than looking clean. */
-export function generationBadge(
-  status: EvalGeneration | string | null | undefined,
-  selfHitRate?: number | null,
-): Badge | null {
-  if (status === undefined) return null;
-  const base =
-    status && status in GENERATION_BADGE
-      ? GENERATION_BADGE[status as EvalGeneration]
-      : GENERATION_UNKNOWN;
-  if (selfHitRate == null) return base;
-  const pct = (selfHitRate * 100).toFixed(1);
-  return { ...base, title: `${base.title} Self-hit rate ${pct} per cent.` };
+  return { label: t("role.other.label", { role: value }), title: t("role.other.title"), className: NEUTRAL };
 }
 
 /** True when at least one provenance field is populated. Lets callers skip
- *  the badge strip entirely (vs. rendering four "unknown" chips) on rows
- *  that predate the fields. */
+ *  the badge strip entirely on rows that record none. */
 export function hasAnyProvenance(p: EvalProvenance | null | undefined): boolean {
   if (!p) return false;
   return (
     (p.frame ?? null) !== null ||
+    (p.frame_digest ?? null) !== null ||
     (p.temporal_window ?? null) !== null ||
     (p.leakage_role ?? null) !== null ||
-    (p.arms_enabled != null && typeof p.arms_enabled === "object") ||
-    (p.prediction_set_status ?? null) !== null
+    (p.arms_enabled != null && typeof p.arms_enabled === "object")
   );
 }
