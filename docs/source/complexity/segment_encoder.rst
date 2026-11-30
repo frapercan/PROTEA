@@ -48,8 +48,12 @@ small for a B200. On the host, each step builds one item per drawn protein in
 Python, about 1,400 to 2,700 of them. The corpus in memory is the sequences' md5
 strings (about 4 to 5 GB for 53.6 M proteins) and three integer arrays over the
 segments (about 2.7 GB); both are estimates. Every job start re-reads and
-re-hashes the cut shards (5.2 GB so far). Vectors cost
-``O(sum over proteins of min(n_p, 64))`` plus padding.
+re-hashes the cut shards (5.2 GB so far). A sample read through the cut of a
+parent population it is nested in (``--parent-bank``) pays the parent's read:
+every job start re-reads the whole parent cut to keep the sample's rows, and
+hashes and streams the parent's training list (1 GB for UniRef50 2022_03) to
+check the nesting. Vectors cost ``O(sum over proteins of min(n_p, 64))`` plus
+padding.
 
 Measured
 --------

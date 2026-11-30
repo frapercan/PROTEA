@@ -11,7 +11,9 @@ The input is a lexicon cut read from a complete lexicon bank on the cluster
 - ``uniref50``: every sequence of the declared UniRef50 sample whose population
   the bank directory holds (``protea.core.own_encoder.uniref50``, ADR-D67,
   decision 3); its held-out sample is the curve's proteins. The sample's lists
-  must still hash to their declaration and the cut must be of its population.
+  must still hash to their declaration and the cut must be of its population or,
+  given ``parent_bank``, of a parent population the sample is nested in, from
+  which only the sample's sequences are read, in its own population's order.
 
 No label is read at all. A run may start from a complete pretrained encoder
 (``initial_encoder``: its folder's last state, which must be the state that wrote
@@ -66,12 +68,11 @@ import resource
 import sys
 import time
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, TextIO
 
 import numpy as np
-import pyarrow.parquet as pq
 import torch
 
 from protea.core import file_stage
@@ -92,6 +93,7 @@ from protea.core.own_encoder.corpus import (
     LexiconCut,
     checked_lexicon_cut,
     read_corpus,
+    uniref50_sample,
 )
 from protea.core.own_encoder.model import (
     HIDDEN_SHARE,
@@ -130,8 +132,10 @@ class TrainRun:
     """One training job: its inputs, its plan and its limits.
 
     ``members`` is the member list of the ``photo-members`` corpus, None for the
-    ``uniref50`` one; ``initial_encoder`` the folder of a complete pretrained encoder
-    a fine-tune starts from. ``plan_steps`` is the run's plan, ``wall_minutes`` this
+    ``uniref50`` one; ``parent_bank`` the folder of a parent population whose cut a
+    nested ``uniref50`` sample is read from (None: the bank's own cut);
+    ``initial_encoder`` the folder of a complete pretrained encoder a fine-tune
+    starts from. ``plan_steps`` is the run's plan, ``wall_minutes`` this
     job's limit; ``draw_workers`` and ``profile_steps`` change how fast a job goes and
     what it measures, never its weights.
     """
@@ -155,6 +159,7 @@ class TrainRun:
     initial_encoder: Path | None = None
     draw_workers: int = steps.DRAW_WORKERS
     profile_steps: int = 0
+    parent_bank: Path | None = None
 
     @property
     def budget(self) -> int:
@@ -485,38 +490,18 @@ def _loop(
     return progress
 
 
-def _uniref50_sample(bank: Path, cut: LexiconCut) -> tuple[dict[str, Any], set[str]]:
-    """The UniRef50 sample whose population ``bank`` holds, checked, and its held-out md5s."""
-    prepare = read_record(bank / "prepare.json")
-    sample = prepare.get("uniref50")
-    if not sample:
-        raise CorpusRefused(f"{bank} holds no UniRef50 sample: its prepare.json has no uniref50")
-    manifest = read_record(cut.folder / "lexicon-bank.json")
-    if manifest["sequences_parquet_sha256"] != prepare["sequences_parquet_sha256"]:
-        raise CorpusRefused(f"the lexicon bank {cut.name} is the cut of another population")
-    for part in ("held_out", "training", "accessions"):
-        path = bank / sample[part]["file"]
-        if not path.is_file() or file_sha256(path) != sample[part]["sha256"]:
-            raise CorpusRefused(f"{path.name} does not hash to the sample's declaration")
-    table = pq.read_table(
-        bank / sample["accessions"]["file"],
-        columns=["md5"],
-        filters=[("held_out", "=", True)],
-    )
-    declared = {
-        **sample,
-        "prepare_sha256": file_sha256(bank / "prepare.json"),
-        "sequences": prepare["sequences"],
-    }
-    return declared, set(table.column("md5").to_pylist())
-
-
 def _settings_refused(run: TrainRun) -> None:
-    """Refuse a plan without a step, a negative count, and a profile outside a measured job."""
+    """Refuse the settings that need nothing read to be refused.
+
+    A plan without a step, a negative count, a profile outside a measured job, and a
+    parent's cut for a corpus that is not a UniRef50 sample.
+    """
     if run.plan_steps < 1 or run.draw_workers < 0 or run.profile_steps < 0:
         raise CorpusRefused("the plan needs a step or more, and no count may be negative")
     if run.profile_steps and not run.measurement:
         raise CorpusRefused("only a measured job (--measurement) profiles its steps")
+    if run.parent_bank is not None and run.corpus != UNIREF50:
+        raise CorpusRefused("only a uniref50 sample is read through a parent's cut")
 
 
 def _final(run: TrainRun, identity: dict[str, Any] | None = None) -> None:
@@ -534,13 +519,14 @@ def _declared(
     """What the run declares of its corpus, checked before any of it is read.
 
     The record's block (the member list or the UniRef50 sample), the sample's
-    held-out md5s and the listed member md5s.
+    held-out md5s and the md5s the cut is read for: the listed members, or the
+    population of a sample read through its parent's cut (None: the whole cut).
     """
     if run.corpus == UNIREF50:
         if run.members is not None:
             raise CorpusRefused("the uniref50 corpus is the sample's whole population: no list")
-        sample, held = _uniref50_sample(run.bank, cut)
-        return {"uniref50": sample}, held, None
+        sample, held, md5s = uniref50_sample(run.bank, cut, run.parent_bank)
+        return {"uniref50": sample}, held, md5s
     if run.corpus != PHOTO_MEMBERS or run.members is None:
         raise CorpusRefused(
             f"the corpus is one of {', '.join(CORPUS_SOURCES)}, and photo-members needs a list"
@@ -553,8 +539,24 @@ def _declared(
 def _read_declared(
     run: TrainRun, cut: LexiconCut, population: dict[str, Any], members: list[str] | None, say: Any
 ) -> Corpus:
-    """The declared corpus's cut, refused unless it holds every declared sequence."""
+    """The declared corpus's cut, refused unless it holds every declared sequence.
+
+    A sample read through its parent's cut (``members``: its population's md5s, in its
+    order) must find each one once, in that order: the corpus a cut of its own population
+    gives, which then keeps that list (one copy of the md5s, not two).
+    """
     corpus = read_corpus(cut, sorted(cut.shards), None if members is None else set(members), say)
+    if run.parent_bank is not None and members is not None:
+        if corpus.md5 != members:
+            short = len(members) - len(corpus)
+            raise CorpusRefused(
+                f"the cut in {cut.folder} has no row for {short:,} of the sample's "
+                f"{len(members):,} sequences"
+                if short > 0
+                else f"the cut in {cut.folder} does not hold the sample's sequences once each, "
+                "in the sample's order"
+            )
+        return replace(corpus, md5=members)
     if members is None and len(corpus) != population["uniref50"]["sequences"]:
         raise CorpusRefused(f"the cut holds {len(corpus)} of the sample's sequences")
     if members is not None and len(corpus) != len(members):
@@ -728,7 +730,7 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     loaded = time.monotonic()
     _settings_refused(run)
     _final(run)
-    cut = checked_lexicon_cut(run.bank, run.lexicon)
+    cut = checked_lexicon_cut(run.parent_bank or run.bank, run.lexicon)
     population, held_md5s, members = _declared(run, cut)
     model = build(run.seed).to(run.device)
     start = _pretrained(run, model, cut.lexicon_sha256)
@@ -764,6 +766,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--corpus", choices=CORPUS_SOURCES, default=PHOTO_MEMBERS)
     parser.add_argument("--members", type=Path, default=None)
     parser.add_argument("--initial-encoder", type=Path, default=None)
+    parser.add_argument("--parent-bank", type=Path, default=None)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--plan-steps", type=int, required=True)
     parser.add_argument("--wall-minutes", type=float, required=True)

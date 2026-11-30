@@ -31,8 +31,7 @@ from sqlalchemy.orm import Session
 
 from protea.config.tuning import get_tuning
 from protea.core import disk_cache
-from protea.core.cut_photo.channels import ANY_REFERENCE, CHANNELS, channel_rows
-from protea.core.cut_photo.formats import AUTOMATIC_CODE
+from protea.core.cut_photo.channels import CHANNELS
 from protea.core.domain.aspect import ASPECT_CODES
 from protea.core.operations import _donor_admission as admission
 from protea.core.operations.predict_go_terms import _coordinator as coordinator
@@ -63,14 +62,6 @@ RECIPE = [
     "orthology_electronic",
     "reviewed_field_electronic",
 ]
-#: The channels the declared table gives an ``IEA`` row by its reference class.
-BY_REFERENCE = frozenset(
-    row.channel
-    for row in channel_rows()
-    if row.evidence_code == AUTOMATIC_CODE and row.reference_class != ANY_REFERENCE
-)
-#: The channels no reference reaches: a list of them builds no electronic keys.
-NO_REFERENCE_REACHES = [channel for channel in CHANNELS if channel not in BY_REFERENCE]
 
 
 def _quiet(*_args: Any, **_kwargs: Any) -> None:
@@ -333,15 +324,11 @@ def _sql(request: _PoolRequest) -> str:
 
 @pytest.fixture()
 def a_photos_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pool of a photo's run, with the photo's channel table, and no store behind it.
-
-    The table's channels by reference are the ones the code declares.
-    """
+    """The pool of a photo's run, with the photo's channel table, and no store behind it."""
     monkeypatch.setattr(photo_sequences, "photo_of", lambda _s, _a: PHOTO)
     monkeypatch.setattr(
         admission, "channel_source", lambda _s, _a: admission.ChannelSource(PHOTO, "c" * 64)
     )
-    monkeypatch.setattr(admission, "read_channels_by_reference", lambda _s, _t: BY_REFERENCE)
 
 
 class TestThePoolAdmitsThroughAPositiveRow:
@@ -422,34 +409,34 @@ class TestTheDonorSetIsASemiJoin:
 
 
 class TestTheChannelsAreReadAtTheCut:
-    def test_the_predicate_reads_the_photos_table_and_its_review_status(self, a_photos_run) -> None:
+    def test_the_predicate_is_the_channel_each_row_carries(self, a_photos_run) -> None:
+        """Stored when the photo loaded: an equality on the set's column, nothing to join."""
         sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=RECIPE)))
-        assert "evidence_channel_of('" + "c" * 64 + "'" in sql
-        assert "channel_member.superset" in sql
-        assert "channel_member.photo_id = '33333333333333333333333333333333'" in sql
-        for channel in RECIPE:
-            assert f"'{channel}'" in sql
+        listed = ", ".join(f"'{channel}'" for channel in RECIPE)
+        assert f"protein_go_annotation.evidence_channel in ({listed})" in sql
         assert "'signature_electronic'" not in sql
 
-    def test_no_row_is_classified_by_the_function(self, a_photos_run) -> None:
-        """A code is matched by its pair, an IEA row by its key; the function reads keys only.
+    @pytest.mark.parametrize(
+        "channels",
+        [*([channel] for channel in CHANNELS), RECIPE, list(CHANNELS)],
+        ids=[*CHANNELS, "recipe", "every channel"],
+    )
+    def test_no_row_is_classified_as_it_is_read(self, a_photos_run, channels: list[str]) -> None:
+        """No function, no member, no key: the cost the stored channel removes.
 
-        ``evidence_channel_of`` over 15 to 22 million positive rows a cut is the
-        cost this shape removes: every call of it in the query reads the distinct
-        electronic keys, none a row of ``protein_go_annotation``.
+        ``evidence_channel_of`` and the member's review state were read for every
+        row of a cut (15 to 22 million positive rows) at every cold admission.
         """
-        sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=RECIPE)))
-        by_code = (
-            "(protein_go_annotation.evidence_code, channel_member.superset) in "
-            "(select evidence_channel.evidence_code, evidence_channel.reviewed"
-        )
-        assert by_code in sql
-        assert "evidence_channel.reference_class = '*'" in sql
-        assert "left outer join (select electronic_keys.db_reference" in sql
-        assert "select distinct coalesce(protein_go_annotation.db_reference, '')" in sql
-        assert "join (values (false), (true)) as review_state (reviewed) on true" in sql
-        calls = sql.split("evidence_channel_of(")[1:]
-        assert calls and all(call.split(")")[0].count("electronic_keys.") == 2 for call in calls)
+        sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=channels)))
+        assert "protein_go_annotation.evidence_channel in (" in sql
+        for read_as_it_is_read in (
+            "evidence_channel_of(",
+            "channel_member",
+            "electronic_keys",
+            "evidence_channel.reference_class",
+            "left outer join",
+        ):
+            assert read_as_it_is_read not in sql, read_as_it_is_read
 
     def test_unset_they_ask_nothing_of_the_store(self) -> None:
         session = MagicMock()
@@ -476,66 +463,7 @@ class TestTheChannelsAreReadAtTheCut:
         policy = DonorPolicy(evidence_codes=["EXP", "IEA"], evidence_channels=["truth"])
         sql = _sql(_PoolRequest(CFG, ANN, policy))
         assert "protein_go_annotation.evidence_code in ('exp', 'iea')" in sql
-        assert "(protein_go_annotation.evidence_code, channel_member.superset) in" in sql
-        assert "evidence_channel.channel in ('truth')" in sql
-
-    def test_the_channels_by_reference_are_the_three_electronic_ones(self) -> None:
-        """The four channels no reference reaches are four of the twelve cold pools of a cut."""
-        assert BY_REFERENCE == {
-            "orthology_electronic",
-            "reviewed_field_electronic",
-            "signature_electronic",
-        }
-        assert NO_REFERENCE_REACHES == ["truth", "curated", "phylogenetic", "no_data"]
-
-    @pytest.mark.parametrize(
-        "channels",
-        [*([channel] for channel in NO_REFERENCE_REACHES), NO_REFERENCE_REACHES],
-        ids=[*NO_REFERENCE_REACHES, "all four"],
-    )
-    def test_a_list_no_reference_reaches_builds_no_keys(
-        self, a_photos_run, channels: list[str]
-    ) -> None:
-        """The (code, review state) lookup alone: no keys, no outer join, no function."""
-        sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=channels)))
-        assert "(protein_go_annotation.evidence_code, channel_member.superset) in" in sql
-        assert "channel_member.photo_id = '33333333333333333333333333333333'" in sql
-        assert "evidence_channel_of(" not in sql
-        assert "electronic_keys" not in sql
-        assert "left outer join" not in sql
-
-    @pytest.mark.parametrize("channel", sorted(BY_REFERENCE))
-    def test_a_list_a_reference_reaches_builds_the_keys(self, a_photos_run, channel: str) -> None:
-        sql = _sql(_PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=["truth", channel])))
-        assert "left outer join (select electronic_keys.db_reference" in sql
-        assert "evidence_channel_of(" in sql
-
-    def test_a_table_whose_channels_were_not_read_builds_the_keys(self) -> None:
-        """A source that does not say what its table's references reach skips nothing."""
-        rows = Session().query(ProteinGOAnnotation.protein_accession)
-        admitted = admission.admit_channels(
-            rows, ["truth"], admission.ChannelSource(PHOTO, "c" * 64)
-        )
-        sql = str(admitted.statement.compile(compile_kwargs={"literal_binds": True})).lower()
-        assert "left outer join (select electronic_keys.db_reference" in sql
-
-    def test_the_cut_reads_its_tables_channels_by_reference(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        read: list[str] = []
-        monkeypatch.setattr(
-            admission, "channel_source", lambda _s, _a: admission.ChannelSource(PHOTO, "c" * 64)
-        )
-        monkeypatch.setattr(
-            admission,
-            "read_channels_by_reference",
-            lambda _s, table: read.append(table) or BY_REFERENCE,
-        )
-        source = admission.channels_of_the_cut(
-            MagicMock(), ANN, DonorPolicy(evidence_channels=["truth"])
-        )
-        assert source == admission.ChannelSource(PHOTO, "c" * 64, BY_REFERENCE)
-        assert read == ["c" * 64]
+        assert "protein_go_annotation.evidence_channel in ('truth')" in sql
 
     def test_they_key_their_own_pool_whatever_order_they_were_given_in(self) -> None:
         one = _PoolRequest(CFG, ANN, DonorPolicy(evidence_channels=RECIPE))

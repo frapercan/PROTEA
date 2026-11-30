@@ -9,6 +9,9 @@ ADR-D67: The literature ladder: one instrument, two instances, a toy before the 
              channels), ADR-D60 (one universe, three families), ADR-D61
              (homology table), ADR-D62 (embedding bank), ADR-D64 (methods fitted
              inside the platform, proposed)
+:Note: 2026-11-30, PROTEA #1348 moves the cafaeval-protea pin of decision 6
+       to ``8eaff9bf`` (cafaeval-protea #29: the ontology parsed once, each
+       prediction file read once); this record keeps its original wording.
 
 Context
 ~~~~~~~

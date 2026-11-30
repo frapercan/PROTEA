@@ -61,7 +61,7 @@ describe("the names people read", () => {
   });
 
   it("labels a neighbour arm by its factors and a method by its name", () => {
-    expect(armLabel(result("a", { depth: 1 }))).toBe("ESM-2 650M · embedding_only · k=1");
+    expect(armLabel(result("a", { depth: 1 }))).toBe("ESM-2 650M / embedding_only / k=1");
     expect(armShort(result("a", { depth: 1, scoring: "vote_fraction" }))).toBe("650M vote k=1");
     expect(armLabel(own)).toBe("own annotations");
     expect(armShort(result("m", { model: null, scoring: null, depth: null, method: "count-map-families-strict-lexico-93k-lafa-211" }))).toBe(
@@ -75,16 +75,16 @@ describe("the names people read", () => {
   it("tells an arm that excluded only the query from the one that excluded its twins too", () => {
     const byAccession = result("acc", { depth: 30, self_exclusion: "accession" });
     const bySequence = result("seq", { depth: 30 });
-    expect(armLabel(byAccession)).toBe("ESM-2 650M · embedding_only · k=30 · self by accession");
+    expect(armLabel(byAccession)).toBe("ESM-2 650M / embedding_only / k=30 / self by accession");
     expect(armShort(byAccession)).toBe("650M emb k=30 acc");
-    expect(armLabel(bySequence)).toBe("ESM-2 650M · embedding_only · k=30");
+    expect(armLabel(bySequence)).toBe("ESM-2 650M / embedding_only / k=30");
     expect(sameExclusion(byAccession.arm, bySequence.arm)).toBe(false);
     expect(sameExclusion(bySequence.arm, result("old", { depth: 30, self_exclusion: null }).arm)).toBe(true);
   });
 
   it("says when the query left only after the asked depth was retrieved", () => {
     const afterRetrieval = result("lafa", { depth: 5, self_exclusion: "accession_after_retrieval" });
-    expect(armLabel(afterRetrieval)).toBe("ESM-2 650M · embedding_only · k=5 · query left after retrieval");
+    expect(armLabel(afterRetrieval)).toBe("ESM-2 650M / embedding_only / k=5 / query left after retrieval");
     expect(armShort(afterRetrieval)).toBe("650M emb k=5 after");
     const byAccession = result("acc", { depth: 5, self_exclusion: "accession" });
     expect(sameExclusion(afterRetrieval.arm, byAccession.arm)).toBe(false);
@@ -107,16 +107,16 @@ describe("the names people read", () => {
       ],
     });
     const truth = result("t", { evidence_channels: ["truth"], donor_set: level.arm.donor_set });
-    expect(armModel(level)).toBe("ESM-2 650M · donors-level-1-experimental-211");
-    expect(armModel(unnamed)).toBe("ESM-2 650M · donor set 9f8e7d6c");
-    expect(armModel(recipe)).toBe("ESM-2 650M · recipe channels");
-    expect(armModel(mirror)).toBe("ESM-2 650M · recipe channels + mirror channel");
-    expect(armModel(truth)).toBe("ESM-2 650M · donors-level-1-experimental-211 · truth channel");
-    expect(armShort(recipe)).toBe("650M · recipe channels emb k=30");
+    expect(armModel(level)).toBe("ESM-2 650M / donors-level-1-experimental-211");
+    expect(armModel(unnamed)).toBe("ESM-2 650M / donor set 9f8e7d6c");
+    expect(armModel(recipe)).toBe("ESM-2 650M / recipe channels");
+    expect(armModel(mirror)).toBe("ESM-2 650M / recipe channels + mirror channel");
+    expect(armModel(truth)).toBe("ESM-2 650M / donors-level-1-experimental-211 / truth channel");
+    expect(armShort(recipe)).toBe("650M / recipe channels emb k=30");
     expect(modelsOf([level, recipe, mirror, result("plain")])).toEqual([
-      "ESM-2 650M · donors-level-1-experimental-211",
-      "ESM-2 650M · recipe channels",
-      "ESM-2 650M · recipe channels + mirror channel",
+      "ESM-2 650M / donors-level-1-experimental-211",
+      "ESM-2 650M / recipe channels",
+      "ESM-2 650M / recipe channels + mirror channel",
       "ESM-2 650M",
     ]);
     expect(sameExclusion(level.arm, unnamed.arm)).toBe(false);
@@ -138,10 +138,10 @@ describe("the names people read", () => {
     };
     const whitened = result("w", { search_space: space });
     const raw = result("r");
-    expect(armModel(whitened)).toBe("ESM-2 650M · whiten");
+    expect(armModel(whitened)).toBe("ESM-2 650M / whiten");
     expect(armModel(raw)).toBe("ESM-2 650M");
-    expect(armShort(whitened)).toBe("650M · whiten emb k=30");
-    expect(modelsOf([raw, whitened])).toEqual(["ESM-2 650M", "ESM-2 650M · whiten"]);
+    expect(armShort(whitened)).toBe("650M / whiten emb k=30");
+    expect(modelsOf([raw, whitened])).toEqual(["ESM-2 650M", "ESM-2 650M / whiten"]);
     expect(sameExclusion(raw.arm, whitened.arm)).toBe(false);
     expect(sameExclusion(raw.arm, result("old", { search_space: null }).arm)).toBe(true);
     expect(sameExclusion(whitened.arm, result("again", { search_space: { ...space } }).arm)).toBe(true);

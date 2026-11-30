@@ -166,6 +166,14 @@
     "annotatePageLinks": "更多",
     "annotatePageEvaluation": "查看评估窗口",
     "annotatePageFront": "返回首页",
+    "annotateToolTitle": "此工具运行的内容",
+    "annotateToolModel": "嵌入向量由 {model} 计算。",
+    "annotateToolNeighbours": "近邻：在该空间中每条序列最近的 {depth, number} 个已注释蛋白{cut, select, none {，不设距离截断} other {，距离不超过 {cut}}}{itself, select, excluded {；序列从不作为自己的近邻} other {；库中已有的序列就是它自己最近的近邻}}。",
+    "annotateToolDonors": "供体：{source} 第 {release} 版（发布于 {date}，库中最新的版本）的全部注释。",
+    "annotateToolDonorsUndated": "供体：{source} 第 {release} 版（库中最新的版本）的全部注释。",
+    "annotateToolNoDonors": "供体：暂无。库中还没有任何注释集，因此在载入之前，所有提交都会被拒绝。",
+    "annotateToolReceipt": "每次运行的预测都会连同其凭据一起打开，凭据记录了读取它们所用的模型、深度、供体和版本。",
+    "annotateToolNoScore": "此工具不显示任何分数：它的运行尚未按照文献阶梯的协议被读取过。",
     "annotateConsent": "提交序列即表示您接受<terms>条款与隐私声明</terms>。",
     "annotateEmbeddingFailed": "无法计算嵌入向量。",
     "annotatePredictionFailed": "预测未能完成。",
@@ -1139,7 +1147,9 @@
       "artifactsDownload": "↓ 产物（.zip）",
       "resultDelete": "删除",
       "deleteResultConfirm": "删除此评估结果？",
-      "openPanel": "查看结果与分层"
+      "openPanel": "查看结果与分层",
+      "role": "窗口角色：{role}",
+      "deleteFailed": "删除被拒绝：{error}"
     },
     "evaluationSetsSection": {
       "heading": "评估集",
@@ -1166,7 +1176,7 @@
     "openPredictionSet": "打开预测集",
     "openReranker": "打开重排模型",
     "proteinExamples": "蛋白示例（预测集）",
-    "cellLegend": "每个单元格：IA 加权微平均 F（f_micro_w），下方是报告阈值处的 IA 加权覆盖率（LAFA 的 cov_w）以及该单元格在加权变体中的规模。2026-11-21 之前的结果不记录后两项。",
+    "cellLegend": "每个单元：按 IA 加权的微平均 F（f_micro_w），下方为单元的规模（n，未加权）。打开一个结果即读取其记录：报告阈值处按 IA 加权的覆盖率（LAFA 的 cov_w）和加权规模（n_w）取代规模，其来源、文件、凭据和分层在下方展开。2026-11-21 之前的结果既不记录覆盖率，也不记录加权规模。",
     "edgeLegend": "数值旁的 ▴：其曲线在仍保留预测的最高阈值处达到峰值，因此该数值是阈值网格的边缘而非最大值，不据此作出判断（ADR-D55）。▾：在最低阈值处同理。",
     "pairedTitle": "配对比较",
     "pairedLegend": "每个单元格：该分支的 f_micro_w 减去基线的值，基于两者都评分的蛋白质，并附有按蛋白质配对自助法得到的区间（compare_paired_panels）。绿色：分支更高；红色：基线更高；灰色：两者均未分出。数值旁的标记：某一方的最大值位于阈值网格的边缘，不据此作出判断。",
@@ -1195,7 +1205,110 @@
     "strataCta": {
       "title": "分层结果",
       "body": "每个方法在九个单元格中的结果，按与最近已注释蛋白的序列一致性和长度分层，并给出每层的 n。"
+    },
+    "setId": "集合 {id}",
+    "jobLink": "作业 {job}",
+    "columns": {
+      "result": "结果",
+      "arm": "分支"
+    },
+    "readByPercentile": "按百分位读取",
+    "readAs": "读取方式：{reading}",
+    "noData": "无数据",
+    "noIa": "无 IA",
+    "record": {
+      "open": "打开记录",
+      "close": "关闭记录",
+      "loading": "正在读取该结果的记录...",
+      "failed": "无法读取该结果的记录：{error}",
+      "revision": "代码 {revision}",
+      "scoring": "评分 {id}",
+      "reranker": "重排序器 {id}"
+    },
+    "pairedFailed": "无法读取此窗口的配对比较。",
+    "paired": {
+      "arm": "分支",
+      "job": "作业 {job}",
+      "intervals": {
+        "simultaneous": "区间：在 {cells, number} 个单元上联合 {joint} %（每个单元的水平为 {perCell} %），{method}。",
+        "perPanel": "区间：{level} % {method}，每个单元单独读取。"
+      },
+      "thresholds": "在声明的阈值上读取：分支的阈值来自 <arm></arm>，参照的阈值来自 <baseline></baseline>。",
+      "chip": {
+        "rung": "第 {position} 级，{name}",
+        "stackVersion": "堆栈版本 {version}",
+        "axis": "轴：{fields}",
+        "heldStill": "方法保持不变",
+        "family": "{family} 家族",
+        "adopts": "担任此角色的比较在其结论有利于该分支时可以采纳该分支。",
+        "decidesNothing": "担任此角色的比较不决定任何事情：只读取并报告。"
+      },
+      "roles": {
+        "against_reference": "对照参照",
+        "against_secondary_reference": "对照次级参照",
+        "axis": "轴",
+        "choice_confirmation": "选择的确认",
+        "sub_source_calibration": "子来源的校准",
+        "comparator": "文献对照方法",
+        "against_previous_stack_version": "对照上一个堆栈版本",
+        "coverage_guarantee_cost": "覆盖保证的代价",
+        "axis_check": "轴检查",
+        "diagnostic": "诊断",
+        "reported_only": "仅报告"
+      }
+    },
+    "window": {
+      "label": "{ends}，{role}，{population}",
+      "roles": {
+        "fitting": "拟合",
+        "selection": "选择",
+        "heldOutTest": "保留测试",
+        "none": "未声明角色"
+      },
+      "toySample": "{count, number} 个目标的样本",
+      "targets": "{count, number} 个目标",
+      "unknownEnds": "版本未知",
+      "unknownTargets": "目标未计数"
     }
+  },
+  "receipt": {
+    "title": "测量所用的配置",
+    "loading": "正在读取凭据...",
+    "failed": "无法读取凭据：{error}",
+    "notRecorded": "未记录",
+    "none": "无",
+    "yes": "是",
+    "no": "否",
+    "incomplete": "未完成",
+    "campaignStep": "活动步骤 {step}",
+    "campaignWindow": "窗口 {window}",
+    "unfinished": "<b>此次运行没有完成。</b>该作业在 {total} 个批次中完成 {done} 个后以 {status} 结束，因此这些预测只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "noParameters": "此次运行没有记录参数。它产生于预测集带有凭据之前，因此搜索后端、距离度量和供体策略是未知的，而不是默认值。",
+    "instanceRelease": "实例 {release}",
+    "statistics": "统计量 {id}，sha256 {sha256}",
+    "donors": "供体：",
+    "evidenceCodes": "{count, plural, other {# 个证据代码}}",
+    "donorSet": "供体集 {id}",
+    "fields": {
+      "method": "方法",
+      "family": "家族",
+      "instance": "实例",
+      "runtime": "运行方式",
+      "explains": "提供解释",
+      "model": "模型",
+      "neighbours": "近邻",
+      "distance": "距离",
+      "search": "搜索",
+      "searchSpace": "搜索空间",
+      "donorBank": "供体库",
+      "threshold": "阈值",
+      "selfExclusion": "自身排除"
+    }
+  },
+  "strataPanel": {
+    "loading": "正在读取分层...",
+    "notStratified": "尚未分层。",
+    "failed": "无法读取此结果的分层。"
   },
   "scoring": {
     "title": "评分配置",
@@ -2418,7 +2531,13 @@
       "world_model": "世界模型",
       "reader": "读取器",
       "generator": "生成器",
-      "method_bundle": "方法包"
+      "method_bundle": "方法包",
+      "term_text_vectors": "GO 术语文本向量",
+      "lexicon": "片段词典",
+      "count_map": "计数映射",
+      "operating_threshold": "声明的阈值",
+      "regime_calibration": "分区校准",
+      "calibrated_maximum": "校准最大值"
     }
   },
   "explorations": {
