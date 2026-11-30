@@ -570,7 +570,8 @@ Deferred
      - :doc:`The code of every residue, from a frozen vocabulary
        <D51-per-residue-vocabulary-codes>`
      - Deferred
-     - Vocabulary v1 is parked: its population was chosen with labels at 211.
+     - Its first vocabulary is parked: the population it was trained on was
+       chosen with labels at 211.
    * - D52
      - :doc:`Representations by granularity, sparse first
        <D52-representations-by-granularity-sparse-first>`

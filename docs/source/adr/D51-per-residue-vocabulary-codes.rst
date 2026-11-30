@@ -2,9 +2,9 @@ ADR-D51: The sparse code of every residue, from a frozen vocabulary, stored as s
 =====================================================================================
 
 :Status: Deferred (2026-11-30). It was Accepted (2026-11-03, the author: merge
-         and deploy). On 2026-11-28 the author parked vocabulary v1, whose
-         population was chosen with labels at 211, so no window before 211
-         may read it as it is; the encoding operations stay in
+         and deploy). On 2026-11-28 the author parked its first vocabulary,
+         whose population was chosen with labels at 211, so no window before
+         211 may read it as it is; the encoding operations stay in
          ``develop``, and a retrain on a population chosen without labels
          remains an option of rung 12.
 :Date: 2026-11-03
