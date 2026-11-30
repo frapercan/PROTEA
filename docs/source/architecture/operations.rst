@@ -2317,36 +2317,52 @@ Payload fields
      - The ``store_residue_codes`` payload, published unchanged once the shard is in the store.
 
 
-run_lab_method
---------------
+run_method
+----------
 
-Runs a laboratory method's container on the node with the card and hands its predictions to
-``ingest_method_predictions`` (ADR-D53). It is a job on ``protea.methods``, not an operation
-message: a run takes hours, and ``QueueConsumer`` keeps the connection and the job's lease
-alive while it works, where ``OperationConsumer`` would lose the connection and run it again.
+Runs a method from its pinned bundle through the runtime image of this revision and
+hands its predictions to ``ingest_method_predictions`` (ADR-D70, decision 7; the contract
+is :doc:`method-interface`). It generalises ADR-D53's ``run_lab_method``, whose name stays
+an alias of this operation, so a job stored under it still resolves; its payload, the
+laboratory contract (``--cut``, an image pinned by id, a bundle path), is refused with
+this payload named. A job on ``protea.methods``, not an operation message: a run can take
+hours, and ``QueueConsumer`` keeps the connection and the job's lease alive while it works.
 
-Before the card is spent it checks the arm as the evaluator will (an ``ingested-method``
-configuration that declares the cut the payload asks for, and a window that starts at or
-after it), that the bundle lies inside the node's ``operation.method_bundle_root`` once its
-symlinks are resolved (a node that sets no root starts no run), that the tag the payload
-names resolves on the node to the image id it pins, that no other operation holds the card
-in the job table (a pass with batches in flight, or another method run), and that the card
-has the free memory the payload asks for. A held or full card is not a failure: the job
-raises ``RetryLaterError`` and comes back ten minutes later, and the passes ask the same
-guard, so one dispatched during a method run waits for it. It then fetches the query FASTA
-by key and sha256, removes any container an interrupted attempt of the same job left
-running, and runs the image by id with no network, the bundle (as resolved) read only and a
-memory ceiling, emitting
-``run_lab_method.running`` every ten minutes, and keeps the container's log in the store
-whatever the outcome. The JSON beside the TSV is required: it must state the method's name,
-the cut, the hash of the query file and the hash of the TSV, each equal to what the platform
-gave or measured. The TSV and the JSON are stored under keys that carry their hash, with an
-event every ten minutes while that lasts. The run writes in the node's
-``operation.method_scratch_dir`` (a folder on disk where the temporary folder is a tmpfs).
-Last, it creates an
-``ingest_method_predictions`` child job on ``protea.methods.write`` whose ``method`` block
-is the method's record plus ``platform_run`` (job, node, image, image id, the bundle path
-it mounted, query file and its hash, seconds).
+The method's identity is its spec: the method must be of runtime ``container`` with one
+pin of role ``bundle``, and on a window everything it declares (its instance cut, its
+training windows, its dated pins, the bundle's weights row among them) must end by the
+window's t0, as the evaluator certifies a method (``check_arm``); the name-derived
+``ingested-method`` configuration of ``register_ingested_method`` stays for external
+references only. The image is ``protea-method-runtime:<revision>`` of the revision the
+worker runs: the node must hold it under that tag, and its id and digest are read there.
+Its ``describe`` document gives the resources: the device, the memory ceiling and, on the
+card, the free memory the run waits for. A method on the card asks the card's guard and
+reads its free memory first (a held or full card raises ``RetryLaterError``); a method on
+the processor does neither. The bundle is synced from its compartment into
+``operation.method_bundle_root/<bundle sha256>`` on the node when absent (into a hidden
+folder beside it, verified against its record and the pinned root, then renamed), and
+verified when present; a folder that differs is refused, never repaired. The queries are
+written by the platform, one FASTA record per protein sorted by accession: a window's
+declared targets (without a declared set, the proteins its truth scores) with their
+sequences at the window's opening cut, or a query set's entries; a target without a
+sequence is a record with an empty sequence. The container runs ``predict`` with no
+network, the bundle read only and the memory ceiling, emitting ``run_method.running``
+every ten minutes, and its log is kept whatever the outcome. The record beside the TSV
+must state the method's code, the instance release, the query file's sha256, the TSV's
+sha256, the bundle's root and the method id, each equal to what the platform gave or
+measured. The query file, the TSV, the record and the log are stored under
+``methods/<family>/<code>/<method_id>/runs/<query sha256>/``, each output under a name
+that carries its sha256. Last, an ``ingest_method_predictions`` child job on
+``protea.methods.write`` writes the set under the method (``prediction_set.method_id``)
+and the window (``evaluation_set_id``), with its receipt as the producer's record: the
+record the image wrote (naming ``bundle_sha256`` and ``method_id``) with the image's
+``image_digest``. How the platform ran it (the job, the node, the image's tag and id,
+whether the bundle was fetched, the resources, the stored keys, the seconds) is
+``method_run`` in the set's ``source``. The run
+writes in the node's ``operation.method_scratch_dir``. Events: ``run_method.syncing`` and
+``run_method.storing`` every ten minutes while those last, ``run_method.bundle``,
+``run_method.queries``, ``run_method.running``, ``run_method.container_log``,
+``run_method.stored`` and ``run_method.done``.
 
 Payload fields
 ~~~~~~~~~~~~~~
@@ -2357,29 +2373,22 @@ Payload fields
 
    * - Field
      - Meaning
-   * - ``method_name``
-     - The arm's name, written on every row; the method's record must carry the same name.
-   * - ``image`` and ``image_id``
-     - The tag, for the record, and the 64 hex content id the node must hold under it.
-   * - ``bundle_path`` and ``bundle_mount``
-     - The node's data bundle and where the image expects it, mounted read only. Both are
-       absolute, normalized paths other than ``/`` with no colon, and ``bundle_path`` must
-       lie inside the node's ``operation.method_bundle_root`` once its symlinks are
-       resolved.
-   * - ``cut``
-     - The release the method was fitted at; the configuration must declare it.
-   * - ``queries_fasta_uri`` and ``queries_fasta_sha256``
-     - The query FASTA in the store (what ``export_evaluation_targets`` publishes).
-   * - ``embedding_config_id``, ``annotation_set_id``, ``ontology_snapshot_id``
-     - Passed to the ingestion: the arm, the window's first release, the snapshot.
-   * - ``query_set_id``, ``limit_per_entry``
-     - Optional, passed to the ingestion.
+   * - ``method_id``
+     - The method to run: of runtime ``container``, with one ``bundle`` pin.
+   * - ``evaluation_set_id`` or ``query_set_id``
+     - Exactly one: the window whose targets are the queries, or the query set whose
+       entries are.
    * - ``timeout_hours``
      - Wall-clock limit of the container (default 12, at most 72).
-   * - ``memory_gb``
-     - Memory ceiling of the container (default 40; null for none).
-   * - ``min_free_card_mib``
-     - Free card memory the run needs before it starts (default 10000).
+
+Result fields
+~~~~~~~~~~~~~
+
+The run's facts (``job_id``, ``node``, ``image``, ``image_id``, ``image_digest``,
+``bundle_sha256``, ``bundle_fetched``, ``resources``, ``queries``,
+``queries_without_sequence``, ``queries_uri``, ``provenance_key``,
+``container_log_key``, ``seconds``), and ``predictions_uri``, ``predictions_sha256``,
+``method_id`` and ``ingest_job_id``.
 
 
 build_method_bundle
@@ -2445,6 +2454,48 @@ Result fields
 ``inputs_manifest_sha256``, ``trained_on_annotation_set_id``, ``training_windows``,
 and ``compartment_found`` (true when the compartment was already registered and
 nothing was stored).
+
+
+export_bundle_inputs
+--------------------
+
+Writes the inputs of a native set's image-run method, ready for ``build_method_bundle``
+(ADR-D70). From the set, its method, its window and its receipt it reads, at the window's
+t0, what the native operation read when it wrote the set, through the same functions,
+writes the files the image-run method's bundle holds (:doc:`method-interface`), puts each
+in the store under ``bundle-inputs/<native method>/<window>/<sha256>/<file>``, and returns
+the payload ``build_method_bundle`` takes: the image-run code (the native code plus
+``-container``), the window, the native method's recipe and each input with its
+references. For term frequency the set's count table is the one input and nothing is
+written; for own annotations it is each target's kept terms; for a homology transfer, what
+the native operation gathers at the cut (the rule, the hits, the donors' states, the
+sequences' lengths and self scores), with the set's donor policy and self exclusion. It
+refuses a set whose recipe and receipt rebuild another method (another photo, table or
+self scores than the ones it pinned), and one whose window's targets changed since it was
+written. Each input names the photo the window opens on (``cut_photo:<uuid>``), which the
+bundle's guard dates; a homology input also names its table and its self scores. It reads
+nothing later than t0 and writes no set. A job on ``protea.training``. Event:
+``export_bundle_inputs.done``.
+
+Payload fields
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``prediction_set_id``
+     - A set written by a native method of rungs 0, 1, 2a or 2b whose image-run code the
+       runtime of this revision declares.
+
+Result fields
+~~~~~~~~~~~~~
+
+``native_method`` (the native method's short name), ``prediction_set_id``, and
+``payload``: ``method_code``, ``evaluation_set_id``, ``recipe`` and ``inputs``, the
+payload of ``build_method_bundle``.
 
 
 compute_embedding_space_statistics
