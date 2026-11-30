@@ -26,7 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from protea.core._binding_rule import REQUESTABLE_BINDING_RULES
-from protea.core.window_declarations import OCTOBER_HEADLINE_FRAME
+from protea.core.window_declarations import T0_GRAPH_FRAME
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation import evaluation_set as model
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -38,8 +38,8 @@ _MIGRATION = _VERSIONS / "7c2e9b4d1a6f_a_window_declares_its_protein_binding_rul
 #: The migration that widened the truth-rules check after this one.
 _NEXT = _VERSIONS / "5d3a8c1f7b24_a_window_can_be_built_by_lafa_s_frame.py"
 
-#: The October rules with CAFA's binding rule: a set the checks must accept.
-_CAFA_RULES = replace(OCTOBER_HEADLINE_FRAME, binding="cafa")
+#: The t0-graph rules with CAFA's binding rule: a set the checks must accept.
+_CAFA_RULES = replace(T0_GRAPH_FRAME, binding="cafa")
 
 
 def _module(path: pathlib.Path = _MIGRATION) -> ModuleType:
@@ -137,7 +137,7 @@ def _graphs(engine) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 def _insert(engine, corpus: uuid.UUID, snapshot: uuid.UUID, **columns) -> uuid.UUID:
-    """One window through the ORM, built under the October rules unless told."""
+    """One window through the ORM, built under the t0-graph rules unless told."""
     row = EvaluationSet(
         old_annotation_set_id=corpus,
         new_annotation_set_id=corpus,
@@ -148,7 +148,7 @@ def _insert(engine, corpus: uuid.UUID, snapshot: uuid.UUID, **columns) -> uuid.U
         toi_rule="live_in_both_ends",
         not_codes="experimental",
         stats={},
-        **{"truth_rules": OCTOBER_HEADLINE_FRAME.as_json(), **columns},
+        **{"truth_rules": T0_GRAPH_FRAME.as_json(), **columns},
     )
     with Session(engine, future=True) as session:
         session.add(row)
@@ -160,7 +160,7 @@ def _raw_row_from_before(
     engine, corpus: uuid.UUID, snapshot: uuid.UUID, closure: str, profile: str
 ) -> uuid.UUID:
     """A window written the way the schema BEFORE this migration could write it."""
-    rules = {k: v for k, v in OCTOBER_HEADLINE_FRAME.as_json().items() if k != "binding"}
+    rules = {k: v for k, v in T0_GRAPH_FRAME.as_json().items() if k != "binding"}
     rules["closure"] = closure
     row_id = uuid.uuid4()
     with engine.begin() as connection:

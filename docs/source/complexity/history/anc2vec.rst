@@ -1,12 +1,12 @@
 Anc2Vec Complexity
 ===================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
    The anc2vec GO term embeddings (GO release of 2020-10-06) were features of
-   the July re-ranker's export. No run of the literature ladder reads them today.
-   The code it included is shown as it was at revision ``70721a46``.
+   the v226 platform's re-ranker export. No run of the literature ladder reads
+   them today. The code it included is shown as it was at revision ``70721a46``.
 
 .. note::
 

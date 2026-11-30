@@ -32,7 +32,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from protea.core.window_declarations import OCTOBER_HEADLINE_FRAME
+from protea.core.window_declarations import T0_GRAPH_FRAME
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -242,16 +242,16 @@ def _raw_legacy_row(
 
 
 @pytest.mark.parametrize("role", ["training", "validation", "held_out_test", "valid", "test"])
-def test_every_role_is_accepted_with_the_october_rules(pg_engine, role: str) -> None:
+def test_every_role_is_accepted_with_the_t0_graph_rules(pg_engine, role: str) -> None:
     snapshot, corpus = _graphs(pg_engine)
     row = _insert(
-        pg_engine, corpus, snapshot, window_role=role, truth_rules=OCTOBER_HEADLINE_FRAME.as_json()
+        pg_engine, corpus, snapshot, window_role=role, truth_rules=T0_GRAPH_FRAME.as_json()
     )
     with pg_engine.connect() as connection:
         stored = connection.execute(
             text("SELECT window_role, truth_rules FROM evaluation_set WHERE id = :id"), {"id": row}
         ).one()
-    assert tuple(stored) == (role, OCTOBER_HEADLINE_FRAME.as_json())
+    assert tuple(stored) == (role, T0_GRAPH_FRAME.as_json())
 
 
 def test_an_unknown_role_is_refused_by_the_check(pg_engine) -> None:
@@ -260,17 +260,17 @@ def test_an_unknown_role_is_refused_by_the_check(pg_engine) -> None:
         _insert(pg_engine, corpus, snapshot, window_role="holdout")
 
 
-_OCTOBER = OCTOBER_HEADLINE_FRAME.as_json()
+_T0_GRAPH = T0_GRAPH_FRAME.as_json()
 
 
 @pytest.mark.parametrize(
     "rules",
     [
-        {k: v for k, v in _OCTOBER.items() if k != "closure"},
-        {**_OCTOBER, "closure": None},
-        {**_OCTOBER, "closure": "graph_of_t0"},
-        {**_OCTOBER, "profile": "remapped"},
-        list(_OCTOBER),
+        {k: v for k, v in _T0_GRAPH.items() if k != "closure"},
+        {**_T0_GRAPH, "closure": None},
+        {**_T0_GRAPH, "closure": "graph_of_t0"},
+        {**_T0_GRAPH, "profile": "remapped"},
+        list(_T0_GRAPH),
         "projected",
     ],
     ids=["missing-key", "json-null", "unknown-closure", "unknown-profile", "array", "scalar"],
