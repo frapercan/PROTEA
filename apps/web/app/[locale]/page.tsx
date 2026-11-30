@@ -13,6 +13,7 @@ import {
   LADDER_STATUS,
   SEMANTIC_MODEL,
   revisionUrl,
+  rungsReadIn,
   shortRevision,
 } from "@/lib/ladderStatus";
 
@@ -76,8 +77,21 @@ const SEEDS = ["product", "docs", "thesis", "ontology", "abstraction"] as const;
 const NEXT = ["toy", "build", "corpus", "release"] as const;
 
 export default async function FrontPage() {
-  const [t, tn, locale] = await Promise.all([getTranslations("landing"), getTranslations("nav"), getLocale()]);
+  const [t, tn, tModel, locale] = await Promise.all([
+    getTranslations("landing"),
+    getTranslations("nav"),
+    getTranslations("model"),
+    getLocale(),
+  ]);
   const toy = LADDER_STATUS.toyReading;
+  // The last stage read, named with the rungs the table says it read, as the model names them.
+  const latestRungs = toy.latest
+    ? new Intl.ListFormat(locale, { type: "conjunction" }).format(
+        rungsReadIn(LADDER_STATUS.rungs, toy.latest.stage).map((rung) =>
+          t("read.latestRung", { position: rung.position, name: tModel(rung.concept) }),
+        ),
+      )
+    : "";
 
   const entryHref: Record<(typeof ENTRY_POINTS)[number], { href: string; external?: boolean }> = {
     annotate: { href: `/${locale}/annotate` },
@@ -241,13 +255,26 @@ export default async function FrontPage() {
           <li className="border-l-2 border-[var(--success)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
             {t("read.comparison")}
           </li>
-          <li className="border-l-2 border-[var(--warning)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
-            {t("read.running", {
-              stage: toy.runningStage,
-              first: toy.runningFirstRung,
-              last: toy.runningLastRung,
-            })}
-          </li>
+          {toy.latest ? (
+            <li className="border-l-2 border-[var(--success)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
+              {t.rich("read.latest", {
+                stage: toy.latest.stage,
+                rungs: latestRungs,
+                revision: shortRevision(toy.latest.revision),
+                link: revisionLink(toy.latest.revision),
+              })}
+            </li>
+          ) : null}
+          {/* Only a stage declared running; the file cannot know what runs now. */}
+          {toy.running ? (
+            <li className="border-l-2 border-[var(--warning)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
+              {t("read.running", {
+                stage: toy.running.stage,
+                first: toy.running.firstRung,
+                last: toy.running.lastRung,
+              })}
+            </li>
+          ) : null}
         </ul>
         <p className="mt-5 max-w-[46rem] text-[13px] leading-relaxed text-[var(--subtle)]">{t("readNote")}</p>
       </section>

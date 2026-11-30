@@ -16,6 +16,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { baseUrl, errorText, getEvaluationResult } from "@/lib/api";
 import { EvalProvenanceBadges } from "@/components/EvalProvenanceBadges";
+import type { FrameMaterial } from "@/lib/evalProvenance";
 import StrataPanel from "@/components/StrataPanel";
 import PairedComparisons from "@/components/PairedComparisons";
 import WindowPanel from "@/components/window-panel/WindowPanel";
@@ -174,11 +175,14 @@ type EvaluationResult = {
    */
   score_reading: string | null;
   created_at: string;
-  // Method-surface provenance (slice F-METHOD-EVAL-SURFACE). Optional:
-  // null on rows written before the columns existed; the badge strip then
-  // renders an explicit "unknown" state.
+  // Method-surface provenance (slice F-METHOD-EVAL-SURFACE). The earlier
+  // generation of results recorded the harness label, the window token, the
+  // arms and the role; the current one records its seal, which the API
+  // resolves to the fields it stands for. A field a result does not record is
+  // null, and the strip draws no chip for it.
   frame: string | null;
   frame_digest: string | null;
+  frame_material?: FrameMaterial | null;
   temporal_window: string | null;
   arms_enabled: Record<string, boolean> | null;
   leakage_role: string | null;
@@ -591,7 +595,7 @@ export default function EvaluationDetailPage() {
                                 ) : !isRecord(state) ? (
                                   <p className="text-[11px] text-rose-700">{t("record.failed", { error: state.failed })}</p>
                                 ) : (
-                                  <ResultRecord record={state} locale={params.locale} />
+                                  <ResultRecord record={state} locale={params.locale} windowName={windowName} />
                                 )}
                                 {/* What it was measured with, before where it holds. A
                                     reader who opens a row is asking both, and the strata
@@ -629,7 +633,16 @@ export default function EvaluationDetailPage() {
 }
 
 /** A result's record once its row is opened: its provenance, its files, the code and scoring behind it. */
-function ResultRecord({ record, locale }: { record: EvaluationResult; locale: string }) {
+function ResultRecord({
+  record,
+  locale,
+  windowName,
+}: {
+  record: EvaluationResult;
+  locale: string;
+  /** The page's name for the window, which is the result's evaluation set. */
+  windowName: string | null;
+}) {
   const t = useTranslations("evaluation");
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
@@ -638,10 +651,12 @@ function ResultRecord({ record, locale }: { record: EvaluationResult; locale: st
         provenance={{
           frame: record.frame,
           frame_digest: record.frame_digest,
+          frame_material: record.frame_material,
           temporal_window: record.temporal_window,
           arms_enabled: record.arms_enabled,
           leakage_role: record.leakage_role,
         }}
+        measuredOn={{ id: record.evaluation_set_id, name: windowName }}
       />
       {/* The file each category's cells are read from, served by itself, with
           the sha256 the result recorded for it. */}

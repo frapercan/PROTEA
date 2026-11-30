@@ -184,7 +184,12 @@ def _gathered() -> Gathered:
     donors = {md5: [a] for a, md5 in donors_md5.items()}
     donors[md5_of["Q000"]] = ["Q000", "Q010"]
     lengths = {m: 41 for m in set(md5_of.values()) | set(donors_md5.values())}
-    self_bits = {m: 90.0 for m in list(set(md5_of.values()))[:-3]}
+    # Every sequence has a self score but three: the last three by md5, never the twins'
+    # (a twin without a self score sits out a vote, and the twin test needs it to vote).
+    # Sorted, so which three does not depend on the process's hash seed.
+    self_bits = {
+        m: 90.0 for m in [md5_of["Q000"], *sorted(set(md5_of.values()) - {md5_of["Q000"]})[:-3]]
+    }
     return Gathered(
         targets=sorted(SEQUENCES),
         md5_of=md5_of,
