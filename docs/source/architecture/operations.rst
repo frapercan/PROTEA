@@ -2427,7 +2427,7 @@ Result fields
 ~~~~~~~~~~~~~
 
 ``method_id`` and ``method`` (its short name), ``model_weights_id``,
-``bundle_sha256``, ``compartment``, ``files`` and ``bytes``,
+``bundle_sha256``, ``compartment``, ``bytes`` (the bundle's files together),
 ``inputs_manifest_sha256``, ``trained_on_annotation_set_id``, ``training_windows``,
 and ``compartment_found`` (true when the compartment was already registered and
 nothing was stored).

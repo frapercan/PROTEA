@@ -419,14 +419,14 @@ class BuildMethodBundleOperation:
         with beating(emit, "build_method_bundle.fetching", HEARTBEAT_SECONDS):
             fetched = fetch_inputs(store, inputs, work / "inputs")
         size = sum(i.size for i in fetched)
-        emit("build_method_bundle.inputs", None, {"inputs": len(fetched), "bytes": size}, "info")
+        emit("build_method_bundle.inputs", f"{len(fetched)} inputs", {"bytes": size}, "info")
         manifest = InputsManifest(
             declared.code, photo.cut_release, str(photo.ontology_snapshot_id), tuple(fetched)
         )
         path = write_inputs_manifest(work / "inputs", manifest)
         record = build_bundle(path, work / "bundle", declared)
-        fields = {"bundle_sha256": record["bundle_sha256"], "files": len(record["files"])}
-        emit("build_method_bundle.built", None, fields, "info")
+        fields = {"bundle_sha256": record["bundle_sha256"]}
+        emit("build_method_bundle.built", f"{len(record['files'])} files", fields, "info")
         return record
 
     @staticmethod
@@ -441,7 +441,6 @@ class BuildMethodBundleOperation:
             "model_weights_id": str(weights.id),
             "bundle_sha256": weights.sha256,
             "compartment": meta.get("compartment"),
-            "files": len(meta.get("files", [])),
             "bytes": meta.get("bytes"),
             "inputs_manifest_sha256": meta.get("inputs_manifest_sha256"),
             "trained_on_annotation_set_id": str(fitted_on) if fitted_on else None,
