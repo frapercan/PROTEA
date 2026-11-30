@@ -134,8 +134,11 @@ Decision
    separate source. InterPro is not a separate source at first: its electronic
    annotations belong to the mirror channel.
 
-6. **Instrument.** cafaeval-protea ``203af0a2`` with LAFA's options
-   (``-prop fill -norm cafa -no_orphans``, ``-known`` on PK, ``th_step`` 0.01).
+6. **Instrument.** cafaeval-protea ``8eaff9bf`` with LAFA's options
+   (``-prop fill -norm cafa -no_orphans``, ``-known`` on PK, ``th_step`` 0.01);
+   amended 2026-11-30 (#1348) from ``203af0a2`` to the merge of
+   cafaeval-protea #29, which parses the ontology once and reads each prediction
+   file once.
    Per cell: the oracle Fmax with its threshold and edge flags (``f_micro_w``
    headline, ``f_w`` beside it); F, precision, recall and coverage at the
    declared threshold; S at the declared threshold and Smin (information-accretion
