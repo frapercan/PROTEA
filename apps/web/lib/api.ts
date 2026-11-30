@@ -1409,10 +1409,8 @@ export function getDatasetDownloadUrl(datasetId: string, artifact: "train" | "ev
 // ``key`` field is returned exactly once by ``POST /auth/api-keys``
 // and is never persisted in the UI — the dialog displays it in a
 // copyable monospace block and warns that it cannot be retrieved
-// again. ``role`` is optional today (the backend ignores it until
-// the FEAT-AUTH ``ApiKey.role`` column lands in develop); we still
-// surface the dropdown in the dialog so the UX is forward-compatible
-// the moment the column merges.
+// again. The key carries the ``role`` the dialog sends; the server
+// refuses a role its caller may not grant.
 
 export type ApiKeyRole = "viewer" | "operator" | "admin";
 
@@ -1421,11 +1419,10 @@ export type ApiKey = {
   prefix: string;
   name: string;
   /**
-   * Role granted to the key. Optional in the response shape because
-   * the backend column landed in a sibling PR; pre-FEAT-AUTH rows
-   * surface as ``null`` and the UI renders them as ``viewer``.
+   * The role the server's gate reads for this key. A key stored
+   * without one reads as ``viewer``, and the server reports it so.
    */
-  role?: ApiKeyRole | null;
+  role: ApiKeyRole;
   created_at: string | null;
   revoked_at: string | null;
   last_used_at: string | null;
@@ -1447,26 +1444,23 @@ export function listApiKeys(params?: { include_revoked?: boolean; limit?: number
 export function createApiKey(body: {
   name: string;
   /**
-   * Role to grant. CURRENTLY NOT SENT to the backend because the
-   * ``CreateApiKeyRequest`` Pydantic model is ``extra=forbid`` and
-   * the column it would land on is part of FEAT-AUTH (PR #456). The
-   * UI collects the value so the dialog is forward-compatible; a
-   * follow-up that adds the ``role`` field to the backend schema can
-   * uncomment the wiring below in a single one-line diff.
+   * Role the new key carries (the server takes ``viewer`` when it is
+   * left out). A role above viewer is granted by an admin only, and
+   * never above the caller's own role: the server refuses anything
+   * else with 403 and creates no key.
    */
   role?: ApiKeyRole | null;
   /**
-   * Optional expiry timestamp (ISO 8601). Same situation as ``role``
-   * above: collected by the UI, not yet sent on the wire, deferred
-   * to a backend follow-up that adds an ``expires_at`` column.
+   * Optional expiry timestamp (ISO 8601). Collected by the dialog but
+   * not sent: the server has no ``expires_at`` column yet, and its
+   * ``CreateApiKeyRequest`` refuses fields it does not know (422). The
+   * dialog says so under the field.
    */
   expires_at?: string | null;
 }) {
-  // Forward-compatibility shim: build the smallest valid payload the
-  // current backend accepts. role/expires_at land in a follow-up.
-  void body.role;
   void body.expires_at;
   const payload: Record<string, unknown> = { name: body.name };
+  if (body.role) payload.role = body.role;
   return http<CreateApiKeyResponse>(`/auth/api-keys`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

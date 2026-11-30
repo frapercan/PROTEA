@@ -65,6 +65,22 @@ def role_of(principal: ApiKey | BearerPrincipal | None) -> str:
     return normalise_role(getattr(principal, "role", None))
 
 
+def may_grant(grantor_role: str, granted_role: str) -> bool:
+    """Whether a holder of ``grantor_role`` may create a credential holding ``granted_role``.
+
+    Two rules: a role above ``viewer`` is granted by an ``admin`` only, and
+    no credential is granted a role above its grantor's own. Both roles are
+    read through :func:`normalise_role`, as the gate reads them. Who may
+    create a credential at all is the route's own gate; this only bounds the
+    role the new credential carries.
+    """
+    grantor = normalise_role(grantor_role)
+    granted = normalise_role(granted_role)
+    if _RANK[granted] > _RANK[grantor]:
+        return False
+    return granted == ROLE_VIEWER or grantor == ROLE_ADMIN
+
+
 def require_role(min_role: str):
     """Return a FastAPI dependency that enforces ``min_role`` or higher.
 
@@ -99,6 +115,7 @@ __all__ = [
     "ROLE_ADMIN",
     "ROLE_OPERATOR",
     "ROLE_VIEWER",
+    "may_grant",
     "normalise_role",
     "require_role",
     "role_of",
