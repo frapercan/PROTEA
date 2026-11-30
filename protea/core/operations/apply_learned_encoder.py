@@ -3,7 +3,7 @@
 A learned encoder (trained offline in protea-reranker-lab) is applied here, in-platform, to every
 protein that already has a source embedding. The resulting codes are stored as ordinary
 ``SequenceEmbedding`` rows under a fresh ``EmbeddingConfig`` (``model_backend="learned-code"``), so the
-UNCHANGED ``predict_go_terms`` / KNN / reranker / ``run_cafa_evaluation`` pipeline can consume them by
+UNCHANGED ``predict_go_terms`` / KNN / reranker / ``evaluate_prediction_set`` pipeline can consume them by
 pointing at the new ``embedding_config_id`` -- the cosine KNN simply runs on codes instead of dense
 vectors.
 

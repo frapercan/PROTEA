@@ -306,7 +306,7 @@ class TestTheSelfPriorReadsTheRunsChannels:
         knn = SimpleNamespace(query_batch=SimpleNamespace(valid_accessions=["Q1"]))
         events: list[tuple[str, Any]] = []
         with patch.object(pkp, "apply_self_prior", return_value=(1, 2)) as applied:
-            pkp._apply_lafa_score_features(
+            pkp._apply_candidate_score_features(
                 MagicMock(),
                 MagicMock(),
                 ctx,

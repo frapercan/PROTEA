@@ -52,5 +52,5 @@ def get_user_quota_per_day(request: Request) -> dict[str, int]:
     quotas = getattr(request.app.state, "user_quota_per_day", None)
     if quotas is None:
         # Fail-safe: return generous defaults rather than crashing.
-        return {"predict": 100, "export_research_dataset": 5, "run_cafa_evaluation": 20}
+        return {"predict": 100, "export_research_dataset": 5, "evaluate_prediction_set": 20}
     return quotas  # type: ignore[no-any-return]

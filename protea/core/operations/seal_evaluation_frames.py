@@ -13,10 +13,10 @@ their terms move by up to 0.0185 of weighted micro F, which is more than the
 distance cap moves them and as much as layer depth. Reading them side by side is
 reading two quantities under one name.
 
-WHY A DIGEST AND NOT A LABEL. The column was introduced to hold ``lafa`` or
-``internal``, and the audit operation says in its own docstring why that is not
-enough: it marks which harness, not which parameters, so two rows both labelled
-``lafa`` can still be incomparable. Writing a harness name into eight rows would
+WHY A DIGEST AND NOT A LABEL. The column was introduced to hold a harness label,
+``parity`` (``lafa`` until 2026-11-30) or ``internal``, and the audit operation says
+in its own docstring why that is not enough: it marks which harness, not which
+parameters, so two rows both labelled ``parity`` can still be incomparable. Writing a harness name into eight rows would
 turn the surface green while changing nothing about what the numbers mean. So
 the seal is a digest of the fields that have to match for two results to be
 comparable, and the fields it covers are named in the emitted event rather than
@@ -206,11 +206,11 @@ _SOME_ROWS = text(_ROW_MATERIAL + "\n    WHERE r.id = ANY(CAST(:ids AS uuid[]))\
 #: Width of the seal.
 #:
 #: The seal goes in ``frame_digest`` and not in ``frame``. ``frame`` is
-#: ``varchar(8)`` under a check constraint admitting exactly ``lafa`` or
-#: ``internal``: the schema settles what that column is for, and it is a harness
-#: label. Writing one of its two permitted values into every row would turn the
-#: surface green while changing nothing about what the numbers mean, which is
-#: the failure this operation exists to end rather than to commit.
+#: ``varchar(8)`` under a check constraint admitting exactly ``parity`` (and its
+#: earlier spelling) or ``internal``: the schema settles what that column is for,
+#: and it is a harness label. Writing one of its permitted values into every row
+#: would turn the surface green while changing nothing about what the numbers mean,
+#: which is the failure this operation exists to end rather than to commit.
 _DIGEST_WIDTH = 24
 
 _SEAL = text("UPDATE evaluation_result SET frame_digest = :frame WHERE id = CAST(:id AS uuid)")
@@ -406,7 +406,7 @@ def _sealable_digest(row: Any, result_id: Any, emit: EmitFn) -> str | None:
 def seal_one(session: Session, result_id: Any, emit: EmitFn) -> str | None:
     """Seal the row an evaluation has just created, and say so.
 
-    Called from ``run_cafa_evaluation`` rather than left to this module's bulk
+    Called from ``evaluate_prediction_set`` rather than left to this module's bulk
     operation, because a result with no seal cannot be compared against
     anything: the comparability gate refuses an ABSENT digest, and that
     absence is not waivable by ``allow_frame_mismatch``, which waives a

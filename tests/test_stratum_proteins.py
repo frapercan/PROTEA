@@ -308,7 +308,7 @@ _REPORTED = 0.5
 def _grid_bytes(rows: list[dict], *, variant: str = "unweighted", setting: str = "NK") -> bytes:
     import io as _io
 
-    from protea.core.operations._run_cafa_grid_artifact import (
+    from protea.core.operations._evaluate_prediction_set_grid_artifact import (
         GRID_FILENAME,
         GridArtifact,
         GridFrame,
@@ -345,7 +345,7 @@ def _grid_row(accession: str, *, variant: str = "unweighted", tp: float = 1.0) -
     A slice at the wrong column then shows up as a wrong number instead of as
     an index error.
     """
-    from protea.core.operations._run_cafa_strata import VARIANT_COLUMNS
+    from protea.core.operations._evaluate_prediction_set_strata import VARIANT_COLUMNS
 
     tp_col, pred_col, gt_col = VARIANT_COLUMNS[variant]
     row = {
@@ -477,7 +477,7 @@ class _OneRow:
 def test_a_namespace_the_producer_dropped_is_relayed_with_its_recorded_reason():
     """The producer already said why; this is the half that reads it.
 
-    ``run_cafa_evaluation`` writes one ``per_protein_grid_namespace_dropped``
+    ``evaluate_prediction_set`` writes one ``per_protein_grid_namespace_dropped``
     event per drop with a machine-readable ``code`` and a prose ``reason``, and
     the endpoint used to ignore both.
     """
@@ -508,7 +508,17 @@ def test_a_namespace_the_producer_dropped_is_relayed_with_its_recorded_reason():
     # And it says the pooled number still stands, because it does: what is
     # missing is the per-protein detail, not the cell.
     assert "pooled cell" in detail
-    assert session.params == {"rid": rid, "setting": "PK", "namespace": "biological_process"}
+    # The event under its current name and the earlier one an evaluation before
+    # 2026-11-30 recorded it under.
+    assert session.params == {
+        "rid": rid,
+        "setting": "PK",
+        "namespace": "biological_process",
+        "events": [
+            "evaluate_prediction_set.per_protein_grid_namespace_dropped",
+            "run_cafa_evaluation.per_protein_grid_namespace_dropped",
+        ],
+    }
 
 
 def test_a_namespace_with_no_recorded_drop_lets_the_read_proceed():

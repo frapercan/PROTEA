@@ -32,7 +32,7 @@ the `Protein Information System (PIS)
       by which a rung replaces its reference in the recipe.
 
    .. grid-item-card:: The evaluator
-      :link: architecture/lafa-frame
+      :link: architecture/own-graph-frame
       :link-type: doc
       :shadow: md
       :text-align: left
@@ -92,7 +92,7 @@ the `Protein Information System (PIS)
      evidence channel, under a sha256 manifest
      (:doc:`ADR-D59 </adr/D59-the-corpus-at-a-cut-is-a-photo>`).
    - **One evaluator that follows LAFA's rules.** Each window's truth is built
-     the way LAFA builds its own windows (:doc:`/architecture/lafa-frame`), and
+     the way LAFA builds its own windows (:doc:`/architecture/own-graph-frame`), and
      every method is scored on the same windows (:doc:`/architecture/benchmark`)
      by the CAFA evaluator with LAFA's options, in nine cells: three knowledge
      categories by three GO aspects.

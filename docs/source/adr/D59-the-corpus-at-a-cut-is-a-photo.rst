@@ -232,8 +232,9 @@ already holds is copied.**
 - ``protein_go_annotation``: the GOA t rows of the new members are appended to
   the annotation set of release t. New members carry no ``truth`` and no
   ``curated`` row by construction (those would have admitted them already), so
-  every evaluation set, every Information Accretion table under the ``lafa``
-  regime and every donor bank restricted to those codes is unchanged. The
+  every evaluation set, every Information Accretion table under the
+  ``experimental_evidence_codes`` regime (``lafa`` until 2026-11-30) and every
+  donor bank restricted to those codes is unchanged. The
   neighbours' rows enter the same set, so a donor bank that reads PAINT or
   orthology rows sees them (they are what admits a neighbour).
 

@@ -190,7 +190,8 @@ The literature ladder
 
 - The published ways of transferring GO terms are reproduced as the rungs of
   the literature ladder, from GO term frequency (rung 0) to the platform's own
-  representations (rung 12): each rung is produced on the four LAFA windows,
+  representations (rung 12): each rung is produced on the four windows of the
+  own-graph frame,
   read at its declared threshold with one instrument and adopted only by the
   adoption rule over the nine cells; a toy runs every rung before the full
   corpus does, and instance 227 refits the frozen recipe (:doc:`ADR-D67

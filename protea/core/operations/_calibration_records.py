@@ -55,7 +55,7 @@ from protea.core.operating_point.grid import (
     pooled_threshold,
 )
 from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow, WindowSide
-from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
+from protea.core.operations._evaluate_prediction_set_grid_artifact import tau_grid_for
 from protea.core.operations.run_count_map import term_ids
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -403,12 +403,12 @@ def write_applied(
 __all__ = [
     "TH_STEP",
     "AppliedRows",
-    "calibration_store",
-    "content_digest",
-    "document_labels",
     "Registered",
     "already_applied",
+    "calibration_store",
+    "content_digest",
     "declared_thresholds",
+    "document_labels",
     "fitted_method",
     "fitted_spec",
     "input_record",

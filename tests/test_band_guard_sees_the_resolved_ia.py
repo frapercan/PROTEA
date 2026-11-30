@@ -116,12 +116,12 @@ class TestTheGuardReadsTheDigestTheRowRecords:
         sha = "d" * 64
         monkeypatch.setitem(BANDS, "v211", replace(BANDS["v211"], ia_sha256s=frozenset({sha})))
         events = self._refuse(self._session(sha), str(uuid.uuid4()))
-        (verified,) = [e for e in events if e[0] == "run_cafa_evaluation.band_verified"]
+        (verified,) = [e for e in events if e[0] == "evaluate_prediction_set.band_verified"]
         assert verified[2]["ia_sha256"] == sha
 
     def test_an_old_row_still_passes_by_its_set_id(self) -> None:
         events = self._refuse(self._session("e" * 64), _IA_211)
-        assert [e[0] for e in events] == ["run_cafa_evaluation.band_verified"]
+        assert [e[0] for e in events] == ["evaluate_prediction_set.band_verified"]
 
     def test_a_new_row_no_band_claims_is_refused(self) -> None:
         with pytest.raises(BandMismatchError, match="not canonical for that band"):
@@ -170,14 +170,14 @@ class TestBothCallersHandTheGuardTheSetId:
     _PAYLOAD = {"band": "v211", "ia_file": None, "information_accretion_set_id": _IA_211}
 
     def test_the_single_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from protea.core.operations import run_cafa_evaluation as single
+        from protea.core.operations import evaluate_prediction_set as single
 
         seen: dict[str, object] = {}
         monkeypatch.setattr(single, "resolve_ia_file", lambda *_a, **_k: "ia.tsv")
         monkeypatch.setattr(single, "refuse_if_the_band_is_foreign", _spy_guard(seen))
         session = MagicMock()
         with pytest.raises(_GuardReached):
-            single.RunCafaEvaluationOperation._resolve_and_gate_ia(
+            single.EvaluatePredictionSetOperation._resolve_and_gate_ia(
                 "tmp", MagicMock(), MagicMock(**self._PAYLOAD), MagicMock(), session
             )
         assert seen == {"band": "v211", "ia_file": None, "session": session, "ia_set_id": _IA_211}

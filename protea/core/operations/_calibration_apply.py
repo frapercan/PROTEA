@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from protea.core.calibration.calibration_stratum import UNDECLARED, StratumKey
 from protea.core.method_write import DeclaredTargets
 from protea.core.operations import _calibration_records as records
-from protea.core.operations._calibration_fit import CAFA_OF
+from protea.core.operations._calibration_fit import THREE_LETTER_CODE_OF
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide, apply_side
 from protea.core.operations._calibration_rows import (
     AttributeReader,
@@ -155,7 +155,9 @@ def input_keys(
         bands = found_bands if "identity_band" in rule.strata else bands
     channel = rule.channel if "channel" in rule.strata and rule.channel else UNDECLARED
     return [
-        StratumKey(ctx.side.t0.category(p, a).code, CAFA_OF[a], rule.label, channel, r, b)
+        StratumKey(
+            ctx.side.t0.category(p, a).code, THREE_LETTER_CODE_OF[a], rule.label, channel, r, b
+        )
         for p, a, r, b in zip(rows.proteins, data.aspects, routes, bands, strict=True)
     ]
 

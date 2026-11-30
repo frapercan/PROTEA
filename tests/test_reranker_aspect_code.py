@@ -7,7 +7,7 @@ INTEGER encoding of the GO aspect (the offline
 ``df["aspect_code"] = df["aspect"].map({"mfo": 0, "bpo": 1, "cco": 2})``).
 ``aspect_code`` is NOT part of the governed ``protea_contracts`` feature
 schema, so the serve/eval feature-prep never built it: it reached LightGBM
-as an ``object`` column and blew up ``run_cafa_evaluation`` (and any serve
+as an ``object`` column and blew up ``evaluate_prediction_set`` (and any serve
 reranker scoring) with::
 
     ValueError: pandas dtypes must be int, float or bool.
@@ -70,7 +70,7 @@ class TestRerankerAspectCode:
         assert reranker_aspect_code("P") == 1
         assert reranker_aspect_code("C") == 2
 
-    def test_three_char_cafa_codes_any_case(self) -> None:
+    def test_three_letter_codes_any_case(self) -> None:
         assert reranker_aspect_code("mfo") == 0
         assert reranker_aspect_code("BPO") == 1
         assert reranker_aspect_code("Cco") == 2
@@ -87,7 +87,7 @@ class TestRerankerAspectCode:
 
 
 class TestPrepareRerankerFrameAspectCode:
-    def test_builds_int_aspect_code_from_cafa_codes(self) -> None:
+    def test_builds_int_aspect_code_from_three_letter_codes(self) -> None:
         booster = _fit_booster_with_features(["distance", "aspect_code"])
         df = pd.DataFrame(
             {

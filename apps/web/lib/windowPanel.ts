@@ -133,9 +133,17 @@ export function modelName(model: string | null): string {
   return name;
 }
 
+/**
+ * The own-graph frame's marker on a method's code, and the marker it had until
+ * 2026-11-30, which the methods written before still carry.
+ */
+const FRAME_MARKERS: readonly string[] = ["own-graph", "lafa"];
+
 /** A method's identifier without its cut and frame: the code and the variant. */
 function bareMethod(method: string): string {
-  return method.replace(/-\d+$/, "").replace(/-lafa$/, "");
+  const bare = method.replace(/-\d+$/, "");
+  const marker = FRAME_MARKERS.find((m) => bare.endsWith(`-${m}`));
+  return marker ? bare.slice(0, -(marker.length + 1)) : bare;
 }
 
 /**
@@ -146,7 +154,7 @@ const OWN_ANNOTATIONS = /^own-annotations(?:-nonexp)?$/;
 
 /**
  * A method as people name it. The short name is an identifier (code, variant,
- * cut: ``own-annotations-nonexp-lafa-211``); the panel shows what it is: "own
+ * cut: ``own-annotations-nonexp-own-graph-211``); the panel shows what it is: "own
  * annotations", "count map: themes". The cut is the window's start and the
  * frame is the window's, so neither says anything a row of one window needs.
  */

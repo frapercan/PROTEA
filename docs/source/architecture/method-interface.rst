@@ -334,6 +334,12 @@ way each stores its scores.
 - **Restricted to proteins**, both sides are read on those proteins only and the
   population and the window are not compared: a run on a subset of a window's targets is
   held equal to the native set restricted to them.
+- **An earlier spelling** of a code renamed by its content is read under its current
+  name, as every reader reads it (:mod:`protea.core.earlier_names`): ``side_of`` compares
+  a set its method row stores as ``term-frequency-lafa-direct`` as
+  ``term-frequency-direct-reviewed-experimental``, and the report's ``earlier_codes``
+  names each side it resolved, with its earlier and current spellings. A resolution is
+  stated, not counted as a difference.
 
 What this revision declares
 ---------------------------
@@ -399,12 +405,12 @@ channel by its code word). Its declaration states those donors, the cut among th
 code is never built at another cut. An arm whose native code no other arm shares keeps
 the native code plus ``-container``.
 
-Three native codes still carry an evaluation's name, and their image-run codes say what
-the method is instead (the author, 2026-11-30), each declaration naming the native code
-it reproduces: ``term-frequency-direct-reviewed-experimental-container`` (term frequency
-over the direct rows of the reviewed experimental members),
-``own-annotations-nonexp-own-graph-container`` and
-``own-annotations-recipe-channels-own-graph-container`` (a target's own annotations
+Every native code says what its method is (the author, 2026-11-30; the codes it replaced
+are in :mod:`protea.core.earlier_names`, and their methods stay as history), so these arms'
+image-run codes are their native codes plus ``-container``:
+``term-frequency-direct-reviewed-experimental-container`` (term frequency over the direct
+rows of the reviewed experimental members), ``own-annotations-nonexp-own-graph-container``
+and ``own-annotations-recipe-channels-own-graph-container`` (a target's own annotations
 stated as the ``own_graph`` truth profile states an end: named and closed under the cut's
 own ontology, each NOT term and everything under it removed first).
 
@@ -412,8 +418,11 @@ A native set's bundle inputs are written by ``export_bundle_inputs``, which read
 the native operation read for the set through the same functions and returns the
 payload of ``build_method_bundle``; the image-run code is the one declared for the set's
 native code and its donors, read from its receipt and from the job that declared its
-donor set. A bundle for rung 0 at a window, from the native
-set's evidence artifact:
+donor set. A set whose method row stores an earlier spelling of its code serves its
+current code's image-run method: the export reads the code under its current name, holds
+the set to the method its operation rebuilds under the stored spelling, and writes the
+recipe as the native operation writes it today (a term frequency variant by its current
+name). A bundle for rung 0 at a window, from the native set's evidence artifact:
 
 .. code-block:: json
 

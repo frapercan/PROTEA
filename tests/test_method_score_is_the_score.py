@@ -233,7 +233,7 @@ def _method_score_predictions_write(rows: object, out: Path) -> None:
     import uuid
     from unittest.mock import MagicMock, patch
 
-    from protea.core.operations._run_cafa_artifacts import WritePredictionsContext
+    from protea.core.operations._evaluate_prediction_set_artifacts import WritePredictionsContext
 
     ctx = WritePredictionsContext(pred_set_id=uuid.uuid4(), delta_proteins=set(), path=str(out))
     with patch.object(_method_score_predictions, "method_rows", return_value=rows):

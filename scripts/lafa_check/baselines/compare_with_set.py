@@ -38,8 +38,8 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
-from protea.core._lafa_frame_data import load_end_ontology
+from protea.core import own_graph_frame
+from protea.core._own_graph_frame_data import load_end_ontology
 from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 
@@ -78,7 +78,7 @@ def closed(session: Session, evaluation_set_id: str, oracle: Scores) -> Scores:
     t0 = load_end_ontology(session, eset.old_native_snapshot_id)
     out: Scores = {}
     for (accession, go_id), score in oracle.items():
-        by_aspect = lafa_frame.end_truth(t0, {accession: {go_id}}, {}, Counter(), "oracle")
+        by_aspect = own_graph_frame.end_truth(t0, {accession: {go_id}}, {}, Counter(), "oracle")
         for terms in by_aspect.get(accession, {}).values():
             for term in terms - ROOTS:
                 out[(accession, term)] = max(score, out.get((accession, term), 0.0))

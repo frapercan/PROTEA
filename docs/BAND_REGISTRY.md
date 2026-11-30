@@ -109,11 +109,11 @@ for any band-declared cell. It extends the #599 IA resolver
 (`_resolve_ia_file`): #599 binds the IA, this binds the snapshot
 (propagation / term universe / orphans) as well.
 
-- **Runtime.** `run_cafa_evaluation` accepts an optional `band` payload field.
+- **Runtime.** `evaluate_prediction_set` accepts an optional `band` payload field.
   When set, `_enforce_band` resolves the IA reference (payload `ia_file`
   first, else snapshot `ia_url`) and calls the guard right after IA
   resolution, before cafaeval forks. A consistent banded run emits
-  `run_cafa_evaluation.band_verified`; a cross-band run raises
+  `evaluate_prediction_set.band_verified`; a cross-band run raises
   `BandMismatchError` and the job fails. Leaving `band` unset preserves the
   legacy ad-hoc (unbanded) behavior.
 - **CI.** `scripts/check_band_registry.py` (wired into `.github/workflows/lint.yml`)
@@ -123,7 +123,7 @@ for any band-declared cell. It extends the #599 IA resolver
 
 ## Dispatching a banded evaluation
 
-In the `run_cafa_evaluation` payload, declare the band and pass the canonical
+In the `evaluate_prediction_set` payload, declare the band and pass the canonical
 IA for it:
 
 ```json
@@ -137,6 +137,6 @@ IA for it:
 
 The run resolves the pivot snapshot from the EvaluationSet, verifies its
 `obo_version` is canonical for v227, verifies `IA.tsv` is the v227 IA, emits
-`run_cafa_evaluation.band_verified`, and only then scores. A dataset name such
+`evaluate_prediction_set.band_verified`, and only then scores. A dataset name such
 as `bench-v1-K5-v227-lineage-prostt5` is also accepted as the `band` value:
 the registry extracts the `vNNN` token.

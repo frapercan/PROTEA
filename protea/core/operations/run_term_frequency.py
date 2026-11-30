@@ -7,7 +7,7 @@ which must be a window of LAFA's frame:
 1. The photo whose annotation set starts the window, and the population counted:
    the photo's members with an experimental row at the cut (``experimental``), or
    those of them in its Swiss-Prot superset (``reviewed_experimental``, LAFA's).
-2. The variant (:mod:`protea.core.term_frequency`): ``lafa_direct``, LAFA's literal,
+2. The variant (:mod:`protea.core.term_frequency`): ``direct``, LAFA's literal,
    on the population's direct rows under t0's own ontology, with democafa's
    denominator and its cap at the 500th largest score of an aspect; or
    ``propagated``, the recipe's Naive, on every protein's closed state at t0 as
@@ -33,7 +33,7 @@ The population counted is the photo's members with an experimental row at the cu
 (``experimental``), or those of them in its Swiss-Prot superset
 (``reviewed_experimental``, LAFA's). Two variants (:mod:`protea.core.term_frequency`):
 
-- ``lafa_direct``, LAFA's literal, as CAFA_forever runs democafa's ``naive.py
+- ``direct``, LAFA's literal, as CAFA_forever runs democafa's ``naive.py
   --n_terms 1500`` on the unpropagated ``train_terms.tsv`` of ``retrieve_terms -sgc
   'Experimental,IC,TAS'``: the population's direct rows, NOT rows dropped without
   negating, each id named under t0's own ontology (an alternative id as its primary,
@@ -77,7 +77,7 @@ no-op.
    * - ``population``
      - ``reviewed_experimental`` or ``experimental``.
    * - ``variant``
-     - ``lafa_direct`` (with ``reviewed_experimental`` only) or ``propagated``.
+     - ``direct`` (with ``reviewed_experimental`` only) or ``propagated``.
 """
 
 from __future__ import annotations
@@ -91,9 +91,9 @@ from pydantic import field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
-from protea.core._cut_state import lafa_cut_state
-from protea.core._lafa_frame_data import load_end_ontology
+from protea.core import earlier_names, own_graph_frame
+from protea.core._cut_state import own_graph_cut_state
+from protea.core._own_graph_frame_data import load_end_ontology
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.evaluation import _EXP_CODES
@@ -112,11 +112,11 @@ from protea.core.operations.run_count_map import term_ids
 from protea.core.query_population import population_of
 from protea.core.source_guards import SourceGuardError
 from protea.core.term_frequency import (
+    CAPPED_TERMS_PER_ASPECT,
     GRID_FLOOR,
-    LAFA_TERMS_PER_ASPECT,
     DirectRow,
     TermScores,
-    lafa_direct,
+    direct,
     propagated,
 )
 from protea.core.utils import contract_payload, job_id_from_payload
@@ -125,7 +125,7 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
 Population = Literal["reviewed_experimental", "experimental"]
-Variant = Literal["lafa_direct", "propagated"]
+Variant = Literal["direct", "propagated"]
 
 #: Each population in words, as the recipe and the description say it.
 POPULATIONS: dict[str, str] = {
@@ -135,7 +135,7 @@ POPULATIONS: dict[str, str] = {
     ),
     "experimental": "the photo's members with an experimental row at the cut",
 }
-LAFA_STATE = (
+OWN_GRAPH_STATE = (
     "named and closed under t0's own ontology as LAFA's frame states an end, each NOT term "
     "of t0 and everything under it taken out first"
 )
@@ -148,8 +148,10 @@ class TermFrequencyRefused(SourceGuardError):
 class RunTermFrequencyPayload(ProteaPayload, frozen=True):
     """The window to read, the population counted and the variant.
 
-    ``lafa_direct`` is LAFA's literal, which is defined on LAFA's population
-    (``reviewed_experimental``); ``propagated`` reads either population.
+    ``direct`` is LAFA's literal, which is defined on LAFA's population
+    (``reviewed_experimental``); ``propagated`` reads either population. The
+    earlier name of ``direct``, ``lafa_direct``, is accepted and read as it
+    (:data:`protea.core.earlier_names.TERM_FREQUENCY_VARIANTS`).
     """
 
     evaluation_set_id: str
@@ -161,24 +163,33 @@ class RunTermFrequencyPayload(ProteaPayload, frozen=True):
     def must_be_a_uuid(cls, v: Any) -> str:
         return str(uuid.UUID(str(v)))
 
+    @field_validator("variant", mode="before")
+    @classmethod
+    def under_its_current_name(cls, v: Any) -> Any:
+        return (
+            earlier_names.current(earlier_names.TERM_FREQUENCY_VARIANTS, v)
+            if isinstance(v, str)
+            else v
+        )
+
     @model_validator(mode="after")
-    def the_literal_counts_lafas_population(self) -> RunTermFrequencyPayload:
-        if self.variant == "lafa_direct" and self.population != "reviewed_experimental":
+    def the_literal_counts_the_reviewed_experimental_population(self) -> RunTermFrequencyPayload:
+        if self.variant == "direct" and self.population != "reviewed_experimental":
             raise ValueError(
-                "lafa_direct is LAFA's Naive, which counts the reviewed_experimental "
+                "direct is LAFA's Naive, which counts the reviewed_experimental "
                 "population; the propagated variant reads the experimental one"
             )
         return self
 
 
-def resolve_lafa_window(
+def resolve_own_graph_window(
     session: Session, evaluation_set_id: str, refused: type[Exception]
 ) -> tuple[EvaluationSet, CutPhoto]:
     """The window, which must be of LAFA's frame, and the full photo that starts it."""
     eset = session.get(EvaluationSet, uuid.UUID(evaluation_set_id))
     if eset is None:
         raise refused(f"evaluation set {evaluation_set_id} not found")
-    if eset.truth_profile != lafa_frame.PROFILE:
+    if eset.truth_profile != own_graph_frame.PROFILE:
         raise refused(
             f"window {eset.id} is of the {eset.truth_profile!r} frame; this method states t0 "
             "as LAFA's frame states an end and reads only a window of that frame"
@@ -239,19 +250,22 @@ def count_terms(
     session: Session, eset: EvaluationSet, photo: CutPhoto, p: RunTermFrequencyPayload
 ) -> TermScores:
     """The variant's vector over the population, read at t0."""
-    if p.variant == "lafa_direct":
+    if p.variant == "direct":
         ontology = load_end_ontology(session, eset.old_native_snapshot_id)
-        return lafa_direct(direct_rows(session, photo, p.population), ontology)
+        return direct(direct_rows(session, photo, p.population), ontology)
     members = population_accessions(session, photo, p.population)
-    state = lafa_cut_state(session, eset)
+    state = own_graph_cut_state(session, eset)
     return propagated({a: s for a, s in state.positives.items() if a in members})
 
 
 def method_code(p: RunTermFrequencyPayload) -> str:
-    """The method's code: one per variant and population, so each has its own short name."""
-    if p.variant == "lafa_direct":
-        return "term-frequency-lafa-direct"
-    return f"term-frequency-propagated-{p.population.replace('_', '-')}"
+    """The method's code: one per variant and population, so each has its own short name.
+
+    ``term-frequency-direct-reviewed-experimental`` was ``term-frequency-lafa-direct``
+    until 2026-11-30; a code names a method, so the rows under the earlier code stay as
+    history (:func:`protea.core.earlier_names.method_code_successor`).
+    """
+    return f"term-frequency-{p.variant}-{p.population.replace('_', '-')}"
 
 
 def method_spec(photo: CutPhoto, p: RunTermFrequencyPayload) -> MethodSpec:
@@ -261,7 +275,7 @@ def method_spec(photo: CutPhoto, p: RunTermFrequencyPayload) -> MethodSpec:
         "variant": p.variant,
         "population": f"{p.population}: {POPULATIONS[p.population]}",
     }
-    if p.variant == "lafa_direct":
+    if p.variant == "direct":
         recipe |= {
             "literal": "LAFA's Naive: democafa naive.py --n_terms 1500 on the unpropagated "
             "train_terms.tsv of retrieve_terms -sgc 'Experimental,IC,TAS'",
@@ -272,12 +286,12 @@ def method_spec(photo: CutPhoto, p: RunTermFrequencyPayload) -> MethodSpec:
             "any row in its aspect; the roots' direct counts when all three roots carry rows, "
             "where a ratio above 1 (a term held by more proteins than its root) is written as 1, "
             "above every threshold of the evaluator's grid as democafa's ratio is",
-            "cap": f"in an aspect with more than {LAFA_TERMS_PER_ASPECT} terms, every score at "
-            f"or below the {LAFA_TERMS_PER_ASPECT}th largest is zero",
+            "cap": f"in an aspect with more than {CAPPED_TERMS_PER_ASPECT} terms, every score at "
+            f"or below the {CAPPED_TERMS_PER_ASPECT}th largest is zero",
         }
     else:
         recipe |= {
-            "state": LAFA_STATE,
+            "state": OWN_GRAPH_STATE,
             "score": "N_t / N_root: the proteins whose state holds the term over the proteins "
             "holding a term in its aspect, roots out",
             "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
@@ -350,7 +364,7 @@ class RunTermFrequencyOperation:
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = RunTermFrequencyPayload.model_validate(contract_payload(payload))
-        eset, photo = resolve_lafa_window(session, p.evaluation_set_id, TermFrequencyRefused)
+        eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, TermFrequencyRefused)
         method = ensure_method(session, method_spec(photo, p))
         done = session.execute(
             select(PredictionSet).where(
@@ -440,5 +454,5 @@ __all__ = [
     "RunTermFrequencyPayload",
     "TermFrequencyRefused",
     "pivot_ids",
-    "resolve_lafa_window",
+    "resolve_own_graph_window",
 ]

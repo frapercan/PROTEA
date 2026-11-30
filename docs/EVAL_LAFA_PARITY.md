@@ -1,6 +1,6 @@
 # LAFA evaluation parity
 
-This note documents how PROTEA's `run_cafa_evaluation` operation is made
+This note documents how PROTEA's `evaluate_prediction_set` operation is made
 to measure the same thing as the LAFA (CAFA_forever) scoring pipeline, so
 that the same prediction scored on either side yields the same headline
 metric within rounding. It also lists the metrics that are now obsolete and
@@ -172,12 +172,13 @@ work (intentionally paused) and is tracked as the FIX-METRIC-IA.b follow-up
 (grid re-eval). The algorithm-level gate above is the load-bearing
 correctness check; the DB-level reproduction is mechanical once the corpus is
 ingested (dispatch `compute_information_accretion` with the snapshot, the
-corpus and `evidence_regime: "lafa"`, then diff the published artifact against
-`IA.tsv` on the term intersection).
+corpus and `evidence_regime: "experimental_evidence_codes"`, called `"lafa"`
+until 2026-11-30, then diff the published artifact against `IA.tsv` on the
+term intersection).
 
 ## Persisted metrics
 
-`run_cafa_evaluation` now persists, per aspect, alongside the unweighted
+`evaluate_prediction_set` now persists, per aspect, alongside the unweighted
 `fmax` / `precision` / `recall`: the IA-weighted `f_micro_w` (headline),
 `fmax_w`, `f_micro`, and the weighted micro `precision_w` / `recall_w` /
 `coverage_w`. The `_w` keys appear only when a real IA file was supplied;
@@ -189,7 +190,7 @@ headline a calibrated central tendency instead of the best-cell maximum.
 
 ## How to run a LAFA-comparable evaluation
 
-In the `run_cafa_evaluation` payload:
+In the `evaluate_prediction_set` payload:
 
 - leave `th_step` and `max_terms` at their defaults (`0.01` and `None`),
 - pass `ia_file` pointing at the same IA artifact LAFA used,
@@ -208,7 +209,7 @@ Every eval row is now born job-backed. `BaseWorker` injects the claimed
 job's id as `_job_id` into the payload, and both eval operations thread it
 onto the persisted row (`protea.core.utils.job_id_from_payload`):
 `generate_evaluation_set` stamps `EvaluationSet.job_id`,
-`run_cafa_evaluation` stamps `EvaluationResult.job_id`. A row with
+`evaluate_prediction_set` stamps `EvaluationResult.job_id`. A row with
 `job_id = None` is an orphan artifact (the score-archaeology trap that
 blocked reproducing the prior champion) and is not part of the clean
 frame. The `/benchmark/matrix` per-cell payload surfaces `job_id`

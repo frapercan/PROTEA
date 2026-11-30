@@ -521,7 +521,7 @@ CAFA_forever, the LAFA workflow
    https://arxiv.org/abs/2604.20782
 :What PROTEA does: runs the workflow locally to check its own truth against
    LAFA's (``scripts/lafa_check``); writes its own implementation of the rules
-   (``protea/core/lafa_frame.py``) and copies no code; submits its own images
+   (``protea/core/own_graph_frame.py``) and copies no code; submits its own images
    to LAFA. It reads none of LAFA's released files.
 :Attribution: cite Phan, Wang, Boadu, Cheng, Radivojac and Friedberg, LAFA: A
    Framework for Reproducible Longitudinal Assessment of Protein Function

@@ -48,7 +48,7 @@ router = APIRouter(prefix="/stratum", tags=["strata"])
 #: takes. The CAFA form is first because it is the one every other surface
 #: in this product emits.
 _ASPECT_CODES: dict[str, str] = {
-    **{a.cafa: a.code for a in Aspect},
+    **{a.three_letter_code: a.code for a in Aspect},
     **{a.code: a.code for a in Aspect},
 }
 
@@ -58,7 +58,7 @@ def _aspect_code(raw: str) -> str:
 
     An aspect has two spellings in this system and they are not
     interchangeable in code. ``Aspect.code`` is the single character in
-    ``go_term.aspect`` and in the OBO file. ``Aspect.cafa`` is the three
+    ``go_term.aspect`` and in the OBO file. ``Aspect.three_letter_code`` is the three
     letters cafaeval writes, which the evaluation results JSON carries and
     which every user-facing surface renders: the benchmark matrix, the
     strata panel, the axis labels.

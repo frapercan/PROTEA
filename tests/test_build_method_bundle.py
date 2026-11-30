@@ -320,5 +320,7 @@ def test_the_payload_refuses_an_unsafe_path_and_a_malformed_reference() -> None:
 def test_an_undeclared_method_is_refused() -> None:
     from protea.core.method_runtime.methods import declaration
 
-    with pytest.raises(BundleRefused, match="declares no method 'term-frequency-lafa-direct'"):
-        declaration("term-frequency-lafa-direct")
+    with pytest.raises(
+        BundleRefused, match="declares no method 'term-frequency-direct-reviewed-experimental'"
+    ):
+        declaration("term-frequency-direct-reviewed-experimental")

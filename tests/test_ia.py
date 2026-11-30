@@ -30,7 +30,7 @@ from protea.core.ia import (
 )
 
 
-def _lafa_reference_ia(
+def _reference_ia(
     terms: list[str],
     parents: dict[str, set[str]],
     propagated: dict[str, set[str]],
@@ -134,7 +134,7 @@ def _random_dag(n_terms: int, seed: int) -> tuple[list[str], dict[str, set[str]]
     return terms, parents
 
 
-def test_reproduces_lafa_reference_within_tolerance():
+def test_reproduces_the_reference_within_tolerance():
     """The hard gate: own IA matches LAFA's reference algorithm on a random
     DAG + corpus within max abs diff < 1e-3 (acceptance threshold)."""
     for seed in range(8):
@@ -147,7 +147,7 @@ def test_reproduces_lafa_reference_within_tolerance():
         propagated = _propagate(annotations, parents, terms)
 
         ours = information_accretion(terms, parents, annotations)
-        ref = _lafa_reference_ia(terms, parents, propagated)
+        ref = _reference_ia(terms, parents, propagated)
 
         max_diff = max(abs(ours[t] - ref[t]) for t in terms)
         assert max_diff < 1e-3, f"seed={seed} max abs IA diff {max_diff} >= 1e-3"

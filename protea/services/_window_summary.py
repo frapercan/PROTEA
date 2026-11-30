@@ -28,7 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import FITTED_BACKENDS
-from protea.core.ia_regimes import EXPERIMENTAL_EVIDENCE
+from protea.core.ia_regimes import STRICT_EXPERIMENTAL_EVIDENCE
 from protea.core.leakage_guard import Frame, release_ordinal, training_cut_verdict
 
 #: The cells of a result, as the evaluator stores them: ``results[setting][aspect]``.
@@ -139,7 +139,7 @@ def _donors(codes: list[str] | None) -> str | None:
     kept any other, ``None`` without a recorded policy (a method's set, or an older one)."""
     if not codes:
         return None
-    return "experimental" if set(codes) <= set(EXPERIMENTAL_EVIDENCE) else "all"
+    return "experimental" if set(codes) <= set(STRICT_EXPERIMENTAL_EVIDENCE) else "all"
 
 
 def _donor_set(row: dict[str, Any]) -> dict[str, Any] | None:

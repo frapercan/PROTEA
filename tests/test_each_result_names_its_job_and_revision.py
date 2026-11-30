@@ -64,7 +64,7 @@ class TestTheListNamesTheRevision:
                 session.execute(
                     text(
                         "INSERT INTO job (id, operation, queue_name, status, payload, meta, tags) "
-                        "VALUES (:j, 'run_cafa_evaluation', 'protea.evaluations', 'SUCCEEDED', "
+                        "VALUES (:j, 'evaluate_prediction_set', 'protea.evaluations', 'SUCCEEDED', "
                         "'{}'::jsonb, '{}'::jsonb, '{}')"
                     ),
                     {"j": job},

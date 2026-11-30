@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from protea.core.evaluation import load_evaluation_data_for_set
+from protea.core.ia_regimes import regime_name
 from protea.core.split_registry import BOARD_MARK, release
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -335,34 +336,34 @@ __all__ = [
     "EntityNotFoundError",
     "annotation_set_to_dict",
     "delete_annotation_set_data",
+    "delete_eval_result_collect_keys",
     "delete_evaluation_set_collect_keys",
+    "evaluation_result_to_dict",
     "evaluation_set_to_dict",
     "get_annotation_set_data",
-    "get_evaluation_set_data",
-    "get_snapshot_data",
-    "delete_eval_result_collect_keys",
-    "evaluation_result_to_dict",
     "get_eval_result_artifact",
     "get_eval_result_with_files",
     "get_eval_result_with_keys",
     "get_evaluation_result_data",
+    "get_evaluation_set_data",
     "get_go_subgraph_data",
+    "get_snapshot_data",
     "iter_delta_proteins_fasta",
     "iter_evaluation_artifact",
     "iter_file_then_remove",
     "iter_groundtruth_tsv",
     "iter_served_file",
-    "list_evaluation_results_data",
-    "list_paired_comparisons_data",
-    "locate_evaluation_artifact",
-    "window_summary_data",
-    "render_evaluation_metrics_tsv",
-    "write_evaluation_artifacts_zip",
     "list_annotation_sets_data",
+    "list_evaluation_results_data",
     "list_evaluation_sets_data",
+    "list_paired_comparisons_data",
     "list_snapshots_data",
+    "locate_evaluation_artifact",
+    "render_evaluation_metrics_tsv",
     "set_snapshot_ia_url",
     "snapshot_to_dict",
+    "window_summary_data",
+    "write_evaluation_artifacts_zip",
 ]
 
 
@@ -400,7 +401,9 @@ def _ia_set_to_dict(s: InformationAccretionSet, source_version: str | None) -> d
         "ontology_snapshot_id": str(s.ontology_snapshot_id),
         "annotation_set_id": str(s.annotation_set_id),
         "source_version": source_version,
-        "evidence_regime": s.evidence_regime,
+        # Under its current name: a table computed before the renaming stores the
+        # earlier one (protea.core.earlier_names.EVIDENCE_REGIMES).
+        "evidence_regime": regime_name(s.evidence_regime),
         "content_sha256": s.content_sha256,
         "term_count": s.term_count,
         "nonzero_count": s.nonzero_count,

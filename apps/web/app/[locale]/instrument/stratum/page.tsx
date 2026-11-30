@@ -49,7 +49,7 @@ import { atStratum, bandsPresent } from "@/lib/stratumCompare";
 import {
   ARM_FIELDS,
   SORTS,
-  aspectCafa,
+  aspectThreeLetterCode,
   aspectWire,
   armLabel,
   getSettingStrata,
@@ -615,7 +615,7 @@ function StratumView() {
   // the grid links into. The artefact's own column is the source; it holds the
   // single-char wire code, which is translated at the boundary and nowhere else.
   const aspects = useMemo(
-    () => sortBands(bandsPresent(rows, "aspect").map(aspectCafa), PANEL_ASPECTS),
+    () => sortBands(bandsPresent(rows, "aspect").map(aspectThreeLetterCode), PANEL_ASPECTS),
     [rows],
   );
   const panelRows = useMemo(

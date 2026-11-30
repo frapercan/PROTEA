@@ -1,6 +1,6 @@
 """Measure the load cost the batch re-score op amortizes (Deliverable 2).
 
-Each standalone ``run_cafa_evaluation`` pays a fixed per-eval cost: fetch +
+Each standalone ``evaluate_prediction_set`` pays a fixed per-eval cost: fetch +
 dedup the prediction base frame, load the ground truth, and (cheaply) re-score.
 The batch op pays the base-frame + GT load ONCE for the whole batch and then
 only the cheap per-config re-score.
@@ -32,7 +32,7 @@ import uuid
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from protea.core.operations import _run_cafa_artifacts as _artifacts
+from protea.core.operations import _evaluate_prediction_set_artifacts as _artifacts
 from protea.infrastructure.orm.models.embedding.scoring_config import ScoringConfig
 
 

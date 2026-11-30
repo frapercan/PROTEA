@@ -96,8 +96,8 @@ One door for scores
 A set's scores have one way in and one way out. In: the method that predicts
 (``score_prediction_set`` for a candidate set, a reranker as the method
 predicts, an ingested method's own scores). Out: the reader the evaluator uses
-(``_method_score_predictions``), which also serves the CAFA export
-``GET /embeddings/prediction-sets/{id}/predictions-cafa.tsv``: the same rows,
+(``_method_score_predictions``), which also serves the three-column export
+``GET /embeddings/prediction-sets/{id}/predictions-three-columns.tsv``: the same rows,
 the same order, the same four decimals, and for a window the same targets,
 read from the window's own truth.
 
@@ -109,7 +109,7 @@ Retired on 2026-11-20 as parallel doors: the API's on-the-fly scoring and
 reranking streams (``score.tsv``, ``rerank.tsv``) and single-pair score, its
 metrics endpoints (``metrics``, ``reranker-metrics``) with ``protea.core.metrics``,
 which computed a Fmax of its own with exact term matching and no propagation,
-and the CAFA export's own arithmetic, ``max(0, 1 - distance)``, which no other
+and the three-column export's own arithmetic, ``max(0, 1 - distance)``, which no other
 part of the platform used.
 
 Retired on 2026-11-21, the last of them: the detail page of a prediction set
@@ -222,7 +222,9 @@ wrote from the candidates with the same configuration, byte for byte:
   candidate sets it had scored, each case inside a transaction that was rolled
   back. The script that ran it compared against the evaluator's path and was
   retired with it; the record below names the code by commit and by file
-  digest.
+  digest, each file by its path at that commit
+  (``_run_cafa_artifacts.py`` is ``_evaluate_prediction_set_artifacts.py``
+  since 2026-11-30).
 
 Since then the test suite pins the prediction file the evaluator writes from a
 scored set against scores worked by hand, under the same two configurations,

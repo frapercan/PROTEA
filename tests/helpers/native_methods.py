@@ -189,7 +189,7 @@ def _window(
         toi_rule="both_ends_trimmed",
         not_codes="experimental",
         target_population="swissprot_same_sequence",
-        binding_rule="cafa",
+        binding_rule="binding_and_ancestors_t1",
         window_role="training",
         stats={"pivot_ontology_snapshot_id": str(photo.ontology_snapshot_id), "mode": "lafa"},
     )

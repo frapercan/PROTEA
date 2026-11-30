@@ -10,7 +10,7 @@ GO-DAG values (a D45-class value skew).
 
 :func:`apply_lineage` is gated by the ``compute_lineage_features`` payload
 flag in
-:func:`protea.core.operations.predict_go_terms._post_knn_pipeline._apply_lafa_score_features`.
+:func:`protea.core.operations.predict_go_terms._post_knn_pipeline._apply_candidate_score_features`.
 When the flag is off (the default) the pass never runs and the canonical
 zero-fill (and the eight existing schema shas) are untouched.
 """

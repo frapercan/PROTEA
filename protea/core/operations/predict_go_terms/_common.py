@@ -129,9 +129,9 @@ _STORE_DONOR_KEYS: tuple[str, ...] = (
 #: flag was on at predict time); otherwise ``_clean_float(pred.get(key))``
 #: leaves the column NULL, which LightGBM routes through its native missing
 #: branch. The eval reads them back from the typed columns in
-#: ``protea.core.operations._run_cafa_helpers._record_from_pred`` so the
+#: ``protea.core.operations._evaluate_prediction_set_helpers._record_from_pred`` so the
 #: per-category boosters see the same families they trained on.
-_LAFA_TYPED_FEATURE_KEYS: tuple[str, ...] = (
+_CANDIDATE_SCORE_FEATURE_KEYS: tuple[str, ...] = (
     "classifier_score",
     "classifier_present",
     "self_prior_score",
@@ -260,7 +260,7 @@ def _row_from_prediction(
     # own typed columns (values already on ``pred``; NULL when the producer did
     # not run). The eval reads them straight off those columns, so the redundant
     # ``features`` JSONB mirror is no longer written and new rows leave it NULL.
-    for key in _LAFA_TYPED_FEATURE_KEYS:
+    for key in _CANDIDATE_SCORE_FEATURE_KEYS:
         row[key] = _clean_float(pred.get(key))
     row[_IA_COLUMN] = _clean_float(pred.get(_IA_PRED_KEY))
     # The method's own score, when a reranker scored the candidates as they

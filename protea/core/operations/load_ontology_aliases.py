@@ -195,7 +195,7 @@ class LoadOntologyAliasesOperation:
     @staticmethod
     def _read(snapshot: OntologySnapshot, emit: EmitFn) -> list[tuple[str, str, str]]:
         """Fetch the archived bytes, verify the digest, parse."""
-        from protea.core.operations import _run_cafa_artifacts as _artifacts
+        from protea.core.operations import _evaluate_prediction_set_artifacts as _artifacts
 
         with tempfile.TemporaryDirectory(prefix="protea_aliases_") as tmp:
             local = Path(tmp) / "go.obo"

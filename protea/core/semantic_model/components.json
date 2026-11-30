@@ -241,12 +241,12 @@
    "table:sequence"
   ],
   "weighted_maximum_f_measure": [
-   "operation:run_cafa_evaluation",
+   "operation:evaluate_prediction_set",
    "table:evaluation_result"
   ],
   "weighted_micro_f_measure": [
    "operation:audit_per_protein_artifacts",
-   "operation:run_cafa_evaluation",
+   "operation:evaluate_prediction_set",
    "table:evaluation_result"
   ],
   "window_sample": [
@@ -760,6 +760,25 @@
     "purity": "database",
     "queue": "protea.embeddings.batch",
     "resource": "gpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "weighted_micro_f_measure",
+    "weighted_maximum_f_measure"
+   ],
+   "defined_in": "protea.core.operations.evaluate_prediction_set",
+   "kind": "operation",
+   "name": "evaluate_prediction_set",
+   "spec": {
+    "domain": "evaluation",
+    "family": null,
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.evaluations",
+    "resource": "cpu",
     "status": "active"
    }
   },
@@ -1529,25 +1548,6 @@
     "queue": "protea.jobs",
     "resource": "cpu",
     "status": "review"
-   }
-  },
-  {
-   "concepts": [
-    "weighted_micro_f_measure",
-    "weighted_maximum_f_measure"
-   ],
-   "defined_in": "protea.core.operations.run_cafa_evaluation",
-   "kind": "operation",
-   "name": "run_cafa_evaluation",
-   "spec": {
-    "domain": "evaluation",
-    "family": null,
-    "kind": "job",
-    "publishes_to": [],
-    "purity": "database",
-    "queue": "protea.evaluations",
-    "resource": "cpu",
-    "status": "active"
    }
   },
   {

@@ -426,7 +426,7 @@ class TestPredictGOTermsCoordinatorDispatch:
         assert msg["payload"]["compute_taxonomy"] is True
         assert msg["payload"]["aspect_separated_knn"] is True
 
-    def test_lafa_flags_propagate_to_batch_payload(self) -> None:
+    def test_candidate_score_flags_propagate_to_batch_payload(self) -> None:
         """compute_classifier / self_prior / association flow coordinator -> batch.
 
         Regression guard for the GATING fix: the coordinator must copy the
@@ -458,7 +458,7 @@ class TestPredictGOTermsCoordinatorDispatch:
         assert msg["payload"]["compute_self_prior"] is True
         assert msg["payload"]["compute_association"] is True
 
-    def test_lafa_flags_default_false_in_batch_payload(self) -> None:
+    def test_candidate_score_flags_default_false_in_batch_payload(self) -> None:
         """The three LAFA flags default to False when the caller omits them."""
         op = self._op()
         session = MagicMock()

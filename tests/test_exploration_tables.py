@@ -234,10 +234,11 @@ class TestTheEventAndTheReference:
 
     def test_a_reference_keeps_its_copy_with_its_sha(self, session: Session) -> None:
         common = {"title": "LAFA", "kind": "challenge", "captured_by": "lab", "profile": {}}
-        _refused(session, ExternalReference(store_key="refs/lafa.html", **common))
+        _refused(session, ExternalReference(store_key="refs/challenge.html", **common))
         _refused(session, ExternalReference(**{**common, "kind": "rumour"}))
         _accepted(
-            session, ExternalReference(store_key="refs/lafa.html", store_sha256="c" * 64, **common)
+            session,
+            ExternalReference(store_key="refs/challenge.html", store_sha256="c" * 64, **common),
         )
 
 

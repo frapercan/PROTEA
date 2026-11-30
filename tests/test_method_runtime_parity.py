@@ -118,10 +118,38 @@ def test_a_fact_the_native_side_does_not_state_is_a_difference() -> None:
     assert _kinds(report) == [("fact", "evaluation_set_id")]
 
 
+def test_a_side_read_under_its_current_code_is_stated_and_is_no_difference() -> None:
+    """A side whose method row stores an earlier spelling is compared under its current code
+    (``protea.core.method_parity.side_of`` resolves it); the report names each resolution,
+    side by side, and a report that resolved nothing says so."""
+    plain = check_method_parity(_native(), _image())
+    assert plain.earlier_codes == {} and plain.document()["earlier_codes"] == {}
+    native = _native(
+        method_code="term-frequency-direct-reviewed-experimental",
+        earlier_code="term-frequency-lafa-direct",
+    )
+    image = _image(
+        method_code="term-frequency-direct-reviewed-experimental-container",
+        earlier_code="term-frequency-lafa-direct-container",
+    )
+    report = check_method_parity(native, image)
+    assert report.equal and report.differences == ()
+    assert report.document()["earlier_codes"] == {
+        "native": {
+            "earlier": "term-frequency-lafa-direct",
+            "current": "term-frequency-direct-reviewed-experimental",
+        },
+        "image": {
+            "earlier": "term-frequency-lafa-direct-container",
+            "current": "term-frequency-direct-reviewed-experimental-container",
+        },
+    }
+
+
 def test_the_image_side_is_the_native_code_run_through_the_image() -> None:
     """An image code reproduces the native code this revision declares for it: the native
-    code plus -container, a code that names its donors, or a code named by its content
-    where the native code carries an evaluation's name."""
+    code plus -container, or a code that names its donors. Every native code says what its
+    method is, so the native code a content name replaced is reproduced by no image code."""
     for other in ("homology-bits-container", "bits-identity-211-experimental-truth-container", "x"):
         report = check_method_parity(_native(), _image(method_code=other))
         assert _kinds(report) == [("code", "the image-run method's code")]
@@ -129,10 +157,13 @@ def test_the_image_side_is_the_native_code_run_through_the_image() -> None:
         _native(), _image(method_code="top-hit-211-experimental-truth-container")
     )
     assert experimental.equal
-    native = _native(method_code="term-frequency-lafa-direct")
-    content = _image(method_code="term-frequency-direct-reviewed-experimental-container")
-    assert check_method_parity(native, content).equal
-    # The spelling the image code had before it was named by its content is no method's.
+    native = _native(method_code="term-frequency-direct-reviewed-experimental")
+    image = _image(method_code="term-frequency-direct-reviewed-experimental-container")
+    assert check_method_parity(native, image).equal
+    # The native code the content name replaced, and its spelling through the image, are
+    # no method's this revision runs.
+    earlier = check_method_parity(_native(method_code="term-frequency-lafa-direct"), image)
+    assert _kinds(earlier) == [("code", "the image-run method's code")]
     retired = check_method_parity(
         native, _image(method_code="term-frequency-lafa-direct-container")
     )

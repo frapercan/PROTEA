@@ -102,14 +102,18 @@ class StratumKey(NamedTuple):
 
 
 def cell_of(category: Category | str, aspect: Aspect | str) -> str:
-    """The evaluator cell of a category and an aspect (code or CAFA code), as ``cell_key`` spells it."""
+    """The evaluator cell of a category and an aspect (code or three-letter code), as ``cell_key`` spells it."""
     code = category.code if isinstance(category, Category) else str(category)
-    cafa = aspect.cafa if isinstance(aspect, Aspect) else _CAFA.get(str(aspect), str(aspect))
-    return cell_key(code, cafa)
+    three_letter_code = (
+        aspect.three_letter_code
+        if isinstance(aspect, Aspect)
+        else _THREE_LETTER_CODE.get(str(aspect), str(aspect))
+    )
+    return cell_key(code, three_letter_code)
 
 
-#: An aspect's single-character code to its CAFA code.
-_CAFA: dict[str, str] = {a.code: a.cafa for a in Aspect}
+#: An aspect's single-character code to its three-letter code.
+_THREE_LETTER_CODE: dict[str, str] = {a.code: a.three_letter_code for a in Aspect}
 
 
 def band_of(identity_percent: float | None, *, twin: bool = False) -> str:

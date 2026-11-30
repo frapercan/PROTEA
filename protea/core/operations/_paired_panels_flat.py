@@ -23,7 +23,7 @@ and a threshold beside the optimum is often that close. So a flat side is read
 only where every panel it predicts anything on has its cell, and that cell
 records the tie. Its best threshold, ``tau``, is the grid's lowest: that is where
 the protein-mean F peaked, which is where the legacy table is cut, and every
-cell carries it. Where the cell carries ``maxima`` (``run_cafa_evaluation``
+cell carries it. Where the cell carries ``maxima`` (``evaluate_prediction_set``
 writes it through ``annotate_maxima``, ties at the lowest threshold), the
 estimator's own peak is the lowest threshold too. And where it records both,
 the coverage at the threshold of the weighted micro F is the largest coverage
@@ -41,7 +41,7 @@ from protea.core.operations._paired_panels_artifact import (
     ThresholdGridUnavailableError,
 )
 from protea.core.operations._paired_panels_bootstrap import FIXED
-from protea.core.operations._paired_panels_panel import CAFA_TO_NAMESPACE, Side
+from protea.core.operations._paired_panels_panel import THREE_LETTER_CODE_TO_NAMESPACE, Side
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
@@ -56,7 +56,7 @@ _COVERAGE_PAIR: tuple[str, str] = ("coverage_w", "coverage_w_at_tau")
 _PRODUCER_REMEDY = (
     "If the arm does not score every term it predicts at or above the top threshold, "
     "the file is the single-threshold table broadcast across the grid: write the "
-    "reverse-cumulative curve per protein, as run_cafa_evaluation does."
+    "reverse-cumulative curve per protein, as evaluate_prediction_set does."
 )
 
 
@@ -76,7 +76,7 @@ def _predicted_panels(side: Side, setting: str, panels: list[str]) -> list[str]:
         cell_setting, aspect = key.split(":")
         if cell_setting != setting:
             continue
-        arrays = side.panel(setting, CAFA_TO_NAMESPACE[aspect])
+        arrays = side.panel(setting, THREE_LETTER_CODE_TO_NAMESPACE[aspect])
         if arrays is not None and float(arrays.pred.sum()) > 0.0:
             out.append(key)
     return out
@@ -131,7 +131,7 @@ def _refusal(side: Side, setting: str, grid: SettingGrid, p: ComparePairedPanels
             "file, and without it an arm that scores every term it predicts at or above the "
             f"top threshold ({float(grid.meta.tau_grid[-1])}) cannot be told from the "
             f"single-threshold table broadcast across the grid. {_PRODUCER_REMEDY} If it does, "
-            "re-run run_cafa_evaluation, which publishes the cells beside the grid."
+            "re-run evaluate_prediction_set, which publishes the cells beside the grid."
         )
     lowest = round(float(grid.meta.tau_grid[0]), 4)
     untied = _untied(side, setting, lowest, metric, keys)
@@ -143,7 +143,7 @@ def _refusal(side: Side, setting: str, grid: SettingGrid, p: ComparePairedPanels
             f"threshold; the cells published for it record {untied}. The evaluator scored a "
             "curve that moves, so this file is not that curve but the single-threshold table "
             "broadcast across the grid: write the reverse-cumulative curve per protein, as "
-            "run_cafa_evaluation does."
+            "evaluate_prediction_set does."
         )
     return ""
 

@@ -29,9 +29,9 @@ from sqlalchemy import String, any_, bindparam, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
+from protea.core import own_graph_frame
 from protea.core._artifact_identity import fetch_and_verify
-from protea.core._lafa_frame_data import load_end_ontology
+from protea.core._own_graph_frame_data import load_end_ontology
 from protea.core.evaluation import _EXP_CODES
 from protea.core.homology.transfer import DonorRows
 from protea.core.operations._donor_admission import (
@@ -166,7 +166,7 @@ def donor_states(
         experimental_not_only=src.eset.not_codes == "experimental",
     )
     t0 = load_end_ontology(session, src.eset.old_native_snapshot_id)
-    truth = lafa_frame.end_truth(t0, positives, negations, Counter(), "t0")
+    truth = own_graph_frame.end_truth(t0, positives, negations, Counter(), "t0")
     return indexed_states(truth, dict(t0.live))
 
 

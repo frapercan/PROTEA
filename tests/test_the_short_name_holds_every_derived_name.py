@@ -294,12 +294,17 @@ def test_a_bank_named_past_the_limit_is_cut_to_it() -> None:
     assert len(load_lexicon_bank.descriptors(lexicon)[0]) == SHORT_NAME_MAX
 
 
-def test_the_longest_derived_name_fits_the_limit() -> None:
+def test_the_limit_is_the_longest_name_the_platform_derives() -> None:
     """The limit is the longest name the platform derives, and no more (the author,
-    2026-11-30); every name derived here fits it."""
+    2026-11-30: "lo justo"): the own annotations method of four channels on a window of
+    the own-graph frame, at a cut of three digits (ADR-D58's note of 2026-11-30)."""
     names = [_method_short_name(code) for codes in METHOD_CODES.values() for code in codes]
     names += list(_loader_names().values())
-    assert max(len(name) for name in names) <= SHORT_NAME_MAX
+    longest = [name for name in names if len(name) == max(map(len, names))]
+    assert longest == [
+        "own-annotations-phylogenetic-orthology-reviewed-field-signature-own-graph-227"
+    ]
+    assert len(longest[0]) == SHORT_NAME_MAX
 
 
 def test_every_short_name_column_and_its_check_read_the_limit() -> None:

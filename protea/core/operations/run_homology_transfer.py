@@ -144,7 +144,11 @@ from protea.core.operations._homology_transfer_inputs import (
     target_md5s,
 )
 from protea.core.operations._homology_transfer_records import evidence_table, rows_of
-from protea.core.operations.run_term_frequency import LAFA_STATE, pivot_ids, resolve_lafa_window
+from protea.core.operations.run_term_frequency import (
+    OWN_GRAPH_STATE,
+    pivot_ids,
+    resolve_own_graph_window,
+)
 from protea.core.source_guards import SourceGuardError
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -235,7 +239,7 @@ class Sources:
 
 def resolve(session: Session, p: RunHomologyTransferPayload) -> Sources:
     """The window, its photo, the photo's homology table and its self scores, or a refusal."""
-    eset, photo = resolve_lafa_window(session, p.evaluation_set_id, HomologyTransferRefused)
+    eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, HomologyTransferRefused)
     table = session.execute(
         select(HomologyTable).where(HomologyTable.cut_photo_id == photo.id)
     ).scalar_one_or_none()
@@ -281,7 +285,7 @@ def method_spec(src: Sources, p: RunHomologyTransferPayload) -> MethodSpec:
         "twins": "the members sharing the target's sequence under another accession, at identity 1 "
         "and the target's self-alignment bit score; a twin without one is left out of a vote and "
         "counted",
-        "state": f"each donor's admitted rows {LAFA_STATE}, roots out",
+        "state": f"each donor's admitted rows {OWN_GRAPH_STATE}, roots out",
         "search": SEARCH,
     }
     if p.identity is not None:

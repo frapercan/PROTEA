@@ -16,8 +16,9 @@ channels its policy admits). The tests hold that:
 - arms that share a native code find distinct image-run codes, each naming its donors;
 - every image-run method a code names donors for is some arm's, and no plain code is
   left for a native code whose arms differ in their donors;
-- no image-run code carries an evaluation's name: where a native code still does, the
-  image-run code is named by its content and names the native code it reproduces;
+- no image-run code carries an evaluation's name: every native code says what its method
+  is (renamed by its content on 2026-11-30), so an image-run code not named by its donors is
+  its native code plus ``-container``;
 - ADR-D58's rule then holds at cut 211: the image-run methods' short names are distinct
   and fit, where the native methods of those arms share one.
 """
@@ -89,7 +90,7 @@ ARMS: tuple[Arm, ...] = (
                 {
                     "evaluation_set_id": WINDOW,
                     "population": "reviewed_experimental",
-                    "variant": "lafa_direct",
+                    "variant": "direct",
                 },
             ),
             (
@@ -209,26 +210,20 @@ def test_arms_sharing_a_native_code_find_distinct_codes_that_name_their_donors()
 
 def test_no_image_code_carries_an_evaluations_name() -> None:
     """Every image-run code says what its method is: a donor-named code by its rule, its cut,
-    its donors and its evidence, any other by its content; none by an evaluation's name,
-    even where the native code it reproduces still carries one."""
+    its donors and its evidence, any other by its native code, which says what it is too;
+    none by an evaluation's name."""
     for code, declared in DECLARED.items():
         assert not any(word in code for word in ("lafa", "cafa", "benchmark", "campaign"))
         if declared.donors is not None:
             assert f"-{declared.donors.cut_release}-" in code
 
 
-def test_a_content_named_code_names_the_native_code_it_reproduces() -> None:
-    assert {
-        code: declared.reproduces
-        for code, declared in DECLARED.items()
-        if declared.donors is None and code != f"{declared.reproduces}-container"
-    } == {
-        "term-frequency-direct-reviewed-experimental-container": "term-frequency-lafa-direct",
-        "own-annotations-nonexp-own-graph-container": "own-annotations-nonexp-lafa",
-        "own-annotations-recipe-channels-own-graph-container": (
-            "own-annotations-recipe-channels-lafa"
-        ),
-    }
+def test_a_code_not_named_by_its_donors_is_its_native_code_through_the_image() -> None:
+    """Every native code says what its method is, so no image-run code needs a content name
+    of its own: one not named by its donors is the native code it reproduces plus
+    ``-container``."""
+    plain = {code: d for code, d in DECLARED.items() if d.donors is None}
+    assert plain and all(code == f"{d.reproduces}-container" for code, d in plain.items())
 
 
 def test_the_same_donors_at_another_cut_find_no_code() -> None:

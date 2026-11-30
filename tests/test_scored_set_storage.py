@@ -130,7 +130,9 @@ def _with_terms(engine) -> None:
 class TestTheEvaluatorReadsTheArrays:
     def test_the_prediction_file_is_the_arrays_as_stored(self, pg_engine, tmp_path) -> None:
         from protea.core.operations import _method_score_predictions as reader
-        from protea.core.operations._run_cafa_artifacts import WritePredictionsContext
+        from protea.core.operations._evaluate_prediction_set_artifacts import (
+            WritePredictionsContext,
+        )
 
         set_id = _a_scored_set(pg_engine, go_term_ids=[3, 7], scores=[0.81234567, 0.5])
         _with_terms(pg_engine)

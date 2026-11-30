@@ -38,8 +38,8 @@ from datetime import date
 from protea.core.marks import MARK_RELEASE
 
 __all__ = [
-    "Band",
     "BANDS",
+    "Band",
     "BandMismatchError",
     "CutoffViolationError",
     "assert_band_consistency",
@@ -364,7 +364,7 @@ def assert_band_consistency(
     * no identity of the IA is the declared band's, or one is another band's.
 
     Returns the resolved ``Band`` on success. This is the single guard called
-    both at runtime (in ``run_cafa_evaluation``) and in CI.
+    both at runtime (in ``evaluate_prediction_set``) and in CI.
     """
     band = resolve_band(declared_band)
 

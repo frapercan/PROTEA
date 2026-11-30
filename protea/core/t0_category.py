@@ -13,13 +13,13 @@ t0 gives:
 - **no knowledge** otherwise.
 
 The state is LAFA's t0 end, built by the frame's own steps
-(:func:`protea.core.lafa_frame.end_state`): the protein's direct experimental
+(:func:`protea.core.own_graph_frame.end_state`): the protein's direct experimental
 rows at t0, each id named under the t0 ontology (alternative ids to primaries,
 obsolete terms to their replacement, what is not alive dropped), the protein's
 t0 NOT terms (by the window's ``not_codes``) and everything under them taken out
 of its direct rows, then the closure through ``is_a`` and ``part_of`` within one
 aspect. Only the rows of the given proteins are read
-(:func:`protea.core._lafa_frame_data.load_end_rows` with ``accessions``).
+(:func:`protea.core._own_graph_frame_data.load_end_rows` with ``accessions``).
 
 **What it reads.** The window's ``old_annotation_set_id``, its t0 ontology
 (``old_native_snapshot_id``, which is the pivot of a window of LAFA's frame) and
@@ -40,8 +40,8 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from protea.core import lafa_frame
-from protea.core._lafa_frame_data import load_end_ontology, load_end_rows
+from protea.core import own_graph_frame
+from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import CATEGORY_CODES, Category
 
@@ -110,17 +110,17 @@ def t0_categories(session: Session, evaluation_set: Any, accessions: Iterable[st
 
 def t0_side(
     session: Session, evaluation_set: Any, accessions: Iterable[str]
-) -> tuple[T0Categories, lafa_frame.ByAspect]:
+) -> tuple[T0Categories, own_graph_frame.ByAspect]:
     """The t0 categories of ``accessions`` and the closed t0 state they are read from.
 
     The state is what a method may know a protein holds at t0, by aspect: the
     coverage guarantee leaves those terms out of a protein's candidates, as the
     evaluator leaves a partial-knowledge protein's known terms out of its truth.
     """
-    if evaluation_set.truth_profile != lafa_frame.PROFILE:
+    if evaluation_set.truth_profile != own_graph_frame.PROFILE:
         raise T0CategoryUndefined(
             f"window {evaluation_set.id} has truth profile {evaluation_set.truth_profile!r}; "
-            f"the t0 category is read on LAFA's frame ({lafa_frame.PROFILE!r}), whose t0 end "
+            f"the t0 category is read on LAFA's frame ({own_graph_frame.PROFILE!r}), whose t0 end "
             "is stated under t0's own ontology. Another frame closes t0 under a pivot that "
             "may be t1's, which a method may not read."
         )
@@ -132,7 +132,7 @@ def t0_side(
         evaluation_set.not_codes == "experimental",
         accessions=wanted,
     )
-    state, _ = lafa_frame.end_state(ontology, rows, not_rows, Counter(), "t0")
+    state, _ = own_graph_frame.end_state(ontology, rows, not_rows, Counter(), "t0")
     asked = set(wanted)
     mine = {accession: terms for accession, terms in state.items() if accession in asked}
     return T0Categories(str(evaluation_set.id), categories_of(wanted, state)), mine

@@ -1,7 +1,7 @@
 """One place that asks whether a window may inform a decision.
 
 Two operations can touch the holdout and they touch it differently:
-:mod:`generate_evaluation_set` DEFINES a window, and :mod:`run_cafa_evaluation`
+:mod:`generate_evaluation_set` DEFINES a window, and :mod:`evaluate_prediction_set`
 produces a NUMBER against one. Both have to ask, because a window defined
 before this guard existed can still be scored today, and the leak happens when
 the number is produced rather than when the window is named.

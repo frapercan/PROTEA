@@ -51,7 +51,7 @@ The export writes a well-defined zero, not the truth
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 The leaf-record builder that materialises each ``(query, candidate-GO)`` row
 fills all six columns with a constant ``0.0``. The static method
-``_lafa_default_fields()`` in ``protea/core/_leaf_record_builder.py`` (defined
+``_candidate_score_default_fields()`` in ``protea/core/_leaf_record_builder.py`` (defined
 at line 342) returns:
 
 .. code-block:: python
@@ -74,7 +74,7 @@ convention." The producers for the ``classifier`` and ``association`` families
 were never wired into the export path, so those five columns are emitted as a
 constant ``0.0`` for every row of every shard.
 
-(Note on naming: the six columns are filled by ``_lafa_default_fields()``. A
+(Note on naming: the six columns are filled by ``_candidate_score_default_fields()``. A
 separate method ``_reranker_default_fields()`` at line 34 of the same file
 fills the KNN reranker block for non-KNN rows and does NOT touch the six LAFA
 columns. Earlier prose that attributed the zero-fill to
@@ -122,7 +122,7 @@ truth.
    ``NaN`` (LightGBM already reads ``NaN`` as missing) or refuse to write the
    row. A zero is a claim ("this signal was measured and it is zero"); missing
    is the truth ("no producer measured this"). The current
-   ``_lafa_default_fields()`` zero convention makes an absent producer
+   ``_candidate_score_default_fields()`` zero convention makes an absent producer
    indistinguishable from a genuine zero, and that is the exact confusion the
    seam exploits.
 
@@ -156,7 +156,7 @@ Implementation status
 ~~~~~~~~~~~~~~~~~~~~~
 All three consequences above are implemented as of PR #710.
 
-1. **No silent default.** ``_LeafRecordBuilder._lafa_default_fields()`` returns
+1. **No silent default.** ``_LeafRecordBuilder._candidate_score_default_fields()`` returns
    ``float("nan")`` for all six columns. LightGBM already reads NaN as missing,
    so a family with no producer is missing rather than zero. When a producer
    **is** wired, ``apply_export_parity_features`` first resets that family to a

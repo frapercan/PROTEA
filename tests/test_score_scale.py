@@ -16,8 +16,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from protea.core.operations._run_cafa_payload import RunCafaEvaluationPayload
-from protea.core.operations._run_cafa_scale import (
+from protea.core.operations._evaluate_prediction_set_payload import EvaluatePredictionSetPayload
+from protea.core.operations._evaluate_prediction_set_scale import (
     SCORE_READINGS,
     TIE_METHOD,
     annotate_maxima,
@@ -120,16 +120,18 @@ _REQUEST = {"evaluation_set_id": "e", "prediction_set_id": "p"}
 
 class TestThePayload:
     def test_raw_is_the_default(self) -> None:
-        assert RunCafaEvaluationPayload.model_validate(_REQUEST).score_reading == "raw"
+        assert EvaluatePredictionSetPayload.model_validate(_REQUEST).score_reading == "raw"
 
     @pytest.mark.parametrize("reading", SCORE_READINGS)
     def test_each_reading_is_accepted(self, reading: str) -> None:
-        payload = RunCafaEvaluationPayload.model_validate({**_REQUEST, "score_reading": reading})
+        payload = EvaluatePredictionSetPayload.model_validate(
+            {**_REQUEST, "score_reading": reading}
+        )
         assert payload.score_reading == reading
 
     def test_another_name_is_refused(self) -> None:
         with pytest.raises(ValueError, match="score_reading"):
-            RunCafaEvaluationPayload.model_validate({**_REQUEST, "score_reading": "rank"})
+            EvaluatePredictionSetPayload.model_validate({**_REQUEST, "score_reading": "rank"})
 
 
 def _curve(ns: str, taus: list[float], f: list[float], f_micro_w: list[float]) -> pd.DataFrame:
@@ -170,7 +172,7 @@ class TestTheInteriorCheck:
         assert results["MFO"]["maxima"]["f"]["edge"] == "top"
         assert results["MFO"]["maxima"]["f_micro_w"]["edge"] == "bottom"
 
-    def test_ties_go_to_the_lowest_threshold_as_cafaeval_chooses(self) -> None:
+    def test_ties_go_to_the_lowest_threshold_as_the_evaluator_chooses(self) -> None:
         curve = _curve(
             "cellular_component", [0.1, 0.2, 0.3, 0.4], [0.1, 0.5, 0.5, 0.2], [0.1, 0.5, 0.5, 0.2]
         )
@@ -178,7 +180,7 @@ class TestTheInteriorCheck:
         annotate_maxima(curve, results)
         assert results["CCO"]["maxima"]["f"] == {"tau": 0.2, "edge": None}
 
-    def test_a_variant_cafaeval_did_not_compute_is_not_invented(self) -> None:
+    def test_a_variant_the_evaluator_did_not_compute_is_not_invented(self) -> None:
         curve = _curve("biological_process", [0.1, 0.2, 0.3], [0.2, 0.4, 0.3], [0.1, 0.5, 0.2])
         results = {"BPO": {}}
         annotate_maxima(curve, results)

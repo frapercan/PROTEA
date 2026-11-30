@@ -108,7 +108,7 @@ the **cutoff guard** (`protea/core/band_registry.py` +
 every band pins a `t0_cutoff`, and any artifact reference that carries a
 parseable release date later than that cutoff (e.g. scoring the v227 band,
 t0 `2025-09-04`, against ontology `releases/2026-01-23`) fails CI and the
-runtime guard in `run_cafa_evaluation`. That complements this audit: the
+runtime guard in `evaluate_prediction_set`. That complements this audit: the
 guard catches *future data*, this audit catches *label / split leakage* in
 the feature definitions and their construction.
 

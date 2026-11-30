@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.cache import cached
-from protea.core.operations._run_cafa_strata import neighbourhoods_for
+from protea.core.operations._evaluate_prediction_set_strata import neighbourhoods_for
 
 #: THESE DO NOT EXPIRE, and the five minutes they used to share with the panel
 #: slice was wrong for them by more than an order of magnitude: 635 s of work

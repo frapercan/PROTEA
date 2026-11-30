@@ -292,7 +292,7 @@ Evaluation flow in PROTEA
    6. POST /jobs  (score_prediction_set, prediction_set_id=..., scoring_config_id=...)
       → scores each candidate once and stores the scores; creates the scored set
    7. POST /annotations/evaluation-sets/{id}/run  (prediction_set_id = the scored set)
-      → queues run_cafa_evaluation job
+      → queues evaluate_prediction_set job
       → runs cafaeval for NK, LK, PK over the window's terms of interest;
         creates EvaluationResult
    8. View results in the Evaluation UI or download artifacts.zip.
@@ -328,9 +328,10 @@ protein in the same band.
 - **Length** is the length of the target's sequence in the full photo of the
   opening cut (ADR-D59).
 - **Identity** is to the closest OTHER protein of that photo with a truth row
-  (the thirteen LAFA codes). An identical sequence under another accession
-  places the target at 100, through the membership table (ADR-D61, decision
-  3). Otherwise the best hit of the cut's homology table among the truth
+  (the thirteen experimental evidence codes LAFA scores on). An identical
+  sequence under another accession places the target at 100, through the
+  membership table (ADR-D61, decision 3). Otherwise the best hit of the cut's
+  homology table among the truth
   members' sequences decides: highest bit score, then identity, e-value and
   md5. With neither, the target is in the ``none`` band, a population and not
   a missing value.
@@ -381,16 +382,19 @@ Data model
    sides closed under the graph of t0, which is also the pivot. Its earlier name,
    ``october-headline-frame``, stays an alias of it, so the job records that cite
    that name still resolve to the same rules; a window stores its rules and never
-   their name. ``truth_rule_set: "lafa-frame"`` names LAFA's frame
-   (:doc:`lafa-frame`). A build that would apply anything else is refused before
-   the delta is computed.
+   their name. ``truth_rule_set: "own-graph-frame"`` names the own-graph frame,
+   which builds a window by LAFA's rules (:doc:`own-graph-frame`). Its earlier
+   name, ``lafa-frame``, likewise stays an alias of it: the author renamed it on
+   2026-11-30, when he decided that no name carries a competition's name
+   (:ref:`no-competition-names`). A build that would apply anything else is
+   refused before the delta is computed.
    :func:`protea.core.window_declarations.common_truth_rules` refuses a list of
    windows whose stored rules differ, or cannot be compared at all.
 
 ``EvaluationResult``
    Stores per-setting (NK/LK/PK) and per-namespace (MFO/BPO/CCO) metrics:
    Fmax, precision, recall, τ (threshold), and coverage. Created by
-   ``run_cafa_evaluation``. Multiple ``EvaluationResult`` rows can exist per
+   ``evaluate_prediction_set``. Multiple ``EvaluationResult`` rows can exist per
    ``EvaluationSet``, one per (prediction\_set, run).
 
    Each result carries the leakage role of ADR-D40: ``select`` (it may feed a
@@ -533,7 +537,7 @@ and the ``v227`` ``IA.tsv`` disagree by up to 14.6 on shared terms. The
 registry fix binds both artefacts to the band and rejects any mix.
 
 **Dispatching a banded evaluation.** Pass the band name in the
-``run_cafa_evaluation`` payload and supply the canonical IA for that band:
+``evaluate_prediction_set`` payload and supply the canonical IA for that band:
 
 .. code-block:: json
 
@@ -546,14 +550,14 @@ registry fix binds both artefacts to the band and rejects any mix.
 
 The operation resolves the pivot snapshot from the ``EvaluationSet``, verifies
 its ``obo_version`` is canonical for the declared band, verifies the IA token,
-emits ``run_cafa_evaluation.band_verified``, and only then calls ``cafaeval``.
+emits ``evaluate_prediction_set.band_verified``, and only then calls ``cafaeval``.
 A cross-band cell raises ``BandMismatchError`` and the job fails immediately.
 
 .. _eval-lafa-parity:
 
 .. rubric:: LAFA evaluation parity
 
-PROTEA's ``run_cafa_evaluation`` operation uses the same ``cafaeval`` fork
+PROTEA's ``evaluate_prediction_set`` operation uses the same ``cafaeval`` fork
 binary as LAFA (CAFA_forever). When the same prediction is scored on both
 sides, the headline metric must agree within LAFA's 3-decimal rounding
 (epsilon about 5e-4). This section documents the alignment.
@@ -591,7 +595,7 @@ PROTEA were previously misaligned and the current state after the fix
    * - ``toi``
      - ``groundtruth_terms_of_interest.txt``
      - the window's terms, by its gain rule (a request has not named them since 2026-11-20)
-     - LAFA's frame derives LAFA's own terms (:doc:`lafa-frame`); the residual up to 0.004 on MFO was the pivot's terms
+     - The own-graph frame derives LAFA's own terms (:doc:`own-graph-frame`); the residual up to 0.004 on MFO was the pivot's terms
    * - ``prop``
      - ``fill``
      - ``fill``
@@ -605,14 +609,15 @@ PROTEA were previously misaligned and the current state after the fix
      - on
      - Already matched
 
-**How to run a LAFA-comparable evaluation.** In the ``run_cafa_evaluation``
+**How to run a LAFA-comparable evaluation.** In the ``evaluate_prediction_set``
 payload, leave ``th_step`` and ``max_terms`` at their defaults (``0.01`` and
-``None``) and name the IA table LAFA's frame uses. The terms of interest and
-the population are the window's: a window of LAFA's frame derives LAFA's own
-terms (:doc:`lafa-frame`), and every evaluation scores all the window's targets,
-an unpredicted one as a failure, with coverage beside the number.
+``None``) and name the IA table the own-graph frame scores with, LAFA's. The
+terms of interest and the population are the window's: a window of the
+own-graph frame derives LAFA's own terms (:doc:`own-graph-frame`), and every
+evaluation scores all the window's targets, an unpredicted one as a failure,
+with coverage beside the number.
 
-**Persisted metrics.** ``run_cafa_evaluation`` persists, per aspect, the
+**Persisted metrics.** ``evaluate_prediction_set`` persists, per aspect, the
 IA-weighted ``f_micro_w`` (headline), ``fmax_w``, ``f_micro``, and the
 weighted micro ``precision_w`` / ``recall_w`` / ``coverage_w_at_tau``. The
 last is the coverage at the threshold ``f_micro_w`` was reported at, cafaeval's
@@ -689,7 +694,7 @@ comparison between two arms reads both at their declared thresholds.
 **One path to the grid.** A stored set and the out-of-fold scores of a fit reach the
 per-protein threshold grid by the same code
 (:mod:`protea.core.operating_point.grid`): ``evaluate_setting`` calls cafaeval with
-LAFA's options and the per-protein sink (``run_cafa_evaluation`` scores through it), and
+LAFA's options and the per-protein sink (``evaluate_prediction_set`` scores through it), and
 ``evaluate_to_grid`` renders in-memory scores as the evaluator renders a stored set
 (``'%.4f'``, ordered by protein and term) and evaluates them. A fixture holds the two
 byte-identical. A result also records S's minimum in both weightings with its threshold
@@ -883,12 +888,14 @@ the lab's evaluator on those files, and compares, protein by protein:
 It also asks, input by input, whether a reader outside could rerun every cell
 from the public API alone. On the development store, for the ESM-2 650M
 nearest-neighbour set at cut 211 scored with ``embedding_only``, on the window
-211 -> 227 of LAFA's frame:
+211 -> 227 of the own-graph frame:
 
 .. literalinclude:: ../_data/lab-evaluator-parity-211-227.json
    :language: json
 
-Every cell agrees, protein by protein.
+Every cell agrees, protein by protein. The record names the three-column export
+by the route it had then, ``predictions-cafa.tsv``, which still answers beside
+its current name, ``predictions-three-columns.tsv``.
 
 Two cells, PK's biological process and cellular component, are compared at
 the chosen threshold only. When the record was made, the platform did not store
@@ -904,7 +911,7 @@ truth, so evaluations made since then store both cells.
 
 Every input has a door:
 
-- The CAFA export restricted to the window, and the three ground-truth
+- The three-column export restricted to the window, and the three ground-truth
   downloads, are byte-identical to the files the run read.
 - The known-terms download is a superset of the PK cell's known terms. Its
   extra rows lie in aspects where the protein has no PK truth, and it gives
@@ -924,7 +931,7 @@ Implementation reference
 - Band registry: ``protea/core/band_registry.py`` (``BANDS``,
   ``assert_band_consistency``); CI guard ``scripts/check_band_registry.py``
 - Operations: :mod:`protea.core.operations.generate_evaluation_set`,
-  :mod:`protea.core.operations.run_cafa_evaluation`
+  :mod:`protea.core.operations.evaluate_prediction_set`
 - API router: ``protea/api/routers/annotations.py`` (download endpoints,
   generate and run routes)
 
@@ -938,7 +945,7 @@ Implementation reference
    - :doc:`/operate/reproduce-the-sealed-board`: the path that reproduced the
      sealed board, kept with it.
    - :doc:`operations`: the ``generate_evaluation_set`` and
-     ``run_cafa_evaluation`` operations that implement the protocol live.
+     ``evaluate_prediction_set`` operations that implement the protocol live.
      Booster training has moved out-of-tree to ``protea-reranker-lab``
      and is registered through ``POST /reranker-models/import``; see
      :ref:`Register a reranker from protea-reranker-lab

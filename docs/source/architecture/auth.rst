@@ -151,7 +151,7 @@ PROTEA recognises four roles in ascending privilege order:
      - All researcher capabilities plus pipeline management:
        ``POST /v1/datasets`` (export_research_dataset),
        ``POST /v1/reranker-models/import``,
-       ``POST /v1/jobs`` (run_cafa_evaluation, heavy ops),
+       ``POST /v1/jobs`` (evaluate_prediction_set, heavy ops),
        maintenance endpoints (vacuum), ``GET /v1/workers/status``.
    * - ``admin``
      - All operator capabilities plus user management (approve, role change,
@@ -182,7 +182,7 @@ cannot escalate privileges.
    operator:
      POST /v1/datasets  (export_research_dataset)
      POST /v1/reranker-models/import*
-     POST /v1/jobs  (run_cafa_evaluation, all heavy ops)
+     POST /v1/jobs  (evaluate_prediction_set, all heavy ops)
      GET  /v1/maintenance/* /v1/workers/status
      POST|DELETE /v1/annotations/sets/*
      POST|DELETE /v1/scoring/configs*

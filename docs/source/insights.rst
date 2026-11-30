@@ -213,7 +213,7 @@ runs automatically for any prediction set that loses its result.
 
 **Prevention.**
 Coverage outside [0, 1] is a useful invariant assertion. Adding a post-hoc
-check on ``run_cafa_evaluation`` output that logs a warning for any out-of-range
+check on ``evaluate_prediction_set`` output that logs a warning for any out-of-range
 coverage value would have surfaced this earlier. The upstream bug exists verbatim
 in ``claradepaolis/CAFA-evaluator-PK`` and has been flagged for an upstream
 report with the minimal reproducer from the fork's regression test.

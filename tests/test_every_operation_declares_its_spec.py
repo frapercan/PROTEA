@@ -40,7 +40,7 @@ TODAY: dict[str, str] = {
     "load_goa_annotations": queues.JOBS,  # api/routers/annotations/sets.py
     "load_quickgo_annotations": queues.JOBS,  # api/routers/annotations/sets.py
     "generate_evaluation_set": queues.JOBS,  # evaluation_sets.py; load_goa_annotations auto-frame
-    "run_cafa_evaluation": queues.EVALUATIONS,  # api/routers/annotations/evaluation_sets.py
+    "evaluate_prediction_set": queues.EVALUATIONS,  # api/routers/annotations/evaluation_sets.py
     "compute_embeddings": queues.EMBEDDINGS,  # api/routers/annotate.py
     "compute_embeddings_batch": queues.EMBEDDINGS_BATCH,  # _compute_embeddings_helpers.py
     "store_embeddings": queues.EMBEDDINGS_WRITE,  # _compute_embeddings_helpers.py
@@ -254,7 +254,7 @@ SENT_IN_CODE: tuple[tuple[str, str, str], ...] = (
     ("load_quickgo_annotations", "protea.api.routers.annotations._common", "JOBS_QUEUE"),
     ("generate_evaluation_set", "protea.api.routers.annotations._common", "JOBS_QUEUE"),
     ("generate_evaluation_set", "protea.core.operations.load_goa_annotations", "_AUTO_EVAL_QUEUE"),
-    ("run_cafa_evaluation", "protea.api.routers.annotations._common", "EVALUATIONS_QUEUE"),
+    ("evaluate_prediction_set", "protea.api.routers.annotations._common", "EVALUATIONS_QUEUE"),
     ("predict_go_terms", "protea.api.routers.embeddings", "_PREDICTIONS_QUEUE"),
     (
         "compute_embeddings_batch",
@@ -315,7 +315,10 @@ def test_every_registered_operation_declares_a_spec() -> None:
     assert set(registry.specs()) == set(registry._ops)
     assert len(CATALOG) == len(registry._ops) == 88
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
-    assert registry.aliases() == {"run_lab_method": "run_method"}
+    assert registry.aliases() == {
+        "run_lab_method": "run_method",
+        "run_cafa_evaluation": "evaluate_prediction_set",
+    }
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:

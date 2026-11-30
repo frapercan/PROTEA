@@ -73,7 +73,7 @@ that defines the corpus sits on the job row and is queryable after the fact.
        ``TAS``
      - A measurement on THIS protein. The only tier that makes a protein an
        evaluation target, and the set is identical to
-       ``protea.core.ia_regimes.LAFA_EVIDENCE`` deliberately: admission criterion
+       ``protea.core.ia_regimes.EXPERIMENTAL_EVIDENCE_CODES`` deliberately: admission criterion
        and truth criterion are one set. Measured on GOA 156: **117.136**
        accessions (69.927 Swiss-Prot, 47.209 TrEMBL).
    * - ``curated_inference``
@@ -213,7 +213,8 @@ Consequences
   so the tier decision is a cost decision even where it is not an analysis
   decision.
 - **Information Accretion is invariant to tiers 2 and 3.**
-  ``compute_information_accretion``'s ``evidence_regime`` defaults to ``lafa``, so
+  ``compute_information_accretion``'s ``evidence_regime`` defaults to
+  ``experimental_evidence_codes`` (called ``lafa`` until 2026-11-30), so
   the IA table is computed over the thirteen codes whatever the corpus admits, and
   ``information_accretion_set_id`` remains one of the six fields of the frame
   seal.

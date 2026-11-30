@@ -60,15 +60,15 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from protea.core._truth_rules import GAIN_RULES, SCORED_TERMS
-from protea.core.operations import _run_cafa_setup as setup
-from protea.core.operations._run_cafa_setup import (
+from protea.core.operations import _evaluate_prediction_set_setup as setup
+from protea.core.operations._evaluate_prediction_set_setup import (
     TOI_RULES,
     _load_terms_of_interest,
     _window_end_snapshots,
     terms_of_interest_record,
     window_terms_of_interest,
 )
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationPayload
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetPayload
 from protea.infrastructure.orm.base import Base
 
 PIVOT = uuid.uuid4()
@@ -292,7 +292,7 @@ class TestTheWindowDecides:
         assert rule == scored
         assert terms == _load_terms_of_interest(session, PIVOT, window, scored)
 
-    def test_lafas_frame_is_scored_over_the_terms_live_at_both_ends(
+    def test_the_own_graph_frame_is_scored_over_the_terms_live_at_both_ends(
         self, session: _Session, window: _EvaluationSet, live: dict
     ) -> None:
         window.toi_rule = "both_ends_trimmed"
@@ -321,14 +321,14 @@ class TestTheWindowDecides:
     )
     def test_the_request_cannot_name_the_terms(self, field: str, value: str) -> None:
         with pytest.raises(ValueError, match=f"{field}: the terms of interest are the window's"):
-            RunCafaEvaluationPayload(
+            EvaluatePredictionSetPayload(
                 evaluation_set_id=str(uuid.uuid4()),
                 prediction_set_id=str(uuid.uuid4()),
                 **{field: value},
             )
 
     def test_a_request_built_before_still_runs_when_it_asks_for_nothing(self) -> None:
-        payload = RunCafaEvaluationPayload(
+        payload = EvaluatePredictionSetPayload(
             evaluation_set_id=str(uuid.uuid4()),
             prediction_set_id=str(uuid.uuid4()),
             toi_rule=None,
@@ -376,7 +376,7 @@ class TestTheSealReadsTheResult:
             session.execute(
                 text(
                     "INSERT INTO job (id, operation, queue_name, status, payload, meta, tags) "
-                    "VALUES (:j, 'run_cafa_evaluation', 'protea.evaluations', 'SUCCEEDED', "
+                    "VALUES (:j, 'evaluate_prediction_set', 'protea.evaluations', 'SUCCEEDED', "
                     "CAST(:p AS jsonb), '{}'::jsonb, '{}')"
                 ),
                 {"j": job_id, "p": json.dumps(payload)},

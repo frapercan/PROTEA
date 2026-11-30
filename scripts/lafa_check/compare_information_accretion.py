@@ -23,11 +23,11 @@ from sqlalchemy.orm import Session
 from protea.core._window_population import swissprot_of_corpus
 from protea.core.ia import build_ancestors, ia_over_components
 from protea.core.ia_regimes import resolve_regime
-from protea.core.lafa_frame import LAFA_PACKAGE
 from protea.core.operations.compute_information_accretion import (
     ComputeInformationAccretionOperation,
     corpus_rows,
 )
+from protea.core.own_graph_frame import LAFA_PACKAGE
 
 
 def _protea_table(cut: int) -> tuple[dict[str, float], dict[str, object]]:
@@ -49,7 +49,7 @@ def _protea_table(cut: int) -> tuple[dict[str, float], dict[str, object]]:
             ancestors.setdefault(term, frozenset({term}))
         cohort = swissprot_of_corpus(session, corpus)
         per_term, raw, dropped, proteins, outside = operation._propagate(
-            corpus_rows(session, str(corpus), resolve_regime("lafa")),
+            corpus_rows(session, str(corpus), resolve_regime("experimental_evidence_codes")),
             ancestors,
             lambda *a, **k: None,
             cohort,

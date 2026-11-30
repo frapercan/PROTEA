@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.deps import get_amqp_url, get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetPayload
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetPayload
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationPayload
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.infrastructure.settings import load_settings
@@ -214,10 +214,10 @@ def download_delta_fasta(
 
 @router.post(
     "/evaluation-sets/{eval_id}/run",
-    summary="Queue a run_cafa_evaluation job",
+    summary="Queue an evaluate_prediction_set job",
     dependencies=[Depends(require_role(ROLE_OPERATOR))],
 )
-def run_cafa_evaluation(
+def evaluate_prediction_set(
     eval_id: UUID,
     body: dict[str, Any],
     factory: sessionmaker[Session] = Depends(get_session_factory),
@@ -226,7 +226,7 @@ def run_cafa_evaluation(
     """Queue a job that runs the CAFA evaluator (NK / LK / PK) for a prediction set.
 
     Body must contain ``prediction_set_id`` and may carry the frame and label
-    fields of ``RunCafaEvaluationPayload``. The evaluator scores the set's stored
+    fields of ``EvaluatePredictionSetPayload``. The evaluator scores the set's stored
     scores, so nothing here adds a scoring configuration: it used to attach the
     benchmark's baseline config to every run that named none, which the
     evaluator now refuses, and a set of candidates is scored first with
@@ -234,7 +234,7 @@ def run_cafa_evaluation(
     """
     body = {**body, "evaluation_set_id": str(eval_id)}
     try:
-        RunCafaEvaluationPayload.model_validate(body)
+        EvaluatePredictionSetPayload.model_validate(body)
     except ValidationError as exc:
         # Without the context: a model-level refusal carries its ValueError there,
         # which JSON cannot hold, and the answer became a 500 instead of this 422.
@@ -247,7 +247,7 @@ def run_cafa_evaluation(
             assert_evaluation_set_exists(session, eval_id)
             job_id = enqueue_job(
                 session,
-                operation="run_cafa_evaluation",
+                operation="evaluate_prediction_set",
                 queue_name=EVALUATIONS_QUEUE,
                 payload=body,
             )

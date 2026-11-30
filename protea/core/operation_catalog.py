@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from protea.core import queues
+from protea.core import earlier_names, queues
 from protea.core.contracts.operation import Operation
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import OperationSpec
@@ -91,6 +91,7 @@ from protea.core.operations.encode_residue_vocabulary import (
     EncodeResidueVocabularyBatchOperation,
     EncodeResidueVocabularyOperation,
 )
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetOperation
 from protea.core.operations.export_bundle_inputs import ExportBundleInputsOperation
 from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsOperation,
@@ -170,7 +171,6 @@ from protea.core.operations.resolve_protein_sequences import (
 from protea.core.operations.retire_evaluation_sets import (
     RetireEvaluationSetsOperation,
 )
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationOperation
 from protea.core.operations.run_count_map import RunCountMapOperation
 from protea.core.operations.run_homology_transfer import RunHomologyTransferOperation
 from protea.core.operations.run_interproscan_batch import RunInterProScanBatchOperation
@@ -644,7 +644,7 @@ _METHOD: tuple[_Row, ...] = (
 #: Evaluation: one evaluator for every family (ADR-D60, decision 5).
 _EVALUATION: tuple[_Row, ...] = (
     (
-        RunCafaEvaluationOperation,
+        EvaluatePredictionSetOperation,
         replace(_EVALUATED, implements=("weighted_micro_f_measure", "weighted_maximum_f_measure")),
     ),
     (PlaceWindowTargetsOperation, replace(_EVALUATED, implements=("closest_identity",))),
@@ -699,8 +699,10 @@ CATALOG: tuple[_Row, ...] = (
 
 
 #: The old names of renamed operations, each with the operation it is now, so a job
-#: stored under an old name still resolves (``run_lab_method``, ADR-D70).
-ALIASES: dict[str, str] = {**RUN_METHOD_ALIASES}
+#: stored under an old name still resolves: ``run_lab_method`` (ADR-D70), and
+#: ``run_cafa_evaluation``, renamed by its content on 2026-11-30
+#: (:mod:`protea.core.earlier_names`).
+ALIASES: dict[str, str] = {**RUN_METHOD_ALIASES, **earlier_names.OPERATIONS}
 
 
 def build_operation_registry() -> OperationRegistry:

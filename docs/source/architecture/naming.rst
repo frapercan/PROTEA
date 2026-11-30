@@ -140,3 +140,72 @@ finds, and the check is not among ``develop``'s required checks. To make it requ
 2. add the check ``new names absent from the model`` to the required status checks of
    ``develop``'s branch protection (Settings, Branches, or
    ``gh api -X POST repos/frapercan/PROTEA/branches/develop/protection/required_status_checks/contexts -f "contexts[]=new names absent from the model"``).
+
+.. _no-competition-names:
+
+No name carries a competition's name
+------------------------------------
+
+On 2026-11-30 the author decided that a name says what a thing is, and that no code,
+field, value, setting, route, slug or label carries the name of a competition, a
+benchmark or a campaign (CAFA, CAFA5, LAFA). A competition is a source a thing may cite,
+never what the thing is: the frame that builds a window by LAFA's rules is the
+:doc:`own-graph frame <own-graph-frame>`, named for closing each end under its own graph,
+and the operation that scores a prediction set is ``evaluate_prediction_set``. Prose may
+still name a competition where it cites one, as these pages do.
+
+Three kinds of name keep a competition's name:
+
+- **A source, cited by its own name.** The evaluator package ``cafaeval``, its entry
+  point ``cafa_eval`` and its fork ``cafaeval-protea``; LAFA's workflow
+  (``CAFA_forever``) and package (``democafa_package``), whose commits
+  ``LAFA_WORKFLOW`` and ``LAFA_PACKAGE`` pin and every window of the own-graph frame
+  records in its stats as ``lafa_workflow`` and ``lafa_package``; the information
+  accretion table CAFA 6 published, ``IA_cafa6.tsv``; the scripts that run LAFA's own
+  pipeline beside the platform's, ``scripts/lafa_check/``; and the pages whose subject
+  is a competition itself, such as ADR-D23 (the submission to LAFA) and the parity
+  runbooks.
+- **An earlier name a stored record cites.** A stored row keeps the spelling it was
+  written with: a job row its operation, an event its name, a window its binding rule
+  and its stats, an information accretion table its evidence regime, a result its
+  frame, a method its code. No row is rewritten; migration ``3c8f1a6d2b94`` only widens
+  the check constraints that close the binding rule and the result's frame, so a row
+  may hold either spelling.
+- **A path that retires with route step B4.** The images submitted to LAFA
+  (``apps/lafa_*``), their workflows and tests, and ``scripts/export_lafa_bundle.py``
+  keep their names until the step that retires them.
+
+:mod:`protea.core.earlier_names` holds every earlier name with its current one, one
+mapping per vocabulary (operations, truth rule sets, binding rules, evidence regimes,
+window modes and stats keys, result frames, term frequency variants, ladder labels,
+routes, settings, method codes; the :doc:`core reference </reference/core>` lists them).
+It is where a reader resolves them: ``current`` gives the current name of an earlier one,
+and ``spellings`` every spelling a stored row may hold, for a query that must find the
+rows written before 2026-11-30 as well as after. Every writer writes the current name.
+For example, an
+information accretion table stored with the evidence regime ``lafa`` reads as
+``experimental_evidence_codes``, and a window stored with the binding rule ``cafa``
+reads as ``binding_and_ancestors_t1``.
+
+**Method codes.** A method's code is part of its identity
+(:mod:`protea.core.contracts.method`, ADR-D60, decision 3), so a renamed code names a new
+method: the methods registered under an earlier code stay as history, with their
+results. ``method_code_successor(code)`` tells a reader which current code replaces an
+earlier one, and the readers of a set's method resolve it: a native set stored under an
+earlier code serves its current code's image-run method (``export_bundle_inputs``), and
+the parity gate compares it under the current code and states the spelling it resolved
+(the author's decision of 2026-11-30). ``term-frequency-lafa-direct`` became
+``term-frequency-direct-reviewed-experimental``, and the own-graph frame's marker in an
+own annotation channel set's code and in a count map's, ``-lafa``, became
+``-own-graph``. The marker is five characters longer, so the author widened ADR-D58's
+limit to the longest short name the platform derives, 77 characters, rather than
+shorten it (ADR-D58's note of 2026-11-30, PROTEA #1373): no channel set and no count
+map of the two lexicons the store keeps is refused for its length.
+
+**The guard.** ``tests/test_no_name_carries_a_competition.py`` reads every name the code
+declares or uses and every value it spells without a space, in the Python under
+``protea/``, ``scripts/``, ``tests/`` and the migrations written from 2026-11-30 on, in
+the web's TypeScript and in the keys of its messages. It refuses any that carries a
+competition's name unless it is a cited source, an earlier name spelled as a value (never
+declared again as a name), or a path listed with the reason it keeps one. Prose is not
+read: a docstring, a comment or a sentence may cite a competition.

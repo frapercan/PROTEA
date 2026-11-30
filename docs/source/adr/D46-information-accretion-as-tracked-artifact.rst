@@ -99,10 +99,12 @@ Decision
    regimes cleanly (18.956 / 3.261 versus 15.943 / 2.681 on the same snapshot
    and corpus).
 
-4. **The default regime is ``lafa``.** The unrestricted regime has to be asked
-   for by name. ``resolve_regime`` raises on an unknown name rather than
-   falling back, because silently widening the corpus is the failure this
-   module exists to prevent.
+4. **The default regime is ``experimental_evidence_codes``**, the thirteen
+   codes LAFA scores on, called ``lafa`` until 2026-11-30; a table stored under
+   the earlier name reads as the current one (:ref:`no-competition-names`).
+   The unrestricted regime has to be asked for by name. ``resolve_regime``
+   raises on an unknown name rather than falling back, because silently
+   widening the corpus is the failure this module exists to prevent.
 
 5. **The structural invariants are gates that raise, not warnings.**
    ``protea.core.ia.term_ia`` clamps ``num > denom`` to 0.0 rather than
@@ -116,7 +118,7 @@ Decision
    reading a same-named key out of a different bucket would hand back a
    different file under the right-looking name.
 
-7. **``run_cafa_evaluation`` gains ``information_accretion_set_id``**, mutually
+7. **``evaluate_prediction_set`` gains ``information_accretion_set_id``**, mutually
    exclusive with ``ia_file``. It verifies the recorded sha256 after fetching
    and rejects a table computed on a different ontology snapshot.
 

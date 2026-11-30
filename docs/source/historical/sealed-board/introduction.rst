@@ -231,7 +231,7 @@ spec it declares):
   ``predict_go_terms_batch``, ``store_predictions``.
 - **InterPro-based prediction**: ``load_interpro_go_mapping``,
   ``run_interproscan_batch``, ``predict_go_terms_from_interpro``.
-- **Evaluation**: ``generate_evaluation_set``, ``run_cafa_evaluation``.
+- **Evaluation**: ``generate_evaluation_set``, ``evaluate_prediction_set``.
 - **Re-ranker dataset publishing**: ``export_research_dataset`` (LightGBM
   training itself lives in ``protea-reranker-lab``; PROTEA only produces
   the frozen train/eval parquets and serves the registered boosters).

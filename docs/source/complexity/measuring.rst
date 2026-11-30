@@ -29,7 +29,7 @@ events is the duration of the phase between them.
 The same list is served by ``GET /v1/jobs/{job_id}/events``. Phase events used
 in this chapter:
 
-- ``run_cafa_evaluation``: ``computing_delta``, ``start``, ``writing_predictions``,
+- ``evaluate_prediction_set``: ``computing_delta``, ``start``, ``writing_predictions``,
   ``score_scale``, ``evaluating`` and ``setting_done`` per setting,
   ``artifacts_uploaded``;
 - ``run_homology_transfer``: ``inputs`` (hits and targets gathered) and ``done``;

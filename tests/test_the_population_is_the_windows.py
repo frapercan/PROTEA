@@ -23,13 +23,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from protea.core.evaluation import EvaluationData
-from protea.core.operations._run_cafa_setup import POPULATION_RULE, population_record
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationPayload
+from protea.core.operations._evaluate_prediction_set_setup import POPULATION_RULE, population_record
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetPayload
 from protea.infrastructure.orm.base import Base
 
 
-def _request(**extra: object) -> RunCafaEvaluationPayload:
-    return RunCafaEvaluationPayload(
+def _request(**extra: object) -> EvaluatePredictionSetPayload:
+    return EvaluatePredictionSetPayload(
         evaluation_set_id=str(uuid.uuid4()), prediction_set_id=str(uuid.uuid4()), **extra
     )
 
@@ -51,7 +51,7 @@ class TestTheRequestCannotRestrict:
         )
 
     def test_the_field_is_gone_from_the_request(self) -> None:
-        assert "restrict_gt_to_predicted" not in RunCafaEvaluationPayload.model_fields
+        assert "restrict_gt_to_predicted" not in EvaluatePredictionSetPayload.model_fields
 
 
 class TestTheResultRecordsItsPopulation:
@@ -68,7 +68,7 @@ class TestTheResultRecordsItsPopulation:
             "targets": {"NK": 1, "LK": 2, "PK": 1},
         }
 
-    def test_the_rule_is_lafas(self) -> None:
+    def test_the_rule_is_the_reference_rule(self) -> None:
         assert POPULATION_RULE == "all_targets"
 
 
@@ -98,7 +98,7 @@ class TestTheSealReadsThePopulation:
             session.execute(
                 text(
                     "INSERT INTO job (id, operation, queue_name, status, payload, meta, tags) "
-                    "VALUES (:j, 'run_cafa_evaluation', 'protea.evaluations', 'SUCCEEDED', "
+                    "VALUES (:j, 'evaluate_prediction_set', 'protea.evaluations', 'SUCCEEDED', "
                     "CAST(:p AS jsonb), '{}'::jsonb, '{}')"
                 ),
                 {"j": job_id, "p": json.dumps(payload)},

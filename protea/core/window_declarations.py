@@ -42,7 +42,7 @@ declared were given the rule their path applied when the migration added it:
 THE BUILDERS. Three paths build a window, and the rules say which one ran: the
 closure ``direct_terms`` is the same-snapshot path
 (:func:`protea.core.evaluation.compute_evaluation_data`), the profile
-``own_graph`` is LAFA's frame (:mod:`protea.core.lafa_frame`), and every other
+``own_graph`` is LAFA's frame (:mod:`protea.core.own_graph_frame`), and every other
 row is the reconciled path. They do not negate at the same moment, which the
 vocabularies cannot say and this paragraph does. The same-snapshot path and
 LAFA's frame take a ``NOT`` row's term and everything under it out of the
@@ -64,7 +64,8 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy.orm import Session
 
-from protea.core._binding_rule import BINDING_RULES
+from protea.core import earlier_names
+from protea.core._binding_rule import BINDING_RULES, binding_rule_name
 from protea.core._truth_rules import GAIN_RULES, NOT_CODE_RULES, TRUTH_PROFILES
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 
@@ -158,11 +159,17 @@ class TruthRules:
 
         Strict on the keys in both directions: a set with a fifth rule was
         written by code that applies a rule this one does not, and reading it
-        as these four would merge two truths under one name.
+        as these four would merge two truths under one name. A binding rule
+        stored under its earlier name reads as its current one
+        (:func:`protea.core._binding_rule.binding_rule_name`), so a window built
+        before the renaming and one built after share their rules.
         """
         if not isinstance(stored, Mapping) or set(stored) != set(_KEYS):
             raise ValueError(f"stored truth rules {stored!r} do not have exactly the keys {_KEYS}")
-        return cls(*(stored[key] for key in _KEYS))
+        values = {key: stored[key] for key in _KEYS}
+        if isinstance(values["binding"], str):
+            values["binding"] = binding_rule_name(values["binding"])
+        return cls(*(values[key] for key in _KEYS))
 
     def describe(self) -> str:
         """One line for a refusal or an event."""
@@ -199,18 +206,18 @@ T0_GRAPH_FRAME = TruthRules(
     binding="descendants_both_ends",
 )
 
-#: The truth rules of LAFA's frame (:mod:`protea.core.lafa_frame`): each end
+#: The truth rules of LAFA's frame (:mod:`protea.core.own_graph_frame`): each end
 #: named and closed under its own ontology, both ends trimmed to the terms live
 #: in both, ``NOT`` rows only when experimental, scored at t0's graph, and the
 #: protein-binding rule LAFA applies. The benchmark's rules: the author asked on
 #: 2026-11-20 for the benchmark to be faithful to CAFA and LAFA, with one
 #: departure of his, the ``NOT`` rows, which the module explains.
-LAFA_FRAME = TruthRules(
+OWN_GRAPH_FRAME = TruthRules(
     profile="own_graph",
     toi_rule="both_ends_trimmed",
     not_codes="experimental",
     closure="per_side_t0_pivot",
-    binding="cafa",
+    binding="binding_and_ancestors_t1",
 )
 
 #: Rule sets a ``generate_evaluation_set`` payload can name, by a name that says
@@ -218,22 +225,26 @@ LAFA_FRAME = TruthRules(
 #: LAFA's frame. Every closure here must be in :data:`NAMEABLE_CLOSURES`, or the
 #: operation could not resolve its graphs.
 NAMED_TRUTH_RULES: Mapping[str, TruthRules] = MappingProxyType(
-    {"t0-graph-frame": T0_GRAPH_FRAME, "lafa-frame": LAFA_FRAME}
+    {"t0-graph-frame": T0_GRAPH_FRAME, "own-graph-frame": OWN_GRAPH_FRAME}
 )
 
 #: Earlier names of a rule set, each resolving to the set registered under its
 #: current name, so the payloads and job records that cite one keep working.
 #: ``october-headline-frame`` named the t0-graph frame until 2026-11-30, when the
-#: author asked that names say what a thing is and never when it was made. A
+#: author asked that names say what a thing is and never when it was made, and
+#: ``lafa-frame`` named the own-graph frame until the same day, when he asked that
+#: they never carry a competition's name (:mod:`protea.core.earlier_names`). A
 #: stored window holds its rules and never their name (:meth:`TruthRules.as_json`),
-#: so the rename moves no stored row.
-RULE_SET_ALIASES: Mapping[str, str] = MappingProxyType({"october-headline-frame": "t0-graph-frame"})
+#: so neither rename moves a stored row.
+RULE_SET_ALIASES: Mapping[str, str] = MappingProxyType(
+    {"october-headline-frame": "t0-graph-frame", **earlier_names.TRUTH_RULE_SETS}
+)
 
 #: The target population a named rule set fixes, when it fixes one. LAFA's
 #: frame scores LAFA's targets; the t0-graph frame fixes none, and its windows
 #: were built with two.
 NAMED_TARGET_POPULATIONS: Mapping[str, str] = MappingProxyType(
-    {"lafa-frame": "swissprot_same_sequence"}
+    {"own-graph-frame": "swissprot_same_sequence"}
 )
 
 
@@ -264,10 +275,13 @@ def payload_with_named_rules(payload: Mapping[str, Any]) -> dict[str, Any]:
     agree with the set: a payload that names ``t0-graph-frame`` and asks for
     ``as_closed`` asks for two truths, and picking either would be a guess. An
     earlier name of a set is replaced by its current one, so everything after
-    the payload reads one name. The closure is not a payload field;
-    :func:`closing_graphs_by_default` resolves it against the corpora.
+    the payload reads one name, and so is an earlier name of a binding rule. The
+    closure is not a payload field; :func:`closing_graphs_by_default` resolves it
+    against the corpora.
     """
     filled = dict(payload)
+    if isinstance(filled.get("binding_rule"), str):
+        filled["binding_rule"] = binding_rule_name(filled["binding_rule"])
     if filled.get("truth_rule_set") is None:
         return filled
     name = rule_set_name(filled["truth_rule_set"])
@@ -449,11 +463,11 @@ def _ids(ids: Iterable[uuid.UUID]) -> str:
 __all__ = [
     "CLOSURES",
     "FRAME_WINDOW_ROLES",
-    "LAFA_FRAME",
     "LEGACY_WINDOW_ROLES",
     "NAMEABLE_CLOSURES",
     "NAMED_TARGET_POPULATIONS",
     "NAMED_TRUTH_RULES",
+    "OWN_GRAPH_FRAME",
     "RULE_FIELDS",
     "RULE_SET_ALIASES",
     "SAME_SNAPSHOT_RULES",

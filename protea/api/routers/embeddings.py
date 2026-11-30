@@ -12,7 +12,7 @@ from protea.api.auth.anon_quota import require_anon_quota
 from protea.api.cache import cached, refresh
 from protea.api.deps import get_amqp_url, get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
-from protea.core import queues
+from protea.core import earlier_names, queues
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -30,11 +30,11 @@ from protea.services.embeddings_service import (
     get_go_term_distribution_data,
     get_prediction_set_data,
     get_predictions_for_protein,
-    iter_predictions_cafa_tsv,
+    iter_predictions_three_columns_tsv,
     iter_predictions_tsv,
     list_prediction_sets_data,
     list_proteins_in_prediction_set,
-    prepare_cafa_export,
+    prepare_three_column_export,
     validate_embedding_config_body,
     validate_predict_request,
 )
@@ -539,12 +539,28 @@ def download_predictions_tsv(
     )
 
 
+#: The route of a set's three-column export, and the route it had until 2026-11-30,
+#: which still answers, marked deprecated (:data:`protea.core.earlier_names.ROUTES`).
+THREE_COLUMN_ROUTE = "/prediction-sets/{set_id}/predictions-three-columns.tsv"
+EARLIER_THREE_COLUMN_ROUTES: tuple[str, ...] = tuple(
+    old for old, new in earlier_names.ROUTES.items() if new == THREE_COLUMN_ROUTE
+)
+
+
 @router.get(
-    "/prediction-sets/{set_id}/predictions-cafa.tsv",
-    summary="Download predictions in CAFA submission format",
+    THREE_COLUMN_ROUTE,
+    summary="Download predictions as three columns, the CAFA submission format",
     response_class=StreamingResponse,
 )
-def download_predictions_cafa(
+@router.get(
+    EARLIER_THREE_COLUMN_ROUTES[0],
+    summary="Download predictions as three columns (the earlier route)",
+    description="The route the three-column export had until 2026-11-30; it answers as "
+    f"``{THREE_COLUMN_ROUTE}`` does.",
+    response_class=StreamingResponse,
+    deprecated=True,
+)
+def download_predictions_three_columns(
     set_id: UUID,
     eval_id: UUID | None = Query(
         None, description="Only the targets of this EvaluationSet (NK, LK and PK)."
@@ -559,9 +575,9 @@ def download_predictions_cafa(
     ),
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> StreamingResponse:
-    """Stream a set's stored scores in CAFA format: ``protein_accession\\tgo_id\\tscore``.
+    """Stream a set's stored scores as three columns: ``protein_accession\\tgo_id\\tscore``.
 
-    The rows are the ones the evaluator writes for the set: its stored scores,
+    The three columns are the CAFA submission format. The rows are the ones the evaluator writes for the set: its stored scores,
     ordered by protein and term, at four decimals, with nothing rescored on the
     way. A set of candidates without scores is refused (409): score it with
     ``score_prediction_set`` first.
@@ -581,15 +597,17 @@ def download_predictions_cafa(
         )
     try:
         with session_scope(factory) as _check:
-            proteins = prepare_cafa_export(_check, prediction_set_id=set_id, eval_id=eval_id)
+            proteins = prepare_three_column_export(
+                _check, prediction_set_id=set_id, eval_id=eval_id
+            )
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except MethodScoreMissing as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    filename = f"predictions_cafa_{set_id}.tsv"
+    filename = f"predictions_three_columns_{set_id}.tsv"
     return StreamingResponse(
-        iter_predictions_cafa_tsv(
+        iter_predictions_three_columns_tsv(
             factory, prediction_set_id=set_id, proteins=proteins, aspect=aspect
         ),
         media_type="text/tab-separated-values",

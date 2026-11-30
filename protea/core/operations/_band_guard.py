@@ -3,7 +3,7 @@
 The rule itself lives in :mod:`protea.core.band_registry`; this is the caller
 that binds it to a run's two artefacts, the pivot snapshot and the IA table.
 
-It sat as a private staticmethod of ``RunCafaEvaluationOperation`` and had two
+It sat as a private staticmethod of ``EvaluatePredictionSetOperation`` and had two
 callers: the single run, while resolving the IA, and the batch rescorer (retired
 on 2026-11-20 with the evaluator's scoring), which reached it through
 ``self._single``.
@@ -87,7 +87,7 @@ def refuse_if_the_band_is_foreign(
         declared_band, artifact="ontology snapshot", release_ref=snapshot.obo_version
     )
     emit(
-        "run_cafa_evaluation.band_verified",
+        "evaluate_prediction_set.band_verified",
         None,
         {
             "band": band.name,

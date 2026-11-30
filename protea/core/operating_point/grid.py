@@ -1,6 +1,6 @@
 """The grid a reading is evaluated to, by the evaluator's own code, and what is read off it.
 
-**One path to the grid.** ``run_cafa_evaluation`` scores a stored prediction set
+**One path to the grid.** ``evaluate_prediction_set`` scores a stored prediction set
 and a fit (the readings of the literature ladder, regime calibration, the
 calibrated maximum, the champion, the reranker) scores its out-of-fold scores,
 which are in memory and never stored. Both reach the per-protein threshold grid
@@ -33,6 +33,7 @@ threshold of a cell.
 
 from __future__ import annotations
 
+import logging
 import signal
 import threading
 from collections.abc import Iterator, Mapping, Sequence
@@ -47,18 +48,37 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pcsv
 
+from protea.core import earlier_names
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
+    GridArtifact,
+    grid_rows_from_sink,
+)
 from protea.core.operations._paired_panels_artifact import SETTINGS
 from protea.core.operations._paired_panels_bootstrap import PanelArrays, micro_curve
-from protea.core.operations._run_cafa_grid_artifact import GridArtifact, grid_rows_from_sink
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from protea.core.operating_point.hierarchy import Ancestry
 
+logger = logging.getLogger(__name__)
+
 #: The frame literals the evaluator is called with, named once: arguments to the
 #: cafaeval call AND facts the grid artefact stamps, so the two cannot disagree.
-CAFAEVAL_PROP = "fill"
-CAFAEVAL_NORM = "cafa"
-CAFAEVAL_NO_ORPHANS = True
+#: ``"cafa"`` is the name cafaeval gives its own normalisation, cited as it is.
+#: They were ``CAFAEVAL_PROP``, ``CAFAEVAL_NORM`` and ``CAFAEVAL_NO_ORPHANS`` until
+#: 2026-11-30; those names still read, with a deprecation line (:func:`__getattr__`).
+EVALUATOR_PROP = "fill"
+EVALUATOR_NORM = "cafa"
+EVALUATOR_NO_ORPHANS = True
+
+
+def __getattr__(name: str) -> Any:
+    """An earlier name of an evaluator setting, read as the current one with a deprecation line."""
+    current = earlier_names.SETTINGS.get(name)
+    if current is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    logger.warning("%s.%s is deprecated: read %s", __name__, name, current)
+    return globals()[current]
+
 
 #: How a score is written in the prediction file cafaeval reads.
 SCORE_RENDERING = "%.4f"
@@ -127,7 +147,7 @@ class EvaluatorInputs:
     def ontology(self) -> Any:
         """The window's OBO file and information accretion as cafaeval parses them, parsed once.
 
-        Every cafaeval call on these inputs reads it (:func:`invoke_cafaeval`):
+        Every cafaeval call on these inputs reads it (:func:`invoke_evaluator`):
         the three settings of an evaluation, and on a fit's window every
         source's evaluation, since a fit keeps one inputs per window. cafaeval
         applies each call's terms of interest to a copy of the parsed graphs, so
@@ -140,7 +160,7 @@ class EvaluatorInputs:
                 "the installed cafaeval cannot parse an ontology once for several calls; the "
                 "pin in pyproject expects a build with parse_ontology. Reinstall the dependency."
             ) from exc
-        return parse_ontology(self.obo_path, ia=self.ia_path, no_orphans=CAFAEVAL_NO_ORPHANS)
+        return parse_ontology(self.obo_path, ia=self.ia_path, no_orphans=EVALUATOR_NO_ORPHANS)
 
 
 def new_per_protein_sink() -> Any:
@@ -185,7 +205,7 @@ def default_signals_where_possible() -> Iterator[None]:
         signal.signal(signal.SIGINT, old_sigint)
 
 
-def invoke_cafaeval(
+def invoke_evaluator(
     inputs: EvaluatorInputs,
     *,
     pred_dir: str,
@@ -214,9 +234,9 @@ def invoke_cafaeval(
             gt_file,
             ia=inputs.ia_path,
             exclude=known_file,
-            prop=CAFAEVAL_PROP,
-            norm=CAFAEVAL_NORM,
-            no_orphans=CAFAEVAL_NO_ORPHANS,
+            prop=EVALUATOR_PROP,
+            norm=EVALUATOR_NORM,
+            no_orphans=EVALUATOR_NO_ORPHANS,
             toi_file=inputs.toi_path,
             max_terms=inputs.max_terms,
             th_step=inputs.th_step,
@@ -247,14 +267,14 @@ def evaluate_setting(
 ) -> SettingEvaluation:
     """Score one setting and read its metrics: the cafaeval call every path shares.
 
-    The metrics are the per-aspect cells ``run_cafa_evaluation`` persists, with
+    The metrics are the per-aspect cells ``evaluate_prediction_set`` persists, with
     S's minimum in both weightings and its threshold read from the curve
-    (:func:`protea.core.operations._run_cafa_artifacts.merge_smin`). The settings
-    of one evaluation pass one ``prediction_columns`` dict (:func:`invoke_cafaeval`).
+    (:func:`protea.core.operations._evaluate_prediction_set_artifacts.merge_smin`). The settings
+    of one evaluation pass one ``prediction_columns`` dict (:func:`invoke_evaluator`).
     """
-    from protea.core.operations import _run_cafa_artifacts as artifacts
+    from protea.core.operations import _evaluate_prediction_set_artifacts as artifacts
 
-    curve, best, sink = invoke_cafaeval(
+    curve, best, sink = invoke_evaluator(
         inputs,
         pred_dir=pred_dir,
         gt_file=inputs.ground_truth[setting],
@@ -308,7 +328,7 @@ def evaluate_to_grid(
     (:func:`render_scores`), written where cafaeval reads them, and each setting
     is evaluated (:func:`evaluate_setting`, the settings sharing one read of
     the file and the inputs' parse of the ontology) and flattened to its grid
-    (:func:`~protea.core.operations._run_cafa_grid_artifact.grid_rows_from_sink`).
+    (:func:`~protea.core.operations._evaluate_prediction_set_grid_artifact.grid_rows_from_sink`).
     """
     if ancestry is not None:
         from protea.core.operating_point.hierarchy import restore
@@ -457,7 +477,7 @@ class Extremum:
     """Where a curve peaks (or bottoms) over the thresholds that kept a prediction.
 
     ``edge`` is ``"bottom"`` at the lowest such threshold, ``"top"`` at the
-    highest and None inside, as ``run_cafa_evaluation`` records its maxima.
+    highest and None inside, as ``evaluate_prediction_set`` records its maxima.
     """
 
     value: float
@@ -551,10 +571,10 @@ def pooled_threshold(
 
 
 __all__ = [
-    "CAFAEVAL_NORM",
-    "CAFAEVAL_NO_ORPHANS",
-    "CAFAEVAL_PROP",
     "CURVE_METRICS",
+    "EVALUATOR_NORM",
+    "EVALUATOR_NO_ORPHANS",
+    "EVALUATOR_PROP",
     "SCORE_COLUMNS",
     "SCORE_RENDERING",
     "EvaluatorInputs",
@@ -567,7 +587,7 @@ __all__ = [
     "evaluate_setting",
     "evaluate_to_grid",
     "extremum",
-    "invoke_cafaeval",
+    "invoke_evaluator",
     "metric_curves",
     "metrics_at",
     "new_per_protein_sink",

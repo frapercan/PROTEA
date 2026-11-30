@@ -163,24 +163,26 @@ class TestTheSeamsIntoTheOperations:
     def test_the_scoring_operation_passes_both_ends(self) -> None:
         import inspect
 
-        from protea.core.operations.run_cafa_evaluation import (
-            RunCafaEvaluationOperation,
+        from protea.core.operations.evaluate_prediction_set import (
+            EvaluatePredictionSetOperation,
         )
 
         # ``_load_evaluation_inputs`` and not ``execute``: the guard fires
         # during input resolution, before anything is staged, which is where
         # it belongs and not where a reader would first look for it.
-        source = inspect.getsource(RunCafaEvaluationOperation._load_evaluation_inputs)
+        source = inspect.getsource(EvaluatePredictionSetOperation._load_evaluation_inputs)
         assert "Claim(p.holdout_waiver, p.prospective_declaration)" in source
         assert "old_annotation_set_id=eval_set.old_annotation_set_id" in source
 
     def test_both_payloads_carry_the_field(self) -> None:
-        from protea.core.operations._run_cafa_payload import RunCafaEvaluationPayload
+        from protea.core.operations._evaluate_prediction_set_payload import (
+            EvaluatePredictionSetPayload,
+        )
         from protea.core.operations.generate_evaluation_set import (
             GenerateEvaluationSetPayload,
         )
 
-        for model in (GenerateEvaluationSetPayload, RunCafaEvaluationPayload):
+        for model in (GenerateEvaluationSetPayload, EvaluatePredictionSetPayload):
             assert "prospective_declaration" in model.model_fields
 
     def test_the_guard_drops_the_start_when_the_old_set_has_no_date(self) -> None:

@@ -56,7 +56,7 @@ from protea.infrastructure.orm.models.annotation.annotation_set import Annotatio
 #: profiles differ by 646 proteins and 2,610 entries, which is the whole of
 #: the difference between PROTEA's truth and the lab's.
 #:
-#: ``own_graph`` is LAFA's (:mod:`protea.core.lafa_frame`): each end named and
+#: ``own_graph`` is LAFA's (:mod:`protea.core.own_graph_frame`): each end named and
 #: closed under its OWN ontology, with no pivot in the build, and what that
 #: ontology cannot name dropped. Only LAFA's frame builds it.
 TRUTH_PROFILES: tuple[str, ...] = ("as_closed", "projected", "own_graph")
@@ -65,7 +65,7 @@ TRUTH_PROFILES: tuple[str, ...] = ("as_closed", "projected", "own_graph")
 RECONCILED_PROFILES: tuple[str, ...] = TRUTH_PROFILES[:2]
 
 #: Which terms the GAIN is allowed to contain, by the name a payload asks for
-#: it with. Same vocabulary as ``run_cafa_evaluation``'s ``toi_rule``, because
+#: it with. Same vocabulary as ``evaluate_prediction_set``'s ``toi_rule``, because
 #: it is the same rule asked at two moments: there it decides what cafaeval is
 #: told to score, here it decides what counts as a gain in the first place.
 #:
@@ -225,7 +225,7 @@ def _window_end_snapshots(
     done, and reading the native fields there made the projection climb t0's
     graph and project nothing at all.
 
-    Twin of ``_run_cafa_setup._window_end_snapshots``, which answers the same
+    Twin of ``_evaluate_prediction_set_setup._window_end_snapshots``, which answers the same
     question for the terms of interest. That module imports this one.
     """
     ends = []
@@ -243,7 +243,7 @@ def _window_end_snapshots(
 def _terms_of_interest(session: Session, window: ReconciledWindow) -> set[str]:
     """The ids non-obsolete in the ontology of BOTH ends.
 
-    The same rule ``_run_cafa_setup`` resolves for cafaeval's ``-toi``, asked
+    The same rule ``_evaluate_prediction_set_setup`` resolves for cafaeval's ``-toi``, asked
     here because the gain has to be restricted BEFORE the delta is
     classified: a protein whose only gain is a term obsolete by t1 is not a
     target, and classifying first would have made it one. On 211 -> 227 this
@@ -349,7 +349,8 @@ class _Side(NamedTuple):
     #: remaps. See :mod:`protea.core._truth_remap`.
     frame: SideFrame | None = None
     #: Where this end applies the window's protein-binding rule. The rule is the
-    #: window's, the step is the side's: ``cafa`` drops at t1 and not at t0.
+    #: window's, the step is the side's: ``binding_and_ancestors_t1`` drops at t1
+    #: and not at t0.
     binding: BindingStep = DESCENDANTS_STEP
 
 
@@ -429,7 +430,7 @@ def _projection_request(session: Session, window: ReconciledWindow) -> Projectio
     loaded and is independent of any later closure choice, so it answers the
     question the native fields were overloaded with. Same reason, same fix
     and same regression test as the terms of interest in
-    ``_run_cafa_setup._window_end_snapshots``.
+    ``_evaluate_prediction_set_setup._window_end_snapshots``.
 
     THE LANDINGS, the second half of the anchoring fix. Read from the t0
     corpus's era, 1,608 of an early window's 43,435 candidate landings were

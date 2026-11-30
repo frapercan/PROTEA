@@ -80,7 +80,7 @@ Environment variable overrides
        ``protea-dev``.
    * - ``PROTEA_ARTIFACTS_DIR``
      - Overrides ``storage.artifacts_dir`` (the ``cafaeval`` artefacts
-       directory used by ``run_cafa_evaluation``).
+       directory used by ``evaluate_prediction_set``).
    * - ``PROTEA_STORAGE_BACKEND``
      - Overrides ``storage.backend``: ``local`` (default) or ``minio``.
    * - ``PROTEA_STORAGE_ROOT``
@@ -304,7 +304,7 @@ credentials ``guest`` / ``guest``). The ten PROTEA queues are:
      - ``store_predictions``: bulk GOPrediction insert (ephemeral)
    * - ``protea.evaluations``
      - QueueConsumer
-     - ``run_cafa_evaluation``
+     - ``evaluate_prediction_set``
 
 Queues are declared at worker startup and survive broker restarts.
 
@@ -474,7 +474,7 @@ in the thesis and papers:
 - ``EMBEDDING_PCA_DIM = 16`` (``core/reranker.py``): part of the
   feature schema contract that ``protea-contracts`` will own; it
   gates compatibility with trained boosters.
-- ``th_step = 0.01`` (``run_cafa_evaluation``, cafaeval's own default and
+- ``th_step = 0.01`` (``evaluate_prediction_set``, cafaeval's own default and
   LAFA's): the threshold grid of every Fmax the platform publishes. A finer
   grid produces non-comparable numbers. The in-house metric that swept 101
   thresholds (``core/metrics.py``) was retired on 2026-11-20.

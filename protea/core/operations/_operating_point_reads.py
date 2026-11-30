@@ -114,7 +114,7 @@ def fetch_result_grids(store: Any, result_id: str, root: Path) -> list[str]:
     if not found:
         raise OperatingPointRefused(
             f"evaluation result {result_id} stored no {GRID_FILENAME} for any setting, so there "
-            "is no per-protein grid to read a threshold on; re-run run_cafa_evaluation"
+            "is no per-protein grid to read a threshold on; re-run evaluate_prediction_set"
         )
     return found
 

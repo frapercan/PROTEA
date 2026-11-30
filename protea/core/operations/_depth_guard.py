@@ -2,7 +2,7 @@
 
 Separated from the artifact writers because it is not one of them: they turn a
 frame into a file, and this refuses to let a frame become a file at all. Keeping
-it here also holds ``_run_cafa_artifacts`` under its size budget, which is a
+it here also holds ``_evaluate_prediction_set_artifacts`` under its size budget, which is a
 lesser reason and a real one.
 """
 

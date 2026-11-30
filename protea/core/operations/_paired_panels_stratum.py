@@ -13,8 +13,8 @@ from typing import Any, NamedTuple
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
+from protea.core.operations._evaluate_prediction_set_strata import neighbourhoods_for
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
-from protea.core.operations._run_cafa_strata import neighbourhoods_for
 from protea.core.strata import (
     NEIGHBOURHOOD_AXES,
     Aspect,

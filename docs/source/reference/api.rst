@@ -709,7 +709,7 @@ Endpoints summary
      - Download delta proteins as FASTA.
    * - ``POST``
      - ``/annotations/evaluation-sets/{id}/run``
-     - Queue a ``run_cafa_evaluation`` job.
+     - Queue an ``evaluate_prediction_set`` job.
    * - ``GET``
      - ``/annotations/evaluation-sets/{id}/results``
      - List evaluation results for an evaluation set.
@@ -800,8 +800,11 @@ Endpoints summary
      - ``/embeddings/prediction-sets/{id}/predictions.tsv``
      - Stream all predictions as TSV (filtered by accession / aspect / distance).
    * - ``GET``
+     - ``/embeddings/prediction-sets/{id}/predictions-three-columns.tsv``
+     - Download a set's stored scores as three columns (protein, GO term, score), the CAFA submission format, as the evaluator writes them.
+   * - ``GET``
      - ``/embeddings/prediction-sets/{id}/predictions-cafa.tsv``
-     - Download a set's stored scores in CAFA format, as the evaluator writes them.
+     - The same download under the route's name until 2026-11-30; it still answers, marked deprecated.
    * - ``DELETE``
      - ``/embeddings/prediction-sets/{id}``
      - Delete a prediction set.

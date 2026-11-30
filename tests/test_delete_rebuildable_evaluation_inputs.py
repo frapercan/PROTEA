@@ -17,12 +17,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.core.operations._evaluation_inputs import (
     PREDICTION_FILE,
     EvaluationFileUnavailable,
     RecordedFile,
 )
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 
 _SCRIPT = (

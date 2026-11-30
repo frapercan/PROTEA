@@ -72,11 +72,15 @@ describe("a field the result does not record", () => {
 
 describe("frameBadge, the harness label an earlier result recorded", () => {
   it("names the parity frame by what it is", () => {
-    const badge = frameBadge("lafa", t);
+    const badge = frameBadge("parity", t);
     expect(badge?.label).toBe("parity frame");
     expect(badge?.className).toContain("violet");
     expect(`${badge?.label} ${badge?.title}`).not.toMatch(/lafa|cafa/i);
     expect(frameBadge("internal", t)?.label).toBe("internal frame");
+  });
+
+  it("reads a label stored under its earlier spelling as the frame it names now", () => {
+    expect(frameBadge("lafa", t)).toEqual(frameBadge("parity", t));
   });
 
   it("shows a label it does not know as recorded", () => {
@@ -195,6 +199,7 @@ describe("hasAnyProvenance", () => {
   });
 
   it("is true when any single field is populated", () => {
+    expect(hasAnyProvenance({ frame: "parity" })).toBe(true);
     expect(hasAnyProvenance({ frame: "lafa" })).toBe(true);
     expect(hasAnyProvenance({ frame_digest: "f-c353408429d4871b759c1072" })).toBe(true);
     expect(hasAnyProvenance({ temporal_window: "FINAL_227_230" })).toBe(true);

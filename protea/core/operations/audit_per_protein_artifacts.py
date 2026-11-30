@@ -19,7 +19,7 @@ simply asked a question whose answer was already known.
 namespace it cannot write faithfully, and the number that belongs in the pull
 request body is how often that happens on the real corpus. Most of it is
 readable TODAY, from artefacts already on the store, without re-running an
-evaluation: ``_run_cafa_per_protein.rows_from_sink`` never filtered on ground
+evaluation: ``_evaluate_prediction_set_per_protein.rows_from_sink`` never filtered on ground
 truth, so every stored ``per_protein.parquet`` carries one row per kernel array
 row with its ``n_gt_w``. The rows with ``n_gt_w <= 0`` are exactly the ones
 cafaeval kept in ``P`` and left out of the population it normalised by, and
@@ -39,8 +39,8 @@ exclusions is worse than none:
   mis-numbered file looks perfectly well formed.
 
 The exact upper bound needs a re-run, and a re-run reports it: every drop is a
-``run_cafa_evaluation.per_protein_grid_namespace_dropped`` event at error level
-carrying a ``code`` from ``_run_cafa_per_protein``, so counting refusals over a
+``evaluate_prediction_set.per_protein_grid_namespace_dropped`` event at error level
+carrying a ``code`` from ``_evaluate_prediction_set_per_protein``, so counting refusals over a
 re-run is a query against ``job_event`` and not a grep over prose.
 
 **Access.** The census calls ``exists``, and ``get`` on the legacy files when
@@ -71,8 +71,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult, ProteaPayload
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
-from protea.core.operations._run_cafa_per_protein import GRID_FILENAME
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_per_protein import GRID_FILENAME
 from protea.core.utils import contract_payload
 
 #: What exists today and cannot support a re-selected operating point.

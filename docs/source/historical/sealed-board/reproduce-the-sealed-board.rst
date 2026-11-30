@@ -74,7 +74,7 @@ The ordered path
 
 6. **Score with cafaeval on the sealed settings.** Generate the cross-OBO
    evaluation set with ``generate_evaluation_set`` and score the re-ranked
-   ``PredictionSet`` with ``run_cafa_evaluation``, using the board-faithful
+   ``PredictionSet`` with ``evaluate_prediction_set``, using the board-faithful
    recipe: band ``v227``, ``prop=fill``, ``norm=cafa``, ``no_orphans``,
    ``th_step=0.01``, ``max_terms=None``, the t0 IA file, the release
    terms-of-interest file, and ``-known`` on PK only. The exact job payloads,

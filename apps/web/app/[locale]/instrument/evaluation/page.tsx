@@ -491,7 +491,7 @@ function EvaluationSetCard({
 
           {/* Run evaluation */}
           <div className="space-y-3">
-            <p className="text-xs font-medium text-slate-500">{t("evaluationSetCard.runCafaEvaluator")}</p>
+            <p className="text-xs font-medium text-slate-500">{t("evaluationSetCard.runEvaluator")}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor={`eval-pred-set-${e.id}`} className={labelClass}>{t("evaluationSetCard.predictionSetLabel")}</label>
