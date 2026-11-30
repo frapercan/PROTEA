@@ -13,6 +13,17 @@ The laboratory's ``vectores_posterior``/``cortes_viterbi`` candidates, ported:
 - a protein's states are its candidates' active columns laid end to end
   (``ragged_index``), with the tables gathered onto them (``prepare``).
 
+A chunk is as wide as its widest protein, padded to the next width of the form
+16 k + 2 (``chunk_width``). The width enters every stride of the exact passes,
+and Triton compiles a kernel once per divisibility by 16 of each integer argument;
+each variant lays a tile out its own way (one, four or eight neighbouring states
+per thread), and the delete chain's scan adds in the order of that layout. With
+a width of 16 k + 2 every stride divides by 16 the same way in every chunk, so
+every chunk runs the same compiled passes and a protein's result does not depend
+on the proteins it is decoded with. Any fixed remainder would do; 2 gives the
+four-state layout, the fastest of the three on the desktop card (the decoder's
+complexity page).
+
 Pure PyTorch: the filter's kernels are imported where the filter runs.
 """
 
@@ -29,6 +40,8 @@ from protea.core.lexicon.model import CAND_KEEP, NEG, Lexicon, hit_costs_bits
 ALPHABET = "ACDEFGHIKLMNPQRSTVWY"
 #: The padding token of the laboratory's packs (``step54.PAD``).
 PAD = 20
+#: Every chunk's width is a multiple of 16 plus this remainder (see above).
+WIDTH_REMAINDER = 2
 #: Any other letter reads as the last amino acid, as the laboratory's packs do.
 LUT = np.full(256, 19, dtype=np.uint8)
 for _i, _a in enumerate(ALPHABET):
@@ -148,16 +161,24 @@ def trim(cand: torch.Tensor, cmask: torch.Tensor) -> tuple[torch.Tensor, torch.T
     return cand[:, :width], cmask[:, :width]
 
 
+def chunk_width(states: int) -> int:
+    """The width of a chunk whose widest protein has ``states`` states: 16 k + 2, at least that."""
+    return states + (WIDTH_REMAINDER - states) % 16
+
+
 @torch.no_grad()
 def ragged_index(
     lex: Lexicon, cand: torch.Tensor, cmask: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Per protein, its candidates' active columns end to end: theme, column, used, count."""
+    """Per protein, its candidates' active columns end to end: theme, column, used, count.
+
+    The states past a protein's own, up to the chunk's width, are unused padding.
+    """
     B, C = cand.shape
     dev = cand.device
     lens_c = torch.where(cmask, lex.length[cand], torch.zeros_like(cand))
     cms = lens_c.sum(1)
-    S = max(int(cms.max()), 1)
+    S = chunk_width(int(cms.max()))
     flat_len = lens_c.flatten()
     nz = flat_len > 0
     reps = flat_len[nz]
@@ -187,7 +208,9 @@ def prepare(lex: Lexicon, cand: torch.Tensor, cmask: torch.Tensor) -> dict[str, 
     """The tables gathered onto every protein's states, as the exact passes read them.
 
     E (B, 20, S), TR (B, 8, S) = mm, mi, md, me, ii, im, dd, dm, ENTW (B, S), COLF
-    (B, S), CMS (B,), GE (4,), LQ (20,), and the theme, column and used of every state.
+    (B, S), CMS (B,), GE (4,), LQ (20,), the theme, column and used of every state, and
+    the candidates themselves (``cand`` and ``cmask``, whose states lie end to end in
+    that order).
     """
     theme, colj, used, cms = ragged_index(lex, cand, cmask)
     E = lex.log_emissions[theme, colj].transpose(1, 2)
@@ -208,4 +231,6 @@ def prepare(lex: Lexicon, cand: torch.Tensor, cmask: torch.Tensor) -> dict[str, 
         "theme": theme,
         "colj": colj,
         "used": used,
+        "cand": cand,
+        "cmask": cmask,
     }

@@ -136,8 +136,9 @@ residues per second and its `placement` (the rule that chose it; a refinement al
 names its stretch and the rate the slices before it gave its length),
 `projection.hours` and `projection.ranges` (shards grouped in 50 projected minutes),
 also written as `ranges-<run>.txt`, one `FIRST LAST MINUTES` line per range. At the
-rates lexico-93k's shard records measured, the 16 slices take about 18 minutes, those
-between 1,000 and 4,000 residues 70 to 195 seconds each. The pilot
+rates lexico-93k's shard records measured (40 GB chunks), the 16 slices take about 18
+minutes, those between 1,000 and 4,000 residues 70 to 195 seconds each; at the 120 GB
+default (section 5) the slices above 1,200 residues take about half that. The pilot
 stops starting slices past its grid before it would pass the script's `STOP_AFTER`
 (6,600 s) and still writes its record (`stopped_for_time`), so it gets the cut jobs'
 two hours.
@@ -153,6 +154,15 @@ The ranges are the lines of `$SAMPLE/lexicon/lexico-93k/ranges-<run>.txt`: range
 line i + 1, `FIRST LAST MINUTES`. One job per range, every one on a B200 (the manifest
 refuses a cut under two kinds of card); a job stops before a shard it could not finish
 (exit 4): submit the same range again and it resumes.
+
+A job decodes in chunks of up to 120 GB of stored states (`CUT_BUDGET`), and the bytes
+do not depend on the budget. On the six trough slices of this sample (shards 516, 1033,
+1689, 1760, 1789 and 1799, 241 to 3,254 residues on average), job 3882907 (code
+`da5c1d7`) wrote the same tables at 40 and 120 GB, in 585 and 291 seconds (19,819 and
+39,809 residues per second): 1.02 and 1.04 times faster at 241 and 438 residues, 1.87 to
+2.23 times from 1,201 to 3,254, with 125 GB of the card at the peak. A cut keeps the
+code, and with it the budget, it started with: a range of a cut begun at 40 GB (this
+sample's lexico-93k cut, on code `84f99d7`) is resubmitted with that cut's `$CODE`.
 
 ```bash
 sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
