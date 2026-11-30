@@ -24,6 +24,7 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.cut_photo.build import channel_table_digest
 from protea.core.cut_photo.channels import (
     ANY_REFERENCE,
@@ -56,6 +57,7 @@ from protea.infrastructure.orm.models.annotation.evidence_channel import (
     EvidenceChannelEmptyGoRef,
     EvidenceChannelTable,
 )
+from tests.helpers.short_name_widening import widening_migration
 
 _MIGRATION = (
     Path(__file__).resolve().parents[1]
@@ -132,7 +134,8 @@ class TestThePartition:
     def test_the_descriptors_are_a_slug_and_a_sentence(self) -> None:
         names = channel_table_descriptors(channel_table_digest())
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", names["short_name"])
-        assert len(names["short_name"]) <= 64 and GOREF_LIST_READ_ON in names["short_name"]
+        assert len(names["short_name"]) <= SHORT_NAME_MAX
+        assert GOREF_LIST_READ_ON in names["short_name"]
         assert names["description"].endswith(f"{len(channel_rows())} rows.")
 
 
@@ -145,12 +148,15 @@ class TestTheMigration:
         migration = _migration()
         for name in (
             "CHANNEL_CHECK",
-            "SHORT_NAME_CHECK",
             "TABLE_CHECK",
             "REFERENCE_CLASS_FUNCTION",
             "CHANNEL_FUNCTION",
         ):
             assert _squash(getattr(migration, name)) == _squash(getattr(model, name)), name
+        # The short name's check at 64 characters, until the widening migration.
+        widening = widening_migration()
+        assert migration.SHORT_NAME_CHECK == widening.PREVIOUS_SHORT_NAME_CHECK
+        assert model.SHORT_NAME_CHECK == widening.SHORT_NAME_CHECK
 
     def test_it_seeds_the_partition_its_digest_names(self) -> None:
         migration = _migration()

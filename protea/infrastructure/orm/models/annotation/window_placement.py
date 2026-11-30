@@ -33,11 +33,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from protea.core.contracts.short_name import SHORT_NAME_CHECK, SHORT_NAME_MAX
 from protea.infrastructure.orm.base import Base
-from protea.infrastructure.orm.models.annotation.cut_photo import (
-    DESCRIPTIONS_CHECK,
-    SHORT_NAME_CHECK,
-)
+from protea.infrastructure.orm.models.annotation.cut_photo import DESCRIPTIONS_CHECK
 
 #: The rules a placement can be read by. One so far; a second one is a new row of
 #: this vocabulary and a new placement, never a rewrite of the rows already written.
@@ -95,7 +93,7 @@ class WindowPlacement(Base):
     targets_with_hit: Mapped[int] = mapped_column(Integer, nullable=False)
     targets_without_homolog: Mapped[int] = mapped_column(Integer, nullable=False)
     #: ADR-D58, derived from the window and its cuts, never typed.
-    short_name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    short_name: Mapped[str] = mapped_column(String(SHORT_NAME_MAX), nullable=False, unique=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     code_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)
     job_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 from protea.core import own_encoder
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.embedding_identity import derive_embedding_config_id, recipe_of
 from protea.core.operations._bank_population import population_gaps
 from protea.core.source_guards import SourceGuardError
@@ -249,8 +250,8 @@ def descriptors(manifest: dict[str, Any]) -> tuple[str, str]:
     slug = _model_slug(model)
     cuts = sorted(int(p["cut_release"]) for p in manifest["photos"])
     short = f"bank-{slug}-cuts-{'-'.join(map(str, cuts))}"
-    if len(short) > 64:
-        short = f"bank-{slug}-cuts-{cuts[0]}-to-{cuts[-1]}"[:64]
+    if len(short) > SHORT_NAME_MAX:
+        short = f"bank-{slug}-cuts-{cuts[0]}-to-{cuts[-1]}"[:SHORT_NAME_MAX]
     if recipe.get("model_backend") == OWN_ENCODER_BACKEND:
         return short, _own_encoder_description(manifest, cuts)
     software = manifest["software"]

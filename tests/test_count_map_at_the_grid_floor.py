@@ -19,6 +19,7 @@ import pytest
 import scipy.sparse as sp
 from pydantic import ValidationError
 
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.count_map import reading
 from protea.core.count_map.fit import unit_counts
 from protea.core.count_map.inputs import Columns, Who, aspect_problem
@@ -273,11 +274,17 @@ def test_each_variant_is_a_method_of_its_own_and_the_default_keeps_its_spec() ->
 
 
 def test_a_short_name_too_long_for_a_method_is_refused_before_anything_runs() -> None:
-    op.refuse_a_name_too_long(_sources(), _payload(top=None, exclusion="accession"))
-    with pytest.raises(op.CountMapRefused, match="longer than 64"):
-        op.refuse_a_name_too_long(
-            _sources(lexicon="lexico-final-b"), _payload(top=None, exclusion="accession")
-        )
+    """A count map's code carries its lexicon's name, which is data, so the limit cannot hold
+    every map by construction: the two lexicons the store keeps (ADR-D63) fit, at every
+    variant, and a lexicon named one character too long for the limit is refused."""
+    longest = _payload(top=None, exclusion="accession")
+    for lexicon in ("lexico-93k", "lexico-final"):
+        op.refuse_a_name_too_long(_sources(lexicon=lexicon), longest)
+    # The short name is the code and "-211"; the code without its lexicon's name is fixed.
+    fixed = len(op.method_code(_sources(lexicon=""), longest)) + len("-211")
+    op.refuse_a_name_too_long(_sources(lexicon="x" * (SHORT_NAME_MAX - fixed)), longest)
+    with pytest.raises(op.CountMapRefused, match=f"longer than {SHORT_NAME_MAX}"):
+        op.refuse_a_name_too_long(_sources(lexicon="x" * (SHORT_NAME_MAX - fixed + 1)), longest)
 
 
 def test_the_depth_written_is_three_times_top_or_the_most_rows_a_target_got() -> None:

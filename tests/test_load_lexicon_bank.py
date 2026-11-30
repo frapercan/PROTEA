@@ -25,6 +25,7 @@ from protea.core.operations import load_lexicon_bank as loader
 from protea.core.operations.load_lexicon_bank import LexiconBankRefused, LoadLexiconBankOperation
 from protea.infrastructure.orm.models.embedding.lexicon_bank import LexiconBank
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
+from tests.helpers.short_name_widening import widening_migration
 from tests.test_lexicon_bank_build import fake_decoder  # noqa: F401
 from tests.test_load_cut_photo import _load, build_photo, pg_session  # noqa: F401
 
@@ -201,8 +202,10 @@ def test_the_migration_freezes_the_models_checks_and_creates_every_column() -> N
     spec.loader.exec_module(migration)
     for name in ("DIGESTS_CHECK", "COUNTS_CHECK"):
         assert getattr(migration, name) == getattr(model, name), name
-    for name in ("SHORT_NAME_CHECK", "DESCRIPTIONS_CHECK"):
-        assert getattr(migration, name) == getattr(cut_photo, name), name
+    assert migration.DESCRIPTIONS_CHECK == cut_photo.DESCRIPTIONS_CHECK
+    widening = widening_migration()
+    assert migration.SHORT_NAME_CHECK == widening.PREVIOUS_SHORT_NAME_CHECK
+    assert model.SHORT_NAME_CHECK == widening.SHORT_NAME_CHECK
     assert (migration.revision, migration.down_revision) == ("e7c4a9b2d5f1", "c3a9e7d1f5b2")
     source = _MIGRATION.read_text(encoding="utf-8")
     for column in LexiconBank.__table__.columns:

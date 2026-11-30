@@ -82,6 +82,7 @@ from protea.infrastructure.orm.models.protein.swissprot_release import (
     SwissProtRelease,
 )
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
+from tests.helpers.short_name_widening import widening_migration
 
 CUT = 211
 CUT_DATE = date(2022, 9, 16)
@@ -461,8 +462,12 @@ class TestProgress:
 class TestTheSchema:
     def test_the_model_and_the_migrations_declare_the_same_checks(self) -> None:
         photo, members = _migration(), _migration(_MEMBERS_MIGRATION)
-        for name in ("SHORT_NAME_CHECK", "DIGESTS_CHECK"):
-            assert getattr(photo, name) == getattr(model, name), name
+        assert photo.DIGESTS_CHECK == model.DIGESTS_CHECK
+        # The photo migration installed the short name's check at 64 characters, which the
+        # widening migration restores on its downgrade; the model declares what it installs.
+        widening = widening_migration()
+        assert photo.SHORT_NAME_CHECK == widening.PREVIOUS_SHORT_NAME_CHECK
+        assert model.SHORT_NAME_CHECK == widening.SHORT_NAME_CHECK
         for name in ("MEMBER_SETS_CHECK", "NEIGHBOUR_ALONE_CHECK", "DESCRIPTIONS_CHECK"):
             assert getattr(members, name) == getattr(model, name), name
         assert _migration(_KIND_MIGRATION).KIND_CHECK == model.KIND_CHECK

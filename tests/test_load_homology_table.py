@@ -26,6 +26,7 @@ from protea.core.operations.load_homology_table import (
     table_keys_for,
 )
 from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
+from tests.helpers.short_name_widening import widening_migration
 from tests.test_load_cut_photo import _load, build_photo, pg_session  # noqa: F401
 
 _MIGRATION = (
@@ -149,8 +150,11 @@ class TestTheSchema:
         assert spec is not None and spec.loader is not None
         migration = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migration)
-        for name in ("DIGESTS_CHECK", "COUNTS_CHECK", "SHORT_NAME_CHECK", "DESCRIPTIONS_CHECK"):
+        for name in ("DIGESTS_CHECK", "COUNTS_CHECK", "DESCRIPTIONS_CHECK"):
             assert getattr(migration, name) == getattr(model, name), name
+        widening = widening_migration()
+        assert migration.SHORT_NAME_CHECK == widening.PREVIOUS_SHORT_NAME_CHECK
+        assert model.SHORT_NAME_CHECK == widening.SHORT_NAME_CHECK
         assert (migration.revision, migration.down_revision) == ("c7d2e4f9a1b3", "e5b1c9d3a7f2")
         source = _MIGRATION.read_text(encoding="utf-8")
         for column in HomologyTable.__table__.columns:

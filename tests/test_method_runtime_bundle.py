@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from protea.core.contracts.method import Family
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.method_runtime import bundle as mb
 from protea.core.method_runtime.contract import CONTRACT_VERSION, BundleRefused, revision_seal
@@ -337,7 +338,9 @@ def test_every_declared_method_can_be_built_and_named() -> None:
     for code, declared in DECLARED.items():
         assert declared.code == code and code.endswith("-container")
         assert Family(declared.family)
-        assert len(f"{code}-211") <= 64, "the method's short name holds its code and cut"
+        assert len(f"{code}-211") <= SHORT_NAME_MAX, (
+            "the method's short name holds its code and cut"
+        )
         assert declared.device in RESOURCES
         for item in declared.inputs:
             assert mb.checked_path(item.path) == item.path and item.about

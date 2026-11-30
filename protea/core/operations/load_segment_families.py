@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.file_stage import file_sha256
 from protea.core.operations._bank_population import loaded_photos
 from protea.core.segment_families.build import SCOPES
@@ -178,7 +179,7 @@ def descriptors(manifest: dict[str, Any]) -> tuple[str, str]:
         "of two or more cores"
         for s in SCOPES
     )
-    return f"families-{name}-{cut}"[:64], (
+    return f"families-{name}-{cut}"[:SHORT_NAME_MAX], (
         f"The segment families of cut {cut} under {name} (ADR-D65): the cores of the lexicon's "
         f"segments of the photo's {prepare['donor_sequences']:,} donor sequences (truth members) "
         f"and {prepare['target_sequences']:,} target sequences (other superset members), "

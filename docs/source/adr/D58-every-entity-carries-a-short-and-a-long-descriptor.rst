@@ -167,9 +167,10 @@ Three entities sit on the line and are decided here:
 Decision 2: the short descriptor is a name, which means unique and stable
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``short_name`` is a lowercase slug, at most 64 characters, matching
-``[a-z0-9][a-z0-9-]*``, **UNIQUE per table and never rewritten once a row
-exists**. A label that can change is not a name: the point of it is to replace
+``short_name`` is a lowercase slug, at most 77 characters (amended 2026-11-30: it
+was 64; the limit is the longest short name the platform derives, see the note on
+the limit below), matching ``[a-z0-9][a-z0-9-]*``, **UNIQUE per table and never
+rewritten once a row exists**. A label that can change is not a name: the point of it is to replace
 the uuid in a sentence, a commit message and a conversation six months later,
 and a mutable label makes two sentences about the same row look like sentences
 about two rows.
@@ -346,3 +347,34 @@ example ``top-hit-211-reviewed-experimental-truth-container`` and
 as every method's at that cut does. Each is its own method, with its own bundle and its
 own parity with the native set it reproduces. An arm whose native code no other arm
 shares keeps the native code plus ``-container``.
+
+Note (2026-11-30): the limit is the longest short name the platform derives
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Decision 2 gave a short name at most 64 characters, a round number that no derivation
+set. On 2026-11-30 the author decided that a name says what a thing is and never carries
+the name of a competition (PROTEA #1372), so a method on the own-graph frame takes the
+marker ``-own-graph``, five characters longer than the one it replaced. At 64 characters
+that would have refused seven of the thirty own annotations channel sets (four before)
+and five count map variants over the two lexicons the store keeps, the ladder's arms
+among them. The author widened the limit rather than shorten the names ("lo justo, unos
+80"): **the limit is the longest short name the platform derives, and no more.**
+
+That name is ``own-annotations-phylogenetic-orthology-reviewed-field-signature-own-graph-227``,
+77 characters: the own annotations method of the channel set phylogenetic, orthology,
+reviewed field and signature, on a window of the own-graph frame, at a cut of three
+digits, as every cut a photo has. So the limit is 77, held by one constant,
+``SHORT_NAME_MAX`` in ``protea.core.contracts.short_name``, which every check reads: the
+width of every ``short_name`` column and of ``method.code``, the check constraints that
+close a short name, the method contract's rule for a code (restated there, since the
+contract imports nothing outside the standard library, and held equal by a test), and
+the operations that refuse a name before they run or cut one to fit. Migration
+``6b1e4d8a2f57`` widened the columns and replaced the checks; it changes the catalog
+only, and no stored name was rewritten. A name a loader cut to 64 characters before keeps
+that spelling; a name derived after the migration is cut, if at all, at 77.
+
+``tests/test_the_short_name_holds_every_derived_name.py`` derives every short name the
+platform makes, each family at its widest input, and fails when one does not fit. A name
+that carries data can still pass the limit, and is handled where it is made: a count map
+whose lexicon's name is too long is refused before it runs, and a bank's loader cuts its
+name to the limit.

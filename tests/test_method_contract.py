@@ -42,6 +42,7 @@ from protea.core.contracts.method import (
     derive_method_id,
     row_reference,
 )
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 
 _SNAPSHOT = uuid.UUID("6b78af68-eb01-477e-a599-fcde11ff0135")
 _WEIGHTS = uuid.UUID("0f6e2c2a-6c8e-4a55-9e7b-3e5c9d1a2b3c")
@@ -215,7 +216,7 @@ def test_a_value_with_no_single_json_spelling_is_refused(recipe: dict[Any, Any])
     [
         {"code": "Knn Ankh"},
         {"code": ""},
-        {"code": "x" * 65},
+        {"code": "x" * (SHORT_NAME_MAX + 1)},
         {"family": "arm"},
         {"runtime": "docker"},
         {"explains": 1},
@@ -244,6 +245,18 @@ def test_a_value_with_no_single_json_spelling_is_refused(recipe: dict[Any, Any])
 def test_a_spec_that_declares_something_impossible_is_refused(change: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         _spec(**change)
+
+
+def test_a_code_is_held_to_adr_d58s_limit_and_a_pin_role_to_its_column() -> None:
+    """The contract restates ``SHORT_NAME_MAX`` (it imports nothing outside the standard
+    library), so the two are held equal here: a code of the limit's length is admitted and
+    one character more is refused. A pin's role keeps the width of ``method_pin.role``."""
+    assert _spec(code="x" * SHORT_NAME_MAX).code == "x" * SHORT_NAME_MAX
+    with pytest.raises(ValueError, match=f"at most {SHORT_NAME_MAX} characters"):
+        _spec(code="x" * (SHORT_NAME_MAX + 1))
+    assert Pin("r" * 64, _PLM_SHA).role == "r" * 64
+    with pytest.raises(ValueError, match="at most 64 characters"):
+        Pin("r" * 65, _PLM_SHA)
 
 
 class TestThePartsRefuseOnTheirOwn:

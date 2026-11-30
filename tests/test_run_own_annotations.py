@@ -25,6 +25,7 @@ from protea.core._binding_rule import DESCENDANTS_STEP
 from protea.core._evaluation_graph import _load_parents_by_go_id
 from protea.core._lafa_frame_data import EndOntology
 from protea.core.code_revision import code_revision
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.marks import MARK_RELEASE
 from protea.core.method_seal import method_identity
 from protea.core.operations import run_own_annotations as op
@@ -237,36 +238,61 @@ def test_the_channels_are_own_channels_once_and_every_one_is_the_unset_rule() ->
             )
 
 
-def test_a_channel_set_whose_method_cannot_be_named_is_refused_before_it_runs() -> None:
+_WINDOW = "4228a366-3dc4-4c30-b4a4-287482a59edf"
+#: Every channel set short of all the own channels (which is the unset field), by size.
+_CHANNEL_SETS = [
+    channels
+    for size in range(1, len(op.OWN_CHANNELS))
+    for channels in itertools.combinations(op.OWN_CHANNELS, size)
+]
+
+
+def test_every_channel_set_has_a_method_and_none_is_refused_for_its_length() -> None:
     """Every set the payload admits has a method on either frame, at the latest cut a photo has.
 
     The method row is made from the spec (``ensure_method``), whose short name is the
-    code and the cut in at most 64 characters (ADR-D58): a set that passed the payload
-    and failed there would have read its window for nothing.
+    code and the cut, held to ADR-D58's limit; the limit holds every set (the author,
+    2026-11-30), so the payload refuses none for its length, and none that passed it
+    could fail there after reading its window for nothing.
     """
-    window = "4228a366-3dc4-4c30-b4a4-287482a59edf"
     photo = SimpleNamespace(
         id=uuid.uuid4(),
         cut_release=MARK_RELEASE,
         ontology_snapshot_id=uuid.uuid4(),
         manifest_sha256="a" * 64,
     )
+    assert len(_CHANNEL_SETS) == 30
+    for channels in _CHANNEL_SETS:
+        for profile in (None, "own_graph"):
+            spec = op.method_spec(photo, profile, channels)  # type: ignore[arg-type]
+            assert len(method_short_name(spec)) <= SHORT_NAME_MAX
+        payload = {"evaluation_set_id": _WINDOW, "evidence_channels": list(channels)}
+        assert op.RunOwnAnnotationsPayload.model_validate(payload).evidence_channels
+
+
+def test_a_channel_set_past_the_limit_is_refused_before_it_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusal stays for a set that would not fit, a channel added later for one: under a
+    limit one character short of the longest set's short name, that set alone is refused."""
+    longest = {
+        channels: max(
+            len(f"{op.method_code(frame, channels)}-{MARK_RELEASE}") for frame in (False, True)
+        )
+        for channels in _CHANNEL_SETS
+    }
+    limit = max(longest.values()) - 1
+    monkeypatch.setattr(op, "SHORT_NAME_MAX", limit)
     refused = []
-    for size in range(1, len(op.OWN_CHANNELS)):
-        for channels in itertools.combinations(op.OWN_CHANNELS, size):
-            payload = {"evaluation_set_id": window, "evidence_channels": list(channels)}
-            try:
-                for profile in (None, "own_graph"):
-                    spec = op.method_spec(photo, profile, channels)  # type: ignore[arg-type]
-                    method_short_name(spec)
-            except ValueError:
-                refused.append(channels)
-                with pytest.raises(ValidationError, match="too long for ADR-D58"):
-                    op.RunOwnAnnotationsPayload.model_validate(payload)
-            else:
+    for channels, length in longest.items():
+        payload = {"evaluation_set_id": _WINDOW, "evidence_channels": list(channels)}
+        if length > limit:
+            refused.append(channels)
+            with pytest.raises(ValidationError, match="too long for ADR-D58"):
                 op.RunOwnAnnotationsPayload.model_validate(payload)
-    # Two sets fail on every frame and two more on LAFA's alone: six methods, four sets.
-    assert len(refused) == 4
+        else:
+            op.RunOwnAnnotationsPayload.model_validate(payload)
+    assert refused
 
 
 def test_unset_channels_keep_the_method_and_a_channel_set_is_a_method_of_its_own() -> None:
