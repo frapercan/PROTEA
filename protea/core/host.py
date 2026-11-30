@@ -5,7 +5,7 @@ Phase 3 of ADR-D60 (the executor rules) made this the only definition. Before,
 events and the laboratory method runner used another source, so a job and its
 own batches could disagree about where they ran. Now ``job.started`` (through
 :func:`protea.core.provenance.where_it_runs`), every child event of a queue
-consumer, ``capture_provenance`` and ``run_lab_method`` all read
+consumer, ``capture_provenance`` and ``run_method`` all read
 :func:`compute_host`. It lives in core, a leaf module, because core records it
 and must not import the queue layer.
 

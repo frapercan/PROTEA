@@ -1,8 +1,8 @@
 """One guard for the GPU node's card, shared by the operations that hold it for long.
 
 ``compute_embeddings``, ``encode_residue_vocabulary`` and ``encode_residue_sparse`` dispatch
-batches to ``protea.embeddings.batch``, which one card consumes, and ``run_lab_method`` runs a
-method's container on the same card for hours (ADR-D53). Before this module only
+batches to ``protea.embeddings.batch``, which one card consumes, and ``run_method`` (once
+``run_lab_method``) runs a method's container on the same card for hours (ADR-D53, ADR-D70). Before this module only
 ``compute_embeddings`` checked whether the card was busy, and only against other
 ``compute_embeddings`` jobs in RUNNING: a residue pass was invisible to it, and a second
 residue pass could be queued behind a first with nothing in the way, interleaving two passes
@@ -22,7 +22,7 @@ the job table says on its own:
   total AND it received an event within the reaper's liveness window; one with no event
   for that long is dead, as is one whose batches were discarded before #1095. A method run
   has no total, so a reaped one holds nothing here; a container its dead worker left
-  running shows only in the card's free memory, which ``run_lab_method`` still reads, and
+  running shows only in the card's free memory, which ``run_method`` still reads, and
   the job's retry removes it by name before it starts again.
 
 The guard reads only the database. It does not ask the broker how many batches are
@@ -51,11 +51,14 @@ from protea.core.utils import utcnow
 from protea.infrastructure.orm.models.job import Job
 
 #: The operations that hold the node's card while they are in flight: the three coordinators
-#: whose batches go to ``protea.embeddings.batch``, and the method runs on ``protea.methods``.
+#: whose batches go to ``protea.embeddings.batch``, and the method runs on ``protea.methods``,
+#: under the name a run is stored with (``run_lab_method`` is ``run_method``'s old name). Every
+#: method run counts, on the card or not: the job table does not say which device it declared.
 CARD_HOLDING_OPERATIONS: tuple[str, ...] = (
     "compute_embeddings",
     "encode_residue_vocabulary",
     "encode_residue_sparse",
+    "run_method",
     "run_lab_method",
 )
 

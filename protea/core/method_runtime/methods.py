@@ -9,26 +9,53 @@ AN IMAGE-RUN METHOD IS A METHOD OF ITS OWN. Its spec's runtime is ``container``,
 id differs from the native method it reproduces, and its code differs too: the
 platform's short name is the code and the instance release, unique among methods
 (ADR-D58), so the code that runs a native method's outputs through the image ends in
-``-container``. ``check_method_parity`` (route step B2) compares the two sets.
+``-container``. A declaration names the native code it reproduces (``native_code``),
+and ``check_method_parity`` (:mod:`.parity`) compares the two sets.
+
+THE DONORS GO IN THE CODE. A native homology transfer keeps its donors in its set's
+receipt, so the ladder's arms that differ only in their donors share one native code at
+one cut. Through the image the donors are in the bundle, so each such arm is a method of
+its own and needs a code of its own (the author's decision on the ADR-D58 question,
+2026-11-30): every arm that shares a native code with another arm is named by what its
+donors are, ``<rule>-<cut>-<who donates>-<evidence>-container``: the native rule
+(the native code without ``homology-``), the knowledge cut the donor set is taken at,
+the donors by their breadth (``experimental``, ``experimental-or-reviewed``,
+``plus-curated-inference``, ``every-member``) or ``reviewed-experimental`` (the members
+both reviewed and experimental), and the evidence channels they donate through
+(``truth``, the experimental evidence codes; ``recipe``, the five recipe channels; or one
+channel), as in ``top-hit-211-reviewed-experimental-truth-container``. Its declaration
+states those donors (:class:`DeclaredDonors`). An arm whose native code no other arm
+shares keeps the native code plus ``-container``: every native code says what its method
+is (the author, 2026-11-30; the codes it replaced are in :mod:`protea.core.earlier_names`).
+:func:`image_declaration` finds the image-run method of a native code and its donors.
 
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
-aspect and the score. Each query's rows depend on that query alone. This revision
-declares no predict path yet: route step B2 adds them for rungs 0, 1, 2a and 2b, over
-the same pure functions their native operations call.
+aspect and the score. Each query's rows depend on that query alone. Each method's
+predict path reads its bundle's files and calls the one apply its native operation
+calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
+annotations (:mod:`.own_annotations`), and the homology transfer's votes
+(:mod:`.homology_transfer`).
 
-Standard library only.
+THE RESOURCES a method declares are what ``run_method`` gives its container: the
+device, the memory ceiling, and on the card the free memory it waits for. They are
+ceilings set per method, to be replaced by the peaks a run measures.
+
+Standard library only, but for the predict paths' parquet files (pyarrow, which the
+image installs).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
+from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
 from protea.core.method_runtime.contract import BundleRefused
 
 #: One row of a prediction: the protein, the GO id, its aspect and the score.
@@ -49,6 +76,24 @@ class DeclaredInput:
 
 
 @dataclass(frozen=True)
+class DeclaredDonors:
+    """The donors an image-run arm's code names: the cut, the donor set's rule, the channels.
+
+    ``cut_release`` is the knowledge cut the donors are taken at (the photo of the donor
+    set, or the photo every member belongs to); ``any_of`` and ``all_of`` are the flag
+    rule of the donor set (a declared set of the photo's members,
+    ``protea.core.cut_photo.members.FlagRule``), both empty for every member, that is, no
+    donor set; ``channels`` are the evidence channels the donor policy admits. Kept as
+    sets, so two spellings of one rule are one rule.
+    """
+
+    cut_release: int
+    any_of: frozenset[str] = field(default_factory=frozenset)
+    all_of: frozenset[str] = field(default_factory=frozenset)
+    channels: frozenset[str] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True)
 class MethodDeclaration:
     """What the runtime says about one method code (see the module docstring)."""
 
@@ -58,6 +103,27 @@ class MethodDeclaration:
     device: Device
     inputs: tuple[DeclaredInput, ...]
     predict: Predictor | None = None
+    #: The container's memory ceiling, in GB.
+    memory_gb: int = 4
+    #: On the card, the free memory the run waits for, in MiB; None on the processor.
+    min_free_card_mib: int | None = None
+    #: The native method code this image-run method reproduces; the code without
+    #: ``-container`` when not given.
+    native_code: str | None = None
+    #: The donors its code names, for an arm that shares its native code with others.
+    donors: DeclaredDonors | None = None
+
+    @property
+    def reproduces(self) -> str:
+        """The native method code this image-run method reproduces."""
+        return self.native_code or self.code.removesuffix("-container")
+
+    def resources(self) -> dict[str, object]:
+        """The ``resources`` block of the ``describe`` document."""
+        found: dict[str, object] = {"device": self.device, "memory_gb": self.memory_gb}
+        if self.min_free_card_mib is not None:
+            found["min_free_card_mib"] = self.min_free_card_mib
+        return found
 
     def document(self) -> dict[str, object]:
         """The method's part of the ``describe`` document."""
@@ -69,18 +135,63 @@ class MethodDeclaration:
                 "explains": self.explains,
             },
             "inputs": [{"path": i.path, "about": i.about} for i in self.inputs],
-            "resources": {"device": self.device},
+            "resources": self.resources(),
         }
 
 
 #: Rung 0's bundle: the count table its native operation writes as the set's evidence.
 _TERM_FREQUENCY_TABLE = DeclaredInput(
-    path="term-frequency.parquet",
+    path=term_frequency.COUNT_TABLE,
     about=(
         "The count table of term frequency at the instance cut, as run_term_frequency "
         "writes it for a window that starts there (the set's evidence artifact): per "
         "counted term its GO id, aspect, proteins, the aspect's denominator and its score. "
         "Every query receives each term that has a score."
+    ),
+)
+
+#: Rung 1's bundle: the targets' own terms, as its native operation writes them.
+_OWN_TERMS_TABLE = DeclaredInput(
+    path=own_annotations.OWN_TERMS_TABLE,
+    about=(
+        "Per target of the window the bundle was built for, every term run_own_annotations "
+        "writes for it (its reconciled own non-experimental terms at t0 in the admitted "
+        "channels, roots, denials and terms the window's pivot lacks out), with its aspect, "
+        "the codes of the direct annotations that imply it and its channel mask. A query "
+        "receives its own terms, each scored 1; a query the table does not name, none."
+    ),
+)
+
+#: Rungs 2a and 2b's bundle: what the native operation gathers at the cut for its targets.
+_TRANSFER_INPUTS = (
+    DeclaredInput(
+        path=homology_transfer.RULE_FILE,
+        about=(
+            "The rule and its variants (rule, identity, denominator, multiplicity, hit_cap), "
+            "the self exclusion and, as a record, the donor policy the donors were admitted by."
+        ),
+    ),
+    DeclaredInput(
+        path=homology_transfer.HITS_FILE,
+        about=(
+            "Each target sequence's hits of the cut's homology table, the first hit_cap by "
+            "bit score when the rule caps them: query and target md5, fident, alnlen, evalue "
+            "and bits."
+        ),
+    ),
+    DeclaredInput(
+        path=homology_transfer.DONORS_FILE,
+        about=(
+            "Each admitted donor's state at t0 by the sequence it donates through: md5, "
+            "accession, GO id and aspect, roots out; a donor with no state is not listed."
+        ),
+    ),
+    DeclaredInput(
+        path=homology_transfer.SEQUENCES_FILE,
+        about=(
+            "Per sequence the transfer reads, its length when the rule reads global identity "
+            "and its self score when the rule weighs by bit score."
+        ),
     ),
 )
 
@@ -93,10 +204,97 @@ def _term_frequency(native_code: str) -> MethodDeclaration:
         explains=False,
         device="cpu",
         inputs=(_TERM_FREQUENCY_TABLE,),
+        predict=term_frequency.predict,
+        memory_gb=4,
+        native_code=native_code,
     )
 
 
-#: Every method this revision's runtime declares, by code.
+def _own_annotations(native_code: str) -> MethodDeclaration:
+    """Rung 1 through the image: the targets' own terms, read by accession."""
+    return MethodDeclaration(
+        code=f"{native_code}-container",
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=(_OWN_TERMS_TABLE,),
+        predict=own_annotations.predict,
+        memory_gb=4,
+        native_code=native_code,
+    )
+
+
+def _homology_transfer(
+    native_code: str, named: str | None = None, donors: DeclaredDonors | None = None
+) -> MethodDeclaration:
+    """Rungs 2a and 2b through the image: the native rule over the gathered hits and donors.
+
+    ``named`` and ``donors`` name an arm that shares its native code with others: its
+    code is ``named``, which says what its donors are, plus ``-container``.
+    """
+    return MethodDeclaration(
+        code=f"{named or native_code}-container",
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=_TRANSFER_INPUTS,
+        predict=partial(homology_transfer.predict, native_code=native_code),
+        memory_gb=8,
+        native_code=native_code,
+        donors=donors,
+    )
+
+
+#: The knowledge cut the ladder's toy windows open at, where each arm's donors are taken.
+_DONOR_CUT = 211
+#: The five recipe channels (design-final 4.2) in the order of
+#: ``protea.core.cut_photo.channels.CHANNELS``, and each one's word in a code (the words the
+#: own-annotation codes use; the truth channel is the experimental evidence codes).
+_RECIPE_CHANNELS: tuple[str, ...] = (
+    "truth",
+    "curated",
+    "phylogenetic",
+    "orthology_electronic",
+    "reviewed_field_electronic",
+)
+_CHANNEL_WORDS: Mapping[str, str] = MappingProxyType(
+    {
+        "truth": "truth",
+        "curated": "curated",
+        "phylogenetic": "phylogenetic",
+        "orthology_electronic": "orthology",
+        "reviewed_field_electronic": "reviewed-field",
+    }
+)
+#: Who donates, by the flag rule of the donor set (any_of, all_of): the members both
+#: reviewed and experimental, and the donor pool's breadth levels; every member is no set.
+_WHO_DONATES: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingProxyType(
+    {
+        "reviewed-experimental": (frozenset(), frozenset({"truth", "superset"})),
+        "experimental": (frozenset({"truth"}), frozenset()),
+        "experimental-or-reviewed": (frozenset({"truth", "superset"}), frozenset()),
+        "plus-curated-inference": (frozenset({"truth", "superset", "curated"}), frozenset()),
+        "every-member": (frozenset(), frozenset()),
+    }
+)
+
+
+def _named_by_donors(native_code: str, who: str, channels: tuple[str, ...]) -> MethodDeclaration:
+    """An arm that shares its native code: ``<rule>-<cut>-<who donates>-<evidence>-container``."""
+    any_of, all_of = _WHO_DONATES[who]
+    evidence = "recipe" if channels == _RECIPE_CHANNELS else _CHANNEL_WORDS[channels[0]]
+    rule = native_code.removeprefix("homology-")
+    donors = DeclaredDonors(_DONOR_CUT, any_of, all_of, frozenset(channels))
+    return _homology_transfer(native_code, f"{rule}-{_DONOR_CUT}-{who}-{evidence}", donors)
+
+
+_TOP_HIT = "homology-top-hit"
+#: The S2 rule of the ladder (the bit score and global identity vote, any-aspect denominator).
+_S2 = "homology-bits-identity"
+
+#: Every method this revision's runtime declares, by code: the native arms of rungs 0,
+#: 1, 2a and 2b that the toy windows of the ladder read, each through the image. The arms
+#: of the top hit and of S2 differ in their donors, so each is named by what they are.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -104,9 +302,48 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             _term_frequency("term-frequency-direct-reviewed-experimental"),
             _term_frequency("term-frequency-propagated-reviewed-experimental"),
             _term_frequency("term-frequency-propagated-experimental"),
+            _own_annotations("own-annotations-nonexp-own-graph"),
+            _own_annotations("own-annotations-recipe-channels-own-graph"),
+            _named_by_donors(_TOP_HIT, "reviewed-experimental", ("truth",)),
+            _named_by_donors(_TOP_HIT, "experimental", ("truth",)),
+            _homology_transfer("homology-bits"),
+            _named_by_donors(_S2, "experimental", ("truth",)),
+            *(
+                _named_by_donors(_S2, who, _RECIPE_CHANNELS)
+                for who in (
+                    "experimental",
+                    "experimental-or-reviewed",
+                    "plus-curated-inference",
+                    "every-member",
+                )
+            ),
+            *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
+            _homology_transfer("homology-bits-identity-same-aspect"),
+            _homology_transfer("homology-bits-identity-top-100"),
         )
     }
 )
+
+
+def image_declaration(native_code: str, donors: DeclaredDonors | None) -> MethodDeclaration:
+    """The image-run method of a native code and the donors a native set read.
+
+    A native code whose arms differ in their donors has one image-run method per donors
+    (the module docstring), and ``donors`` picks it; any other has one, whatever the
+    donors. Refused when this revision declares none, or none names these donors.
+    """
+    candidates = [d for d in DECLARED.values() if d.reproduces == native_code]
+    plain = [d for d in candidates if d.donors is None]
+    if len(plain) == 1 and len(candidates) == 1:
+        return plain[0]
+    named = [d for d in candidates if d.donors is not None and d.donors == donors]
+    if len(named) != 1:
+        raise BundleRefused(
+            f"this revision's runtime declares {sorted(d.code for d in candidates)} for the "
+            f"native code {native_code!r}, and none of them names the donors {donors}: a code "
+            "names its donors when its native code's arms differ in them"
+        )
+    return named[0]
 
 
 def declaration(code: str) -> MethodDeclaration:
@@ -121,10 +358,12 @@ def declaration(code: str) -> MethodDeclaration:
 
 __all__ = [
     "DECLARED",
+    "DeclaredDonors",
     "DeclaredInput",
     "Device",
     "MethodDeclaration",
     "PredictionRow",
     "Predictor",
     "declaration",
+    "image_declaration",
 ]

@@ -44,7 +44,7 @@ import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from protea.core.file_stage import environment, file_sha256, read_record, write_record
 from protea.core.method_runtime.contract import (
@@ -53,7 +53,11 @@ from protea.core.method_runtime.contract import (
     BundleRefused,
     revision_seal,
 )
-from protea.core.method_runtime.methods import MethodDeclaration
+
+if TYPE_CHECKING:
+    # A declaration's predict path reads its bundle's files by the names this module
+    # gives them, so the declarations import this module, never the other way round.
+    from protea.core.method_runtime.methods import MethodDeclaration
 
 #: The inputs manifest's name in the folder ``build`` reads.
 INPUTS_MANIFEST = "manifest.json"

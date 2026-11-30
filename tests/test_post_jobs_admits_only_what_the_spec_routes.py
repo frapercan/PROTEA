@@ -122,7 +122,7 @@ def test_a_message_stage_or_a_write_never_gets_a_job_row(operation: str) -> None
         # What the experiment battery script (retired 2026-11-20) posted before this change.
         ("predict_go_terms", queues.JOBS, queues.PREDICTIONS),
         ("compute_embeddings", "protea.embedding", queues.EMBEDDINGS),
-        ("run_lab_method", queues.JOBS, queues.METHODS),
+        ("run_method", queues.JOBS, queues.METHODS),
     ],
 )
 def test_a_job_on_another_queue_is_refused(operation: str, queue: str, expected: str) -> None:

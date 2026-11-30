@@ -21,7 +21,7 @@ from __future__ import annotations
 import io
 from collections import Counter
 from collections.abc import Iterable
-from typing import Any, NamedTuple
+from typing import Any
 
 import pyarrow.parquet as pq
 from protea_contracts.payloads import DonorPolicy
@@ -33,6 +33,7 @@ from protea.core import own_graph_frame
 from protea.core._artifact_identity import fetch_and_verify
 from protea.core._own_graph_frame_data import load_end_ontology
 from protea.core.evaluation import _EXP_CODES
+from protea.core.homology.transfer import DonorRows
 from protea.core.operations._donor_admission import (
     _restrict_annotations,
     admit_donor_set,
@@ -136,14 +137,6 @@ def donor_rows(
         )
     )
     return positives, negations
-
-
-class DonorRows(NamedTuple):
-    """Each donor's state as term indices, roots out, with every index's GO id and aspect."""
-
-    terms: dict[str, frozenset[int]]
-    go_ids: list[str]
-    aspects: list[str]
 
 
 def indexed_states(truth: dict[str, dict[str, set[str]]], aspect_of: dict[str, str]) -> DonorRows:

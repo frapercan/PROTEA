@@ -51,8 +51,8 @@ TODAY: dict[str, str] = {
     "predict_go_terms": queues.PREDICTIONS,  # api/routers/embeddings.py
     "predict_go_terms_batch": queues.PREDICTIONS_BATCH,  # predict_go_terms/_common.py
     "store_predictions": queues.PREDICTIONS_WRITE,  # predict_go_terms/_common.py
-    "run_lab_method": queues.METHODS,  # run_lab_method.py
-    "ingest_method_predictions": queues.METHODS_WRITE,  # run_lab_method.py
+    "run_method": queues.METHODS,  # run_method.py
+    "ingest_method_predictions": queues.METHODS_WRITE,  # run_method.py
     "export_research_dataset": queues.TRAINING,  # api/routers/datasets.py
     "export_coordinator": queues.TRAINING,  # api/routers/datasets.py, minijobs on
     "export_knn_batch": queues.TRAINING_KNN_BATCH,  # export_minijobs/export_coordinator.py
@@ -95,6 +95,7 @@ TODAY: dict[str, str] = {
     "compute_embedding_space_statistics": queues.TRAINING,
     # A method's bundle for the runtime image (ADR-D70): CLAUDE.md's queue routing list.
     "build_method_bundle": queues.TRAINING,
+    "export_bundle_inputs": queues.TRAINING,
     # The literature ladder's calibrations: CLAUDE.md's queue routing list.
     "fit_regime_calibration": queues.TRAINING,
     "apply_regime_calibration": queues.TRAINING,
@@ -222,7 +223,7 @@ PUBLISHED_IN_CODE: tuple[tuple[str, str, str], ...] = (
     ("encode_residue_sparse", "protea.core.operations.encode_residue_sparse", "_BATCH_QUEUE"),
     ("predict_go_terms", "protea.core.operations.predict_go_terms._common", "_BATCH_QUEUE"),
     ("predict_go_terms_batch", "protea.core.operations.predict_go_terms._common", "_WRITE_QUEUE"),
-    ("run_lab_method", "protea.core.operations.run_lab_method", "INGEST_QUEUE"),
+    ("run_method", "protea.core.operations.run_method", "INGEST_QUEUE"),
     ("load_goa_annotations", "protea.core.operations.load_goa_annotations", "_AUTO_EVAL_QUEUE"),
     (
         "export_coordinator",
@@ -275,8 +276,8 @@ SENT_IN_CODE: tuple[tuple[str, str, str], ...] = (
     ("store_residue_codes", "protea.core.operations.store_residue_codes", "WRITE_QUEUE"),
     ("predict_go_terms_batch", "protea.core.operations.predict_go_terms._common", "_BATCH_QUEUE"),
     ("store_predictions", "protea.core.operations.predict_go_terms._common", "_WRITE_QUEUE"),
-    ("run_lab_method", "protea.core.operations.run_lab_method", "NODE_QUEUE"),
-    ("ingest_method_predictions", "protea.core.operations.run_lab_method", "INGEST_QUEUE"),
+    ("run_method", "protea.core.operations.run_method", "NODE_QUEUE"),
+    ("ingest_method_predictions", "protea.core.operations.run_method", "INGEST_QUEUE"),
     (
         "export_knn_batch",
         "protea.core.operations.export_minijobs.export_coordinator",
@@ -312,7 +313,12 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 87
+    assert len(CATALOG) == len(registry._ops) == 88
+    # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
+    assert registry.aliases() == {
+        "run_lab_method": "run_method",
+        "run_cafa_evaluation": "evaluate_prediction_set",
+    }
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:

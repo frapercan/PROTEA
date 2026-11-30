@@ -22,9 +22,10 @@ code is :mod:`protea.core.method_runtime`.
 Fits stay operations on ``protea.training`` or cluster file stages, with the
 ladder's shared folds, nesting, the t0 category, coverage parity and the leakage
 guard. No fit runs in a container, a container never reads truth, and the
-evaluation never leaves PROTEA. ``run_method`` and the parity gate,
-``check_method_parity``, are route step B2; the LAFA form of ``predict`` is route
-step B4.
+evaluation never leaves PROTEA. A method is run through the image by ``run_method``
+(below), and held equal to its native set by the parity gate,
+``check_method_parity``, before any reading goes through the image; the LAFA form of
+``predict`` is route step B4.
 
 The image
 ---------
@@ -101,7 +102,10 @@ The describe document
      - Each file the method's bundle holds: its ``path`` and what it is
        (``about``).
    * - ``resources``
-     - ``device``: ``cpu`` or ``gpu``, the values of an operation's ``resource``.
+     - ``device``: ``cpu`` or ``gpu``, the values of an operation's ``resource``;
+       ``memory_gb``, the container's memory ceiling; and on the card
+       ``min_free_card_mib``, the free card memory the run waits for. They are
+       ceilings set per method, to be replaced by the peaks a run measures.
    * - ``determinism``
      - ``same-bytes``: the same bundle and queries give the same bytes, and a
        query's rows do not depend on the other queries. The image's tests check
@@ -261,7 +265,7 @@ digits, and refuses a row for a protein no query names, an aspect other than ``P
    * - ``name`` and ``cut``
      - The method's code and the instance release, as ADR-D53's record states them.
    * - ``method_id``
-     - The method id the caller gave (``run_method`` gives the one it ran).
+     - The method id the caller gave (``run_method`` gives the one it runs).
    * - ``bundle_sha256``
      - The root of the bundle it read.
    * - ``query_file``
@@ -273,19 +277,143 @@ digits, and refuses a row for a protein no query names, an aspect other than ``P
    * - ``revision_seal``
      - As above.
 
+Running a method: ``run_method``
+--------------------------------
+
+``run_method`` (its page is generated from its code, :doc:`/reference/components/index`)
+is the platform's job that runs a method through the image. Its payload names the method (``method_id``) and what it is asked about: a window
+(``evaluation_set_id``) or a query set (``query_set_id``).
+
+- **Identity from the spec.** The method must be of runtime ``container`` with one pin
+  of role ``bundle``; on a window, everything it declares (its instance cut, its
+  training windows, its dated pins, the bundle's weights row among them) must end by
+  the window's t0, as the evaluator certifies a method.
+- **The image** is ``protea-method-runtime:<revision>`` of the revision the worker
+  runs; its id and digest are read on the node. Its ``describe`` document gives the
+  resources the container is given.
+- **The bundle** is synced from its compartment into
+  ``operation.method_bundle_root/<bundle sha256>`` when absent, verified against its
+  record and the pinned root, and mounted read only.
+- **The queries** are written by the platform, one record per protein sorted by
+  accession, with its sequence at the window's opening cut (a query set's entries'
+  own); a protein without a sequence is a record with an empty sequence, which a method
+  that reads residues gives no row and one that reads accessions does.
+- **The record** must state the method's code, the instance release, the query file's
+  sha256, the TSV's sha256, the bundle's root and the method id, each equal to what
+  the platform gave or measured.
+- **The receipt.** The set ``ingest_method_predictions`` writes names the method
+  (``prediction_set.method_id``) and the window (``evaluation_set_id``); its producer's
+  record, which the method seal reads as identity, is the record the image wrote (naming
+  ``bundle_sha256`` and ``method_id``) with the digest of the image that ran it
+  (``image_digest``), read on the node. How the platform ran the image is
+  ``method_run`` in the set's ``source``.
+
+The run's files are stored under
+``methods/<family>/<code>/<method_id>/runs/<query sha256>/``: the query file, and the
+TSV, the record and the container's log, each under a name that carries its sha256.
+
+The parity gate: ``check_method_parity``
+----------------------------------------
+
+An image-run method is a method of its own, so its set is held equal to the native set
+it reproduces before any reading goes through the image.
+:func:`protea.core.method_runtime.parity.check_method_parity` is pure: it compares two
+sides (:class:`~protea.core.method_runtime.parity.ParitySide`), and
+:func:`protea.core.method_parity.compare_sets` reads them from two stored sets, whichever
+way each stores its scores.
+
+- **Rows**, in the contract's spelling: each side written as the prediction file's body
+  (protein, GO id, aspect, the score at nine significant digits), sorted by protein and
+  term; the two are equal byte for byte when those lines are, and each side's lines are
+  named by their sha256.
+- **Provenance**: the same instance release, window, corpus, ontology snapshot and
+  population; the image side's code is the native code plus ``-container``; its receipt
+  names the image digest, the bundle root and the method id the set names.
+- **Every difference is named**, by kind: ``code``, ``fact``, ``receipt``, ``repeated``
+  (a pair given twice), ``only_in_native``, ``only_in_image``, ``aspect``, ``score``.
+- **Restricted to proteins**, both sides are read on those proteins only and the
+  population and the window are not compared: a run on a subset of a window's targets is
+  held equal to the native set restricted to them.
+
 What this revision declares
 ---------------------------
 
-The runtime of this revision declares rung 0 through the image, for each native
-variant of term frequency: ``term-frequency-direct-reviewed-experimental-container``,
-``term-frequency-propagated-reviewed-experimental-container`` and
-``term-frequency-propagated-experimental-container``. Each bundle holds one file,
-``term-frequency.parquet``: the count table ``run_term_frequency`` writes as a set's
-evidence artifact for a window that opens at the instance cut. No method has a
-predict path yet: route step B2 adds them for rungs 0, 1, 2a and 2b, over the pure
-functions their native operations call, with ``run_method`` and the parity gate.
+The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b that the
+ladder's toy windows read, each through the image, with a predict path that reads its
+bundle and calls the one apply its native operation calls. The bundle of an unfitted
+transfer holds what its native operation read at the cut for the targets of the window
+it was built for, so it answers those proteins.
 
-A bundle for rung 0 at a window, from the native set's evidence artifact:
+.. list-table::
+   :header-rows: 1
+   :widths: 30 34 36
+
+   * - Methods
+     - Bundle files
+     - Predict path and apply
+   * - ``term-frequency-direct-reviewed-experimental-container``,
+       ``term-frequency-propagated-reviewed-experimental-container``,
+       ``term-frequency-propagated-experimental-container`` (rung 0)
+     - ``term-frequency.parquet``: the count table ``run_term_frequency`` writes as a
+       set's evidence artifact for a window that opens at the instance cut.
+     - :mod:`protea.core.method_runtime.term_frequency`: every query receives the
+       vector (each term with a score), through ``vector_rows``.
+   * - ``own-annotations-nonexp-own-graph-container``,
+       ``own-annotations-recipe-channels-own-graph-container`` (rung 1)
+     - ``own-annotations.parquet``: per target, every term ``run_own_annotations``
+       writes for it, with its aspect, codes and channel mask.
+     - :mod:`protea.core.method_runtime.own_annotations`: a query receives its own
+       terms, each scored 1, through ``own_annotation_rows``; a query the table does
+       not name, none.
+   * - ``top-hit-211-reviewed-experimental-truth-container``,
+       ``top-hit-211-experimental-truth-container`` (rung 2a);
+       ``homology-bits-container``, ``homology-bits-identity-same-aspect-container``,
+       ``homology-bits-identity-top-100-container``, and the S2 arms named by their
+       donors: ``bits-identity-211-experimental-truth-container``,
+       ``bits-identity-211-<experimental, experimental-or-reviewed,
+       plus-curated-inference or every-member>-recipe-container``,
+       ``bits-identity-211-every-member-<truth, curated, phylogenetic, orthology or
+       reviewed-field>-container`` (rung 2b)
+     - ``transfer-rule.json`` (the rule, its variants, the self exclusion, the donor
+       policy as a record), ``hits.parquet``, ``donors.parquet`` (each donor's state
+       by the sequence it donates through), ``sequences.parquet`` (lengths and self
+       scores).
+     - :mod:`protea.core.method_runtime.homology_transfer`: a query's md5 is read from
+       its residues and the transfer scored by ``score_all``
+       (:mod:`protea.core.homology.transfer`); a query whose sequence the bundle does
+       not hold receives no row.
+
+**The donors go in the code.** A native homology transfer keeps its donors in its set's
+receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
+share one native code, and one native method, at one cut. Through the image the donors
+are in each arm's bundle, so each arm is a method of its own, and a method's short name
+is its code and its cut, unique among methods (ADR-D58). Every arm that shares a native
+code with another arm is named by what its donors are (the author, 2026-11-30):
+``<rule>-<cut>-<who donates>-<evidence>-container``, where the rule is the native code
+without ``homology-``, the cut is the knowledge cut the donor set is taken at, who
+donates is the donor pool's breadth (``experimental``, ``experimental-or-reviewed``,
+``plus-curated-inference``, ``every-member``) or ``reviewed-experimental`` (the members
+both reviewed and experimental), and the evidence is the channels they donate through
+(``truth``, the experimental evidence codes; ``recipe``, the five recipe channels; or one
+channel by its code word). Its declaration states those donors, the cut among them, so a
+code is never built at another cut. An arm whose native code no other arm shares keeps
+the native code plus ``-container``.
+
+Every native code says what its method is (the author, 2026-11-30; the codes it replaced
+are in :mod:`protea.core.earlier_names`, and their methods stay as history), so these arms'
+image-run codes are their native codes plus ``-container``:
+``term-frequency-direct-reviewed-experimental-container`` (term frequency over the direct
+rows of the reviewed experimental members), ``own-annotations-nonexp-own-graph-container``
+and ``own-annotations-recipe-channels-own-graph-container`` (a target's own annotations
+stated as the ``own_graph`` truth profile states an end: named and closed under the cut's
+own ontology, each NOT term and everything under it removed first).
+
+A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
+the native operation read for the set through the same functions and returns the
+payload of ``build_method_bundle``; the image-run code is the one declared for the set's
+native code and its donors, read from its receipt and from the job that declared its
+donor set. A bundle for rung 0 at a window, from the native
+set's evidence artifact:
 
 .. code-block:: json
 
@@ -302,6 +430,9 @@ A bundle for rung 0 at a window, from the native set's evidence artifact:
        }
      ]
    }
+
+The runtime image's closure needs, outside the standard library, pyarrow for these
+parquet files, which the image installs.
 
 The interface's schemas live in PROTEA for now; they move into protea-contracts
 2.0.0 within the chain of its feature contract (work package WP-20).

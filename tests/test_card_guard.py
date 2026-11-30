@@ -71,25 +71,29 @@ def test_the_guard_never_reaches_a_broker() -> None:
 
 
 def test_the_four_operations_that_hold_the_card_are_the_guarded_ones() -> None:
+    """The method runs count under both names: run_method, and run_lab_method for the runs
+    stored under its old name."""
     assert set(guard.CARD_HOLDING_OPERATIONS) == {
         "compute_embeddings",
         "encode_residue_vocabulary",
         "encode_residue_sparse",
+        "run_method",
         "run_lab_method",
     }
 
 
-def test_outside_a_job_every_holder_counts() -> None:
-    other = MagicMock(operation="run_lab_method", id=uuid.uuid4())
+@pytest.mark.parametrize("operation", ["run_method", "run_lab_method"])
+def test_outside_a_job_every_holder_counts(operation: str) -> None:
+    other = MagicMock(operation=operation, id=uuid.uuid4())
     reason = guard.card_busy(_session(other), None)
-    assert reason == f"run_lab_method job {other.id} still holds the card"
+    assert reason == f"{operation} job {other.id} still holds the card"
 
 
 def test_every_coordinator_that_feeds_the_card_asks_the_guard() -> None:
     """compute_embeddings and both residue coordinators wait on a busy card, before any work.
 
-    ``run_lab_method`` asks the same guard; its test lives with the operation's, because it
-    needs a node (``test_run_lab_method.py``).
+    ``run_method`` asks the same guard for a method on the card; its test lives with the
+    operation's, because it needs a node (``test_run_method.py``).
     """
     from protea.core.operations.compute_embeddings import ComputeEmbeddingsOperation
     from protea.core.operations.encode_residue_sparse import EncodeResidueSparseOperation
@@ -229,7 +233,7 @@ def test_a_running_pass_of_another_operation_holds_it(postgres_url: str) -> None
 def test_a_method_run_and_a_pass_wait_for_each_other(postgres_url: str) -> None:
     engine = _fresh(postgres_url)
     with Session(engine) as session:
-        method = _job(session, "run_lab_method", JobStatus.RUNNING)
+        method = _job(session, "run_method", JobStatus.RUNNING)
         coordinator = _job(session, "encode_residue_vocabulary", JobStatus.QUEUED)
         reason = guard.card_busy(session, coordinator)
         assert reason is not None and str(method) in reason, "a pass waits for a running method"

@@ -77,12 +77,16 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 
 # The import closure of the entry point inside protea/, and nothing else: no module
 # that needs a database. tests/test_method_runtime_image.py fails when these lines
-# and the closure disagree.
+# and the closure disagree. Outside protea/ the closure needs pyarrow, installed above,
+# for the bundles' parquet files.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
 COPY protea/core/code_revision.py /app/protea/core/code_revision.py
 COPY protea/core/file_stage.py /app/protea/core/file_stage.py
+COPY protea/core/homology/__init__.py /app/protea/core/homology/__init__.py
+COPY protea/core/homology/transfer.py /app/protea/core/homology/transfer.py
 COPY protea/core/method_runtime/ /app/protea/core/method_runtime/
+COPY protea/core/row_alignment.py /app/protea/core/row_alignment.py
 
 # The image holds no .git, so it declares the revision it was built from: what
 # protea.core.code_revision reports and every record of the verbs carries.

@@ -320,3 +320,29 @@ What this record does not decide
 * Whether the frontend shows the short descriptor instead of the uuid
   everywhere it shows a row today. It should, but that is a surface change with
   its own review.
+
+Note (2026-11-30): how an arm run through the image names its donors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The record's rule stands: a method's short name is its code and its instance release,
+and one code at one cut is one method. Route step B2 met a case of it (ADR-D70, PROTEA
+#1367). A native homology transfer keeps its donors in its prediction set's receipt, so
+the literature ladder's arms that differ only in their donors share one native code, and
+one native method, at one cut: the two arms of rung 2a (the reviewed experimental members
+and the experimental members as donors) and ten arms of S2. Through the runtime image
+each arm's donors are in its bundle, so each is a method of its own and needs a code of
+its own.
+
+On 2026-11-30 the author decided that the donors go in the code, named by what they are
+and never by an evaluation's name: ``<rule>-<cut>-<who donates>-<evidence>-container``.
+The rule is the native code without ``homology-`` (``top-hit``, ``bits-identity``); the
+cut is the knowledge cut the donor set is taken at; who donates is the donor pool's
+breadth (``experimental``, ``experimental-or-reviewed``, ``plus-curated-inference``,
+``every-member``) or ``reviewed-experimental``, the members both reviewed and
+experimental; and the evidence is the channels they donate through: ``truth`` (the
+experimental evidence codes), ``recipe`` (the five recipe channels) or one channel. For
+example ``top-hit-211-reviewed-experimental-truth-container`` and
+``bits-identity-211-every-member-recipe-container``, whose short names end in ``-211``
+as every method's at that cut does. Each is its own method, with its own bundle and its
+own parity with the native set it reproduces. An arm whose native code no other arm
+shares keeps the native code plus ``-container``.

@@ -44,8 +44,10 @@ from protea.core.method_runtime.bundle import build_bundle, verify_bundle
 from protea.core.method_runtime.contract import (
     CONTRACT_VERSION,
     PREDICTION_COLUMNS,
+    SCORE_SIGNIFICANT_DIGITS,
     BundleRefused,
     revision_seal,
+    score_text,
 )
 from protea.core.method_runtime.methods import DECLARED, Predictor, declaration
 
@@ -72,7 +74,10 @@ def describe_document(code: str | None, bundle: Path | None) -> dict[str, Any]:
         **head,
         **declaration(code).document(),
         "determinism": SAME_BYTES,
-        "output": {"columns": list(PREDICTION_COLUMNS), "score_significant_digits": 9},
+        "output": {
+            "columns": list(PREDICTION_COLUMNS),
+            "score_significant_digits": SCORE_SIGNIFICANT_DIGITS,
+        },
     }
     if verified is not None:
         document["bundle"] = {
@@ -118,7 +123,7 @@ def _checked_row(row: Sequence[Any], queries: Mapping[str, str]) -> str:
     value = float(score)
     if not (math.isfinite(value) and 0.0 <= value <= 1.0):
         raise BundleRefused(f"the row ({protein}, {go_id}) has the score {score!r}")
-    return f"{protein}\t{go_id}\t{aspect}\t{value:.9g}\n"
+    return f"{protein}\t{go_id}\t{aspect}\t{score_text(value)}\n"
 
 
 def predict(
@@ -131,16 +136,14 @@ def predict(
     """Run a method from its bundle on the queries; returns the record written beside the TSV.
 
     ``predictor`` replaces the method's declared predict path (a test's toy method);
-    without one, the declaration's is used, and a method this revision declares no
-    predict path for is refused before any query is read.
+    without one, the declaration's is used, and a method declared without a predict
+    path is refused before any query is read.
     """
     verified = verify_bundle(bundle)
     code = str(verified.record["method"]["code"])
     run = predictor or declaration(code).predict
     if run is None:
-        raise BundleRefused(
-            f"this revision's runtime has no predict path for {code} yet (route step B2)"
-        )
+        raise BundleRefused(f"this revision's runtime has no predict path for {code}")
     queries = read_queries(query_file)
     output.parent.mkdir(parents=True, exist_ok=True)
     rows, answered = 0, set[str]()

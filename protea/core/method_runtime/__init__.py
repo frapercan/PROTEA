@@ -10,7 +10,15 @@ and applied by the runtime image of the revision the platform runs,
   ``MANIFEST.json``, its ``SHA256SUMS`` and its root sha256 (:mod:`.bundle`); it never
   fits;
 - ``predict``: runs a method from its verified bundle on a query FASTA and writes the
-  platform form, a TSV and the record of the run (:mod:`.verbs`).
+  platform form, a TSV and the record of the run (:mod:`.verbs`). Each declared
+  method's predict path reads its bundle and calls the one apply its native operation
+  calls: :mod:`.term_frequency` (rung 0), :mod:`.own_annotations` (rung 1) and
+  :mod:`.homology_transfer` (rungs 2a and 2b).
+
+``check_method_parity`` (:mod:`.parity`) holds a method's image-run set equal to the
+native set it reproduces, row by row in the contract's spelling, before any reading
+goes through the image; the platform's ``run_method`` runs the image's ``predict`` from
+a method's pinned bundle.
 
 The platform's ``build_method_bundle`` calls the same build as the image's ``build``
 verb and stores each bundle in its compartment, ``methods/<family>/<code>/bundle/<bundle
@@ -19,9 +27,12 @@ method with the role ``bundle``.
 
 This package imports nothing from the platform's database side, so the image holds it
 and nothing that needs a database: the closure of ``python -m
-protea.core.method_runtime`` is the standard library and the two helpers it shares with
-the cluster's file stages (``protea.core.file_stage``, ``protea.core.code_revision``).
-The documentation of the contract is ``docs/source/architecture/method-interface.rst``.
+protea.core.method_runtime`` is the standard library, pyarrow (which the image installs,
+for the bundles' parquet files), the two helpers it shares with the cluster's file
+stages (``protea.core.file_stage``, ``protea.core.code_revision``), the homology
+transfer's pure core (``protea.core.homology.transfer``) and the joins that refuse a
+repeated key (``protea.core.row_alignment``). The documentation of the
+contract is ``docs/source/architecture/method-interface.rst``.
 """
 
 from protea.core.method_runtime.bundle import (
@@ -39,8 +50,14 @@ from protea.core.method_runtime.contract import (
     PREDICTION_COLUMNS,
     BundleRefused,
     revision_seal,
+    score_text,
 )
 from protea.core.method_runtime.methods import DECLARED, MethodDeclaration, declaration
+from protea.core.method_runtime.parity import (
+    ParityReport,
+    ParitySide,
+    check_method_parity,
+)
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -50,12 +67,16 @@ __all__ = [
     "BundleRefused",
     "InputsManifest",
     "MethodDeclaration",
+    "ParityReport",
+    "ParitySide",
     "VerifiedBundle",
     "build_bundle",
+    "check_method_parity",
     "compartment",
     "declaration",
     "manifest_lines",
     "revision_seal",
+    "score_text",
     "verify_bundle",
     "write_inputs_manifest",
 ]
