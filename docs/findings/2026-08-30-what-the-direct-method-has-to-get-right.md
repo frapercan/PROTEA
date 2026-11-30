@@ -1,5 +1,13 @@
 # What the direct method has to get right
 
+> **History, 2026-11-30.** A note of the campaign that sealed the board, kept as
+> it was written. It describes the store, the code and the measurements of that
+> campaign, on frames the current protocol does not use, and none of its figures
+> is a reading of the literature ladder, which replaced that campaign's protocol
+> and method (ADR-D67, accepted on 2026-11-29). The documentation's History page
+> (`docs/source/historical/index.rst`) lists it with the pages of the sealed
+> board.
+
 Before writing the predictor, an inventory of what is actually in the store and
 a ranked list of what will quietly ruin the result if it is not handled. Ranked
 by how likely each one is to produce a number that looks good and means

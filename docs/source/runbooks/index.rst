@@ -5,6 +5,10 @@ Operational runbooks for PROTEA critical procedures. Each runbook lists
 observable symptoms, concrete diagnosis steps with real commands, and a
 fix sequence that an operator can execute without prior context.
 
+The two runbooks that prepared the sealed board's reproducible frame and the
+native reproduction of its champion are kept, dated, under
+:doc:`History </historical/index>`.
+
 .. toctree::
    :maxdepth: 1
 
@@ -22,9 +26,7 @@ fix sequence that an operator can execute without prior context.
    loki
    prometheus
    deployment-process-stack
-   lafa-native-parity
    serve-learned-code-retrieval
-   reproducible-eval-frame
    release-process
    export-resume-and-minijobs
    cut-photo-on-a-cluster
