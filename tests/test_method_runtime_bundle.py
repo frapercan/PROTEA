@@ -319,8 +319,10 @@ def test_a_verified_bundle_names_its_instance_and_inputs(tmp_path: Path) -> None
 
 def test_a_compartment_is_named_by_the_family_the_code_and_the_root() -> None:
     root = "ab" * 32
-    assert mb.compartment("explainable-units", "term-frequency-lafa-direct-container", root) == (
-        f"methods/explainable-units/term-frequency-lafa-direct-container/bundle/{root}"
+    assert mb.compartment(
+        "explainable-units", "term-frequency-direct-reviewed-experimental-container", root
+    ) == (
+        f"methods/explainable-units/term-frequency-direct-reviewed-experimental-container/bundle/{root}"
     )
     with pytest.raises(BundleRefused, match="cannot name a compartment"):
         mb.compartment("../world-model", "code", root)

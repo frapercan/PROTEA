@@ -33,7 +33,7 @@ from protea.core.method_runtime.bundle import BundleInput, InputsManifest, write
 from protea.core.method_runtime.contract import CONTRACT_VERSION, PREDICTION_COLUMNS
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE = "term-frequency-lafa-direct-container"
+CODE = "term-frequency-direct-reviewed-experimental-container"
 TABLE = b"a count table\n"
 SNAPSHOT = "5c1a2b3c-0000-4000-8000-000000000211"
 
@@ -156,7 +156,10 @@ def test_predict_refuses_a_method_with_no_predict_path(
         capsys, "predict", "--bundle", str(bundle),
         "--query_file", str(_queries(tmp_path / "q.fasta")), "--output", str(tmp_path / "p.tsv"),
     )  # fmt: skip
-    assert code == 1 and "no predict path for term-frequency-lafa-direct-container" in err
+    assert (
+        code == 1
+        and "no predict path for term-frequency-direct-reviewed-experimental-container" in err
+    )
     assert not (tmp_path / "p.tsv").exists()
 
 

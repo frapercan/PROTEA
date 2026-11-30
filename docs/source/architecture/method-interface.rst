@@ -351,15 +351,15 @@ it was built for, so it answers those proteins.
    * - Methods
      - Bundle files
      - Predict path and apply
-   * - ``term-frequency-lafa-direct-container``,
+   * - ``term-frequency-direct-reviewed-experimental-container``,
        ``term-frequency-propagated-reviewed-experimental-container``,
        ``term-frequency-propagated-experimental-container`` (rung 0)
      - ``term-frequency.parquet``: the count table ``run_term_frequency`` writes as a
        set's evidence artifact for a window that opens at the instance cut.
      - :mod:`protea.core.method_runtime.term_frequency`: every query receives the
        vector (each term with a score), through ``vector_rows``.
-   * - ``own-annotations-nonexp-lafa-container``,
-       ``own-annotations-recipe-channels-lafa-container`` (rung 1)
+   * - ``own-annotations-nonexp-own-graph-container``,
+       ``own-annotations-recipe-channels-own-graph-container`` (rung 1)
      - ``own-annotations.parquet``: per target, every term ``run_own_annotations``
        writes for it, with its aspect, codes and channel mask.
      - :mod:`protea.core.method_runtime.own_annotations`: a query receives its own
@@ -399,6 +399,15 @@ channel by its code word). Its declaration states those donors, the cut among th
 code is never built at another cut. An arm whose native code no other arm shares keeps
 the native code plus ``-container``.
 
+Three native codes still carry an evaluation's name, and their image-run codes say what
+the method is instead (the author, 2026-11-30), each declaration naming the native code
+it reproduces: ``term-frequency-direct-reviewed-experimental-container`` (term frequency
+over the direct rows of the reviewed experimental members),
+``own-annotations-nonexp-own-graph-container`` and
+``own-annotations-recipe-channels-own-graph-container`` (a target's own annotations
+stated as the ``own_graph`` truth profile states an end: named and closed under the cut's
+own ontology, each NOT term and everything under it removed first).
+
 A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
 the native operation read for the set through the same functions and returns the
 payload of ``build_method_bundle``; the image-run code is the one declared for the set's
@@ -409,7 +418,7 @@ set's evidence artifact:
 .. code-block:: json
 
    {
-     "method_code": "term-frequency-lafa-direct-container",
+     "method_code": "term-frequency-direct-reviewed-experimental-container",
      "evaluation_set_id": "<the window>",
      "recipe": {"...": "the native method's recipe"},
      "inputs": [

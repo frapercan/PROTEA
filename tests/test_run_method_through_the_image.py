@@ -90,12 +90,12 @@ ARMS: dict[str, Arm] = {
     "rung-0": Arm(
         frequency.RunTermFrequencyOperation,
         {"population": "reviewed_experimental", "variant": "lafa_direct"},
-        "term-frequency-lafa-direct-container",
+        "term-frequency-direct-reviewed-experimental-container",
     ),
     "rung-1": Arm(
         own.RunOwnAnnotationsOperation,
         {"evidence_channels": list(own.RECIPE_OWN_CHANNELS)},
-        "own-annotations-recipe-channels-lafa-container",
+        "own-annotations-recipe-channels-own-graph-container",
     ),
     "rung-2a": Arm(
         homology.RunHomologyTransferOperation,

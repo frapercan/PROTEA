@@ -37,7 +37,7 @@ from protea.core.operations import _method_node as node
 from protea.core.operations import run_method as rm
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 
-CODE = "term-frequency-lafa-direct-container"
+CODE = "term-frequency-direct-reviewed-experimental-container"
 METHOD_ID = "0b4f2a6e-1c2d-5e3f-8a9b-0c1d2e3f4a5b"
 WINDOW = "4228a366-3dc4-4c30-b4a4-287482a59edf"
 #: ADR-D53's laboratory payload, as a job stored under run_lab_method carries it.

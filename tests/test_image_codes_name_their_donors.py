@@ -16,6 +16,8 @@ channels its policy admits). The tests hold that:
 - arms that share a native code find distinct image-run codes, each naming its donors;
 - every image-run method a code names donors for is some arm's, and no plain code is
   left for a native code whose arms differ in their donors;
+- no image-run code carries an evaluation's name: where a native code still does, the
+  image-run code is named by its content and names the native code it reproduces;
 - ADR-D58's rule then holds at cut 211: the image-run methods' short names are distinct
   and fit, where the native methods of those arms share one.
 """
@@ -129,10 +131,10 @@ ARMS: tuple[Arm, ...] = (
 #: What each arm's image-run method is called: the native code plus -container, or, for an
 #: arm sharing its native code, what its donors are (the author's choice of 2026-11-30).
 EXPECTED: dict[str, str] = {
-    "term frequency, direct rows": "term-frequency-lafa-direct-container",
+    "term frequency, direct rows": "term-frequency-direct-reviewed-experimental-container",
     "term frequency, propagated": "term-frequency-propagated-reviewed-experimental-container",
-    "own annotations, every own channel": "own-annotations-nonexp-lafa-container",
-    "own annotations, recipe channels": "own-annotations-recipe-channels-lafa-container",
+    "own annotations, every own channel": "own-annotations-nonexp-own-graph-container",
+    "own annotations, recipe channels": "own-annotations-recipe-channels-own-graph-container",
     "top hit, reviewed experimental donors": "top-hit-211-reviewed-experimental-truth-container",
     "top hit, experimental donors": "top-hit-211-experimental-truth-container",
     "bits, experimental donors, truth": "homology-bits-container",
@@ -205,13 +207,28 @@ def test_arms_sharing_a_native_code_find_distinct_codes_that_name_their_donors()
             assert declared.code.startswith(f"{rule}-211-") and declared.code.endswith("-container")
 
 
-def test_a_code_names_donors_by_what_they_are_and_never_by_a_competition() -> None:
-    """The words of a donor-named code are the rule, the cut, the donors and the evidence."""
+def test_no_image_code_carries_an_evaluations_name() -> None:
+    """Every image-run code says what its method is: a donor-named code by its rule, its cut,
+    its donors and its evidence, any other by its content; none by an evaluation's name,
+    even where the native code it reproduces still carries one."""
     for code, declared in DECLARED.items():
-        if declared.donors is None:
-            continue
-        assert f"-{declared.donors.cut_release}-" in code
         assert not any(word in code for word in ("lafa", "cafa", "benchmark", "campaign"))
+        if declared.donors is not None:
+            assert f"-{declared.donors.cut_release}-" in code
+
+
+def test_a_content_named_code_names_the_native_code_it_reproduces() -> None:
+    assert {
+        code: declared.reproduces
+        for code, declared in DECLARED.items()
+        if declared.donors is None and code != f"{declared.reproduces}-container"
+    } == {
+        "term-frequency-direct-reviewed-experimental-container": "term-frequency-lafa-direct",
+        "own-annotations-nonexp-own-graph-container": "own-annotations-nonexp-lafa",
+        "own-annotations-recipe-channels-own-graph-container": (
+            "own-annotations-recipe-channels-lafa"
+        ),
+    }
 
 
 def test_the_same_donors_at_another_cut_find_no_code() -> None:

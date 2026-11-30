@@ -25,8 +25,11 @@ both reviewed and experimental), and the evidence channels they donate through
 (``truth``, the experimental evidence codes; ``recipe``, the five recipe channels; or one
 channel), as in ``top-hit-211-reviewed-experimental-truth-container``. Its declaration
 states those donors (:class:`DeclaredDonors`). An arm whose native code no other arm
-shares keeps the native code plus ``-container``. :func:`image_declaration` finds the
-image-run method of a native code and its donors.
+shares keeps the native code plus ``-container``, unless the native code carries an
+evaluation's name: its image-run code then says what the method is by its content
+(``term-frequency-direct-reviewed-experimental-container``), and its declaration names
+the native code it reproduces. :func:`image_declaration` finds the image-run method of a
+native code and its donors.
 
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
@@ -195,29 +198,38 @@ _TRANSFER_INPUTS = (
 )
 
 
-def _term_frequency(native_code: str) -> MethodDeclaration:
-    """Rung 0 through the image: the native variant's count table, the same vector per query."""
+def _term_frequency(native_code: str, named: str | None = None) -> MethodDeclaration:
+    """Rung 0 through the image: the native variant's count table, the same vector per query.
+
+    ``named`` is the code's content name where the native code carries an evaluation's
+    name (the module docstring); the declaration names the native code it reproduces.
+    """
     return MethodDeclaration(
-        code=f"{native_code}-container",
+        code=f"{named or native_code}-container",
         family="explainable-units",
         explains=False,
         device="cpu",
         inputs=(_TERM_FREQUENCY_TABLE,),
         predict=term_frequency.predict,
         memory_gb=4,
+        native_code=native_code,
     )
 
 
-def _own_annotations(native_code: str) -> MethodDeclaration:
-    """Rung 1 through the image: the targets' own terms, read by accession."""
+def _own_annotations(native_code: str, named: str | None = None) -> MethodDeclaration:
+    """Rung 1 through the image: the targets' own terms, read by accession.
+
+    ``named`` as for :func:`_term_frequency`.
+    """
     return MethodDeclaration(
-        code=f"{native_code}-container",
+        code=f"{named or native_code}-container",
         family="explainable-units",
         explains=False,
         device="cpu",
         inputs=(_OWN_TERMS_TABLE,),
         predict=own_annotations.predict,
         memory_gb=4,
+        native_code=native_code,
     )
 
 
@@ -296,11 +308,18 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
         for d in (
-            _term_frequency("term-frequency-lafa-direct"),
+            # A native code that carries an evaluation's name runs under a content name (the
+            # author, 2026-11-30): term frequency over the direct rows of the reviewed
+            # experimental members, and own annotations stated under the cut's own graph.
+            _term_frequency(
+                "term-frequency-lafa-direct", "term-frequency-direct-reviewed-experimental"
+            ),
             _term_frequency("term-frequency-propagated-reviewed-experimental"),
             _term_frequency("term-frequency-propagated-experimental"),
-            _own_annotations("own-annotations-nonexp-lafa"),
-            _own_annotations("own-annotations-recipe-channels-lafa"),
+            _own_annotations("own-annotations-nonexp-lafa", "own-annotations-nonexp-own-graph"),
+            _own_annotations(
+                "own-annotations-recipe-channels-lafa", "own-annotations-recipe-channels-own-graph"
+            ),
             _named_by_donors(_TOP_HIT, "reviewed-experimental", ("truth",)),
             _named_by_donors(_TOP_HIT, "experimental", ("truth",)),
             _homology_transfer("homology-bits"),

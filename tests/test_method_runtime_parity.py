@@ -119,8 +119,9 @@ def test_a_fact_the_native_side_does_not_state_is_a_difference() -> None:
 
 
 def test_the_image_side_is_the_native_code_run_through_the_image() -> None:
-    """An image code reproduces the native code this revision declares for it, whether it is
-    the native code plus -container or a code that names its donors."""
+    """An image code reproduces the native code this revision declares for it: the native
+    code plus -container, a code that names its donors, or a code named by its content
+    where the native code carries an evaluation's name."""
     for other in ("homology-bits-container", "bits-identity-211-experimental-truth-container", "x"):
         report = check_method_parity(_native(), _image(method_code=other))
         assert _kinds(report) == [("code", "the image-run method's code")]
@@ -128,6 +129,14 @@ def test_the_image_side_is_the_native_code_run_through_the_image() -> None:
         _native(), _image(method_code="top-hit-211-experimental-truth-container")
     )
     assert experimental.equal
+    native = _native(method_code="term-frequency-lafa-direct")
+    content = _image(method_code="term-frequency-direct-reviewed-experimental-container")
+    assert check_method_parity(native, content).equal
+    # The spelling the image code had before it was named by its content is no method's.
+    retired = check_method_parity(
+        native, _image(method_code="term-frequency-lafa-direct-container")
+    )
+    assert _kinds(retired) == [("code", "the image-run method's code")]
 
 
 @pytest.mark.parametrize(

@@ -1382,7 +1382,7 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         "build_method_bundle",
         BuildMethodBundlePayload,
         {
-            "method_code": "term-frequency-lafa-direct-container",
+            "method_code": "term-frequency-direct-reviewed-experimental-container",
             "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
             "recipe": {},
             "inputs": [{"path": "../escape.parquet", "uri": "k", "sha256": "0" * 64, "refs": []}],
