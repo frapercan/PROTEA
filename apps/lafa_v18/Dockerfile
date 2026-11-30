@@ -49,7 +49,7 @@ RUN chmod 0755 /app/lafa_entrypoint.sh
 LABEL org.opencontainers.image.title="protea-v18" \
       org.opencontainers.image.description="PROTEA F-LAFA v2 submission: full pipeline (ProtT5 + aspect-separated KNN + v6 features + per-aspect LightGBM reranker)." \
       org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Unlicense" \
       net.functionbench.lafa.method="protea-v18" \
       net.functionbench.lafa.adr="D23"
 
