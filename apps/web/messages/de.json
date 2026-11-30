@@ -1285,6 +1285,17 @@
     "campaignStep": "Kampagnenschritt {step}",
     "campaignWindow": "Fenster {window}",
     "unfinished": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status} nach {done} von {total} Stapeln, daher decken diese Vorhersagen nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedStatus": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status}, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedChildJobs": "<b>Dieser Lauf wurde nicht beendet.</b> {failed} von {total} Kind-Jobs des Jobs waren nicht erfolgreich, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedUpstream": "Der vorzeitig beendete Lauf schrieb die Vorhersagemenge {set}, aus der diese Menge abgeleitet wurde.",
+    "completionUnknown": "Der Datensatz sagt nicht, ob der Lauf hinter dieser Menge ihre ganze Abfragemenge abgedeckt hat.",
+    "status": {
+      "queued": "Status wartend",
+      "running": "Status laufend",
+      "succeeded": "Erfolg",
+      "failed": "Fehler",
+      "cancelled": "Abbruch"
+    },
     "noParameters": "Dieser Lauf hat keine Parameter verzeichnet. Er entstand, bevor Vorhersagemengen einen Beleg trugen; Such-Backend, Distanzmetrik und Spenderregel sind daher unbekannt, nicht voreingestellt.",
     "instanceRelease": "Instanz {release}",
     "statistics": "Statistiken {id}, sha256 {sha256}",

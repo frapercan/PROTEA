@@ -1285,6 +1285,17 @@
     "campaignStep": "passo de campanha {step}",
     "campaignWindow": "janela {window}",
     "unfinished": "<b>Esta execução não terminou.</b> O trabalho terminou {status} após {done} de {total} lotes, por isso estas previsões cobrem parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedStatus": "<b>Esta execução não terminou.</b> O trabalho terminou {status}, por isso estas previsões podem cobrir apenas parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedChildJobs": "<b>Esta execução não terminou.</b> {failed} dos {total} trabalhos filhos do trabalho não terminaram com êxito, por isso estas previsões podem cobrir apenas parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "unfinishedUpstream": "A execução que ficou a meio escreveu o conjunto de previsões {set}, do qual este conjunto foi derivado.",
+    "completionUnknown": "O registo não diz se a execução por trás deste conjunto cobriu todo o seu conjunto de consulta.",
+    "status": {
+      "queued": "em fila",
+      "running": "em execução",
+      "succeeded": "concluído",
+      "failed": "falhado",
+      "cancelled": "cancelado"
+    },
     "noParameters": "Esta execução não registou parâmetros. Foi produzida antes de os conjuntos de previsões terem recibo, por isso o motor de pesquisa, a métrica de distância e a política de dadores são desconhecidos, não os valores por omissão.",
     "instanceRelease": "instância {release}",
     "statistics": "estatísticas {id}, sha256 {sha256}",

@@ -1284,6 +1284,17 @@
     "campaignStep": "campaign step {step}",
     "campaignWindow": "window {window}",
     "unfinished": "<b>This run did not finish.</b> The job ended {status} after {done} of {total} batches, so these predictions cover part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedStatus": "<b>This run did not finish.</b> The job ended {status}, so these predictions may cover only part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedChildJobs": "<b>This run did not finish.</b> {failed} of the job's {total} child jobs did not succeed, so these predictions may cover only part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedUpstream": "The run that stopped short wrote prediction set {set}, which this set was derived from.",
+    "completionUnknown": "The record does not say whether the run behind this set covered its whole query set.",
+    "status": {
+      "queued": "queued",
+      "running": "running",
+      "succeeded": "succeeded",
+      "failed": "failed",
+      "cancelled": "cancelled"
+    },
     "noParameters": "This run recorded no parameters. It was produced before prediction sets carried a receipt, so the search backend, the distance metric and the donor policy are unknown rather than default.",
     "instanceRelease": "instance {release}",
     "statistics": "statistics {id}, sha256 {sha256}",

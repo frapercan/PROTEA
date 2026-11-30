@@ -1285,6 +1285,17 @@
     "campaignStep": "活动步骤 {step}",
     "campaignWindow": "窗口 {window}",
     "unfinished": "<b>此次运行没有完成。</b>该作业在 {total} 个批次中完成 {done} 个后以 {status} 结束，因此这些预测只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedStatus": "<b>此次运行没有完成。</b>该作业以 {status} 结束，因此这些预测可能只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedChildJobs": "<b>此次运行没有完成。</b>该作业的 {total} 个子作业中有 {failed} 个没有成功，因此这些预测可能只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedUpstream": "中途停止的那次运行写入了预测集 {set}，本集合由它派生而来。",
+    "completionUnknown": "记录中没有说明产生本集合的运行是否覆盖了其完整的查询集。",
+    "status": {
+      "queued": "排队中",
+      "running": "运行中",
+      "succeeded": "成功",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
     "noParameters": "此次运行没有记录参数。它产生于预测集带有凭据之前，因此搜索后端、距离度量和供体策略是未知的，而不是默认值。",
     "instanceRelease": "实例 {release}",
     "statistics": "统计量 {id}，sha256 {sha256}",

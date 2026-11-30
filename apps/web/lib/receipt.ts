@@ -49,11 +49,23 @@ export type Receipt = {
   /** What the nearest-neighbour arm sweep declared on the job (its step, window and scorer); null without one. */
   campaign: { rung: string | null; window: string | null; scorer: string | null } | null;
   run: {
-    /** Null when no job is linked: unattributed, which is not unfinished. */
+    /**
+     * False on evidence of a partial run, true on evidence of a whole one, null
+     * when the record cannot tell (no job is linked, for one: unattributed,
+     * which is not unfinished). A set derived from another (a scored set, an
+     * applied calibration) is as complete as the runs it was derived from.
+     */
     finished: boolean | null;
+    /** The job the answer rests on: the first that stopped short, else the set's own. */
     status: string | null;
     batches_done: number | null;
     batches_total: number | null;
+    /** Its child jobs, and how many succeeded; absent on older receipts. */
+    child_jobs?: number | null;
+    child_jobs_succeeded?: number | null;
+    job_id?: string | null;
+    /** The set that job wrote: this set, or one this set was derived from. */
+    prediction_set_id?: string | null;
   };
   job_id: string | null;
 };
