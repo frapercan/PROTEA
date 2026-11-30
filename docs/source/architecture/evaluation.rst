@@ -375,11 +375,15 @@ Data model
      Rows built before the column hold NULL and read as legacy.
 
    A payload can name a rule set instead of spelling the rules out.
-   ``truth_rule_set: "october-headline-frame"`` is the author's choice of
-   2026-11-15 for the four training windows, the rules of the October headline
-   window ``ea0f4334``: ``projected``, ``live_in_both_ends``, ``experimental``,
-   and both sides closed under the graph of t0, which is also the pivot. A build
-   that would apply anything else is refused before the delta is computed.
+   ``truth_rule_set: "t0-graph-frame"`` is the author's choice of 2026-11-15 for
+   the four training windows, the rules of the laboratory's headline window
+   ``ea0f4334``: ``projected``, ``live_in_both_ends``, ``experimental``, and both
+   sides closed under the graph of t0, which is also the pivot. Its earlier name,
+   ``october-headline-frame``, stays an alias of it, so the job records that cite
+   that name still resolve to the same rules; a window stores its rules and never
+   their name. ``truth_rule_set: "lafa-frame"`` names LAFA's frame
+   (:doc:`lafa-frame`). A build that would apply anything else is refused before
+   the delta is computed.
    :func:`protea.core.window_declarations.common_truth_rules` refuses a list of
    windows whose stored rules differ, or cannot be compared at all.
 
