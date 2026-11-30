@@ -596,8 +596,8 @@ MIGRATION = _migration()
 
 
 class TestTheMigration:
-    def test_it_follows_the_held_out_test_rename(self) -> None:
-        assert MIGRATION.down_revision == "c6e2d4667a5e"
+    def test_it_follows_the_evidence_channel_column(self) -> None:
+        assert MIGRATION.down_revision == "d45e334696f4"
 
     def test_it_installs_the_models_checks(self) -> None:
         assert MIGRATION.ALIGNED_CHECK == model.ALIGNED_CHECK

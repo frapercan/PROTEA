@@ -18,7 +18,7 @@ The downgrade refuses while the table holds a record: dropping it would leave
 sets whose receipt says their neighbourhoods are recorded and that hold none.
 
 Revision ID: 902c4837709b
-Revises: c6e2d4667a5e
+Revises: d45e334696f4
 Create Date: 2026-11-30 10:24:55.000000
 
 """
@@ -32,7 +32,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "902c4837709b"
-down_revision: str | Sequence[str] | None = "c6e2d4667a5e"
+down_revision: str | Sequence[str] | None = "d45e334696f4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
