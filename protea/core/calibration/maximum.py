@@ -109,20 +109,34 @@ def convex_mix(neighbour: np.ndarray, homology: np.ndarray, alpha: np.ndarray) -
     return alpha * homology + (1.0 - alpha) * neighbour
 
 
+#: :data:`CONVEX_THRESHOLDS` as an ascending array, to count the rows each one keeps.
+_CONVEX_THRESHOLD_ARRAY = np.asarray(CONVEX_THRESHOLDS, dtype=np.float64)
+
+
+def _kept_and_hits(scores: np.ndarray, labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per threshold of :data:`CONVEX_THRESHOLDS`, the rows with ``score >= tau`` and their positives.
+
+    One pass, no sort: each row's count of thresholds at or below its score
+    (``np.searchsorted``, the comparison ``score >= tau`` itself), tallied per
+    count and summed from the top. A NaN score clears no threshold, as a sort
+    puts it last. ``labels`` are 0 or 1 in float64, so every tally is exact.
+    """
+    cleared = np.searchsorted(_CONVEX_THRESHOLD_ARRAY, scores, side="right")
+    cleared[np.isnan(scores)] = 0
+    width = len(CONVEX_THRESHOLDS) + 1
+    rows = np.bincount(cleared, minlength=width)
+    hits = np.bincount(cleared, weights=labels, minlength=width)
+    return np.cumsum(rows[::-1])[::-1][1:], np.cumsum(hits[::-1])[::-1][1:]
+
+
 def best_micro_f(scores: np.ndarray, labels: np.ndarray) -> float:
     """The largest ``2 TP / (P + G)`` over :data:`CONVEX_THRESHOLDS`, over the rows given."""
     labels = np.asarray(labels, dtype=np.float64)
     positives = labels.sum()
     if positives == 0:
         return 0.0
-    order = np.argsort(-scores, kind="stable")
-    ranked, hits = scores[order], np.cumsum(labels[order])
-    best = 0.0
-    for tau in CONVEX_THRESHOLDS:
-        kept = int(np.searchsorted(-ranked, -tau, side="right"))
-        tp = hits[kept - 1] if kept else 0.0
-        best = max(best, 2.0 * tp / (kept + positives))
-    return best
+    kept, hits = _kept_and_hits(np.asarray(scores), labels)
+    return max(0.0, float(np.max(2.0 * hits / (kept + positives))))
 
 
 def fit_convex_alpha(neighbour: np.ndarray, homology: np.ndarray, labels: np.ndarray) -> float:
