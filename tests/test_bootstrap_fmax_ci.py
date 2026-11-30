@@ -290,3 +290,49 @@ def test_propagation_changes_per_protein_fmax():
         n_thresholds=10,
     )
     assert fmax_prop["P1"] == pytest.approx(2 / 3, abs=1e-6)
+
+
+class _Files:
+    """The files a result recorded, as the API's single-file route would serve them."""
+
+    def __init__(self, files: dict[tuple[str, str], str]) -> None:
+        self.files = files
+        self.asked: list[tuple[str, str]] = []
+
+    def text(self, eval_id: str, relpath: str) -> str | None:
+        self.asked.append((eval_id, relpath))
+        return self.files.get((eval_id, relpath))
+
+
+def test_the_files_are_read_through_the_api_not_from_a_key_under_the_result():
+    # Since 2026-11-30 a result keeps its window's truth once and rebuilds its
+    # prediction file, so only the API's route names both.
+    files = _Files(
+        {
+            ("A", "predictions/predictions.tsv"): "P1\tGO:1\t0.9\n",
+            ("A", "gt_NK.tsv"): "P1\tGO:1\n",
+        }
+    )
+    out = boot._fmax_for_eval(files, "A", "NK", n_thresholds=10)
+    assert out == {"P1": 1.0}
+    assert files.asked == [
+        ("A", "predictions_NK/predictions.tsv"),
+        ("A", "predictions/predictions.tsv"),
+        ("A", "gt_NK.tsv"),
+    ]
+
+
+def test_a_per_tier_prediction_file_is_preferred_when_the_result_recorded_one():
+    files = _Files(
+        {
+            ("A", "predictions_PK/predictions.tsv"): "per tier",
+            ("A", "predictions/predictions.tsv"): "shared",
+        }
+    )
+    assert boot._predictions_text(files, "A", "PK") == "per tier"
+
+
+def test_a_result_with_no_truth_for_the_tier_stops_with_its_name():
+    files = _Files({("A", "predictions/predictions.tsv"): "P1\tGO:1\t0.9\n"})
+    with pytest.raises(SystemExit, match="recorded no gt_LK.tsv"):
+        boot._fmax_for_eval(files, "A", "LK", n_thresholds=10)

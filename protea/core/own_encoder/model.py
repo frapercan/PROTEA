@@ -53,6 +53,7 @@ __all__ = [
     "SegmentPredictor",
     "build",
     "collate",
+    "collate_arrays",
     "draw",
     "encoder_bytes",
     "encoder_from_bytes",
@@ -116,21 +117,31 @@ def segment_item(segments: Segments, rng: np.random.Generator, hide: bool = True
     }
 
 
-def collate(items: Sequence[Item], device: str | torch.device) -> Batch:
-    """Items padded to the longest into tensors, with ``padding`` true past each item's end."""
+def collate_arrays(items: Sequence[Item]) -> dict[str, np.ndarray]:
+    """Items padded to the longest, as host arrays, with ``padding`` true past each item's end.
+
+    The host half of :func:`collate`, so a worker process can build a step's batches
+    and the training process only moves them to its card.
+    """
     width = max(len(item["order"]) for item in items)
-    out: Batch = {}
+    out: dict[str, np.ndarray] = {}
     for key in items[0]:
         first = items[0][key]
         array = np.zeros((len(items), width) + first.shape[1:], dtype=first.dtype)
         for row, item in enumerate(items):
             array[row, : len(item[key])] = item[key]
-        out[key] = torch.as_tensor(array, device=device)
+        out[key] = array
     padding = np.ones((len(items), width), dtype=bool)
     for row, item in enumerate(items):
         padding[row, : len(item["order"])] = False
-    out["padding"] = torch.as_tensor(padding, device=device)
+    out["padding"] = padding
     return out
+
+
+def collate(items: Sequence[Item], device: str | torch.device) -> Batch:
+    """Items padded to the longest into tensors, with ``padding`` true past each item's end."""
+    arrays = collate_arrays(items)
+    return {key: torch.as_tensor(array, device=device) for key, array in arrays.items()}
 
 
 def micro_batches(items: Sequence[Item], cap: int) -> list[list[Item]]:

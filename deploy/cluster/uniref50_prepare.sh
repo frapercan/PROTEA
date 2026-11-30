@@ -11,7 +11,11 @@
 # their sha256 taken as they pass, into the module. The pass writes into OUT.partial, which
 # becomes OUT only once every step succeeded and the lines' sha256 is LINES_SHA256; a
 # population already in OUT is never rewritten. Every PROGRESS_SECONDS (300) the bytes read
-# and the module's lines, entries and rate are logged, and the module logs each phase.
+# and the module's lines, entries and rate are logged, and the module logs each phase. The
+# log names the sample pass's outcome in one word (done, refused or failed), and the success
+# line, UNIREF50_SAMPLE_PREPARED, is printed, last, only when every step exited 0; otherwise
+# the job exits with the failing step's code (2 when the pass refuses its inputs, 1 when a
+# step of the stream failed or the lines are not the declared ones).
 #
 # TRAINING is a count of representatives or the word all (every entry but the held-out
 # ones). Memory goes on the sbatch line: about 0.8 GiB per million representatives kept
@@ -47,7 +51,8 @@ uniref50_stream lines "$LINES" "$LINES_SHA256" "$OUT.stream-sha256" \
     --lines-record "$LINES.json" --lines-sha256 "$LINES_SHA256" --seed "$SEED" \
     --held-out "$HELD_OUT" --training "$TRAINING" --shard-tokens "$SHARD_TOKENS" \
     --progress-seconds "${PROGRESS_SECONDS:-300}" --revision "$REV" || rc=$?
-log "sample pass exit $rc in $(( $(date +%s) - t )) s (0 written, 1 the stream failed or is not the declared lines, 2 refused)"
+case $rc in 0) said="done" ;; 2) said="refused" ;; *) said="failed" ;; esac
+log "sample pass exit $rc in $(( $(date +%s) - t )) s ($said)"
 if [ "$rc" != 0 ]; then
   rm -f "$OUT.stream-sha256"
   [ ! -d "$OUT.partial" ] || log "$OUT.partial kept, not used"
