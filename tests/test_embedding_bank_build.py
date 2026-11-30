@@ -448,3 +448,24 @@ def test_the_command_line_answers_with_the_documented_exit_codes(
         )
         == 2
     )
+
+
+def test_an_ankh_bank_declares_ankh_licence_and_another_bank_none(
+    tmp_path: Path, backend: _Backend
+) -> None:
+    """A bank computed from Ankh carries Ankh's licence in its manifest (the author's
+    decision: everything derived from Ankh is CC BY-NC-SA 4.0, for non-commercial
+    research); a bank of a model without such a licence adds no key."""
+    ankh = {**RECIPE, "model_name": "ElnaggarLab/ankh-base"}
+    ankh_id = str(derive_embedding_config_id(ankh))
+    bank = _bank(tmp_path / "ankh", recipe=ankh)
+    embed_pass(bank, ankh_id, _run())
+    manifest = manifest_pass(bank, ankh_id, "rev")
+    assert manifest["status"] == "complete", manifest["refusals"]
+    assert manifest["licence"]["spdx"] == "CC-BY-NC-SA-4.0"
+    assert "arXiv:2301.06568" in manifest["licence"]["attribution"]
+    assert "non-commercial" in manifest["licence"]["use"]
+
+    other = _bank(tmp_path / "other")
+    embed_pass(other, CONFIG_ID, _run())
+    assert "licence" not in manifest_pass(other, CONFIG_ID, "rev")
