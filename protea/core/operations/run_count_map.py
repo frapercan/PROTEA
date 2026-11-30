@@ -53,6 +53,7 @@ from protea.core import lafa_frame
 from protea.core._cut_state import CutState, window_state
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.count_map.inputs import (
     Who,
     aspect_problem,
@@ -106,8 +107,6 @@ FLOOR = (
     "every term whose four-decimal rendering is at or above the first threshold of the "
     f"evaluator's grid, {GRID_FLOOR}, with no top"
 )
-#: The longest short name a method may have (ADR-D58), its code plus "-<cut>".
-SHORT_NAME_MAX = 64
 
 
 class CountMapRefused(SourceGuardError):

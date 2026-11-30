@@ -55,6 +55,7 @@ from protea.core.contracts.method import (
     Runtime,
     TrainingWindow,
 )
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.families import family_entry
 from protea.infrastructure.orm.base import Base
 
@@ -70,12 +71,12 @@ def closed_over(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({listed})"
 
 
-#: ADR-D58's short descriptor is a lowercase slug of at most 64 characters. The slug
-#: rule holds by construction (a slug code and a release number), so the database
-#: checks only that the name is there: a regular expression would not be portable to
-#: the SQLite the unit tests build the schema in.
+#: ADR-D58's short descriptor is a lowercase slug of at most
+#: :data:`~protea.core.contracts.short_name.SHORT_NAME_MAX` characters. The slug rule
+#: holds by construction (a slug code and a release number), so the database checks
+#: only that the name is there: a regular expression would not be portable to the
+#: SQLite the unit tests build the schema in. The column's width holds the limit.
 SHORT_NAME_CHECK = "length(short_name) > 0"
-SHORT_NAME_MAX = 64
 
 
 def method_short_name(spec: MethodSpec) -> str:
@@ -134,9 +135,9 @@ class Method(Base):
     family: Mapped[str] = mapped_column(String(32), nullable=False)
     #: The method's semantic code, a lowercase slug. Not unique on its own: one
     #: code at two instance cuts is two methods.
-    code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(SHORT_NAME_MAX), nullable=False, index=True)
     #: ADR-D58's two descriptors, derived from the spec by :meth:`from_spec`.
-    short_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    short_name: Mapped[str] = mapped_column(String(SHORT_NAME_MAX), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     #: The release ordinal of the instance cut (211, 227).
     instance_release: Mapped[int] = mapped_column(Integer, nullable=False)

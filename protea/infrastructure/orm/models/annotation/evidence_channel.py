@@ -47,6 +47,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from protea.core.contracts.short_name import SHORT_NAME_CHECK, SHORT_NAME_MAX
 from protea.infrastructure.orm.base import Base
 
 #: ``protea.core.cut_photo.channels.CHANNELS``, restated so the schema does not
@@ -58,8 +59,6 @@ CHANNEL_NAMES = (
 CHANNEL_CHECK = f"channel IN ({CHANNEL_NAMES})"
 #: The channel an annotation row carries (``protein_go_annotation.evidence_channel``).
 ANNOTATION_CHANNEL_CHECK = f"evidence_channel IN ({CHANNEL_NAMES})"
-#: ADR-D58, decision 2: a short descriptor is a lowercase slug of at most 64 characters.
-SHORT_NAME_CHECK = "short_name ~ '^[a-z0-9][a-z0-9-]*$' AND length(short_name) <= 64"
 TABLE_CHECK = "length(sha256) = 64 AND length(description) > 0"
 
 #: ``formats.reference_class`` in SQL, reading an empty ``GO_REF`` with the table's
@@ -125,7 +124,7 @@ class EvidenceChannelTable(Base):
     #: The day GO's GO_REF list was read to classify the electronic references.
     goref_list_read_on: Mapped[date] = mapped_column(Date, nullable=False)
     #: ADR-D58, derived from the code that declared the table, never typed.
-    short_name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    short_name: Mapped[str] = mapped_column(String(SHORT_NAME_MAX), nullable=False, unique=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     #: The revision and job that wrote it; both NULL when the migration seeded it.
     code_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)
