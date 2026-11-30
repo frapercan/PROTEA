@@ -12,8 +12,8 @@ literature ladder's representations (the lexicon cut of a UniRef50 sample, the
 banks of the photos' member sequences) and two stages of the toy ladder on the
 development store: S4 (rungs 0 to 2b: GO term frequency, own annotations,
 top-hit identity and the homology vote) and S5 (the nearest-neighbour rung 3 and
-the search-space transforms of rung 6). The July 2026 version of this chapter is
-kept under :doc:`history/index`.
+the search-space transforms of rung 6). The earlier version of this chapter,
+which described the v226 platform, is kept under :doc:`history/index`.
 
 .. contents:: On this page
    :local:

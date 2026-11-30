@@ -1,16 +1,16 @@
 PLM Attention Complexity
 =========================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
-   This page described the July embedding path: one sequence per forward pass,
-   with chunking to bound the card's memory. The photos' vectors are now computed
-   on the cluster in padded batches without chunking (ADR-D62), and the server
-   routes embedding batches to the ``protea-backends`` plugins; see
-   :doc:`/complexity/embedding_banks`. The code it included is shown as it was at
-   revision ``70721a46`` (2026-07-10), and its link to the API reference, which
-   pointed to a page that did not exist, is kept as plain text.
+   This page described the v226 platform's embedding path: one sequence per
+   forward pass, with chunking to bound the card's memory. The photos' vectors
+   are now computed on the cluster in padded batches without chunking (ADR-D62),
+   and the server routes embedding batches to the ``protea-backends`` plugins;
+   see :doc:`/complexity/embedding_banks`. The code it included is shown as it
+   was at revision ``70721a46`` (2026-07-10), and its link to the API reference,
+   which pointed to a page that did not exist, is kept as plain text.
 
 .. note::
 
