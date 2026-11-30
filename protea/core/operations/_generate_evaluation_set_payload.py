@@ -41,10 +41,10 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     # ``"validation"`` and ``"held_out_test"``.
     window_role: str | None = None
     # A named set of truth rules (``protea.core.window_declarations``), e.g.
-    # ``"october-headline-frame"`` or ``"lafa-frame"``. It fills
+    # ``"t0-graph-frame"`` or ``"lafa-frame"``. It fills
     # ``truth_profile``, ``toi_rule``, ``not_codes`` and ``binding_rule``, and the
     # target population when it fixes one (LAFA's frame does), and refuses a
-    # payload that asks for others; and it fixes the closure: under the October
+    # payload that asks for others; and it fixes the closure: under the t0-graph
     # rules both sides close under the graph the t0 corpus was loaded under, so
     # both natives (and with them the pivot) default to that graph, and under
     # LAFA's each side closes under its own graph and the pivot is t0's. A build

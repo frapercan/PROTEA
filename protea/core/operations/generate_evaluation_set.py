@@ -721,7 +721,7 @@ class GenerateEvaluationSetOperation:
         except under LAFA's closure (:func:`pivot_by_default`).
 
         A named rule set moves the natives' DEFAULTS to its closure, and nothing
-        else: under ``october-headline-frame`` both default to the graph the t0
+        else: under ``t0-graph-frame`` both default to the graph the t0
         corpus was loaded under, so the pivot follows them there. An explicit
         override still wins, and the build is then refused if it moves the
         closure the set names.

@@ -1,13 +1,13 @@
 Pipeline Overview: Big-O per Stage
 ====================================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
-   This table summarised the July pipeline: the v226 corpus, the research export
-   with its re-ranker features, and the FARM-EXP.13 timings on one A100. The
-   current summary, with measured rates for the components that run today, is on
-   :doc:`/complexity/index`.
+   This table summarised the v226 platform's pipeline: the v226 corpus, the
+   research export with its re-ranker features, and the FARM-EXP.13 timings on
+   one A100. The current summary, with measured rates for the components that
+   run today, is on :doc:`/complexity/index`.
 
 The table below summarises the asymptotic cost of every major PROTEA
 stage. Symbols used throughout this section:

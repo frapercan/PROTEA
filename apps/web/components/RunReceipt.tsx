@@ -131,8 +131,8 @@ export function RunReceipt({ predictionSetId }: { predictionSetId: string }) {
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{t("title")}</h3>
         {r.campaign?.rung ? (
-          // Written on the job by the campaign of September, whose steps it called
-          // rungs; they are not the rungs of the literature ladder.
+          // Written on the job by the nearest-neighbour arm sweep, which called its
+          // steps rungs; they are not the rungs of the literature ladder.
           <span className="text-[10px] text-slate-500">
             {[
               t("campaignStep", { step: r.campaign.rung }),
