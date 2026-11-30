@@ -1,15 +1,17 @@
-# The files a cluster needs to measure and build a cut photo, its homology table and the
-# self-alignment scores of its queries, the embedding and lexicon banks of the photos, a
-# cut's segment families, the own segment encoder's UniRef50 sample and its bank, and the
-# job scripts that run them: the import closure inside protea/ of
-# protea.core.cut_photo.measure and .build and of protea.core.homology.build and
-# .self_scores (the standard library, pyarrow and a pinned MMseqs2 binary are all they
-# need), of protea.core.embedding_bank.build (which also needs numpy, and torch with the
+# The files a cluster needs to measure and build a cut photo, its homology table, the
+# self-alignment scores of its queries and the homology diagnostics of the toy windows, the
+# embedding and lexicon banks of the photos, a cut's segment families, the own segment
+# encoder's UniRef50 sample and its bank, and the job scripts that run them: the import
+# closure inside protea/ of protea.core.cut_photo.measure and .build and of
+# protea.core.homology.build, .self_scores and .diagnostics (the standard library, pyarrow
+# and a pinned MMseqs2 binary are all they need), of protea.core.embedding_bank.build
+# (which also needs numpy, and torch with the
 # protea-backends plugins in the cluster's own environment), of
 # protea.core.lexicon_bank.build (numpy, torch and Triton), of
 # protea.core.segment_families.build (pyarrow, numpy and a pinned MMseqs2 binary) and of
 # protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch), with
-# uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source, and
+# uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
+# manifest_status.sh, which the jobs that read a manifest's status source, and
 # fetch_source.sh, which downloads the public sources on the login node.
 # send_builder_code.sh ships exactly these, and tests/test_cluster_builder_files.py fails
 # when the closure and the protea/ lines disagree, or when a script here is missing.
@@ -31,6 +33,7 @@ protea/core/evidence_codes.py
 protea/core/file_stage.py
 protea/core/homology/__init__.py
 protea/core/homology/build.py
+protea/core/homology/diagnostics.py
 protea/core/homology/self_scores.py
 protea/core/lexicon/__init__.py
 protea/core/lexicon/candidates.py
@@ -46,6 +49,7 @@ protea/core/marks.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
 protea/core/own_encoder/model.py
+protea/core/own_encoder/steps.py
 protea/core/own_encoder/train.py
 protea/core/own_encoder/uniref50.py
 protea/core/own_encoder/vectors.py
@@ -62,6 +66,7 @@ deploy/cluster/cut_photo_build.sh
 deploy/cluster/cut_photo_truth.sh
 deploy/cluster/homology_build.sh
 deploy/cluster/homology_self_scores.sh
+deploy/cluster/homology_diagnostics.sh
 deploy/cluster/embedding_bank_prepare.sh
 deploy/cluster/embedding_bank.sh
 deploy/cluster/lexicon_bank.sh
@@ -70,4 +75,5 @@ deploy/cluster/own_encoder_bank.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh
+deploy/cluster/manifest_status.sh
 deploy/cluster/fetch_source.sh

@@ -30,6 +30,9 @@ class _Store:
         self.objects[key] = src.read_bytes() if isinstance(src, Path) else src
         return key
 
+    def exists(self, key: str) -> bool:
+        return key in self.objects
+
 
 def _quiet(*_a: Any, **_k: Any) -> None:
     return None
@@ -51,9 +54,10 @@ class TestTheEvaluatorRecordsWhatItWrote:
 
         uploaded = RunCafaEvaluationOperation._upload_artifacts(store, result_id, tmp_path, _quiet)
 
-        assert set(uploaded) == set(store.objects)
-        assert eval_artifact_key(result_id, "PK/evaluation_best_f_micro_w.tsv") in uploaded
-        for key, digest in uploaded.items():
+        shared = {entry["key"]: entry["sha256"] for entry in uploaded.shared_inputs.values()}
+        assert set(uploaded.owned) | set(shared) == set(store.objects)
+        assert eval_artifact_key(result_id, "PK/evaluation_best_f_micro_w.tsv") in uploaded.owned
+        for key, digest in {**uploaded.owned, **shared}.items():
             assert digest == hashlib.sha256(store.objects[key]).hexdigest()
 
     def test_the_record_keeps_the_keys_its_readers_walk(self, tmp_path: Path) -> None:
@@ -62,7 +66,11 @@ class TestTheEvaluatorRecordsWhatItWrote:
             _Store(), uuid.uuid4(), tmp_path, _quiet
         )
 
-        record = artifacts_record(uploaded)
+        record = artifacts_record(uploaded.owned, uploaded.shared_inputs)
 
-        assert record["keys"] == list(uploaded)
-        assert record["sha256"] == uploaded
+        assert record["keys"] == list(uploaded.owned)
+        assert record["sha256"] == uploaded.owned
+        # The window's terms of interest are the window's: recorded apart and never
+        # under the result's prefix, so deleting the result cannot delete them.
+        assert list(record["shared_inputs"]) == ["terms_of_interest.txt"]
+        assert not [key for key in record["keys"] if key.endswith("terms_of_interest.txt")]

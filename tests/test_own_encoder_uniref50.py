@@ -460,7 +460,9 @@ def test_the_extract_keeps_only_the_filtered_lines_with_their_record(tmp_path: P
     done = _extract(archive, md5, lines)
     assert done.returncode == 0, done.stdout + done.stderr
     sha = file_sha256(lines)
-    assert f"UNIREF50_LINES_EXTRACTED {lines} sha256 {sha}" in done.stdout
+    logged = done.stdout.splitlines()
+    assert any(re.search(r" extract exit 0 in \d+ s \(done\)$", line) for line in logged)
+    assert logged[-1].endswith(f" UNIREF50_LINES_EXTRACTED {lines} sha256 {sha}")  # last
     assert gzip.decompress(lines.read_bytes()).decode() == "".join(_filtered())
     record = read_record(Path(f"{lines}.json"))
     parts = sum(p.stat().st_size for p in archive.parent.glob(f"{archive.name}.part*"))
@@ -535,6 +537,7 @@ def test_the_extract_keeps_lines_whose_archive_is_not_the_releases_out_of_use(
     lines = tmp_path / "uniref50-2022_03.lines.gz"
     done = _extract(archive, "f" * 32, lines)
     assert done.returncode == 1 and "UNIREF STREAM MD5 MISMATCH" in done.stdout
+    assert re.search(r" extract exit 1 in \d+ s \(failed\)$", done.stdout, re.MULTILINE)
     assert not lines.exists() and not Path(f"{lines}.json").exists()
     assert Path(f"{lines}.partial").exists()
     late = _extract(archive, "f" * 32, tmp_path / "x.gz", release="2025_04")
@@ -551,7 +554,9 @@ def test_the_sample_reads_the_extracted_lines_and_is_placed_once_they_hash(tmp_p
     done = _sample(lines, sha, out)
     assert done.returncode == 0, done.stdout + done.stderr
     digest = file_sha256(out / "prepare.json")
-    assert f"UNIREF50_SAMPLE_PREPARED {out} prepare.json sha256 {digest}" in done.stdout
+    logged = done.stdout.splitlines()
+    assert any(re.search(r" sample pass exit 0 in \d+ s \(done\)$", line) for line in logged)
+    assert logged[-1].endswith(f" UNIREF50_SAMPLE_PREPARED {out} prepare.json sha256 {digest}")
     block = read_record(out / "prepare.json")["uniref50"]
     assert block["archive_md5"] == md5 and block["lines"]["sha256"] == sha
     assert block["lines"]["record_sha256"] == file_sha256(Path(f"{lines}.json"))
@@ -568,6 +573,7 @@ def test_the_sample_refuses_lines_that_are_not_the_declared_ones(tmp_path: Path)
     sha = file_sha256(lines)
     other = _sample(lines, "0" * 64, tmp_path / "a")  # the record names another sha256
     assert other.returncode == 2 and "sha256 is" in other.stderr and not (tmp_path / "a").exists()
+    assert re.search(r" sample pass exit 2 in \d+ s \(refused\)$", other.stdout, re.MULTILINE)
     # A record counting other lines than the sample reads: refused before anything is written.
     record = Path(f"{lines}.json")
     counted = read_record(record)
@@ -581,6 +587,7 @@ def test_the_sample_refuses_lines_that_are_not_the_declared_ones(tmp_path: Path)
     lines.write_bytes(gzip.compress(gzip.decompress(lines.read_bytes()), compresslevel=1))
     changed = _sample(lines, sha, tmp_path / "b")
     assert changed.returncode == 1 and "UNIREF50 LINES SHA256 MISMATCH" in changed.stdout
+    assert re.search(r" sample pass exit 1 in \d+ s \(failed\)$", changed.stdout, re.MULTILINE)
     assert not (tmp_path / "b").exists()
     late = _sample(lines, sha, tmp_path / "c", cut="228")
     assert late.returncode == 2 and "after the mark 227" in late.stdout

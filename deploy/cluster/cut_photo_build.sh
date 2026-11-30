@@ -17,10 +17,12 @@
 # (knowledgebase-stream.md5) and the manifest refuses the photo unless it is KB_MD5, the
 # md5 UniProt publishes for the archive in the release's RELEASE.metalink.
 #
-# The manifest says complete or refused (the build exits 3 when refused). A refused
-# photo still writes every output, and unknown_evidence.tsv lists each evidence key the
-# channel table could not place, with its row count and up to three raw references, so
-# the decision to classify it can be taken without reading GOA again.
+# The manifest says complete or refused, and the log names which. A refused photo still
+# writes every output, and unknown_evidence.tsv lists each evidence key the channel table
+# could not place, with its row count and up to three raw references, so the decision to
+# classify it can be taken without reading GOA again. The job logs CUT_PHOTO_BUILT only
+# when every pass exited 0 and the manifest reads complete; otherwise it exits with the
+# first failing pass's code (3 when the manifest is refused, 1 when it cannot be read).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -54,6 +56,9 @@ got=$(sha256sum "$GOA" | cut -d' ' -f1)
 log "GOA sha256 ok"
 mkdir -p "$OUT"
 build() { "$PY" -m protea.core.cut_photo.build "$@"; }
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 at_cut=(--cut-release "$CUT" --cut-date "$CUT_DATE" --out "$OUT")
 goa_file=(--source-url "$GOA_URL" --source-sha256 "$GOA_SHA")
 log "start build, cut $CUT, code $REV on $(hostname)"
@@ -81,10 +86,14 @@ cat "${KB_PARTS[@]}" \
 for _ in $(seq 1 120); do [ -s "$OUT/knowledgebase-stream.md5.tmp" ] && break; sleep 5; done
 mv "$OUT/knowledgebase-stream.md5.tmp" "$OUT/knowledgebase-stream.md5"
 log "TrEMBL pass in $(( $(date +%s) - t )) s, stream md5 $(cat "$OUT/knowledgebase-stream.md5")"
-wait "$rows_pid" || { log "ROWS PASS FAILED"; exit 1; }
+wait "$rows_pid" || { rc=$?; log "ROWS PASS FAILED"; exit "$rc"; }
 set +e
 build manifest --out "$OUT" --revision "$REV"; rc=$?
 set -e
-log "manifest exit $rc (0 complete, 3 refused); sha256 $(sha256sum "$OUT/photo.json" | cut -d' ' -f1)"
+status=$(manifest_status "$rc" "$OUT/photo.json")
+log "manifest exit $rc ($status); sha256 $(sha256sum "$OUT/photo.json" | cut -d' ' -f1)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+[ "$rc" -eq 0 ] || exit "$rc"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+case $status in refused) exit 3 ;; failed) exit 1 ;; esac
 log "CUT_PHOTO_BUILT $OUT"

@@ -186,39 +186,68 @@ sbatch -c 2 --mem=8G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
 
 ## 7. The training pilot (one B200)
 
-Ten minutes of training on the whole sample, the held-out loss every minute. Read in
-`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`: `load_seconds`,
-`progress.tokens_per_second`, `gpu_peak_gb`, `held_out_curve`, `corpus.segments`; the
-log's last lines give the job's peak memory.
+Ten minutes of training on the whole sample: the first ten minutes of a plan of
+`PILOT_STEPS` steps, the held-out loss every minute and 20 steps profiled after the
+first 11. The pilot's plan shapes its curve, not its rate: 100,000 steps (a warm-up of
+3,000) unless the pretraining's size is already known. Read in
+`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`:
+
+- `load_seconds`, `corpus.segments`, `held_out_curve`, `gpu_peak_gb`;
+- `progress.steps_per_minute`, the steps' own rate, from which `PLAN_STEPS` is chosen,
+  and `progress.tokens` over `progress.steps`, the tokens a step reads;
+- `jobs[0].draw_wait_seconds`, the seconds the steps waited for their draws (near 0
+  when the four draw workers keep up with the card; on the desktop's CPU one worker
+  draws about 30 of the photos' steps per second);
+- `profile`: `wall_ms_per_step` against `card_ms_per_step` (a step whose time is mostly
+  the card's is bound by the card, otherwise by the host); `profile-table.txt` beside
+  the record lists the operators by their own time, and `profile-trace.json.gz` is the
+  timeline (Perfetto reads it);
+- `host_peak_gb`, the training process's peak. The log's peak memory adds the draw
+  workers' resident sets, pages they share with the training process included (this
+  cluster sums the processes' resident sets), so it overstates the job's memory: on
+  the photos' cut each worker's resident set was 1 GB, of which 11 MB its own.
 
 ```bash
 sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 10
+  lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 PILOT_STEPS 10
 ```
 
 ## 8. The pretraining (one B200 job at a time)
 
-`PLAN_MINUTES` is the total of training minutes, declared by the first job and kept by
-every job that resumes it (a job with another plan, seed, corpus, lexicon or start is
-refused); it reads the corpus `PLAN_MINUTES * 60 * tokens_per_second / corpus.segments`
-times. `WALL_MINUTES` is each job's minutes of training: 120 minus three times the
-pilot's load and tail (load 5 minutes and tail 2 give 99). `MEM` is the pilot's peak
-times 1.5. Submit the same command again after each job: exit 4 means stopped (the
-state is saved every 20 minutes, at `WALL_MINUTES` and at the time limit's SIGTERM),
-exit 0 that the plan is spent
-and the record final. Exit 143 is a SIGTERM that came while the job loaded its corpus
-or wrote its files, outside the steps: submit the same command again too, and it
-resumes from the last saved state (the weights and the record are written whole, so
-a killed job never leaves half of either).
+`PLAN_STEPS` is the plan in steps, declared by the first job and kept by every job
+that resumes it (a job with another plan, seed, corpus, lexicon or start is refused).
+The learning rate and the target's momentum are functions of the step, so the encoder
+of every step is regenerated from its record. It is chosen once, from the pilot: the
+minutes of training the pretraining is given (`TRAINING_MINUTES`) times the pilot's
+`progress.steps_per_minute`, rounded down to a thousand. This line gives it with the
+tokens a step reads and the passes over the corpus's segments the plan makes:
+
+```bash
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); p = r["progress"]; steps = int(float(sys.argv[2]) * p["steps_per_minute"]) // 1000 * 1000; per_step = p["tokens"] / p["steps"]; print("PLAN_STEPS", steps, "tokens per step", round(per_step), "passes", round(steps * per_step / r["corpus"]["segments"], 2))' \
+  $OWN/pretrained-uniref50/sample-<run>/own-encoder.json TRAINING_MINUTES
+```
+
+`WALL_MINUTES` is each job's limit: 120 minus three times the pilot's load and tail
+(load 5 minutes and tail 2 give 99); the plan takes about `PLAN_STEPS /
+(steps_per_minute * WALL_MINUTES)` jobs, and one more for the held-out losses and the
+saves. `MEM` is the pilot's `host_peak_gb` times 1.5 (the draw workers' own pages are
+a few megabytes each). Submit the same command again after each job: exit 4 means
+stopped (the state is saved every 20 minutes, at `WALL_MINUTES` and at the time
+limit's SIGTERM, and the job submitted again takes the next step of the same plan),
+exit 0 that the plan is spent and the record final. Exit 143 is a SIGTERM that came
+while the job loaded its corpus or wrote its files, outside the steps: submit the same
+command again too, and it resumes from the last saved state (the weights and the
+record are written whole, so a killed job never leaves half of either).
 
 ```bash
 sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_MINUTES WALL_MINUTES
+  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_STEPS WALL_MINUTES
 ```
 
 `own-encoder.json` names the corpus (`uniref50`, the sample's seed and lists' sha256),
-the lexicon's sha256, the plan, every job in `jobs` and the held-out curve point by
-point with the job that measured it.
+the lexicon's sha256, the plan, every job in `jobs` (its steps, their seconds, the
+seconds they waited for their draws) and the held-out curve point by point with the
+job that measured it.
 
 ## 9. The fine-tune, only if needed (photos' bank)
 
@@ -247,13 +276,16 @@ EOF
 Then a pilot and the fine-tune itself, from the complete pretrained encoder, which
 must have read the same lexicon's themes (both cuts are lexico-93k's); its weights are
 a configuration of their own, whose record's `initial_encoder` names the pretrained
-one and the corpus it was pretrained on. The laboratory's plan was 55 minutes.
+one and the corpus it was pretrained on. The laboratory's plan was 55 minutes: the
+fine-tune's `PLAN_STEPS` is 55 times its pilot's `progress.steps_per_minute`, rounded
+down to a thousand (the line of section 8 with `TRAINING_MINUTES` 55), and its
+`PILOT_STEPS` a guess of it.
 
 ```bash
 sbatch $GPU -c 16 --mem=16G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
-  lexico-93k $OWN/fine-tuned-211 $REV sample $OWN/members-160-211.txt 10 $OWN/pretrained-uniref50
+  lexico-93k $OWN/fine-tuned-211 $REV sample $OWN/members-160-211.txt PILOT_STEPS 10 $OWN/pretrained-uniref50
 sbatch $GPU -c 16 --mem=MEM -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
-  lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt 55 65 $OWN/pretrained-uniref50
+  lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt PLAN_STEPS 65 $OWN/pretrained-uniref50
 ```
 
 ## 10. The vectors (photos' bank, either encoder)
