@@ -1,16 +1,15 @@
-"""Streaming + per-row TSV/zip helpers extracted from ``annotations_service``.
+"""Streaming + per-row TSV helpers extracted from ``annotations_service``.
 
 These pure functions own the streaming bytes/strings that
-``StreamingResponse`` consumes (eval-artifacts zip and per-namespace
-metrics TSV). They have no domain-exception coupling, so they live
-in this sibling module independently of the service layer.
+``StreamingResponse`` consumes (one stored evaluation artefact and the
+per-namespace metrics TSV). They have no domain-exception coupling, so they
+live in this sibling module independently of the service layer. The zip of a
+result's files rebuilds what the store no longer holds, so it reads the
+database and lives in :mod:`._evaluation_artifact_files`.
 """
 
 from __future__ import annotations
 
-import io
-import uuid
-import zipfile
 from collections.abc import Iterator
 from typing import Any
 
@@ -29,28 +28,6 @@ def _artifact_store() -> Any:
 def iter_evaluation_artifact(key: str) -> Iterator[bytes]:
     """Stream one stored evaluation artefact in chunks, as it was uploaded."""
     yield from _artifact_store().iter_chunks(key)
-
-
-def iter_evaluation_artifacts_zip(
-    keys: list[str],
-    result_id: uuid.UUID,
-) -> Iterator[bytes]:
-    """Stream a deflate-compressed zip of the evaluation-result artifacts.
-
-    The artifact store is resolved internally from settings; the
-    caller does not need to thread the store through. Keys are
-    rewritten to drop the ``eval_artifacts/<result_id>/`` prefix so
-    the zip entries are the relative file names cafaeval emitted.
-    """
-    store = _artifact_store()
-    prefix = f"eval_artifacts/{result_id}/"
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for key in sorted(keys):
-            rel = key[len(prefix):] if key.startswith(prefix) else key
-            zf.writestr(rel, store.get(key))
-    yield buf.getvalue()
 
 
 #: The metrics table's columns after the setting and the namespace, each one a key of

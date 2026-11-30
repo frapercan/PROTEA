@@ -291,6 +291,7 @@ from protea.services._annotations_evaluation_helpers import (  # noqa: E402,F401
     evaluation_result_to_dict,
     evaluation_set_to_dict,
     get_eval_result_artifact,
+    get_eval_result_with_files,
     get_eval_result_with_keys,
     get_evaluation_result_data,
     get_evaluation_set_data,
@@ -311,12 +312,20 @@ from protea.services._annotations_paired_helpers import (  # noqa: E402,F401
     list_paired_comparisons_data,
 )
 
-# iter_evaluation_artifacts_zip + render_evaluation_metrics_tsv live in
+# iter_evaluation_artifact + render_evaluation_metrics_tsv live in
 # _annotations_streaming_helpers (no domain-exception coupling).
 from protea.services._annotations_streaming_helpers import (  # noqa: E402,F401
     iter_evaluation_artifact,
-    iter_evaluation_artifacts_zip,
     render_evaluation_metrics_tsv,
+)
+
+# A result's recorded files, read from the store or rebuilt: the zip of all of
+# them and the route that serves one.
+from protea.services._evaluation_artifact_files import (  # noqa: E402,F401
+    iter_file_then_remove,
+    iter_served_file,
+    locate_evaluation_artifact,
+    write_evaluation_artifacts_zip,
 )
 from protea.services._window_summary import window_summary_data  # noqa: E402,F401
 
@@ -334,17 +343,21 @@ __all__ = [
     "delete_eval_result_collect_keys",
     "evaluation_result_to_dict",
     "get_eval_result_artifact",
+    "get_eval_result_with_files",
     "get_eval_result_with_keys",
     "get_evaluation_result_data",
     "get_go_subgraph_data",
     "iter_delta_proteins_fasta",
     "iter_evaluation_artifact",
-    "iter_evaluation_artifacts_zip",
+    "iter_file_then_remove",
     "iter_groundtruth_tsv",
+    "iter_served_file",
     "list_evaluation_results_data",
     "list_paired_comparisons_data",
+    "locate_evaluation_artifact",
     "window_summary_data",
     "render_evaluation_metrics_tsv",
+    "write_evaluation_artifacts_zip",
     "list_annotation_sets_data",
     "list_evaluation_sets_data",
     "list_snapshots_data",
