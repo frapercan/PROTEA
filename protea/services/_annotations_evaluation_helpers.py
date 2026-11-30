@@ -32,7 +32,7 @@ def evaluation_result_to_dict(
     r: EvaluationResult,
     code_revision: str | None = None,
     score_reading: str | None = None,
-    arm: dict[str, str | None] | None = None,
+    arm: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialise an :class:`EvaluationResult` to its API dict shape.
 
@@ -120,16 +120,24 @@ def get_evaluation_result_data(
 
 def _results_to_dicts(session: Session, rows: list[EvaluationResult]) -> list[dict[str, Any]]:
     """Each row with the revision and the reading its job recorded and its set's arm."""
+    from protea.services._window_summary import window_arms
+
     jobs = [r.job_id for r in rows if r.job_id]
     revisions = job_revisions(session, jobs)
     readings = job_readings(session, jobs)
-    arms = prediction_set_arms(session, [r.prediction_set_id for r in rows])
+    # The arm comes from the window summary's own query, so this surface cannot
+    # name an arm by fewer fields than the summary does. See ``window_arms``.
+    # Read per window, because that is the unit the summary reads, and grouped
+    # rather than assumed: both callers hand rows of one window today.
+    arms: dict[str, dict[str, Any]] = {}
+    for window in {r.evaluation_set_id for r in rows}:
+        arms.update(window_arms(session, window))
     return [
         evaluation_result_to_dict(
             r,
             revisions.get(str(r.job_id)) if r.job_id else None,
             readings.get(str(r.job_id)) if r.job_id else None,
-            arms.get(str(r.prediction_set_id)),
+            arms.get(str(r.id)),
         )
         for r in rows
     ]
@@ -173,40 +181,6 @@ def job_readings(session: Session, job_ids: list[uuid.UUID]) -> dict[str, str]:
         return {}
     rows = session.execute(_JOB_READINGS, {"jobs": [str(j) for j in job_ids]}).mappings()
     return {r["job_id"]: r["score_reading"] for r in rows}
-
-
-#: Each prediction set's model, scoring and method. A scored set carries its
-#: candidate set's configuration and method, and names its scoring in ``meta``.
-_ARMS = text(
-    """
-    SELECT ps.id::text AS prediction_set_id,
-           ec.model_name AS model,
-           sc.name AS scoring,
-           m.short_name AS method
-    FROM prediction_set ps
-    LEFT JOIN embedding_config ec ON ec.id = ps.embedding_config_id
-    LEFT JOIN scoring_config sc ON sc.id::text = ps.meta ->> 'scoring_config_id'
-    LEFT JOIN method m ON m.id = ps.method_id
-    WHERE ps.id = ANY(CAST(:sets AS uuid[]))
-    """
-)
-
-
-def prediction_set_arms(
-    session: Session, set_ids: list[uuid.UUID]
-) -> dict[str, dict[str, str | None]]:
-    """prediction set id -> its model, scoring and method, each None where it has none."""
-    if not set_ids:
-        return {}
-    rows = session.execute(_ARMS, {"sets": [str(s) for s in set_ids]}).mappings()
-    return {
-        r["prediction_set_id"]: {
-            "model": r["model"],
-            "scoring": r["scoring"],
-            "method": r["method"],
-        }
-        for r in rows
-    }
 
 
 def get_eval_result_with_keys(
