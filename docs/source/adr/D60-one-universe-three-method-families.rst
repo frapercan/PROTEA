@@ -200,7 +200,10 @@ declared revision and its database until a promotion milestone.
 - The refactor lives on a long-lived branch, ``integration/three-families``.
 - A merge on ``develop`` does not move production by itself: production serves
   a separate deploy tree, and its declaration is read from the coordination
-  repository.
+  repository. *Amended 2026-11-30:* the public instance now follows
+  ``develop`` after every merge, through the develop follower, which moves the
+  deploy tree and the declaration together once a merge passes its gates
+  (:doc:`/runbooks/release-process`).
 - The branch exists for two reasons. The declaration rule tracks the tip of
   ``develop``, and an urgent production fix must be able to leave from a
   ``develop`` that carries no refactor code.
