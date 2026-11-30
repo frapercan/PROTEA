@@ -59,7 +59,8 @@ Summary
    * - ESM C 600M
      - MIT on the model card since May 2026; the pinned ``esm`` package still
        names the earlier non-commercial agreement
-     - **Flag** (the pinned package); the move to an MIT release waits
+     - **Flag** (the pinned package); decided: the release stays, and the
+       image carries the agreement's text
    * - ProtT5-XL-UniRef50
      - Academic Free License 3.0, stated in the ProtTrans repository, not on
        the model card
@@ -337,15 +338,18 @@ ESM C 600M
    ``LICENSE.md`` still applies the Cambrian agreements: a copy of the
    agreement for every recipient and "Built with ESM" on any interface that
    incorporates the model. The image's label and ``NOTICE`` declare it.
-:Decision pending: the author chose esm 3.5.0 (MIT). Measured on the
-   seventeen stage-one fingerprint sequences, on the processor with torch
-   2.12.0, its ESM C 600M embeddings equal those of 3.2.1.post1 byte for byte
-   (largest absolute difference 0.0), although 3.5.0 loads the weights from
-   ``biohub/ESMC-600M`` through a new implementation. The move waits because
-   every MIT release of ``esm`` (3.4.0 onward) requires a newer transformers
-   (3.5.0 requires 5.16 or later; the lock holds 4.48.1) and so moves the
-   library the ESM-2, ProtT5, ProstT5 and Ankh backends share, whose forward
-   passes under transformers 5 are not measured yet.
+:Decision: the platform keeps ``esm`` 3.2.1.post1. Its use is non-commercial
+   research, and the releases under MIT (3.4.0 onward) need a newer
+   transformers (3.5.0 needs 5.16 or later; the lock holds 4.48.1), which
+   would move every embedding bank. The package ships only a table of
+   licences, so the platform's image carries the agreement's full text in
+   ``licences/cambrian-open-license-agreement.txt``, beside the package's own
+   ``LICENSE.md``, and ``NOTICE`` points to both (frapercan/PROTEA#1364).
+   Measured for the record: under ``esm`` 3.5.0, which loads the weights from
+   ``biohub/ESMC-600M`` through a new implementation, the ESM C 600M
+   embeddings of the seventeen stage-one fingerprint sequences equal those of
+   3.2.1.post1 byte for byte (largest absolute difference 0.0, on the
+   processor with torch 2.12.0).
 
 ProtT5-XL-UniRef50
 ~~~~~~~~~~~~~~~~~~
