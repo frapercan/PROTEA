@@ -394,3 +394,40 @@ class TestTheReadingARebuildUses:
 
     def test_else_raw_as_every_run_read_before_the_reading_was_recorded(self) -> None:
         assert self._sources({}, None).reading() == ("raw", 0.01)
+
+
+class TestTheTruthIsReadOneBucketAtATime:
+    """The bucket and target readers give what the whole read gives, holding less."""
+
+    def _blob(self, tmp_path: Path) -> tuple[bytes, EvaluationData]:
+        from protea.core.evaluation import serialize_evaluation_data_to_parquet
+
+        data = EvaluationData(
+            nk={"P1": {"GO:0000001", "GO:0000002"}},
+            lk={"P2": {"GO:0000002"}},
+            pk={"P3": {"GO:0000003"}, "P1": {"GO:0000009"}},
+            known={"P3": {"GO:0000004"}, "P9": {"GO:0000009"}},
+            pk_known={"P3": {"GO:0000004"}},
+            removed={"P8": {"GO:0000008"}},
+        )
+        path = serialize_evaluation_data_to_parquet(data, tmp_path / "truth.parquet")
+        return path.read_bytes(), data
+
+    def test_each_bucket_is_the_one_the_whole_read_gives(self, tmp_path: Path) -> None:
+        from protea.core.evaluation import deserialize_evaluation_data_from_bytes
+        from protea.core.operations._evaluation_input_rebuild import truth_bucket
+
+        blob, _ = self._blob(tmp_path)
+        whole = deserialize_evaluation_data_from_bytes(blob)
+
+        for bucket in ("nk", "lk", "pk", "known", "pk_known", "removed"):
+            assert truth_bucket(blob, bucket) == getattr(whole, bucket), bucket
+
+    def test_the_targets_are_the_proteins_of_the_three_scored_categories(
+        self, tmp_path: Path
+    ) -> None:
+        from protea.core.operations._evaluation_input_rebuild import truth_targets
+
+        blob, data = self._blob(tmp_path)
+
+        assert truth_targets(blob) == sorted(set(data.nk) | set(data.lk) | set(data.pk))

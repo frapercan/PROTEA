@@ -28,9 +28,11 @@ and are never touched.
 
 RUN IT after the change that stops the copies is deployed, with no stage running, and in
 a unit with a memory cap. It reads every copy in full (49 GB on the development store),
-and proving a prediction file rebuilds it, which holds the set's rows in memory as the
-evaluation does (305 MB of text for the largest there). The database is read in READ
-ONLY transactions, one per result; nothing changes but the deleted objects.
+holds one window's truth parquet at a time, and rebuilds one file at a time, a prediction
+file a block of targets at a time, under TMPDIR. A truth file is rebuilt from its bucket
+of the truth alone, and ``known_terms.tsv`` of the largest window is about 3 million
+pairs. The database is read in READ ONLY transactions, one per result; nothing changes
+but the deleted objects.
 
 Usage:
     python scripts/delete_rebuildable_evaluation_inputs.py [--dry-run | --delete]
@@ -59,8 +61,11 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import sha256_of_file
-from protea.core.evaluation import EvaluationData, load_evaluation_data_for_set
-from protea.core.operations._evaluation_input_rebuild import RebuildSources, WindowTruthReader
+from protea.core.operations._evaluation_input_rebuild import (
+    RebuildSources,
+    WindowTruthReader,
+    read_window_truth,
+)
 from protea.core.operations._evaluation_inputs import (
     PREDICTION_FILE,
     REBUILDABLE_FILES,
@@ -122,13 +127,13 @@ def hash_stored(store: ArtifactStore, key: str) -> tuple[str, int]:
 
 
 def one_window_at_a_time() -> WindowTruthReader:
-    """The window truth reader, holding the last window read: results come window by window."""
-    held: dict[uuid.UUID, tuple[EvaluationData, uuid.UUID]] = {}
+    """The window truth reader, holding the last window's parquet: results come window by window."""
+    held: dict[uuid.UUID, bytes] = {}
 
-    def read(session: Session, window: EvaluationSet) -> tuple[EvaluationData, uuid.UUID]:
+    def read(session: Session, window: EvaluationSet) -> bytes:
         if window.id not in held:
             held.clear()
-            held[window.id] = load_evaluation_data_for_set(session, window)
+            held[window.id] = read_window_truth(session, window)
         return held[window.id]
 
     return read

@@ -113,7 +113,9 @@ def _scored_set(session: Session, world: World) -> uuid.UUID:
     return set_id
 
 
-def _stage(session: Session, world: World, set_id: uuid.UUID, root: Path) -> dict[str, Any]:
+def _stage(
+    session: Session, world: World, set_id: uuid.UUID, root: Path, reading: str = "raw"
+) -> dict[str, Any]:
     """Stage the inputs through the operation's own step, as an evaluation does."""
     window = world.window
     data, pivot = load_evaluation_data_for_set(session, window)
@@ -130,7 +132,7 @@ def _stage(session: Session, world: World, set_id: uuid.UUID, root: Path) -> dic
         toi_rule=rule,
     )
     payload = operation.RunCafaEvaluationPayload(
-        evaluation_set_id=str(window.id), prediction_set_id=str(set_id)
+        evaluation_set_id=str(window.id), prediction_set_id=str(set_id), score_reading=reading
     )
     ctx = _PipelineCtx(inputs=inputs, result_id=uuid.uuid4(), artifact_store=world.store)
     root.mkdir(parents=True)
@@ -141,7 +143,7 @@ def _stage(session: Session, world: World, set_id: uuid.UUID, root: Path) -> dic
     (root / "PK").mkdir()
     (root / "PK" / "evaluation_all.tsv").write_text("ns\ttau\tf\nbiological_process\t0.5\t0.4\n")
     return {
-        "reading": {"score_reading": "raw", "th_step": 0.01},
+        "reading": {"score_reading": reading, "th_step": 0.01},
         "terms_of_interest": terms_of_interest_record(
             rule, terms, str(root / "terms_of_interest.txt")
         ),
@@ -149,9 +151,11 @@ def _stage(session: Session, world: World, set_id: uuid.UUID, root: Path) -> dic
     }
 
 
-def _new_result(session: Session, world: World, set_id: uuid.UUID, root: Path) -> EvaluationResult:
+def _new_result(
+    session: Session, world: World, set_id: uuid.UUID, root: Path, reading: str = "raw"
+) -> EvaluationResult:
     """A result as one is written since 2026-11-30."""
-    staged = _stage(session, world, set_id, root)
+    staged = _stage(session, world, set_id, root, reading)
     result_id = uuid.uuid4()
     stored = store_evaluation_files(world.store, result_id, root)
     record = artifacts_record(stored.owned, stored.shared_inputs, stored.rebuilt_on_demand)
@@ -235,6 +239,28 @@ def test_a_new_result_stores_its_inputs_once_and_its_zip_holds_what_the_run_stag
     for name, body in archive.items():
         assert body == (staged / name).read_bytes(), name
     assert archive[PREDICTION_FILE].decode().splitlines()[0] == "T1\tGO:0000003\t0.4000"
+
+
+@pytest.mark.integration
+def test_a_prediction_file_rebuilt_block_by_block_is_the_one_the_run_wrote_whole(
+    pg: Session,  # noqa: F811
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One target per block, and a percentile reading, which re-reads the whole file."""
+    from protea.core.operations import _evaluation_input_rebuild as rebuild
+
+    monkeypatch.setattr(rebuild, "TARGETS_PER_BLOCK", 1)
+    set_id = _scored_set(pg, world)
+    result = _new_result(pg, world, set_id, tmp_path / "run", reading="percentile_rank")
+
+    archive = _zip(pg, result, tmp_path / "zip")
+
+    staged = (tmp_path / "run" / PREDICTION_FILE).read_bytes()
+    assert archive[PREDICTION_FILE] == staged
+    # The percentile reading rewrote the staged file; the rebuild read it the same way.
+    assert staged.decode().splitlines()[0] == "T1\tGO:0000003\t0.400000"
 
 
 @pytest.mark.integration

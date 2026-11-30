@@ -7,9 +7,9 @@ file is had again by running the writer that staged it on what it was staged
 from:
 
 * a truth file: :func:`~protea.core.operations._run_cafa_artifacts.write_gt` over
-  its bucket of the window's truth, read through
-  :func:`~protea.core.evaluation.load_evaluation_data_for_set`, which checks the
-  parquet against the sha256 the window recorded;
+  its bucket of the window's truth, the parquet read through
+  :func:`~protea.core.evaluation.read_groundtruth`, the door that checks it
+  against the sha256 the window recorded;
 * the terms of interest: the window's rule over its ontologies
   (:func:`~protea.core.operations._run_cafa_setup.window_terms_of_interest`),
   written by :func:`~protea.core.operations._run_cafa_data_helpers.write_terms_of_interest`;
@@ -23,27 +23,36 @@ differs (:class:`~._evaluation_inputs.RebuiltFileDiffers`). A difference means t
 rows changed after the run, or an older writer staged the file, and either way the
 bytes are not the ones the result's figures were computed from.
 
-THE MEMORY OF A REBUILD IS THE STAGING'S. The writers are the evaluation's own and
-they hold what the evaluation holds: the window's truth as sets, and the prediction
-file rendered whole. On the development store on 2026-11-30 the prediction files
-were 23 MB at the median, 73 MB at the 90th percentile and 305 MB at the largest.
+WHAT A REBUILD HOLDS IN MEMORY, because the readers are the API and a script, not an
+evaluation worker. Rendering a prediction file whole, as the evaluation does, peaks
+near 0.6 GB for 72 MB of text and near 2 GB for 305 MB (measured on 2026-11-30 with
+synthetic rows; the development store's prediction files were 23 MB at the median,
+73 MB at the 90th percentile and 305 MB at the largest), and reading the largest
+window's truth whole, near 1.2 GB. So the truth is read one bucket at a time (the
+targets of a prediction file are the proteins of three buckets), and the prediction
+file is rendered :data:`TARGETS_PER_BLOCK` targets at a time, in sorted order. The
+writer orders its rows by protein first, so the blocks concatenate to the file it
+writes whole, and the sha256 check would refuse them if they did not. A raw reading
+leaves the file as written; a percentile reading re-reads the whole file, as the
+evaluation does.
 """
 
 from __future__ import annotations
 
-import uuid
-from collections.abc import Callable
+import io
+import shutil
+from collections import defaultdict
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import ArtifactMismatch, fetch_verified_to_file, sha256_of_file
-from protea.core.evaluation import (
-    EvaluationData,
-    load_evaluation_data_for_set,
-    pivot_snapshot_id_of,
-)
+from protea.core.evaluation import pivot_snapshot_id_of, read_groundtruth
 from protea.core.operations._evaluation_inputs import (
     PREDICTION_FILE,
     REBUILDABLE_FILES,
@@ -67,9 +76,16 @@ from protea.infrastructure.storage import ArtifactStore
 #: What :func:`materialise_recorded_file` returns for a file it rebuilt.
 REBUILT = "rebuilt"
 
-#: Reads a window's truth and pivot: :func:`load_evaluation_data_for_set`, or a
-#: caller's cache of it.
-WindowTruthReader = Callable[[Session, EvaluationSet], tuple[EvaluationData, uuid.UUID]]
+#: How many targets' stored scores a rebuilt prediction file is rendered for at a time.
+TARGETS_PER_BLOCK = 1_000
+
+#: The buckets of a window's truth whose proteins are its targets: the three scored
+#: categories, as the evaluation takes them (``set(nk) | set(lk) | set(pk)``).
+TARGET_BUCKETS: tuple[str, ...] = ("nk", "lk", "pk")
+
+#: Reads a window's truth parquet, checked: :func:`read_window_truth`, or a caller's
+#: cache of it.
+WindowTruthReader = Callable[[Session, EvaluationSet], bytes]
 
 #: How a run read its scores when neither its result nor its job says: ADR-D55's
 #: default, and what every run read before the reading was recorded.
@@ -80,6 +96,44 @@ def _quiet(*_args: Any, **_kwargs: Any) -> None:
     return None
 
 
+def read_window_truth(session: Session, window: EvaluationSet) -> bytes:
+    """A window's truth parquet, through the door that checks it against its sha256."""
+    if not window.groundtruth_uri:
+        raise EvaluationFileUnavailable(
+            f"window {window.id} has no persisted truth (groundtruth_uri), so nothing "
+            "staged from it can be rebuilt"
+        )
+    return read_groundtruth(session, window).blob
+
+
+def _truth_rows(blob: bytes, columns: list[str], buckets: Iterable[str]) -> pa.Table:
+    """The rows of ``buckets`` in a truth parquet, with ``columns``, the others never parsed.
+
+    The long layout of :func:`protea.core.evaluation.serialize_evaluation_data_to_parquet`:
+    one row per (protein, term, bucket).
+    """
+    table = pq.read_table(io.BytesIO(blob), columns=[*columns, "bucket"])
+    wanted = pa.array(sorted(buckets), type=pa.string())
+    return table.filter(pc.is_in(table["bucket"].cast(pa.string()), value_set=wanted))
+
+
+def truth_bucket(blob: bytes, bucket: str) -> dict[str, set[str]]:
+    """One bucket of a truth parquet as :class:`~protea.core.evaluation.EvaluationData` holds it."""
+    rows = _truth_rows(blob, ["protein_accession", "go_id"], (bucket,))
+    found: dict[str, set[str]] = defaultdict(set)
+    for protein, go_id in zip(
+        rows["protein_accession"].to_pylist(), rows["go_id"].to_pylist(), strict=True
+    ):
+        found[str(protein)].add(str(go_id))
+    return dict(found)
+
+
+def truth_targets(blob: bytes) -> list[str]:
+    """The window's targets, the proteins of :data:`TARGET_BUCKETS`, in sorted order."""
+    rows = _truth_rows(blob, ["protein_accession"], TARGET_BUCKETS)
+    return sorted({str(p) for p in pc.unique(rows["protein_accession"]).to_pylist()})
+
+
 class RebuildSources:
     """What one result's inputs are rebuilt from, each read once and only when needed."""
 
@@ -87,12 +141,12 @@ class RebuildSources:
         self,
         session: Session,
         result: EvaluationResult,
-        window_truth: WindowTruthReader = load_evaluation_data_for_set,
+        window_truth: WindowTruthReader = read_window_truth,
     ) -> None:
         self.session = session
         self.result = result
         self._window_truth = window_truth
-        self._truth: tuple[EvaluationData, uuid.UUID] | None = None
+        self._truth: bytes | None = None
 
     def label(self, relpath: str) -> str:
         return f"{relpath} of evaluation result {self.result.id}"
@@ -106,8 +160,8 @@ class RebuildSources:
             )
         return found
 
-    def truth(self) -> EvaluationData:
-        """The window's truth, read once, through the door that checks its sha256."""
+    def truth(self) -> bytes:
+        """The window's truth parquet, read once, checked against its sha256."""
         if self._truth is None:
             window = self.window()
             try:
@@ -117,7 +171,7 @@ class RebuildSources:
                     f"the truth of window {window.id} could not be read, so the inputs of "
                     f"evaluation result {self.result.id} cannot be rebuilt from it: {exc}"
                 ) from exc
-        return self._truth[0]
+        return self._truth
 
     def reading(self) -> tuple[str, float]:
         """How the result read its scores: as it recorded, else as its job asked, else raw."""
@@ -134,7 +188,7 @@ class RebuildSources:
         """Write ``relpath`` at ``dest`` through the writer that staged it."""
         dest.parent.mkdir(parents=True, exist_ok=True)
         if relpath in TRUTH_FILE_BUCKETS:
-            write_gt(getattr(self.truth(), TRUTH_FILE_BUCKETS[relpath]), str(dest))
+            write_gt(truth_bucket(self.truth(), TRUTH_FILE_BUCKETS[relpath]), str(dest))
         elif relpath == TERMS_OF_INTEREST_FILE:
             self._write_terms_of_interest(dest)
         elif relpath == PREDICTION_FILE:
@@ -157,19 +211,30 @@ class RebuildSources:
         write_terms_of_interest(str(dest), terms, emit=_quiet)
 
     def _write_predictions(self, dest: Path) -> None:
-        truth = self.truth()
-        targets = set(truth.nk) | set(truth.lk) | set(truth.pk)
-        context = WritePredictionsContext(
-            pred_set_id=self.result.prediction_set_id, delta_proteins=targets, path=str(dest)
-        )
+        """The set's stored scores of the window's targets, block by block, then read."""
+        targets = truth_targets(self.truth())
+        block = dest.with_name(f"{dest.name}.block")
         try:
-            write_method_predictions(self.session, context)
-        except MethodScoreMissing as exc:
+            with dest.open("wb") as out:
+                for start in range(0, len(targets), TARGETS_PER_BLOCK):
+                    part = set(targets[start : start + TARGETS_PER_BLOCK])
+                    context = WritePredictionsContext(
+                        pred_set_id=self.result.prediction_set_id,
+                        delta_proteins=part,
+                        path=str(block),
+                    )
+                    write_method_predictions(self.session, context)
+                    with block.open("rb") as written:
+                        shutil.copyfileobj(written, out)
+            reading, th_step = self.reading()
+            if reading != _DEFAULT_READING[0]:
+                read_prediction_file(str(dest), reading, th_step)
+        except (MethodScoreMissing, ValueError) as exc:
             raise EvaluationFileUnavailable(
                 f"{self.label(PREDICTION_FILE)} cannot be rebuilt: {exc}"
             ) from exc
-        reading, th_step = self.reading()
-        read_prediction_file(str(dest), reading, th_step)
+        finally:
+            block.unlink(missing_ok=True)
 
 
 def stored_key_of(store: ArtifactStore, recorded: RecordedFile) -> str | None:
@@ -234,9 +299,14 @@ def materialise_recorded_file(
 
 __all__ = [
     "REBUILT",
+    "TARGETS_PER_BLOCK",
+    "TARGET_BUCKETS",
     "RebuildSources",
     "WindowTruthReader",
     "materialise_recorded_file",
+    "read_window_truth",
     "rebuild_recorded_file",
     "stored_key_of",
+    "truth_bucket",
+    "truth_targets",
 ]
