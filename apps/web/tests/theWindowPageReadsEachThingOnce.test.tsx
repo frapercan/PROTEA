@@ -10,9 +10,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import messages from "@/messages/en.json";
+import catalogue from "@/messages/en.json";
+import model from "@/messages/model/en.json";
 import type { PairedComparison } from "@/lib/pairedComparison";
 import { LADDER_TOY_ARMS } from "./fixtures/ladderToyArms";
+
+// The catalogue with the semantic model's labels, as i18n/request.ts merges them.
+const messages = { ...catalogue, model };
 
 const WINDOW = "25beb57a-1400-4533-8b87-6c31cb8f071e";
 const OPENED = LADDER_TOY_ARMS[13]; // homology-s2-toy-recipe

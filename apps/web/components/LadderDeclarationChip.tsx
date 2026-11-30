@@ -7,7 +7,8 @@
 // it, the label that tells it from its siblings, and, where they apply, the
 // stack version and the pick it confirms. The window page printed none of it, so
 // a comparison of the ladder read as any other pair of arms. The chip names the
-// rung as the semantic model does (its position and its words), the role, the
+// rung as the semantic model does (its position, and its label from the `model`
+// namespace, generated from the model), the role, the
 // method axis the two arms were held to differ in, and the family of the rung's
 // method; whether the role's verdict can adopt anything is said in its tooltip.
 
@@ -17,11 +18,11 @@ import { ADOPTION_ROLES, COMPARISON_ROLES, inWords, type PairedComparison } from
 
 export function LadderDeclarationChip({ comparison }: { comparison: PairedComparison }) {
   const t = useTranslations("evaluation.paired");
-  const tLadder = useTranslations("ladder");
+  const tModel = useTranslations("model");
   const declared = comparison.ladder_declaration;
   if (!declared) return null;
   const rung = LADDER_STATUS.rungs.find((r) => r.concept === declared.rung);
-  const name = rung ? tLadder(`rungs.${rung.concept}`) : inWords(declared.rung);
+  const name = rung ? tModel(rung.concept) : inWords(declared.rung);
   const role = declared.role ?? "";
   const roleWords = (COMPARISON_ROLES as readonly string[]).includes(role) ? t(`roles.${role}`) : inWords(role);
   const adopts = (ADOPTION_ROLES as readonly string[]).includes(role);
