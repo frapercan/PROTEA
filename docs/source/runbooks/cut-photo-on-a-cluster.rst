@@ -43,9 +43,9 @@ Rules the scripts assume
   first and read from the shared scratch.
 - **Only code is shipped.** ``send_builder_code.sh`` sends the files listed in
   ``deploy/cluster/builder_files.txt`` from a commit, never the working tree: the
-  job scripts, ``fetch_source.sh`` and the import closure of their tools, and
-  ``tests/test_cluster_builder_files.py`` fails when that list stops being the
-  closure. The closure needs the standard library and
+  job scripts and the helpers they source, ``fetch_source.sh`` and the import
+  closure of their tools, and ``tests/test_cluster_builder_files.py`` fails when
+  that list stops being the closure. The closure needs the standard library and
   pyarrow only; the cluster provides a Python with pyarrow, passed as the first
   argument of each job.
 - **Arguments are positional.** Some clusters cancel jobs submitted with
@@ -62,18 +62,26 @@ Rules the scripts assume
   again (``protea.core.source_guards``).
 - **A success line means every pass exited 0.** A job ends its log with its success
   line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
-  ``HOMOLOGY_DIAGNOSTICS_BUILT``, ``SEGMENT_FAMILIES_DONE``) only then, and only when its
-  manifest says ``complete``
-  (or ``measurement`` for a sample); otherwise it exits with the first failing pass's
-  code, 3 for a refused manifest, so neither Slurm nor a reader of the log takes a
-  refused build as built. The line that reports the manifest pass gives the pass's
-  exit and one status word, for example ``manifest exit 3 (refused)``: ``complete``,
-  ``measurement`` or ``refused`` as the manifest records it, read only when the pass
-  exited 0 or 3, or ``failed`` when it exited otherwise or left no manifest with one
-  of those statuses (a pass that exited 0 then fails the job with 1). The embedding
-  bank's passes that write no manifest say ``done`` or ``stopped for time``.
-  ``tests/test_cluster_job_exits.py`` runs each job with stand-in passes and checks
-  all of this.
+  ``HOMOLOGY_DIAGNOSTICS_BUILT``, ``SEGMENT_FAMILIES_DONE``, ``LEXICON_BANK_COMPLETE``,
+  ``UNIREF50_LINES_EXTRACTED``, ``UNIREF50_SAMPLE_PREPARED``) only then, and only when
+  its manifest, if it writes one, says ``complete`` (or ``measurement`` for a sample); otherwise it exits with
+  the first failing pass's code, 3 for a refused manifest, so neither Slurm nor a
+  reader of the log takes a refused build as built. The line that reports a manifest
+  pass gives the pass's exit and its status, for example
+  ``manifest exit 3 (refused)``: ``complete``, ``measurement`` or ``refused`` as the
+  manifest records it, read only when the pass exited 0 or 3, or ``failed`` when it
+  exited otherwise or left no manifest with one of those statuses (a pass that
+  exited 0 then fails the job with 1); the self-scores job, which writes a manifest
+  per cut, names each status once (``complete, refused``). Every job that reads a
+  manifest's status does so with one helper, ``deploy/cluster/manifest_status.sh``,
+  sourced from the shipped code before its first pass; the own encoder's training
+  record is its manifest. A pass that writes no manifest says ``done``, ``refused``
+  (exit 2), ``stopped for time`` (exit 4, or the own encoder's 143, the time limit's
+  SIGTERM where a pass does not stop by itself: submit it again) or ``failed``. The
+  banks' jobs log the job's exit as ``BANK_<MODE>_EXIT``, ``LEXICON_<MODE>_EXIT`` or
+  ``OWN_ENCODER_<MODE>_EXIT``, their last line but for a complete lexicon bank's
+  success line, which follows it. ``tests/test_cluster_job_exits.py`` runs the jobs
+  that read a manifest with stand-in passes and checks all of this.
 
 Before you start
 ----------------
