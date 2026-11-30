@@ -1,6 +1,16 @@
 Results
 =======
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This page stated the sealed board, sealed on 2026-07-10 and last revised on
+   2026-08-24, on a frame the current protocol does not use. None of its figures
+   is a reading of the literature ladder, which replaced that protocol and that
+   method (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on
+   2026-11-29); the evaluation protocol says how a reading is made now
+   (:doc:`/architecture/evaluation`). The page is kept as it was published.
+
 .. contents:: On this page
    :local:
    :depth: 1

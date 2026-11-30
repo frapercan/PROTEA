@@ -1,6 +1,19 @@
 Introduction
 ============
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This introduction states the research questions, hypotheses and contributions
+   of the campaign that sealed the board, as revised from 2026-07-10 to
+   2026-07-17: the third question, hypothesis and contribution are that
+   campaign's method and its sealed board. The literature ladder replaced that
+   protocol and that method (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`,
+   accepted on 2026-11-29); the current story starts on the
+   :doc:`front page </index>`. The page is kept as it was published, except for
+   the links the move would have broken, which now name the same pages from the
+   root.
+
 Motivation
 ----------
 
@@ -18,7 +31,7 @@ unannotated targets.
 Automated GO term prediction is now a mature research area with well-defined
 benchmarks (the CAFA challenges :cite:`cafa2013,cafa2019,cafa2023`), a
 reference scoring tool (``cafa-evaluator`` :cite:`cafaeval2023`), and a rich
-catalogue of methods surveyed in :doc:`related_work`. Most open-source
+catalogue of methods surveyed in :doc:`/related_work`. Most open-source
 pipelines, however, were released as *research artefacts*: single-purpose
 scripts optimised for the paper that accompanies them. When integrated into a
 production setting (a web server, a shared lab platform, a recurring batch
@@ -158,7 +171,7 @@ is first in seven of the nine NK/LK/PK × BPO/MFO/CCO cells; the two Biological
 Process cells not won mark a wall that measurement places in the ranking stage,
 not in the evidence available (:ref:`insight-bp-wall-is-a-ranking-limit`). The
 sealed board and its scoring recipe are reported in :doc:`results` and
-:doc:`architecture/evaluation`.
+:doc:`/architecture/evaluation`.
 
 The PROTEA approach
 -------------------
@@ -184,9 +197,9 @@ layers:
    with a mocked session and a noop emit function.
 
 The three layers communicate only through well-defined interfaces. Chapter
-:doc:`architecture/system_overview` describes the runtime stack, chapter
-:doc:`architecture/job_lifecycle` documents the two-session lifecycle in
-detail, and chapter :doc:`architecture/operations` lists every registered
+:doc:`/architecture/system_overview` describes the runtime stack, chapter
+:doc:`/architecture/job_lifecycle` documents the two-session lifecycle in
+detail, and chapter :doc:`/architecture/operations` lists every registered
 operation together with its payload schema, execution flow, and side effects.
 
 An incremental migration
@@ -227,7 +240,7 @@ spec it declares):
 A scoring engine applies weighted formulas or trained LightGBM re-rankers to
 prediction sets. The one-click ``/annotate`` endpoint automates the entire
 workflow from FASTA upload to ranked GO term prediction. The full operation
-catalogue is documented in :doc:`architecture/operations`, including the
+catalogue is documented in :doc:`/architecture/operations`, including the
 four ephemeral consumer operations that fan out GPU and KNN work across
 batch queues.
 
@@ -246,11 +259,11 @@ Thesis outline
 
 The remainder of this thesis is organised as follows.
 
-- :doc:`related_work` situates PROTEA against existing workflow engines, the
+- :doc:`/related_work` situates PROTEA against existing workflow engines, the
   CAFA evaluation tradition, homology- and embedding-based GO prediction
   methods, and the protein language models that supply its embedding
   backends.
-- :doc:`architecture/index` describes the system architecture in five
+- :doc:`/architecture/index` describes the system architecture in five
   chapters: the runtime stack and requirements (``system_overview``), the
   two-session job lifecycle (``job_lifecycle``), the versioned data model
   (``data_model``), the operation catalogue (``operations``), and the
@@ -258,14 +271,14 @@ The remainder of this thesis is organised as follows.
 - :doc:`results` states the sealed board on the leakage-free temporal frame
   and cross-references the evaluation protocol and the reproduction path. The
   superseded pre-v227 figures are retained for provenance in
-  :doc:`historical/pre-v227`.
-- :doc:`appendix/index` contains installation and quickstart instructions,
+  :doc:`/historical/pre-v227`.
+- :doc:`/appendix/index` contains installation and quickstart instructions,
   a configuration reference, how-to guides, operational runbooks, and
   architectural decision records (ADRs) for every non-obvious design choice.
-- :doc:`references` lists every cited work.
+- :doc:`/references` lists every cited work.
 
 Readers interested in architecture should start with
-:doc:`architecture/system_overview`; readers interested in empirical results
+:doc:`/architecture/system_overview`; readers interested in empirical results
 should jump directly to :doc:`results`; readers interested in reproducing the
-pipeline end-to-end should follow :doc:`appendix/installation_and_quickstart`
+pipeline end-to-end should follow :doc:`/appendix/installation_and_quickstart`
 and then the how-to guides.

@@ -1,6 +1,19 @@
 Clean Reproducible Evaluation Frame (R0.1)
 ==========================================
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This runbook built the job-backed, reproducible evaluation frame of the
+   campaign that sealed the board, with the figures of the champion it started
+   from; it was written on 2026-06-24, and its evaluator wording was last
+   updated on 2026-11-20. Windows are now built by
+   :doc:`LAFA's frame </architecture/lafa-frame>`, and the literature ladder
+   replaced that campaign's protocol and method
+   (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on 2026-11-29);
+   none of the runbook's figures is a reading of the ladder. The page is kept as
+   it was published.
+
 This runbook specifies how to build a CLEAN, fully reproducible
 evaluation frame on the platform: an evaluation set generated job-backed
 (never an orphan ``job_id=None`` artifact), pinned to asymmetric

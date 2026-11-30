@@ -1,6 +1,17 @@
 How the Method Was Arrived At
 ==============================
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This chapter was the argument for the sealed board's method, written from
+   2026-08-23 to 2026-08-25: the measurements that decided each part of it. They
+   were made on frames the current protocol does not use, and none of them is a
+   reading of the literature ladder, which replaced that protocol and that
+   method (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on
+   2026-11-29). The page is kept as it was published, except for the one link
+   the move would have broken, which now names the same page from the root.
+
 .. contents:: On this page
    :local:
    :depth: 1
@@ -16,7 +27,7 @@ that is where the remaining headroom is argued to be.
 
 The single headline number lives in :doc:`results` and is not restated here.
 The operational gotchas this material used to sit among are in
-:doc:`insights`.
+:doc:`/insights`.
 
 .. _reproducibility-section:
 

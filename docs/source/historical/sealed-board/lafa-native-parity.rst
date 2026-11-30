@@ -1,6 +1,19 @@
 LAFA Native Parity (INT-8 prep)
 ===============================
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This runbook prepared the native reproduction, on the platform, of the sealed
+   board's champion on LAFA's own window, with the figures that champion
+   reached; it was written on 2026-06-22, and its evaluator wording was last
+   updated on 2026-11-20. Its procedure belongs to that campaign, whose protocol
+   and method the literature ladder replaced
+   (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on 2026-11-29).
+   The current protocol keeps LAFA's window as the held-out test window,
+   evaluated once, at the end, by the author's word. The page is kept as it was
+   published.
+
 This runbook specifies how to reproduce the LAFA 7401-target frame
 natively on the platform (``frame="lafa"``) and how to check the native
 score against the offline reference predictions, so the on-platform

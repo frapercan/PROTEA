@@ -1,6 +1,17 @@
 Abstract
 ========
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This abstract was last revised on 2026-07-10, the day the board it presents
+   was sealed. It presents that board's pipeline, a learned retrieval encoder
+   followed by a stacked re-ranker, and its sealed result. The literature ladder
+   replaced that protocol and that method
+   (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on 2026-11-29);
+   the current story starts on the :doc:`front page </index>`. The page is kept
+   as it was published.
+
 Large-scale protein analysis requires reliable pipelines capable of ingesting, enriching, and
 organizing data from public repositories such as UniProt. Existing systems like the
 **Protein Information System (PIS)** and **FANTASIA** have demonstrated the feasibility of

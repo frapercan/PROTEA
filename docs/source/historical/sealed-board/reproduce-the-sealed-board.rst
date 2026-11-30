@@ -1,6 +1,16 @@
 Reproduce the sealed board
 ==========================
 
+.. admonition:: History: the sealed board, moved here on 2026-11-30
+   :class: danger
+
+   This page gave the path to reproduce the sealed board, and was written from
+   2026-07-17 to 2026-08-24. Its path serves that board only: the literature
+   ladder replaced that board's protocol and method
+   (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on 2026-11-29),
+   and the evaluation protocol says how a reading is made now
+   (:doc:`/architecture/evaluation`). The page is kept as it was published.
+
 This page names the ordered path to reproduce PROTEA's sealed board (the
 ``f_micro_w`` headline stated in :doc:`/results`). It is deliberately honest
 about which stages are automated on-platform today and which are not. It does
