@@ -278,6 +278,8 @@ def _run_cafaeval_for_setting(
     pred_dir: str,
     ctx: CafaEvalRunContext,
     emit: EmitFn,
+    inputs: EvaluatorInputs | None = None,
+    prediction_columns: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run cafaeval for one setting under signal-safe handlers.
 
@@ -286,10 +288,15 @@ def _run_cafaeval_for_setting(
     caller is responsible for refusing an empty one: see
     :func:`evaluate_all_settings`. The event is still emitted here so the
     audit trail names every setting that failed, not only the first.
+    ``inputs`` and ``prediction_columns`` are what the settings of one run share
+    (the inputs' parse of the ontology and the prediction file's read); a call
+    without them builds its own.
     """
     emit("run_cafa_evaluation.evaluating", None, {"setting": setting}, "info")
+    if inputs is None:
+        inputs = ctx.evaluator_inputs()
     try:
-        evaluation = evaluate_setting(ctx.evaluator_inputs(), setting, pred_dir)
+        evaluation = evaluate_setting(inputs, setting, pred_dir, prediction_columns)
         df, dfs_best, sink = evaluation.curve, evaluation.best, evaluation.sink
         result = evaluation.metrics
         censored = annotate_maxima(df, result)
@@ -336,12 +343,18 @@ def evaluate_all_settings(
     metrics, after all three have run and emitted their events.
     """
     results: dict[str, dict[str, Any]] = {}
+    # One inputs and one dict for the three settings: cafaeval parses the
+    # window's ontology once and reads the shared prediction file once.
+    inputs = ctx.evaluator_inputs()
+    read_once: dict[str, Any] = {}
     for setting in SETTINGS:
         results[setting] = _run_cafaeval_for_setting(
             setting=setting,
             pred_dir=ctx.shared_pred_dir,
             ctx=ctx,
             emit=emit,
+            inputs=inputs,
+            prediction_columns=read_once,
         )
 
     # Every setting runs before this check so the audit trail names all the

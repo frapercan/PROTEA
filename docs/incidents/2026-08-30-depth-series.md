@@ -1,5 +1,13 @@
 # The depth series, and the five results that were not one
 
+> **History, 2026-11-30.** A note of the campaign that sealed the board, kept as
+> it was written. It describes the store, the code and the measurements of that
+> campaign, on frames the current protocol does not use, and none of its figures
+> is a reading of the literature ladder, which replaced that campaign's protocol
+> and method (ADR-D67, accepted on 2026-11-29). The documentation's History page
+> (`docs/source/historical/index.rst`) lists it with the pages of the sealed
+> board.
+
 Two series of five evaluations were run on prediction set `9995651a` on
 2026-08-30, at sequence depths 30, 20, 10, 5 and 2. The first is not a series.
 Both are sealed under the same frame digest `f-1c245d41f26ff70c3b0a9247`, and
