@@ -1,6 +1,6 @@
 """Write the inputs of a native set's image-run method, ready for ``build_method_bundle``.
 
-A method of rungs 0, 1, 2a or 2b applied through the runtime image reads a bundle of
+A method of rungs 0, 1, 2a, 2b or 12a applied through the runtime image reads a bundle of
 what its native operation read at the cut (ADR-D70; the files are declared in
 :mod:`protea.core.method_runtime.methods`). This operation writes those files for one
 native set. From the set, its method, its window and its receipt it reads, at the
@@ -17,6 +17,13 @@ each input by its path, key, sha256 and references.
 - **Homology transfer (rungs 2a and 2b)**: what ``run_homology_transfer`` gathers at the
   cut (the rule, the hits, the donors' states, the sequences' lengths and self scores),
   with the donor policy and the self exclusion the set records.
+- **Count map (rung 12a)**: the map the set's method pins (its ``count_map`` weights, as
+  they stand in the store), the reading its recipe states, and what ``run_count_map``
+  reads at the cut, by its own functions, for the photo's truth and superset members and
+  the window's targets: their units from the lexicon bank or the segment families the
+  method pins, every donor's state at t0 and every protein's denied terms at t0, each
+  restricted to the map's columns. A bundle so built reads any of those members, not
+  only the window's targets.
 
 THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
 donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
@@ -49,7 +56,7 @@ contract is :doc:`/architecture/method-interface`. Event:
    * - Field
      - Meaning
    * - ``prediction_set_id``
-     - A set written by a native method of rungs 0, 1, 2a or 2b whose image-run code the
+     - A set written by a native method of rungs 0, 1, 2a, 2b or 12a whose image-run code the
        runtime of this revision declares.
 
 .. rubric:: Result fields
@@ -72,9 +79,16 @@ from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core._cut_state import window_state
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.count_map import inputs as units_of
 from protea.core.file_stage import file_sha256
-from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
+from protea.core.method_runtime import (
+    count_map,
+    homology_transfer,
+    own_annotations,
+    term_frequency,
+)
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import (
     DeclaredDonors,
@@ -87,12 +101,14 @@ from protea.core.method_write import (
     population_spelling,
     window_targets,
 )
+from protea.core.operations import run_count_map as counted
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_own_annotations as own
 from protea.core.operations.run_method import scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.job import JobEvent
 from protea.infrastructure.orm.models.method.method import Method
@@ -287,15 +303,133 @@ def homology_inputs(
     return [stored(store, pset, window, written[name], refs) for name in homology_transfer.FILES]
 
 
+def _pinned_row(method: Method, role: str, table: str) -> str:
+    """The id of the row the method's pin of ``role`` names, as ``<table>:<uuid>``."""
+    for pin in method.pins:
+        if pin.role == role:
+            for ref in pin.refs or ():
+                found, _, rest = str(ref).partition(":")
+                if found == table:
+                    return str(uuid.UUID(rest))
+    raise BundleRefused(f"method {method.short_name} pins no {table} as its {role}")
+
+
+def count_map_payload(pset: PredictionSet, window: EvaluationSet) -> counted.RunCountMapPayload:
+    """The native operation's payload, rebuilt from the set's recipe and its method's pins."""
+    method = pset.method
+    recipe: Mapping[str, Any] = method.recipe
+    exclusions = {words: key for key, words in counted.EXCLUSION.items()}
+    if recipe.get("exclusion") not in exclusions:
+        raise BundleRefused(f"method {method.short_name} states no exclusion this revision reads")
+    families = recipe.get("units") == "families"
+    return counted.RunCountMapPayload.model_validate(
+        {
+            "evaluation_set_id": str(window.id),
+            "lexicon_bank_id": _pinned_row(method, "lexicon-bank", "lexicon_bank"),
+            "units": recipe.get("units", "themes"),
+            "segment_families_id": (
+                _pinned_row(method, "segment-families", "segment_families") if families else None
+            ),
+            "scope": recipe.get("scope"),
+            "top": recipe.get("top"),
+            "exclusion": exclusions[recipe["exclusion"]],
+        }
+    )
+
+
+def pinned_map(session: Session, method: Method) -> ModelWeights:
+    """The ``count_map`` weights the method pins, refused unless the row holds the pinned bytes."""
+    row = session.get(ModelWeights, uuid.UUID(_pinned_row(method, "count-map", "model_weights")))
+    pinned = next(pin.sha256 for pin in method.pins if pin.role == "count-map")
+    if row is None or (row.kind, row.sha256) != ("count_map", pinned):
+        raise BundleRefused(f"method {method.short_name}'s count map is not the registered map")
+    return row
+
+
+def count_map_rows(
+    state: Any, donors: Mapping[str, str]
+) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str, str]]]:
+    """Every donor's state and every protein's denied terms, restricted to the map's columns."""
+    columns = {
+        aspect: set(found.terms) for aspect, found in units_of.columns_of(state.aspect).items()
+    }
+    held = [
+        (md5, accession, go_id, aspect)
+        for accession, md5 in donors.items()
+        for aspect, terms in state.positives.get(accession, {}).items()
+        for go_id in terms
+        if go_id in columns.get(aspect, ())
+    ]
+    denied = [
+        (accession, go_id, state.aspect[go_id])
+        for accession, terms in state.negatives.items()
+        for go_id in terms
+        if go_id in columns.get(state.aspect.get(go_id, ""), ())
+    ]
+    return held, denied
+
+
+def count_map_inputs(
+    session: Session,
+    store: Any,
+    pset: PredictionSet,
+    declared: MethodDeclaration,
+    work: Path,
+) -> list[dict[str, Any]]:
+    """Rung 12a: the pinned map, its reading, and what the native run reads at the cut.
+
+    The units are read for the photo's truth and superset members and the window's
+    targets, by the native operation's own functions, so the bundle reads any of them.
+    """
+    window = session.get(EvaluationSet, uuid.UUID(str((pset.meta or {})["evaluation_set_id"])))
+    p = count_map_payload(pset, window)
+    src = counted.resolve(session, p)
+    weights = pinned_map(session, pset.method)
+    refuse_another_method(pset, counted.method_spec(src, weights, p).method_id)
+    state = window_state(session, src.eset)
+    donors = units_of.member_md5s(session, src.photo.id)
+    targets, _ = window_targets(session, src.eset)
+    wanted = (
+        set(donors.values())
+        | set(units_of.truth_and_superset_md5s(session, src.photo.id).values())
+        | set(units_of.member_md5s(session, src.photo.id, targets).values())
+    )
+    if src.families is None:
+        units = units_of.theme_units(store, list(src.bank.shards), wanted)
+    else:
+        units = units_of.family_units(store, list(src.families.outputs), str(src.scope), wanted)
+    held, denied = count_map_rows(state, donors)
+    reading = count_map.Reading(declared.reproduces, p.units, p.scope, p.exclusion, p.top)
+    written = count_map.write_count_map_inputs(
+        work, reading, {md5: units.get(md5, ()) for md5 in wanted}, held, denied
+    )
+    photo = [f"cut_photo:{src.photo.id}"]
+    sources = [f"lexicon_bank:{src.bank.id}"]
+    if src.families is not None:
+        sources.append(f"segment_families:{src.families.id}")
+    refs = {count_map.UNITS_FILE: [*photo, *sources]}
+    the_map = {
+        "path": count_map.MAP_FILE,
+        "uri": weights.uri,
+        "sha256": weights.sha256,
+        "refs": photo,
+    }
+    return [the_map] + [
+        stored(store, pset, window, written[name], refs.get(name, photo))
+        for name in count_map.FILES
+        if name != count_map.MAP_FILE
+    ]
+
+
 class ExportBundleInputsOperation:
     """Write a native set's image-run bundle inputs and return build_method_bundle's payload."""
 
     name = "export_bundle_inputs"
     description = (
         "Write the inputs of a native set's image-run method (ADR-D70): what the native "
-        "operation of rungs 0, 1, 2a or 2b read at the window's t0 for the set, by the same "
-        "functions, as the files the method's bundle holds, each in the store by its sha256; "
-        "returns the payload build_method_bundle takes."
+        "operation of rungs 0, 1, 2a, 2b or 12a read at the window's t0 for the set, by the "
+        "same functions, as the files the method's bundle holds, each in the store by its "
+        "sha256; returns the payload build_method_bundle takes."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -317,6 +451,8 @@ class ExportBundleInputsOperation:
                 inputs = own_annotation_inputs(session, store, pset, window, work)
             elif tuple(paths) == homology_transfer.FILES:
                 inputs = homology_inputs(session, store, pset, window, work)
+            elif tuple(paths) == count_map.FILES:
+                inputs = count_map_inputs(session, store, pset, declared, work)
             else:
                 raise BundleRefused(f"{declared.code} reads {paths}, which no export writes")
         result = {

@@ -33,7 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
-from protea.core.count_map.reading import Targets
+from protea.core.count_map.reading import Targets, state_matrix, target_view, unit_matrix
 from protea.core.term_frequency import ROOTS
 
 ASPECTS = ("P", "F", "C")
@@ -84,6 +84,23 @@ def member_md5s(
     return {str(a): str(m) for a, m in rows}
 
 
+def truth_and_superset_md5s(session: Session, photo_id: uuid.UUID) -> dict[str, str]:
+    """accession -> sequence md5 of the photo's truth and superset members.
+
+    The two populations the photo's segment families are built over
+    (``protea.core.segment_families.build``): what a count map's bundle holds units for,
+    so it reads any of them, whichever window it was built for.
+    """
+    rows = session.execute(
+        text(
+            "SELECT accession, sequence_md5 FROM cut_photo_member "
+            "WHERE photo_id = :p AND (truth OR superset) AND sequence_md5 IS NOT NULL"
+        ),
+        {"p": photo_id},
+    )
+    return {str(a): str(m) for a, m in rows}
+
+
 def theme_units(
     store: Any, shards: list[dict[str, Any]], wanted: set[str]
 ) -> dict[str, np.ndarray]:
@@ -124,30 +141,6 @@ def family_units(
     for m, f in zip(md5[keep], family[keep], strict=True):
         out.setdefault(m, []).append(int(f))
     return {m: np.unique(np.asarray(fs, dtype=np.int64)) for m, fs in out.items()}
-
-
-def unit_matrix(md5s: list[str], units: Mapping[str, np.ndarray], n_units: int) -> sp.csr_matrix:
-    """Rows x units, binary: each row carries the units of its md5 (none when the bank has none)."""
-    rows = [np.full(len(units.get(m, ())), i, dtype=np.int64) for i, m in enumerate(md5s)]
-    cols = [np.asarray(units.get(m, ()), dtype=np.int64) for m in md5s]
-    r = np.concatenate(rows) if rows else np.zeros(0, np.int64)
-    c = np.concatenate(cols) if cols else np.zeros(0, np.int64)
-    return sp.csr_matrix((np.ones(len(r)), (r, c)), shape=(len(md5s), n_units))
-
-
-def state_matrix(
-    proteins: list[str], sets: Mapping[str, Iterable[str]], index: Mapping[str, int]
-) -> sp.csr_matrix:
-    """Proteins x columns, binary: each protein's terms that are columns of the aspect."""
-    r, c = [], []
-    for i, protein in enumerate(proteins):
-        cols = sorted({index[t] for t in sets.get(protein, ()) if t in index})
-        r.extend([i] * len(cols))
-        c.extend(cols)
-    return sp.csr_matrix(
-        (np.ones(len(r)), (np.asarray(r, np.int64), np.asarray(c, np.int64))),
-        shape=(len(proteins), len(index)),
-    )
 
 
 class Who(NamedTuple):
@@ -209,44 +202,10 @@ def aspect_problem(
         np.asarray(group, dtype=np.int64),
         base_rate,
         targets,
-        _target_view(
+        target_view(
             (target_md5, target_key), (donor_key, states), units, (negatives, index), targets
         ),
     )
-
-
-def _target_view(
-    target_side: tuple[list[str], list[str]],
-    donor_side: tuple[list[str], sp.csr_matrix],
-    units: tuple[Mapping[str, np.ndarray], int],
-    denied_side: tuple[Mapping[str, set[str]], Mapping[str, int]],
-    targets: list[str],
-) -> Targets:
-    """The targets' units, what their own exclusion takes out, and their denied terms.
-
-    ``target_side`` is (each target's md5, the key its exclusion matches) and
-    ``donor_side`` (each donor's key, the donors' states): the key is the md5 when
-    the exclusion is by sequence and the accession when it is by accession.
-    """
-    target_md5, target_key = target_side
-    donor_key, states = donor_side
-    by_key: dict[str, list[int]] = {}
-    for i, k in enumerate(donor_key):
-        by_key.setdefault(k, []).append(i)
-    pick_r, pick_c = [], []
-    for i, k in enumerate(target_key):
-        for d in by_key.get(k, ()):
-            pick_r.append(i)
-            pick_c.append(d)
-    pick = sp.csr_matrix(
-        (np.ones(len(pick_r)), (np.asarray(pick_r, np.int64), np.asarray(pick_c, np.int64))),
-        shape=(len(targets), len(donor_key)),
-    )
-    excluded = (pick @ states).tocsr()
-    excluded_n = np.asarray(pick.sum(1)).ravel()
-    negatives, index = denied_side
-    denied = state_matrix(targets, negatives, index)
-    return Targets(unit_matrix(target_md5, units[0], units[1]), excluded, excluded_n, denied)
 
 
 __all__ = [
@@ -261,5 +220,6 @@ __all__ = [
     "member_md5s",
     "state_matrix",
     "theme_units",
+    "truth_and_superset_md5s",
     "unit_matrix",
 ]

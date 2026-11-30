@@ -228,6 +228,14 @@ def test_a_content_named_code_names_the_native_code_it_reproduces() -> None:
         "own-annotations-recipe-channels-own-graph-container": (
             "own-annotations-recipe-channels-lafa"
         ),
+        # A count map keeps its units, its lexicon and its frame; the declaration names the
+        # native code, whose exclusion and depth the bundle's reading states.
+        "count-map-themes-lexico-93k-own-graph-container": (
+            "count-map-themes-lexico-93k-lafa-accession-grid"
+        ),
+        "count-map-families-permissive-lexico-93k-own-graph-container": (
+            "count-map-families-permissive-lexico-93k-lafa-accession-grid"
+        ),
     }
 
 

@@ -166,6 +166,11 @@ pyarrow only, so the image needs nothing of the database side;
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: protea.core.method_runtime.count_map
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. automodule:: protea.core.method_runtime.parity
    :members:
    :undoc-members:
