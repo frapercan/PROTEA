@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sphinx.errors import ExtensionError
+from sphinx.ext.autodoc.mock import mock
 
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
@@ -509,6 +510,26 @@ def write_pages(source: Path, pages: dict[Path, str]) -> None:
 
 
 def generate(app: Sphinx) -> None:
+    """Write the pages, importing the code under the same mocks autodoc is given.
+
+    These pages are made by importing the declarations, which import every
+    operation class and every model, so the build reaches every module-level
+    import of the package. ``autodoc_mock_imports`` does not reach an
+    extension's own imports, so this handler installs those mocks itself:
+    without them the build's environment would have to name every third-party
+    package any module imports at module level, which is the platform's
+    environment under another name. The served documentation stayed four
+    revisions behind on 2026-11-30 because the build's environment did not hold
+    ``scipy``, while the same script run by hand from the tree did -- ``uv run``
+    layers ``--with`` on the virtual environment it finds in the working
+    directory, and the tree's ``.venv`` holds the whole platform.
+    """
+    with mock(app.config.autodoc_mock_imports):
+        write_the_pages(app)
+
+
+def write_the_pages(app: Sphinx) -> None:
+    """The pages of the model and of every piece, written into the source tree."""
     from protea.core import semantic_model
     from protea.core.semantic_model import declarations
 
