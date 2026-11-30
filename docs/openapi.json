@@ -145,6 +145,102 @@
         "title": "Body_import_reranker_model_multipart_v1_reranker_models_import_post",
         "type": "object"
       },
+      "ComponentOut": {
+        "description": "One operation or table, found by the concept ids it implements or stores.",
+        "properties": {
+          "concepts": {
+            "description": "The concept ids of the semantic model it implements or stores.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "defined_in": {
+            "description": "The module, or the model class, that defines it.",
+            "title": "Defined In",
+            "type": "string"
+          },
+          "kind": {
+            "description": "``operation`` or ``table``.",
+            "enum": [
+              "operation",
+              "table"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The operation's name or the table's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperationSpecOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An operation's spec; none for a table."
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "concepts",
+          "defined_in"
+        ],
+        "title": "ComponentOut",
+        "type": "object"
+      },
+      "ComponentsOut": {
+        "description": "Every component the platform declares, keyed by concept id.",
+        "properties": {
+          "by_concept": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "For each concept id, the components (``<kind>:<name>``) that declare it.",
+            "title": "By Concept",
+            "type": "object"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "family_slugs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FamilySlugOut"
+            },
+            "title": "Family Slugs",
+            "type": "object"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelPin"
+          },
+          "outside_the_model": {
+            "$ref": "#/components/schemas/OutsideTheModelOut"
+          }
+        },
+        "required": [
+          "model",
+          "components",
+          "by_concept",
+          "outside_the_model",
+          "family_slugs"
+        ],
+        "title": "ComponentsOut",
+        "type": "object"
+      },
       "CreateApiKeyRequest": {
         "additionalProperties": false,
         "description": "Body for ``POST /auth/api-keys``.\n\nThe caller chooses the human-readable label and the role the key\ncarries; entropy is generated server-side so we never trust a\nclient-supplied value.",
@@ -887,6 +983,33 @@
         "title": "ExplorationRulesRequest",
         "type": "object"
       },
+      "FamilySlugOut": {
+        "description": "A slug of the family registry, mapped to the concept it is a value of.",
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card that describes the family, if any.",
+            "title": "Card"
+          },
+          "value_of": {
+            "description": "The concept whose value the slug is.",
+            "title": "Value Of",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value_of"
+        ],
+        "title": "FamilySlugOut",
+        "type": "object"
+      },
       "FeatureDocInfo": {
         "description": "One feature's canonical documentation, mirroring\n:class:`protea_contracts.feature_docs.FeatureDoc`.\n\nEvery field is copied verbatim from the contract; ``status`` is\nlowered to its string value so the frontend can key a badge off it\nwithout importing the Python enum.",
         "properties": {
@@ -1456,6 +1579,27 @@
         "title": "ImportRerankerByReferenceRequest",
         "type": "object"
       },
+      "LadderOut": {
+        "description": "The literature ladder: the model's rung cards in ladder order.",
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/ModelPin"
+          },
+          "rungs": {
+            "items": {
+              "$ref": "#/components/schemas/RungOut"
+            },
+            "title": "Rungs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model",
+          "rungs"
+        ],
+        "title": "LadderOut",
+        "type": "object"
+      },
       "MagicLinkRequestBody": {
         "additionalProperties": false,
         "description": "Body for POST /auth/magic-link/request.",
@@ -1470,6 +1614,121 @@
           "email"
         ],
         "title": "MagicLinkRequestBody",
+        "type": "object"
+      },
+      "ModelPin": {
+        "description": "The release of the semantic model the platform pins.",
+        "properties": {
+          "commit": {
+            "description": "The commit the tag names.",
+            "title": "Commit",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The model's repository.",
+            "title": "Repository",
+            "type": "string"
+          },
+          "tag": {
+            "description": "The release tag, such as ``v0.2.10``.",
+            "title": "Tag",
+            "type": "string"
+          },
+          "version": {
+            "description": "The model's version.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "tag",
+          "commit",
+          "version"
+        ],
+        "title": "ModelPin",
+        "type": "object"
+      },
+      "OperationSpecOut": {
+        "description": "Where an operation runs and what it needs (its ``OperationSpec``).",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "publishes_to": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Publishes To",
+            "type": "array"
+          },
+          "purity": {
+            "title": "Purity",
+            "type": "string"
+          },
+          "queue": {
+            "title": "Queue",
+            "type": "string"
+          },
+          "resource": {
+            "title": "Resource",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "kind",
+          "queue",
+          "purity",
+          "resource",
+          "status"
+        ],
+        "title": "OperationSpecOut",
+        "type": "object"
+      },
+      "OutsideTheModelOut": {
+        "description": "The components the author left out of the model.",
+        "properties": {
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations",
+          "tables"
+        ],
+        "title": "OutsideTheModelOut",
         "type": "object"
       },
       "PasswordResetConsumeBody": {
@@ -2162,6 +2421,68 @@
           "created_at"
         ],
         "title": "RerankerResponse",
+        "type": "object"
+      },
+      "RungOut": {
+        "description": "One rung of the literature ladder, as its card in the model has it.",
+        "properties": {
+          "concept": {
+            "description": "The rung's concept id.",
+            "title": "Concept",
+            "type": "string"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its method family; none for a reading.",
+            "title": "Family"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its label in each locale the model gives it (``en``, ``es``, ...).",
+            "title": "Labels",
+            "type": "object"
+          },
+          "operations": {
+            "description": "The operations that implement it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "order": {
+            "description": "Its ladder order, spaced by ten.",
+            "title": "Order",
+            "type": "integer"
+          },
+          "position": {
+            "description": "Its display position, such as ``2b``.",
+            "title": "Position",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept",
+          "position",
+          "order",
+          "labels",
+          "definition",
+          "operations"
+        ],
+        "title": "RungOut",
         "type": "object"
       },
       "ScoringConfigCreate": {
@@ -5844,6 +6165,146 @@
         "summary": "List Backends",
         "tags": [
           "registry"
+        ]
+      }
+    },
+    "/v1/components": {
+      "get": {
+        "description": "Every operation and every table, with the concept ids it implements or stores.",
+        "operationId": "list_components_v1_components_get",
+        "parameters": [
+          {
+            "description": "Only the components that declare it.",
+            "in": "query",
+            "name": "concept",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the components that declare it.",
+              "title": "Concept"
+            }
+          },
+          {
+            "description": "Only this kind.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "operation",
+                    "table"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this kind.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Components",
+        "tags": [
+          "components"
+        ]
+      }
+    },
+    "/v1/components/{kind}/{name}": {
+      "get": {
+        "description": "One operation or table, by its kind and name.",
+        "operationId": "get_component_v1_components__kind___name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "operation",
+                "table"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Component",
+        "tags": [
+          "components"
         ]
       }
     },
@@ -9615,6 +10076,28 @@
         "summary": "List job events",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/v1/ladder": {
+      "get": {
+        "description": "The literature ladder from the pinned model, with the operations of each rung.",
+        "operationId": "get_ladder_v1_ladder_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LadderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Ladder",
+        "tags": [
+          "components"
         ]
       }
     },

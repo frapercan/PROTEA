@@ -93,6 +93,18 @@ empty today: the six concepts proposed for its first 27 pieces are cards of the 
 from version 0.2.10, and the job system's probe ``ping`` stays outside the model with
 the job tables (``OPERATIONS_OUTSIDE_THE_MODEL``).
 
+**The component key.** The concept id is the one key a component is found by (route
+question Q30). ``scripts/build_components.py`` joins the pinned copy with the declarations
+and writes ``protea/core/semantic_model/components.json``: every operation and every table
+with the concept ids it implements or stores, for each concept id the components that
+declare it, what stays outside the model, and the family registry's slugs mapped to the
+concept they are values of (``method_family``). It is committed, and the lint job's
+``--check`` refuses a stale one. ``GET /components`` serves it (``?concept=<id>`` and
+``?kind=operation|table`` narrow the list), ``GET /components/{kind}/{name}`` serves one
+component, and ``GET /ladder`` serves the rung cards in ladder order with their position,
+family, labels, definition and operations. They are the only platform modules that read the
+copy; no operation or worker does.
+
 **A new operation or table** declares its concept in the same pull request that adds it:
 a ``description``, a module docstring (or, for a table, a class docstring) and
 ``implements``. The pages of :doc:`/reference/concepts/index` and
