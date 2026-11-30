@@ -30,6 +30,14 @@ left INVALID by an interrupted build, or of another definition, is dropped
 concurrently and built again. A job with nothing left to do validates nothing
 twice and builds nothing twice. While a long statement runs the job reports every
 minute, with the build's phase and blocks from ``pg_stat_progress_create_index``.
+
+CANCELLED, IT STOPS BETWEEN TWO UNITS OF WORK. ``POST /jobs/{id}/cancel`` marks the
+job's row CANCELLED, and the job reads that row as a coordinator's children read
+their coordinator's (``_parent_guard``): after every batch it commits, and before
+it validates the check and before it builds the index. Once the row reads
+CANCELLED the job starts nothing more: its cursor stays at the last batch it
+committed, where the next job resumes, nothing is validated or built after the
+cancellation, and its result says ``cancelled``.
 """
 
 from __future__ import annotations
@@ -54,7 +62,8 @@ from protea.core.operations._evidence_channel_store import (
     set_id_range,
     store_channel_range,
 )
-from protea.core.utils import contract_payload
+from protea.core.operations._parent_guard import job_cancelled
+from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 
 __all__ = [
@@ -142,14 +151,17 @@ def _sets_left(conn: Connection) -> int:
 
 
 class _Budget:
-    """The batches a job may still run; None runs without a bound."""
+    """The batches a job may still run: without a bound when None, none once it is cancelled."""
 
-    def __init__(self, batches: int | None) -> None:
+    def __init__(self, batches: int | None, job_id: uuid.UUID | None = None) -> None:
         self.left = batches
+        self.job_id = job_id
+        #: True once the job's row read CANCELLED; the row is not read again after that.
+        self.cancelled = False
 
     @property
     def spent(self) -> bool:
-        return self.left is not None and self.left <= 0
+        return self.cancelled or (self.left is not None and self.left <= 0)
 
     def last_id(self, first: int, last: int, ids_per_batch: int) -> int:
         """The last key a job may reach from ``first`` within its budget."""
@@ -161,6 +173,13 @@ class _Budget:
         if self.left is not None:
             self.left -= 1
 
+    def read_cancellation(self, conn: Connection) -> bool:
+        """Read the job's row in a transaction of its own; True once a person cancelled the job."""
+        if self.job_id is not None and not self.cancelled:
+            with conn.begin():
+                self.cancelled = job_cancelled(conn, self.job_id)
+        return self.cancelled
+
 
 def _fill_set(
     conn: Connection,
@@ -170,7 +189,10 @@ def _fill_set(
     emit: EmitFn,
     counts: Counter[str],
 ) -> bool:
-    """Walk one set's rows from its cursor in committed batches; True once it is complete."""
+    """Walk one set's rows from its cursor in committed batches; True once it is complete.
+
+    After every batch it commits it reads the job's row: a cancelled job starts no other.
+    """
     with conn.begin():
         span = set_id_range(conn, photo.annotation_set_id)
         if span is None or (photo.evidence_channels_stored_through or 0) >= span[1]:
@@ -206,10 +228,12 @@ def _fill_set(
                 "info",
             )
             low = high + 1
+            if budget.read_cancellation(conn):
+                break
     finally:
         with conn.begin():
             drop_electronic_keys(conn, keys)
-    return reach == last
+    return low > last
 
 
 def _while_it_runs(
@@ -276,8 +300,12 @@ def _index_state(conn: Connection) -> str:
     return "valid"
 
 
-def _validate_and_index(engine: Engine, emit: EmitFn) -> dict[str, Any]:
-    """Validate the check and build the index, each once; what was done."""
+def _validate_and_index(engine: Engine, emit: EmitFn, budget: _Budget) -> dict[str, Any]:
+    """Validate the check and build the index, each once; what was done.
+
+    The job's row is read again before the build: a job cancelled while its check
+    was validated leaves the index as it found it.
+    """
     with engine.connect() as conn:
         validated = conn.execute(_CHECK_STATE, {"name": CHECK_NAME}).scalar_one_or_none()
         state = _index_state(conn)
@@ -287,6 +315,10 @@ def _validate_and_index(engine: Engine, emit: EmitFn) -> dict[str, Any]:
         emit("store_evidence_channels.check_validated", None, {"check": CHECK_NAME}, "info")
         done["check"] = "validated"
     done["index"] = state
+    if state != "valid":
+        with engine.connect() as conn:
+            if budget.read_cancellation(conn):
+                return done
     if state in ("invalid", "another definition"):
         _while_it_runs(engine, _DROP_INDEX, emit, "drop the index")
         emit(
@@ -332,7 +364,7 @@ class StoreEvidenceChannelsOperation:
         # their own, and a concurrent build waits for no open transaction of this job.
         session.commit()
         engine = session.get_bind()
-        budget = _Budget(p.batches_per_job)
+        budget = _Budget(p.batches_per_job, job_id_from_payload(payload))
         counts: Counter[str] = Counter()
         with engine.connect() as conn:
             with conn.begin():
@@ -353,8 +385,11 @@ class StoreEvidenceChannelsOperation:
                     )
             with conn.begin():
                 left = _sets_left(conn)
+            last_stage = left == 0 and not budget.read_cancellation(conn)
         result: dict[str, Any] = {**counts, "sets_left": left}
-        if left == 0:
-            result |= _validate_and_index(engine, emit)
+        if last_stage:
+            result |= _validate_and_index(engine, emit, budget)
+        if budget.cancelled:
+            result["cancelled"] = True
         emit("store_evidence_channels.done", None, result, "info")
         return OperationResult(result=result)

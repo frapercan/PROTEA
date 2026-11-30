@@ -641,6 +641,31 @@ class TestBaseWorkerParentCancelled:
         op.execute.assert_called_once()
 
 
+class TestBaseWorkerCancelledWhileRunning:
+    """A person's cancellation stands when the operation returns after it."""
+
+    def test_a_job_cancelled_while_its_operation_ran_stays_cancelled(self):
+        job = _make_job()
+        cancelled_at = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+        job.finished_at = cancelled_at
+        session = MagicMock()
+        session.get.return_value = job
+        # The row as POST /jobs/{id}/cancel left it while the operation ran; the
+        # session's copy of the job still says what it said when the job started.
+        session.execute.return_value.scalar_one_or_none.return_value = JobStatus.CANCELLED
+        factory = MagicMock(return_value=session)
+        registry, op = _make_registry(result=OperationResult(result={"cancelled": True}))
+
+        worker = BaseWorker(factory, registry, WorkerConfig(worker_name="test"))
+        worker.handle_job(job.id)
+
+        op.execute.assert_called_once()
+        assert job.status != JobStatus.SUCCEEDED
+        assert job.finished_at == cancelled_at
+        events = [call.args[0].event for call in session.add.call_args_list]
+        assert "job.succeeded" not in events
+
+
 class TestBaseWorkerUnknownOperation:
     """Cover unknown operation name — registry.get raises KeyError."""
 

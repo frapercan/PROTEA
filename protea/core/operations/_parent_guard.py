@@ -1,4 +1,4 @@
-"""When a child of a coordinator stops: only when a person cancelled the coordinator.
+"""When work stops: only when a person cancelled its job, or its coordinator.
 
 A coordinator that fans its work out as operation messages returns early (``deferred``) and
 holds no lease while its children run, so the reaper judges it by its events alone. Past the
@@ -12,12 +12,19 @@ So FAILED does not stop a child: the work is still wanted and its writes are ide
 child says so with a warning and runs. CANCELLED does stop it, because a cancellation is a
 person saying stop. The consumer already dead-letters a message whose parent is cancelled
 before it runs; this check covers a cancellation that lands after that.
+
+A job that runs its units of work itself, rather than fanning them out, reads the same mark
+on its own row between two of them (:func:`job_cancelled`): ``store_evidence_channels`` does
+after every batch it commits, so ``POST /jobs/{id}/cancel`` stops it there. The worker reads
+it too when an operation returns, and writes no SUCCEEDED over a person's cancellation.
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
@@ -44,3 +51,16 @@ def parent_cancelled(
             "warning",
         )
     return False
+
+
+def job_cancelled(executor: Any, job_id: uuid.UUID | None) -> bool:
+    """True when a person cancelled the job itself, which then starts no other unit of work.
+
+    The mark :func:`parent_cancelled` reads on a coordinator, read on the job's own row.
+    By a statement, on a session or a connection: the job's row sits in its worker's
+    session, whose ``get`` hands back the copy loaded when the job started.
+    """
+    if job_id is None:
+        return False
+    status = executor.execute(select(Job.status).where(Job.id == job_id)).scalar_one_or_none()
+    return status == JobStatus.CANCELLED
