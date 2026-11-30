@@ -17,10 +17,12 @@ like any language model's bank:
   population the lexicon bank cuts unchanged;
 - ``protea.core.own_encoder.train`` trains it on a cluster card on a lexicon cut
   from one of two declared corpus sources (``CORPUS_SOURCES``): ``uniref50``, a
-  declared UniRef50 sample, where it is pretrained, or ``photo-members``, the cut of
-  a declared list of member sequences, where it is trained from scratch or, from a
-  pretrained encoder, fine-tuned, for a plan of steps (``protea.core.own_encoder.steps``:
-  the schedule a function of the step, the steps drawn ahead by worker processes).
+  declared UniRef50 sample, where it is pretrained (read from its own population's
+  cut, or from the cut of a parent population it is nested in), or ``photo-members``,
+  the cut of a declared list of member sequences, where it is trained from scratch
+  or, from a pretrained encoder, fine-tuned, for a plan of steps
+  (``protea.core.own_encoder.steps``: the schedule a function of the step, the steps
+  drawn ahead by worker processes).
   Each run writes ``encoder.npz`` (the target encoder's weights, the same bytes for
   the same weights) with its record, ``own-encoder.json``;
 - ``protea.core.own_encoder.vectors`` writes every bank sequence's vector (the

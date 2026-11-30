@@ -159,6 +159,119 @@ class TestOnePathToTheGrid:
             evaluation.refuse_dropped()
 
 
+def _parsing_everything(frame: grid.EvaluatorInputs, setting: str, pred_dir: Path) -> tuple:
+    """``(curve, best, sink)`` of the call as it was: cafaeval parses the ontology and the file itself."""
+    from cafaeval.evaluation import PerProteinSink, cafa_eval
+
+    sink = PerProteinSink()
+    curve, best = cafa_eval(
+        frame.obo_path,
+        str(pred_dir),
+        frame.ground_truth[setting],
+        ia=frame.ia_path,
+        exclude=frame.known_for(setting),
+        prop=grid.CAFAEVAL_PROP,
+        norm=grid.CAFAEVAL_NORM,
+        no_orphans=grid.CAFAEVAL_NO_ORPHANS,
+        toi_file=frame.toi_path,
+        max_terms=frame.max_terms,
+        th_step=frame.th_step,
+        n_cpu=1,
+        per_protein_sink=sink,
+    )
+    return curve, best, sink
+
+
+def _same_sink(a: Any, b: Any) -> None:
+    assert len(a.records) == len(b.records)
+    for record_a, record_b in zip(a.records, b.records, strict=True):
+        assert list(record_a) == list(record_b)
+        for key, value in record_a.items():
+            other = record_b[key]
+            if isinstance(value, np.ndarray):
+                assert value.dtype == other.dtype and value.tobytes() == other.tobytes(), key
+            else:
+                assert value == other, key
+
+
+def _grids_parsing_everything(
+    frame: grid.EvaluatorInputs, pred_dir: Path, ctx: CafaEvalRunContext, out: Path
+) -> dict[str, bytes]:
+    """Each setting's grid file from the call as it was, written with the evaluator's footer."""
+    from protea.core.operations._run_cafa_grid_artifact import grid_rows_from_sink
+
+    files: dict[str, bytes] = {}
+    for setting in SETTINGS:
+        artifact = grid_rows_from_sink(_parsing_everything(frame, setting, pred_dir)[2])
+        path = out / setting / GRID_FILENAME
+        write_grid_parquet(path, artifact, _grid_frame(ctx, setting).stamp(artifact.variants))
+        files[setting] = path.read_bytes()
+    return files
+
+
+class TestTheOntologyIsParsedOncePerWindow:
+    """The settings share the inputs' parse of the ontology and one read of the prediction file.
+
+    cafaeval parsed the OBO file, the information accretion and the prediction
+    file on every call: three times per evaluation, and on a fit's window three
+    times per source. Every output stays what the call that parses everything
+    itself gives, to the byte.
+    """
+
+    def test_each_setting_is_what_a_call_parsing_everything_gives(self, tmp_path: Path) -> None:
+        frame = write_frame(tmp_path / "frame")
+        evaluation = grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "fit", ancestry=None)
+        pred_dir = tmp_path / "fit" / "predictions"
+        for setting in SETTINGS:
+            curve, best, sink = _parsing_everything(frame, setting, pred_dir)
+            shared = evaluation.settings[setting]
+            assert shared.curve.to_csv() == curve.to_csv()
+            assert list(shared.best) == list(best)
+            for metric, table in best.items():
+                assert shared.best[metric].to_csv() == table.to_csv()
+            _same_sink(shared.sink, sink)
+            expected = artifacts.parse_results(best)
+            artifacts.merge_smin(curve, expected)
+            assert shared.metrics == expected
+
+    def test_the_grids_of_both_paths_are_those_of_calls_parsing_everything(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        frame = write_frame(tmp_path / "frame")
+        stored = _stored_path(tmp_path, frame, raw_scores(), monkeypatch)
+        pred_dir = tmp_path / "evaluator" / "predictions"
+        ctx = _context(frame, tmp_path / "evaluator", pred_dir)
+        assert stored == _grids_parsing_everything(frame, pred_dir, ctx, tmp_path / "fresh")
+        assert _fit_path(tmp_path, frame, raw_scores(), ancestry=None) == stored
+
+    def test_one_parse_per_inputs_and_one_read_per_evaluation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import cafaeval.parser as evaluator_parser
+
+        counts = {"parsed": 0, "read": 0}
+        parse, read = evaluator_parser.parse_ontology, evaluator_parser.read_prediction_columns
+
+        def counted_parse(*args: Any, **kwargs: Any) -> Any:
+            counts["parsed"] += 1
+            return parse(*args, **kwargs)
+
+        def counted_read(*args: Any, **kwargs: Any) -> Any:
+            counts["read"] += 1
+            return read(*args, **kwargs)
+
+        monkeypatch.setattr(evaluator_parser, "parse_ontology", counted_parse)
+        monkeypatch.setattr(evaluator_parser, "read_prediction_columns", counted_read)
+        frame = write_frame(tmp_path / "frame")
+        # Two sources' out-of-fold scores on one fitting window: one parse, one read each.
+        grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "first", ancestry=None)
+        grid.evaluate_to_grid(raw_scores(), frame, tmp_path / "second", ancestry=None)
+        assert counts == {"parsed": 1, "read": 2}
+        # The evaluation driver builds the inputs of its run: one parse and one read.
+        _stored_path(tmp_path, frame, raw_scores(), monkeypatch)
+        assert counts == {"parsed": 2, "read": 3}
+
+
 def _loaded(path: Path, variant: str) -> dict[str, PanelArrays]:
     meta = read_grid_metadata(path, path.parent.name, result_id="fixture")
     return load_setting_grid(path, meta, variant=variant, result_id="fixture").panels
