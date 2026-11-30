@@ -22,8 +22,8 @@ import {
  * rung stands, what has been read so far and with what provenance, the five
  * seeds every change is judged against, and the researcher's ways in.
  *
- * The story of July to November (the four chapters, the sealed board, the
- * showcase and the plans of 24 November) is on the History page.
+ * The story before the literature ladder (the four chapters, the sealed board,
+ * the showcase and the annotation-first front page) is on the History page.
  *
  * Nothing on this page waits for the API: the rung states come from
  * lib/ladderStatus.json, and the live figures and the log of changes stream in
