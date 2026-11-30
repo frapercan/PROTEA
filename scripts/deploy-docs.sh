@@ -107,6 +107,7 @@ echo "deploy-docs: construyendo ${REV:0:12} en $NUEVO"
 if ! uv run --quiet --no-project \
       --with-requirements "$AQUI/docs/requirements.txt" \
       --with sqlalchemy --with pydantic --with pydantic-settings --with fastapi \
+      --with pgvector \
       --with "$SIBLINGS_DIR/protea-contracts" \
       sphinx-build -b html "$AQUI/docs/source" "$NUEVO"; then
   echo "deploy-docs: el build FALLO; lo servido sigue intacto en $(revision_servida)" >&2
