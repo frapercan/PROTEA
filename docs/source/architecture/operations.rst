@@ -1420,7 +1420,7 @@ train_reranker
   :ref:`export-research-dataset-operation` and the ``POST /datasets``
   endpoint; booster training runs in ``protea-reranker-lab``.
 | **Tables touched:** ``RerankerModel`` (written by ``/reranker-models/import``, not by this helper directly).
-| **Evaluation context:** :doc:`/architecture/evaluation` and :doc:`/results`.
+| **Evaluation context:** :doc:`/architecture/evaluation`; the boards this helper once fed are kept under :doc:`History </historical/index>`.
 
 Trains a LightGBM binary classifier that re-scores GO term predictions on top
 of the embedding-based KNN baseline. The input is a
@@ -1434,7 +1434,8 @@ The design follows the principle of keeping the training signal
 embeddings, but a gradient-boosted decision tree over hand-engineered features
 that each have a well-known meaning (alignment identity, taxonomic distance,
 neighbour agreement). Feature importance can therefore be inspected directly
-and used to drive the iterative training loop documented in :doc:`../results`.
+and used to drive the iterative training loop, whose three iterations are
+kept under :doc:`/historical/pre-v227`.
 
 Payload fields
 ~~~~~~~~~~~~~~
@@ -1652,9 +1653,9 @@ written to ``RerankerModel.metrics`` as a JSONB dict:
 
 In addition, the training step returns a
 gain-based feature-importance dictionary (``feature_name → total gain``),
-which is persisted in ``RerankerModel.feature_importance``. This is the
-signal used in :doc:`../results` to drive the three documented
-iterations of the re-ranker.
+which is persisted in ``RerankerModel.feature_importance``. This was the
+signal that drove the three iterations of the re-ranker kept under
+:doc:`/historical/pre-v227`.
 
 .. note::
    Cross-validation is **not** performed inside the training operation.
@@ -1666,8 +1667,8 @@ iterations of the re-ranker.
    ``export_research_dataset`` (see
    :ref:`export-research-dataset-operation`). The lab fits one booster
    per split and emits the run directory consumed by
-   ``scripts/register_reranker.py``. See :doc:`../results` for the
-   aggregate numbers.
+   ``scripts/register_reranker.py``. The numbers that loop produced are
+   kept under :doc:`History </historical/index>`.
 
 train_reranker_auto
 ~~~~~~~~~~~~~~~~~~~

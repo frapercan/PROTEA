@@ -12,10 +12,10 @@ failure that triggered a fix. The goal is to keep the lessons alive across
 handovers and to give future maintainers a head start on problems that were
 only obvious in retrospect.
 
-The measurements that decided the served method are NOT here: they are the
-argument of :doc:`ablation`, and were filed among these gotchas long enough
-that a reader looking for the thesis had to dig through tunnel restarts to
-find it.
+The measurements that decided the sealed board's method are not here either:
+they were the argument of :doc:`/ablation`, now part of the platform's
+history, and were filed among these gotchas long enough that a reader looking
+for the thesis had to dig through tunnel restarts to find it.
 
 The material is a companion to thesis chapter 6 (F-EXP evaluation) and
 appendix B (reproduction guide). Where numbers appear, they come from
@@ -24,8 +24,8 @@ that closed each issue.
 
 .. seealso::
 
-   - :doc:`/operate/reproduce-the-sealed-board` for the ordered path that reproduces
-     the sealed board.
+   - :doc:`/operate/reproduce-the-sealed-board` for the path that reproduced
+     the sealed board, part of the platform's history.
    - :doc:`/adr/index` for the full decision log.
    - :doc:`/runbooks/index` for on-call operational procedures.
 
