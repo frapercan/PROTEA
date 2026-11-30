@@ -12,6 +12,10 @@ and applied by the runtime image of the revision the platform runs,
 - ``predict``: runs a method from its verified bundle on a query FASTA and writes the
   platform form, a TSV and the record of the run (:mod:`.verbs`).
 
+``check_method_parity`` (:mod:`.parity`) holds a method's image-run set equal to the
+native set it reproduces, row by row in the contract's spelling, before any reading
+goes through the image.
+
 The platform's ``build_method_bundle`` calls the same build as the image's ``build``
 verb and stores each bundle in its compartment, ``methods/<family>/<code>/bundle/<bundle
 sha256>/``, registered as ``model_weights`` of kind ``method_bundle`` and pinned by the
@@ -39,8 +43,14 @@ from protea.core.method_runtime.contract import (
     PREDICTION_COLUMNS,
     BundleRefused,
     revision_seal,
+    score_text,
 )
 from protea.core.method_runtime.methods import DECLARED, MethodDeclaration, declaration
+from protea.core.method_runtime.parity import (
+    ParityReport,
+    ParitySide,
+    check_method_parity,
+)
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -50,12 +60,16 @@ __all__ = [
     "BundleRefused",
     "InputsManifest",
     "MethodDeclaration",
+    "ParityReport",
+    "ParitySide",
     "VerifiedBundle",
     "build_bundle",
+    "check_method_parity",
     "compartment",
     "declaration",
     "manifest_lines",
     "revision_seal",
+    "score_text",
     "verify_bundle",
     "write_inputs_manifest",
 ]
