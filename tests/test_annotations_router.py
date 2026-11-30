@@ -1218,6 +1218,69 @@ class TestDownloadEvaluationMetrics:
 
 
 # ---------------------------------------------------------------------------
+# GET .../results/{result_id}: one result, read when the window page opens its row
+# ---------------------------------------------------------------------------
+
+
+def _stored_result(eval_id):
+    """A real row, so the body is what the serialiser writes and not a mock's repr."""
+    from datetime import UTC, datetime
+
+    from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
+
+    return EvaluationResult(
+        id=uuid4(),
+        evaluation_set_id=eval_id,
+        prediction_set_id=uuid4(),
+        scoring_config_id=None,
+        reranker_model_id=None,
+        reranker_config=None,
+        job_id=None,
+        created_at=datetime(2026, 11, 29, 13, 35, tzinfo=UTC),
+        frame=None,
+        frame_digest="f-c353408429d4871b759c1072",
+        temporal_window=None,
+        arms_enabled=None,
+        leakage_role=None,
+        results={"NK": {"MFO": {"f_micro_w": 0.4405}}, "artifacts": {"keys": ["k"]}},
+    )
+
+
+class TestGetEvaluationResult:
+    def test_one_result_is_served_as_the_list_serves_each_row(self, client):
+        c, session = client
+        eval_id = uuid4()
+        result = _stored_result(eval_id)
+        session.get.return_value = result
+
+        resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["id"] == str(result.id)
+        assert body["evaluation_set_id"] == str(eval_id)
+        assert body["frame_digest"] == "f-c353408429d4871b759c1072"
+        assert body["results"]["NK"]["MFO"]["f_micro_w"] == 0.4405
+        assert body["results"]["artifacts"] == {"keys": ["k"]}
+
+    def test_a_result_of_another_window_is_not_found(self, client):
+        c, session = client
+        session.get.return_value = _stored_result(uuid4())
+
+        resp = c.get(f"/annotations/evaluation-sets/{uuid4()}/results/{uuid4()}")
+
+        assert resp.status_code == 404
+
+    def test_an_unknown_result_is_not_found(self, client):
+        c, session = client
+        session.get.return_value = None
+
+        resp = c.get(f"/annotations/evaluation-sets/{uuid4()}/results/{uuid4()}")
+
+        assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
 # GET .../results/{result_id}/artifacts.zip (lines 768-785)
 # ---------------------------------------------------------------------------
 
@@ -1232,8 +1295,11 @@ class TestDownloadEvaluationArtifacts:
         result.results = {"artifacts": {"keys": keys}}
         session.get.return_value = result
 
-        # store.get returns the file bytes for any key
-        artifact_store.get.side_effect = lambda key: f"content of {key}".encode()
+        # The store holds every key, and streams its bytes in chunks.
+        artifact_store.exists.side_effect = lambda key: key in keys
+        artifact_store.iter_chunks.side_effect = lambda key, chunk_size=0: iter(
+            [f"content of {key}".encode()]
+        )
 
         resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}/artifacts.zip")
         assert resp.status_code == 200
@@ -1246,6 +1312,7 @@ class TestDownloadEvaluationArtifacts:
             names = zf.namelist()
             assert "pr_curve.tsv" in names
             assert "metrics.json" in names
+            assert zf.read("pr_curve.tsv") == f"content of {prefix}pr_curve.tsv".encode()
 
     def test_result_not_found(self, client_with_artifacts):
         c, session, _ = client_with_artifacts
@@ -1349,6 +1416,137 @@ class TestDownloadOneEvaluationArtifact:
         assert resp.status_code == 404
         assert resp.json()["detail"] == "EvaluationResult not found"
         artifact_store.iter_chunks.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# A result written since 2026-11-30: its inputs shared, its prediction file rebuilt
+# ---------------------------------------------------------------------------
+
+
+class TestTheFilesOfAResultThatStoresItsInputsOnce:
+    """The zip and the single-file route read the shared inputs and rebuild the predictions."""
+
+    _BEST = b"ns\tf_micro_w\nBPO\t0.0981\n"
+    _TRUTH = b"P3\tGO:0000003\n"
+    _PREDICTIONS = b"P3\tGO:0000003\t0.5000\n"
+
+    @staticmethod
+    def _sha(body: bytes) -> str:
+        import hashlib
+
+        return hashlib.sha256(body).hexdigest()
+
+    def _result(self, eval_id, artifact_store, monkeypatch, *, rebuilt: bytes | None = None):
+        from protea.core.operations import _evaluation_input_rebuild as rebuild
+
+        result = _make_evaluation_result(eval_set_id=eval_id)
+        owned = f"eval_artifacts/{result.id}/PK/evaluation_best_f_micro_w.tsv"
+        shared = f"eval_inputs/{self._sha(self._TRUTH)}"
+        result.results = {
+            "artifacts": {
+                "keys": [owned],
+                "sha256": {owned: self._sha(self._BEST)},
+                "shared_inputs": {"gt_PK.tsv": {"key": shared, "sha256": self._sha(self._TRUTH)}},
+                "rebuilt_on_demand": {"predictions/predictions.tsv": self._sha(self._PREDICTIONS)},
+            }
+        }
+        objects = {owned: self._BEST, shared: self._TRUTH}
+        artifact_store.exists.side_effect = lambda key: key in objects
+        artifact_store.iter_chunks.side_effect = lambda key, chunk_size=0: iter([objects[key]])
+        written: list[str] = []
+
+        def write(_sources, relpath, dest):
+            written.append(relpath)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(self._PREDICTIONS if rebuilt is None else rebuilt)
+
+        monkeypatch.setattr(rebuild.RebuildSources, "write", write)
+        return result, owned, shared, written
+
+    def test_the_zip_holds_the_runs_files_the_shared_inputs_and_the_rebuilt_predictions(
+        self, client_with_artifacts, artifact_store, monkeypatch
+    ):
+        import io
+        import zipfile
+
+        c, session, _ = client_with_artifacts
+        eval_id = uuid4()
+        result, _, _, written = self._result(eval_id, artifact_store, monkeypatch)
+        session.get.return_value = result
+
+        resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}/artifacts.zip")
+
+        assert resp.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+            assert zf.read("PK/evaluation_best_f_micro_w.tsv") == self._BEST
+            assert zf.read("gt_PK.tsv") == self._TRUTH
+            assert zf.read("predictions/predictions.tsv") == self._PREDICTIONS
+        assert written == ["predictions/predictions.tsv"]
+
+    def test_the_zip_is_refused_when_a_rebuilt_file_is_not_the_one_recorded(
+        self, client_with_artifacts, artifact_store, monkeypatch
+    ):
+        c, session, _ = client_with_artifacts
+        eval_id = uuid4()
+        other = b"P3\tGO:0000003\t0.9000\n"
+        result, *_ = self._result(eval_id, artifact_store, monkeypatch, rebuilt=other)
+        session.get.return_value = result
+
+        resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}/artifacts.zip")
+
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert "predictions/predictions.tsv" in detail
+        assert self._sha(other) in detail and self._sha(self._PREDICTIONS) in detail
+
+    def test_one_rebuilt_file_is_served_with_the_digest_the_result_recorded(
+        self, client_with_artifacts, artifact_store, monkeypatch
+    ):
+        c, session, _ = client_with_artifacts
+        eval_id = uuid4()
+        result, *_ = self._result(eval_id, artifact_store, monkeypatch)
+        session.get.return_value = result
+
+        resp = c.get(
+            f"/annotations/evaluation-sets/{eval_id}/results/{result.id}"
+            "/artifacts/predictions/predictions.tsv"
+        )
+
+        assert resp.status_code == 200
+        assert resp.content == self._PREDICTIONS
+        assert resp.headers["x-recorded-sha256"] == self._sha(self._PREDICTIONS)
+
+    def test_one_shared_input_is_served_from_its_shared_key(
+        self, client_with_artifacts, artifact_store, monkeypatch
+    ):
+        c, session, _ = client_with_artifacts
+        eval_id = uuid4()
+        result, _, shared, written = self._result(eval_id, artifact_store, monkeypatch)
+        session.get.return_value = result
+
+        resp = c.get(
+            f"/annotations/evaluation-sets/{eval_id}/results/{result.id}/artifacts/gt_PK.tsv"
+        )
+
+        assert resp.status_code == 200
+        assert resp.content == self._TRUTH
+        artifact_store.iter_chunks.assert_called_once_with(shared)
+        assert written == []
+
+    def test_deleting_the_result_deletes_its_own_files_and_no_shared_input(
+        self, client_with_artifacts, artifact_store, monkeypatch
+    ):
+        c, session, _ = client_with_artifacts
+        eval_id = uuid4()
+        result, owned, shared, _ = self._result(eval_id, artifact_store, monkeypatch)
+        session.get.return_value = result
+
+        resp = c.delete(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}")
+
+        assert resp.status_code == 204
+        deleted = {call.args[0] for call in artifact_store.delete.call_args_list}
+        assert deleted == {owned}
+        assert shared not in deleted
 
 
 # ---------------------------------------------------------------------------

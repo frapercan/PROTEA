@@ -776,6 +776,7 @@ from protea.core._evaluation_groundtruth import (  # noqa: E402
     fetch_groundtruth_to_file,
     groundtruth_key_for,
     load_evaluation_data_for_set,
+    pivot_snapshot_id_of,
     read_groundtruth,
     serialize_evaluation_data_to_parquet,
 )
@@ -793,6 +794,7 @@ __all__ = [
     "fetch_groundtruth_to_file",
     "groundtruth_key_for",
     "load_evaluation_data_for_set",
+    "pivot_snapshot_id_of",
     "read_groundtruth",
     "serialize_evaluation_data_to_parquet",
 ]

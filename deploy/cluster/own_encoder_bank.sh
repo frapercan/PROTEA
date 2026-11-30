@@ -2,27 +2,36 @@
 # The own segment encoder (jepa-segments) and its embedding bank, with the tools shipped as
 # code only by send_builder_code.sh. The input is a complete lexicon bank's cut over the
 # population prepared in BANK_DIR: the photos' (an embedding bank's, ADR-D62, ADR-D63) or a
-# declared UniRef50 sample's (uniref50_prepare.sh, ADR-D67 decision 3, cut by lexicon_bank.sh);
-# nothing is downloaded and the encoder never reads a label.
+# declared UniRef50 sample's (uniref50_prepare.sh, ADR-D67 decision 3, cut by lexicon_bank.sh),
+# or the cut over a parent population that sample is nested in (PARENT_BANK_DIR); nothing is
+# downloaded and the encoder never reads a label.
 #
 # CORPUS is a file of member md5s, one per line (corpus photo-members), or the word uniref50:
 # every sequence of the sample BANK_DIR holds, its held-out sample the curve's proteins.
 # INITIAL_ENCODER_DIR, when given, is a complete pretrained encoder's folder: the run starts
-# from its last state and is a fine-tune, whose weights get a configuration of their own.
+# from its last state and is a fine-tune, whose weights get a configuration of their own; the
+# word none stands for no such folder when a PARENT_BANK_DIR follows. PARENT_BANK_DIR, with
+# the corpus uniref50, is the folder of a UniRef50 sample that BANK_DIR's sample is nested in
+# (the same release, lines, rule and seed, the same held-out file, every training accession in
+# its list): its LEXICON cut is read for BANK_DIR's sequences alone, in their own order, and
+# BANK_DIR needs no cut of its own.
 #
-#   train   CORPUS PLAN_MINUTES WALL_MINUTES [INITIAL_ENCODER_DIR]
-#           trains the encoder in ENCODER_DIR: a PLAN_MINUTES plan of training time,
-#           declared by the first job and kept by every job that resumes it, this job
-#           stopping after WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its
-#           state saved (exit 4: submit it again and it resumes from state.pt); the state is
-#           also saved every 20 minutes. A SIGTERM while it loads or writes its files ends
-#           it with 143: submit it again too. It writes encoder.npz and own-encoder.json,
-#           each whole. One job at a time: a second one on ENCODER_DIR is refused (exit 2)
-#           while the first holds ENCODER_DIR/training.lock.
-#   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
-#           the measured first job: MINUTES of training on the same data in
-#           ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate and the
-#           card's peak; its record says "measurement" and no bank reads it.
+#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
+#           trains the encoder in ENCODER_DIR: a plan of PLAN_STEPS steps (the learning
+#           rate and the target's momentum are functions of the step), declared by the
+#           first job and kept by every job that resumes it, this job stopping after
+#           WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its state saved
+#           (exit 4: submit it again and it resumes from state.pt at the next step); the
+#           state is also saved every 20 minutes. A SIGTERM while it loads or writes its
+#           files ends it with 143: submit it again too. It writes encoder.npz and
+#           own-encoder.json, each whole. One job at a time: a second one on ENCODER_DIR is
+#           refused (exit 2) while the first holds ENCODER_DIR/training.lock.
+#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
+#           the measured first job: the first MINUTES of a PLAN_STEPS plan on the same
+#           data in ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate
+#           (progress.steps_per_minute, from which the training's PLAN_STEPS is chosen),
+#           the card's and the process's peaks, and 20 steps profiled (profile-table.txt,
+#           profile-trace.json.gz); its record says "measurement" and no bank reads it.
 #   vectors ENCODER_SHA256 FIRST LAST
 #           the vectors of the bank shards FIRST..LAST not done yet, with the encoder in
 #           ENCODER_DIR, which must hash to ENCODER_SHA256; stops before a shard it could
@@ -37,13 +46,14 @@
 # pass says refused for 2, stopped for time for 4 and for 143 (submit it again), failed
 # otherwise. OWN_ENCODER_<MODE>_EXIT gives the job's exit.
 #
-# Resources go on the sbatch line; the training's memory from the sample's measured peak
-# (the whole lexico-93k cut of the photos, 9.6 million segments, loads in 1.3 GB on the
-# desktop's CPU):
+# Resources go on the sbatch line; the training's memory from the sample's record
+# (host_peak_gb, the training process's peak: its draw workers share its pages, which the
+# log's peak memory counts once per process; the whole lexico-93k cut of the photos, 9.6
+# million segments, loads in 1.3 GB on the desktop's CPU):
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G -t 00:15:00 \
-#     own_encoder_bank.sh ... sample CORPUS 5
-#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=PEAK_TIMES_1_5 \
-#     -t 01:15:00 own_encoder_bank.sh ... train CORPUS 55 65
+#     own_encoder_bank.sh ... sample CORPUS PLAN_STEPS 5
+#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=MEM \
+#     -t 01:15:00 own_encoder_bank.sh ... train CORPUS PLAN_STEPS 65
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -57,8 +67,11 @@ ENC=${5:?encoder dir}; REV=${6:?revision}; MODE=${7:?mode}
 shift 7
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
+# The folder whose LEXICON cut is read: BANK_DIR, or a training's PARENT_BANK_DIR.
+CUT=$BANK
+case "$MODE" in train|sample) CUT=${5:-$BANK} ;; esac
 [ -s "$BANK/prepare.json" ] || { log "MISSING $BANK/prepare.json"; exit 1; }
-[ -s "$BANK/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX"; exit 1; }
+[ -s "$CUT/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX in $CUT"; exit 1; }
 RUN=${SLURM_JOB_ID:-$$}
 # The vectors pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-3300}
@@ -68,37 +81,40 @@ vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
 # measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
 source "$CODE/deploy/cluster/manifest_status.sh"
 # The corpus and the start of a training mode, as the training's arguments.
-corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR]
+corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
   if [ "$1" = uniref50 ]; then
     FROM=(--corpus uniref50)
   else
     [ -s "$1" ] || { log "MISSING $1"; exit 1; }
     FROM=(--corpus photo-members --members "$1")
   fi
-  if [ -n "${2:-}" ]; then
+  if [ -n "${2:-}" ] && [ "$2" != none ]; then
     [ -s "$2/own-encoder.json" ] || { log "MISSING the pretrained encoder $2/own-encoder.json"; exit 1; }
     FROM+=(--initial-encoder "$2")
+  fi
+  if [ -n "${3:-}" ]; then
+    FROM+=(--parent-bank "$3")
   fi
 }
 # The training saves its state and stops at a SIGTERM; the script waits for it and logs.
 trap 'log "SIGTERM: the job saves its state and stops"' TERM
 log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
+[ "$CUT" = "$BANK" ] || log "the cut of $LEX is the parent population's, in $CUT"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
 case "$MODE" in
-  train) corpus_of "${1:?corpus}" "${4:-}" ;;
-  sample) corpus_of "${1:?corpus}" "${3:-}" ;;
+  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" ;;
 esac
 set +e
 case "$MODE" in
   train)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC" \
-      --plan-minutes "${2:?plan minutes}" --wall-minutes "${3:?wall minutes}" \
+      --plan-steps "${2:?plan steps}" --wall-minutes "${3:?wall minutes}" \
       --revision "$REV" --run-id "$RUN"; rc=$? ;;
   sample)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC/sample-$RUN" \
-      --plan-minutes "${2:?minutes}" --wall-minutes "${2:?minutes}" --eval-minutes 1 \
-      --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
+      --plan-steps "${2:?plan steps}" --wall-minutes "${3:?minutes}" --eval-minutes 1 \
+      --profile-steps 20 --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
   vectors)
     vectors --bank "$BANK" --lexicon "$LEX" --encoder "$ENC" --encoder-sha256 "${1:?encoder sha256}" \
       --first "${2:?first}" --last "${3:?last}" --stop-after "$STOP_AFTER" \

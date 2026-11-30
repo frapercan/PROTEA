@@ -1,7 +1,9 @@
-"""Evaluation-result endpoints: list / metrics TSV / artifacts ZIP / one artifact / delete."""
+"""Evaluation-result endpoints: list, one result, metrics, artifacts, one artifact, delete."""
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import UUID
@@ -13,18 +15,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from protea.api.deps import get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
 from protea.core.domain.aspect import ASPECT_CAFA_CODES
+from protea.core.operations._evaluation_inputs import EvaluationFileUnavailable
 from protea.infrastructure.session import session_scope
 from protea.services.annotations_service import (
     EntityNotFoundError,
     delete_eval_result_collect_keys,
     get_eval_result_artifact,
+    get_eval_result_with_files,
     get_eval_result_with_keys,
-    iter_evaluation_artifact,
-    iter_evaluation_artifacts_zip,
+    get_evaluation_result_data,
+    iter_file_then_remove,
+    iter_served_file,
     list_evaluation_results_data,
     list_paired_comparisons_data,
+    locate_evaluation_artifact,
     render_evaluation_metrics_tsv,
     window_summary_data,
+    write_evaluation_artifacts_zip,
 )
 
 router = APIRouter()
@@ -64,6 +71,22 @@ def download_evaluation_metrics(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+def _write_zip_of_result(
+    factory: sessionmaker[Session], eval_id: UUID, result_id: UUID, workdir: Path
+) -> Path:
+    """The zip of every file one result recorded, written under ``workdir``, or an HTTP error."""
+    try:
+        with session_scope(factory) as session:
+            result, files = get_eval_result_with_files(session, eval_id, result_id)
+            if not files:
+                raise HTTPException(status_code=404, detail="No artifacts found for this result")
+            return write_evaluation_artifacts_zip(session, result, files, workdir)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EvaluationFileUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.get(
     "/evaluation-sets/{eval_id}/results/{result_id}/artifacts.zip",
     summary="Download all cafaeval artifacts for an evaluation result as a zip",
@@ -73,23 +96,25 @@ def download_evaluation_artifacts(
     result_id: UUID,
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> StreamingResponse:
-    """Stream all stored cafaeval artefacts for one evaluation result as a ZIP.
+    """Stream every file one evaluation result recorded as a ZIP, built on demand.
 
-    Bundles the per-result outputs (raw predictions, CAFA scoring TSVs,
-    plot images) that the artifact store keeps under the result's prefix.
-    Returns ``404`` if the result is unknown or has no artefacts persisted.
+    The entries are the paths the evaluator wrote: the cafaeval outputs and the
+    per-protein grid of each setting, read from the store, and the inputs the run
+    read. The window's inputs are read from the one copy every result on the
+    window shares; the prediction file, which a result written since 2026-11-30
+    does not store, is rebuilt from the prediction set through the writer that
+    staged it, and so is an input whose stored copy is gone. Returns ``409``,
+    naming the file and both digests, when a rebuilt file's sha256 is not the one
+    the result recorded, and ``404`` if the result is unknown or recorded no files.
     """
+    workdir = Path(tempfile.mkdtemp(prefix="protea_artifacts_zip_"))
     try:
-        with session_scope(factory) as session:
-            _, keys = get_eval_result_with_keys(session, eval_id, result_id)
-    except EntityNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    if not keys:
-        raise HTTPException(status_code=404, detail="No artifacts found for this result")
-
+        bundle = _write_zip_of_result(factory, eval_id, result_id, workdir)
+    except BaseException:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
     return StreamingResponse(
-        iter_evaluation_artifacts_zip(keys, result_id),
+        iter_file_then_remove(bundle, workdir),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="artifacts_{result_id}.zip"'},
     )
@@ -109,15 +134,19 @@ def download_evaluation_artifact(
 
     ``relpath`` is the path the evaluator wrote, such as
     ``PK/evaluation_best_f_micro_w.tsv``, the file a cell's ``f_micro_w`` and
-    ``cov_w`` are read from. When the result recorded the file's sha256, the
-    ``X-Recorded-SHA256`` header carries it: the sha256 of the body is that
-    value, or the stored bytes are not the ones the figures were read from.
-    Returns ``404`` when the result does not belong to ``eval_id`` or recorded
-    no file at ``relpath``.
+    ``cov_w`` are read from, or ``gt_PK.tsv``, an input the run read. When the
+    result recorded the file's sha256, the ``X-Recorded-SHA256`` header carries
+    it: the sha256 of the body is that value, or the stored bytes are not the
+    ones the figures were read from. A file the store does not hold, such as the
+    prediction file of a result written since 2026-11-30, is rebuilt through the
+    writer that staged it, and refused with ``409`` when its sha256 differs from
+    the recorded one. Returns ``404`` when the result does not belong to
+    ``eval_id`` or recorded no file at ``relpath``.
     """
     try:
         with session_scope(factory) as session:
-            key, digest = get_eval_result_artifact(session, eval_id, result_id, relpath)
+            result, recorded = get_eval_result_artifact(session, eval_id, result_id, relpath)
+            served = locate_evaluation_artifact(session, result, recorded)
     except EntityNotFoundError as exc:
         detail = (
             f"result {result_id} recorded no file {relpath!r}"
@@ -125,13 +154,15 @@ def download_evaluation_artifact(
             else str(exc)
         )
         raise HTTPException(status_code=404, detail=detail) from exc
+    except EvaluationFileUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     name = PurePosixPath(relpath)
     headers = {"Content-Disposition": f'attachment; filename="{name.name}"'}
-    if digest is not None:
-        headers["X-Recorded-SHA256"] = digest
+    if served.sha256 is not None:
+        headers["X-Recorded-SHA256"] = served.sha256
     return StreamingResponse(
-        iter_evaluation_artifact(key),
+        iter_served_file(served),
         media_type=_ARTIFACT_MEDIA_TYPES.get(name.suffix, "application/octet-stream"),
         headers=headers,
     )
@@ -155,6 +186,29 @@ def list_evaluation_results(
     try:
         with session_scope(factory) as session:
             return list_evaluation_results_data(session, eval_id)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get(
+    "/evaluation-sets/{eval_id}/results/{result_id}",
+    summary="Get one evaluation result of an evaluation set",
+)
+def get_evaluation_result(
+    eval_id: UUID,
+    result_id: UUID,
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    """One result row, as the list of the set's results serves each of its rows.
+
+    The window page reads the set's results from its summary and asks for one
+    result's whole record (the files it wrote with their sha256, its provenance,
+    the code revision that evaluated it) when a reader opens that result.
+    Returns ``404`` when the result is unknown or belongs to another set.
+    """
+    try:
+        with session_scope(factory) as session:
+            return get_evaluation_result_data(session, eval_id, result_id)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -236,13 +290,14 @@ def delete_evaluation_result(
     result_id: UUID,
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> None:
-    """Delete one evaluation result row plus its stored artefacts.
+    """Delete one evaluation result row plus the files it stored under its own prefix.
 
     Two-step: the ORM cascade clears the DB row first (collecting the
     artifact keys); the artifact store ``delete()`` is then issued for
     each key outside the session so a network failure here does not
-    leave the DB inconsistent. Returns ``204`` on success, ``404`` if
-    the result is unknown.
+    leave the DB inconsistent. The window's inputs, stored once for every
+    result that read them, are not the result's to delete and stay.
+    Returns ``204`` on success, ``404`` if the result is unknown.
     """
     from protea.infrastructure.settings import load_settings
     from protea.infrastructure.storage import get_artifact_store

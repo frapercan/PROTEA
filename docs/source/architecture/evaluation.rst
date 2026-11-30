@@ -298,7 +298,11 @@ Evaluation flow in PROTEA
    8. View results in the Evaluation UI or download artifacts.zip.
 
 The ``cafaeval`` command equivalent, on the files ``artifacts.zip`` holds, with
-the pivot's OBO and the IA table the run was given:
+the pivot's OBO and the IA table the run was given. The zip is built when it is
+asked for: the window's inputs come from the one copy every result on the window
+shares, and the prediction file is rebuilt from the prediction set through the
+writer that staged it, refused when its sha256 is not the one the result
+recorded (:doc:`operations`, "What a result stores"):
 
 .. code-block:: bash
 
@@ -839,9 +843,11 @@ Checked against a second implementation
 
 The evaluator is checked against the lab's: ``sfjepa.eval.cafa.evaluate_cell``
 in the thesis' lab repository, a separate call of ``cafaeval-protea`` with
-LAFA's flags, written for the lab's own campaigns. Both pin ``cafaeval-protea``
-203af0a, the commit that names each NK and LK per-protein row by the truth
-protein it came from.
+LAFA's flags, written for the lab's own campaigns. When the check below was
+made, both pinned ``cafaeval-protea`` 203af0a, the commit that names each NK and
+LK per-protein row by the truth protein it came from. The platform's pin has
+since moved to ``8eaff9bf`` (cafaeval-protea #29: the ontology parsed once and
+each prediction file read once).
 
 The check reads one evaluation result back through the API: the files the run
 stored (``artifacts.zip``), the information accretion table it was given, and

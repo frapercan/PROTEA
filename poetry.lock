@@ -674,8 +674,8 @@ test = ["pytest (>=7)"]
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/cafaeval-protea.git"
-reference = "203af0a28f0bb6f8cd0588c0d6d02ebf251eccce"
-resolved_reference = "203af0a28f0bb6f8cd0588c0d6d02ebf251eccce"
+reference = "8eaff9bf296965e72195a51db998db3da63f8543"
+resolved_reference = "8eaff9bf296965e72195a51db998db3da63f8543"
 
 [[package]]
 name = "certifi"
@@ -7011,4 +7011,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "c32d804fa8091e50b2abf3332d4ceeb62967e966b9325d086eb00a9e49332a5a"
+content-hash = "bf5b86afedde9c61f6c77171ad97940829695238f6da838e505c1fc8c10f869a"

@@ -252,6 +252,13 @@ Response (copy the raw key now; it is never stored):
      "last_used_at": null
    }
 
+The key carries the ``role`` of the request, ``viewer`` when the field is left
+out. A role above ``viewer`` is granted by an admin only, and never above the
+creator's own role: any other request is refused with 403 and writes no key. A
+value other than ``viewer``, ``operator`` or ``admin`` is refused with 422. The
+response, the listing and the revocation all report the role the gate reads; a
+key stored without one reads as ``viewer``.
+
 PROTEA stores only the sha256 hash and an 8-character display prefix. Lost
 keys cannot be recovered; revoke and replace.
 

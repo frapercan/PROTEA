@@ -30,16 +30,32 @@ def eval_artifact_key(result_id: uuid.UUID, relpath: str) -> str:
     return f"eval_artifacts/{result_id}/{relpath.lstrip('/')}"
 
 
-def artifacts_record(digests: dict[str, str]) -> dict[str, Any]:
+def artifacts_record(
+    digests: dict[str, str],
+    shared_inputs: dict[str, dict[str, str]] | None = None,
+    rebuilt_on_demand: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """What a result records about the files it wrote: each key and its sha256.
 
     ``keys`` is what the readers already walk (the ZIP, the strata, the
-    deletion). ``sha256`` holds the digest of each file as it was uploaded, so a
-    figure can name the file it was read from and whoever fetches that file can
-    check the bytes are the same. Results written before 2026-11-21 record keys
-    only.
+    deletion), and holds only what the result owns, under its own prefix.
+    ``sha256`` holds the digest of each file as it was uploaded, so a figure can
+    name the file it was read from and whoever fetches that file can check the
+    bytes are the same. Results written before 2026-11-21 record keys only.
+
+    Since 2026-11-30 the window's inputs are recorded apart, under
+    ``shared_inputs`` (the path under the result to the shared key and its
+    sha256), and so is the prediction file, under ``rebuilt_on_demand`` (the path
+    to the sha256 a copy rebuilt from the prediction set must have):
+    :mod:`protea.core.operations._evaluation_inputs`. Neither is in ``keys``,
+    so deleting a result never deletes an input another result reads.
     """
-    return {"keys": list(digests), "sha256": dict(digests)}
+    return {
+        "keys": list(digests),
+        "sha256": dict(digests),
+        "shared_inputs": dict(shared_inputs or {}),
+        "rebuilt_on_demand": dict(rebuilt_on_demand or {}),
+    }
 
 
 # Namespace labels used by cafaeval OBO parser. The full names come from

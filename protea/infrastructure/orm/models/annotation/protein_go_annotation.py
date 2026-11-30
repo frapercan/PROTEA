@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, func, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.evidence_channel import ANNOTATION_CHANNEL_CHECK
 
 if TYPE_CHECKING:
     from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -26,6 +27,10 @@ class ProteinGOAnnotation(Base):
     - ``db_reference``:   supporting reference (PMID:..., GO_REF:...)
     - ``with_from``:      with/from field from GAF column 8
     - ``annotation_date``: YYYYMMDD string from the source file
+    - ``evidence_channel``: the row's evidence channel at the cut of the photo that
+      loaded its set (ADR-D59), stored when the photo loads
+      (``_donor_admission.store_channels``); NULL in a set no photo loaded, and on
+      a row of a protein that is no member of the photo
     """
 
     __tablename__ = "protein_go_annotation"
@@ -67,6 +72,9 @@ class ProteinGOAnnotation(Base):
             unique=True,
         ),
         Index("ix_pga_set_accession", "annotation_set_id", "protein_accession"),
+        # A donor policy's channels are an equality on the set's rows.
+        Index("ix_pga_set_evidence_channel", "annotation_set_id", "evidence_channel"),
+        CheckConstraint(ANNOTATION_CHANNEL_CHECK, name="ck_pga_evidence_channel"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -94,6 +102,7 @@ class ProteinGOAnnotation(Base):
     db_reference: Mapped[str | None] = mapped_column(String, nullable=True)
     with_from: Mapped[str | None] = mapped_column(String, nullable=True)
     annotation_date: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    evidence_channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     annotation_set: Mapped[AnnotationSet] = relationship(
         "AnnotationSet", back_populates="annotations"

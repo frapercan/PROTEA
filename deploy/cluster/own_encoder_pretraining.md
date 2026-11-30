@@ -124,27 +124,54 @@ release note's count (the log's line `entries 53,625,855; ...`).
 
 ## 4. The cut pilot (one B200)
 
-A slice of 8 shards spread over the sample, nothing written into the cut. The record
+A slice of 16 shards placed by mean length, nothing written into the cut: the first
+shard, the last and six more on a grid even in log length, then eight that each split
+the stretch between two measured slices holding the most projected seconds. The cut's
+rate falls about tenfold between a few hundred and 2,000 to 3,000 residues, which
+slices spaced by shard number miss: the first pilot of this sample (job 3871296, eight
+slices by shard number, seven of them below 1,000 residues) projected 59.3 hours for
+the 1,804 shards written by 05:05 CET on 2026-11-30, which took 79.9. The record
 `$SAMPLE/lexicon/lexico-93k/pilot-<run>.json` holds each slice's sequences and
-residues per second, `projection.hours` and `projection.ranges` (shards grouped in 50
-projected minutes). The photos' cut ran at 62k residues per second at length 640 and
-20.9k at 5,668, so the pilot takes minutes.
+residues per second and its `placement` (the rule that chose it; a refinement also
+names its stretch and the rate the slices before it gave its length),
+`projection.hours` and `projection.ranges` (shards grouped in 50 projected minutes),
+also written as `ranges-<run>.txt`, one `FIRST LAST MINUTES` line per range. At the
+rates lexico-93k's shard records measured, the 16 slices take about 18 minutes, those
+between 1,000 and 4,000 residues 70 to 195 seconds each. The pilot
+stops starting slices past its grid before it would pass the script's `STOP_AFTER`
+(6,600 s) and still writes its record (`stopped_for_time`), so it gets the cut jobs'
+two hours.
 
 ```bash
-sbatch $GPU -c 8 --mem=16G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
-  $LEX_PT $LEX_SHA lexico-93k $REV pilot 8 50
+sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV pilot 16 50
 ```
 
 ## 5. The full cut (one B200 job per range)
 
-The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<run>.json`.
-One job per range, every one on a B200 (the manifest refuses a cut under two kinds of
-card); a job stops before a shard it could not finish (exit 4): submit the same range
-again and it resumes.
+The ranges are the lines of `$SAMPLE/lexicon/lexico-93k/ranges-<run>.txt`: range i is
+line i + 1, `FIRST LAST MINUTES`. One job per range, every one on a B200 (the manifest
+refuses a cut under two kinds of card); a job stops before a shard it could not finish
+(exit 4): submit the same range again and it resumes.
 
 ```bash
 sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
   $LEX_PT $LEX_SHA lexico-93k $REV cut FIRST LAST
+```
+
+Between waves, when jobs stop for time or the hours drift from the plan, replan from the
+records (a CPU job of seconds). It projects the shards not written yet through every
+written shard's measured rate and the plan's slices, groups them into new ranges and
+compares each range of the plan with what its written shards took
+(`plan_ranges[].actual_over_projected`, and `plan_actual_over_projected` over all of
+them); it prints the hours left and writes `replan-<run>.json` and `ranges-<run>.txt`
+beside the plan. A shard whose job is still running has no record yet and is planned
+again, so submit the new ranges once the running jobs have ended. A replan's record
+can be the plan of the next one.
+
+```bash
+sbatch -c 1 --mem=2G -t 00:15:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV replan $SAMPLE/lexicon/lexico-93k/pilot-<run>.json 50
 ```
 
 ## 6. The cut's manifest (one CPU job)
@@ -159,39 +186,68 @@ sbatch -c 2 --mem=8G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
 
 ## 7. The training pilot (one B200)
 
-Ten minutes of training on the whole sample, the held-out loss every minute. Read in
-`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`: `load_seconds`,
-`progress.tokens_per_second`, `gpu_peak_gb`, `held_out_curve`, `corpus.segments`; the
-log's last lines give the job's peak memory.
+Ten minutes of training on the whole sample: the first ten minutes of a plan of
+`PILOT_STEPS` steps, the held-out loss every minute and 20 steps profiled after the
+first 11. The pilot's plan shapes its curve, not its rate: 100,000 steps (a warm-up of
+3,000) unless the pretraining's size is already known. Read in
+`$OWN/pretrained-uniref50/sample-<run>/own-encoder.json`:
+
+- `load_seconds`, `corpus.segments`, `held_out_curve`, `gpu_peak_gb`;
+- `progress.steps_per_minute`, the steps' own rate, from which `PLAN_STEPS` is chosen,
+  and `progress.tokens` over `progress.steps`, the tokens a step reads;
+- `jobs[0].draw_wait_seconds`, the seconds the steps waited for their draws (near 0
+  when the four draw workers keep up with the card; on the desktop's CPU one worker
+  draws about 30 of the photos' steps per second);
+- `profile`: `wall_ms_per_step` against `card_ms_per_step` (a step whose time is mostly
+  the card's is bound by the card, otherwise by the host); `profile-table.txt` beside
+  the record lists the operators by their own time, and `profile-trace.json.gz` is the
+  timeline (Perfetto reads it);
+- `host_peak_gb`, the training process's peak. The log's peak memory adds the draw
+  workers' resident sets, pages they share with the training process included (this
+  cluster sums the processes' resident sets), so it overstates the job's memory: on
+  the photos' cut each worker's resident set was 1 GB, of which 11 MB its own.
 
 ```bash
 sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 10
+  lexico-93k $OWN/pretrained-uniref50 $REV sample uniref50 PILOT_STEPS 10
 ```
 
 ## 8. The pretraining (one B200 job at a time)
 
-`PLAN_MINUTES` is the total of training minutes, declared by the first job and kept by
-every job that resumes it (a job with another plan, seed, corpus, lexicon or start is
-refused); it reads the corpus `PLAN_MINUTES * 60 * tokens_per_second / corpus.segments`
-times. `WALL_MINUTES` is each job's minutes of training: 120 minus three times the
-pilot's load and tail (load 5 minutes and tail 2 give 99). `MEM` is the pilot's peak
-times 1.5. Submit the same command again after each job: exit 4 means stopped (the
-state is saved every 20 minutes, at `WALL_MINUTES` and at the time limit's SIGTERM),
-exit 0 that the plan is spent
-and the record final. Exit 143 is a SIGTERM that came while the job loaded its corpus
-or wrote its files, outside the steps: submit the same command again too, and it
-resumes from the last saved state (the weights and the record are written whole, so
-a killed job never leaves half of either).
+`PLAN_STEPS` is the plan in steps, declared by the first job and kept by every job
+that resumes it (a job with another plan, seed, corpus, lexicon or start is refused).
+The learning rate and the target's momentum are functions of the step, so the encoder
+of every step is regenerated from its record. It is chosen once, from the pilot: the
+minutes of training the pretraining is given (`TRAINING_MINUTES`) times the pilot's
+`progress.steps_per_minute`, rounded down to a thousand. This line gives it with the
+tokens a step reads and the passes over the corpus's segments the plan makes:
+
+```bash
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); p = r["progress"]; steps = int(float(sys.argv[2]) * p["steps_per_minute"]) // 1000 * 1000; per_step = p["tokens"] / p["steps"]; print("PLAN_STEPS", steps, "tokens per step", round(per_step), "passes", round(steps * per_step / r["corpus"]["segments"], 2))' \
+  $OWN/pretrained-uniref50/sample-<run>/own-encoder.json TRAINING_MINUTES
+```
+
+`WALL_MINUTES` is each job's limit: 120 minus three times the pilot's load and tail
+(load 5 minutes and tail 2 give 99); the plan takes about `PLAN_STEPS /
+(steps_per_minute * WALL_MINUTES)` jobs, and one more for the held-out losses and the
+saves. `MEM` is the pilot's `host_peak_gb` times 1.5 (the draw workers' own pages are
+a few megabytes each). Submit the same command again after each job: exit 4 means
+stopped (the state is saved every 20 minutes, at `WALL_MINUTES` and at the time
+limit's SIGTERM, and the job submitted again takes the next step of the same plan),
+exit 0 that the plan is spent and the record final. Exit 143 is a SIGTERM that came
+while the job loaded its corpus or wrote its files, outside the steps: submit the same
+command again too, and it resumes from the last saved state (the weights and the
+record are written whole, so a killed job never leaves half of either).
 
 ```bash
 sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_MINUTES WALL_MINUTES
+  lexico-93k $OWN/pretrained-uniref50 $REV train uniref50 PLAN_STEPS WALL_MINUTES
 ```
 
 `own-encoder.json` names the corpus (`uniref50`, the sample's seed and lists' sha256),
-the lexicon's sha256, the plan, every job in `jobs` and the held-out curve point by
-point with the job that measured it.
+the lexicon's sha256, the plan, every job in `jobs` (its steps, their seconds, the
+seconds they waited for their draws) and the held-out curve point by point with the
+job that measured it.
 
 ## 9. The fine-tune, only if needed (photos' bank)
 
@@ -220,13 +276,16 @@ EOF
 Then a pilot and the fine-tune itself, from the complete pretrained encoder, which
 must have read the same lexicon's themes (both cuts are lexico-93k's); its weights are
 a configuration of their own, whose record's `initial_encoder` names the pretrained
-one and the corpus it was pretrained on. The laboratory's plan was 55 minutes.
+one and the corpus it was pretrained on. The laboratory's plan was 55 minutes: the
+fine-tune's `PLAN_STEPS` is 55 times its pilot's `progress.steps_per_minute`, rounded
+down to a thousand (the line of section 8 with `TRAINING_MINUTES` 55), and its
+`PILOT_STEPS` a guess of it.
 
 ```bash
 sbatch $GPU -c 16 --mem=16G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
-  lexico-93k $OWN/fine-tuned-211 $REV sample $OWN/members-160-211.txt 10 $OWN/pretrained-uniref50
+  lexico-93k $OWN/fine-tuned-211 $REV sample $OWN/members-160-211.txt PILOT_STEPS 10 $OWN/pretrained-uniref50
 sbatch $GPU -c 16 --mem=MEM -t 01:15:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
-  lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt 55 65 $OWN/pretrained-uniref50
+  lexico-93k $OWN/fine-tuned-211 $REV train $OWN/members-160-211.txt PLAN_STEPS 65 $OWN/pretrained-uniref50
 ```
 
 ## 10. The vectors (photos' bank, either encoder)
@@ -286,3 +345,68 @@ Then run `load_embedding_bank` with `bank_dir` `SERVER_BANK`, `embedding_config_
 `CONFIG` and `manifest_sha256` the sha256 of `$SERVER_BANK/bank-$CONFIG.json`. It
 verifies the manifest, the configuration's recipe, the photos, every shard and the
 population before it writes, then loads shard by shard and can be rerun.
+
+## 12. The 20 % lexicon comparison (two encoders on the nested sample)
+
+Whether lexico-final also gets a full cut (about 63 B200 hours) is decided by two
+encoders trained on the nested 20 % sample, one per lexicon, and read downstream: each
+writes its vectors over the photos' bank (section 10; the photos' bank holds both
+lexicons' cuts, and the vectors pass refuses an encoder of another lexicon's themes) and
+the two are read on the toy windows as the literature ladder reads `jepa-segments`
+(rung 12b). Their held-out losses are not compared: each encoder predicts its own
+lexicon's themes, so the two losses are not on one scale.
+
+The nested sample `$NESTED` (job 3873533, `prepare.json` sha256 `df34aa53...`) holds the
+same 2,000 held-out representatives as `$SAMPLE` and 10,724,771 of its training ones:
+10,726,771 sequences in 362 shards. lexico-final has cut it (manifest sha256
+`7362ec58...`); lexico-93k has cut only `$SAMPLE` (manifest sha256 `23c556c5...`), and
+its 20 % training reads that cut, given as `PARENT_BANK_DIR`, the last argument of
+`sample` and `train` (after `none`: no pretrained start). The training first checks that
+`$NESTED`'s sample is nested in `$SAMPLE`'s: the same release, lines, rule and seed, the
+same held-out file, and every training accession in the full training list, streamed
+(refused with exit 2, before the encoder's folder is touched, otherwise). It then reads
+from the full cut only the nested population's sequences, in the nested population's
+own order, and refuses a sequence without a row there: its corpus is the one a lexico-93k
+cut of the nested population would give, except that each row comes from the cut of the
+full population. The decoder's bytes depend on how sequences are batched (job 3872903),
+so a row may differ at rounding level from a cut of the nested population alone; that
+asymmetry is part of the comparison. The record names the cut it read in
+`lexicon.bank_manifest_sha256` and `uniref50.parent_cut` (the cut's folder and manifest
+sha256, `$SAMPLE`'s `prepare.json` sha256 and its sequences), beside the nested sample's
+own declaration (`uniref50.training`, `uniref50.prepare_sha256`); the photos' bank its
+vectors make copies that block.
+
+```bash
+NESTED=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/uniref50-2022_03-seed0-nested-10724771
+sha256sum $SAMPLE/lexicon/lexico-93k/lexicon-bank.json $NESTED/lexicon/lexico-final/lexicon-bank.json
+```
+
+The pilots, one per lexicon, as in section 7. Every lexico-93k job start reads the whole
+full cut (1,808 shards, about 5 GB) and hashes and streams the full training list (1 GB),
+so its pilot's `load_seconds` and `host_peak_gb` are its own:
+
+```bash
+sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-93k $OWN/pretrained-nested-10724771-lexico-93k $REV sample uniref50 PILOT_STEPS 10 none $SAMPLE
+sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-final $OWN/pretrained-nested-10724771-lexico-final $REV sample uniref50 PILOT_STEPS 10
+```
+
+Then one `PLAN_STEPS` for both, from the slower pilot's `progress.steps_per_minute` (the
+line of section 8), with the same seed and tokens per step: the two encoders take the
+same number of steps, each of 8,192 segment tokens, over the same population and the
+same held-out sample. A step holds as many proteins as its tokens reach, so how often a
+protein is drawn follows its lexicon's segments per protein, and the proteins with a
+single segment (which never train) are each lexicon's own; the line of section 8 gives
+each corpus's passes. `WALL_MINUTES` and `MEM` come from each encoder's own pilot.
+
+```bash
+sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-93k $OWN/pretrained-nested-10724771-lexico-93k $REV train uniref50 PLAN_STEPS WALL_MINUTES none $SAMPLE
+sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-final $OWN/pretrained-nested-10724771-lexico-final $REV train uniref50 PLAN_STEPS WALL_MINUTES
+```
+
+Each is submitted again after it stops, as in section 8. Then each encoder's vectors
+over the photos' bank (section 10, with its own lexicon's name and `ENC` its folder) and
+their registration and load (section 11).

@@ -1,9 +1,9 @@
 """Protein-level paired bootstrap CIs for cafaeval Fmax.
 
-Loads ``predictions.tsv`` and ``gt_<tier>.tsv`` from the cafaeval
-artifact bundle of one or two ``evaluation_result`` rows, computes the
-per-protein best-F1 across thresholds, and reports the mean with a
-95% bootstrap confidence interval.
+Loads ``predictions.tsv`` and ``gt_<tier>.tsv`` of one or two
+``evaluation_result`` rows, computes the per-protein best-F1 across
+thresholds, and reports the mean with a 95% bootstrap confidence
+interval.
 
 Two modes:
 
@@ -13,12 +13,20 @@ Two modes:
   two cells so the bootstrap captures the per-protein paired
   difference (the right thing for "rerank improves the cell" claims).
 
-The script is CLI-only and reads from MinIO. It does not touch the
-PROTEA database.
+The script is CLI-only. It reads the two files through the API's route
+for one recorded file
+(``/v1/annotations/evaluation-sets/{id}/results/{rid}/artifacts/{path}``),
+not from the object store: since 2026-11-30 a result keeps its window's
+truth once for every result on the window and does not store its
+prediction file, which the route rebuilds from the prediction set, so a
+key under the result's own prefix no longer names either. It does not
+touch the PROTEA database.
 
 Usage::
 
     poetry run python scripts/bootstrap_fmax_ci.py \\
+        --api http://127.0.0.1:8000 \\
+        --evaluation-set-id 2c1f0d4e-...                        \\
         --eval-result-id 94451038-9993-4dcc-83dd-2df0b328f2ca \\
         --baseline-eval-result-id 63ba289b-...                  \\
         --tier NK --n-resamples 1000
@@ -28,21 +36,29 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from typing import TYPE_CHECKING
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from minio import Minio
+
+class ResultFiles:
+    """The files the results of one window recorded, read through the API."""
+
+    def __init__(self, api: str, evaluation_set_id: str) -> None:
+        self.base = f"{api.rstrip('/')}/v1/annotations/evaluation-sets/{evaluation_set_id}/results"
+
+    def text(self, eval_id: str, relpath: str) -> str | None:
+        """The file at ``relpath`` under the result, or None when it recorded none there."""
+        import requests
+
+        resp = requests.get(f"{self.base}/{eval_id}/artifacts/{relpath}", timeout=600)
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        return resp.text
 
 
-def _load_predictions(client: Minio, bucket: str, key: str) -> list[tuple[str, str, float]]:
-    obj = client.get_object(bucket, key)
+def _parse_predictions(text: str) -> list[tuple[str, str, float]]:
     rows: list[tuple[str, str, float]] = []
-    try:
-        text = obj.read().decode()
-    finally:
-        obj.close()
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) >= 3:
@@ -53,13 +69,8 @@ def _load_predictions(client: Minio, bucket: str, key: str) -> list[tuple[str, s
     return rows
 
 
-def _load_gt(client: Minio, bucket: str, key: str) -> list[tuple[str, str]]:
-    obj = client.get_object(bucket, key)
+def _parse_gt(text: str) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
-    try:
-        text = obj.read().decode()
-    finally:
-        obj.close()
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) >= 2:
@@ -311,41 +322,26 @@ def paired_bootstrap_delta(
     )
 
 
-def _make_client(args: argparse.Namespace) -> Minio:
-    from minio import Minio  # lazy: keeps the script importable without the storage extra
+def _predictions_text(files: ResultFiles, eval_id: str, tier: str) -> str:
+    """Pick the right predictions.tsv layout for this result.
 
-    return Minio(
-        args.endpoint,
-        access_key=args.access_key,
-        secret_key=args.secret_key,
-        secure=args.secure,
-    )
-
-
-def _resolve_predictions_key(client: Minio, bucket: str, eval_id: str, tier: str) -> str:
-    """Pick the right predictions.tsv layout for this eval bundle.
-
-    Reranked runs (selective per-tier scoring) write
-    ``predictions_<TIER>/predictions.tsv`` so each tier sees its own
-    scores. Older / unified bundles share a single
+    Reranked runs (selective per-tier scoring) wrote
+    ``predictions_<TIER>/predictions.tsv`` so each tier saw its own
+    scores. Every other result reads a single
     ``predictions/predictions.tsv``. We prefer the per-tier path when
-    it exists; that lets the bootstrap helper see different scores
-    for the rerank run vs the baseline run on the same prediction
+    the result recorded one; that lets the bootstrap helper see different
+    scores for the rerank run vs the baseline run on the same prediction
     set.
     """
-    from minio.error import S3Error  # type: ignore[import-not-found]
-
-    per_tier = f"eval_artifacts/{eval_id}/predictions_{tier}/predictions.tsv"
-    try:
-        client.stat_object(bucket, per_tier)
-        return per_tier
-    except S3Error:
-        return f"eval_artifacts/{eval_id}/predictions/predictions.tsv"
+    for relpath in (f"predictions_{tier}/predictions.tsv", "predictions/predictions.tsv"):
+        found = files.text(eval_id, relpath)
+        if found is not None:
+            return found
+    raise SystemExit(f"evaluation result {eval_id} recorded no prediction file")
 
 
 def _fmax_for_eval(
-    client: Minio,
-    bucket: str,
+    files: ResultFiles,
     eval_id: str,
     tier: str,
     n_thresholds: int,
@@ -353,10 +349,11 @@ def _fmax_for_eval(
     aspect: str | None = None,
     parents: dict[str, list[str]] | None = None,
 ) -> dict[str, float]:
-    base = f"eval_artifacts/{eval_id}"
-    preds_key = _resolve_predictions_key(client, bucket, eval_id, tier)
-    preds = _load_predictions(client, bucket, preds_key)
-    gt = _load_gt(client, bucket, f"{base}/gt_{tier}.tsv")
+    preds = _parse_predictions(_predictions_text(files, eval_id, tier))
+    truth = files.text(eval_id, f"gt_{tier}.tsv")
+    if truth is None:
+        raise SystemExit(f"evaluation result {eval_id} recorded no gt_{tier}.tsv")
+    gt = _parse_gt(truth)
     if parents is not None:
         before = len(preds), len(gt)
         preds = propagate_predictions(preds, parents)
@@ -376,6 +373,10 @@ def _fmax_for_eval(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api", required=True, help="The PROTEA API, e.g. http://127.0.0.1:8000")
+    parser.add_argument(
+        "--evaluation-set-id", required=True, help="The window both results belong to."
+    )
     parser.add_argument("--eval-result-id", required=True)
     parser.add_argument(
         "--baseline-eval-result-id",
@@ -405,14 +406,9 @@ def main() -> None:
     parser.add_argument("--n-resamples", type=int, default=1000)
     parser.add_argument("--n-thresholds", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--bucket", default="protea")
-    parser.add_argument("--endpoint", default="localhost:9000")
-    parser.add_argument("--access-key", default="minioadmin")
-    parser.add_argument("--secret-key", default="minioadmin")
-    parser.add_argument("--secure", action="store_true")
     args = parser.parse_args()
 
-    client = _make_client(args)
+    files = ResultFiles(args.api, args.evaluation_set_id)
 
     if (args.aspect is None) != (args.aspect_tsv is None):
         raise SystemExit("--aspect and --aspect-tsv must be set together (or both unset)")
@@ -430,8 +426,7 @@ def main() -> None:
         f"thresholds={args.n_thresholds})"
     )
     fmax_a = _fmax_for_eval(
-        client,
-        args.bucket,
+        files,
         args.eval_result_id,
         args.tier,
         args.n_thresholds,
@@ -442,8 +437,7 @@ def main() -> None:
 
     if args.baseline_eval_result_id:
         fmax_b = _fmax_for_eval(
-            client,
-            args.bucket,
+            files,
             args.baseline_eval_result_id,
             args.tier,
             args.n_thresholds,

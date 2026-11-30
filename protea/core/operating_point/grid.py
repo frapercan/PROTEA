@@ -38,6 +38,7 @@ import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -122,6 +123,25 @@ class EvaluatorInputs:
         """The exclusion file of a setting: PK excludes the known terms, the others nothing."""
         return self.pk_known_path if setting == "PK" else None
 
+    @cached_property
+    def ontology(self) -> Any:
+        """The window's OBO file and information accretion as cafaeval parses them, parsed once.
+
+        Every cafaeval call on these inputs reads it (:func:`invoke_cafaeval`):
+        the three settings of an evaluation, and on a fit's window every
+        source's evaluation, since a fit keeps one inputs per window. cafaeval
+        applies each call's terms of interest to a copy of the parsed graphs, so
+        every call returns what a call that parses the file itself returns.
+        """
+        try:
+            from cafaeval.parser import parse_ontology
+        except ImportError as exc:  # pragma: no cover - depends on the installed pin
+            raise RuntimeError(
+                "the installed cafaeval cannot parse an ontology once for several calls; the "
+                "pin in pyproject expects a build with parse_ontology. Reinstall the dependency."
+            ) from exc
+        return parse_ontology(self.obo_path, ia=self.ia_path, no_orphans=CAFAEVAL_NO_ORPHANS)
+
 
 def new_per_protein_sink() -> Any:
     """The sink, failing loudly if the installed cafaeval cannot make one.
@@ -166,16 +186,26 @@ def default_signals_where_possible() -> Iterator[None]:
 
 
 def invoke_cafaeval(
-    inputs: EvaluatorInputs, *, pred_dir: str, gt_file: str, known_file: str | None
+    inputs: EvaluatorInputs,
+    *,
+    pred_dir: str,
+    gt_file: str,
+    known_file: str | None,
+    prediction_columns: dict[str, Any] | None = None,
 ) -> tuple[Any, Any, Any]:
     """``(curve, best, sink)`` of one cafaeval call with LAFA's options and the sink.
 
     The curve is the frame cafaeval writes as ``evaluation_all.tsv`` (every
     threshold that kept a prediction), the best frames its ``evaluation_best_*``
-    tables, and the sink the per-protein arrays both were computed from.
+    tables, and the sink the per-protein arrays both were computed from. The
+    ontology is the inputs' own parse (:attr:`EvaluatorInputs.ontology`), and
+    ``prediction_columns`` is the dict in which the calls of one evaluation keep
+    each prediction file cafaeval read, so the settings read it once; without
+    it the call reads the file itself.
     """
     from cafaeval.evaluation import cafa_eval
 
+    ontology = inputs.ontology
     sink = new_per_protein_sink()
     with default_signals_where_possible():
         curve, best = cafa_eval(
@@ -192,6 +222,8 @@ def invoke_cafaeval(
             th_step=inputs.th_step,
             n_cpu=1,
             per_protein_sink=sink,
+            ontology=ontology,
+            prediction_columns=prediction_columns,
         )
     return curve, best, sink
 
@@ -207,12 +239,18 @@ class SettingEvaluation:
     sink: Any
 
 
-def evaluate_setting(inputs: EvaluatorInputs, setting: str, pred_dir: str) -> SettingEvaluation:
+def evaluate_setting(
+    inputs: EvaluatorInputs,
+    setting: str,
+    pred_dir: str,
+    prediction_columns: dict[str, Any] | None = None,
+) -> SettingEvaluation:
     """Score one setting and read its metrics: the cafaeval call every path shares.
 
     The metrics are the per-aspect cells ``run_cafa_evaluation`` persists, with
     S's minimum in both weightings and its threshold read from the curve
-    (:func:`protea.core.operations._run_cafa_artifacts.merge_smin`).
+    (:func:`protea.core.operations._run_cafa_artifacts.merge_smin`). The settings
+    of one evaluation pass one ``prediction_columns`` dict (:func:`invoke_cafaeval`).
     """
     from protea.core.operations import _run_cafa_artifacts as artifacts
 
@@ -221,6 +259,7 @@ def evaluate_setting(inputs: EvaluatorInputs, setting: str, pred_dir: str) -> Se
         pred_dir=pred_dir,
         gt_file=inputs.ground_truth[setting],
         known_file=inputs.known_for(setting),
+        prediction_columns=prediction_columns,
     )
     metrics = artifacts.parse_results(best)
     artifacts.merge_smin(curve, metrics)
@@ -267,7 +306,8 @@ def evaluate_to_grid(
     could leave it out could declare its threshold on a grid of unrestored
     scores without a word on its call. Then the scores are rendered
     (:func:`render_scores`), written where cafaeval reads them, and each setting
-    is evaluated (:func:`evaluate_setting`) and flattened to its grid
+    is evaluated (:func:`evaluate_setting`, the settings sharing one read of
+    the file and the inputs' parse of the ontology) and flattened to its grid
     (:func:`~protea.core.operations._run_cafa_grid_artifact.grid_rows_from_sink`).
     """
     if ancestry is not None:
@@ -277,7 +317,8 @@ def evaluate_to_grid(
     pred_dir = Path(workdir) / "predictions"
     pred_dir.mkdir(parents=True, exist_ok=True)
     write_prediction_file(render_scores(scores), pred_dir / "predictions.tsv")
-    evaluated = {s: evaluate_setting(inputs, s, str(pred_dir)) for s in settings}
+    read_once: dict[str, Any] = {}
+    evaluated = {s: evaluate_setting(inputs, s, str(pred_dir), read_once) for s in settings}
     grids = {s: grid_rows_from_sink(evaluated[s].sink) for s in settings}
     return GridEvaluation(evaluated, grids)
 

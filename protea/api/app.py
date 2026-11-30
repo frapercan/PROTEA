@@ -15,7 +15,11 @@ from fastapi.staticfiles import StaticFiles
 
 from protea.api._thesis_pdf import thesis_pdf_path
 from protea.api.bearer import assert_bearer_config
-from protea.api.middleware import HttpMetricsMiddleware, VisitorCounterMiddleware
+from protea.api.middleware import (
+    HttpMetricsMiddleware,
+    ResponseCompressionMiddleware,
+    VisitorCounterMiddleware,
+)
 from protea.api.problem_details import (
     install_problem_openapi_schema,
     register_problem_handlers,
@@ -220,7 +224,7 @@ _API_VERSION_PREFIX = "/v1"
 
 
 def _register_middlewares(app: FastAPI, allowed_origins: tuple[str, ...]) -> None:
-    """Wire up CORS + visitor counter middlewares.
+    """Wire up CORS, the visitor counter, the HTTP metrics and response compression.
 
     ``allowed_origins`` comes from ``Settings.allowed_origins`` (T5.5):
     env ``PROTEA_ALLOWED_ORIGINS`` > YAML ``cors.allowed_origins`` >
@@ -233,6 +237,10 @@ def _register_middlewares(app: FastAPI, allowed_origins: tuple[str, ...]) -> Non
     credentials + wildcard, and Starlette already refuses to echo the
     wildcard when credentials are on, so we coerce explicitly to make
     the contract visible at registration time instead of at request time.
+
+    Compression is added last, so it is the outermost layer and compresses the
+    response the other middlewares have finished with
+    (:mod:`protea.api.middleware.compression`).
     """
     if not allowed_origins:
         # Anonymous visitor counter — writes one row per GET into visitor_event
@@ -240,6 +248,7 @@ def _register_middlewares(app: FastAPI, allowed_origins: tuple[str, ...]) -> Non
         # "unique visitors" dashboard.
         app.add_middleware(VisitorCounterMiddleware)
         app.add_middleware(HttpMetricsMiddleware)
+        app.add_middleware(ResponseCompressionMiddleware)
         return
 
     if "*" in allowed_origins:
@@ -262,6 +271,7 @@ def _register_middlewares(app: FastAPI, allowed_origins: tuple[str, ...]) -> Non
         )
     app.add_middleware(VisitorCounterMiddleware)
     app.add_middleware(HttpMetricsMiddleware)
+    app.add_middleware(ResponseCompressionMiddleware)
 
 
 def _declared_revision() -> str | None:

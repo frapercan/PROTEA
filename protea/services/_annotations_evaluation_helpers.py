@@ -16,13 +16,16 @@ parent module.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from protea.core.operations._evaluation_inputs import RecordedFile
 
 
 def evaluation_result_to_dict(
@@ -93,6 +96,30 @@ def list_evaluation_results_data(
         .order_by(EvaluationResult.created_at.desc())
         .all()
     )
+    return _results_to_dicts(session, rows)
+
+
+def get_evaluation_result_data(
+    session: Session,
+    eval_id: uuid.UUID,
+    result_id: uuid.UUID,
+) -> dict[str, Any]:
+    """One result of a window, served as the window's list serves each of its rows.
+
+    The window page reads every result's arm and cells from the window's summary
+    and asks for a result's whole record (its files, its provenance, the code
+    that evaluated it) only when a reader opens its row: the list of whole
+    records was 6.9 MB on the full 211 -> 227 window, read on every visit.
+
+    Raises :class:`EntityNotFoundError` when the result does not exist or does
+    not belong to ``eval_id``.
+    """
+    result, _ = get_eval_result_with_keys(session, eval_id, result_id)
+    return _results_to_dicts(session, [result])[0]
+
+
+def _results_to_dicts(session: Session, rows: list[EvaluationResult]) -> list[dict[str, Any]]:
+    """Each row with the revision and the reading its job recorded and its set's arm."""
     jobs = [r.job_id for r in rows if r.job_id]
     revisions = job_revisions(session, jobs)
     readings = job_readings(session, jobs)
@@ -201,13 +228,33 @@ def get_eval_result_with_keys(
     return result, keys
 
 
+def get_eval_result_with_files(
+    session: Session,
+    eval_id: uuid.UUID,
+    result_id: uuid.UUID,
+) -> tuple[EvaluationResult, list[RecordedFile]]:
+    """Fetch an EvaluationResult belonging to ``eval_id``, with every file it recorded.
+
+    Every kind of file: the ones stored under the result's prefix, the window's
+    inputs stored once for every result that read them, and the prediction file,
+    which is rebuilt on demand (:mod:`protea.core.operations._evaluation_inputs`).
+
+    Raises :class:`EntityNotFoundError` ("EvaluationResult") when the result does
+    not exist or does not belong to ``eval_id``.
+    """
+    from protea.core.operations._evaluation_inputs import recorded_files
+
+    result, _ = get_eval_result_with_keys(session, eval_id, result_id)
+    return result, recorded_files(result_id, result.results)
+
+
 def get_eval_result_artifact(
     session: Session,
     eval_id: uuid.UUID,
     result_id: uuid.UUID,
     relpath: str,
-) -> tuple[str, str | None]:
-    """The store key of one file a result recorded, and the sha256 it recorded.
+) -> tuple[EvaluationResult, RecordedFile]:
+    """One file a result recorded, by its path under the result, with where its bytes are.
 
     ``relpath`` is the file's path under the result, as the evaluator wrote it
     (``PK/evaluation_best_f_micro_w.tsv``). Only a recorded file resolves, so no
@@ -217,15 +264,13 @@ def get_eval_result_artifact(
     Raises :class:`EntityNotFoundError` when the result does not belong to
     ``eval_id`` or recorded no file at ``relpath``.
     """
-    from protea.core.operations._run_cafa_helpers import eval_artifact_key
     from protea.services.annotations_service import EntityNotFoundError
 
-    result, keys = get_eval_result_with_keys(session, eval_id, result_id)
-    key = eval_artifact_key(result_id, relpath)
-    if key not in keys:
-        raise EntityNotFoundError("EvaluationArtifact", result_id)
-    digests: dict[str, str] = (result.results or {}).get("artifacts", {}).get("sha256") or {}
-    return key, digests.get(key)
+    result, files = get_eval_result_with_files(session, eval_id, result_id)
+    for recorded in files:
+        if recorded.relpath == relpath:
+            return result, recorded
+    raise EntityNotFoundError("EvaluationArtifact", result_id)
 
 
 def assert_evaluation_set_exists(session: Session, eval_id: uuid.UUID) -> None:
@@ -302,6 +347,9 @@ def evaluation_set_to_dict(e: EvaluationSet) -> dict[str, Any]:
         "supersession_note": e.supersession_note,
         "job_id": str(e.job_id) if e.job_id else None,
         "created_at": e.created_at.isoformat(),
+        # What the window is, in the sentence its build derived (its two corpora,
+        # rules, targets and role); None on a window built before the column.
+        "description": e.description,
         "stats": e.stats,
         "window_role": e.window_role,
         # What the build APPLIED, beside the three rules above, which are what

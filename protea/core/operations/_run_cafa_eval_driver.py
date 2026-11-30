@@ -7,7 +7,8 @@ Wraps the per-setting (NK / LK / PK) loop that:
   2. scores it with :func:`protea.core.operating_point.grid.evaluate_setting`,
      the call every path to the per-protein grid shares (a fit's out-of-fold
      scores reach the same grid through ``evaluate_to_grid``),
-  3. writes the full cafaeval artifact tree per setting,
+  3. writes the setting's cafaeval outputs (its curve and best tables) and its
+     per-protein grid,
   4. emits the ``setting_done`` / ``setting_failed`` audit events.
 
 The helper takes the operation's ``emit`` callback as a parameter
@@ -135,62 +136,6 @@ def _persist_setting_artifacts(
     _write_results(df, dfs_best, str(setting_dir))
 
 
-def _persist_per_protein(
-    ctx: CafaEvalRunContext,
-    setting: str,
-    sink: Any,
-    result: dict[str, Any],
-    emit: EmitFn,
-) -> None:
-    """Write the per-protein scores beside the setting's other artefacts.
-
-    Never fatal. A run whose aggregate is sound should not be discarded because
-    the extra table could not be written, and the failure is emitted rather than
-    swallowed so an absent file is distinguishable from one nobody asked for.
-    """
-    # ``result`` is keyed by the short CAFA code (BPO/MFO/CCO); the sink reports
-    # cafaeval's long namespace ("biological_process"). Invert the project's own
-    # mapping rather than writing a second one, so the two cannot drift.
-    from protea.core.operations._run_cafa_helpers import _NS_LABELS
-    from protea.core.operations._run_cafa_per_protein import rows_from_sink
-
-    long_for_short = {short: long for long, short in _NS_LABELS.items()}
-    tau_by_ns = {
-        long_for_short[ns]: float(v["tau"])
-        for ns, v in (result or {}).items()
-        if ns in long_for_short and isinstance(v, dict) and v.get("tau") is not None
-    }
-    try:
-        rows = rows_from_sink(sink, th_step=ctx.th_step, tau_by_ns=tau_by_ns)
-        if not rows:
-            emit(
-                "run_cafa_evaluation.per_protein_empty",
-                None,
-                {"setting": setting, "namespaces": sorted(tau_by_ns)},
-                "warning",
-            )
-            return
-        import pandas as pd
-
-        setting_dir = ctx.artifacts_root / setting
-        setting_dir.mkdir(parents=True, exist_ok=True)
-        out = setting_dir / "per_protein.parquet"
-        pd.DataFrame(rows).to_parquet(out, index=False)
-        emit(
-            "run_cafa_evaluation.per_protein_written",
-            None,
-            {"setting": setting, "rows": len(rows), "path": str(out)},
-            "info",
-        )
-    except Exception as exc:
-        emit(
-            "run_cafa_evaluation.per_protein_failed",
-            None,
-            {"setting": setting, "error": str(exc)},
-            "warning",
-        )
-
-
 def _emit_grid_drops(setting: str, dropped: list[dict[str, str]], emit: EmitFn) -> None:
     """Name every namespace left out of the grid file, one event each.
 
@@ -278,22 +223,22 @@ def _persist_per_protein_grid(
     sink: Any,
     emit: EmitFn,
 ) -> Any:
-    """Write the whole-threshold-curve artefact BESIDE the single-tau one.
+    """Write the whole-threshold-curve artefact, the setting's per-protein table.
 
-    A new file, never a widened old one. ``stratify_evaluation`` reads
-    ``per_protein.parquet`` and would break under a changed schema, and an old
-    file and a new file sharing one name is the detection problem made
-    permanently unsolvable. Both are written; the legacy one keeps its exact
-    content, and ``_upload_artifacts`` walks the directory, so the second file
-    reaches the store under the key the consumer probes with no change to the
-    upload path.
+    A new file when it came, never a widened old one: an old file and a new file
+    sharing one name is the detection problem made permanently unsolvable. The
+    single-threshold ``per_protein.parquet`` it was written beside is no longer
+    written (2026-11-30). ``stratify_evaluation``, its last reader, reads this
+    grid; ``compare_paired_panels`` opens the old file only to refuse it by name,
+    and ``audit_per_protein_artifacts`` only to count it. The results written
+    before then still hold theirs.
 
-    Never fatal, for the same reason its sibling is not: a run whose aggregate
-    is sound should not be discarded because an extra table could not be
-    written. Every refusal is emitted at ERROR, because an absent artefact
-    reaches the consumer as a refusal whose own remedy text is "re-run
-    run_cafa_evaluation", which the operator has already done: re-running
-    reproduces the same silence unless the reason was loud the first time.
+    Never fatal: a run whose aggregate is sound should not be discarded because
+    an extra table could not be written. Every refusal is emitted at ERROR,
+    because an absent artefact reaches the consumer as a refusal whose own remedy
+    text is "re-run run_cafa_evaluation", which the operator has already done:
+    re-running reproduces the same silence unless the reason was loud the first
+    time.
     """
     from protea.core.operations._run_cafa_per_protein import (
         GRID_FILENAME,
@@ -333,6 +278,8 @@ def _run_cafaeval_for_setting(
     pred_dir: str,
     ctx: CafaEvalRunContext,
     emit: EmitFn,
+    inputs: EvaluatorInputs | None = None,
+    prediction_columns: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run cafaeval for one setting under signal-safe handlers.
 
@@ -341,10 +288,15 @@ def _run_cafaeval_for_setting(
     caller is responsible for refusing an empty one: see
     :func:`evaluate_all_settings`. The event is still emitted here so the
     audit trail names every setting that failed, not only the first.
+    ``inputs`` and ``prediction_columns`` are what the settings of one run share
+    (the inputs' parse of the ontology and the prediction file's read); a call
+    without them builds its own.
     """
     emit("run_cafa_evaluation.evaluating", None, {"setting": setting}, "info")
+    if inputs is None:
+        inputs = ctx.evaluator_inputs()
     try:
-        evaluation = evaluate_setting(ctx.evaluator_inputs(), setting, pred_dir)
+        evaluation = evaluate_setting(inputs, setting, pred_dir, prediction_columns)
         df, dfs_best, sink = evaluation.curve, evaluation.best, evaluation.sink
         result = evaluation.metrics
         censored = annotate_maxima(df, result)
@@ -356,7 +308,6 @@ def _run_cafaeval_for_setting(
                 "warning",
             )
         _persist_setting_artifacts(ctx, setting, df, dfs_best)
-        _persist_per_protein(ctx, setting, sink, result, emit)
         grid = _persist_per_protein_grid(ctx, setting, sink, emit)
         if grid is not None:
             _record_cell_populations(result, grid)
@@ -392,12 +343,18 @@ def evaluate_all_settings(
     metrics, after all three have run and emitted their events.
     """
     results: dict[str, dict[str, Any]] = {}
+    # One inputs and one dict for the three settings: cafaeval parses the
+    # window's ontology once and reads the shared prediction file once.
+    inputs = ctx.evaluator_inputs()
+    read_once: dict[str, Any] = {}
     for setting in SETTINGS:
         results[setting] = _run_cafaeval_for_setting(
             setting=setting,
             pred_dir=ctx.shared_pred_dir,
             ctx=ctx,
             emit=emit,
+            inputs=inputs,
+            prediction_columns=read_once,
         )
 
     # Every setting runs before this check so the audit trail names all the

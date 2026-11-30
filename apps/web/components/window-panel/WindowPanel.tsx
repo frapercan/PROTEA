@@ -7,8 +7,11 @@
 // the trajectory of the best result, the strata by identity and length, and the
 // detail table. The window's paired comparisons (GET .../paired-comparisons) say
 // whether each new best in the trajectory settled its step: over the whole cell,
-// read with the summary, or on one identity band, read when the band is shown. The state lives in the address (``usePanelState``), so a view
-// is shared by its link and the back button undoes the last navigation.
+// or on one identity band, read when the band is shown. The window page reads
+// the summary and the whole-cell comparisons once and hands them to the panel and
+// to the comparisons table below it, which fetched the same list a second time.
+// The state lives in the address (``usePanelState``), so a view is shared by its
+// link and the back button undoes the last navigation.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -70,45 +73,30 @@ function counterpart(r: SummaryResult, results: SummaryResult[], reading: string
 
 const TABS = ["summary", "depth", "trajectory", "strata", "detail"] as const;
 
-export default function WindowPanel({ evaluationSetId }: { evaluationSetId: string }) {
+export default function WindowPanel({
+  evaluationSetId,
+  summary,
+  comparisons,
+}: {
+  evaluationSetId: string;
+  /** The window's summary, read by the page. */
+  summary: WindowSummary;
+  /** The window's whole-cell comparisons, read by the page: null while read, "failed" if they could not be. */
+  comparisons: PairedComparison[] | null | "failed";
+}) {
   const t = useTranslations("windowPanel");
   const locale = useLocale();
   const [state, commit] = usePanelState();
-  const [summary, setSummary] = useState<WindowSummary | null>(null);
-  const [comparisons, setComparisons] = useState<PairedComparison[] | null | "failed">(null);
   const [bandComparisons, setBandComparisons] = useState<Record<string, PairedComparison[] | "failed" | "loading">>({});
-  const [error, setError] = useState<string | null>(null);
   // A window read one way only must not open empty on the other: the public 211->227 holds
   // raw readings alone, and the panel opened on percentile ranks showed nothing (2026-11-25).
   useEffect(() => {
-    if (!summary) return;
     const readings = new Set(summary.results.map((r) => r.arm.reading));
     if (readings.size > 0 && !readings.has(state.reading)) {
       commit({ reading: readings.has("raw") ? "raw" : [...readings][0] });
     }
   }, [summary, state.reading, commit]);
   const [filtersOpen, setFiltersOpen] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${baseUrl()}/annotations/evaluation-sets/${evaluationSetId}/summary`, { cache: "no-store" })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<WindowSummary>;
-      })
-      .then((s) => !cancelled && setSummary(s))
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
-    fetch(`${baseUrl()}/annotations/evaluation-sets/${evaluationSetId}/paired-comparisons`, { cache: "no-store" })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<PairedComparison[]>;
-      })
-      .then((c) => !cancelled && setComparisons(c))
-      .catch(() => !cancelled && setComparisons("failed"));
-    return () => {
-      cancelled = true;
-    };
-  }, [evaluationSetId]);
 
   const loadBand = useCallback(
     (band: string) => {
@@ -126,8 +114,7 @@ export default function WindowPanel({ evaluationSetId }: { evaluationSetId: stri
     [evaluationSetId, bandComparisons],
   );
 
-  const view = useMemo<PanelView | null>(() => {
-    if (!summary) return null;
+  const view = useMemo<PanelView>(() => {
     const results = summary.results;
     const shown = visibleResults(results, {
       reading: state.reading,
@@ -172,12 +159,6 @@ export default function WindowPanel({ evaluationSetId }: { evaluationSetId: stri
     };
   }, [summary, comparisons, bandComparisons, loadBand, state, commit, locale]);
 
-  if (error) {
-    return <p className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{t("error", { message: error })}</p>;
-  }
-  if (!summary || !view) {
-    return <p className="rounded-lg border bg-white p-4 text-sm text-slate-500">{t("loading")}</p>;
-  }
   if (!summary.results.length) {
     return <p className="rounded-lg border bg-white p-4 text-sm text-slate-500">{t("empty")}</p>;
   }

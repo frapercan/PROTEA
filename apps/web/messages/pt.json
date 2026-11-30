@@ -166,6 +166,14 @@
     "annotatePageLinks": "Mais",
     "annotatePageEvaluation": "Ver as janelas de avaliação",
     "annotatePageFront": "Voltar à página inicial",
+    "annotateToolTitle": "O que esta ferramenta executa",
+    "annotateToolModel": "Embeddings calculados com {model}.",
+    "annotateToolNeighbours": "Vizinhos: as {depth, number} proteínas anotadas mais próximas de cada sequência nesse espaço{cut, select, none {, sem corte de distância} other {, a uma distância de {cut} no máximo}}{itself, select, excluded {; uma sequência nunca é a sua própria vizinha} other {; uma sequência que o armazém já contém é a sua própria vizinha mais próxima}}.",
+    "annotateToolDonors": "Dadores: todas as anotações da versão {release} do {source}, publicada em {date}, a mais recente do armazém.",
+    "annotateToolDonorsUndated": "Dadores: todas as anotações da versão {release} do {source}, a mais recente do armazém.",
+    "annotateToolNoDonors": "Dadores: nenhum ainda. O armazém não contém nenhum conjunto de anotações, por isso qualquer envio é recusado até ser carregado um.",
+    "annotateToolReceipt": "As previsões de cada execução abrem com o seu recibo, que regista o modelo, a profundidade, os dadores e a versão com que foram lidas.",
+    "annotateToolNoScore": "Esta ferramenta não mostra nenhuma pontuação: nenhuma das suas execuções foi ainda lida segundo o protocolo da escada da literatura.",
     "annotateConsent": "Ao submeter sequências, aceita os <terms>termos e o aviso de privacidade</terms>.",
     "annotateEmbeddingFailed": "Não foi possível calcular os embeddings.",
     "annotatePredictionFailed": "A previsão não terminou.",
@@ -1139,7 +1147,9 @@
       "artifactsDownload": "↓ Artefatos (.zip)",
       "resultDelete": "Excluir",
       "deleteResultConfirm": "Excluir este resultado de avaliação?",
-      "openPanel": "Ver resultados e estratos"
+      "openPanel": "Ver resultados e estratos",
+      "role": "papel da janela: {role}",
+      "deleteFailed": "A eliminação foi recusada: {error}"
     },
     "evaluationSetsSection": {
       "heading": "Conjuntos de avaliação",
@@ -1166,7 +1176,7 @@
     "openPredictionSet": "Abrir o conjunto de previsões",
     "openReranker": "Abrir o modelo de reordenação",
     "proteinExamples": "Exemplos de proteínas (conjunto de previsões)",
-    "cellLegend": "Cada célula: o F micro ponderado por IA (f_micro_w) e, por baixo, a cobertura ponderada no limiar reportado (o cov_w do LAFA) e o tamanho da célula na variante ponderada. Os resultados anteriores a 21-11-2026 não registam estes dois.",
+    "cellLegend": "Cada célula: a F micro ponderada por IA (f_micro_w), com o tamanho da célula por baixo (n, sem ponderação). Ao abrir um resultado lê-se o seu registo: a cobertura ponderada por IA no limiar reportado (a cov_w do LAFA) e o tamanho ponderado (n_w) tomam o lugar do tamanho, e por baixo abrem-se a proveniência, os ficheiros, o recibo e os estratos. Os resultados anteriores a 2026-11-21 não registam nem a cobertura nem o tamanho ponderado.",
     "edgeLegend": "Um ▴ junto a um valor: a sua curva atinge o máximo no limiar mais alto que manteve alguma previsão, pelo que o valor é uma borda da grelha e não um máximo, e dele não se lê nenhum veredicto (ADR-D55). ▾: o mesmo no limiar mais baixo.",
     "pairedTitle": "Comparações emparelhadas",
     "pairedLegend": "Cada célula: o f_micro_w do braço menos o da linha de base, nas proteínas que ambos pontuaram, com o intervalo de um bootstrap emparelhado por proteínas (compare_paired_panels). Verde: o braço é maior; vermelho: é-o a linha de base; cinzento: nenhum se resolve. Uma marca junto a um valor: o máximo de um dos lados está numa borda da grelha de limiares, e dele não se lê veredicto.",
@@ -1195,7 +1205,110 @@
     "strataCta": {
       "title": "Resultados por estrato",
       "body": "Cada braço nas nove células, abertas por identidade de sequência com a proteína anotada mais próxima e por comprimento, com n em cada banda."
+    },
+    "setId": "conjunto {id}",
+    "jobLink": "trabalho {job}",
+    "columns": {
+      "result": "resultado",
+      "arm": "braço"
+    },
+    "readByPercentile": "lido por percentil",
+    "readAs": "lido {reading}",
+    "noData": "sem dados",
+    "noIa": "sem IA",
+    "record": {
+      "open": "abrir o registo",
+      "close": "fechar o registo",
+      "loading": "A ler o registo do resultado...",
+      "failed": "Não foi possível ler o registo do resultado: {error}",
+      "revision": "código {revision}",
+      "scoring": "pontuação {id}",
+      "reranker": "reordenador {id}"
+    },
+    "pairedFailed": "Não foi possível ler as comparações emparelhadas desta janela.",
+    "paired": {
+      "arm": "braço",
+      "job": "trabalho {job}",
+      "intervals": {
+        "simultaneous": "Intervalos: {joint} % conjunto sobre as {cells, number} células (nível por célula {perCell} %), {method}.",
+        "perPanel": "Intervalos: {level} % {method}, cada célula lida isoladamente."
+      },
+      "thresholds": "Lida em limiares declarados: os do braço segundo <arm></arm>, os da referência segundo <baseline></baseline>.",
+      "chip": {
+        "rung": "Degrau {position}, {name}",
+        "stackVersion": "versão da pilha {version}",
+        "axis": "eixo: {fields}",
+        "heldStill": "método sem alterações",
+        "family": "família {family}",
+        "adopts": "Uma comparação com este papel pode adotar o seu braço quando o veredicto se resolve a favor do braço.",
+        "decidesNothing": "Uma comparação com este papel não decide nada: é lida e reportada."
+      },
+      "roles": {
+        "against_reference": "face à referência",
+        "against_secondary_reference": "face à referência secundária",
+        "axis": "eixo",
+        "choice_confirmation": "confirmação de uma escolha",
+        "sub_source_calibration": "calibração de uma subfonte",
+        "comparator": "comparador",
+        "against_previous_stack_version": "face à versão anterior da pilha",
+        "coverage_guarantee_cost": "custo da garantia de cobertura",
+        "axis_check": "verificação de eixo",
+        "diagnostic": "diagnóstico",
+        "reported_only": "apenas reportado"
+      }
+    },
+    "window": {
+      "label": "{ends}, {role}, {population}",
+      "roles": {
+        "fitting": "ajuste",
+        "selection": "seleção",
+        "heldOutTest": "teste reservado",
+        "none": "sem papel declarado"
+      },
+      "toySample": "amostra de {count, number} alvos",
+      "targets": "{count, number} alvos",
+      "unknownEnds": "versões desconhecidas",
+      "unknownTargets": "alvos não contados"
     }
+  },
+  "receipt": {
+    "title": "Com que se mediu",
+    "loading": "A ler o recibo...",
+    "failed": "Não foi possível ler o recibo: {error}",
+    "notRecorded": "não registado",
+    "none": "nenhum",
+    "yes": "sim",
+    "no": "não",
+    "incomplete": "incompleto",
+    "campaignStep": "passo de campanha {step}",
+    "campaignWindow": "janela {window}",
+    "unfinished": "<b>Esta execução não terminou.</b> O trabalho terminou {status} após {done} de {total} lotes, por isso estas previsões cobrem parte do conjunto de consulta. Tudo o que se segue descreve o que a execução estava configurada para fazer, não o que fez.",
+    "noParameters": "Esta execução não registou parâmetros. Foi produzida antes de os conjuntos de previsões terem recibo, por isso o motor de pesquisa, a métrica de distância e a política de dadores são desconhecidos, não os valores por omissão.",
+    "instanceRelease": "instância {release}",
+    "statistics": "estatísticas {id}, sha256 {sha256}",
+    "donors": "dadores:",
+    "evidenceCodes": "{count, plural, one {# código de evidência} other {# códigos de evidência}}",
+    "donorSet": "conjunto de dadores {id}",
+    "fields": {
+      "method": "método",
+      "family": "família",
+      "instance": "instância",
+      "runtime": "execução",
+      "explains": "explica",
+      "model": "modelo",
+      "neighbours": "vizinhos",
+      "distance": "distância",
+      "search": "pesquisa",
+      "searchSpace": "espaço de pesquisa",
+      "donorBank": "banco de dadores",
+      "threshold": "limiar",
+      "selfExclusion": "autoexclusão"
+    }
+  },
+  "strataPanel": {
+    "loading": "A ler os estratos...",
+    "notStratified": "Ainda não estratificado.",
+    "failed": "Não foi possível ler os estratos deste resultado."
   },
   "scoring": {
     "title": "Scoring",
@@ -2418,7 +2531,13 @@
       "world_model": "Modelo do mundo",
       "reader": "Leitor",
       "generator": "Gerador",
-      "method_bundle": "Pacote de método"
+      "method_bundle": "Pacote de método",
+      "term_text_vectors": "Vetores de texto dos termos GO",
+      "lexicon": "Léxico segmental",
+      "count_map": "Mapa de contagens",
+      "operating_threshold": "Limiar declarado",
+      "regime_calibration": "Calibração por regime",
+      "calibrated_maximum": "Máximo calibrado"
     }
   },
   "explorations": {

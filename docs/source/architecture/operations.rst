@@ -1325,8 +1325,7 @@ Execution flow
    2. compute_evaluation_data(): same delta as generate_evaluation_set
    3. download OBO file from snapshot.obo_url to a temp directory
    4. write ground-truth TSVs, the window's whole truth: gt_NK.tsv, gt_LK.tsv,
-      gt_PK.tsv, known_terms.tsv, pk_known_terms.tsv, and the window's terms
-      of interest
+      gt_PK.tsv, pk_known_terms.tsv, and the window's terms of interest
    5. write predictions in CAFA format (protein \\t go_id \\t score): the
       stored method_score of the delta proteins, as stored, at four decimals
    6. session.commit(): releases DB connection before cafaeval forks workers
@@ -1335,12 +1334,45 @@ Execution flow
       b. LK pass: cafa_eval(obo, predictions/, gt_LK.tsv)
       c. PK pass: cafa_eval(obo, predictions/, gt_PK.tsv, exclude=pk_known_terms.tsv)
       d. parse per-namespace Fmax / precision / recall / τ / coverage
-      e. write cafaeval outputs (PR curves, metric TSVs) into a persistent
-         staging dir under ``settings.storage.artifacts_dir`` and upload them
-         through the configured ``ArtifactStore``
-   8. INSERT EvaluationResult row with results dict (NK → {BPO, MFO, CCO}),
+      e. write cafaeval outputs (the curve, the best tables) and the
+         per-protein grid into the staging directory
+   8. store them through the configured ``ArtifactStore``: the run's own
+      files under ``eval_artifacts/<result>/``, each window input once under
+      ``eval_inputs/<sha256>`` (skipped when another result already stored
+      those bytes), and the prediction file nowhere: its sha256 is recorded
+      and a copy is rebuilt from the prediction set when one is asked for
+   9. INSERT EvaluationResult row with results dict (NK → {BPO, MFO, CCO}),
       beside the terms of interest and the population it was scored over
-   9. return OperationResult(result={evaluation_result_id, results})
+   10. return OperationResult(result={evaluation_result_id, results})
+
+What a result stores
+~~~~~~~~~~~~~~~~~~~~
+
+``results.artifacts`` records every file the run staged, in three kinds
+(``protea.core.operations._evaluation_inputs``):
+
+- ``keys`` and ``sha256``: the files only the run produces, stored under the
+  result's own prefix: each setting's ``evaluation_all.tsv``, its
+  ``evaluation_best_*.tsv`` tables and its ``per_protein_grid.parquet``.
+  Deleting the result deletes these.
+- ``shared_inputs``: the window's inputs (``gt_NK.tsv``, ``gt_LK.tsv``,
+  ``gt_PK.tsv``, ``pk_known_terms.tsv``, ``terms_of_interest.txt``), each the
+  same bytes for every result on the window, so each stored once under
+  ``eval_inputs/<sha256>``; the record maps the path under the result to the
+  key and the sha256. Deleting a result never deletes them.
+- ``rebuilt_on_demand``: the prediction file, ``predictions/predictions.tsv``,
+  not stored: its bytes are the set's stored scores as the run read them, and
+  its sha256 is recorded so a rebuilt copy can be checked.
+
+``artifacts.zip`` and the route for one recorded file read each file from the
+store when it is there and otherwise rebuild it through the writer that
+staged it, refusing (``409``) a rebuilt file whose sha256 differs from the
+recorded one. Until 2026-11-30 every result stored all of them under its own
+prefix, with ``known_terms.tsv`` (read by nothing; the window serves its known
+terms from its truth) and a single-threshold ``per_protein.parquet`` beside the
+grid; on the development store those copies were 49.45 GB of 51.07 GB.
+``scripts/delete_rebuildable_evaluation_inputs.py`` deletes the ones it can
+prove rebuildable, read only unless ``--delete`` is given.
 
 PK known-terms
 ~~~~~~~~~~~~~~
