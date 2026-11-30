@@ -78,7 +78,7 @@ def _protst_default_fields() -> dict[str, Any]:
     ``compute_protst`` flag and is NOT wired into the export by default, so every
     record carries all three columns unconditionally (the canonical-column
     boundary holds) at ``NaN`` (missing measurement), never ``0.0``. A separate
-    sibling of :meth:`_LeafRecordBuilder._lafa_default_fields` because the
+    sibling of :meth:`_LeafRecordBuilder._candidate_score_default_fields` because the
     protst_text family's produced-but-no-evidence default differs from the LAFA
     families: the producer, when it runs on a COVERED query, stamps a measured
     ``0.0`` on ``protst_vote_fraction`` / ``protst_present`` and leaves
@@ -196,7 +196,7 @@ class _LeafRecordBuilder:
         rec.update({f"emb_pca_query_{i}": inputs.q_pca_row[i] for i in range(EMBEDDING_PCA_DIM)})
         rec.update(self._lineage_default_fields())
         rec.update(self._interpro_default_fields())
-        rec.update({**self._lafa_default_fields(), **_protst_default_fields()})
+        rec.update({**self._candidate_score_default_fields(), **_protst_default_fields()})
         return rec
 
     # ── InterPro-only candidate materialisation (S3b union) ───────────
@@ -276,7 +276,7 @@ class _LeafRecordBuilder:
         """
         rec.update(self._lineage_default_fields())
         rec.update(self._interpro_default_fields())
-        rec.update({**self._lafa_default_fields(), **_protst_default_fields()})
+        rec.update({**self._candidate_score_default_fields(), **_protst_default_fields()})
         rec["knn_present"] = False
 
     def get_interpro_table(self) -> dict[tuple[str, str], Any]:
@@ -365,7 +365,7 @@ class _LeafRecordBuilder:
         }
 
     @staticmethod
-    def _lafa_default_fields() -> dict[str, Any]:
+    def _candidate_score_default_fields() -> dict[str, Any]:
         """Declared-absent defaults for the 6 LAFA columns (ADR-D45).
 
         The ``classifier`` / ``self_prior`` / ``association`` producers are NOT

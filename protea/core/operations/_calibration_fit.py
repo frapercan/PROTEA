@@ -41,7 +41,7 @@ from protea.core.t0_category import disagreement_table
 from protea.core.term_frequency import ROOTS
 
 #: An aspect code to the CAFA aspect a cell is spelled with.
-CAFA_OF: dict[str, str] = {aspect.code: aspect.cafa for aspect in Aspect}
+THREE_LETTER_CODE_OF: dict[str, str] = {aspect.code: aspect.three_letter_code for aspect in Aspect}
 
 
 @dataclass
@@ -103,7 +103,9 @@ def scoring_slice(
     )
     labels = np.array([t in fit.gains.get(p, frozenset()) for p, t, _ in pairs], dtype=bool)
     keys = [
-        StratumKey(fit.side.t0.category(p, a).code, CAFA_OF[a], label, channel, route, band)
+        StratumKey(
+            fit.side.t0.category(p, a).code, THREE_LETTER_CODE_OF[a], label, channel, route, band
+        )
         for (p, _, a), route, band in zip(pairs, routes, bands, strict=True)
     ]
     counts = kept.restoration
@@ -190,7 +192,7 @@ def artifact_rows(fit: FitWindow, label: str, scores: pa.Table, folds: FoldAssig
     """A window's restored out-of-fold scores as rows of the out-of-fold artifact."""
     proteins = [str(p) for p in scores["protein_accession"].to_pylist()]
     terms = [str(t) for t in scores["go_id"].to_pylist()]
-    aspects = [CAFA_OF.get(fit.side.aspect_of.get(t, ""), "") for t in terms]
+    aspects = [THREE_LETTER_CODE_OF.get(fit.side.aspect_of.get(t, ""), "") for t in terms]
     return out_of_fold_table(
         str(fit.window.id),
         label,
@@ -245,13 +247,13 @@ def coverage_record(source: SourceSlices) -> dict[str, Any]:
 
 
 __all__ = [
-    "CAFA_OF",
-    "benchmark_rows",
+    "THREE_LETTER_CODE_OF",
     "SourceSlices",
     "WindowSlice",
     "artifact_rows",
     "artifact_scores",
     "attributes_of",
+    "benchmark_rows",
     "coverage_record",
     "covered_pairs",
     "lower_level_rows",

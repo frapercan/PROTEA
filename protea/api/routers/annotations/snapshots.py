@@ -100,7 +100,7 @@ def set_snapshot_ia_url(
 
     The IA file contains per-term information-content weights (two columns:
     ``go_id``, ``ia_value``) and is published alongside each CAFA benchmark
-    (e.g. ``IA_cafa6.tsv``).  Once set, ``run_cafa_evaluation`` picks it up
+    (e.g. ``IA_cafa6.tsv``).  Once set, ``evaluate_prediction_set`` picks it up
     automatically for every evaluation that uses this snapshot.
 
     Pass ``{"ia_url": null}`` to clear the association (evaluations will fall

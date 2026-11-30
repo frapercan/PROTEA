@@ -126,7 +126,7 @@ def _scan_with_counters(lines, admit=None):
 
 
 class TestWhichCodesCount:
-    def test_the_thirteen_lafa_codes_count(self):
+    def test_the_thirteen_experimental_codes_count(self):
         """Eleven experimental plus IC and TAS, which is what democafa filters on."""
         codes = ["EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "HTP", "HDA", "HMP", "HGI", "HEP", "IC", "TAS"]
         wanted, malformed, rows = _scan([_line(f"P1234{i % 10}", c) for i, c in enumerate(codes)])
@@ -214,13 +214,13 @@ class TestWhichCodesCount:
             for b in cubos[i + 1:]:
                 assert not (a & b), f"solapan: {sorted(a & b)}"
 
-    def test_truth_codes_are_exactly_the_lafa_regime(self):
+    def test_truth_codes_are_exactly_the_experimental_evidence_codes_regime(self):
         """Criterio de admision y criterio de verdad son el MISMO conjunto, y eso
         es deliberado: si divergen, el corpus admite por una regla y se puntua por
         otra, que es la clase de defecto que esta campana lleva corrigiendo."""
-        from protea.core.ia_regimes import LAFA_EVIDENCE
+        from protea.core.ia_regimes import EXPERIMENTAL_EVIDENCE_CODES
 
-        assert TRUTH_CODES == set(LAFA_EVIDENCE)
+        assert TRUTH_CODES == set(EXPERIMENTAL_EVIDENCE_CODES)
 
 
 class TestSwissProtOfTheRelease:

@@ -98,7 +98,7 @@ from pydantic import Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
+from protea.core import own_graph_frame
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.ladder_declaration import (
@@ -364,7 +364,7 @@ def _benchmark_pairs(session: Session, window: Any) -> list[tuple[str, str, str]
 
 def _disagreement(session: Session, window: Any) -> dict[str, Any] | None:
     """The t0 category against the evaluator's on the window's benchmark pairs, or None."""
-    if window.truth_profile != lafa_frame.PROFILE:
+    if window.truth_profile != own_graph_frame.PROFILE:
         return None
     pairs = _benchmark_pairs(session, window)
     t0 = t0_categories(session, window, {accession for accession, _, _ in pairs})

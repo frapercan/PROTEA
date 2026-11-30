@@ -74,7 +74,7 @@ class TestTheVocabulary:
         ]
         assert [c.name for c in key.columns][-1] == "cohort"
 
-    def test_the_migration_follows_lafas_frame(self) -> None:
+    def test_the_migration_follows_the_own_graph_frame(self) -> None:
         assert _migration().down_revision == "5d3a8c1f7b24"
 
 
@@ -82,7 +82,7 @@ class TestThePayload:
     def test_it_defaults_to_every_protein_so_no_stored_table_moves(self) -> None:
         assert ComputeInformationAccretionPayload(**_ids()).cohort == "every_protein"
 
-    def test_lafas_cohort_is_asked_for_by_name(self) -> None:
+    def test_the_swissprot_cohort_is_asked_for_by_name(self) -> None:
         assert (
             ComputeInformationAccretionPayload(**_ids(), cohort="swissprot").cohort == "swissprot"
         )
@@ -164,7 +164,7 @@ class TestTheRowSaysWhichCohortItCounted:
         assert ia_set.stats["cohort_proteins"] is None
 
 
-class TestARunOverLafasCohort:
+class TestARunOverTheSwissProtCohort:
     """The whole operation on a two-term ontology: one protein of the corpus is outside the cohort."""
 
     def test_the_table_counts_the_cohort_and_says_so(self) -> None:
@@ -174,7 +174,9 @@ class TestARunOverLafasCohort:
             SimpleNamespace(id=uuid.uuid4(), obo_version="releases/2022-07-01"),
             SimpleNamespace(id=uuid.uuid4(), source="goa", source_version="211"),
         ]
-        session.query.return_value.filter_by.return_value.one_or_none.return_value = None
+        # The regime is matched under every spelling a stored table may hold.
+        found = session.query.return_value.filter_by.return_value.filter.return_value
+        found.one_or_none.return_value = None
         added: list[Any] = []
         session.add.side_effect = added.append
         rows = [("P1", binding), ("P2", root), ("P3", binding)]
@@ -206,7 +208,7 @@ class TestARunOverLafasCohort:
 
 
 class TestTheCohortIsResolvedAndLookedUpBy:
-    def test_lafas_cohort_reads_the_corpus_swissprot_list(self) -> None:
+    def test_the_swissprot_cohort_reads_the_corpus_swissprot_list(self) -> None:
         session = MagicMock()
         lookup = session.query.return_value.filter_by
         lookup.return_value.one_or_none.return_value = None
@@ -220,7 +222,8 @@ class TestTheCohortIsResolvedAndLookedUpBy:
 
     def test_every_protein_reads_no_list(self) -> None:
         session = MagicMock()
-        session.query.return_value.filter_by.return_value.one_or_none.return_value = None
+        found = session.query.return_value.filter_by.return_value.filter.return_value
+        found.one_or_none.return_value = None
         payload = _ids()
         p = ComputeInformationAccretionPayload(**payload)
         with patch.object(op, "swissprot_of_corpus") as reader:

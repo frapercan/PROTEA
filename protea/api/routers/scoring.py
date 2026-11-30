@@ -7,7 +7,7 @@ Nothing here scores a set or measures one. A set's scores are made by its
 method when it predicts (``score_prediction_set`` applies a ScoringConfig to a
 candidate set and stores the result; a reranker stores its score as the method
 does) and read as stored, by the evaluator and by the CAFA export of
-``/embeddings/prediction-sets/{id}/predictions-cafa.tsv``; its numbers are the
+``/embeddings/prediction-sets/{id}/predictions-three-columns.tsv``; its numbers are the
 evaluator's. The endpoints that scored, reranked and measured on the fly
 (``score.tsv``, ``rerank.tsv``, ``score``, ``metrics`` and ``reranker-metrics``)
 were retired on 2026-11-20 with the closure's single path: each was a parallel

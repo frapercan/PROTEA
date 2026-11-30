@@ -23,7 +23,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from protea.core.method_seal import EXECUTION_ONLY_FIELDS, METHOD_IDENTITY_FIELDS
-from protea.core.operations import _run_cafa_artifacts as artifacts
+from protea.core.operations import _evaluate_prediction_set_artifacts as artifacts
 from protea.core.operations.predict_go_terms._receipt import run_receipt
 from protea.core.operations.score_prediction_set import (
     ScorePredictionSetOperation,

@@ -22,6 +22,7 @@ import pytest
 
 from protea.core.operating_point import DeclaredThreshold
 from protea.core.operations import read_operating_point as read_module
+from protea.core.operations._evaluate_prediction_set_grid_artifact import tau_grid_for
 from protea.core.operations._operating_point_reads import load_sides
 from protea.core.operations._paired_panels_artifact import (
     GRID_FILENAME,
@@ -30,7 +31,6 @@ from protea.core.operations._paired_panels_artifact import (
 )
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
 from protea.core.operations._paired_panels_panel import load_side
-from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
 from protea.core.window_placement import TargetPlacement
 from tests.helpers.paired_panels import write_grid_parquet
 

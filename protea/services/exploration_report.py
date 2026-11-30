@@ -40,6 +40,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 import protea.services.exploration_receipt as receipt
+from protea.core import earlier_names
 from protea.core.domain.aspect import Aspect
 from protea.core.explorations import rules_fingerprint
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -89,6 +90,13 @@ def _comparisons(session: Session, exploration: Exploration) -> list[dict[str, A
     return out
 
 
+#: The event that record is, under the evaluation's current name and its earlier one
+#: (:mod:`protea.core.earlier_names`): an evaluation run before the renaming wrote it
+#: under the earlier name.
+_DROP_EVENTS: list[str] = list(
+    earlier_names.event_spellings("evaluate_prediction_set.per_protein_grid_namespace_dropped")
+)
+
 #: The producer's own record of a namespace it refused to write into the
 #: per-protein grid, for every evaluation result this exploration links. Read
 #: over all of them because a panel is comparable only when BOTH arms wrote it:
@@ -103,7 +111,7 @@ _REFUSED_SQL = text(
       JOIN job_event e ON e.job_id = r.job_id
      WHERE l.exploration_id = CAST(:eid AS uuid)
        AND l.evaluation_result_id IS NOT NULL
-       AND e.event = 'run_cafa_evaluation.per_protein_grid_namespace_dropped'
+       AND e.event = ANY(:events)
 """
 )
 
@@ -147,7 +155,9 @@ def _panel_coverage(
     }
     refused = {
         (row.setting, row.namespace): row.code
-        for row in session.execute(_REFUSED_SQL, {"eid": str(exploration.id)})
+        for row in session.execute(
+            _REFUSED_SQL, {"eid": str(exploration.id), "events": _DROP_EVENTS}
+        )
     }
     panels: dict[str, Any] = {}
     blockers: list[str] = []
@@ -155,8 +165,8 @@ def _panel_coverage(
         if key in read:
             panels[key] = {"state": "computed"}
             continue
-        setting, _, cafa = key.partition(":")
-        code = refused.get((setting, _namespace_of(cafa)))
+        setting, _, three_letter_code = key.partition(":")
+        code = refused.get((setting, _namespace_of(three_letter_code)))
         if code is not None:
             panels[key] = {"state": "refused", "code": code}
             continue
@@ -165,8 +175,8 @@ def _panel_coverage(
     return {"panels": panels}, blockers
 
 
-def _namespace_of(cafa: str) -> str | None:
-    """The long namespace a CAFA code names, or ``None`` when it names none.
+def _namespace_of(three_letter_code: str) -> str | None:
+    """The long namespace a three-letter aspect code names, or ``None`` when it names none.
 
     A deciding panel is a string in frozen rules, so it can carry a typo that
     no aspect answers to. That returns ``None`` rather than raising: the panel
@@ -174,7 +184,7 @@ def _namespace_of(cafa: str) -> str | None:
     which is the safe direction for a panel nobody can even name.
     """
     try:
-        return Aspect.from_cafa(cafa).namespace
+        return Aspect.from_three_letter_code(three_letter_code).namespace
     except KeyError:
         return None
 

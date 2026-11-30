@@ -42,10 +42,10 @@ from protea.core.operation_catalog import CATALOG, build_operation_registry
 from protea.core.operations import _operating_point_reads as reads
 from protea.core.operations import declare_operating_threshold as declare_module
 from protea.core.operations import read_operating_point as read_module
+from protea.core.operations._evaluate_prediction_set_grid_artifact import tau_grid_for
 from protea.core.operations._paired_panels_artifact import ThresholdGridUnavailableError
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
 from protea.core.operations._paired_panels_panel import load_side
-from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
 from protea.core.operations.declare_operating_threshold import (
     DeclareOperatingThresholdOperation,
     DeclareOperatingThresholdPayload,
@@ -864,7 +864,7 @@ def test_a_weights_row_that_declares_nothing_is_refused(pg: Session, store: _Mem
 
 
 @pytest.mark.integration
-def test_the_disagreement_table_is_read_on_a_window_of_lafas_frame(
+def test_the_disagreement_table_is_read_on_a_window_of_the_own_graph_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from protea.core.t0_category import T0Categories, categories_of

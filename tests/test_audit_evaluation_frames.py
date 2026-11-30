@@ -135,7 +135,7 @@ def test_framed_rows_that_lost_their_parents_do_not_hide_the_survivors() -> None
 def test_the_verdict_asks_for_a_declaration_not_a_recomputation() -> None:
     """Nothing computes ``frame``.
 
-    It is a payload field that run_cafa_evaluation stamps as the caller passed
+    It is a payload field that evaluate_prediction_set stamps as the caller passed
     it, so re-running an unframed row yields another unframed row unless the dispatcher declares a
     frame. A verdict phrased as "re-framed by recomputing" sends a reader
     looking for a pipeline step that does not exist.

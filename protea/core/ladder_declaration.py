@@ -38,6 +38,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from protea.core import earlier_names
 from protea.core.cut_photo.channels import CHANNELS
 
 #: The rung cards of the semantic model, in ladder order (their ``ladder_order``).
@@ -170,7 +171,7 @@ _LEXICON_VARIANTS = (
 #: readings carry the labels its pick lists.
 LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     "term_frequency": {
-        "literal_variant": LabelRule(("lafa_direct",)),
+        "literal_variant": LabelRule(("direct",)),
         "recipe_variant": LabelRule(("propagated",)),
     },
     "own_annotations": {
@@ -179,7 +180,7 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "against_reference": _NONE,
     },
     "top_hit_identity": {
-        "literal_variant": LabelRule(("cafa5",)),
+        "literal_variant": LabelRule(("experimental_truth",)),
         "recipe_variant": _NONE,
         "against_reference": _NONE,
     },
@@ -202,7 +203,9 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "axis_check": LabelRule(("cross_family",)),
     },
     "nearest_neighbour": {
-        "literal_variant": LabelRule(("fantasia", "lafa", "cafa5")),
+        "literal_variant": LabelRule(
+            ("fantasia", "reviewed_experimental_truth", "experimental_truth")
+        ),
         "recipe_variant": _NONE,
         "mirror_arm": _NONE,
         "comparison_arm": LabelRule(
@@ -233,7 +236,7 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     },
     "recipe_across_language_models": {
         "comparison_arm": LabelRule(patterns=(_MODEL_LABEL,)),
-        "axis": LabelRule(("lafa_literal_against_cafa5_literal",)),
+        "axis": LabelRule(("reviewed_experimental_against_experimental_donors",)),
         "reported_only": LabelRule(patterns=(_MODEL_LABEL,)),
     },
     "regime_calibration": {
@@ -303,6 +306,23 @@ class LadderDeclaration(BaseModel):
     label: str | None = None
     stack_version: Annotated[int | None, Field(default=None, ge=1)]
     choice_pick_job_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _label_under_its_current_name(cls, data: Any) -> Any:
+        """A label the author renamed by its content reads under its current name.
+
+        A declaration written before 2026-11-30 may name a literal by the source it
+        reproduces (``lafa``, ``cafa5``); :data:`protea.core.earlier_names.LADDER_LABELS`
+        holds each with its current name, by rung, and the record keeps the current one.
+        """
+        if not isinstance(data, Mapping):
+            return data
+        renamed = earlier_names.LADDER_LABELS.get(str(data.get("rung")), {})
+        label = data.get("label")
+        if isinstance(label, str) and label in renamed:
+            return {**data, "label": renamed[label]}
+        return data
 
     @field_validator("choice_pick_job_id")
     @classmethod
@@ -407,12 +427,15 @@ def summary_prefix(payload: Mapping[str, Any], kind: str) -> str:
     """The declared rung, its ``kind`` (a comparison's role, a reading's variant) and label.
 
     The prefix of a job's one-line summary, read from its stored payload; nothing
-    when the payload declares no rung.
+    when the payload declares no rung. A label stored under its earlier name reads
+    as its current one (:data:`protea.core.earlier_names.LADDER_LABELS`).
     """
     declared = payload.get("ladder_declaration")
     if not isinstance(declared, dict) or not declared.get("rung"):
         return ""
-    label = f" {declared['label']}" if declared.get("label") else ""
+    renamed = earlier_names.LADDER_LABELS.get(str(declared["rung"]), {})
+    stored = declared.get("label")
+    label = f" {renamed.get(stored, stored)}" if stored else ""
     return f"rung {declared['rung']}, {declared.get(kind)}{label}: "
 
 

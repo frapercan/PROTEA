@@ -13,7 +13,6 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
-import os
 from pathlib import Path
 
 import pytest
@@ -26,6 +25,7 @@ from protea.core.operations.load_swissprot_release import (
     parse_swissprot_fasta,
     read_local_table,
 )
+from tests.helpers.acceptance import acceptance_package_dir
 
 # ---------------------------------------------------------------------------
 # The canonical form
@@ -245,11 +245,7 @@ class TestTheGateRefusesBeforeWriting:
 # Against the delivered tables: the canonical form must be theirs
 # ---------------------------------------------------------------------------
 
-_PACKAGE = Path(
-    os.environ.get(
-        "PROTEA_LAFA_ACCEPTANCE_DIR", str(Path.home() / "handoff" / "sfjepa-2026-10-27")
-    )
-)
+_PACKAGE = Path(acceptance_package_dir(Path.home() / "handoff" / "sfjepa-2026-10-27"))
 
 #: Published by the reconstruction alongside each table, with the archived
 #: UniProt URL and the release date.
@@ -268,7 +264,7 @@ requires_tables = pytest.mark.skipif(
     not (_PACKAGE / "swissprot" / "swissprot-2025_03.tsv").is_file(),
     reason=(
         f"Swiss-Prot tables absent under {_PACKAGE}; set "
-        "PROTEA_LAFA_ACCEPTANCE_DIR to the handoff directory"
+        "PROTEA_ACCEPTANCE_PACKAGE_DIR to the handoff directory"
     ),
 )
 

@@ -34,9 +34,9 @@ describe("sealBadge", () => {
 
   it("is not the frame label, and does not read like it", () => {
     // The trap this separation exists to close: one key used to carry the
-    // digest at one endpoint and the literal "lafa" at another.
-    expect(sealBadge(DIGEST).label).not.toBe(frameBadge("lafa").label);
-    expect(sealBadge("lafa").label).toBe("lafa");
+    // digest at one endpoint and a harness label at another.
+    expect(sealBadge(DIGEST).label).not.toBe(frameBadge("parity").label);
+    expect(sealBadge("parity").label).toBe("parity");
     expect(frameBadge(DIGEST).label).toBe("frame ?");
   });
 });

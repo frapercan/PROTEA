@@ -47,7 +47,7 @@ from protea.core.calibration.maximum import (
 )
 from protea.core.operating_point import grid
 from protea.core.operating_point.hierarchy import ancestry_from_obo
-from protea.core.operations._run_cafa_grid_artifact import tau_grid_for
+from protea.core.operations._evaluate_prediction_set_grid_artifact import tau_grid_for
 from tests.helpers.operating_point import write_frame
 
 

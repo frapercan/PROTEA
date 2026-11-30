@@ -390,7 +390,7 @@ def _dump_family_provenance(p: Any) -> tuple[Any, ...]:
     """
     from protea.core.training_dump._export_features import (
         ExportParityFlags,
-        build_lafa_family_provenance,
+        build_parity_family_provenance,
     )
 
     flags = ExportParityFlags(
@@ -399,7 +399,7 @@ def _dump_family_provenance(p: Any) -> tuple[Any, ...]:
         classifier=bool(getattr(p, "compute_classifier", False)),
         protst_text=bool(getattr(p, "compute_protst", False)),
     )
-    return build_lafa_family_provenance(flags)
+    return build_parity_family_provenance(flags)
 
 
 def _perform_dataset_dump(

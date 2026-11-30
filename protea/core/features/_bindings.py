@@ -150,7 +150,7 @@ def _self_prior_producer() -> Callable[..., Any]:
     :func:`protea.core.operations.predict_go_terms._post_knn_pipeline.apply_self_prior`,
     gated by the ``compute_self_prior`` payload flag. When the flag is
     off (default) every record keeps the zero-fill default emitted by
-    ``_leaf_record_builder._lafa_default_fields`` so the canonical-column
+    ``_leaf_record_builder._candidate_score_default_fields`` so the canonical-column
     boundary holds without a compute pass. The marker keeps the
     registry's producer coverage complete.
     """
@@ -165,13 +165,13 @@ def _classifier_producer() -> Callable[..., Any]:
     The two ``classifier_*`` columns stay zero-filled in this slice; a
     later lafa-integrate slice wires the full-catalogue classifier
     predictor. The default zero-fill lives in
-    ``_leaf_record_builder._lafa_default_fields`` so every record carries
+    ``_leaf_record_builder._candidate_score_default_fields`` so every record carries
     both columns unconditionally. The marker keeps the registry's
     producer coverage complete.
     """
     from protea.core._leaf_record_builder import _LeafRecordBuilder
 
-    return _LeafRecordBuilder._lafa_default_fields
+    return _LeafRecordBuilder._candidate_score_default_fields
 
 
 def _association_producer() -> Callable[..., Any]:
@@ -182,7 +182,7 @@ def _association_producer() -> Callable[..., Any]:
     :func:`protea.core.operations.predict_go_terms._post_knn_pipeline.apply_association`,
     gated by the ``compute_association`` payload flag. When the flag is off
     (default) every record keeps the zero-fill default emitted by
-    ``_leaf_record_builder._lafa_default_fields`` so the canonical-column
+    ``_leaf_record_builder._candidate_score_default_fields`` so the canonical-column
     boundary holds without a compute pass. The marker keeps the registry's
     producer coverage complete.
     """
@@ -357,11 +357,11 @@ def _build_feature_to_producer() -> dict[str, tuple[Callable[..., Any], str]]:
     for name in _INTERPRO_FEATURES:
         mapping[name] = (_interpro_producer, "interpro_features")
     for name in _CLASSIFIER_FEATURES:
-        mapping[name] = (_classifier_producer, "lafa_classifier")
+        mapping[name] = (_classifier_producer, "term_classifier")
     for name in _SELF_PRIOR_FEATURES:
-        mapping[name] = (_self_prior_producer, "lafa_self_prior")
+        mapping[name] = (_self_prior_producer, "self_prior")
     for name in _ASSOCIATION_FEATURES:
-        mapping[name] = (_association_producer, "lafa_association")
+        mapping[name] = (_association_producer, "term_association")
     for name in _PROTST_TEXT_FEATURES:
         mapping[name] = (_protst_text_producer, "protst_text")
     for name in _ANNOTATION_METADATA_FEATURES:

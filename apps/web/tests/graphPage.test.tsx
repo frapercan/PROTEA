@@ -87,7 +87,7 @@ describe("graph page, populated", () => {
   it("shows the accretion regime and its sha, truncated but recoverable", async () => {
     renderPage();
     const frame = await screen.findByTestId("graph-frame");
-    expect(within(frame).getByText("lafa")).toBeInTheDocument();
+    expect(within(frame).getByText("experimental_evidence_codes")).toBeInTheDocument();
     const sha = within(frame).getByTitle(
       "308fc28ef3df566658a9e3cbe28a0c72b41000e0e1e4eec6ebfca2801c38b55e",
     );

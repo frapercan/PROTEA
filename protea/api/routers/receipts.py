@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.deps import get_session_factory
+from protea.core import earlier_names
 
 router = APIRouter(prefix="/receipts", tags=["receipts"])
 
@@ -156,6 +157,9 @@ def _method(row: Any) -> dict[str, Any] | None:
         "id": str(row["method_id"]),
         "family": row["method_family"],
         "code": row["method_code"],
+        # The current code that replaces it, when the method was registered under a code
+        # renamed by its content (protea.core.earlier_names); None otherwise.
+        "successor_code": earlier_names.method_code_successor(row["method_code"]),
         "instance_release": row["method_instance_release"],
         "runtime": row["method_runtime"],
         "explains": row["method_explains"],

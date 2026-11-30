@@ -48,7 +48,7 @@ function result(id: string, over: Partial<SummaryResult["arm"]> = {}, extra: Par
   };
 }
 
-const own = result("own", { model: null, scoring: null, method: "own-annotations-nonexp-lafa-211", depth: null });
+const own = result("own", { model: null, scoring: null, method: "own-annotations-nonexp-own-graph-211", depth: null });
 
 describe("the names people read", () => {
   it("names the models as they are known", () => {
@@ -64,7 +64,11 @@ describe("the names people read", () => {
     expect(armLabel(result("a", { depth: 1 }))).toBe("ESM-2 650M / embedding_only / k=1");
     expect(armShort(result("a", { depth: 1, scoring: "vote_fraction" }))).toBe("650M vote k=1");
     expect(armLabel(own)).toBe("own annotations");
-    expect(armShort(result("m", { model: null, scoring: null, depth: null, method: "count-map-families-strict-lexico-93k-lafa-211" }))).toBe(
+    // A method written before 2026-11-30 carries the frame's earlier marker.
+    expect(
+      armLabel(result("o", { model: null, scoring: null, method: "own-annotations-nonexp-lafa-211", depth: null })),
+    ).toBe("own annotations");
+    expect(armShort(result("m", { model: null, scoring: null, depth: null, method: "count-map-families-strict-lexico-93k-own-211" }))).toBe(
       "count map: families (strict)",
     );
     expect(armLabel(result("t", { model: null, scoring: null, depth: null, method: "count-map-themes-lexico-93k-211" }))).toBe(
@@ -83,7 +87,7 @@ describe("the names people read", () => {
   });
 
   it("says when the query left only after the asked depth was retrieved", () => {
-    const afterRetrieval = result("lafa", { depth: 5, self_exclusion: "accession_after_retrieval" });
+    const afterRetrieval = result("after", { depth: 5, self_exclusion: "accession_after_retrieval" });
     expect(armLabel(afterRetrieval)).toBe("ESM-2 650M / embedding_only / k=5 / query left after retrieval");
     expect(armShort(afterRetrieval)).toBe("650M emb k=5 after");
     const byAccession = result("acc", { depth: 5, self_exclusion: "accession" });
@@ -159,10 +163,10 @@ describe("the names people read", () => {
 
   it("names a method built on the own annotations by its own name, never as them", () => {
     const ranked = result("k", {
-      model: "own-annotations-ranked-coan-lafa-194",
+      model: "own-annotations-ranked-coan-own-graph-194",
       scoring: null,
       depth: null,
-      method: "own-annotations-ranked-coan-lafa-194",
+      method: "own-annotations-ranked-coan-own-graph-194",
     });
     expect(armLabel(ranked)).toBe("own-annotations-ranked-coan");
     expect(armShort(ranked)).toBe("own-annotations-ranked-coan");
@@ -186,7 +190,7 @@ describe("what the panel shows", () => {
   it("keeps the arms that kept their own sequence where nothing in the window excluded it", () => {
     // Production's shape: two method arms with no exclusion and every neighbour arm
     // keeping the first hit on purpose. Hiding them left one arm of 114 on screen.
-    const method = result("m", { model: null, scoring: null, method: "own-annotations-nonexp-lafa-211", depth: null, exclude_self: null });
+    const method = result("m", { model: null, scoring: null, method: "own-annotations-nonexp-own-graph-211", depth: null, exclude_self: null });
     const a = result("a", { exclude_self: false });
     const b = result("b", { exclude_self: false, model: "ElnaggarLab/ankh-base" });
     expect(visibleResults([method, a, b], base).map((r) => r.id)).toEqual(["m", "a", "b"]);

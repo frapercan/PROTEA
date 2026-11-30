@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from protea.core.operations._run_cafa_artifacts import WritePredictionsContext
+    from protea.core.operations._evaluate_prediction_set_artifacts import WritePredictionsContext
 
 _LOG = logging.getLogger(__name__)
 

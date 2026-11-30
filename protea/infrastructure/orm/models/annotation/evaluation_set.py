@@ -36,6 +36,8 @@ WINDOW_ROLE_CHECK = (
 #: vocabularies of :mod:`protea.core._truth_rules`, the closures of
 #: :mod:`protea.core.window_declarations` and the binding rules of
 #: :mod:`protea.core._binding_rule`, checked against all three by the same test.
+#: The binding rules close with the earlier spelling a stored row may hold
+#: (:data:`protea.core.earlier_names.BINDING_RULES`), which reads as its current name.
 TRUTH_RULES_CHECK = (
     "truth_rules IS NULL OR ("
     "jsonb_typeof(truth_rules) = 'object' "
@@ -46,7 +48,7 @@ TRUTH_RULES_CHECK = (
     "AND COALESCE(truth_rules ->> 'closure', '') IN "
     "('per_side', 't0_graph', 't1_graph', 'per_side_t0_pivot', 'explicit', 'direct_terms') "
     "AND COALESCE(truth_rules ->> 'binding', '') IN "
-    "('descendants_both_ends', 'cafa', 'none'))"
+    "('descendants_both_ends', 'binding_and_ancestors_t1', 'none', 'cafa'))"
 )
 
 #: A supersession is all three of its fields or none, and never points at the
@@ -58,8 +60,9 @@ SUPERSESSION_CHECK = (
 )
 
 #: The binding rules a payload can ask for, spelled out for the same reason as
-#: the checks above; the migration that installs it carries the same text.
-BINDING_RULE_CHECK = "binding_rule IN ('descendants_both_ends', 'cafa')"
+#: the checks above, and the earlier spelling a stored row may hold; the migration
+#: that installs it carries the same text.
+BINDING_RULE_CHECK = "binding_rule IN ('descendants_both_ends', 'binding_and_ancestors_t1', 'cafa')"
 
 
 #: The vocabulary of :data:`protea.core._window_population.TARGET_POPULATIONS`,
@@ -353,9 +356,12 @@ class EvaluationSet(Base):
     #: Which protein-binding rule builds the F side
     #: (:mod:`protea.core._binding_rule`). ``descendants_both_ends`` is what every
     #: row written before this column was built with: PROTEA's own rule, on
-    #: direct annotations at both ends. ``cafa`` is CAFA's and LAFA's, at t1 after
-    #: propagation, which the author chose for the benchmark on 2026-11-20. In the
-    #: identity because it changes the F side of the delta.
+    #: direct annotations at both ends. ``binding_and_ancestors_t1`` is CAFA's and
+    #: LAFA's, at t1 after propagation, which the author chose for the benchmark on
+    #: 2026-11-20; a window built before 2026-11-30 holds its earlier spelling,
+    #: ``cafa``, which reads as the current one
+    #: (:data:`protea.core.earlier_names.BINDING_RULES`). In the identity because
+    #: it changes the F side of the delta.
     binding_rule: Mapped[str] = mapped_column(
         String(24), nullable=False, server_default="descendants_both_ends"
     )

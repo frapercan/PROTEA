@@ -223,15 +223,17 @@ export const ARGUMENT_RECORD = {
  *
  */
 export const LINKS = {
-  /** The LAFA benchmark the method is submitted to. Title checked: "CAFA Forever". */
-  lafa: "https://functionbench.net/",
+  /** The continuous benchmark the method is submitted to, LAFA's board. Title
+   *  checked: "CAFA Forever". */
+  continuousBenchmark: "https://functionbench.net/",
   /** The author's profile and the repository. Both checked, both 200. */
   github: "https://github.com/frapercan",
   repo: "https://github.com/frapercan/PROTEA",
-  /** The competition itself. Title checked: "CAFA 6 Protein Function Prediction | Kaggle". */
-  cafaCompetition: "https://www.kaggle.com/competitions/cafa-6-protein-function-prediction",
-  /** The CAFA project, for a reader who wants to know what CAFA is. */
-  cafaProject: "https://biofunctionprediction.org/cafa/",
+  /** The competition itself, CAFA 6 on Kaggle. Title checked: "CAFA 6 Protein Function
+   *  Prediction | Kaggle". */
+  competition: "https://www.kaggle.com/competitions/cafa-6-protein-function-prediction",
+  /** The project that runs the competition, for a reader who wants to know what CAFA is. */
+  competitionProject: "https://biofunctionprediction.org/cafa/",
   /** Our deployment of the official evaluator, which is what makes the
    *  numbers on this site reproducible by a third party. */
   evaluator: "https://github.com/frapercan/cafaeval-protea",

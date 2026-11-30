@@ -118,7 +118,7 @@ def test_a_message_stage_or_a_write_never_gets_a_job_row(operation: str) -> None
     ("operation", "queue", "expected"),
     [
         ("insert_proteins", queues.EVALUATIONS, queues.JOBS),
-        ("run_cafa_evaluation", queues.JOBS, queues.EVALUATIONS),
+        ("evaluate_prediction_set", queues.JOBS, queues.EVALUATIONS),
         # What the experiment battery script (retired 2026-11-20) posted before this change.
         ("predict_go_terms", queues.JOBS, queues.PREDICTIONS),
         ("compute_embeddings", "protea.embedding", queues.EMBEDDINGS),
@@ -139,5 +139,5 @@ def test_the_probe_is_refused_where_no_job_consumer_listens(queue: str) -> None:
 def test_a_refusal_spends_no_quota(monkeypatch: pytest.MonkeyPatch) -> None:
     spent = MagicMock()
     monkeypatch.setattr("protea.api.routers.jobs._maybe_enforce_user_quota", spent)
-    _refused(_post("run_cafa_evaluation", queues.JOBS), "wrong_queue")
+    _refused(_post("evaluate_prediction_set", queues.JOBS), "wrong_queue")
     spent.assert_not_called()

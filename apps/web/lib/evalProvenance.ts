@@ -4,7 +4,9 @@
 // Every EvaluationResult can carry four optional provenance markers that
 // make a figure self-describing on /evaluation and in each window's panel:
 //
-//   - frame:           "lafa" | "internal" | null  (scoring frame)
+//   - frame:           "parity" | "internal" | null  (scoring frame; a row
+//                      stamped before 2026-11-30 may say "lafa", the earlier
+//                      spelling of "parity")
 //   - temporal_window: free text, e.g. "SELECT_220_227" | "FINAL_227_230"
 //   - arms_enabled:    flag dict { knn, reranker, mlp_tower, interpro }
 //   - leakage_role:    "select" | "test" | "probe" | null  (ADR D40)
@@ -13,7 +15,10 @@
 // back as null/undefined and these resolvers return an explicit
 // "unknown" empty state so the UI never blanks out or throws.
 
-export type EvalFrame = "lafa" | "internal";
+export type EvalFrame = "parity" | "internal";
+
+/** Earlier spellings of a frame, each with the frame it names now. */
+const EARLIER_FRAMES: Record<string, EvalFrame> = { "lafa": "parity" };
 export type EvalLeakageRole = "select" | "test" | "probe";
 export type EvalArms = Record<string, boolean>;
 
@@ -57,7 +62,7 @@ const UNKNOWN_BADGE_CLASS =
 // ── Frame ────────────────────────────────────────────────────────────────
 
 const FRAME_BADGE: Record<EvalFrame, Badge> = {
-  lafa: {
+  parity: {
     label: "LAFA-frame",
     className: "bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-200",
     title:
@@ -77,9 +82,11 @@ const FRAME_UNKNOWN: Badge = {
   title: "Scoring frame not recorded for this result (predates the provenance fields).",
 };
 
-/** Badge for the scoring frame, with an explicit unknown state. */
+/** Badge for the scoring frame, with an explicit unknown state. An earlier
+ *  spelling of a frame reads as the frame it names now. */
 export function frameBadge(frame: string | null | undefined): Badge {
-  if (frame === "lafa" || frame === "internal") return FRAME_BADGE[frame];
+  const current = frame ? (EARLIER_FRAMES[frame] ?? frame) : frame;
+  if (current === "parity" || current === "internal") return FRAME_BADGE[current];
   return FRAME_UNKNOWN;
 }
 

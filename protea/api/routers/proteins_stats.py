@@ -20,6 +20,7 @@ Every endpoint follows the same pattern as ``/proteins/stats``:
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.cache import cached, refresh
 from protea.api.deps import get_session_factory
+from protea.core import earlier_names
 from protea.core.evaluation import _EXP_CODES
 from protea.core.split_registry import BOARD_MARK, release
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -463,7 +465,9 @@ def _compute_pipeline_activity(factory: sessionmaker[Session]) -> dict[str, Any]
     """Daily job-count GROUP BY (operation, day) over the last ``_PIPELINE_DAYS`` days.
 
     Includes a sentinel ``last_24h`` block so the frontend doesn't need to
-    re-aggregate from the timeline when it wants to emphasise today's run.
+    re-aggregate from the timeline when it wants to emphasise today's run. A job of a
+    renamed operation stored under its earlier name counts under the current one
+    (:data:`protea.core.earlier_names.OPERATIONS`), so one operation is one series.
     """
     cutoff = datetime.now(UTC) - timedelta(days=_PIPELINE_DAYS)
     cutoff_24h = datetime.now(UTC) - timedelta(hours=24)
@@ -476,13 +480,16 @@ def _compute_pipeline_activity(factory: sessionmaker[Session]) -> dict[str, Any]
             .order_by(day, Job.operation)
             .all()
         )
+        by_day: Counter[tuple[str, Any]] = Counter()
+        for op, d, cnt in rows:
+            by_day[(earlier_names.current(earlier_names.OPERATIONS, op), d)] += int(cnt)
         items = [
             {
                 "operation": op,
                 "day": d.isoformat() if d else None,
-                "count": int(cnt),
+                "count": cnt,
             }
-            for op, d, cnt in rows
+            for (op, d), cnt in sorted(by_day.items(), key=lambda item: (item[0][1], item[0][0]))
         ]
         last_24h_rows = (
             session.query(Job.operation, func.count(Job.id))
@@ -490,7 +497,10 @@ def _compute_pipeline_activity(factory: sessionmaker[Session]) -> dict[str, Any]
             .group_by(Job.operation)
             .all()
         )
-        last_24h = [{"operation": op, "count": int(cnt)} for op, cnt in last_24h_rows]
+        last_day: Counter[str] = Counter()
+        for op, cnt in last_24h_rows:
+            last_day[earlier_names.current(earlier_names.OPERATIONS, op)] += int(cnt)
+        last_24h = [{"operation": op, "count": cnt} for op, cnt in last_day.items()]
         return {
             "window_days": _PIPELINE_DAYS,
             "items": items,

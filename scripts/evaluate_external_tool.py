@@ -3,7 +3,7 @@
 
 This script:
   1. Connects to PROTEA's DB to compute the NK/LK/PK ground truth for a given
-     EvaluationSet (same logic as run_cafa_evaluation).
+     EvaluationSet (same logic as evaluate_prediction_set).
   2. Parses an external tool's output (eggNOG-mapper, InterProScan, BLAST) and
      converts it to CAFA-format predictions (protein  go_id  score).
   3. Runs cafaeval for NK, LK, PK and prints the Fmax table.
@@ -177,7 +177,7 @@ def write_gt(annotations: dict[str, set[str]], path: str) -> None:
                 f.write(f"{protein}\t{go_id}\n")
 
 
-def write_cafa_predictions(
+def write_three_column_predictions(
     predictions: Predictions,
     delta_proteins: set[str],
     path: str,
@@ -311,7 +311,7 @@ def run_evaluation(
         pred_dir = os.path.join(gt_dir, "predictions")
         os.makedirs(pred_dir, exist_ok=True)
         pred_path = os.path.join(pred_dir, "predictions.tsv")
-        n_written = write_cafa_predictions(predictions, delta_proteins, pred_path)
+        n_written = write_three_column_predictions(predictions, delta_proteins, pred_path)
         print(f"Wrote {n_written} prediction pairs for {len(covered)} proteins")
 
         # Run cafaeval per setting

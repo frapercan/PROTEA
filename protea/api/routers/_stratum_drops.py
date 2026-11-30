@@ -1,6 +1,6 @@
 """Why a panel has no per-protein rows, said in the producer's own words.
 
-``run_cafa_evaluation`` does not write a namespace into the per-protein grid
+``evaluate_prediction_set`` does not write a namespace into the per-protein grid
 when it cannot number that namespace's rows against the pooled cell, and it
 says so: one ``per_protein_grid_namespace_dropped`` job event per drop, with a
 machine-readable ``code`` and a prose ``reason``. The producer has done that
@@ -29,6 +29,15 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
+
+#: The event the producer records a refused namespace with, under the evaluation's
+#: current name and its earlier one (:mod:`protea.core.earlier_names`): the events
+#: of an evaluation run before the renaming carry the earlier name.
+DROP_EVENTS: list[str] = list(
+    earlier_names.event_spellings("evaluate_prediction_set.per_protein_grid_namespace_dropped")
+)
+
 #: The producer's own record of a namespace it refused to write into the grid.
 #:
 #: Matched on the three fields the event carries that identify a cell: the
@@ -42,7 +51,7 @@ DROPPED = text(
       FROM evaluation_result r
       JOIN job_event e ON e.job_id = r.job_id
      WHERE r.id = :rid
-       AND e.event = 'run_cafa_evaluation.per_protein_grid_namespace_dropped'
+       AND e.event = ANY(:events)
        AND e.fields ->> 'setting'   = :setting
        AND e.fields ->> 'namespace' = :namespace
      LIMIT 1
@@ -66,7 +75,10 @@ def refuse_a_dropped_namespace(
     stands, because it does: what cannot be opened is the detail behind it.
     """
     row = (
-        session.execute(DROPPED, {"rid": result_id, "setting": setting, "namespace": namespace})
+        session.execute(
+            DROPPED,
+            {"rid": result_id, "setting": setting, "namespace": namespace, "events": DROP_EVENTS},
+        )
         .mappings()
         .first()
     )

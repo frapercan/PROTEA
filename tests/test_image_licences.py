@@ -29,7 +29,7 @@ def test_every_app_image_declares_the_unlicense_and_never_mit(dockerfile: Path) 
     assert '"MIT"' not in text
 
 
-def test_the_platform_image_declares_cafaeval_protea_and_ships_its_notice() -> None:
+def test_the_platform_image_declares_the_evaluator_package_and_ships_its_notice() -> None:
     text = (ROOT / "Dockerfile").read_text()
     assert _label(text, "org.opencontainers.image.licenses") == PLATFORM_LICENCES
     assert "COPY LICENSE NOTICE ./" in text

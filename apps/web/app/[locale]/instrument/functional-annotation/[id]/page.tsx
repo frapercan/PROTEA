@@ -695,7 +695,7 @@ function DownloadButton({ setId }: { setId: string }) {
           />
           <p className="text-[11px] text-slate-500 mb-3">
             The candidates with their evidence. A set&apos;s stored scores, in CAFA format, are at{" "}
-            <code className="font-mono">predictions-cafa.tsv</code>.
+            <code className="font-mono">predictions-three-columns.tsv</code>.
           </p>
 
           <a

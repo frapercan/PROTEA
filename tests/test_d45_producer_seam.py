@@ -5,7 +5,7 @@ emitted as a constant ``0.0`` by the leaf record builder whether or not a
 producer ran, so three declared-absent families shipped semantically null under
 an unchanged ``feature_schema_sha``. This module pins the fix:
 
-* :func:`_LeafRecordBuilder._lafa_default_fields` now emits ``NaN`` (a missing
+* :func:`_LeafRecordBuilder._candidate_score_default_fields` now emits ``NaN`` (a missing
   measurement, the :func:`_reranker_default_fields` yardstick), not ``0.0``.
 * the export records per-family production status in the manifest, so a reader
   learns a family's absence from metadata rather than a column of zeros.
@@ -32,7 +32,7 @@ from protea.core.parquet_export import (
     export_reranker_parquets,
 )
 
-_LAFA_COLUMNS = (
+_CANDIDATE_SCORE_COLUMNS = (
     "classifier_score",
     "classifier_present",
     "self_prior_score",
@@ -103,8 +103,8 @@ class TestDeclaredAbsentPasses:
     def test_absent_family_of_constant_nan_passes_and_is_recorded(self, tmp_path: Path) -> None:
         # All six LAFA columns constant NaN (declared absent) across the shard.
         rows = [
-            _row(distance=0.1, **{c: float("nan") for c in _LAFA_COLUMNS}),
-            _row(distance=0.2, **{c: float("nan") for c in _LAFA_COLUMNS}),
+            _row(distance=0.1, **{c: float("nan") for c in _CANDIDATE_SCORE_COLUMNS}),
+            _row(distance=0.2, **{c: float("nan") for c in _CANDIDATE_SCORE_COLUMNS}),
         ]
         provenance = (
             FamilyProvenance("classifier", DECLARED_ABSENT, None),
@@ -160,12 +160,12 @@ class TestProducedFamilyDegeneracy:
         assert "feature_family_provenance" not in _read_manifest(tmp_path)
 
 
-class TestLafaDefaultsAreMissing:
-    def test_lafa_default_fields_emit_nan_not_zero(self) -> None:
+class TestCandidateScoreDefaultsAreMissing:
+    def test_candidate_score_default_fields_emit_nan_not_zero(self) -> None:
         from protea.core._leaf_record_builder import _LeafRecordBuilder
 
-        fields = _LeafRecordBuilder._lafa_default_fields()
-        assert set(fields) == set(_LAFA_COLUMNS)
+        fields = _LeafRecordBuilder._candidate_score_default_fields()
+        assert set(fields) == set(_CANDIDATE_SCORE_COLUMNS)
         for col, val in fields.items():
             assert isinstance(val, float) and math.isnan(val), (
                 f"{col} must default to NaN (declared absent), got {val!r}"
@@ -176,10 +176,10 @@ class TestProvenanceBuilder:
     def test_flags_off_all_declared_absent(self) -> None:
         from protea.core.training_dump._export_features import (
             ExportParityFlags,
-            build_lafa_family_provenance,
+            build_parity_family_provenance,
         )
 
-        prov = {p.family: p for p in build_lafa_family_provenance(ExportParityFlags())}
+        prov = {p.family: p for p in build_parity_family_provenance(ExportParityFlags())}
         assert set(prov) == {"classifier", "self_prior", "association", "protst_text"}
         for entry in prov.values():
             assert entry.state == DECLARED_ABSENT
@@ -188,12 +188,12 @@ class TestProvenanceBuilder:
     def test_flags_on_marks_produced_with_producer_identity(self) -> None:
         from protea.core.training_dump._export_features import (
             ExportParityFlags,
-            build_lafa_family_provenance,
+            build_parity_family_provenance,
         )
 
         prov = {
             p.family: p
-            for p in build_lafa_family_provenance(
+            for p in build_parity_family_provenance(
                 ExportParityFlags(
                     self_prior=True, association=True, classifier=True, protst_text=True
                 )

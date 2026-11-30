@@ -66,7 +66,7 @@ def run_post_knn_pipeline(
     if p.expand_votes_to_ancestors and prediction_dicts:
         prediction_dicts = op._expand_to_ancestors(session, p, prediction_dicts, emit)
     if prediction_dicts:
-        _apply_lafa_score_features(op, session, ctx, knn_result, prediction_dicts, emit)
+        _apply_candidate_score_features(op, session, ctx, knn_result, prediction_dicts, emit)
     if getattr(p, "compute_classifier", False):
         from protea.core.operations.predict_go_terms._classifier import (
             ClassifierRouteCtx,
@@ -164,7 +164,7 @@ def _interpro_bp_graft_enabled() -> bool:
     return get_tuning().serve.interpro_bp_graft
 
 
-def _apply_lafa_score_features(
+def _apply_candidate_score_features(
     op: PredictGOTermsBatchOperation,
     session: Session,
     ctx: _BatchExecCtx,

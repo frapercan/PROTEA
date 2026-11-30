@@ -17,7 +17,7 @@ import json
 import sys
 from pathlib import Path
 
-from protea.core.lafa_frame import LAFA_PACKAGE, LAFA_WORKFLOW
+from protea.core.own_graph_frame import LAFA_PACKAGE, LAFA_WORKFLOW
 
 _CATEGORIES = ("NK", "LK", "PK", "PK_known")
 _INPUTS = ("go-basic.obo", "goa_uniprot_all.gaf.gz", "uniprot_sprot.fasta.gz")

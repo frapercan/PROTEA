@@ -11,4 +11,4 @@ from protea.core.domain.aspect import Aspect
 _CATEGORIES = ("nk", "lk", "pk")
 # Lower-cased CAFA codes - used only for model-name suffixes ("model-NK-bpo").
 # Built from the canonical Aspect enum so the three encodings stay in sync.
-_ASPECT_NAMES: dict[str, str] = {a.code: a.cafa.lower() for a in Aspect}
+_ASPECT_NAMES: dict[str, str] = {a.code: a.three_letter_code.lower() for a in Aspect}

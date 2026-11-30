@@ -101,7 +101,7 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
         for d in (
-            _term_frequency("term-frequency-lafa-direct"),
+            _term_frequency("term-frequency-direct-reviewed-experimental"),
             _term_frequency("term-frequency-propagated-reviewed-experimental"),
             _term_frequency("term-frequency-propagated-experimental"),
         )

@@ -7,14 +7,14 @@ are correct, because the frame differs in ontology, IA source, propagation,
 normalisation, term cap, threshold step, and above all whether known annotations
 were excluded from the prior-knowledge cell.
 
-``evaluation_result`` records a two-value ``frame`` label, ``lafa`` or
-``internal``. That marks which harness, not which parameters, so two rows both
-labelled ``lafa`` can still be incomparable. All four provenance markers are
+``evaluation_result`` records a two-value ``frame`` label, ``parity`` (``lafa``
+until 2026-11-30) or ``internal``. That marks which harness, not which parameters,
+so two rows both labelled ``parity`` can still be incomparable. All four provenance markers are
 nullable with no default, so the guarantee is opt-in, which means it is not a
 guarantee.
 
 Nothing in the platform derives ``frame`` from a run. It is a payload field:
-``run_cafa_evaluation`` stamps onto the row whatever its caller passed. So a
+``evaluate_prediction_set`` stamps onto the row whatever its caller passed. So a
 row without a frame is missing a *declaration*, not a
 computation, and re-running it produces another unframed row unless whoever
 dispatches it declares one. The census says so in those words, because a verdict
@@ -146,7 +146,7 @@ def _emit_verdict(emit: EmitFn, needs_declaration: int, deletable_only: int) -> 
 
     The verdict names a missing DECLARATION, not a missing computation. Nothing
     in this platform computes ``frame``: it is a payload field that
-    ``run_cafa_evaluation`` stamps from whatever the dispatcher declared. So these rows need someone to decide which frame
+    ``evaluate_prediction_set`` stamps from whatever the dispatcher declared. So these rows need someone to decide which frame
     they belong to before re-running them means anything. The wording this
     replaced promised that a recomputation would supply the frame, which sends a
     reader looking for a step in the pipeline that has never existed.

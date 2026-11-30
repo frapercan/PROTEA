@@ -1,8 +1,8 @@
 """The payload of ``generate_evaluation_set``, in a module of its own.
 
 Split out of the operation's module when the window gained its target
-population and the module passed the 800-line gate, as ``_run_cafa_payload``
-was for ``run_cafa_evaluation``. The operation re-exports it, so every caller
+population and the module passed the 800-line gate, as ``_evaluate_prediction_set_payload``
+was for ``evaluate_prediction_set``. The operation re-exports it, so every caller
 keeps importing it from ``protea.core.operations.generate_evaluation_set``.
 
 Computes the CAFA-style evaluation delta between two ``AnnotationSet`` rows
@@ -111,7 +111,7 @@ from typing import Any
 
 from pydantic import field_validator, model_validator
 
-from protea.core._binding_rule import REQUESTABLE_BINDING_RULES
+from protea.core._binding_rule import REQUESTABLE_BINDING_RULES, binding_rule_name
 from protea.core._window_population import TARGET_POPULATIONS, refuse_unknown_population
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.evaluation import GAIN_RULES, NOT_CODE_RULES, TRUTH_PROFILES
@@ -139,7 +139,7 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     # ``"validation"`` and ``"held_out_test"``.
     window_role: str | None = None
     # A named set of truth rules (``protea.core.window_declarations``), e.g.
-    # ``"t0-graph-frame"`` or ``"lafa-frame"``. It fills
+    # ``"t0-graph-frame"`` or ``"own-graph-frame"``. It fills
     # ``truth_profile``, ``toi_rule``, ``not_codes`` and ``binding_rule``, and the
     # target population when it fixes one (LAFA's frame does), and refuses a
     # payload that asks for others; and it fixes the closure: under the t0-graph
@@ -171,9 +171,10 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     not_codes: str = NOT_CODE_RULES[0]
     # Which protein-binding rule builds the F side (``protea.core._binding_rule``).
     # ``descendants_both_ends`` (the default) is what every stored window did:
-    # PROTEA's own rule, on direct annotations at both ends. ``cafa`` is CAFA's
-    # and LAFA's: a protein's F side is dropped at t1 when its propagated F set is
-    # binding only, and t0 is left alone. Part of the identity: it changes the
+    # PROTEA's own rule, on direct annotations at both ends.
+    # ``binding_and_ancestors_t1`` is CAFA's and LAFA's: a protein's F side is
+    # dropped at t1 when its propagated F set is binding only, and t0 is left alone;
+    # its earlier name ``cafa`` is accepted. Part of the identity: it changes the
     # delta.
     binding_rule: str = REQUESTABLE_BINDING_RULES[0]
     # Which proteins the window may score (``protea.core._window_population``).
@@ -224,6 +225,8 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     @field_validator("binding_rule")
     @classmethod
     def _known_binding_rule(cls, value: str) -> str:
+        """A requestable rule under its current name; an earlier name resolves to it."""
+        value = binding_rule_name(value)
         if value not in REQUESTABLE_BINDING_RULES:
             raise ValueError(
                 f"unknown binding_rule {value!r}; expected one of {REQUESTABLE_BINDING_RULES}"

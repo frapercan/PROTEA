@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
+from protea.core import own_graph_frame
 from protea.core._evaluation_leakage import _release, frame_of
 from protea.core.calibration.folds import FoldAssignment, fold_assignment, instance_photos
 from protea.core.contracts.method import InstanceCut
@@ -35,12 +35,12 @@ from protea.core.evaluation import load_evaluation_data_for_set
 from protea.core.method_write import declared_targets
 from protea.core.operating_point.grid import EvaluatorInputs
 from protea.core.operating_point.hierarchy import Ancestry, ancestry_from_obo
-from protea.core.operations._evaluation_artifacts import resolve_ia_file, resolve_obo
-from protea.core.operations._run_cafa_data_helpers import (
+from protea.core.operations._evaluate_prediction_set_data_helpers import (
     write_ground_truth_files,
     write_terms_of_interest,
 )
-from protea.core.operations._run_cafa_setup import window_terms_of_interest
+from protea.core.operations._evaluate_prediction_set_setup import window_terms_of_interest
+from protea.core.operations._evaluation_artifacts import resolve_ia_file, resolve_obo
 from protea.core.t0_category import T0Categories, t0_side
 from protea.core.term_frequency import ROOTS
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -75,12 +75,12 @@ def window_photo(session: Session, eset: EvaluationSet) -> CutPhoto:
     return photo
 
 
-def lafa_window(session: Session, evaluation_set_id: str) -> EvaluationSet:
+def own_graph_window(session: Session, evaluation_set_id: str) -> EvaluationSet:
     """A window of LAFA's frame, whose t0 side a method may read, or a refusal."""
     eset = session.get(EvaluationSet, uuid.UUID(str(evaluation_set_id)))
     if eset is None:
         raise CalibrationRefused(f"evaluation set {evaluation_set_id} not found")
-    if eset.truth_profile != lafa_frame.PROFILE:
+    if eset.truth_profile != own_graph_frame.PROFILE:
         raise CalibrationRefused(
             f"window {eset.id} is of the {eset.truth_profile!r} frame; a calibration keys its "
             "strata by the t0 category, which is read on LAFA's frame only"
@@ -94,7 +94,7 @@ def fitting_windows(session: Session, ids: Sequence[str]) -> list[EvaluationSet]
     Only windows of role ``training`` are fitted on: the selection window's labels
     are never read by a fit, not even cross-fitted.
     """
-    windows = [lafa_window(session, i) for i in ids]
+    windows = [own_graph_window(session, i) for i in ids]
     for eset in windows:
         if eset.window_role != FITTING_ROLE:
             raise CalibrationRefused(
@@ -215,7 +215,7 @@ class WindowSide:
     photo: CutPhoto
     targets: tuple[str, ...]
     t0: T0Categories
-    t0_state: lafa_frame.ByAspect
+    t0_state: own_graph_frame.ByAspect
     aspect_of: dict[str, str]
     ancestry: Ancestry
     obo_path: str
@@ -246,7 +246,7 @@ def window_side(
 
 def apply_side(session: Session, evaluation_set_id: str, workdir: Path) -> tuple[WindowSide, Any]:
     """The apply window's t0 side on its declared targets, and the set that declares them."""
-    eset = lafa_window(session, evaluation_set_id)
+    eset = own_graph_window(session, evaluation_set_id)
     declared = declared_targets(session, eset)
     if declared is None:
         raise CalibrationRefused(
@@ -291,7 +291,7 @@ def benchmark_pairs(
 def _stage(
     session: Session, eset: EvaluationSet, data: Any, workdir: Path, ia_set_id: str
 ) -> tuple[EvaluatorInputs, frozenset[str]]:
-    """The files the evaluator scores against, written as ``run_cafa_evaluation`` writes them."""
+    """The files the evaluator scores against, written as ``evaluate_prediction_set`` writes them."""
     snapshot = _pivot(session, eset)
     obo_path = window_obo(session, eset, workdir)
     ia_path = resolve_ia_file(str(workdir), snapshot, None, _quiet, session, ia_set_id)
@@ -346,14 +346,14 @@ __all__ = [
     "FitWindow",
     "Instance",
     "WindowSide",
-    "information_accretion_sets",
     "apply_side",
     "aspect_of_terms",
     "benchmark_pairs",
     "fit_instance",
     "fit_window",
     "fitting_windows",
-    "lafa_window",
+    "information_accretion_sets",
+    "own_graph_window",
     "window_obo",
     "window_photo",
     "window_side",

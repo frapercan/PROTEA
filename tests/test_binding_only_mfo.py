@@ -107,5 +107,5 @@ class TestTheDbHelper:
         assert raw["P1"] == {A_P_TERM}
         assert raw["P2"] == {REAL_F}
 
-    def test_the_constant_is_the_term_cafa_names(self):
+    def test_the_constant_is_the_term_the_competition_names(self):
         assert PROTEIN_BINDING == "GO:0005515"

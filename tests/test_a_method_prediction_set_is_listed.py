@@ -186,11 +186,18 @@ class TestTheReceipt:
             "id": str(_METHOD_ID),
             "family": "explainable-units",
             "code": "huellas-211",
+            "successor_code": None,
             "instance_release": 211,
             "runtime": "native",
             "explains": True,
         }
         assert out["model"]["name"] is None
+
+    def test_a_method_under_an_earlier_code_names_its_successor(self) -> None:
+        out = receipts._payload(
+            self._row(method_code="own-annotations-nonexp-lafa"), {}, None, None
+        )
+        assert out["method"]["successor_code"] == "own-annotations-nonexp-own-graph"
 
     def test_a_configuration_set_has_no_method_block(self) -> None:
         out = receipts._payload(

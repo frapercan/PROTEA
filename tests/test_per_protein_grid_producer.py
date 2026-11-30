@@ -33,7 +33,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from protea.core.operations._run_cafa_per_protein import (
+from protea.core.operations._evaluate_prediction_set_per_protein import (
     GRID_FILENAME,
     GRID_META_PREFIX,
     GridArtifact,
@@ -509,7 +509,7 @@ def test_a_protein_only_the_weighted_branch_scored_refuses_the_namespace() -> No
     come from one run; the file would have no row for it, and the namespace is
     refused rather than written short.
     """
-    from protea.core.operations import _run_cafa_per_protein as prod
+    from protea.core.operations import _evaluate_prediction_set_per_protein as prod
 
     unweighted, _ = _pk_sink_split_populations().records
     weighted = _record(
@@ -900,7 +900,7 @@ def test_refuses_the_unverifiable_row_numbering(tmp_path: Path) -> None:
     weighted["n_gt"] = weighted["n_gt"][:2]
     weighted["row_index"] = np.arange(2)
     artifact = grid_rows_from_sink(sink)
-    from protea.core.operations import _run_cafa_per_protein as prod
+    from protea.core.operations import _evaluate_prediction_set_per_protein as prod
 
     assert [d["namespace"] for d in artifact.dropped] == [BP]
     assert artifact.dropped[0]["code"] == prod.DROP_UNMAPPABLE_ROWS
@@ -943,7 +943,7 @@ def test_alignment_gate_is_a_refusal_not_a_guess() -> None:
     full-width record is provably right whichever branch produced it, and a
     narrowed one numbered 0..n-1 is not.
     """
-    from protea.core.operations._run_cafa_grid_artifact import _grid_accessions
+    from protea.core.operations._evaluate_prediction_set_grid_artifact import _grid_accessions
 
     full = _record(
         BP,
@@ -986,9 +986,9 @@ def test_alignment_gate_is_a_refusal_not_a_guess() -> None:
 
 
 def _context(root: Path) -> Any:
-    from protea.core.operations._run_cafa_eval_driver import CafaEvalRunContext
+    from protea.core.operations._evaluate_prediction_set_driver import EvaluatorRunContext
 
-    return CafaEvalRunContext(
+    return EvaluatorRunContext(
         artifacts_root=root,
         obo_path="go.obo",
         nk_path="nk.tsv",
@@ -1042,12 +1042,12 @@ def test_the_grid_recomposes_the_published_metric(consumer: Any, tmp_path: Path)
     and refuses a mismatch against the stored ``f_micro_w`` with a message about
     "the components and the published number". There is no evaluation result
     here to compare against, but the other half of that gate can be checked:
-    the consumer's vectorised estimator and ``_run_cafa_strata._micro``, the
+    the consumer's vectorised estimator and ``_evaluate_prediction_set_strata._micro``, the
     function behind every published ``f_micro_w`` cell in this project, must
     read the same number off this producer's own columns.
     """
     boot = sys.modules["protea.core.operations._paired_panels_bootstrap"]
-    from protea.core.operations._run_cafa_strata import _micro
+    from protea.core.operations._evaluate_prediction_set_strata import _micro
 
     path = _write(tmp_path, _nk_sink(n_tau=99), th_step=0.01)
     grid = _accept(consumer, path, variant="weighted")
@@ -1079,7 +1079,7 @@ _OBO_TERMS = (
 )
 
 
-def _cafaeval_inputs(root: Path, ia: dict[str, float], known: str | None = None) -> dict[str, str]:
+def _evaluator_inputs(root: Path, ia: dict[str, float], known: str | None = None) -> dict[str, str]:
     """A four-term ontology, three proteins and one prediction file."""
     root.mkdir(parents=True, exist_ok=True)
     lines = ["format-version: 1.2", ""]
@@ -1120,12 +1120,12 @@ def _real_run(root: Path, ia: dict[str, float], known: str | None = None) -> tup
     is the one every cell in this project is copied from.
     """
     cafaeval = pytest.importorskip("cafaeval.evaluation")
-    paths = _cafaeval_inputs(root, ia, known)
+    paths = _evaluator_inputs(root, ia, known)
     sink = cafaeval.PerProteinSink()
-    from protea.core.operations._run_cafa_eval_driver import (
-        CAFAEVAL_NO_ORPHANS,
-        CAFAEVAL_NORM,
-        CAFAEVAL_PROP,
+    from protea.core.operations._evaluate_prediction_set_driver import (
+        EVALUATOR_NO_ORPHANS,
+        EVALUATOR_NORM,
+        EVALUATOR_PROP,
     )
 
     dfs = cafaeval.cafa_eval(
@@ -1134,9 +1134,9 @@ def _real_run(root: Path, ia: dict[str, float], known: str | None = None) -> tup
         paths["gt"],
         ia=paths["ia"],
         exclude=paths.get("known"),
-        prop=CAFAEVAL_PROP,
-        norm=CAFAEVAL_NORM,
-        no_orphans=CAFAEVAL_NO_ORPHANS,
+        prop=EVALUATOR_PROP,
+        norm=EVALUATOR_NORM,
+        no_orphans=EVALUATOR_NO_ORPHANS,
         toi_file=paths["toi"],
         max_terms=None,
         th_step=0.25,
@@ -1159,7 +1159,7 @@ def test_end_to_end_through_the_real_kernel(consumer: Any, tmp_path: Path) -> No
     information accretion here, so ``toi_ia`` and ``toi`` keep the same
     proteins and both records arrive full width.
     """
-    from protea.core.operations._run_cafa_eval_driver import _persist_per_protein_grid
+    from protea.core.operations._evaluate_prediction_set_driver import _persist_per_protein_grid
 
     sink = _real_sink(
         tmp_path / "inputs",
@@ -1196,7 +1196,7 @@ def test_a_zero_ia_term_makes_the_kernel_unmappable(tmp_path: Path) -> None:
     ``_grid_accessions`` and delete this test. Until then it is the receipt
     that the refusal is real and reachable on a four-term ontology.
     """
-    from protea.core.operations._run_cafa_eval_driver import _persist_per_protein_grid
+    from protea.core.operations._evaluate_prediction_set_driver import _persist_per_protein_grid
 
     sink = _real_sink(
         tmp_path / "inputs",
@@ -1223,7 +1223,9 @@ def _published_curve(df: Any, namespace: str, column: str) -> list[float]:
     return [float(v) for v in rows[column]]
 
 
-def test_the_file_reproduces_the_number_cafaeval_published(consumer: Any, tmp_path: Path) -> None:
+def test_the_file_reproduces_the_number_the_evaluator_published(
+    consumer: Any, tmp_path: Path
+) -> None:
     """The round trip that matters: a number out of the FILE against the frame.
 
     Everything else compares this producer to itself. ``test_pooled_sums...``
@@ -1240,7 +1242,7 @@ def test_the_file_reproduces_the_number_cafaeval_published(consumer: Any, tmp_pa
     resample, so the whole curve is load-bearing.
     """
     boot = sys.modules["protea.core.operations._paired_panels_bootstrap"]
-    from protea.core.operations._run_cafa_eval_driver import _persist_per_protein_grid
+    from protea.core.operations._evaluate_prediction_set_driver import _persist_per_protein_grid
 
     ia = {g: v for (g, _), v in zip(_OBO_TERMS, [0.5, 1.0, 2.0, 3.5], strict=True)}
     sink, df = _real_run(tmp_path / "inputs", ia)

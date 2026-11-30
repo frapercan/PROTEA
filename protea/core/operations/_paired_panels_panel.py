@@ -29,10 +29,18 @@ from typing import Any
 import numpy as np
 
 from protea.core.operations import _paired_panels_bootstrap as boot
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
+
+# The exact-path control. ``_micro`` is the function behind every published
+# ``f_micro_w`` cell in this project; the vectorised curve in the bootstrap
+# module is a second implementation of the same metric, and two implementations
+# of one metric drift. Comparing them at the full sample makes the drift an
+# error rather than a discrepancy nobody notices.
+from protea.core.operations._evaluate_prediction_set_strata import _micro
 from protea.core.operations._paired_panels_artifact import (
     GRID_FILENAME,
     LEGACY_FILENAME,
-    NAMESPACE_TO_CAFA,
+    NAMESPACE_TO_THREE_LETTER_CODE,
     VARIANT_ESTIMATORS,
     GridMeta,
     PanelComparabilityError,
@@ -53,16 +61,8 @@ from protea.core.operations._paired_panels_verdict import (  # noqa: F401
     tally,
     verdict_for,
 )
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
 
-# The exact-path control. ``_micro`` is the function behind every published
-# ``f_micro_w`` cell in this project; the vectorised curve in the bootstrap
-# module is a second implementation of the same metric, and two implementations
-# of one metric drift. Comparing them at the full sample makes the drift an
-# error rather than a discrepancy nobody notices.
-from protea.core.operations._run_cafa_strata import _micro
-
-CAFA_TO_NAMESPACE = {code: ns for ns, code in NAMESPACE_TO_CAFA.items()}
+THREE_LETTER_CODE_TO_NAMESPACE = {code: ns for ns, code in NAMESPACE_TO_THREE_LETTER_CODE.items()}
 
 #: The stored blob rounds to four decimals, so parity against it is checked at
 #: half a unit in the last place it holds.
@@ -375,7 +375,7 @@ def exact_path_control(arrays: boot.PanelArrays, op: boot.OperatingPoint) -> Non
     )
     if abs(cell.f_micro_w - op.value) > EXACT_PATH_ATOL:
         raise PanelComparabilityError(
-            f"the vectorised panel estimator reads {op.value!r} where _run_cafa_strata._micro, "
+            f"the vectorised panel estimator reads {op.value!r} where _evaluate_prediction_set_strata._micro, "
             f"the function behind every published f_micro_w cell, reads {cell.f_micro_w!r}. "
             "Two implementations of one metric have drifted; refusing rather than reporting "
             "an interval around a number the rest of the platform would not reproduce."
@@ -668,7 +668,7 @@ def _raw_pair(
     the actions they call for are not the same.
     """
     setting, aspect = key.split(":")
-    namespace = CAFA_TO_NAMESPACE[aspect]
+    namespace = THREE_LETTER_CODE_TO_NAMESPACE[aspect]
     raw_a, raw_b = sides[0].panel(setting, namespace), sides[1].panel(setting, namespace)
     if raw_a is None or raw_b is None:
         return "artefact_absent_for_panel"

@@ -26,6 +26,7 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 from protea.api.routers._arm_identity import with_arm_identity
+from protea.core import earlier_names
 from protea.infrastructure.orm.models.experiment_run import ExperimentRunStatus
 
 _Q_EVALUATION_SETS = text(
@@ -307,7 +308,7 @@ _Q_RESULTS = text(
            er.scoring_config_id::text   AS scoring_config_id,
            er.reranker_model_id::text   AS reranker_model_id,
            -- The seal, not the harness label. ``frame`` is varchar(8) under a
-           -- check constraint admitting only lafa or internal, so it says which
+           -- check constraint admitting only a harness label, so it says which
            -- harness produced a number and nothing about the parameters that
            -- decide whether two numbers can be read side by side. A result is
            -- attributable when it carries a digest of those parameters.
@@ -315,7 +316,7 @@ _Q_RESULTS = text(
            -- ALIASED BY ITS OWN NAME. This used to come out as ``frame``, so
            -- the key ``frame`` carried a digest here and the harness label at
            -- /v1/benchmark/matrix (since retired), where the frontend tested it
-           -- against the literal "lafa". Two endpoints, one key, two meanings: the trap
+           -- against a harness label. Two endpoints, one key, two meanings: the trap
            -- this campaign exists to avoid, and the panel query one screen
            -- down already aliased the same column correctly.
            er.frame_digest              AS frame_digest,
@@ -616,16 +617,31 @@ QUERIES: dict[str, TextClause] = {
 PARAM_QUERIES: dict[str, TextClause] = {}  # populated below, after the statements exist
 
 
+#: Stored values read under their current names, by read and column: a window built
+#: and an accretion table computed before the renaming store the earlier spelling
+#: (:mod:`protea.core.earlier_names`).
+_CURRENT_NAMES: dict[tuple[str, str], Any] = {
+    ("evaluation_sets", "mode"): earlier_names.WINDOW_MODES,
+    ("accretion", "regime"): earlier_names.EVIDENCE_REGIMES,
+}
+
+
 def read_record(session: Session) -> dict[str, list[dict[str, Any]]]:
     """Run every read once and return the rows by name.
 
     Separated from the assembly so the assembly is a pure function of rows and
-    can be exercised without a database.
+    can be exercised without a database. A value stored under an earlier name
+    reads under its current one (:data:`_CURRENT_NAMES`).
     """
-    return {
+    record = {
         name: [dict(row) for row in session.execute(clause).mappings().all()]
         for name, clause in QUERIES.items()
     }
+    for (name, column), names in _CURRENT_NAMES.items():
+        for row in record.get(name, []):
+            if row.get(column) is not None:
+                row[column] = earlier_names.current(names, row[column])
+    return record
 
 
 #: The aspect of every term of one ontology snapshot. Keyed by the GO accession

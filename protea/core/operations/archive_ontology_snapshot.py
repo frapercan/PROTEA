@@ -2,7 +2,7 @@
 
 ``load_ontology_snapshot`` downloads an OBO, parses it into ``GOTerm`` and
 ``GOTermRelationship`` rows, and keeps only ``obo_url``. The bytes are never
-written anywhere. ``run_cafa_evaluation`` therefore re-fetches the file from the
+written anywhere. ``evaluate_prediction_set`` therefore re-fetches the file from the
 upstream URL on every run, which means the ontology behind a published score is
 a link to a third party rather than a record we hold.
 

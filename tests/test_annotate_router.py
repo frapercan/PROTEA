@@ -392,7 +392,7 @@ class TestAnnotateSuccess:
         assert resp.status_code == 200
         assert resp.json()["predict_payload"]["compute_reranker_features"] is True
 
-    def test_lafa_flags_round_trip(self, client):
+    def test_candidate_score_flags_round_trip(self, client):
         """compute_classifier / self_prior / association flow into predict_payload."""
         c, session, _ = client
         fasta = _fasta_content([("P12345", "MKVLWAGS")])
@@ -412,7 +412,7 @@ class TestAnnotateSuccess:
         assert payload["compute_self_prior"] is True
         assert payload["compute_association"] is True
 
-    def test_lafa_flags_default_false(self, client):
+    def test_candidate_score_flags_default_false(self, client):
         """When omitted, the LAFA levers default to False in predict_payload."""
         c, session, _ = client
         fasta = _fasta_content([("P12345", "MKVLWAGS")])

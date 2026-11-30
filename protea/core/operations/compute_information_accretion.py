@@ -48,7 +48,14 @@ from protea.core.ia import (
     ia_over_components,
     strongly_connected_components,
 )
-from protea.core.ia_regimes import DEFAULT_REGIME, EVIDENCE_REGIMES, IA_COHORTS, resolve_regime
+from protea.core.ia_regimes import (
+    DEFAULT_REGIME,
+    EVIDENCE_REGIMES,
+    IA_COHORTS,
+    regime_name,
+    regime_spellings,
+    resolve_regime,
+)
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.information_accretion_set import (
@@ -90,6 +97,9 @@ class ComputeInformationAccretionPayload(ProteaPayload, frozen=True):
     @field_validator("evidence_regime", mode="before")
     @classmethod
     def regime_in_vocab(cls, v):
+        """A regime under its current name; an earlier name resolves to it."""
+        if isinstance(v, str):
+            v = regime_name(v)
         if not isinstance(v, str) or v not in EVIDENCE_REGIMES:
             raise ValueError(f"must be one of {sorted(EVIDENCE_REGIMES)}")
         return v
@@ -457,13 +467,18 @@ class ComputeInformationAccretionOperation:
         if corpus is None:
             raise ValueError(f"AnnotationSet {p.annotation_set_id} not found")
         evidence_codes = resolve_regime(p.evidence_regime)
+        # A table computed before its regime was renamed stores the earlier name, so
+        # the regime is matched under every spelling: the same table is found again,
+        # never computed twice under two names.
         existing = (
             session.query(InformationAccretionSet)
             .filter_by(
                 ontology_snapshot_id=snapshot.id,
                 annotation_set_id=corpus.id,
-                evidence_regime=p.evidence_regime,
                 cohort=p.cohort,
+            )
+            .filter(
+                InformationAccretionSet.evidence_regime.in_(regime_spellings(p.evidence_regime))
             )
             .one_or_none()
         )
@@ -609,11 +624,12 @@ class ComputeInformationAccretionOperation:
 
         The regime is first because it is the axis most often left implicit:
         the same snapshot and corpus give ia_max 18.956 over all evidence and
-        15.943 under the LAFA regime, so a history entry that omitted it would
-        make two different tables look like the same job run twice.
+        15.943 under the thirteen experimental evidence codes, so a history entry
+        that omitted it would make two different tables look like the same job run
+        twice. An earlier regime name reads as its current one.
         """
         p = payload or {}
-        regime = p.get("evidence_regime") or DEFAULT_REGIME
+        regime = regime_name(str(p.get("evidence_regime") or DEFAULT_REGIME))
         snapshot = str(p.get("ontology_snapshot_id") or "")[:8]
         corpus = str(p.get("annotation_set_id") or "")[:8]
         bits = [f"regime={regime}", f"cohort={p.get('cohort') or IA_COHORTS[0]}"]

@@ -135,7 +135,7 @@ def test_every_variant_has_a_code_that_fits_a_short_name(
 
 
 @pytest.mark.integration
-def test_the_top_hit_reads_the_cafa_identity_with_the_twin_at_one(
+def test_the_top_hit_reads_the_local_identity_with_the_twin_at_one(
     pg: Session, world: World
 ) -> None:
     result = _run(pg, world, rule="top_hit_identity", identity="local", donor_policy=TRUTH)

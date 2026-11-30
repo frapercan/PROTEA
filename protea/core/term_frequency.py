@@ -4,7 +4,9 @@ The CAFA baseline every method is read against, the same vector of scores for ev
 target. Two variants, each a pure function of what the operation
 (``protea.core.operations.run_term_frequency``) reads at the window's start:
 
-``lafa_direct``, LAFA's literal. CAFA_forever (``modules/local/predictions.nf`` at
+``direct``, LAFA's literal (called ``lafa_direct`` until 2026-11-30:
+:data:`protea.core.earlier_names.TERM_FREQUENCY_VARIANTS`). CAFA_forever
+(``modules/local/predictions.nf`` at
 ``2ce2457``) runs democafa's ``naive.py --n_terms 1500`` on ``train_terms.tsv``,
 which ``retrieve_terms -sgc 'Experimental,IC,TAS'`` writes with no propagation.
 So, read from democafa's code at ``1102e34`` (an oracle; nothing is copied):
@@ -44,7 +46,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from protea.core._lafa_end_ontology import EndOntology, named
+from protea.core._end_ontology import EndOntology, named
 from protea.core.operating_point.grid import SCORE_RENDERING
 
 #: The three roots, by the aspect each one roots.
@@ -52,7 +54,7 @@ ROOT_OF: Mapping[str, str] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:000
 ROOTS: frozenset[str] = frozenset(ROOT_OF.values())
 ASPECTS: tuple[str, ...] = ("P", "F", "C")
 #: democafa's ``top_k = int(n_terms / 3)`` with CAFA_forever's ``--n_terms 1500``.
-LAFA_TERMS_PER_ASPECT = 500
+CAPPED_TERMS_PER_ASPECT = 500
 #: The evaluator grid's first element at LAFA's ``th_step`` 0.01: a score whose
 #: rendering in the prediction file the evaluator reads
 #: (:data:`protea.core.operating_point.grid.SCORE_RENDERING`) is below it is under
@@ -148,10 +150,10 @@ def _capped(
     return kept, record
 
 
-def lafa_direct(
-    rows: Iterable[DirectRow], ontology: EndOntology, cap: int = LAFA_TERMS_PER_ASPECT
+def direct(
+    rows: Iterable[DirectRow], ontology: EndOntology, cap: int = CAPPED_TERMS_PER_ASPECT
 ) -> TermScores:
-    """LAFA's Naive on the population's direct rows, under the t0 ontology."""
+    """The literal Naive (LAFA's) on the population's direct rows, under the t0 ontology."""
     counts: Counter[str] = Counter()
     kept = _named_rows(rows, ontology, counts)
     holders: dict[str, set[str]] = defaultdict(set)
@@ -180,7 +182,7 @@ def lafa_direct(
         )
     counted = frozenset(protein for protein, _, _ in kept)
     record = {
-        "variant": "lafa_direct",
+        "variant": "direct",
         "branch": branch,
         "root_direct_proteins": root_rows,
         "proteins_with_a_row": len(counted),
@@ -232,13 +234,13 @@ def propagated(
 
 __all__ = [
     "ASPECTS",
+    "CAPPED_TERMS_PER_ASPECT",
     "GRID_FLOOR",
-    "LAFA_TERMS_PER_ASPECT",
     "ROOTS",
     "ROOT_OF",
     "DirectRow",
     "LiteralRefused",
     "TermScores",
-    "lafa_direct",
+    "direct",
     "propagated",
 ]

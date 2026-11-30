@@ -156,7 +156,7 @@ def _download_ia_table(url: str) -> str:
     import os
     import tempfile
 
-    from protea.core.operations._run_cafa_artifacts import download_tsv
+    from protea.core.operations._evaluate_prediction_set_artifacts import download_tsv
 
     digest = hashlib.sha256(url.encode()).hexdigest()[:12]
     dest = os.path.join(tempfile.gettempdir(), f"protea_ia_feature_{digest}.tsv")

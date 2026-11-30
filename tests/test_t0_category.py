@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from protea.core import t0_category as module
-from protea.core._lafa_frame_data import EndOntology, load_end_rows
+from protea.core._own_graph_frame_data import EndOntology, load_end_rows
 from protea.core.domain.category import Category
 from protea.core.t0_category import (
     T0Categories,
@@ -144,7 +144,7 @@ class TestTheDisagreementTable:
 
 
 @pytest.fixture()
-def lafa_store(pg: Session) -> SimpleNamespace:  # noqa: F811
+def own_graph_store(pg: Session) -> SimpleNamespace:  # noqa: F811
     """A t0 and a t1 corpus under one ontology, and the t0 side of a window over them."""
     from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
     from protea.infrastructure.orm.models.annotation.go_term import GOTerm
@@ -232,7 +232,7 @@ def lafa_store(pg: Session) -> SimpleNamespace:  # noqa: F811
 @pytest.mark.integration
 def test_on_postgres_the_t1_corpus_changes_nothing(
     pg: Session,  # noqa: F811
-    lafa_store: SimpleNamespace,
+    own_graph_store: SimpleNamespace,
 ) -> None:
     from sqlalchemy import delete
 
@@ -241,7 +241,7 @@ def test_on_postgres_the_t1_corpus_changes_nothing(
     )
 
     accessions = ["P1", "P2", "P3", "P4"]
-    before = t0_categories(pg, lafa_store.window, accessions)
+    before = t0_categories(pg, own_graph_store.window, accessions)
     assert before.category("P1", "P") is PK and before.category("P1", "F") is LK
     assert before.category("P2", "F") is PK and before.category("P2", "P") is LK
     # P3's t0 NOT on GO:0000002 takes GO:0000003 under it: nothing is left at t0.
@@ -249,19 +249,21 @@ def test_on_postgres_the_t1_corpus_changes_nothing(
     # P4 holds only an electronic row at t0: not experimental, so no knowledge.
     assert {before.category("P4", a) for a in "PFC"} == {NK}
     pg.execute(
-        delete(ProteinGOAnnotation).where(ProteinGOAnnotation.annotation_set_id == lafa_store.t1)
+        delete(ProteinGOAnnotation).where(
+            ProteinGOAnnotation.annotation_set_id == own_graph_store.t1
+        )
     )
     pg.commit()
-    after = t0_categories(pg, lafa_store.window, accessions)
+    after = t0_categories(pg, own_graph_store.window, accessions)
     assert after.categories == before.categories
 
 
 @pytest.mark.integration
 def test_on_postgres_the_rows_read_are_the_named_proteins_only(
     pg: Session,  # noqa: F811
-    lafa_store: SimpleNamespace,
+    own_graph_store: SimpleNamespace,
 ) -> None:
-    window = lafa_store.window
+    window = own_graph_store.window
     every, _ = load_end_rows(pg, window.old_annotation_set_id, True)
     some, denied = load_end_rows(pg, window.old_annotation_set_id, True, accessions=["P3"])
     assert set(every) == {"P1", "P2", "P3"}

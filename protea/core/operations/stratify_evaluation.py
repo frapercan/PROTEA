@@ -1,6 +1,6 @@
 """Turn a finished evaluation into cells, one number per stratum.
 
-`run_cafa_evaluation` writes `<SETTING>/per_protein_grid.parquet` per setting;
+`evaluate_prediction_set` writes `<SETTING>/per_protein_grid.parquet` per setting;
 this reads it back at the threshold the result published, places every protein
 on the axes in :mod:`protea.core.strata`, and pools each cell. It is a separate
 operation rather than a step inside the evaluation driver for three reasons:
@@ -10,7 +10,7 @@ to be stratified without being rerun.
 
 IT USED TO READ `per_protein.parquet`, WHICH ONLY A WEIGHTED RUN WRITES. This
 said "which nothing writes" when it was first committed, and that was wrong:
-`_run_cafa_eval_driver` still writes the file, but through `rows_from_sink`,
+`_evaluate_prediction_set_driver` still writes the file, but through `rows_from_sink`,
 which keeps the weighted variant alone -- so a run with no
 `information_accretion_set_id` produces no weighted records, writes nothing,
 and emits `per_protein_empty` as a warning. Measured over the seven scoring
@@ -54,18 +54,18 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult, ProteaPayload
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_strata import (
+    VARIANT_COLUMNS,
+    micro_cells,
+    neighbourhoods_for,
+    project,
+)
 from protea.core.operations._paired_panels_artifact import (
     GRID_FILENAME,
     read_grid_metadata,
     require_variant,
     resolve_setting_file,
-)
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
-from protea.core.operations._run_cafa_strata import (
-    VARIANT_COLUMNS,
-    micro_cells,
-    neighbourhoods_for,
-    project,
 )
 from protea.core.strata import (
     NEIGHBOURHOOD_AXES,

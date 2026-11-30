@@ -58,7 +58,7 @@ def _migration(path: Path | None = None) -> ModuleType:
     return module
 
 
-def _lafa_migration() -> ModuleType:
+def _frame_migration() -> ModuleType:
     """The migration that added LAFA's targets to the check."""
     return _migration(_MIGRATION.with_name("5d3a8c1f7b24_a_window_can_be_built_by_lafa_s_frame.py"))
 
@@ -82,7 +82,7 @@ SUPERSET = frozenset({"P1", "P2", "P3"})
 
 class TestTheVocabularyIsClosed:
     def test_the_three_populations(self) -> None:
-        # The third is LAFA's targets (2026-11-20, protea.core.lafa_frame).
+        # The third is LAFA's targets (2026-11-20, protea.core.own_graph_frame).
         assert TARGET_POPULATIONS == ("every_protein", "superset_at_t0", "swissprot_same_sequence")
 
     def test_every_protein_is_the_default_so_no_stored_window_moves(self) -> None:
@@ -209,7 +209,7 @@ class _Queue:
         return _Rows(self.answers.pop(0))
 
 
-class TestLafasTargets:
+class TestTheReviewedSameSequenceTargets:
     START, END = uuid.uuid4(), uuid.uuid4()
 
     def _ends(self, pairs: list[tuple[str, bool]]) -> _Queue:
@@ -336,9 +336,9 @@ class TestTheRowKeepsThemApart:
         migration = _migration()
         # The check moved on with LAFA's targets, whose migration restores this text.
         assert (
-            migration.TARGET_POPULATION_CHECK == _lafa_migration().PREVIOUS_TARGET_POPULATION_CHECK
+            migration.TARGET_POPULATION_CHECK == _frame_migration().PREVIOUS_TARGET_POPULATION_CHECK
         )
-        assert _lafa_migration().TARGET_POPULATION_CHECK == model.TARGET_POPULATION_CHECK
+        assert _frame_migration().TARGET_POPULATION_CHECK == model.TARGET_POPULATION_CHECK
         quoted = ", ".join(f"'{value}'" for value in population.TARGET_POPULATIONS)
         assert model.TARGET_POPULATION_CHECK == f"target_population IN ({quoted})"
 

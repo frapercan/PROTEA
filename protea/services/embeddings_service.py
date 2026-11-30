@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -227,6 +228,16 @@ def _prediction_sets_query(session: Session) -> Any:
     )
 
 
+def _code_successor(method: Method | None) -> str | None:
+    """The current code that replaces a method's code renamed by its content, or None.
+
+    A method registered under an earlier code keeps it (a code is part of its
+    identity); :func:`protea.core.earlier_names.method_code_successor` names the code
+    that replaces it.
+    """
+    return None if method is None else earlier_names.method_code_successor(method.code)
+
+
 def list_prediction_sets_data(session: Session) -> list[dict[str, Any]]:
     """Top 100 most-recent ``PredictionSet`` rows joined with their context.
 
@@ -269,6 +280,7 @@ def list_prediction_sets_data(session: Session) -> list[dict[str, Any]]:
             "embedding_config_name": ec.model_name if ec is not None else None,
             "method_id": _id_text(ps.method_id),
             "method_code": method.code if method is not None else None,
+            "method_code_successor": _code_successor(method),
             "annotation_set_id": str(ps.annotation_set_id),
             "annotation_set_label": (
                 f"{ann.source} {ann.source_version}" if ann.source_version else ann.source
@@ -381,12 +393,12 @@ def _is_uuid(text: str) -> bool:
     return True
 
 
-# prepare_cafa_export + iter_predictions_cafa_tsv live in
-# _embeddings_cafa_helpers and are re-exported below so existing
+# prepare_three_column_export + iter_predictions_three_columns_tsv live in
+# _embeddings_three_column_helpers and are re-exported below so existing
 # router/CLI imports keep working unchanged.
-from protea.services._embeddings_cafa_helpers import (  # noqa: E402,F401
-    iter_predictions_cafa_tsv,
-    prepare_cafa_export,
+from protea.services._embeddings_three_column_helpers import (  # noqa: E402,F401
+    iter_predictions_three_columns_tsv,
+    prepare_three_column_export,
 )
 
 
@@ -497,11 +509,11 @@ __all__ = [
     "get_go_term_distribution_data",
     "get_prediction_set_data",
     "get_predictions_for_protein",
-    "iter_predictions_cafa_tsv",
+    "iter_predictions_three_columns_tsv",
     "iter_predictions_tsv",
     "list_prediction_sets_data",
     "list_proteins_in_prediction_set",
-    "prepare_cafa_export",
+    "prepare_three_column_export",
     "validate_embedding_config_body",
     "validate_predict_request",
 ]

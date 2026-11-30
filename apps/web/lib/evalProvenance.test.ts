@@ -15,9 +15,13 @@ import {
 
 describe("frameBadge", () => {
   it("maps known frames to their badge", () => {
-    expect(frameBadge("lafa").label).toBe("LAFA-frame");
-    expect(frameBadge("lafa").className).toContain("violet");
+    expect(frameBadge("parity").label).toBe("LAFA-frame");
+    expect(frameBadge("parity").className).toContain("violet");
     expect(frameBadge("internal").label).toBe("internal");
+  });
+
+  it("reads a frame stored under its earlier spelling as the frame it names now", () => {
+    expect(frameBadge("lafa")).toEqual(frameBadge("parity"));
   });
 
   it("returns the unknown state for null / undefined / unexpected values", () => {
@@ -95,7 +99,7 @@ describe("hasAnyProvenance", () => {
   });
 
   it("is true when any single field is populated", () => {
-    expect(hasAnyProvenance({ frame: "lafa" })).toBe(true);
+    expect(hasAnyProvenance({ frame: "parity" })).toBe(true);
     expect(hasAnyProvenance({ temporal_window: "FINAL_227_230" })).toBe(true);
     expect(hasAnyProvenance({ leakage_role: "test" })).toBe(true);
     expect(hasAnyProvenance({ arms_enabled: { knn: true } })).toBe(true);

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 
@@ -165,13 +166,17 @@ def job_revisions(session: Session, job_ids: list[uuid.UUID]) -> dict[str, str]:
 
 #: The reading each evaluating job was asked for. ``raw`` is the payload's
 #: default and what every run read before the field existed (ADR-D55), so a job
-#: that names none read raw.
+#: that names none read raw. A job run before the evaluation was renamed holds its
+#: earlier name (:mod:`protea.core.earlier_names`).
 _JOB_READINGS = text(
     """
     SELECT id::text AS job_id, COALESCE(payload ->> 'score_reading', 'raw') AS score_reading
     FROM job
-    WHERE id = ANY(CAST(:jobs AS uuid[])) AND operation = 'run_cafa_evaluation'
+    WHERE id = ANY(CAST(:jobs AS uuid[])) AND operation = ANY(:operations)
     """
+)
+_EVALUATION_OPERATIONS: list[str] = list(
+    earlier_names.spellings(earlier_names.OPERATIONS, "evaluate_prediction_set")
 )
 
 
@@ -179,7 +184,10 @@ def job_readings(session: Session, job_ids: list[uuid.UUID]) -> dict[str, str]:
     """job id -> the score reading its evaluation was asked for."""
     if not job_ids:
         return {}
-    rows = session.execute(_JOB_READINGS, {"jobs": [str(j) for j in job_ids]}).mappings()
+    rows = session.execute(
+        _JOB_READINGS,
+        {"jobs": [str(j) for j in job_ids], "operations": _EVALUATION_OPERATIONS},
+    ).mappings()
     return {r["job_id"]: r["score_reading"] for r in rows}
 
 
@@ -310,8 +318,9 @@ def evaluation_set_to_dict(e: EvaluationSet) -> dict[str, Any]:
         "not_codes": e.not_codes,
         # Which proteins the window may score.
         "target_population": e.target_population,
-        # Which protein-binding rule was asked for.
-        "binding_rule": e.binding_rule,
+        # Which protein-binding rule was asked for, under its current name: a window
+        # built before the renaming stores the earlier one (protea.core.earlier_names).
+        "binding_rule": earlier_names.current(earlier_names.BINDING_RULES, e.binding_rule),
         # The declared sample of its targets the window is kept to, the identity's
         # last field; None for a window over its whole population.
         "target_query_set_id": str(e.target_query_set_id) if e.target_query_set_id else None,

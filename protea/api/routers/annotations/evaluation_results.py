@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.deps import get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
-from protea.core.domain.aspect import ASPECT_CAFA_CODES
+from protea.core.domain.aspect import ASPECT_THREE_LETTER_CODES
 from protea.core.operations._evaluation_inputs import EvaluationFileUnavailable
 from protea.infrastructure.session import session_scope
 from protea.services.annotations_service import (
@@ -63,7 +63,7 @@ def download_evaluation_metrics(
         with session_scope(factory) as session:
             result, _ = get_eval_result_with_keys(session, eval_id, result_id)
             return StreamingResponse(
-                render_evaluation_metrics_tsv(result, ASPECT_CAFA_CODES),
+                render_evaluation_metrics_tsv(result, ASPECT_THREE_LETTER_CODES),
                 media_type="text/tab-separated-values",
                 headers={"Content-Disposition": f'attachment; filename="metrics_{result_id}.tsv"'},
             )

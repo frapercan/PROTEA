@@ -55,7 +55,7 @@ def render_evaluation_metrics_tsv(
 ) -> Any:
     """Yield TSV rows for the per-(setting, namespace) metrics summary.
 
-    The caller passes the aspect-codes tuple (``ASPECT_CAFA_CODES``)
+    The caller passes the aspect-codes tuple (``ASPECT_THREE_LETTER_CODES``)
     so the service stays free of the domain layer. Returns a
     generator suitable for ``StreamingResponse``.
     """

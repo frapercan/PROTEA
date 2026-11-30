@@ -6,9 +6,10 @@ Two encodings circulate in the codebase, both of them load-bearing:
   used by ``GOTerm.aspect`` in PostgreSQL and the ``go-basic.obo`` file
   itself. The ``go_term`` table CHECK constraint is on these codes.
 
-* **Three-char CAFA codes** (``"BPO"`` / ``"MFO"`` / ``"CCO"``) — the
+* **Three-letter codes** (``"BPO"`` / ``"MFO"`` / ``"CCO"``): the
   format expected by ``cafaeval`` (the upstream Fmax / AuPRC evaluator)
-  and surfaced in the UI for human readers.
+  and surfaced in the UI for human readers. They were called the CAFA
+  codes, after the evaluation that uses them, until 2026-11-30.
 
 Until this module landed, both encodings appeared as bare string literals
 in 30+ places — a textbook Primitive Obsession smell. The enum is the
@@ -26,7 +27,7 @@ Typical usage::
     aspect = Aspect.from_code(row.aspect)
 
     # Hand off to cafaeval
-    result_dict[aspect.cafa] = ...
+    result_dict[aspect.three_letter_code] = ...
 """
 
 from __future__ import annotations
@@ -57,13 +58,13 @@ class Aspect(Enum):
         return self.value
 
     @property
-    def cafa(self) -> str:
-        """Three-char CAFA code (``"BPO"`` / ``"MFO"`` / ``"CCO"``).
+    def three_letter_code(self) -> str:
+        """Three-letter code (``"BPO"`` / ``"MFO"`` / ``"CCO"``).
 
         Format expected by the upstream ``cafaeval`` package and the
         evaluation results JSON; also the canonical UI label.
         """
-        return _CODE_TO_CAFA[self.value]
+        return _CODE_TO_THREE_LETTER_CODE[self.value]
 
     @property
     def namespace(self) -> str:
@@ -71,7 +72,7 @@ class Aspect(Enum):
 
         The form ``cafaeval`` emits, so it is what its own job events carry:
         a consumer matching a panel against one of those events needs this
-        encoding and not :attr:`cafa`.
+        encoding and not :attr:`three_letter_code`.
         """
         return _CODE_TO_NAMESPACE[self.value]
 
@@ -81,12 +82,12 @@ class Aspect(Enum):
         return _CODE_TO_ASPECT[code]
 
     @classmethod
-    def from_cafa(cls, cafa: str) -> Aspect:
-        """Build an Aspect from its three-char CAFA code."""
-        return _CAFA_TO_ASPECT[cafa]
+    def from_three_letter_code(cls, three_letter_code: str) -> Aspect:
+        """Build an Aspect from its three-letter code."""
+        return _THREE_LETTER_CODE_TO_ASPECT[three_letter_code]
 
 
-_CODE_TO_CAFA: dict[str, str] = {
+_CODE_TO_THREE_LETTER_CODE: dict[str, str] = {
     "P": "BPO",
     "F": "MFO",
     "C": "CCO",
@@ -98,10 +99,10 @@ _CODE_TO_NAMESPACE: dict[str, str] = {
     "C": "cellular_component",
 }
 
-_CAFA_TO_CODE: dict[str, str] = {v: k for k, v in _CODE_TO_CAFA.items()}
+_THREE_LETTER_CODE_TO_CODE: dict[str, str] = {v: k for k, v in _CODE_TO_THREE_LETTER_CODE.items()}
 
 _CODE_TO_ASPECT: dict[str, Aspect] = {a.code: a for a in Aspect}
-_CAFA_TO_ASPECT: dict[str, Aspect] = {a.cafa: a for a in Aspect}
+_THREE_LETTER_CODE_TO_ASPECT: dict[str, Aspect] = {a.three_letter_code: a for a in Aspect}
 
 
 #: Integer encoding of the aspect used as an ad-hoc reranker feature
@@ -110,17 +111,17 @@ _CAFA_TO_ASPECT: dict[str, Aspect] = {a.cafa: a for a in Aspect}
 #: ``protea-reranker-lab`` trainer bakes into every per-category booster
 #: (``train_serve_reranker.py``:
 #: ``df["aspect_code"] = df["aspect"].map({"mfo": 0, "bpo": 1, "cco": 2})``).
-#: The lab keys on the lowercase CAFA code; PROTEA prediction rows carry the
+#: The lab keys on the lowercase three-letter code; PROTEA prediction rows carry the
 #: single-char wire code (``P`` / ``F`` / ``C``), so serve/eval must translate
 #: through the enum to land on the SAME integer the booster split on.
-_CAFA_TO_RERANKER_CODE: dict[str, int] = {"MFO": 0, "BPO": 1, "CCO": 2}
+_THREE_LETTER_CODE_TO_RERANKER_CODE: dict[str, int] = {"MFO": 0, "BPO": 1, "CCO": 2}
 
 
 def reranker_aspect_code(aspect: str | None) -> int | None:
     """Map any aspect encoding to the offline lab's ``aspect_code`` integer.
 
     Accepts the single-char wire code (``P`` / ``F`` / ``C``, as carried on
-    PROTEA prediction rows) or the three-char CAFA code in any case
+    PROTEA prediction rows) or the three-letter code in any case
     (``MFO`` / ``mfo`` / ...). Returns the lab's integer encoding
     (``mfo -> 0``, ``bpo -> 1``, ``cco -> 2``). Empty or unrecognised input
     returns ``None`` so a downstream numeric column routes it through
@@ -132,22 +133,22 @@ def reranker_aspect_code(aspect: str | None) -> int | None:
     if len(token) == 1:
         asp = _CODE_TO_ASPECT.get(token)
     else:
-        asp = _CAFA_TO_ASPECT.get(token)
+        asp = _THREE_LETTER_CODE_TO_ASPECT.get(token)
     if asp is None:
         return None
-    return _CAFA_TO_RERANKER_CODE[asp.cafa]
+    return _THREE_LETTER_CODE_TO_RERANKER_CODE[asp.three_letter_code]
 
 
 # Canonical iteration tuples — kept as module-level constants so existing
 # callers that destructure into ``for code in ASPECT_CODES`` keep working
 # without importing the enum directly.
 ASPECT_CODES: tuple[str, str, str] = tuple(a.code for a in Aspect)  # type: ignore[assignment]
-ASPECT_CAFA_CODES: tuple[str, str, str] = tuple(a.cafa for a in Aspect)  # type: ignore[assignment]
+ASPECT_THREE_LETTER_CODES: tuple[str, str, str] = tuple(a.three_letter_code for a in Aspect)  # type: ignore[assignment]
 
 
 __all__ = [
-    "ASPECT_CAFA_CODES",
     "ASPECT_CODES",
+    "ASPECT_THREE_LETTER_CODES",
     "Aspect",
     "reranker_aspect_code",
 ]

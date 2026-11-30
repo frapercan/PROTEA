@@ -110,7 +110,7 @@ def test_load_aspect_map_normalises_letter_codes(tmp_path):
     }
 
 
-def test_load_aspect_map_keeps_cafa_codes(tmp_path):
+def test_load_aspect_map_keeps_three_letter_codes(tmp_path):
     p = tmp_path / "a.tsv"
     p.write_text("GO:1\tBPO\nGO:2\tMFO\n")
     out = boot._load_aspect_map(str(p))

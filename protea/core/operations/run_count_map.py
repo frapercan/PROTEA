@@ -49,7 +49,7 @@ from pydantic import PositiveInt, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
+from protea.core import own_graph_frame
 from protea.core._cut_state import CutState, window_state
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
@@ -88,7 +88,7 @@ from protea.services import model_weights_service as weights_service
 #: How a run states every protein at t0, by the window's frame. The words are
 #: part of the method's recipe (``protea.core._cut_state.window_state``).
 RECONCILED_STATE = "the window's rules at t0, with t0's NOT terms only"
-LAFA_STATE = (
+OWN_GRAPH_STATE = (
     "named and closed under t0's own ontology as LAFA's frame states an end, each NOT term "
     "of t0 and everything under it taken out first"
 )
@@ -312,13 +312,16 @@ def register_map(
 def map_code(src: Sources, p: RunCountMapPayload) -> str:
     """The map's code, which names its weights and begins its method's.
 
-    A window of LAFA's frame states t0 its own way, so the same map over it is a
-    variant at the same cut, and a variant needs a code of its own
-    (``method_short_name``); so does a map whose donors are left out by accession,
-    whose strength is fitted for that reading. Every other map keeps the code it had.
+    A window of the own-graph frame states t0 its own way, so the same map over it
+    is a variant at the same cut, and a variant needs a code of its own
+    (``method_short_name``): ``-own``, ``-lafa`` until 2026-11-30, shorter than the
+    own annotations' ``-own-graph`` because the longest count map codes would pass
+    ADR-D58's 64 characters with it (:mod:`protea.core.earlier_names`). So does a
+    map whose donors are left out by accession, whose strength is fitted for that
+    reading. Every other map keeps the code it had.
     """
-    lafa = src.eset.truth_profile == lafa_frame.PROFILE
-    code = f"count-map-{p.label}-{src.lexicon.name}" + ("-lafa" if lafa else "")
+    own_graph = src.eset.truth_profile == own_graph_frame.PROFILE
+    code = f"count-map-{p.label}-{src.lexicon.name}" + ("-own" if own_graph else "")
     return code + ("-accession" if p.exclusion == "accession" else "")
 
 
@@ -359,7 +362,7 @@ def method_spec(src: Sources, weights: ModelWeights, p: RunCountMapPayload) -> M
                 (f"segment_families:{src.families.id}",),
             ),
         )
-    lafa = src.eset.truth_profile == lafa_frame.PROFILE
+    own_graph = src.eset.truth_profile == own_graph_frame.PROFILE
     floored = {} if p.top is not None else {"floor": FLOOR}
     return MethodSpec(
         family=Family.EXPLAINABLE_UNITS,
@@ -370,7 +373,7 @@ def method_spec(src: Sources, weights: ModelWeights, p: RunCountMapPayload) -> M
             "units": p.units,
             **scoped,
             "donors": "the photo's truth members",
-            "state": LAFA_STATE if lafa else RECONCILED_STATE,
+            "state": OWN_GRAPH_STATE if own_graph else RECONCILED_STATE,
             "exclusion": EXCLUSION[p.exclusion],
             "strength": "per aspect, the leave-group-out bits of the donors: 29 points on log m in [1e-3, 1e4], then 30 golden steps",
             "reading": "the best unit per term, floored at the base rate, NOT terms at t0 and their descendants out, roots out",

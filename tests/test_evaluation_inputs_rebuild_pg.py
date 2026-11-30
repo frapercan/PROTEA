@@ -3,7 +3,7 @@
 The window is the small cut of ``tests/helpers/native_methods.py``, its truth a parquet
 in a local store, and the prediction set stores its scores as a scored set does, one
 ``prediction_score`` row per protein. The inputs are staged by the operation's own
-staging step (``RunCafaEvaluationOperation._stage_evaluator_inputs``), so what the
+staging step (``EvaluatePredictionSetOperation._stage_evaluator_inputs``), so what the
 rebuild is compared with is what an evaluation writes, not what this test thinks it
 writes.
 
@@ -34,20 +34,23 @@ from sqlalchemy import insert, update
 from sqlalchemy.orm import Session
 
 from protea.core.evaluation import load_evaluation_data_for_set
-from protea.core.operations import run_cafa_evaluation as operation
+from protea.core.operations import evaluate_prediction_set as operation
+from protea.core.operations._evaluate_prediction_set_artifacts import write_gt
+from protea.core.operations._evaluate_prediction_set_helpers import (
+    artifacts_record,
+    eval_artifact_key,
+)
+from protea.core.operations._evaluate_prediction_set_setup import (
+    _EvalInputs,
+    _PipelineCtx,
+    terms_of_interest_record,
+    window_terms_of_interest,
+)
 from protea.core.operations._evaluation_inputs import (
     PREDICTION_FILE,
     RebuiltFileDiffers,
     recorded_files,
     store_evaluation_files,
-)
-from protea.core.operations._run_cafa_artifacts import write_gt
-from protea.core.operations._run_cafa_helpers import artifacts_record, eval_artifact_key
-from protea.core.operations._run_cafa_setup import (
-    _EvalInputs,
-    _PipelineCtx,
-    terms_of_interest_record,
-    window_terms_of_interest,
 )
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
@@ -131,12 +134,12 @@ def _stage(
         toi_go_ids=terms,
         toi_rule=rule,
     )
-    payload = operation.RunCafaEvaluationPayload(
+    payload = operation.EvaluatePredictionSetPayload(
         evaluation_set_id=str(window.id), prediction_set_id=str(set_id), score_reading=reading
     )
     ctx = _PipelineCtx(inputs=inputs, result_id=uuid.uuid4(), artifact_store=world.store)
     root.mkdir(parents=True)
-    operation.RunCafaEvaluationOperation()._stage_evaluator_inputs(
+    operation.EvaluatePredictionSetOperation()._stage_evaluator_inputs(
         session, payload, ctx, root, _quiet
     )
     # What only the run produces, standing in for cafaeval's tables.

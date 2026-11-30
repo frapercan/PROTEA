@@ -46,9 +46,9 @@ from protea.core.homology import transfer
 from protea.core.operating_point.hierarchy import RestorationCounts, restore_with_counts
 from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations._calibration_frame import CalibrationRefused, WindowSide
+from protea.core.operations._evaluate_prediction_set_artifacts import WritePredictionsContext
 from protea.core.operations._homology_transfer_inputs import sequence_lengths
 from protea.core.operations._method_score_predictions import method_rows, refuse_unless_scored
-from protea.core.operations._run_cafa_artifacts import WritePredictionsContext
 from protea.core.window_placement import identity_percent, placement_of_window
 from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
 
@@ -377,9 +377,9 @@ def undeclared_attributes(rows: RestoredRows) -> tuple[list[str], list[str]]:
 
 __all__ = [
     "AttributeReader",
-    "inherited",
     "RestoredRows",
     "donor_attributes",
+    "inherited",
     "restored",
     "restored_scores",
     "row_attributes",

@@ -24,6 +24,11 @@ from typing import Any
 import pytest
 
 from protea.core.evaluation import EvaluationData
+from protea.core.operations._evaluate_prediction_set_data_helpers import write_ground_truth_files
+from protea.core.operations._evaluate_prediction_set_helpers import (
+    artifacts_record,
+    eval_artifact_key,
+)
 from protea.core.operations._evaluation_input_rebuild import (
     REBUILT,
     RebuildSources,
@@ -38,8 +43,6 @@ from protea.core.operations._evaluation_inputs import (
     shared_input_key,
     store_evaluation_files,
 )
-from protea.core.operations._run_cafa_data_helpers import write_ground_truth_files
-from protea.core.operations._run_cafa_helpers import artifacts_record, eval_artifact_key
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 
 
@@ -144,7 +147,7 @@ class TestWhatARunStores:
 
 
 class TestTheTwoFilesNothingReadAreNotWritten:
-    def test_the_truth_staged_is_the_four_files_cafaeval_reads(self, tmp_path: Path) -> None:
+    def test_the_truth_staged_is_the_four_files_the_evaluator_reads(self, tmp_path: Path) -> None:
         data = EvaluationData(
             nk={"P1": {"GO:0000001"}},
             lk={"P2": {"GO:0000002"}},
@@ -168,14 +171,14 @@ class TestTheTwoFilesNothingReadAreNotWritten:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from protea.core.operating_point.grid import SettingEvaluation
-        from protea.core.operations import _run_cafa_eval_driver as driver
+        from protea.core.operations import _evaluate_prediction_set_driver as driver
         from tests.test_per_protein_grid_producer import _context, _nk_sink
 
         evaluation = SettingEvaluation("NK", None, None, {"BPO": {"tau": 0.25}}, _nk_sink())
         monkeypatch.setattr(driver, "evaluate_setting", lambda *_a, **_k: evaluation)
         seen: list[str] = []
 
-        driver._run_cafaeval_for_setting(
+        driver._run_evaluator_for_setting(
             setting="NK",
             pred_dir=str(tmp_path / "predictions"),
             ctx=_context(tmp_path),
@@ -183,7 +186,9 @@ class TestTheTwoFilesNothingReadAreNotWritten:
         )
 
         assert sorted(p.name for p in (tmp_path / "NK").iterdir()) == ["per_protein_grid.parquet"]
-        assert not [name for name in seen if name.startswith("run_cafa_evaluation.per_protein_w")]
+        assert not [
+            name for name in seen if name.startswith("evaluate_prediction_set.per_protein_w")
+        ]
 
 
 class TestARecordNamesWhereEachFileIs:

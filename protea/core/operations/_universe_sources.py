@@ -70,7 +70,7 @@ from protea.infrastructure.orm.models.protein.protein import Protein
 #: T1, the truth. The thirteen LAFA scores on: the eleven GO experimental codes
 #: plus ``IC`` and ``TAS``. These are the only codes that make a protein an
 #: evaluation TARGET, and the set is identical to
-#: :data:`protea.core.ia_regimes.LAFA_EVIDENCE` -- admission criterion and truth
+#: :data:`protea.core.ia_regimes.EXPERIMENTAL_EVIDENCE_CODES` -- admission criterion and truth
 #: criterion are the same set, deliberately.
 TRUTH_CODES = frozenset(EXPERIMENTAL) | {"IC", "TAS"}
 

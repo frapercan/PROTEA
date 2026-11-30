@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Measure what one setting's whole-grid per-protein artefact costs on disk.
 
-The size figure in ``_run_cafa_per_protein`` is a claim about bytes, and a
+The size figure in ``_evaluate_prediction_set_per_protein`` is a claim about bytes, and a
 claim about bytes that lives only in a comment goes stale within two pyarrow
 releases with nobody the wiser. This reproduces it.
 
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from protea.core.operations._run_cafa_per_protein import (
+from protea.core.operations._evaluate_prediction_set_per_protein import (
     GRID_SCHEMA_VERSION,
     GridArtifact,
     tau_grid_for,

@@ -1047,7 +1047,7 @@ class TestDownloadDeltaFasta:
 # ---------------------------------------------------------------------------
 
 
-class TestRunCafaEvaluation:
+class TestEvaluatePredictionSet:
     def test_success(self, client):
         c, session = client
         eval_id = uuid4()

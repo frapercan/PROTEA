@@ -37,7 +37,7 @@ from protea.core.domain.category import Category
 #: The nine panels in the project's canonical order, taken from the enums that
 #: already own the vocabulary rather than respelled here.
 PANEL_KEYS: tuple[tuple[str, str], ...] = tuple(
-    (category.code, aspect.cafa) for category in Category for aspect in Aspect
+    (category.code, aspect.three_letter_code) for category in Category for aspect in Aspect
 )
 
 #: The three aspect codes a stored GO term carries, mapped to the panel names

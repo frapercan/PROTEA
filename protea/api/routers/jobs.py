@@ -1,6 +1,7 @@
 # protea/api/routers/jobs.py
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -19,7 +20,7 @@ from protea.api.deps import (
 )
 from protea.api.rate_limit import jobs_limit, limiter
 from protea.api.roles import ROLE_ADMIN, ROLE_OPERATOR, require_role, role_of
-from protea.core import queues
+from protea.core import earlier_names, queues
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import refuse_job_request
 from protea.core.utils import utcnow
@@ -34,6 +35,8 @@ from protea.infrastructure.orm.models.job import (
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.services.jobs_service import compute_dedup_key
+
+logger = logging.getLogger(__name__)
 
 
 class JobListFilters(NamedTuple):
@@ -71,7 +74,8 @@ def _job_list_filters_dep(
         default=None,
         description=(
             "Filter by registered operation name "
-            "(e.g. ``compute_embeddings``, ``predict_go_terms``)."
+            "(e.g. ``compute_embeddings``, ``predict_go_terms``). A renamed operation's "
+            "current and earlier names both find the jobs stored under either."
         ),
     ),
     include_children: bool = Query(
@@ -224,7 +228,7 @@ class CreateJobRequest(BaseModel):
 
 # Operations that consume the per-user daily quota on POST /jobs.
 _QUOTA_GATED_OPERATIONS: frozenset[str] = frozenset(
-    {"export_research_dataset", "run_cafa_evaluation"}
+    {"export_research_dataset", "evaluate_prediction_set"}
 )
 
 
@@ -247,6 +251,35 @@ def _create_job_deps(
     return _CreateJobDeps(
         factory=factory, amqp_url=amqp_url, quota_map=quota_map, registry=registry
     )
+
+
+def _under_its_current_name(
+    registry: OperationRegistry, body: CreateJobRequest
+) -> CreateJobRequest:
+    """The request with an operation's earlier name replaced by its current one.
+
+    A renamed operation keeps its earlier name as an alias in the registry
+    (:mod:`protea.core.earlier_names`), so a caller that still names it gets the job
+    it asked for, stored, checked, counted and deduplicated under the current name,
+    which is the only name a writer writes. The earlier name logs a deprecation line.
+    """
+    current = registry.aliases().get(body.operation)
+    if current is None:
+        return body
+    logger.warning(
+        "POST /jobs named operation %r, an earlier name of %r: the job is stored under %r",
+        body.operation,
+        current,
+        current,
+    )
+    return body.model_copy(update={"operation": current})
+
+
+def _operation_spellings(registry: OperationRegistry, operation: str) -> list[str]:
+    """Every name a stored job of ``operation`` may hold: its current name and its earlier ones."""
+    aliases = registry.aliases()
+    current = aliases.get(operation, operation)
+    return [current, *sorted(old for old, new in aliases.items() if new == current)]
 
 
 def _refuse_what_the_spec_does_not_admit(
@@ -275,6 +308,26 @@ def _refuse_what_the_spec_does_not_admit(
     )
 
 
+def _quota_limit(quota_map: dict[str, int], operation: str) -> int:
+    """The daily quota of ``operation``, keyed by its current name or, logged, an earlier one.
+
+    ``PROTEA_USER_QUOTA_JSON`` is keyed by operation, and a deployment may still key a
+    renamed one by its earlier name (:mod:`protea.core.earlier_names`).
+    """
+    if operation in quota_map:
+        return quota_map[operation]
+    for old, new in earlier_names.OPERATIONS.items():
+        if new == operation and old in quota_map:
+            logger.warning(
+                "the user quota is keyed by %r, an earlier name of %r: key it by %r",
+                old,
+                operation,
+                operation,
+            )
+            return quota_map[old]
+    return 0
+
+
 def _maybe_enforce_user_quota(
     principal: ApiKey | BearerPrincipal | None,
     body: CreateJobRequest,
@@ -293,7 +346,7 @@ def _maybe_enforce_user_quota(
     user_id = _resolve_user_id(principal)
     if user_id is None:
         return
-    limit = quota_map.get(body.operation, 0)
+    limit = _quota_limit(quota_map, body.operation)
     try:
         with session_scope(factory) as quota_session:
             _enforce_quota(quota_session, user_id, body.operation, limit)
@@ -384,11 +437,12 @@ def create_job(
     registry does not know, one whose kind never gets a Job row (a message
     stage or a write), and a queue other than the one its spec names (ADR-D60,
     decision 6). Expensive operations (``export_research_dataset``,
-    ``run_cafa_evaluation``) are subject to per-user daily quota limits
+    ``evaluate_prediction_set``) are subject to per-user daily quota limits
     (FARM-AUTH.7). Admins are exempt. Duplicate POSTs (same operation + payload
     while the previous job is active) return 409 with the existing job_id
     (F-OPS-JOBS.1 dedup).
     """
+    body = _under_its_current_name(deps.registry, body)
     _refuse_what_the_spec_does_not_admit(deps.registry, body)
     _maybe_enforce_user_quota(principal, body, deps.quota_map, deps.factory)
     dedup_key = compute_dedup_key(body.operation, body.payload)
@@ -433,7 +487,8 @@ def list_jobs(
             q = q.filter(Job.status == st)
 
         if filters.operation is not None:
-            q = q.filter(Job.operation == filters.operation)
+            # A renamed operation's jobs are stored under its earlier name too.
+            q = q.filter(Job.operation.in_(_operation_spellings(registry, filters.operation)))
 
         if filters.after is not None:
             q = q.filter(Job.created_at < filters.after)

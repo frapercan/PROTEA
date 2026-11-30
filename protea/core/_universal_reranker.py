@@ -213,7 +213,7 @@ def load_universal_context(artifact_uri: str, store: Any) -> dict[str, Any]:
     shared by both the predict path
     (:class:`protea.core.operations.predict_go_terms._reranker_scorer.RerankerScorer`)
     and the evaluation-artifacts path
-    (:mod:`protea.core.operations._run_cafa_artifacts`).
+    (:mod:`protea.core.operations._evaluate_prediction_set_artifacts`).
 
     Returns ``{"categorical_codes": dict, "plm_id": str, "k_context": float}``.
 

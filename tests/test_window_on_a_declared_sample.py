@@ -44,7 +44,7 @@ from protea.core.evaluation import (
 )
 from protea.core.operations import declare_window_sample
 from protea.core.operations import generate_evaluation_set as generate
-from protea.core.operations._run_cafa_setup import window_terms_of_interest
+from protea.core.operations._evaluate_prediction_set_setup import window_terms_of_interest
 from protea.core.operations._window_on_sample import (
     BUCKETS,
     FRAME_INPUTS,
@@ -64,7 +64,7 @@ from protea.core.operations.generate_evaluation_set import (
 )
 from protea.core.operations.place_window_targets import window_targets
 from protea.core.query_population import population_of
-from protea.core.window_declarations import LAFA_FRAME
+from protea.core.window_declarations import OWN_GRAPH_FRAME
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.go_term_alias import GOTermAlias
@@ -123,11 +123,11 @@ class TestThePayloadAndTheIdentity:
             type("Corpus", (), {"source": "goa", "source_version": "194"})(),
             type("Corpus", (), {"source": "goa", "source_version": "211"})(),
         )
-        text = window_description(ends, ident, _Ask("training", LAFA_FRAME, "lafa-frame"))  # type: ignore[arg-type]
+        text = window_description(ends, ident, _Ask("training", OWN_GRAPH_FRAME, "own-graph-frame"))  # type: ignore[arg-type]
         assert f"kept to the declared sample {sample}" in text
         assert _identity_fields(uuid.uuid4(), ident)["target_query_set_id"] == str(sample)
         whole = _Identity(*(uuid.uuid4() for _ in range(5)))
-        assert "declared sample" not in window_description(ends, whole, _Ask(None, LAFA_FRAME))  # type: ignore[arg-type]
+        assert "declared sample" not in window_description(ends, whole, _Ask(None, OWN_GRAPH_FRAME))  # type: ignore[arg-type]
 
 
 class _Recorder:
@@ -240,6 +240,8 @@ class TestTheKeptTruth:
             groundtruth_sha256="9" * 64,
             stats={
                 **parent_truth.stats(),
+                # A parent built before 2026-11-30 stores the earlier names; the
+                # window kept to its sample is written under the current ones.
                 "mode": "lafa",
                 "terms_of_interest": 39028,
                 "lafa_t1_pairs_after_trim": 5432,
@@ -248,7 +250,7 @@ class TestTheKeptTruth:
         )
         sample = QuerySet(id=uuid.uuid4(), content_sha256="8" * 64)
         stats = restricted_stats(parent, kept, sample)
-        assert stats["mode"] == "lafa" and stats["terms_of_interest"] == 39028
+        assert stats["mode"] == "own_graph" and stats["terms_of_interest"] == 39028
         assert {key: stats[key] for key in kept.data.stats()} == kept.data.stats()
         assert stats["delta_proteins"] == 2 != parent_truth.stats()["delta_proteins"]
         record = stats["target_set_restriction"]
@@ -256,7 +258,7 @@ class TestTheKeptTruth:
         assert record["parent_groundtruth_sha256"] == "9" * 64
         assert (record["query_set_id"], record["query_set_sha256"]) == (str(sample.id), "8" * 64)
         assert (record["kept"], record["outside"]) == (kept.kept, kept.outside)
-        assert record["copied_keys"] == ["lafa_t1_pairs_after_trim", "population_proteins"]
+        assert record["copied_keys"] == ["own_graph_t1_pairs_after_trim", "population_proteins"]
         assert not set(record["copied_keys"]) & FRAME_INPUTS
 
     def test_another_identity_or_other_applied_rules_are_refused(self) -> None:
@@ -339,7 +341,7 @@ def _request(window: EvaluationSet, sample: QuerySet | None, **over: Any) -> dic
         "pivot_ontology_snapshot_id": str(window.pivot_snapshot_id),
         "old_native_snapshot_id": str(window.old_native_snapshot_id),
         "new_native_snapshot_id": str(window.new_native_snapshot_id),
-        "truth_rule_set": "lafa-frame",
+        "truth_rule_set": "own-graph-frame",
         "window_role": "training",
         **({"target_query_set_id": str(sample.id)} if sample is not None else {}),
         **over,
@@ -397,7 +399,7 @@ def test_a_window_on_a_sample_is_its_parents_truth_filtered(
     assert record["kept"]["nk"] + record["outside"]["nk"] == len(parent_truth.nk)
     assert record["kept"]["known"] + record["outside"]["known"] == len(parent_truth.known)
     assert "population_proteins" in record["copied_keys"]
-    assert "lafa_t1_pairs_after_trim" in record["copied_keys"]
+    assert "own_graph_t1_pairs_after_trim" in record["copied_keys"]
     assert f"kept to the declared sample {sample.id}" in (toy.description or "")
 
 
@@ -529,7 +531,7 @@ def test_every_refusal_comes_before_anything_is_written(
         "truth_profile": "own_graph",
         "toi_rule": "both_ends_trimmed",
         "not_codes": "any",
-        "binding_rule": "cafa",
+        "binding_rule": "binding_and_ancestors_t1",
         "target_population": "swissprot_same_sequence",
     }
     with pytest.raises(TargetSetRefused, match="not_codes"):

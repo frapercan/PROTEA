@@ -123,7 +123,7 @@ class TestWhatADeclarationMaySay:
     @pytest.mark.parametrize(
         "fields",
         [
-            {"rung": "term_frequency", "variant": "literal_variant", "label": "lafa_direct"},
+            {"rung": "term_frequency", "variant": "literal_variant", "label": "direct"},
             {"rung": "own_annotations", "role": "against_reference"},
             {
                 "rung": "homology_vote",
@@ -391,7 +391,8 @@ class TestTheDeclarationOnTheTwoOperations:
                 },
             }
         )
-        assert reading.startswith("rung term_frequency, literal_variant lafa_direct: result")
+        # A payload stored before 2026-11-30 names the label by its earlier name.
+        assert reading.startswith("rung term_frequency, literal_variant direct: result")
         assert ComparePairedPanelsOperation().summarize_payload(_IDS).startswith("4b8f0b48")
 
 

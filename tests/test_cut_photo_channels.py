@@ -47,7 +47,7 @@ class TestThePartition:
             assert channel_of(code, "publication", reviewed=True) in CHANNELS
 
     @pytest.mark.parametrize("code", sorted(TRUTH_CODES))
-    def test_the_lafa_codes_are_truth(self, code: str) -> None:
+    def test_the_experimental_evidence_codes_are_truth(self, code: str) -> None:
         assert channel_of(code, "publication", reviewed=False) == "truth"
 
     @pytest.mark.parametrize("code", ["ISS", "ISO", "ISA", "ISM", "IGC", "RCA", "NAS"])

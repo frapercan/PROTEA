@@ -15,7 +15,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from protea.api.cache import invalidate as _cache_invalidate
-from protea.api.routers.embeddings import router
+from protea.api.routers.embeddings import (
+    EARLIER_THREE_COLUMN_ROUTES,
+    THREE_COLUMN_ROUTE,
+    router,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +84,7 @@ def client(session):
             side_effect=lambda _: _mock_scope(session),
         ),
         patch(
-            "protea.services._embeddings_cafa_helpers.session_scope",
+            "protea.services._embeddings_three_column_helpers.session_scope",
             side_effect=lambda _: _mock_scope(session),
         ),
         patch(
@@ -1156,11 +1160,11 @@ class TestGoTermDistribution:
 
 
 # ---------------------------------------------------------------------------
-# GET /embeddings/prediction-sets/{set_id}/predictions-cafa.tsv
+# GET /embeddings/prediction-sets/{set_id}/predictions-three-columns.tsv
 # ---------------------------------------------------------------------------
 
 
-class TestDownloadPredictionsCafa:
+class TestDownloadPredictionsThreeColumns:
     """The CAFA export streams a set's stored scores, as the evaluator writes them.
 
     The reader itself is tested against Postgres (test_scored_set_storage.py,
@@ -1168,7 +1172,7 @@ class TestDownloadPredictionsCafa:
     and the endpoint's own decisions are what is pinned.
     """
 
-    _HELPERS = "protea.services._embeddings_cafa_helpers"
+    _HELPERS = "protea.services._embeddings_three_column_helpers"
 
     @staticmethod
     def _table(rows):
@@ -1182,7 +1186,9 @@ class TestDownloadPredictionsCafa:
             }
         )
 
-    def _get_cafa(self, client, session, set_id, rows, *, refuse=None, **params):
+    def _get_three_columns(
+        self, client, session, set_id, rows, *, refuse=None, route=None, **params
+    ):
         session.get.return_value = _make_prediction_set(set_id)
         seen: dict[str, object] = {}
 
@@ -1199,14 +1205,13 @@ class TestDownloadPredictionsCafa:
             patch(f"{self._HELPERS}.proteins_of", return_value={r[0] for r in rows}),
             patch(f"{self._HELPERS}.scored_table", side_effect=table),
         ):
-            resp = client.get(
-                f"/embeddings/prediction-sets/{set_id}/predictions-cafa.tsv", params=params
-            )
+            path = (route or THREE_COLUMN_ROUTE).replace("{set_id}", str(set_id))
+            resp = client.get(f"/embeddings{path}", params=params)
         return resp, seen
 
     def test_it_streams_the_stored_scores_as_written(self, client, session):
         rows = [("P12345", "GO:0003824", "0.8123"), ("P12345", "GO:0005737", "0.5000")]
-        resp, _ = self._get_cafa(client, session, uuid4(), rows)
+        resp, _ = self._get_three_columns(client, session, uuid4(), rows)
         assert resp.status_code == 200
         assert "tab-separated" in resp.headers["content-type"]
         assert resp.text == "P12345\tGO:0003824\t0.8123\nP12345\tGO:0005737\t0.5000\n"
@@ -1215,34 +1220,48 @@ class TestDownloadPredictionsCafa:
         from protea.core.scoring import MethodScoreMissing
 
         refusal = MethodScoreMissing("stores candidates without scores: score_prediction_set")
-        resp, _ = self._get_cafa(client, session, uuid4(), [], refuse=refusal)
+        resp, _ = self._get_three_columns(client, session, uuid4(), [], refuse=refusal)
         assert resp.status_code == 409
         assert "score_prediction_set" in resp.json()["detail"]
 
     def test_a_cut_is_refused_because_it_is_the_scoring_steps(self, client, session):
-        resp, _ = self._get_cafa(client, session, uuid4(), [], max_distance=0.5)
+        resp, _ = self._get_three_columns(client, session, uuid4(), [], max_distance=0.5)
         assert resp.status_code == 422
         assert "score_prediction_set" in resp.json()["detail"]
 
-    def test_cafa_not_found_returns_404(self, client, session):
+    def test_three_columns_not_found_returns_404(self, client, session):
         session.get.return_value = None
         with patch(
             "protea.api.routers.embeddings.session_scope",
             side_effect=lambda _: _mock_scope(session),
         ):
-            resp = client.get(f"/embeddings/prediction-sets/{uuid4()}/predictions-cafa.tsv")
+            resp = client.get(
+                f"/embeddings/prediction-sets/{uuid4()}/predictions-three-columns.tsv"
+            )
         assert resp.status_code == 404
 
-    def test_cafa_content_disposition(self, client, session):
-        resp, _ = self._get_cafa(client, session, uuid4(), [])
+    def test_three_columns_content_disposition(self, client, session):
+        set_id = uuid4()
+        resp, _ = self._get_three_columns(client, session, set_id, [])
         disposition = resp.headers.get("content-disposition", "")
         assert "attachment" in disposition
-        assert "cafa" in disposition
+        assert f'filename="predictions_three_columns_{set_id}.tsv"' in disposition
+
+    def test_the_earlier_route_answers_as_the_current_one(self, client, session):
+        """The route the export had until 2026-11-30 still answers, with the current name."""
+        rows = [("P12345", "GO:0003824", "0.8123")]
+        set_id = uuid4()
+        (earlier,) = EARLIER_THREE_COLUMN_ROUTES
+        old, _ = self._get_three_columns(client, session, set_id, rows, route=earlier)
+        new, _ = self._get_three_columns(client, session, set_id, rows)
+        assert old.status_code == new.status_code == 200
+        assert old.text == new.text
+        assert old.headers["content-disposition"] == new.headers["content-disposition"]
 
     def test_an_aspect_keeps_only_its_terms(self, client, session):
         session.execute.return_value = iter([("GO:0003824",)])
         rows = [("P12345", "GO:0003824", "0.8123"), ("P12345", "GO:0005737", "0.5000")]
-        resp, _ = self._get_cafa(client, session, uuid4(), rows, aspect="F")
+        resp, _ = self._get_three_columns(client, session, uuid4(), rows, aspect="F")
         assert resp.status_code == 200
         assert resp.text == "P12345\tGO:0003824\t0.8123\n"
 
@@ -1255,7 +1274,7 @@ class TestDownloadPredictionsCafa:
         with patch(
             "protea.core.evaluation.load_evaluation_data_for_set", return_value=(data, uuid4())
         ):
-            resp, seen = self._get_cafa(
+            resp, seen = self._get_three_columns(
                 client, session, uuid4(), [("P1", "GO:3", "0.5000")], eval_id=str(uuid4())
             )
         assert resp.status_code == 200

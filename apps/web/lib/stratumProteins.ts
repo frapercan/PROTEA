@@ -229,8 +229,8 @@ export function aspectWire(aspect: string): string {
   return ASPECT_WIRE[aspect.toUpperCase()] ?? aspect;
 }
 
-const ASPECT_CAFA: Record<string, string> = Object.fromEntries(
-  Object.entries(ASPECT_WIRE).map(([cafa, wire]) => [wire, cafa]),
+const ASPECT_THREE_LETTER_CODE: Record<string, string> = Object.fromEntries(
+  Object.entries(ASPECT_WIRE).map(([threeLetterCode, wire]) => [wire, threeLetterCode]),
 );
 
 /**
@@ -241,8 +241,8 @@ const ASPECT_CAFA: Record<string, string> = Object.fromEntries(
  * an aspect that renders under one name and filters under another shows an
  * empty cell where the data is fine.
  */
-export function aspectCafa(aspect: string): string {
-  return ASPECT_CAFA[aspect.toUpperCase()] ?? aspect;
+export function aspectThreeLetterCode(aspect: string): string {
+  return ASPECT_THREE_LETTER_CODE[aspect.toUpperCase()] ?? aspect;
 }
 
 /** Where the descent lives. One place, so every surface links to one URL. */
@@ -269,7 +269,7 @@ export function stratumHref(at: {
 }): string {
   const p = new URLSearchParams({
     category: at.category,
-    aspect: aspectCafa(at.aspect),
+    aspect: aspectThreeLetterCode(at.aspect),
   });
   if (at.evaluationSetId) p.set("set", at.evaluationSetId);
   if (at.length) p.set("length", at.length);

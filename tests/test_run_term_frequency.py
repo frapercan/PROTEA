@@ -95,14 +95,14 @@ def test_the_literal_variant_without_a_database() -> None:
             {
                 "evaluation_set_id": str(uuid.uuid4()),
                 "population": "experimental",
-                "variant": "lafa_direct",
+                "variant": "direct",
             }
         )
     direct = op.RunTermFrequencyPayload.model_validate(
         {
             "evaluation_set_id": str(uuid.uuid4()),
             "population": "reviewed_experimental",
-            "variant": "lafa_direct",
+            "variant": "direct",
         }
     )
     recipe = op.RunTermFrequencyPayload.model_validate(
@@ -112,15 +112,15 @@ def test_the_literal_variant_without_a_database() -> None:
             "variant": "propagated",
         }
     )
-    assert op.method_code(direct) == "term-frequency-lafa-direct"
+    assert op.method_code(direct) == "term-frequency-direct-reviewed-experimental"
     assert op.method_code(recipe) == "term-frequency-propagated-experimental"
 
 
 @pytest.mark.integration
-def test_the_literal_is_lafas_naive_on_the_reviewed_experimental_rows(
+def test_the_literal_is_the_reference_naive_on_the_reviewed_experimental_rows(
     pg: Session, world: World
 ) -> None:
-    result = _run(pg, world, "lafa_direct")
+    result = _run(pg, world, "direct")
     scores = _scores(pg, result["prediction_set_id"], world)
     vector = {"GO:0000001": 2 / 3, "GO:0000002": 2 / 3, "GO:0000006": 1.0, "GO:0000004": 1.0}
     assert set(scores) == {"T1", "T2", "T3"}
@@ -144,7 +144,7 @@ def test_the_literal_is_lafas_naive_on_the_reviewed_experimental_rows(
     }
     assert evidence["rows"] == 4
     method_identity(whole_row(pg, pset.id))
-    again = _run(pg, world, "lafa_direct")
+    again = _run(pg, world, "direct")
     assert again == {"prediction_set_id": result["prediction_set_id"], "skipped": True}
 
 
@@ -192,7 +192,7 @@ def test_a_window_with_a_declared_sample_is_read_on_it(pg: Session, world: World
         pg.add(QuerySetEntry(query_set_id=sample.id, accession=accession, sequence_id=sequence.id))
     world.window.target_query_set_id = sample.id
     pg.commit()
-    result = _run(pg, world, "lafa_direct")
+    result = _run(pg, world, "direct")
     pset = pg.get(PredictionSet, uuid.UUID(result["prediction_set_id"]))
     assert set(_scores(pg, result["prediction_set_id"], world)) == {"T1", "T3"}
     assert pset.query_set_id == sample.id and "query_population" not in pset.meta
@@ -204,4 +204,4 @@ def test_a_window_of_another_frame_is_refused(pg: Session, world: World) -> None
     world.window.truth_profile = "projected"
     pg.commit()
     with pytest.raises(op.TermFrequencyRefused, match="LAFA's frame"):
-        _run(pg, world, "lafa_direct")
+        _run(pg, world, "direct")

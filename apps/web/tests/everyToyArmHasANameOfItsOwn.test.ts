@@ -26,7 +26,7 @@ describe("the nineteen arms of the toy's first reading", () => {
 
   it("name a method's arm by the method, who could donate and through which channels", () => {
     expect(labels).toEqual([
-      "term-frequency-lafa-direct",
+      "term-frequency-direct-reviewed-experimental",
       "term-frequency-propagated-reviewed-experimental",
       "own annotations",
       "own-annotations-recipe-channels",

@@ -262,12 +262,12 @@ def test_the_count_maps_set_names_a_declared_sample_and_the_seal_reads_it(
     method_identity(dict(pg.execute(_WHOLE_ROW, {"p": pset.id}).mappings().one()))
 
 
-def test_the_map_over_a_lafa_window_is_another_method_with_a_code_of_its_own() -> None:
-    """A window of LAFA's frame states t0 its own way: a variant at the same cut.
+def test_the_map_over_an_own_graph_window_is_another_method_with_a_code_of_its_own() -> None:
+    """A window of the own-graph frame states t0 its own way: a variant at the same cut.
 
     The reconciled map keeps its code and its recipe, so its method keeps its id;
-    the LAFA one gets ``-lafa`` in its code, which names its method and its
-    weights alike (the store keeps short names unique).
+    the own-graph one gets ``-own`` in its code (``-lafa`` until 2026-11-30), which
+    names its method and its weights alike (the store keeps short names unique).
     """
     photo = SimpleNamespace(
         id=uuid.uuid4(),
@@ -286,9 +286,9 @@ def test_the_map_over_a_lafa_window_is_another_method_with_a_code_of_its_own() -
         return op.Sources(SimpleNamespace(truth_profile=profile), photo, bank, lexicon)  # type: ignore[arg-type]
 
     reconciled = op.method_spec(sources("as_closed"), weights, p)  # type: ignore[arg-type]
-    lafa = op.method_spec(sources("own_graph"), weights, p)  # type: ignore[arg-type]
+    own_graph = op.method_spec(sources("own_graph"), weights, p)  # type: ignore[arg-type]
     assert op.map_code(sources("as_closed"), p) == "count-map-themes-lexico-test"
-    assert op.map_code(sources("own_graph"), p) == "count-map-themes-lexico-test-lafa"
+    assert op.map_code(sources("own_graph"), p) == "count-map-themes-lexico-test-own"
     assert reconciled.recipe["state"] == "the window's rules at t0, with t0's NOT terms only"
-    assert lafa.recipe["state"] == op.LAFA_STATE
-    assert lafa.method_id != reconciled.method_id
+    assert own_graph.recipe["state"] == op.OWN_GRAPH_STATE
+    assert own_graph.method_id != reconciled.method_id
