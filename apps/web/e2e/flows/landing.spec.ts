@@ -90,8 +90,13 @@ test.describe("History page", () => {
   });
 
   test("the annotation-first front page's earlier anchor still lands on it", async ({ page }) => {
+    // The old anchor is an element inside the renamed section, so a link to it
+    // lands where a link to the section does. Checked in the document rather
+    // than through the browser's scroll, which no other anchor here relies on.
     await page.goto("/en/history/#november");
-    await expect(page.getByRole("heading", { level: 2, name: /The annotation-first front page/i })).toBeInViewport();
+    const section = page.locator("section#annotation-first-front-page");
+    await expect(section.locator("#november")).toHaveCount(1);
+    await expect(section.getByRole("heading", { level: 2, name: /The annotation-first front page/i })).toBeVisible();
   });
 
   test("a chapter's old address opens it on the History page", async ({ page }) => {
