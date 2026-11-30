@@ -13,9 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_DOCKERFILES = sorted(
-    p for p in (ROOT / "apps").glob("*/Dockerfile") if p.parent.name != "web"
-)
+APP_DOCKERFILES = sorted(p for p in (ROOT / "apps").glob("*/Dockerfile") if p.parent.name != "web")
 PLATFORM_LICENCES = "Unlicense AND GPL-3.0-or-later AND LicenseRef-Cambrian-Open-License-Agreement"
 
 
@@ -65,3 +63,20 @@ def test_the_sparse_search_notice_says_derived_results_are_non_commercial() -> N
     assert "https://creativecommons.org/licenses/by-nc-sa/4.0/" in notice
     assert "non-commercial research" in notice
     assert notice.isascii()
+
+
+def test_the_platform_image_carries_the_cambrian_agreement_and_points_to_it() -> None:
+    """esm 3.2.1.post1 ships only a table of licences, so the agreement's text is copied
+    into the image beside the package's own licence file, and NOTICE names both."""
+    assert "COPY licences/ ./licences/" in (ROOT / "Dockerfile").read_text()
+    agreement = (ROOT / "licences" / "cambrian-open-license-agreement.txt").read_text()
+    assert agreement.startswith("EvolutionaryScale Cambrian Open License Agreement\n")
+    assert "Built with ESM" in agreement and "Severability." in agreement
+    package = (ROOT / "licences" / "esm-3.2.1.post1-LICENSE.md").read_text()
+    assert "Cambrian Open License Agreement" in package
+    notice = (ROOT / "NOTICE").read_text()
+    for name in (
+        "licences/cambrian-open-license-agreement.txt",
+        "licences/esm-3.2.1.post1-LICENSE.md",
+    ):
+        assert name in notice
