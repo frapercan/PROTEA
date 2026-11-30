@@ -1,7 +1,7 @@
 """What a window declares, without the operation: roles, rules and the frame helper.
 
 ADR-D60 decision 1: frames are windows with a role (``training``,
-``validation`` or ``test_spent``) and declared truth rules, stored with each
+``validation`` or ``held_out_test``) and declared truth rules, stored with each
 window. Pinned here, without a database and without the operation:
 
 * THE ROLES. :data:`WINDOW_ROLES`, the model's CHECK and the column width
@@ -72,7 +72,7 @@ def _quoted(sql: str) -> list[str]:
 
 class TestTheRoles:
     def test_the_vocabulary_is_d40s_two_and_d60s_three(self) -> None:
-        assert WINDOW_ROLES == ("valid", "test", "training", "validation", "test_spent")
+        assert WINDOW_ROLES == ("valid", "test", "training", "validation", "held_out_test")
 
     def test_the_check_lists_the_same_five(self) -> None:
         # The model spells the list out so it imports nothing from core. This

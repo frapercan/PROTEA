@@ -359,7 +359,8 @@ Data model
    - ``window_role``: ADR-D40's ``valid`` and ``test``, and the three roles of a
      frame, ``training`` (its gains may be fitted on), ``validation`` (a method
      instance is selected and read on it, never fitted on it) and
-     ``test_spent`` (a test window whose single read has happened).
+     ``held_out_test`` (the held-out test, on which only the final frozen method
+     is evaluated, once, by the author's word).
    - ``truth_rules``: the rules the build applied, as ``profile``,
      ``toi_rule``, ``not_codes`` and ``closure``. They are read from the path
      the build took and the graphs it resolved, never copied from the payload:
@@ -383,6 +384,17 @@ Data model
    Fmax, precision, recall, τ (threshold), and coverage. Created by
    ``run_cafa_evaluation``. Multiple ``EvaluationResult`` rows can exist per
    ``EvaluationSet``, one per (prediction\_set, run).
+
+   Each result carries the leakage role of ADR-D40: ``select`` (it may feed a
+   selection), ``test`` (a report-once measurement) or ``probe`` (exploratory).
+   A request that names none takes it from the window's role: ``training``,
+   ``validation`` and ``valid`` give ``select``; ``test`` and ``held_out_test``
+   give ``test``. A result on a ``held_out_test`` window is always ``test``, and
+   a request for another role is refused before anything is scored. A ``test``
+   result feeds no fit and no selection: ``declare_operating_threshold`` refuses
+   it, and so does a ``compare_paired_panels`` whose ladder declaration has an
+   adoption role. A comparison that decides nothing reads it, which is how the
+   held-out test is reported.
 
 See :doc:`../reference/infrastructure` for the full ORM schema.
 

@@ -15,9 +15,13 @@
 #                          record lexicon/NAME/pilot-<run>.json projects the whole cut's hours
 #                          and groups the shards into ranges of at most JOB_MINUTES of work
 #   manifest PARITY_JSON [cut]
-#                          writes lexicon/NAME/lexicon-bank.json (exit 3 when refused): both
+#                          writes lexicon/NAME/lexicon-bank.json (exit 3 when refused, 1 when
+#                          the pass exits 0 without a manifest that can be read): both
 #                          passes, or the cut alone for a population only the segment encoder
 #                          reads; a complete bank ends with the line LEXICON_BANK_COMPLETE
+#
+# The log names each pass's outcome in words (done, complete, refused, stopped for time or
+# failed); LEXICON_<MODE>_EXIT gives the job's exit.
 #
 # Triton builds a small launcher with the interpreter's headers the first time a kernel runs;
 # the cluster's uv-managed Python ships them. Resources go on the sbatch line:
@@ -42,6 +46,10 @@ RUN=${SLURM_JOB_ID:-$$}
 # The pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-6600}
 lexbank() { "$PY" -m protea.core.lexicon_bank.build "$@"; }
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
+MANIFEST=$BANK/lexicon/$NAME/lexicon-bank.json
 log "start $MODE, lexicon $NAME, code $REV on $(hostname)"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
@@ -61,14 +69,24 @@ case "$MODE" in
       *) log "REFUSED: a bank holds both passes or the cut alone, not $2"; exit 2 ;;
     esac
     lexbank manifest --bank "$BANK" --name "$NAME" --lexicon-sha256 "$LEX_SHA" \
-      --parity "${1:?parity json}" --passes "${passes[@]}" --revision "$REV"; rc=$?
-    if [ "$rc" = 0 ]; then
-      log "LEXICON_BANK_COMPLETE $NAME sha256 $(sha256sum "$BANK/lexicon/$NAME/lexicon-bank.json" | cut -d' ' -f1)"
-    fi ;;
+      --parity "${1:?parity json}" --passes "${passes[@]}" --revision "$REV"; rc=$? ;;
   *) log "REFUSED: unknown mode $MODE"; rc=2 ;;
 esac
 set -e
-log "$MODE exit $rc in $(( $(date +%s) - t )) s (0 done, 2 refused, 3 manifest refused, 4 stopped for time)"
+case "$MODE:$rc" in
+  *:2) said="refused" ;;
+  manifest:*) said=$(manifest_status "$rc" "$MANIFEST") ;;
+  *:0) said="done" ;;
+  *:4) said="stopped for time" ;;
+  *) said="failed" ;;
+esac
+log "$MODE exit $rc in $(( $(date +%s) - t )) s ($said)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+if [ "$rc" -eq 0 ]; then case $said in refused) rc=3 ;; failed) rc=1 ;; esac; fi
 log "LEXICON_${MODE^^}_EXIT $rc"
+# A complete bank's success line comes last.
+if [ "$MODE" = manifest ] && [ "$rc" -eq 0 ]; then
+  log "LEXICON_BANK_COMPLETE $NAME sha256 $(sha256sum "$MANIFEST" | cut -d' ' -f1)"
+fi
 exit "$rc"

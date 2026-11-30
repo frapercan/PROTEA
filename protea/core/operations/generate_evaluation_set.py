@@ -685,16 +685,17 @@ class GenerateEvaluationSetOperation:
         No-op unless a ``window_role`` is supplied and differs from the
         current one. Metadata only: the delta is never recomputed.
 
-        A spent test stays spent: a window marked ``test_spent`` is refused any
-        other role, because its truth was read once and no later rebind can make
-        it unread (ADR-D60, decision 5).
+        A held-out test stays held out: a window marked ``held_out_test`` is
+        refused any other role, because only the final frozen method is evaluated
+        on it, once, and a rebind could hand it to fitting or selection (ADR-D60,
+        decision 5).
         """
         if window_role is None or existing.window_role == window_role:
             return
-        if existing.window_role == "test_spent":
+        if existing.window_role == "held_out_test":
             raise ValueError(
-                f"evaluation set {existing.id} is a spent test (window_role 'test_spent'); "
-                f"it cannot be re-designated as {window_role!r}"
+                f"evaluation set {existing.id} is a held-out test (window_role "
+                f"'held_out_test'); it cannot be re-designated as {window_role!r}"
             )
         existing.window_role = window_role
         session.flush()

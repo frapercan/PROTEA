@@ -19,7 +19,10 @@
 # the lines of each of the filter's alternatives counted as they passed (for 2022_03,
 # 53,625,855 entries and as many sequences, the release note's count, to check before the
 # parts go), the seconds, the code's revision and the host. The success line is
-# UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten.
+# UNIREF50_LINES_EXTRACTED; LINES already there is never rewritten. The log names the
+# extract's outcome in one word (done, refused or failed), and the success line is printed,
+# last, only when every step exited 0; otherwise the job exits with the failing step's code
+# (1 when a step of the stream failed or the md5 is not the release's).
 #
 # Every PROGRESS_SECONDS (300) the bytes read from the parts and written to LINES are logged
 # with their rate, so a job its limit stops still says how far it went, and the next limit
@@ -74,7 +77,8 @@ rc=0
 uniref50_stream extract "$UNIREF" "$UNIREF_MD5" "$LINES.stream-md5" "$INNER" "$XML" "$FILTER" \
   "$LINES.partial" "$LINES" || rc=$?
 seconds=$(( $(date +%s) - t ))
-log "extract exit $rc in $seconds s (0 extracted, 1 the stream failed or is not the release's)"
+case $rc in 0) said="done" ;; 2) said="refused" ;; *) said="failed" ;; esac
+log "extract exit $rc in $seconds s ($said)"
 if [ "$rc" != 0 ]; then
   rm -f "${SIDE[@]}"
   [ ! -e "$LINES.partial" ] || log "$LINES.partial kept, not used"
