@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useToast } from "@/components/Toast";
 import { SkeletonTableRow } from "@/components/Skeleton";
+import { RunReceipt } from "@/components/RunReceipt";
 import {
   getPredictionSet,
   getPredictionSetProteins,
@@ -873,6 +874,9 @@ const tToast = useTranslations("toasts");
             <p className="text-xs text-slate-600 mt-0.5">k = {limitPerEntry}</p>
           )}
         </div>
+        {/* What the set was produced with: the model or the method, the depth, the
+          donors and their release. A set the annotate tool made is read here. */}
+        <RunReceipt predictionSetId={setId} />
         {setLoaded && countsProvisional ? (
           <p className="text-xs text-amber-800" data-testid="set-provisional-notice">
             {PROVISIONAL_NOTE}

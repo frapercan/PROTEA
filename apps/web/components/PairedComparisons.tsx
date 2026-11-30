@@ -6,47 +6,44 @@
 // paired bootstrap over proteins (compare_paired_panels, read from its job). A
 // cell where either side's headline peaks at an edge of the threshold grid is
 // marked, since no verdict is read from an edge (ADR-D55).
+//
+// Each row says what its comparison is before its numbers: the rung of the
+// literature ladder it was declared to belong to, how its intervals hold (each
+// cell alone, or the nine together with a wider level per cell), and, when the
+// arms were read at declared thresholds, the weights that declared them. The
+// comparisons are read once by the window page, which hands the same list to the
+// panel above; the arms are the window summary's, named as the panel names them.
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { baseUrl } from "@/lib/api";
-import { edgeMark, headlineMaximum, type Maximum } from "@/lib/headlineMaximum";
+import { LadderDeclarationChip } from "@/components/LadderDeclarationChip";
+import { edgeMark } from "@/lib/headlineMaximum";
 import {
-  armLabel,
   baselinesOf,
   deltaText,
+  intervalFamily,
   panelNote,
+  percent,
   verdictTone,
-  type Arm,
   type PairedComparison,
 } from "@/lib/pairedComparison";
+import { ARM_SEPARATOR, armLabel, type SummaryResult } from "@/lib/windowPanel";
 
 const CATEGORIES = ["NK", "LK", "PK"] as const;
 const NAMESPACES = ["BPO", "MFO", "CCO"] as const;
 
-/** What this section reads of a window's result. */
-export type ComparedResult = {
-  id: string;
-  prediction_set_id: string;
-  score_reading: string | null;
-  arm?: Arm | null;
-  results: Record<string, unknown>;
-};
-
-type Cell = { maxima?: Record<string, Maximum | undefined> };
-
-function cellOf(r: ComparedResult | undefined, cat: string, ns: string): Cell | undefined {
-  const setting = r?.results?.[cat] as Record<string, Cell> | undefined;
-  return setting?.[ns];
+/** A result as the baseline picker names it: its arm, its reading and its id. */
+function resultLabel(r: SummaryResult | undefined, id: string): string {
+  if (!r) return id.slice(0, 8);
+  const reading = r.arm.reading === "percentile_rank" ? "percentile" : r.arm.reading;
+  return [armLabel(r), reading, r.id.slice(0, 8)].filter(Boolean).join(ARM_SEPARATOR);
 }
 
-function resultLabel(r: ComparedResult | undefined, id: string): string {
-  if (!r) return id.slice(0, 8);
-  const reading = r.score_reading === "percentile_rank" ? "percentile" : (r.score_reading ?? "");
-  return [armLabel(r.arm) ?? r.prediction_set_id.slice(0, 8), reading, r.id.slice(0, 8)]
-    .filter(Boolean)
-    .join(" · ");
+/** The mark beside a figure when either side's headline sits at an edge of the grid. */
+function edgeOf(r: SummaryResult | undefined, cell: string): string {
+  const found = r?.cells[cell];
+  return found?.tau != null ? edgeMark({ tau: found.tau, edge: found.edge === "top" || found.edge === "bottom" ? found.edge : null }) : "";
 }
 
 const TONE = {
@@ -55,44 +52,64 @@ const TONE = {
   unresolved: "text-slate-500",
 } as const;
 
+/** How a comparison's intervals hold, in the reader's language. */
+function IntervalLine({ comparison }: { comparison: PairedComparison }) {
+  const t = useTranslations("evaluation.paired");
+  const family = intervalFamily(comparison);
+  const text =
+    family.kind === "simultaneous"
+      ? t("intervals.simultaneous", {
+          joint: family.joint != null ? percent(family.joint) : "?",
+          cells: family.cells,
+          perCell: family.perCell != null ? percent(family.perCell) : "?",
+          method: family.method,
+        })
+      : t("intervals.perPanel", {
+          level: family.level != null ? percent(family.level) : "?",
+          method: family.method || "?",
+        });
+  return <span className="block text-[10px] text-slate-500">{text}</span>;
+}
+
+/** The weights each arm was read at, when the comparison read declared thresholds. */
+function DeclaredThresholds({ comparison, locale }: { comparison: PairedComparison; locale: string }) {
+  const t = useTranslations("evaluation.paired");
+  const ids = [comparison.declared_threshold_id, comparison.baseline_declared_threshold_id];
+  if (!ids[0] || !ids[1]) return null;
+  const link = (id: string) => {
+    const weights = comparison.model_weights?.[id];
+    return (
+      <Link href={`/${locale}/instrument/weights#${id}`} className="font-mono text-blue-700 hover:underline" title={id}>
+        {weights ? `${weights.kind} ${weights.sha256.slice(0, 8)}` : id.slice(0, 8)}
+      </Link>
+    );
+  };
+  return (
+    <span className="block text-[10px] text-slate-500">
+      {t.rich("thresholds", { arm: () => link(ids[0] as string), baseline: () => link(ids[1] as string) })}
+    </span>
+  );
+}
+
 export default function PairedComparisons({
-  evaluationSetId,
   results,
+  comparisons,
   locale,
 }: {
-  evaluationSetId: string;
-  results: ComparedResult[];
+  /** The window's results, as its summary reads them. */
+  results: SummaryResult[];
+  /** The window's comparisons: null while they are read, "failed" if they could not be. */
+  comparisons: PairedComparison[] | null | "failed";
   locale: string;
 }) {
   const t = useTranslations("evaluation");
-  const [comparisons, setComparisons] = useState<PairedComparison[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<string>("");
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${baseUrl()}/annotations/evaluation-sets/${evaluationSetId}/paired-comparisons`, {
-      cache: "no-store",
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<PairedComparison[]>;
-      })
-      .then((rows) => {
-        if (!cancelled) setComparisons(rows);
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [evaluationSetId]);
+  const listed = useMemo(() => (Array.isArray(comparisons) ? comparisons : []), [comparisons]);
 
   const byId = useMemo(() => new Map(results.map((r) => [r.id, r])), [results]);
-  const baselines = useMemo(() => baselinesOf(comparisons ?? []), [comparisons]);
+  const baselines = useMemo(() => baselinesOf(listed), [listed]);
   const chosen = baseline || baselines[0] || "";
-  const rows = (comparisons ?? []).filter((c) => c.baseline_evaluation_result_id === chosen);
+  const rows = listed.filter((c) => c.baseline_evaluation_result_id === chosen);
 
   return (
     <section className="mt-6 rounded-lg border bg-white shadow-sm" id="paired-comparisons">
@@ -101,8 +118,8 @@ export default function PairedComparisons({
           {t("pairedTitle")}
         </h2>
       </header>
-      {error ? (
-        <p className="px-4 py-3 text-xs text-rose-600">{error}</p>
+      {comparisons === "failed" ? (
+        <p className="px-4 py-3 text-xs text-rose-600">{t("pairedFailed")}</p>
       ) : comparisons === null ? null : baselines.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-slate-600">{t("pairedNone")}</p>
       ) : (
@@ -116,7 +133,7 @@ export default function PairedComparisons({
               id="paired-baseline"
               value={chosen}
               onChange={(e) => setBaseline(e.target.value)}
-              className="rounded-md border bg-white px-2 py-1 font-mono text-xs text-slate-700"
+              className="max-w-full rounded-md border bg-white px-2 py-1 font-mono text-xs text-slate-700"
             >
               {baselines.map((b) => (
                 <option key={b} value={b}>
@@ -129,7 +146,7 @@ export default function PairedComparisons({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b bg-slate-50 font-semibold uppercase tracking-wide text-slate-600">
-                  <th className="px-3 py-2 text-left">arm</th>
+                  <th className="px-3 py-2 text-left">{t("paired.arm")}</th>
                   {CATEGORIES.flatMap((cat) =>
                     NAMESPACES.map((ns) => (
                       <th key={`${cat}-${ns}`} className="px-2 py-2 text-right">
@@ -144,35 +161,37 @@ export default function PairedComparisons({
                   const arm = byId.get(c.evaluation_result_id);
                   const base = byId.get(c.baseline_evaluation_result_id);
                   return (
-                    <tr key={c.job_id} className="border-b text-slate-700">
-                      <td className="px-3 py-2 font-mono">
-                        <div className="flex flex-col gap-0.5">
-                          <span>{resultLabel(arm, c.evaluation_result_id)}</span>
+                    <tr key={c.job_id} className="border-b align-top text-slate-700">
+                      <td className="min-w-[16rem] px-3 py-2">
+                        <div className="flex flex-col items-start gap-1">
+                          <LadderDeclarationChip comparison={c} />
+                          <span className="font-mono">{resultLabel(arm, c.evaluation_result_id)}</span>
+                          <IntervalLine comparison={c} />
+                          <DeclaredThresholds comparison={c} locale={locale} />
                           <Link
                             href={`/${locale}/instrument/jobs/${c.job_id}`}
-                            className="text-[10px] text-blue-600 hover:underline"
+                            className="font-mono text-[10px] text-blue-600 hover:underline"
                             title={c.job_id}
                           >
-                            job {c.job_id.slice(0, 8)}
+                            {t("paired.job", { job: c.job_id.slice(0, 8) })}
                           </Link>
                         </div>
                       </td>
                       {CATEGORIES.flatMap((cat) =>
                         NAMESPACES.map((ns) => {
-                          const panel = c.panels[`${cat}:${ns}`];
+                          const cell = `${cat}:${ns}`;
+                          const panel = c.panels[cell];
                           if (!panel) {
                             return (
-                              <td key={`${c.job_id}-${cat}-${ns}`} className="px-2 py-2 text-right">
+                              <td key={`${c.job_id}-${cell}`} className="px-2 py-2 text-right">
                                 {"—"}
                               </td>
                             );
                           }
-                          const edge =
-                            edgeMark(headlineMaximum(cellOf(arm, cat, ns) ?? {})) ||
-                            edgeMark(headlineMaximum(cellOf(base, cat, ns) ?? {}));
+                          const edge = edgeOf(arm, cell) || edgeOf(base, cell);
                           return (
                             <td
-                              key={`${c.job_id}-${cat}-${ns}`}
+                              key={`${c.job_id}-${cell}`}
                               className={`px-2 py-2 text-right font-mono tabular-nums ${TONE[verdictTone(panel)]}`}
                               title={panelNote(panel, c)}
                             >
