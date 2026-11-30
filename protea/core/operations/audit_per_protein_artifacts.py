@@ -152,11 +152,12 @@ def _probe(store: Any, result_id: str, settings: list[str]) -> dict[str, str]:
     """One result's settings, each labelled by what it actually holds.
 
     Four states, and they are not three plus a remainder. ``grid`` means the
-    consumer can read it. ``both`` means the same, and additionally that
-    ``stratify_evaluation`` still works, which is the state a correct producer
-    leaves behind. ``legacy`` is the population this whole change exists for:
-    the consumer raises on it by name. ``absent`` is a setting the evaluation
-    never scored, which is normal and must not be counted as a rejection.
+    consumer can read it, and is the state a producer leaves behind since
+    2026-11-30, when the single-threshold table stopped being written. ``both``
+    means the same, and is the state a producer left before then. ``legacy`` is
+    the population this whole change exists for: the consumer raises on it by
+    name. ``absent`` is a setting the evaluation never scored, which is normal
+    and must not be counted as a rejection.
     """
     out: dict[str, str] = {}
     rid = uuid.UUID(result_id)
