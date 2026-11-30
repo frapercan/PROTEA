@@ -75,8 +75,8 @@ def _restatements(source: str) -> list[str]:
 
 class TestTheMarkItself:
     def test_the_mark_does_not_move(self) -> None:
-        # The test it guards was read once and is spent; moving the mark would
-        # let the universe read the window that read used.
+        # The test it guards is the held-out test; moving the mark would let the
+        # universe read the window held out for the final frozen method.
         assert MARK_RELEASE == 227
         assert UNIPROT_CEILING == "2025_04"
 

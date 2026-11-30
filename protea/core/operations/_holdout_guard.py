@@ -50,7 +50,7 @@ class Claim(NamedTuple):
         if self.waiver == HOLDOUT_WAIVER and self.declaration == PROSPECTIVE_DECLARATION:
             raise ValueError(
                 "both the holdout waiver and the prospective declaration were claimed for "
-                "one window. They are different claims: the waiver spends the single pass "
+                "one window. They are different claims: the waiver claims the single pass "
                 "on the held-back band, the declaration asserts the band begins after it. "
                 "Pass exactly one, because the guard would check the waiver and ignore the "
                 "declaration, and a window that straddles the band would then pass under a "

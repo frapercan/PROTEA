@@ -697,12 +697,12 @@ suffers. A window's thinning depends on which side of 2022-07 it sits.
 pivot** ``releases/2025-07-22``, 13,4 % of them in MFO; against the prospective
 band's ``releases/2026-01-23`` it is 13,3 %, and 14,0 % in MFO. That gap is
 larger than anything between the training windows and the validation window,
-it is closed because rebuilding a held-out window on another pivot would spend
-a pass that is spent, and it applies to any future confirmation window for a
-model cut at 211, whose axis is 2022's for good. The manifest records each
-window's survival against the pivot per aspect, three numbers a window, so the
-asymmetry is a covariate a declared ablation can weigh or exclude on rather
-than a bias nobody can see.
+it is closed because rebuilding a held-out window on another pivot would touch
+the window held out for the final frozen method, and it applies to any future
+confirmation window for a model cut at 211, whose axis is 2022's for good. The
+manifest records each window's survival against the pivot per aspect, three
+numbers a window, so the asymmetry is a covariate a declared ablation can weigh
+or exclude on rather than a bias nobody can see.
 
 The neighbourhood is declared in the manifest
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

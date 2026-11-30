@@ -508,13 +508,14 @@ HOLDOUT_BAND_END = "v230"
 #: it is one single band. What :data:`HOLDOUT_WAIVER` protects is looking at
 #: the same held-out data twice -- look, tune, look again -- which is the
 #: failure that cost 594 results on 2026-08-27. A band that does not overlap
-#: anything already scored cannot be that failure, and refusing it would mean
-#: the platform can never report on data newer than the one band it already
-#: spent, which is the opposite of what a prospective test is for.
+#: the holdout cannot be that failure, and refusing it would mean the platform
+#: can never report on data newer than the holdout, which is the opposite of
+#: what a prospective test is for.
 #:
 #: So this is a second sentence and not a second use of the first. Reusing
 #: ``HOLDOUT_WAIVER`` here would make the record false: that sentence says of
-#: itself that it is the single pass, and it is already written on a row.
+#: itself that it is the single pass on the holdout, and a band beyond the
+#: holdout is not that pass.
 #:
 #: It is honoured ONLY for a window that begins at or after
 #: :data:`HOLDOUT_BAND_END`. A window that starts earlier and ends later
@@ -546,14 +547,14 @@ def refuse_unless_beyond_the_holdout_band(
         )
     if start_published < band_end:
         raise HoldoutTouchedError(
-            f"{context}: this window begins {start_published.isoformat()}, before the spent "
+            f"{context}: this window begins {start_published.isoformat()}, before the "
             f"holdout band ends ({HOLDOUT_BAND_END}, {band_end.isoformat()}), so it "
-            f"STRADDLES the band whose single pass is already written on evaluation_set "
-            f"cb46395a. That is the shape of the 220 -> 230 windows deleted on 2026-08-27: "
+            f"STRADDLES the band held out for the final frozen method (evaluation_set "
+            f"cb46395a). That is the shape of the 220 -> 230 windows deleted on 2026-08-27: "
             f"the union of a window used for selection and the one held back. The "
             f"prospective declaration is for a band that begins at or after "
-            f"{HOLDOUT_BAND_END}; this one has to be narrowed, or it is a second look at "
-            f"the holdout under another name."
+            f"{HOLDOUT_BAND_END}; this one has to be narrowed, or it reads the holdout "
+            f"under another name."
         )
 
 

@@ -60,7 +60,7 @@ class TestTheTwoSentencesAreDifferent:
 
 
 class TestWhatTheDeclarationLetsThrough:
-    def test_a_band_beginning_at_the_spent_band_s_end_passes(self) -> None:
+    def test_a_band_beginning_at_the_holdout_band_s_end_passes(self) -> None:
         assert_window_may_inform(
             V235, start_published=BAND_END, declaration=PROSPECTIVE_DECLARATION
         )
@@ -76,7 +76,7 @@ class TestWhatTheDeclarationLetsThrough:
 
 
 class TestTheStraddleIsRefusedByName:
-    def test_a_window_spanning_the_spent_band_is_refused(self) -> None:
+    def test_a_window_spanning_the_holdout_band_is_refused(self) -> None:
         with pytest.raises(HoldoutTouchedError, match="STRADDLES"):
             assert_window_may_inform(
                 V235, start_published=MARK, declaration=PROSPECTIVE_DECLARATION
@@ -92,7 +92,7 @@ class TestTheStraddleIsRefusedByName:
 
     def test_one_day_before_the_band_ends_is_still_a_straddle(self) -> None:
         # The boundary is the band's end and not a nearby date: the band is
-        # read, so a window reaching one day into it has read it.
+        # held out, so a window reaching one day into it reads part of it.
         with pytest.raises(HoldoutTouchedError, match="STRADDLES"):
             assert_window_may_inform(
                 V235,
