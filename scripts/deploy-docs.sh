@@ -29,7 +29,8 @@
 # importing anything. What it does need is the Sphinx side (from the tracked
 # docs/requirements.txt), the handful of packages a mock cannot stand in for,
 # and two siblings the pages read, which it installs at the commits this tree
-# pins unless SIBLINGS_DIR names clones to build against instead.
+# pins: the same source in CI, by hand and in the service, so a rehearsal
+# exercises the environment the instance gets and not a near relative of it.
 #
 # AND IT IS BUILT FROM AN EMPTY DIRECTORY, WHICH IS LOAD-BEARING. `uv run`
 # layers its `--with` packages on the virtual environment it finds in the
@@ -47,23 +48,21 @@
 #   bash scripts/deploy-docs.sh               # build this tree's revision and swap
 #   bash scripts/deploy-docs.sh --check       # say what is served, build nothing
 #   bash scripts/deploy-docs.sh --build-only  # build and check it, swap nothing
-#
-# Environment:
-#   SIBLINGS_DIR   a directory holding sibling clones to build against; a
-#                  sibling with no clone there, and every sibling when this is
-#                  unset, comes from the commit pyproject.toml pins
+
 
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVIDO="$AQUI/docs/build/html"
 SELLO="_static/protea-revision.txt"
-# What sibling packages the build reads, and from where. The default is the
-# commit this tree pins, which is the one the platform runs and needs no clone:
-# the clones beside the tree are nobody's job to update, and the one here was
-# eight days behind the pin on 2026-11-30. A caller that has placed a clone (the
-# develop follower places protea-contracts at the pin) names its directory in
-# SIBLINGS_DIR, and a package it has no clone of still comes from the pin.
+# What sibling packages the build reads: the commits this tree pins, always, and
+# never a clone on this disk. The clones beside the tree are nobody's job to
+# update -- the protea-contracts one here was eight days behind the pin on
+# 2026-11-30 -- and mixing the two sources cannot work anyway: protea-method
+# depends on protea-contracts at the pinned commit, so a clone for one and the
+# pin for the other gives uv two URLs for protea-contracts and it refuses to
+# resolve, which is how the first version of this failed in the service while
+# the rehearsal, which passed no clone, built all 442 pages.
 pin_declarado() {
   python3 - "$AQUI/pyproject.toml" "$1" <<'PY'
 import sys
@@ -81,15 +80,6 @@ fijada = grupos.get("plugins", {}).get("dependencies", {}).get(nombre)
 if isinstance(fijada, dict) and "git" in fijada and "rev" in fijada:
     print(f"{nombre} @ git+{fijada['git']}@{fijada['rev']}")
 PY
-}
-
-hermano() {
-  local nombre="$1"
-  if [[ -n "${SIBLINGS_DIR:-}" && -d "$SIBLINGS_DIR/$nombre" ]]; then
-    printf '%s\n' "$SIBLINGS_DIR/$nombre"
-  else
-    pin_declarado "$nombre"
-  fi
 }
 
 #: The current build has 135 pages and this tree's has 144. A build that
@@ -135,11 +125,11 @@ fi
 # protea-contracts carries the payloads and the feature table the pages read,
 # and protea-method the feature constants a schema module reads at import time
 # (a mocked constant cannot be a `range()`), so both are installed for real.
-CONTRATOS="$(hermano protea-contracts)"
-METODO="$(hermano protea-method)"
+CONTRATOS="$(pin_declarado protea-contracts)"
+METODO="$(pin_declarado protea-method)"
 for _par in "protea-contracts:$CONTRATOS" "protea-method:$METODO"; do
   if [[ -z "${_par#*:}" ]]; then
-    echo "deploy-docs: no se de donde tomar ${_par%%:*}: ni clon en SIBLINGS_DIR ni commit en pyproject.toml." >&2
+    echo "deploy-docs: pyproject.toml no fija ${_par%%:*}; no se contra que construir." >&2
     echo "deploy-docs: no construyo y no toco lo servido" >&2
     exit 1
   fi
