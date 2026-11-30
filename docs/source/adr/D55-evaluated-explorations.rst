@@ -18,7 +18,7 @@ ADR-D55: Evaluated explorations, one unit for a hypothesis, its rules, its arms,
        photo that loaded its annotation set or a photo its method pins; under
        ``operating_point: fixed`` a declared threshold at an edge of the grid
        blocks and the maxima are reported; and a ``validation`` window grades
-       ``development`` (PROTEA, route step C3). This record keeps its original
+       ``development`` (PROTEA #1381). This record keeps its original
        wording.
 
 Context: results live outside the platform, and nothing says what a number compares
