@@ -1,8 +1,8 @@
 {
  "id": "protein_function_prediction_semantic_model",
  "title": "Semantic model of protein function prediction",
- "version": "0.2.13",
- "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages.",
+ "version": "0.2.14",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on.",
  "concepts": [
   {
    "id": "go_term",
@@ -560,7 +560,7 @@
      ]
     },
     {
-     "where": "PROTEA #1339, evaluation inputs stored once, accepted fields of the run_cafa_evaluation.artifacts_uploaded event",
+     "where": "PROTEA #1339, evaluation inputs stored once, accepted fields of the evaluate_prediction_set.artifacts_uploaded event (run_cafa_evaluation.artifacts_uploaded until PROTEA #1372)",
      "names": [
       "shared_inputs",
       "shared_inputs_written",
@@ -676,7 +676,7 @@
      ]
     },
     {
-     "where": "PROTEA #1348, one parse and one read per evaluation, accepted parameter of invoke_cafaeval and evaluate_setting",
+     "where": "PROTEA #1348, one parse and one read per evaluation, accepted parameter of invoke_evaluator (invoke_cafaeval until PROTEA #1372) and evaluate_setting",
      "names": [
       "prediction_columns"
      ]
@@ -695,7 +695,58 @@
      "names": [
       "generate_evaluation_set"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted window mode value: the path that built a window of the own-graph frame, as evaluation_set.stats['mode'] records it. It replaces lafa, now retired, which a stored window keeps and every reader reads as own_graph",
+     "names": [
+      "own_graph"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted stats keys of a window: the counts the own-graph frame records in a window's stats, such as own_graph_t0_pairs_after_trim. They replace lafa_<count>, now retired, which a stored window keeps and every reader reads under the current name",
+     "names": [
+      "own_graph_<count>"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, existing stats keys of a window of the own-graph frame, which keep their names and are now declared as citations of a source (CITED_STATS_KEYS): the commits of the reference pipeline's workflow and package (LAFA's) that built the window",
+     "names": [
+      "lafa_workflow",
+      "lafa_package"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted web message key of the button on a window's card that runs the evaluator on it. It replaces evaluationSetCard.runCafaEvaluator, now retired",
+     "names": [
+      "evaluationSetCard.runEvaluator"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted web code names of the public pages' links to the external time-delayed evaluations the method was submitted to (apps/web/lib/campaign.ts): the continuous benchmark, the competition and the project that runs it, and the tag of the competition's link in a message. They replace LINKS.lafa, LINKS.cafaCompetition, LINKS.cafaProject and <cafa>, now retired",
+     "names": [
+      "LINKS.continuousBenchmark",
+      "LINKS.competition",
+      "LINKS.competitionProject",
+      "<competitionLink>"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted web code names of the window a result was measured on, in its provenance strip: its type, its chip, and the strip's prop that passes it",
+     "names": [
+      "MeasuredWindow",
+      "measuredWindowBadge",
+      "measuredOn"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "lafa",
+    "lafa_<count>",
+    "evaluationSetCard.runCafaEvaluator",
+    "LINKS.lafa",
+    "LINKS.cafaCompetition",
+    "LINKS.cafaProject",
+    "<cafa>"
    ],
    "naming_conflict": "Stored as evaluation_set and read as window; 211->227 names four records."
   },
@@ -799,7 +850,7 @@
      ]
     },
     {
-     "where": "PROTEA, a result's old harness label (lafa or internal), recorded in the naming round of 2026-11-30",
+     "where": "PROTEA, a result's old harness label (parity or internal, parity spelled lafa until PROTEA #1372), recorded in the naming round of 2026-11-30",
      "names": [
       "evaluation_result.frame"
      ]
@@ -823,22 +874,120 @@
      ]
     },
     {
-     "where": "PROTEA #1358, merged as 13338171, the truth rule set a frame's windows share whose two ends and pivot are closed under the graph of t0, which sets it apart from lafa-frame; its name and constant, accepted by the author on 2026-11-30 for the set formerly called october-headline-frame, which protea/core/window_declarations.py keeps as an alias for stored records (RULE_SET_ALIASES)",
+     "where": "PROTEA #1358, merged as 13338171, the truth rule set a frame's windows share whose two ends and pivot are closed under the graph of t0, which sets it apart from own-graph-frame (lafa-frame until PROTEA #1372); its name and constant, accepted by the author on 2026-11-30 for the set formerly called october-headline-frame, which protea/core/window_declarations.py keeps as an alias for stored records (RULE_SET_ALIASES)",
      "names": [
       "t0-graph-frame",
       "T0_GRAPH_FRAME"
      ]
     },
     {
-     "where": "PROTEA, the truth rule set of LAFA's frame in protea/core/window_declarations.py (NAMED_TRUTH_RULES), each end closed under its own graph, already in develop beside t0-graph-frame",
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted truth rule set of protea/core/window_declarations.py (NAMED_TRUTH_RULES) and its constant: the frame that builds a window by the reference pipeline's rules (LAFA's), each end closed under its own graph, beside t0-graph-frame. They replace lafa-frame, which window_declarations.py keeps as an alias for stored records (RULE_SET_ALIASES), and LAFA_FRAME, both now retired",
      "names": [
-      "lafa-frame",
-      "LAFA_FRAME"
+      "own-graph-frame",
+      "OWN_GRAPH_FRAME"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted modules of the own-graph frame: its rules, its window and its cited sources; the data it reads; and an end's own ontology snapshot, as the frame states an end. They replace protea.core.lafa_frame, protea.core._lafa_frame_data and protea.core._lafa_end_ontology, now retired",
+     "names": [
+      "protea.core.own_graph_frame",
+      "protea.core._own_graph_frame_data",
+      "protea.core._end_ontology"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the own-graph frame (protea.core.own_graph_frame): a window of the frame, what it is built from, a window's truth under it, the refusal of a window of another frame, and the evaluation data of a window of the frame. They replace LafaWindow, LafaInputs, lafa_truth, refuse_unless_lafa and compute_evaluation_data_lafa, now retired",
+     "names": [
+      "OwnGraphWindow",
+      "OwnGraphInputs",
+      "own_graph_truth",
+      "refuse_unless_own_graph",
+      "compute_evaluation_data_own_graph"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the rungs that read a window of the own-graph frame: the window and its photo, or a refusal (run_term_frequency, which run_homology_transfer reads too); every protein's state at t0 as the frame states an end (protea.core._cut_state); and a method recipe's words for that state, its text unchanged (run_term_frequency, run_own_annotations and run_count_map). They replace resolve_lafa_window, lafa_cut_state and LAFA_STATE, now retired",
+     "names": [
+      "resolve_own_graph_window",
+      "own_graph_cut_state",
+      "OWN_GRAPH_STATE"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted result frame value of evaluation_result.frame, beside internal: a result held at parity with the reference pipeline's published number. It replaces lafa, now retired, which a stored result keeps and every reader reads as parity",
+     "names": [
+      "parity"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constants of the result frame: the frames a result may carry, parity and internal (the evaluation's payload), and the check that closes evaluation_result.frame, which admits the earlier spelling",
+     "names": [
+      "RESULT_FRAMES",
+      "RESULT_FRAME_CHECK"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test environment variable: the folder of the reference pipeline's acceptance package that the own-graph frame's tests read. It replaces PROTEA_LAFA_ACCEPTANCE_DIR, now retired, which the tests still read",
+     "names": [
+      "PROTEA_ACCEPTANCE_PACKAGE_DIR"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted page of the documentation on the own-graph frame, and its data file, the frame's check on the window 211 to 227. They replace architecture/lafa-frame and lafa-frame-check-211-227.json, now retired",
+     "names": [
+      "architecture/own-graph-frame",
+      "own-graph-frame-check-211-227.json"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted web constant of a result's provenance strip (apps/web/lib/evalProvenance.ts), by the author's decision of 2026-11-30 on the names its list had left out: the earlier spellings of a result frame, each with the frame it names now (lafa as parity)",
+     "names": [
+      "EARLIER_FRAMES"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test helper module, by the author's decision of 2026-11-30 on the names its list had left out: where the reference pipeline's acceptance package lives on the machine, as PROTEA_ACCEPTANCE_PACKAGE_DIR, or its earlier name, says",
+     "names": [
+      "tests/helpers/acceptance.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test modules of the own-graph frame, by the author's decision of 2026-11-30 on the names its list had left out: the state at a window's start as the frame states it, the frame step by step, the migration that lets a window be built by it, the evaluation's parity on it with the evaluator, the frame against Postgres, and the acceptance of the reference window. They replace tests/test_cut_state_lafa.py, tests/test_lafa_frame.py, tests/test_lafa_frame_migration.py, tests/test_lafa_frame_parity.py, tests/test_lafa_frame_store.py and tests/test_lafa_profile_acceptance.py, now retired",
+     "names": [
+      "tests/test_cut_state_own_graph.py",
+      "tests/test_own_graph_frame.py",
+      "tests/test_own_graph_frame_migration.py",
+      "tests/test_own_graph_frame_parity.py",
+      "tests/test_own_graph_frame_store.py",
+      "tests/test_own_graph_profile_acceptance.py"
      ]
     }
    ],
    "deprecated_names": [
-    "october-headline-frame"
+    "october-headline-frame",
+    "lafa-frame",
+    "LAFA_FRAME",
+    "protea.core.lafa_frame",
+    "protea.core._lafa_frame_data",
+    "protea.core._lafa_end_ontology",
+    "LafaWindow",
+    "LafaInputs",
+    "lafa_truth",
+    "refuse_unless_lafa",
+    "compute_evaluation_data_lafa",
+    "resolve_lafa_window",
+    "lafa_cut_state",
+    "LAFA_STATE",
+    "lafa",
+    "PROTEA_LAFA_ACCEPTANCE_DIR",
+    "architecture/lafa-frame",
+    "lafa-frame-check-211-227.json",
+    "tests/test_cut_state_lafa.py",
+    "tests/test_lafa_frame.py",
+    "tests/test_lafa_frame_migration.py",
+    "tests/test_lafa_frame_parity.py",
+    "tests/test_lafa_frame_store.py",
+    "tests/test_lafa_profile_acceptance.py"
    ],
    "naming_conflict": "One word for the study and for the comparability key; the laboratory also uses it for a lexicon cut."
   },
@@ -876,6 +1025,38 @@
      "where": "PROTEA, the seal's docstring for the measured context, recorded in the naming round of 2026-11-30",
      "names": [
       "the frame it was produced under"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted field of each evaluation result's record (GET /v1/annotations/evaluation-sets/{eval_id}/results and its one result's route): what the result's seal stands for, the fields it was taken over, resolved from the row's own material when it still hashes to the stored seal and otherwise from the material a bulk seal stored in evaluation_frame; null when the result is unsealed or its seal unresolved. evaluation_result_to_dict takes it as an argument of the same name",
+     "names": [
+      "frame_material"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted code names of the seal (protea.core.operations.seal_evaluation_frames): what each sealed result's seal stands for, by result; the query of some results' material; the query of the stored frames; and whether the store holds evaluation_frame",
+     "names": [
+      "frame_materials",
+      "_SOME_ROWS",
+      "_STORED_FRAMES",
+      "_HAS_STORED_FRAMES"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted web namespace of the words of a result's provenance strip, in the five catalogues, and the strip's code names (apps/web/lib/evalProvenance.ts): what a seal stands for as the API serves it, the translator every resolver takes, the lookup of a recorded value among the strip's own labels only, the chip that names a result's frame by what its seal stands for, and the catalogue key of each arm an earlier result records",
+     "names": [
+      "resultProvenance",
+      "FrameMaterial",
+      "Translate",
+      "own",
+      "resolvedFrameBadge",
+      "ARM_ORDER[].name"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted test file: a seal the evaluation made resolves to the fields it stands for, and the record a reader opens carries them, on Postgres",
+     "names": [
+      "tests/test_a_seal_resolves_to_the_frame_it_stands_for.py"
      ]
     }
    ],
@@ -944,7 +1125,50 @@
      "names": [
       "reference_reproduction"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted binding rule value of evaluation_set.binding_rule and of the binding key of evaluation_set.truth_rules: the rule that drops a protein's propagated molecular function side at t1 when it holds only protein binding and its two ancestors (democafa's and LAFA's rule). It replaces cafa, now retired, which a stored window keeps and every reader reads under the current name",
+     "names": [
+      "binding_and_ancestors_t1"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the binding rule (protea.core._binding_rule): protein binding and its two ancestors, the GO terms the rule reads; the function that applies it to a propagated molecular function side; the current name of a binding rule; and every spelling a stored window may hold for one. The first two replace CAFA_BINDING_TERMS and drop_cafa_binding_only_f, now retired",
+     "names": [
+      "PROTEIN_BINDING_AND_ANCESTORS",
+      "drop_propagated_binding_only_mfo",
+      "binding_rule_name",
+      "binding_rule_spellings"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted migration, after 6b1e4d8a2f57: it widens three check constraints (evaluation_set's binding rule and truth rules, evaluation_result's frame) so that a row may hold binding_and_ancestors_t1 and parity beside the earlier names; it changes the catalog only and writes no row",
+     "names": [
+      "3c8f1a6d2b94_the_binding_rule_and_the_parity_frame_say_what_they_are"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constants of migration 3c8f1a6d2b94, by the author's decision of 2026-11-30 on the names its list had left out: the checks of the binding rule, the truth rules and the result frame the earlier migrations installed, which its downgrade restores, and the query that counts the rows written under a current name, which the downgrade refuses on",
+     "names": [
+      "PREVIOUS_BINDING_RULE_CHECK",
+      "PREVIOUS_TRUTH_RULES_CHECK",
+      "PREVIOUS_RESULT_FRAME_CHECK",
+      "_ROWS_UNDER_A_CURRENT_NAME"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test modules, by the author's decision of 2026-11-30 on the names its list had left out: the protein-binding rule the reference declares, and the migration that admits the binding rule's and the parity frame's current names. The first replaces tests/test_cafa_binding_rule.py, now retired",
+     "names": [
+      "tests/test_binding_and_ancestors_rule.py",
+      "tests/test_the_binding_rule_and_the_parity_frame_migration.py"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "cafa",
+    "CAFA_BINDING_TERMS",
+    "drop_cafa_binding_only_f",
+    "tests/test_cafa_binding_rule.py"
    ],
    "naming_conflict": "The glossary calls t0 the truth; the user interface mixes two names; the panel says full truth with two policies."
   },
@@ -1062,7 +1286,43 @@
      "names": [
       "BPO"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of an aspect's three-letter code (BPO, MFO and CCO): the three codes (protea.core.domain.aspect), an aspect's code and the aspect of a code (Aspect), an aspect's code by its one-letter code (the calibration's fit), a GO namespace's code and the namespace of a code (the paired panels), and the web's function that gives an aspect's code. They replace ASPECT_CAFA_CODES, Aspect.cafa, Aspect.from_cafa, CAFA_OF, NAMESPACE_TO_CAFA, CAFA_TO_NAMESPACE and aspectCafa, now retired",
+     "names": [
+      "ASPECT_THREE_LETTER_CODES",
+      "Aspect.three_letter_code",
+      "Aspect.from_three_letter_code",
+      "THREE_LETTER_CODE_OF",
+      "NAMESPACE_TO_THREE_LETTER_CODE",
+      "THREE_LETTER_CODE_TO_NAMESPACE",
+      "aspectThreeLetterCode"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted private maps of protea.core.domain.aspect, by the author's decision of 2026-11-30 on the names its list had left out: an aspect's three-letter code by its one-letter code, the one-letter code of a three-letter code, the aspect of a three-letter code, and a three-letter code's integer in the reranker's features; and the web's map of an aspect's three-letter code (apps/web/lib/stratumProteins.ts). They replace _CODE_TO_CAFA, _CAFA_TO_CODE, _CAFA_TO_ASPECT, _CAFA_TO_RERANKER_CODE and ASPECT_CAFA, now retired",
+     "names": [
+      "_CODE_TO_THREE_LETTER_CODE",
+      "_THREE_LETTER_CODE_TO_CODE",
+      "_THREE_LETTER_CODE_TO_ASPECT",
+      "_THREE_LETTER_CODE_TO_RERANKER_CODE",
+      "ASPECT_THREE_LETTER_CODE"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "ASPECT_CAFA_CODES",
+    "Aspect.cafa",
+    "Aspect.from_cafa",
+    "CAFA_OF",
+    "NAMESPACE_TO_CAFA",
+    "CAFA_TO_NAMESPACE",
+    "aspectCafa",
+    "_CODE_TO_CAFA",
+    "_CAFA_TO_CODE",
+    "_CAFA_TO_ASPECT",
+    "_CAFA_TO_RERANKER_CODE",
+    "ASPECT_CAFA"
    ],
    "naming_conflict": "Aspect, namespace, branch and sub-ontology; two sets of codes."
   },
@@ -1106,7 +1366,7 @@
     {
      "where": "PROTEA calibration and identity gate, accepted spellings",
      "names": [
-      "<category>:<CAFA aspect>"
+      "<category>:<three-letter aspect code>"
      ]
     },
     {
@@ -1229,10 +1489,29 @@
      "names": [
       "CODES (13 retecleados)"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted evidence regime values of an information accretion table (information_accretion_set.evidence_regime): the thirteen experimental evidence codes of the truth, and the strict six, without the high-throughput variants and the curator codes. They replace lafa and experimental, which a stored table keeps and every reader reads under the current name; lafa is retired, experimental is not, because other surfaces still use it",
+     "names": [
+      "experimental_evidence_codes",
+      "strict_experimental"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the evidence regimes (protea.core.ia_regimes): the thirteen codes of the first regime and the six of the strict one, the current name of a regime, and every spelling a stored table may hold for one. The two constants replace LAFA_EVIDENCE and EXPERIMENTAL_EVIDENCE, now retired",
+     "names": [
+      "EXPERIMENTAL_EVIDENCE_CODES",
+      "STRICT_EXPERIMENTAL_EVIDENCE",
+      "regime_name",
+      "regime_spellings"
+     ]
     }
    ],
    "deprecated_names": [
-    "truth evidence codes"
+    "truth evidence codes",
+    "lafa",
+    "LAFA_EVIDENCE",
+    "EXPERIMENTAL_EVIDENCE"
    ],
    "naming_conflict": "5, 6 and 13 codes in three places; six strict codes in the strata against thirteen in the truth."
   },
@@ -2556,6 +2835,44 @@
       "donors_of",
       "donor_set_rule"
      ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), existing payload fields of ADR-D53's laboratory payload (run_lab_method), which run_method refuses by name (LAB_FIELDS) and its names gate flagged as absent from the model, accepted on 2026-11-30: where the laboratory container mounted its bundle, the path of the laboratory method's bundle, the laboratory container image's id, which run_method also records for the image it ran, and the laboratory method's name",
+     "names": [
+      "bundle_mount",
+      "bundle_path",
+      "image_id",
+      "method_name"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted fields of the current code that replaces a method's code when that code was renamed by its content, null otherwise: in the listing of prediction sets (GET /v1/embeddings/prediction-sets) and in a receipt's method block",
+     "names": [
+      "method_code_successor",
+      "successor_code"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the operation export_bundle_inputs that serve a native set stored under an earlier spelling of its code, as the author decided on 2026-11-30: the method the native operation rebuilds, written under the code the set's method row stores, so the check that the bundle's files are the set's own still runs, and the recipe passed on to the image-run method, written with the current names (the term frequency variant direct, not lafa_direct)",
+     "names": [
+      "spec_as_stored",
+      "current_recipe"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted field of a side of the parity gate (protea.core.method_runtime.parity), accepted with the same decision: the earlier spelling the side's stored code carried when the gate read it under its current name, none otherwise",
+     "names": [
+      "ParitySide.earlier_code"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted field of the parity report and its key in the report's document, with the two keys of one resolution, accepted with the same decision: each resolution the gate made, side by side, as its earlier and its current spelling, stated and never counted as a difference",
+     "names": [
+      "ParityReport.earlier_codes",
+      "earlier_codes",
+      "earlier",
+      "current"
+     ]
     }
    ],
    "naming_conflict": "The panel uses its own ids; recipe names parameters and the October method."
@@ -2766,7 +3083,133 @@
       "reference/components/table/<name>",
       "architecture/naming"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted module that holds every earlier name with the name that replaced it, one mapping per vocabulary, and the helpers that resolve them: a stored record keeps the spelling it was written with, and every reader reads it under the current name",
+     "names": [
+      "protea.core.earlier_names"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constants of that module: the earlier names, each with its current one, of the operations, the truth rule sets, the binding rules, the evidence regimes, the window modes, the result frames, the term frequency variants, the ladder's labels by rung, the prefix of a window's frame counts, the routes, the module constants and environment variables, and the native method codes renamed whole; and the window stats keys that cite a source and keep their names",
+     "names": [
+      "OPERATIONS",
+      "TRUTH_RULE_SETS",
+      "BINDING_RULES",
+      "EVIDENCE_REGIMES",
+      "WINDOW_MODES",
+      "RESULT_FRAMES",
+      "TERM_FREQUENCY_VARIANTS",
+      "LADDER_LABELS",
+      "WINDOW_STATS_PREFIXES",
+      "ROUTES",
+      "SETTINGS",
+      "METHOD_CODES",
+      "CITED_STATS_KEYS"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted functions of that module: the current name of a name in a vocabulary, every spelling a stored row may hold for it, both spellings of a renamed operation's event, the current code that replaces an earlier native method code, a window stats key under its current name, a window's stats under current names, and a window stats value read under its current or its earlier key",
+     "names": [
+      "current",
+      "spellings",
+      "event_spellings",
+      "method_code_successor",
+      "current_stats_key",
+      "current_window_stats",
+      "stats_value"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test module, the guard: it refuses a competition's name in any name or value the code declares or spells, but a source cited by its own name, an earlier name spelled as a value and a listed path",
+     "names": [
+      "tests/test_no_name_carries_a_competition.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test module, by the author's decision of 2026-11-30 on the names its list had left out: every earlier name a stored record or a caller cites still reads, and every writer writes the current one",
+     "names": [
+      "tests/test_earlier_names_still_read.py"
+     ]
     }
+   ]
+  },
+  {
+   "id": "short_descriptor",
+   "status": "accepted",
+   "label_en": "short descriptor",
+   "label_es": "descriptor breve",
+   "label_de": "kurzer Deskriptor",
+   "label_pt": "descritor curto",
+   "label_zh": "简短描述符",
+   "candidate_names": [
+    "short descriptor"
+   ],
+   "canonical_name": "short descriptor",
+   "top_category": "data",
+   "definition_en": "The short, unique and stable identifier every entity carries (cut photos, banks, windows, methods and the rest), a lowercase slug of at most 77 characters, derived from what distinguishes the entity from its siblings and never rewritten once a row exists (ADR-D58, with its dated note in PROTEA #1373).",
+   "current_names": [
+    {
+     "where": "PROTEA, ADR-D58's column in each of the nine tables whose rows carry one (cut_photo, evidence_channel_table, lexicon_bank, embedding_bank, segment_families, window_placement, homology_self_scores, homology_table and method), recorded with the card",
+     "names": [
+      "short_name"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted module that holds ADR-D58's limit on a short name, the one every check reads",
+     "names": [
+      "protea.core.contracts.short_name"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted constants of that module: the most characters a short name may have, 77, the longest short name the platform derives (own-annotations-phylogenetic-orthology-reviewed-field-signature-own-graph-227); the form of a short name, as a regular expression the database reads; and the check constraint built from both that closes a short_name column. SHORT_NAME_MAX, 64 in the method model and in run_count_map until then, and SHORT_NAME_CHECK, until then the cut photo's and the evidence channel table's own, keep their spellings in the one module",
+     "names": [
+      "SHORT_NAME_MAX",
+      "SHORT_NAME_PATTERN",
+      "SHORT_NAME_CHECK"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted private constants of the method contract (protea.core.contracts.method), which imports nothing outside the standard library: its restatement of SHORT_NAME_MAX for a method's code, which a test holds equal to it, and the most characters a method pin's role may have, the width of method_pin.role (64). They replace _SLUG_MAX, now retired",
+     "names": [
+      "_SHORT_NAME_MAX",
+      "_ROLE_MAX"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted migration, which widens every short_name column and method.code from 64 to 77 characters and replaces the eight checks of a short name's length, changing the catalog only and writing no row; and its constant, the 64-character check the earlier migrations installed, which its downgrade restores",
+     "names": [
+      "6b1e4d8a2f57_a_short_name_holds_every_name_the_platform_derives",
+      "PREVIOUS_SHORT_NAME_CHECK"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted test modules: one derives every short name the platform makes at its widest input, fails when one does not fit and pins the longest as the limit; the other checks the widening migration's chain, texts and columns, and its downgrade's refusal on Postgres",
+     "names": [
+      "tests/test_the_short_name_holds_every_derived_name.py",
+      "tests/test_the_short_name_widening_migration.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted test helper module, which loads a migration by its revision for the tests that compare a model's check with its migrations', and its names: a migration loaded by its revision id, the widening migration loaded by path, its revision id, its file, and the folder of the migration files (alembic/versions)",
+     "names": [
+      "tests/helpers/short_name_widening.py",
+      "load_revision",
+      "widening_migration",
+      "WIDENING_REVISION",
+      "WIDENING_PATH",
+      "VERSIONS"
+     ]
+    },
+    {
+     "where": "PROTEA #1373, a short name holds every name the platform derives (ADR-D58, decision 2, and its note of 2026-11-30), accepted private constant of that migration, by the author's decision of 2026-11-30 on the names its list had left out: the query that counts the short names and method codes longer than 64 characters, which the restored columns could not hold, so that the downgrade refuses while there is one",
+     "names": [
+      "_NAMES_PAST_THE_EARLIER_LIMIT"
+     ]
+    }
+   ],
+   "deprecated_names": [
+    "_SLUG_MAX"
    ]
   },
   {
@@ -3184,7 +3627,16 @@
      "names": [
       "Count map"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted method codes of a count map read on a window of the own-graph frame, which carry the frame's marker as an own annotation channel set's do. A renamed code names a new method: the methods under the earlier codes, count-map-<units>-<lexicon>-lafa[-accession][-grid], now retired, stay as history, and PROTEA resolves those codes to these (method_code_successor)",
+     "names": [
+      "count-map-<units>-<lexicon>-own-graph[-accession][-grid]"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "count-map-<units>-<lexicon>-lafa[-accession][-grid]"
    ],
    "naming_conflict": "The panel names it after its units; the docs are silent; its ADRs are unmerged.",
    "ladder_order": 160,
@@ -3326,7 +3778,80 @@
      "names": [
       "prediction_set"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted route of a prediction set's predictions as three columns (accession, GO id, score), its download name, its route handler, the functions that prepare and stream it, and their module. They replace the route ending in predictions-cafa.tsv, which still answers, marked deprecated, and predictions_cafa_<id>.tsv, download_predictions_cafa, prepare_cafa_export, iter_predictions_cafa_tsv and protea.services._embeddings_cafa_helpers, all now retired",
+     "names": [
+      "/v1/embeddings/prediction-sets/{set_id}/predictions-three-columns.tsv",
+      "predictions_three_columns_<id>.tsv",
+      "download_predictions_three_columns",
+      "prepare_three_column_export",
+      "iter_predictions_three_columns_tsv",
+      "protea.services._embeddings_three_column_helpers"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constants of the router of embeddings (protea.api.routers.embeddings): the three-column export's route, and the earlier route that still answers, deprecated",
+     "names": [
+      "THREE_COLUMN_ROUTE",
+      "EARLIER_THREE_COLUMN_ROUTES"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted fields of a receipt's run block (GET /v1/receipts/prediction-set/{prediction_set_id}): the job its answer on completion rests on, the first run behind the set that stopped short or else the set's own, the prediction set that job wrote, and the job's child jobs with how many of them succeeded. The receipt's own job_id now falls back to the set's job_id column, which every writer fills",
+     "names": [
+      "run.job_id",
+      "run.prediction_set_id",
+      "run.child_jobs",
+      "run.child_jobs_succeeded"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted code names of the receipt's reading of the runs behind a set (protea.api.routers.receipts): the query of a job with its operation and its child jobs, which replaces _CAMPAIGN, now retired; the query of a source set; how deep the walk over the sets a set was derived from goes (six); whether an operation does all its work in its own run, as the registry says; the sets a set was derived from; a value read as an id; a value read as text; one run behind a set; the reader that walks them; the receipt's answer on completion; and the alias of a set's job_id column",
+     "names": [
+      "_JOB",
+      "_SOURCE",
+      "_DERIVATION_DEPTH",
+      "_completes_in_its_own_run",
+      "_derived_from",
+      "_as_id",
+      "_text",
+      "_Run",
+      "_RunReader",
+      "_completion",
+      "set_job_id"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted web code names of the run receipt (apps/web/components/RunReceipt.tsx): the banner of a run that did not finish, and the job statuses it words in the reader's language",
+     "names": [
+      "Unfinished",
+      "STATUSES"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted test files: the receipt's answer on completion through its endpoint on Postgres, and the run receipt's three answers rendered in English and in Spanish",
+     "names": [
+      "tests/test_a_receipt_says_only_what_the_run_record_supports.py",
+      "apps/web/tests/aRunSaysItDidNotFinishOnlyOnEvidence.test.tsx"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted function of scripts/evaluate_external_tool.py, by the author's decision of 2026-11-30 on the names its list had left out: it writes an external tool's predictions for the window's targets as three columns. It replaces write_cafa_predictions, now retired",
+     "names": [
+      "write_three_column_predictions"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "/v1/embeddings/prediction-sets/{set_id}/predictions-cafa.tsv",
+    "predictions_cafa_<id>.tsv",
+    "download_predictions_cafa",
+    "prepare_cafa_export",
+    "iter_predictions_cafa_tsv",
+    "protea.services._embeddings_cafa_helpers",
+    "_CAMPAIGN",
+    "write_cafa_predictions"
    ]
   },
   {
@@ -3396,9 +3921,9 @@
      ]
     },
     {
-     "where": "PROTEA, the operation defined in protea/core/operations/run_cafa_evaluation.py",
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted operation, defined in protea/core/operations/evaluate_prediction_set.py, which scores a prediction set against a window with the evaluator (Fmax, AuPRC, coverage), on protea.evaluations. It replaces run_cafa_evaluation, now retired, which PROTEA keeps in its registry as an alias for the jobs stored under it",
      "names": [
-      "run_cafa_evaluation"
+      "evaluate_prediction_set"
      ]
     },
     {
@@ -3413,6 +3938,9 @@
       "evaluation_result"
      ]
     }
+   ],
+   "deprecated_names": [
+    "run_cafa_evaluation"
    ],
    "naming_conflict": "Weighted Fmax names two measures; the headline of the panel differs from the platform's."
   },
@@ -3455,9 +3983,9 @@
      ]
     },
     {
-     "where": "PROTEA, the operation defined in protea/core/operations/run_cafa_evaluation.py",
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted operation, defined in protea/core/operations/evaluate_prediction_set.py, which scores a prediction set against a window with the evaluator (Fmax, AuPRC, coverage), on protea.evaluations. It replaces run_cafa_evaluation, now retired, which PROTEA keeps in its registry as an alias for the jobs stored under it",
      "names": [
-      "run_cafa_evaluation"
+      "evaluate_prediction_set"
      ]
     },
     {
@@ -3465,10 +3993,109 @@
      "names": [
       "evaluation_result"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted job events of evaluate_prediction_set, the operation that scores both weighted F-measures, each named after it. They replace run_cafa_evaluation.*, now retired: a stored event keeps its earlier name, and its readers match both spellings",
+     "names": [
+      "evaluate_prediction_set.*"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted key of a user's daily quota of evaluations in PROTEA_USER_QUOTA_JSON. It replaces run_cafa_evaluation, which a deployment's setting may still carry and PROTEA still reads, with a log line",
+     "names": [
+      "evaluate_prediction_set"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted classes of evaluate_prediction_set: the operation, its payload, and what one evaluator run of a prediction set reads and writes. They replace RunCafaEvaluationOperation, RunCafaEvaluationPayload and CafaEvalRunContext, now retired",
+     "names": [
+      "EvaluatePredictionSetOperation",
+      "EvaluatePredictionSetPayload",
+      "EvaluatorRunContext"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted modules of evaluate_prediction_set: the operation; its stored artifacts, data helpers, threshold grid artifact and helpers; the information accretion frame it reads; its payload and result frames; its per-protein artifacts, scale checks, setup, signal arrays, strata and summary; and the evaluator's driver. They replace protea.core.operations.run_cafa_evaluation and the modules protea.core.operations._run_cafa_<part> and _run_cafa_eval_driver, now retired",
+     "names": [
+      "protea.core.operations.evaluate_prediction_set",
+      "protea.core.operations._evaluate_prediction_set_artifacts",
+      "protea.core.operations._evaluate_prediction_set_data_helpers",
+      "protea.core.operations._evaluate_prediction_set_grid_artifact",
+      "protea.core.operations._evaluate_prediction_set_helpers",
+      "protea.core.operations._evaluate_prediction_set_ia_frame",
+      "protea.core.operations._evaluate_prediction_set_payload",
+      "protea.core.operations._evaluate_prediction_set_per_protein",
+      "protea.core.operations._evaluate_prediction_set_scale",
+      "protea.core.operations._evaluate_prediction_set_setup",
+      "protea.core.operations._evaluate_prediction_set_signal_arrays",
+      "protea.core.operations._evaluate_prediction_set_strata",
+      "protea.core.operations._evaluate_prediction_set_summary",
+      "protea.core.operations._evaluate_prediction_set_driver"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted functions that run the evaluator package: on one setting (protea.core.operating_point.grid), so that a signal does not leave it half done, and the evaluator run of one setting (the evaluation's driver). They replace invoke_cafaeval, _invoke_cafaeval_signal_safe and _run_cafaeval_for_setting, now retired",
+     "names": [
+      "invoke_evaluator",
+      "_invoke_evaluator_signal_safe",
+      "_run_evaluator_for_setting"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constants of the evaluator's settings (protea.core.operating_point.grid): its normalisation as its command line spells it (cafa, the evaluator's own name for it, cited as it is), its propagation, fill, and that it drops orphan GO terms. They replace CAFAEVAL_NORM, CAFAEVAL_PROP and CAFAEVAL_NO_ORPHANS, now retired, which the module still reads as the current ones, with a deprecation line",
+     "names": [
+      "EVALUATOR_NORM",
+      "EVALUATOR_PROP",
+      "EVALUATOR_NO_ORPHANS"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constant of the stratum page's reader of a namespace the evaluation dropped (protea.api.routers._stratum_drops), by the author's decision of 2026-11-30 on the names its list had left out: the event the evaluation records a refused namespace with, under its current name and its earlier one, which stored events keep",
+     "names": [
+      "DROP_EVENTS"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted test modules of evaluate_prediction_set, by the author's decision of 2026-11-30 on the names its list had left out: the operation, its helpers, its strata and its summary. They replace tests/test_run_cafa_evaluation.py, tests/test_run_cafa_helpers.py, tests/test_run_cafa_strata.py and tests/test_run_cafa_summary.py, now retired",
+     "names": [
+      "tests/test_evaluate_prediction_set.py",
+      "tests/test_evaluate_prediction_set_helpers.py",
+      "tests/test_evaluate_prediction_set_strata.py",
+      "tests/test_evaluate_prediction_set_summary.py"
+     ]
     }
    ],
    "deprecated_names": [
-    "f_w"
+    "f_w",
+    "run_cafa_evaluation",
+    "run_cafa_evaluation.*",
+    "RunCafaEvaluationOperation",
+    "RunCafaEvaluationPayload",
+    "CafaEvalRunContext",
+    "protea.core.operations.run_cafa_evaluation",
+    "protea.core.operations._run_cafa_artifacts",
+    "protea.core.operations._run_cafa_data_helpers",
+    "protea.core.operations._run_cafa_grid_artifact",
+    "protea.core.operations._run_cafa_helpers",
+    "protea.core.operations._run_cafa_ia_frame",
+    "protea.core.operations._run_cafa_payload",
+    "protea.core.operations._run_cafa_per_protein",
+    "protea.core.operations._run_cafa_scale",
+    "protea.core.operations._run_cafa_setup",
+    "protea.core.operations._run_cafa_signal_arrays",
+    "protea.core.operations._run_cafa_strata",
+    "protea.core.operations._run_cafa_summary",
+    "protea.core.operations._run_cafa_eval_driver",
+    "invoke_cafaeval",
+    "_invoke_cafaeval_signal_safe",
+    "_run_cafaeval_for_setting",
+    "CAFAEVAL_NORM",
+    "CAFAEVAL_PROP",
+    "CAFAEVAL_NO_ORPHANS",
+    "tests/test_run_cafa_evaluation.py",
+    "tests/test_run_cafa_helpers.py",
+    "tests/test_run_cafa_strata.py",
+    "tests/test_run_cafa_summary.py"
    ]
   },
   {
@@ -3783,8 +4410,8 @@
    "top_category": "method",
    "definition_en": "A variant of a rung that reproduces a published method as its own code does, kept for fidelity and for parity with that code, and never adopted. Beside it, the recipe variant is the one that may enter the recipe.",
    "examples": [
-    "LAFA's unpropagated Naive, at rung 0",
-    "the LAFA and CAFA5 neighbour arms, at rung 3",
+    "direct, LAFA's unpropagated Naive, at rung 0",
+    "reviewed_experimental_truth and experimental_truth, the ProtT5 baseline's neighbour arms, at rung 3",
     "remove_dominant_directions_fixed_count, at rung 6"
    ]
   },
@@ -5240,7 +5867,35 @@
      "names": [
       "reranker_model"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted labels of the producers of the per-GO-term classifier, the self-prior and the GO term association features (protea.core.features). They were never persisted, so PROTEA keeps no alias; they replace lafa_classifier, lafa_self_prior and lafa_association, now retired",
+     "names": [
+      "term_classifier",
+      "self_prior",
+      "term_association"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code names of the candidate score features a leaf record carries: the features by key and by column, the default value of each in a leaf record, the function that writes them into one, and the provenance of the parity frame's feature families. They replace _LAFA_TYPED_FEATURE_KEYS, _LAFA_TYPED_FEATURE_COLS, _lafa_default_fields, _apply_lafa_score_features and build_lafa_family_provenance, now retired",
+     "names": [
+      "_CANDIDATE_SCORE_FEATURE_KEYS",
+      "_CANDIDATE_SCORE_FEATURE_COLS",
+      "_candidate_score_default_fields",
+      "_apply_candidate_score_features",
+      "build_parity_family_provenance"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "lafa_classifier",
+    "lafa_self_prior",
+    "lafa_association",
+    "_LAFA_TYPED_FEATURE_KEYS",
+    "_LAFA_TYPED_FEATURE_COLS",
+    "_lafa_default_fields",
+    "_apply_lafa_score_features",
+    "build_lafa_family_provenance"
    ],
    "ladder_order": 140,
    "ladder_position": "11a",
@@ -5273,8 +5928,7 @@
     {
      "where": "PROTEA calibration and identity gate, accepted code names",
      "names": [
-      "t0_state",
-      "lafa_frame.ByAspect"
+      "t0_state"
      ]
     },
     {
@@ -5282,10 +5936,24 @@
      "names": [
       "T0CategoryUndefined"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, existing code name of the calibration gate, renamed with its module (protea.core.own_graph_frame): a protein's GO terms by aspect, the type a t0 state is read as. It replaces lafa_frame.ByAspect, now retired",
+     "names": [
+      "own_graph_frame.ByAspect"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code name of the calibration gate (protea.core.operations._calibration_frame), by the author's decision of 2026-11-30 on the names its list had left out: a window of the own-graph frame, whose t0 side a method may read, or a refusal, since a calibration keys its strata by the t0 category, read on that frame only. It replaces lafa_window, now retired",
+     "names": [
+      "own_graph_window"
+     ]
     }
    ],
    "deprecated_names": [
-    "KnownTerms"
+    "KnownTerms",
+    "lafa_frame.ByAspect",
+    "lafa_window"
    ]
   },
   {
@@ -5515,14 +6183,13 @@
    ],
    "canonical_name": "GO term frequency",
    "top_category": "method",
-   "definition_en": "Rung 0: each GO term scored by how often it annotates the window's population at t0, per aspect, the same for every target. The literal variant is LAFA's Naive (the direct experimental rows of the reviewed proteins, not propagated, every score at or below its aspect's 500th largest set to zero, so at most 499 GO terms per aspect, as LAFA's n_terms of 1500 gives); the recipe variant counts the propagated annotations.",
+   "definition_en": "Rung 0: each GO term scored by how often it annotates the window's population at t0, per aspect, the same for every target. The literal variant, direct, reproduces LAFA's Naive (the direct experimental rows of the reviewed proteins, not propagated, every score at or below its aspect's 500th largest set to zero, so at most 499 GO terms per aspect, as LAFA's n_terms of 1500 gives); the recipe variant counts the propagated annotations.",
    "external_match": "CAFA Naive baseline; DeepGOPlus N_f / N_total; LAFA naive.py",
    "current_names": [
     {
      "where": "PROTEA, accepted names",
      "names": [
       "run_term_frequency",
-      "lafa_direct",
       "propagated"
      ]
     },
@@ -5535,7 +6202,6 @@
     {
      "where": "PROTEA third batch, accepted method codes",
      "names": [
-      "term-frequency-lafa-direct",
       "term-frequency-propagated-reviewed-experimental",
       "term-frequency-propagated-experimental"
      ]
@@ -5576,7 +6242,7 @@
      ]
     },
     {
-     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method code of rung 0 run through the runtime image, named by its content as the author chose on 2026-11-30: GO term frequency over the direct rows of the reviewed experimental members. Its declaration names the native code it reproduces, whose spelling this version keeps; it replaces the code the method interface gave that arm, now retired",
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method code of rung 0 run through the runtime image, named by its content as the author chose on 2026-11-30: GO term frequency over the direct rows of the reviewed experimental members. Its declaration names the native code it reproduces, whose spelling version 0.2.13 kept and PROTEA #1372 renames by the same content; it replaces the code the method interface gave that arm, now retired",
      "names": [
       "term-frequency-direct-reviewed-experimental-container"
      ]
@@ -5597,10 +6263,38 @@
       "read_vector",
       "predict"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted variant of run_term_frequency, the function of protea.core.term_frequency that computes its vector, and the label of the literal arm of rung 0 in the ladder's declarations: the reference's literal GO term frequency over the direct rows of the reviewed experimental members. It replaces lafa_direct, now retired, which a payload or a stored declaration may still name and PROTEA reads as direct",
+     "names": [
+      "direct"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constant of the direct variant: the GO terms per aspect it keeps (500). It replaces LAFA_TERMS_PER_ASPECT, now retired",
+     "names": [
+      "CAPPED_TERMS_PER_ASPECT"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted method code of the direct variant over the reviewed experimental members. A renamed code names a new method: the methods under the earlier code, term-frequency-lafa-direct, now retired, stay as history, and PROTEA resolves that code to this one (method_code_successor)",
+     "names": [
+      "term-frequency-direct-reviewed-experimental"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted validator of run_term_frequency's payload, by the author's decision of 2026-11-30 on the names its list had left out: the direct variant counts the reviewed experimental population. It replaces the_literal_counts_lafas_population, now retired",
+     "names": [
+      "the_literal_counts_the_reviewed_experimental_population"
+     ]
     }
    ],
    "deprecated_names": [
-    "term-frequency-lafa-direct-container"
+    "term-frequency-lafa-direct-container",
+    "lafa_direct",
+    "LAFA_TERMS_PER_ASPECT",
+    "term-frequency-lafa-direct",
+    "the_literal_counts_lafas_population"
    ],
    "ladder_order": 10,
    "ladder_position": "0",
@@ -5639,8 +6333,7 @@
      "names": [
       "own-annotations-recipe-channels",
       "own-annotations-<channel words>",
-      "reviewed-field",
-      "-lafa"
+      "reviewed-field"
      ]
     },
     {
@@ -5650,7 +6343,7 @@
      ]
     },
     {
-     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 1 run through the runtime image, named by their content as the author chose on 2026-11-30: a target's own annotations stated as the own_graph truth profile states an end, named and closed under the cut's own graph. Each declaration names the native code it reproduces, whose spelling this version keeps; they replace the two codes version 0.2.12 recorded for these arms, now retired",
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 1 run through the runtime image, named by their content as the author chose on 2026-11-30: a target's own annotations stated as the own_graph truth profile states an end, named and closed under the cut's own graph. Each declaration names the native code it reproduces, whose spelling version 0.2.13 kept and PROTEA #1372 renames by the same content; they replace the two codes version 0.2.12 recorded for these arms, now retired",
      "names": [
       "own-annotations-nonexp-own-graph-container",
       "own-annotations-recipe-channels-own-graph-container"
@@ -5676,11 +6369,38 @@
       "own_terms",
       "OwnRead.terms"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted method codes of rung 1 on a window of the own-graph frame, and the frame's marker they carry: own annotations of every own channel, of the recipe's four channels, and of any channel set. A renamed code names a new method: the methods under the earlier codes, own-annotations-nonexp-lafa, own-annotations-recipe-channels-lafa and own-annotations-<channel words>-lafa, with the marker -lafa, all now retired, stay as history, and PROTEA resolves those codes to these (method_code_successor)",
+     "names": [
+      "own-annotations-nonexp-own-graph",
+      "own-annotations-recipe-channels-own-graph",
+      "own-annotations-<channel words>-own-graph",
+      "-own-graph"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted constant of run_own_annotations: the own annotations method's code on the own-graph frame, own-annotations-nonexp-own-graph. It replaces LAFA_CODE, now retired",
+     "names": [
+      "OWN_GRAPH_CODE"
+     ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted code name of run_own_annotations, by the author's decision of 2026-11-30 on the names its list had left out: the targets' own GO terms as the own-graph frame states t0, from t0's rows alone. It replaces lafa_positives, now retired",
+     "names": [
+      "own_graph_positives"
+     ]
     }
    ],
    "deprecated_names": [
     "own-annotations-nonexp-lafa-container",
-    "own-annotations-recipe-channels-lafa-container"
+    "own-annotations-recipe-channels-lafa-container",
+    "own-annotations-nonexp-lafa",
+    "own-annotations-recipe-channels-lafa",
+    "own-annotations-<channel words>-lafa",
+    "-lafa",
+    "LAFA_CODE",
+    "lafa_positives"
    ],
    "ladder_order": 20,
    "ladder_position": "1",
@@ -5699,7 +6419,7 @@
    ],
    "canonical_name": "top-hit identity",
    "top_category": "method",
-   "definition_en": "Rung 2a: the GO terms of a target's best hit in the cut's homology table, each scored by the hit's sequence identity: the CAFA BLAST baseline. Its literal variant reads the CAFA5 donors.",
+   "definition_en": "Rung 2a: the GO terms of a target's best hit in the cut's homology table, each scored by the hit's sequence identity: the CAFA BLAST baseline. Its literal variant reads the donors with experimental truth, as CAFA5 did.",
    "external_match": "CAFA BLAST baseline",
    "current_names": [
     {
@@ -5863,11 +6583,18 @@
       "top-hit-211-reviewed-experimental-truth-container",
       "top-hit-211-experimental-truth-container"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted label of the literal variant of rung 2a in the ladder's declarations: the donors with experimental truth. It replaces cafa5, now retired, which a stored declaration may still carry and PROTEA reads under the current label",
+     "names": [
+      "experimental_truth"
+     ]
     }
    ],
    "deprecated_names": [
     "search-parity",
-    "homology-top-hit-container"
+    "homology-top-hit-container",
+    "cafa5"
    ],
    "ladder_order": 30,
    "ladder_position": "2a",
@@ -6085,7 +6812,7 @@
    ],
    "canonical_name": "nearest neighbour",
    "top_category": "method",
-   "definition_en": "Rung 3: the GO terms of a target's nearest neighbours in a protein language model's space, among the donors the declared pool admits at the cut, the target itself excluded by accession. Its literal variants reproduce FANTASIA, LAFA's ProtT5 search and the CAFA5 search; the mirror arm adds the signature channel.",
+   "definition_en": "Rung 3: the GO terms of a target's nearest neighbours in a protein language model's space, among the donors the declared pool admits at the cut, the target itself excluded by accession. Its literal variants reproduce FANTASIA and the ProtT5 baseline of LAFA and CAFA5, over the donors both reviewed and with experimental truth, as LAFA reads it, or over the donors with experimental truth, as CAFA5 did; the mirror arm adds the signature channel.",
    "external_match": "goPredSim and FANTASIA: GO annotation transfer by embedding similarity",
    "current_names": [
     {
@@ -6159,10 +6886,19 @@
      "names": [
       "sequence_alignment"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted labels of the literal variants of rung 3 in the ladder's declarations, beside fantasia: the donors both reviewed and with experimental truth, and the donors with experimental truth. They replace lafa and cafa5, now retired, which a stored declaration may still carry and PROTEA reads under the current labels",
+     "names": [
+      "reviewed_experimental_truth",
+      "experimental_truth"
+     ]
     }
    ],
    "deprecated_names": [
-    "NEIGHBOUR_KIND"
+    "NEIGHBOUR_KIND",
+    "lafa",
+    "cafa5"
    ],
    "ladder_order": 50,
    "ladder_position": "3",
@@ -6250,6 +6986,32 @@
      "names": [
       "scoring_config"
      ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted field of a receipt's search block: the depth a scored set read its candidates at, its three cuts as score_prediction_set recorded them (max_k_position, max_sequence_rank and max_distance), beside the depth the search returned (search.neighbours); null for a set that was not scored",
+     "names": [
+      "search.scoring_depth"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted code names of that field (protea.api.routers.receipts): the three cuts a scoring records, and the depth a scored set read",
+     "names": [
+      "_SCORING_CUTS",
+      "_scoring_depth"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted web code names of the run receipt (apps/web/components/RunReceipt.tsx): the words of the depth a scored set read of the depth its search returned, and of its distance cut beside the search's own threshold",
+     "names": [
+      "neighboursRead",
+      "thresholdRead"
+     ]
+    },
+    {
+     "where": "PROTEA #1377, a receipt says only what the run record supports, and a result's strip only what it records, merged as c3689945, accepted test file: each depth a scored set read, rendered in English and in Spanish, with its messages in the five locales",
+     "names": [
+      "apps/web/tests/aScoredSetSaysTheDepthItRead.test.tsx"
+     ]
     }
    ],
    "ladder_order": 60,
@@ -6276,7 +7038,16 @@
      "names": [
       "the eight models"
      ]
+    },
+    {
+     "where": "PROTEA #1372, every name says what the thing is, never a competition's, accepted label of the axis of rung 6b in the ladder's declarations: the arm over the reviewed experimental donors against the arm over the experimental donors. It replaces lafa_literal_against_cafa5_literal, now retired, which a stored declaration may still carry and PROTEA reads under the current label",
+     "names": [
+      "reviewed_experimental_against_experimental_donors"
+     ]
     }
+   ],
+   "deprecated_names": [
+    "lafa_literal_against_cafa5_literal"
    ],
    "ladder_order": 90,
    "ladder_position": "6b",
