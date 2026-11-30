@@ -1,6 +1,14 @@
 Export Pipeline Complexity
 ===========================
 
+.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+   :class: danger
+
+   ``export_research_dataset`` still exists, but no run of the literature ladder
+   uses it. Its process-pool alignment and SQLite cache are the second of the two
+   alignment paths described in :doc:`/complexity/retrieval`. The code it included
+   is shown as it was at revision ``70721a46``.
+
 .. note::
 
    **Hot path: O(q * k) pairwise sequence alignments, parallelised
@@ -31,9 +39,38 @@ Two structural optimisations landed in PR #421:
    K=3, the first run at K=10 pays the alignment cost; subsequent runs
    at smaller K are near-free cache hits.
 
-.. literalinclude:: ../../../protea/core/_pair_feature_compute.py
-   :language: python
-   :lines: 1-30
+.. code-block:: python
+   :caption: protea/core/_pair_feature_compute.py, lines 1 to 30, at 70721a46
+
+   """Parallel + persistent computation of per-pair alignment features.
+
+   The export pipeline's hotspot is the per-(query, reference) alignment in
+   ``_KnnTransferRunner._compute_pair_features``: a single-threaded triple
+   loop calling ``compute_alignment`` (parasail NW+SW with traceback) at a
+   few hundred pairs/s. Two structural wins live here:
+
+   1. **Process-level parallelism** over the unique alignment pairs. parasail's
+      traceback variants do not release the GIL well enough for threads to
+      scale, so a :class:`ProcessPoolExecutor` is used (benchmarked ~3x on a
+      12-core box). The taxonomy lookups stay in the parent process because
+      they are cheap (an ``lru_cache`` over ete3 lineages) and process
+      re-init of the ete3 sqlite handle would dwarf the work.
+
+   2. **A persistent on-disk cache** keyed by the ordered sequence pair plus
+      the alignment parameters. Intra-PLM the K=10 neighbour set is a
+      superset of K=5 / K=3, so alignments computed once for the largest-K
+      dataset make the smaller-K datasets (and any re-run) near-free.
+      ``protea.training`` is serialised (one job at a time) so there is no
+      concurrent-write contention; a plain sqlite file is enough.
+
+   This module is value-preserving by construction: the alignment feature
+   dict it returns is exactly what ``compute_alignment`` returns, only
+   computed concurrently and memoised. Disabling parallelism (workers <= 1)
+   and the cache (``PROTEA_ALIGN_CACHE_DIR`` unset / cache-miss) reduces to
+   the original serial code path.
+   """
+
+   from __future__ import annotations
 
 .. rubric:: Stage-by-stage breakdown
 
