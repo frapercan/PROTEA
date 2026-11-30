@@ -13,7 +13,10 @@ no channel), the operation is held to its contract:
 - a set is marked complete when its cursor passes its last row, and while it is
   not, the readers compute its channels and admit the same rows;
 - once no set is left, the check is validated and the index built concurrently,
-  each once; an index left INVALID, or of another definition, is built again.
+  each once; an index left INVALID, or of another definition, is built again;
+- a job a person cancels (``POST /jobs/{id}/cancel``) stops after the batch in
+  flight commits, its cursor there and its status CANCELLED, validates nothing and
+  builds nothing after the cancellation, and the next job resumes at its cursor.
 """
 
 from __future__ import annotations
@@ -25,9 +28,13 @@ from typing import Any
 import pytest
 from protea_contracts.payloads import DonorPolicy
 from pydantic import ValidationError
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 
+from protea.api.routers.jobs import cancel_job
+from protea.core import queues
+from protea.core.contracts.registry import OperationRegistry
+from protea.core.operation_catalog import CATALOG
 from protea.core.operations import store_evidence_channels as backfill
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
 from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -41,7 +48,9 @@ from protea.core.operations.store_evidence_channels import (
     _Budget,
 )
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.session import build_session_factory
+from protea.workers.base_worker import BaseWorker, WorkerConfig
 from tests.test_donor_set_and_channels_on_postgres import (
     EDGE_MEMBERS,
     RECIPE,
@@ -138,6 +147,40 @@ class _Store:
         with self.factory() as session:
             result = StoreEvidenceChannelsOperation().execute(session, payload, emit=events)
         return result.result, events
+
+    def queue(self, **payload: Any) -> uuid.UUID:
+        """A job of the operation, QUEUED with ``payload`` as ``POST /jobs`` leaves it."""
+        job_id = uuid.uuid4()
+        with self.factory() as session:
+            session.add(
+                Job(
+                    id=job_id,
+                    operation=StoreEvidenceChannelsOperation.name,
+                    queue_name=queues.JOBS,
+                    payload=payload,
+                )
+            )
+            session.commit()
+        return job_id
+
+    def work(self, job_id: uuid.UUID) -> None:
+        """Run the job as a worker of its queue does: claimed, executed, closed."""
+        (spec,) = [spec for build, spec in CATALOG if build is StoreEvidenceChannelsOperation]
+        registry = OperationRegistry()
+        registry.register(StoreEvidenceChannelsOperation(), spec)
+        BaseWorker(self.factory, registry, WorkerConfig(worker_name="test")).handle_job(job_id)
+
+    def job(self, job_id: uuid.UUID) -> tuple[JobStatus, list[tuple[str, dict[str, Any]]]]:
+        """The job's status, and its events in the order they were written."""
+        with self.factory() as session:
+            job = session.get(Job, job_id)
+            assert job is not None
+            events = session.execute(
+                select(JobEvent.event, JobEvent.fields)
+                .where(JobEvent.job_id == job_id)
+                .order_by(JobEvent.id)
+            ).all()
+            return job.status, [(event, dict(fields or {})) for event, fields in events]
 
     def rows(self) -> list[tuple[Any, ...]]:
         with self.engine.connect() as conn:
@@ -340,3 +383,95 @@ def test_one_named_set_is_filled_alone_and_the_index_waits_for_the_others(
     assert result["sets_completed"] == 1 and result["sets_left"] == 1
     assert store.markers()[store.sets[1]][1] is True and store.markers()[store.sets[0]][1] is False
     assert store.index() == "absent" and store.check_validated() is False
+
+
+# A person's cancellation ------------------------------------------------------------
+
+
+def _cancel_in_batch(
+    store: _Store, job_id: uuid.UUID, batch: int, monkeypatch: pytest.MonkeyPatch
+) -> list[int]:
+    """Cancel the job, as ``POST /jobs/{id}/cancel`` does, while batch ``batch`` is in flight.
+
+    Returns the batches the job starts, numbered from 1, filled as it runs.
+    """
+    started: list[int] = []
+    real = backfill.store_channel_range
+
+    def in_flight(*args: Any, **kwargs: Any) -> int:
+        started.append(len(started) + 1)
+        if len(started) == batch:
+            cancel_job(job_id, store.factory)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(backfill, "store_channel_range", in_flight)
+    return started
+
+
+def test_a_job_cancelled_between_batches_stops_at_its_last_committed_batch(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancellation lands while the second batch is in flight, and a worker runs the job.
+
+    That batch commits and no other starts; the job stays CANCELLED, with nothing
+    validated or built, and the next job resumes at the cursor.
+    """
+    job_id = store.queue(ids_per_batch=4)
+    started = _cancel_in_batch(store, job_id, 2, monkeypatch)
+
+    store.work(job_id)
+
+    low, high = store.span(store.sets[0])
+    assert started == [1, 2], "no batch starts after the cancellation"
+    assert store.markers()[store.sets[0]] == (low + 7, False), "the cursor at the batch in flight"
+    assert store.markers()[store.sets[1]] == (None, False)
+    stored = [row for row in store.rows() if row[1] is not None]
+    assert stored and all(row[0] <= low + 7 and row[1] == row[2] for row in stored)
+    assert high > low + 7
+    assert store.check_validated() is False and store.index() == "absent"
+    status, events = store.job(job_id)
+    assert status == JobStatus.CANCELLED
+    (done,) = [fields for event, fields in events if event == "store_evidence_channels.done"]
+    assert done["cancelled"] is True and done["batches"] == 2 and done["sets_left"] == 2
+    assert "check" not in done and "index" not in done
+    assert "job.succeeded" not in [event for event, _fields in events]
+    monkeypatch.undo()
+
+    result, _events = store.run(ids_per_batch=4)
+
+    assert result["sets_left"] == 0 and result["index"] == "built"
+    assert all(s == c for _id, s, c in store.rows())
+
+
+def test_a_job_cancelled_in_its_last_batch_validates_nothing_and_builds_nothing(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = store.queue()
+    _cancel_in_batch(store, job_id, _batches_for(store, 6), monkeypatch)
+
+    result, _events = store.run(_job_id=str(job_id), ids_per_batch=6)
+
+    assert result["cancelled"] is True and result["sets_left"] == 0
+    assert all(s == c for _id, s, c in store.rows()), "the last batch committed"
+    assert "check" not in result and "index" not in result
+    assert store.check_validated() is False and store.index() == "absent"
+
+
+def test_a_job_cancelled_while_its_check_is_validated_builds_no_index(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = store.queue()
+    real = backfill._while_it_runs
+
+    def cancelled_while_validating(engine: Engine, statement: str, *args: Any, **k: Any) -> None:
+        if statement == backfill._VALIDATE:
+            cancel_job(job_id, store.factory)
+        real(engine, statement, *args, **k)
+
+    monkeypatch.setattr(backfill, "_while_it_runs", cancelled_while_validating)
+
+    result, events = store.run(_job_id=str(job_id), ids_per_batch=50)
+
+    assert (result["check"], result["index"], result["cancelled"]) == ("validated", "absent", True)
+    assert store.check_validated() is True and store.index() == "absent"
+    assert not events.named("index_built")

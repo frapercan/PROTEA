@@ -32,6 +32,7 @@ from protea.api.routers import auth_api_keys as auth_api_keys_router
 from protea.api.routers import auth_login as auth_login_router
 from protea.api.routers import auth_smtp as auth_smtp_router
 from protea.api.routers import auth_user as auth_user_router
+from protea.api.routers import components as components_router
 from protea.api.routers import datasets as datasets_router
 from protea.api.routers import embeddings as embeddings_router
 from protea.api.routers import experiment_runs as experiment_runs_router
@@ -212,6 +213,7 @@ _ROUTER_MODULES = (
     experiment_runs_router,
     metrics_router,
     graph_router,
+    components_router,
 )
 
 # T4.1 (D4 accepted 2026-05-06): version prefix for the public API.

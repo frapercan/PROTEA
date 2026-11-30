@@ -15,13 +15,22 @@ the copy. ``scripts/sync_semantic_model.py --tag <tag>`` writes both from the ta
 and checks the tag's commit; ``scripts/sync_semantic_model.py --check`` and
 ``tests/test_the_semantic_model_is_vendored.py`` verify them offline.
 
-WHO READS IT. Nothing at run time: no operation, route or worker imports this
-package, so the platform runs the same without it. It is read by the check that
-every operation and every table declares the concept it implements
-(:mod:`protea.core.semantic_model.declarations`), by the documentation's pages
-generated per concept and per piece (``docs/source/_ext/semantic_model_pages.py``),
-and by the tests that keep a vocabulary of the code equal to the model's (the
-literature ladder's rungs, ``tests/test_ladder_declaration.py``).
+THE COMPONENT KEY. ``components.json`` beside the copy is generated from it and
+from the code's declarations by ``scripts/build_components.py`` (committed, and
+``--check`` in CI): every operation and every table with the concept ids it
+implements or stores, what stays outside the model, and the family registry's
+slugs mapped to the concept they are values of. The concept id is the one key a
+component is found by (route question Q30).
+
+WHO READS IT. No operation and no worker: the platform computes the same without
+it. The read routes ``GET /components`` and ``GET /ladder``
+(:mod:`protea.api.routers.components`) serve the copy and ``components.json``. It
+is also read by the check that every operation and every table declares the
+concept it implements (:mod:`protea.core.semantic_model.declarations`), by the
+documentation's pages generated per concept and per piece
+(``docs/source/_ext/semantic_model_pages.py``), and by the tests that keep a
+vocabulary of the code equal to the model's (the literature ladder's rungs,
+``tests/test_ladder_declaration.py``).
 """
 
 from __future__ import annotations
@@ -45,6 +54,7 @@ __all__ = [
     "VendoredFile",
     "copy_problems",
     "load",
+    "load_components",
     "parse_concepts",
     "read_pin",
 ]
@@ -55,6 +65,8 @@ HERE = Path(__file__).resolve().parent
 CONCEPTS_FILE = HERE / "concepts.json"
 #: The pin record: the tag, its commit and the sha256 of each vendored file.
 PIN_FILE = HERE / "pin.json"
+#: The components keyed by concept id, generated from the copy and the declarations.
+COMPONENTS_FILE = HERE / "components.json"
 
 #: A concept's identifier: snake_case English, the pattern of the model's schema.
 CONCEPT_ID = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
@@ -207,8 +219,15 @@ def read_pin(path: Path = PIN_FILE) -> Pin:
 
 @cache
 def load() -> SemanticModel:
-    """The vendored model. Read once per process; nothing at run time calls it."""
+    """The vendored model, read once per process."""
     return parse_concepts(json.loads(CONCEPTS_FILE.read_text(encoding="utf-8")))
+
+
+@cache
+def load_components() -> dict[str, Any]:
+    """The components document (``components.json``), read once per process."""
+    data: dict[str, Any] = json.loads(COMPONENTS_FILE.read_text(encoding="utf-8"))
+    return data
 
 
 def sha256_of(path: Path) -> str:

@@ -66,8 +66,13 @@ class TestTheCopy:
         ]
 
 
-def test_nothing_at_run_time_imports_the_model() -> None:
-    """The model is read by checks, the docs and tests; no platform module imports it."""
+#: The one platform module that reads the copy: the read routes that serve it (Q30).
+READ_ROUTES = {"protea/api/routers/components.py"}
+
+
+def test_only_the_read_routes_import_the_model() -> None:
+    """The model is read by checks, the docs, tests and the routes that serve it; no
+    operation, worker, service or other route imports it."""
     importers = []
     for path in (ROOT / "protea").rglob("*.py"):
         if PACKAGE in path.parents:
@@ -80,7 +85,7 @@ def test_nothing_at_run_time_imports_the_model() -> None:
                 names = [alias.name for alias in node.names]
             if any(name.startswith("protea.core.semantic_model") for name in names):
                 importers.append(path.relative_to(ROOT).as_posix())
-    assert importers == []
+    assert set(importers) == READ_ROUTES
 
 
 # The script, against a repository of our own --------------------------------------------------

@@ -378,6 +378,20 @@ rate limit (set ``PROTEA_GITHUB_TOKEN`` to lift to 5000 req/h).
    :undoc-members:
    :show-inheritance:
 
+Components router
+-----------------
+
+``GET /components``, ``GET /components/{kind}/{name}`` and ``GET /ladder`` serve the
+semantic model the platform pins and the code's declarations: every operation and every
+table with the concept ids it implements or stores, the concept id being the one key a
+component is found by, and the literature ladder's rung cards in order. No route reads
+the database.
+
+.. automodule:: protea.api.routers.components
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Experiment runs router
 ----------------------
 
