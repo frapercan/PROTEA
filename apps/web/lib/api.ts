@@ -25,6 +25,7 @@ export type JobEvent = {
 };
 
 import { authHeaders } from "@/lib/auth";
+import type { Receipt } from "@/lib/receipt";
 
 // Discriminated failure kinds so callers and error boundaries can tell a
 // real "no data" from "you are not signed in" or "you are not allowed".
@@ -651,6 +652,12 @@ export function createEmbeddingConfig(body: Omit<EmbeddingConfig, "id" | "create
 // Model weights registry (ADR-D54)
 // ---------------------------------------------------------------------------
 
+/**
+ * The kinds of weights the registry holds, as protea.infrastructure.orm.models.embedding
+ * .model_weights.WEIGHT_KINDS lists them (tests/test_model_weights_service.py holds the
+ * two equal). The last three declare an arm's thresholds and calibrations: a paired
+ * comparison read at declared thresholds links its arms' weights here.
+ */
 export const WEIGHT_KINDS = [
   "residue_vocabulary",
   "learned_encoder",
@@ -658,6 +665,12 @@ export const WEIGHT_KINDS = [
   "reader",
   "generator",
   "method_bundle",
+  "term_text_vectors",
+  "lexicon",
+  "count_map",
+  "operating_threshold",
+  "regime_calibration",
+  "calibrated_maximum",
 ] as const;
 export type WeightKind = (typeof WEIGHT_KINDS)[number];
 
@@ -1854,4 +1867,88 @@ export function appendExplorationEvent(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ event, body }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation windows: one result's record, the deletes and the run an operator makes
+// ---------------------------------------------------------------------------
+
+/**
+ * One result of a window, as the list of the window's results serves each row:
+ * its record (files with their sha256, provenance, the evaluating revision). The
+ * window page reads the arms and cells from the window's summary and asks for a
+ * result's record only when its row is opened.
+ */
+export function getEvaluationResult<T>(evaluationSetId: string, resultId: string) {
+  return http<T>(`/annotations/evaluation-sets/${evaluationSetId}/results/${resultId}`);
+}
+
+/**
+ * A delete that answers 204 with no body, read for its status: a refused delete
+ * (not signed in, not an operator, gone already) throws with the server's sentence
+ * instead of reading as done.
+ */
+async function deleteWithoutBody(path: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl()}${path}`, withAuth({ cache: "no-store", method: "DELETE" }));
+  } catch (e: unknown) {
+    throw new ApiError("network", 0, path, e instanceof Error ? e.message : "Network error");
+  }
+  if (res.ok) return;
+  const body = await res.text();
+  const kind: ApiErrorKind = res.status === 401 ? "unauthorized" : res.status === 403 ? "forbidden" : "http";
+  throw new ApiError(kind, res.status, path, problemDetail(body) ?? `HTTP ${res.status} ${res.statusText}`);
+}
+
+/** Delete a window and every result on it (operators only). */
+export function deleteEvaluationSet(evaluationSetId: string) {
+  return deleteWithoutBody(`/annotations/evaluation-sets/${evaluationSetId}`);
+}
+
+/** Delete one result of a window and the files it wrote (operators only). */
+export function deleteEvaluationResult(evaluationSetId: string, resultId: string) {
+  return deleteWithoutBody(`/annotations/evaluation-sets/${evaluationSetId}/results/${resultId}`);
+}
+
+/** Queue the evaluator on a prediction set over a window (operators only). */
+export function runEvaluation(evaluationSetId: string, predictionSetId: string) {
+  return http<{ id?: string; status?: string }>(`/annotations/evaluation-sets/${evaluationSetId}/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prediction_set_id: predictionSetId }),
+  });
+}
+
+/** What a prediction set was produced with, its receipt (lib/receipt). */
+export function getPredictionSetReceipt(predictionSetId: string) {
+  return http<Receipt>(`/receipts/prediction-set/${predictionSetId}`);
+}
+
+// ---------------------------------------------------------------------------
+// The annotate tool
+// ---------------------------------------------------------------------------
+
+/** What a sequence submitted to the annotate tool is run with (GET /annotate/configuration). */
+export type AnnotateConfiguration = {
+  /** The configuration the embeddings are computed with; null while the store holds none. */
+  embedding_config: { id: string; model_name: string; display_name: string | null } | null;
+  /** The model the first submission configures when the store holds none. */
+  default_model_name: string;
+  /** How many neighbours each sequence reads, whether it may be its own, and the distance cut. */
+  depth: number;
+  self_excluded: boolean;
+  distance_threshold: number | null;
+  /** The annotation set whose annotations are transferred, every one of them; null while none is loaded. */
+  donors: {
+    annotation_set_id: string;
+    source: string;
+    release: string | null;
+    published_at: string | null;
+    ontology_snapshot_id: string;
+  } | null;
+};
+
+export function getAnnotateConfiguration() {
+  return http<AnnotateConfiguration>("/annotate/configuration");
 }

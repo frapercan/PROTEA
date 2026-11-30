@@ -1,4 +1,4 @@
-"""Evaluation-result endpoints: list / metrics TSV / artifacts ZIP / one artifact / delete."""
+"""Evaluation-result endpoints: list, one result, metrics, artifacts, one artifact, delete."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from protea.services.annotations_service import (
     get_eval_result_artifact,
     get_eval_result_with_files,
     get_eval_result_with_keys,
+    get_evaluation_result_data,
     iter_file_then_remove,
     iter_served_file,
     list_evaluation_results_data,
@@ -185,6 +186,29 @@ def list_evaluation_results(
     try:
         with session_scope(factory) as session:
             return list_evaluation_results_data(session, eval_id)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get(
+    "/evaluation-sets/{eval_id}/results/{result_id}",
+    summary="Get one evaluation result of an evaluation set",
+)
+def get_evaluation_result(
+    eval_id: UUID,
+    result_id: UUID,
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    """One result row, as the list of the set's results serves each of its rows.
+
+    The window page reads the set's results from its summary and asks for one
+    result's whole record (the files it wrote with their sha256, its provenance,
+    the code revision that evaluated it) when a reader opens that result.
+    Returns ``404`` when the result is unknown or belongs to another set.
+    """
+    try:
+        with session_scope(factory) as session:
+            return get_evaluation_result_data(session, eval_id, result_id)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

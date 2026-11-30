@@ -181,3 +181,15 @@ def test_a_legacy_window_serves_null_rules_and_not_the_defaults():
 
     assert "truth_rules" in body
     assert body["truth_rules"] is None
+
+
+def test_a_window_says_what_it_is():
+    """The sentence its build derived: the window list labels it by role and population
+    and shows this beside them; the column was stored and never served."""
+    sentence = (
+        "The window goa 211 -> goa 227: truth rules lafa, targets swissprot_same_sequence, "
+        "role validation."
+    )
+
+    assert evaluation_set_to_dict(_window(description=sentence))["description"] == sentence
+    assert evaluation_set_to_dict(_window())["description"] is None

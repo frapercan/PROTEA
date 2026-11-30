@@ -165,6 +165,14 @@
     "annotatePageLinks": "More",
     "annotatePageEvaluation": "See the evaluation windows",
     "annotatePageFront": "Back to the front page",
+    "annotateToolTitle": "What this tool runs",
+    "annotateToolModel": "Embeddings computed with {model}.",
+    "annotateToolNeighbours": "Neighbours: the {depth, number} nearest annotated proteins of each sequence in that space{cut, select, none {, with no distance cut} other {, within a distance of {cut}}}{itself, select, excluded {; a sequence is never its own neighbour} other {; a sequence the store already holds is its own nearest neighbour}}.",
+    "annotateToolDonors": "Donors: every annotation of {source} release {release}, published {date}, the newest the store holds.",
+    "annotateToolDonorsUndated": "Donors: every annotation of {source} release {release}, the newest the store holds.",
+    "annotateToolNoDonors": "Donors: none yet. The store holds no annotation set, so a submission is refused until one is loaded.",
+    "annotateToolReceipt": "The predictions of a run open with its receipt, which records the model, the depth, the donors and the release they were read with.",
+    "annotateToolNoScore": "No score is shown for this tool: none of its runs has been read under the literature ladder's protocol.",
     "annotateConsent": "By submitting sequences you accept the <terms>terms and privacy notice</terms>.",
     "annotateEmbeddingFailed": "The embeddings could not be computed.",
     "annotatePredictionFailed": "The prediction did not finish.",
@@ -1138,7 +1146,9 @@
       "artifactsDownload": "↓ Artifacts (.zip)",
       "resultDelete": "Delete",
       "deleteResultConfirm": "Delete this evaluation result?",
-      "openPanel": "See results and strata"
+      "openPanel": "See results and strata",
+      "role": "window role: {role}",
+      "deleteFailed": "The delete was refused: {error}"
     },
     "evaluationSetsSection": {
       "heading": "Evaluation Sets",
@@ -1165,7 +1175,7 @@
     "openPredictionSet": "Open prediction set",
     "openReranker": "Open reranker model",
     "proteinExamples": "Protein examples (prediction set)",
-    "cellLegend": "Each cell: the IA-weighted micro F (f_micro_w), with the IA-weighted coverage at the reported threshold (LAFA's cov_w) and the cell's size in the weighted variant below it. Results made before 2026-11-21 do not record the last two.",
+    "cellLegend": "Each cell: the IA-weighted micro F (f_micro_w), with the cell's size below it (n, unweighted). Opening a result reads its record: its IA-weighted coverage at the reported threshold (LAFA's cov_w) and its weighted size (n_w) take the size's place, and its provenance, files, receipt and strata open below it. Results made before 2026-11-21 record neither the coverage nor the weighted size.",
     "edgeLegend": "A ▴ beside a figure: its curve peaks at the highest threshold that kept a prediction, so the figure is an edge of the grid and not a maximum, and no verdict is read from it (ADR-D55). ▾: the same at the lowest threshold.",
     "pairedTitle": "Paired comparisons",
     "pairedLegend": "Each cell: the arm's f_micro_w minus the baseline's, on the proteins both were scored on, with the interval of a paired bootstrap over proteins (compare_paired_panels). Green: the arm is higher; red: the baseline is; grey: neither resolved. A mark beside a figure: one side's maximum sits at an edge of the threshold grid, and no verdict is read from it.",
@@ -1194,7 +1204,110 @@
     "strataCta": {
       "title": "Results by stratum",
       "body": "Every arm in the nine cells, opened by sequence identity to the nearest annotated protein and by length, with n in each band."
+    },
+    "setId": "set {id}",
+    "jobLink": "job {job}",
+    "columns": {
+      "result": "result",
+      "arm": "arm"
+    },
+    "readByPercentile": "read by percentile",
+    "readAs": "read {reading}",
+    "noData": "no data",
+    "noIa": "no IA",
+    "record": {
+      "open": "open the record",
+      "close": "close the record",
+      "loading": "Reading the result's record...",
+      "failed": "The result's record could not be read: {error}",
+      "revision": "code {revision}",
+      "scoring": "scoring {id}",
+      "reranker": "reranker {id}"
+    },
+    "pairedFailed": "The paired comparisons of this window could not be read.",
+    "paired": {
+      "arm": "arm",
+      "job": "job {job}",
+      "intervals": {
+        "simultaneous": "Intervals: joint {joint} % over the {cells, number} cells (per-cell level {perCell} %), {method}.",
+        "perPanel": "Intervals: {level} % {method}, each cell read alone."
+      },
+      "thresholds": "Read at declared thresholds: the arm's from <arm></arm>, the baseline's from <baseline></baseline>.",
+      "chip": {
+        "rung": "Rung {position}, {name}",
+        "stackVersion": "stack version {version}",
+        "axis": "axis: {fields}",
+        "heldStill": "method held still",
+        "family": "{family} family",
+        "adopts": "A comparison in this role can adopt its arm when its verdict resolves in the arm's favour.",
+        "decidesNothing": "A comparison in this role decides nothing: it is read and reported."
+      },
+      "roles": {
+        "against_reference": "against the reference",
+        "against_secondary_reference": "against the secondary reference",
+        "axis": "axis",
+        "choice_confirmation": "choice confirmation",
+        "sub_source_calibration": "sub-source calibration",
+        "comparator": "comparator",
+        "against_previous_stack_version": "against the previous stack version",
+        "coverage_guarantee_cost": "coverage guarantee cost",
+        "axis_check": "axis check",
+        "diagnostic": "diagnostic",
+        "reported_only": "reported only"
+      }
+    },
+    "window": {
+      "label": "{ends}, {role}, {population}",
+      "roles": {
+        "fitting": "fitting",
+        "selection": "selection",
+        "heldOutTest": "held-out test",
+        "none": "no role declared"
+      },
+      "toySample": "toy sample of {count, number} targets",
+      "targets": "{count, number} targets",
+      "unknownEnds": "releases unknown",
+      "unknownTargets": "targets not counted"
     }
+  },
+  "receipt": {
+    "title": "What this was measured with",
+    "loading": "Reading the receipt...",
+    "failed": "The receipt could not be read: {error}",
+    "notRecorded": "not recorded",
+    "none": "none",
+    "yes": "yes",
+    "no": "no",
+    "incomplete": "incomplete",
+    "campaignStep": "campaign step {step}",
+    "campaignWindow": "window {window}",
+    "unfinished": "<b>This run did not finish.</b> The job ended {status} after {done} of {total} batches, so these predictions cover part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "noParameters": "This run recorded no parameters. It was produced before prediction sets carried a receipt, so the search backend, the distance metric and the donor policy are unknown rather than default.",
+    "instanceRelease": "instance {release}",
+    "statistics": "statistics {id}, sha256 {sha256}",
+    "donors": "donors:",
+    "evidenceCodes": "{count, plural, one {# evidence code} other {# evidence codes}}",
+    "donorSet": "donor set {id}",
+    "fields": {
+      "method": "method",
+      "family": "family",
+      "instance": "instance",
+      "runtime": "runtime",
+      "explains": "explains",
+      "model": "model",
+      "neighbours": "neighbours",
+      "distance": "distance",
+      "search": "search",
+      "searchSpace": "search space",
+      "donorBank": "donor bank",
+      "threshold": "threshold",
+      "selfExclusion": "self exclusion"
+    }
+  },
+  "strataPanel": {
+    "loading": "Reading the strata...",
+    "notStratified": "Not stratified yet.",
+    "failed": "The strata of this result could not be read."
   },
   "scoring": {
     "title": "Scoring Configs",
@@ -2417,7 +2530,13 @@
       "world_model": "World model",
       "reader": "Reader",
       "generator": "Generator",
-      "method_bundle": "Method bundle"
+      "method_bundle": "Method bundle",
+      "term_text_vectors": "GO term text vectors",
+      "lexicon": "Segmental lexicon",
+      "count_map": "Count map",
+      "operating_threshold": "Declared threshold",
+      "regime_calibration": "Regime calibration",
+      "calibrated_maximum": "Calibrated maximum"
     }
   },
   "explorations": {
