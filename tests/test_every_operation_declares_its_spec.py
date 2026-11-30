@@ -91,6 +91,8 @@ TODAY: dict[str, str] = {
     "run_term_frequency": queues.TRAINING,
     "run_homology_transfer": queues.TRAINING,
     "compute_embedding_space_statistics": queues.TRAINING,
+    # A method's bundle for the runtime image (ADR-D70): CLAUDE.md's queue routing list.
+    "build_method_bundle": queues.TRAINING,
     # The literature ladder's calibrations: CLAUDE.md's queue routing list.
     "fit_regime_calibration": queues.TRAINING,
     "apply_regime_calibration": queues.TRAINING,
@@ -308,7 +310,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 85
+    assert len(CATALOG) == len(registry._ops) == 86
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:
