@@ -40,6 +40,12 @@ jobs:
             type=ref,event=branch
             type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable={{is_default_branch}}
+          # The action would label the image with the repository's licence alone;
+          # the image also carries cafaeval-protea (GPL-3.0-or-later) and esm under
+          # the Cambrian Open License Agreement, as NOTICE says. Same value as the
+          # Dockerfile's label, which this one would otherwise override.
+          labels: |
+            org.opencontainers.image.licenses=Unlicense AND GPL-3.0-or-later AND LicenseRef-Cambrian-Open-License-Agreement
 
       - name: Build and push backend image
         uses: docker/build-push-action@v6

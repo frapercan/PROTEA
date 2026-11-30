@@ -26,8 +26,13 @@
 #         --graph /app/data/go-basic.obo \
 #         --output_file /app/output/predictions.tsv
 #
-# The backbone is baked in, so no cache mount is needed. Paths are arguments,
-# as the LAFA container guide asks, and its argument names are accepted.
+# The backbone's weights are NOT in the image: Ankh is licensed CC BY-NC-SA 4.0,
+# which is not ours to redistribute under this image's licence. The first run
+# fetches Ankh base from its official repository into /hf-cache, at a pinned
+# commit, and every run checks each file against its pinned sha256
+# (backbone.py); mount a cache there to keep the files between runs. Paths are
+# arguments, as the LAFA container guide asks, and its argument names are
+# accepted.
 
 ARG METHOD_RUNTIME_REF=latest
 FROM ghcr.io/frapercan/protea/method-runtime:${METHOD_RUNTIME_REF} AS runtime
@@ -66,29 +71,12 @@ RUN pip install --no-cache-dir \
     "protea-backends @ git+https://github.com/frapercan/protea-backends@${PROTEA_BACKENDS_REF}" \
     "scipy>=1.11"
 
-# Pre-download the backbone during the build, as the guide's own ProtT5 baseline
-# does. Ankh-base is well under the 5 GB the guide asks us to keep out of the
-# image, and baking it removes a mount, a seeding step and the failure mode where
-# a container with no network reaches for the internet and hangs.
-# Optional because it is the one step that must reach the network, about 1.8 GB.
-# It bakes into /hf-cache, the same path a mounted cache uses, so both modes
-# share one contract: baked, nothing needs mounting; not baked, a host cache
-# mounted at that path supplies it, and a mount always takes precedence.
-ARG BAKE_BACKBONE=1
-ENV HF_HOME=/hf-cache
-RUN if [ "${BAKE_BACKBONE}" = "1" ]; then \
-         python -c "from transformers import AutoTokenizer, T5EncoderModel; \
-           AutoTokenizer.from_pretrained('ElnaggarLab/ankh-base'); \
-           T5EncoderModel.from_pretrained('ElnaggarLab/ankh-base')"; \
-       else \
-         echo "backbone not baked; a cache must be mounted at /hf-cache"; \
-       fi \
-    && chown -R protea:protea /hf-cache
-
 WORKDIR /app
 RUN mkdir -p /app/apps/lafa_sparse_knn
 COPY apps/lafa_sparse_knn/__init__.py /app/apps/lafa_sparse_knn/__init__.py
 COPY apps/lafa_sparse_knn/sparse_driver.py /app/apps/lafa_sparse_knn/sparse_driver.py
+COPY apps/lafa_sparse_knn/backbone.py /app/apps/lafa_sparse_knn/backbone.py
+COPY apps/lafa_sparse_knn/NOTICE /app/NOTICE
 COPY apps/lafa_sparse_knn/lafa_entrypoint.sh /app/lafa_entrypoint.sh
 RUN touch /app/apps/__init__.py \
     && chmod 0755 /app/lafa_entrypoint.sh \
@@ -116,22 +104,22 @@ LABEL org.opencontainers.image.title="protea-sparse-knn" \
       org.opencontainers.image.base.name="ghcr.io/frapercan/protea/method-runtime:latest" \
       net.functionbench.lafa.method="protea-sparse-knn" \
       net.functionbench.lafa.cutoff="2025-09-04" \
-      net.functionbench.lafa.backbone="ElnaggarLab/ankh-base"
+      net.functionbench.lafa.backbone="ElnaggarLab/ankh-base" \
+      io.github.frapercan.protea.backbone="ElnaggarLab/ankh-base@d99cb6b966530dfc2ae96bc69d9255c2a07308b0" \
+      io.github.frapercan.protea.backbone.licenses="CC-BY-NC-SA-4.0" \
+      io.github.frapercan.protea.backbone.attribution="Ankh base, ElnaggarLab (Elnaggar et al., arXiv:2301.06568), CC BY-NC-SA 4.0; fetched at run time, not shipped; predictions derived from it are for non-commercial research. See /app/NOTICE."
 
 # HF_HOME is the variable transformers actually reads; setting only HF_CACHE
 # leaves the mount ignored and the backbone re-downloaded on every run, which is
 # slow with a network and fatal without one. HF_CACHE is kept because the
 # entrypoint and the sibling containers use it.
 #
-# HF_HUB_OFFLINE stops the hub being contacted at all. Without it every run
-# issues HTTP requests for config.json and tokenizer_config.json before falling
-# back to the cache: on a connected machine that is outbound traffic some
-# evaluation clusters forbid, and on an air-gapped one it is a minute of DNS
-# failures and retry backoff before any work starts. The cache mount is already
-# mandatory, enforced by the entrypoint's exit 70, so there is nothing the
-# network could usefully supply and refusing to ask for it is the honest
-# setting. It also makes "the container does not reach the network" true, which
-# it was not.
+# HF_HUB_OFFLINE stops transformers contacting the hub at all. The backend loads
+# the backbone from the folder backbone.py returns, every file of which it has
+# checked against its pinned sha256, so the hub has nothing to supply. The one
+# outbound request the container makes is backbone.py fetching an absent file
+# from the official repository at the pinned commit; with a seeded cache mounted
+# at /hf-cache it makes none.
 ENV HF_HOME=/hf-cache \
     HF_HUB_CACHE=/hf-cache/hub \
     HF_HUB_OFFLINE=1 \

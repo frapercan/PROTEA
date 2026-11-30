@@ -30,6 +30,7 @@ from protea.core.operations.encode_residue_vocabulary import (  # noqa: E402
     put_with_retries,
     read_vocabulary_meta,
     refuse_backend_without_layers,
+    shard_header,
     shard_key,
     upload_shard,
 )
@@ -288,3 +289,20 @@ def test_the_coordinator_stays_running_until_the_last_write() -> None:
     assert res.deferred is True
     assert res.progress_total == len(msgs) == 2
     assert res.publish_operations == msgs
+
+
+def test_a_shard_of_ankh_codes_declares_ankh_licence(
+    vectors: dict[str, np.ndarray], tmp_path: Path
+) -> None:
+    """The codes of ADR-D51 are computed from Ankh base layers, so their shards carry
+    Ankh's licence and attribution; a source without such a licence adds no key."""
+    local = tmp_path / "vocabulary.npz"
+    local.write_bytes(b"vocabulary")
+    vocabulary = _vocabulary(vectors)
+    target = uuid.uuid4()
+    header = shard_header(vocabulary, str(local), "src", target, "job", "ElnaggarLab/ankh-base")
+    assert header["licence"]["spdx"] == "CC-BY-NC-SA-4.0"
+    assert "Ankh base" in header["licence"]["attribution"]
+    plain = shard_header(vocabulary, str(local), "src", target, "job", "org/other-model")
+    assert "licence" not in plain
+    assert shard_header(vocabulary, str(local), "src", target, "job") == plain

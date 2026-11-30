@@ -46,6 +46,7 @@ protea/core/lexicon_bank/__init__.py
 protea/core/lexicon_bank/build.py
 protea/core/lexicon_bank/plan.py
 protea/core/marks.py
+protea/core/model_licences.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
 protea/core/own_encoder/model.py

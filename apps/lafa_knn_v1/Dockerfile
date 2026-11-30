@@ -45,7 +45,7 @@ RUN chmod 0755 /app/lafa_entrypoint.sh
 LABEL org.opencontainers.image.title="protea-knn-v1" \
       org.opencontainers.image.description="PROTEA F-LAFA v2 submission: ProtT5 + KNN baseline (no v6, no reranker)." \
       org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Unlicense" \
       net.functionbench.lafa.method="protea-knn-v1" \
       net.functionbench.lafa.adr="D23"
 
