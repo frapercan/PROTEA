@@ -175,21 +175,32 @@ def assert_one_arm(arms: Mapping[str, ArmAtWindow]) -> None:
         )
 
 
-_PREDICTION_SET_SQL = "SELECT * FROM prediction_set WHERE id = CAST(:id AS uuid)"
+#: The whole ``prediction_set`` row: every column, so the seal sees a column nobody listed.
+_PREDICTION_SET_SQL = "SELECT * FROM prediction_set WHERE id = CAST(:psid AS uuid)"
+
+
+def prediction_set_row(session: Session, prediction_set_id: Any) -> dict[str, Any] | None:
+    """A set's whole row, every column and ``meta`` as a mapping; None when it is not stored.
+
+    The one reader of a whole ``prediction_set`` row the seal, the arm comparison
+    and the calibrations share.
+    """
+    from sqlalchemy import text
+
+    found = (
+        session.execute(text(_PREDICTION_SET_SQL), {"psid": str(prediction_set_id)})
+        .mappings()
+        .first()
+    )
+    return None if found is None else dict(found)
 
 
 def arm_at_window(session: Session, prediction_set_id: str | uuid.UUID) -> ArmAtWindow:
     """Read one set as :class:`ArmAtWindow`: its row, its method's spec, its donor rule, its inputs."""
-    from sqlalchemy import text
-
-    found = (
-        session.execute(text(_PREDICTION_SET_SQL), {"id": str(prediction_set_id)})
-        .mappings()
-        .first()
-    )
+    found = prediction_set_row(session, prediction_set_id)
     if found is None:
         raise WindowArmsDiffer(f"prediction set {prediction_set_id} is not in prediction_set")
-    row: dict[str, Any] = dict(found)
+    row: dict[str, Any] = found
     meta = row.get("meta") or {}
     policy = meta.get("donor_policy") if isinstance(meta, Mapping) else None
     donor_set = policy.get("donor_set_id") if isinstance(policy, Mapping) else None
@@ -251,4 +262,5 @@ __all__ = [
     "assert_one_arm",
     "declared_rule",
     "masked_identity",
+    "prediction_set_row",
 ]

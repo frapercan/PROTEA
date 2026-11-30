@@ -50,6 +50,20 @@ function movedRouteRedirects() {
   ]);
 }
 
+// The addresses of the retired book and showcase, each sent to the place on
+// the History page that keeps it. Permanent: these pages will not come back.
+function retiredToHistory() {
+  const sent = [
+    { from: "/pillar/:n(1|2|3|4)", to: "/history/#chapter-:n" },
+    { from: "/pillar/:path*", to: "/history/#chapters" },
+    { from: "/showcase/:path*", to: "/history/#showcase" },
+  ];
+  return sent.flatMap(({ from, to }) => [
+    { source: from, destination: to, permanent: true },
+    { source: `/:locale(${LOCALES})${from}`, destination: `/:locale${to}`, permanent: true },
+  ]);
+}
+
 const nextConfig: NextConfig = {
   output: "standalone",
   trailingSlash: true,
@@ -67,6 +81,10 @@ const nextConfig: NextConfig = {
         destination: "/:locale/instrument/evaluation",
         permanent: true,
       },
+      // The July to October story moved to the History page (2026-11-30): a
+      // chapter's old address opens its chapter there, and the showcase's lands
+      // on the section that records it.
+      ...retiredToHistory(),
     ];
   },
   async rewrites() {

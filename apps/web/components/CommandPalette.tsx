@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useToast } from "@/components/Toast";
+import { SURFACE_GROUP_KEYS, visibleSurfaces } from "@/lib/navigation";
+import { useIsAuthenticated, useRole } from "@/lib/useRole";
 import {
   cleanupFarm,
   killFarmTask,
@@ -15,13 +17,15 @@ import {
  * Global cmd+k / ctrl+k command palette.
  *
  * Mounted once in the locale layout. Listens for the open shortcut at
- * window level, opens a centered modal with a fuzzy filter over a
- * static catalog of navigation entries, and quietly suggests two
- * parametric jumps when the query looks like a UUID or a UniProt
- * accession (open job / open protein).
+ * window level, opens a centered modal with a fuzzy filter over the
+ * pages the caller may be offered (the list lib/navigation.ts keeps for
+ * the rail, the hub and the sitemap), and quietly suggests two
+ * parametric jumps when the query looks like a UniProt accession (open
+ * protein) or, for a signed-in caller, a job UUID (open job).
  *
  * FARM-UI.6 adds a ``farm:`` namespace with action verbs that hit the
- * agent-farm sidecar (see lib/farmApi.ts):
+ * agent-farm sidecar (see lib/farmApi.ts), offered only to a signed-in
+ * caller who types ``farm``:
  *   farm: spawn next pickable     POST /spawn  {next_pickable: true}
  *   farm: kill <task_id>          POST /tasks/<id>/kill
  *   farm: cleanup                 POST /cleanup {apply: true}
@@ -121,40 +125,29 @@ export function CommandPalette() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // The pages come from the list the rail and the hub read
+  // (lib/navigation.ts), so the palette offers an anonymous visitor what the
+  // rail offers and nothing more: the operator pages appear once the caller
+  // signs in, and the retired agent farm is not offered at all.
+  const signedIn = useIsAuthenticated();
+  const role = useRole();
   const baseItems: NavItem[] = useMemo(() => {
-    const tk = (k: string, fallback: string): string => {
-      try {
-        // Type-narrow `as any` because next-intl types only ship known keys.
-        return t(k as never);
-      } catch {
-        return fallback;
-      }
-    };
-    const k = (
-      id: string,
-      label: string,
-      href: string,
-      group: string,
-    ): NavItem => ({ kind: "nav", id, label, href, group });
-    return [
-      k("home",        tk("home", "Home"),                                   "/",                       "Navigate"),
-      k("graph",       tk("graph", "Experiment graph"),                   "/instrument/graph",                  "Navigate"),
-      k("graph",       tk("graph", "Experiment graph"),                      "/instrument/graph",                  "Navigate"),
-      k("proteins",    tk("proteins", "Proteins"),                           "/instrument/proteins",               "Data"),
-      k("annotations", tk("annotations", "Annotations"),                     "/instrument/annotations",            "Data"),
-      k("querySets",   tk("querySets", "Query Sets"),                        "/instrument/query-sets",             "Data"),
-      k("embeddings",  tk("embeddings", "Embeddings"),                       "/instrument/embeddings",             "Pipeline"),
-      k("fa",          tk("functionalAnnotation", "Functional Annotation"),  "/instrument/functional-annotation",  "Pipeline"),
-      k("reranker",    tk("reranker", "Re-ranker"),                          "/instrument/reranker",               "Pipeline"),
-      k("scoring",     tk("scoring", "Scoring"),                             "/instrument/scoring",                "Results"),
-      k("evaluation",  tk("evaluation", "Evaluation"),                       "/instrument/evaluation",             "Results"),
-      k("jobs",        tk("jobs", "Jobs"),                                   "/instrument/jobs",                   "System"),
-      k("maintenance", tk("maintenance", "Maintenance"),                     "/maintenance",            "System"),
-      k("stack",       "Stack",                                              "/instrument/stack",                  "System"),
-      k("support",     "Support",                                            "/support",                "System"),
-      k("farm",        "Agent farm",                                         "/instrument/farm",                   "System"),
+    const pages: NavItem[] = [
+      { kind: "nav", id: "home", label: t("home"), href: "/", group: t("paletteGroupPages") },
+      { kind: "nav", id: "annotate", label: t("annotate"), href: "/annotate", group: t("paletteGroupPages") },
+      { kind: "nav", id: "instrument", label: t("instrument"), href: "/instrument", group: t("paletteGroupPages") },
+      { kind: "nav", id: "history", label: t("history"), href: "/history", group: t("paletteGroupPages") },
+      { kind: "nav", id: "support", label: t("support"), href: "/support", group: t("paletteGroupPages") },
     ];
-  }, [t]);
+    const surfaces: NavItem[] = visibleSurfaces({ signedIn, role }).map((s) => ({
+      kind: "nav",
+      id: s.href,
+      label: t(s.labelKey),
+      href: s.href,
+      group: t(SURFACE_GROUP_KEYS[s.group].title),
+    }));
+    return [...pages, ...surfaces];
+  }, [t, signedIn, role]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -177,7 +170,7 @@ export function CommandPalette() {
   // the disabled-tooltip path keeps the verb visible but unclickable.
   const farmItems: ActionItem[] = useMemo(() => {
     const q = query.trim();
-    if (!q || !/^f|^farm/i.test(q)) return [];
+    if (!signedIn || !q || !/^farm/i.test(q)) return [];
 
     const authed = authToken !== null;
     const tokenOrThrow = (): string => {
@@ -272,19 +265,20 @@ export function CommandPalette() {
     // here; the renderer reads requiresAuth + authed to decide.
     void authed;
     return verbs;
-  }, [query, authToken, toast, navigate, close]);
+  }, [query, authToken, toast, navigate, close, signedIn]);
 
-  // Parametric nav items: only show when the query matches a known shape.
+  // Parametric nav items: only show when the query matches a known shape. A
+  // job is offered only to a signed-in caller, like the jobs page itself.
   const parametricNavItems: NavItem[] = useMemo(() => {
     const q = query.trim();
     const out: NavItem[] = [];
-    if (UUID_RE.test(q)) {
+    if (signedIn && UUID_RE.test(q)) {
       out.push({
         kind: "nav",
         id: "open-job",
-        label: `Open job ${q.slice(0, 8)}…`,
+        label: t("paletteOpenJob", { id: q.slice(0, 8) }),
         href: `/instrument/jobs/${q}`,
-        group: "Jump",
+        group: t("paletteGroupJump"),
         hint: q,
       });
     }
@@ -292,14 +286,14 @@ export function CommandPalette() {
       out.push({
         kind: "nav",
         id: "open-protein",
-        label: `Open protein ${q.toUpperCase()}`,
+        label: t("paletteOpenProtein", { accession: q.toUpperCase() }),
         href: `/instrument/proteins/${q.toUpperCase()}`,
-        group: "Jump",
-        hint: "UniProt accession",
+        group: t("paletteGroupJump"),
+        hint: t("paletteAccessionHint"),
       });
     }
     return out;
-  }, [query]);
+  }, [query, signedIn, t]);
 
   const filtered: Item[] = useMemo(() => {
     if (!query.trim()) return baseItems;
@@ -321,7 +315,7 @@ export function CommandPalette() {
       }
       // ActionItem
       if (item.requiresAuth && authToken === null) {
-        toast(item.authDisabledReason ?? "Sign in required", "error");
+        toast(item.authDisabledReason ?? t("paletteSignInRequired"), "error");
         return;
       }
       setBusy(true);
@@ -334,7 +328,7 @@ export function CommandPalette() {
         setBusy(false);
       }
     },
-    [navigate, toast, authToken],
+    [navigate, toast, authToken, t],
   );
 
   // Global open shortcut: cmd+k / ctrl+k. Ignored when typing in inputs.
@@ -410,7 +404,7 @@ export function CommandPalette() {
   return (
     <div
       role="dialog"
-      aria-label="Command palette"
+      aria-label={t("paletteLabel")}
       aria-modal="true"
       className="fixed inset-0 z-[100] flex items-start justify-center px-4 pt-[12vh]"
       onClick={close}
@@ -433,8 +427,8 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search pages, jobs, proteins… try farm:"
-            aria-label="Search"
+            placeholder={t("palettePlaceholder")}
+            aria-label={t("search")}
             className="flex-1 bg-transparent text-[15px] text-slate-800 placeholder-slate-400 focus:outline-none"
           />
           {busy && (
@@ -443,7 +437,7 @@ export function CommandPalette() {
               data-testid="cmdk-busy"
               aria-live="polite"
             >
-              working…
+              {t("paletteWorking")}
             </span>
           )}
           <kbd className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
@@ -454,7 +448,7 @@ export function CommandPalette() {
         <div role="listbox" className="max-h-[60vh] overflow-y-auto py-2">
           {filtered.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-slate-600">
-              No matches. Try a UniProt accession, a job UUID, or farm:
+              {t("paletteNoMatches")}
             </p>
           ) : (
             (() => {
@@ -477,7 +471,7 @@ export function CommandPalette() {
                       it.kind === "action" && it.requiresAuth && authToken === null;
                     const tooltip =
                       isDisabled && it.kind === "action"
-                        ? it.authDisabledReason ?? "Sign in required"
+                        ? it.authDisabledReason ?? t("paletteSignInRequired")
                         : undefined;
                     return (
                       <button
@@ -492,7 +486,7 @@ export function CommandPalette() {
                         onMouseEnter={() => setActiveIdx(filtered.indexOf(it))}
                         onClick={() => {
                           if (isDisabled) {
-                            toast(tooltip ?? "Sign in required", "error");
+                            toast(tooltip ?? t("paletteSignInRequired"), "error");
                             return;
                           }
                           void runItem(it);
@@ -509,7 +503,7 @@ export function CommandPalette() {
                         <span className="flex items-center gap-2 shrink-0">
                           {isDisabled && (
                             <span className="text-[10px] uppercase tracking-wider text-amber-600">
-                              auth
+                              {t("paletteNeedsToken")}
                             </span>
                           )}
                           {it.hint && !isDisabled && (
@@ -535,9 +529,9 @@ export function CommandPalette() {
         <div className="flex items-center justify-between gap-3 px-4 py-2 border-t border-slate-100 bg-slate-50/50 text-[11px] text-slate-500">
           <div className="flex items-center gap-2">
             <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-medium text-slate-600">{"↑↓"}</kbd>
-            <span>navigate</span>
+            <span>{t("paletteMove")}</span>
             <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-medium text-slate-600">{"↵"}</kbd>
-            <span>open</span>
+            <span>{t("paletteOpen")}</span>
           </div>
           <div className="flex items-center gap-1">
             <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-medium text-slate-600">{"⌘"}</kbd>

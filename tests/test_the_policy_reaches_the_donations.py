@@ -98,14 +98,26 @@ def test_the_own_term_loads_stay_unfiltered() -> None:
 
 def test_the_csr_builder_is_filtered_too() -> None:
     """The aspect path reads a CSR cache and only falls back to a query.
-    Filtering the fallback alone leaves almost every real run unfiltered."""
+    Filtering the fallback alone leaves almost every real run unfiltered.
+
+    The CSR's rows are read by ``_aspect_rows.read_admitted_rows``, alone through
+    ``_collect_aspect_annotations`` or with the pool's donors."""
     source = (_PKG / "_batch_op_reference.py").read_text()
-    builder = source[source.index("def _collect_aspect_annotations") :]
-    builder = builder[: builder.index("return aspect_to_accset")]
-    assert "donor_policy" in builder.split(")")[0], (
+    collector = source[source.index("def _collect_aspect_annotations") :]
+    collector = collector[: collector.index("missing_aspects)\n") + len("missing_aspects)")]
+    assert "donor_policy" in collector.split(")")[0], (
         "_collect_aspect_annotations does not take a donor policy, so the CSR "
         "it builds is unfiltered and the hot path never sees the policy."
     )
+    assert "read_admitted_rows(session, annotation_set_id, donor_policy" in collector, (
+        "_collect_aspect_annotations takes a policy and does not hand it to the reader."
+    )
+    reader = (_PKG / "_aspect_rows.py").read_text()
+    builder = reader[reader.index("def read_admitted_rows") :]
+    builder = builder[: builder.index("return by_aspect, go_maps")]
+    assert "donor_policy" in builder.split(")")[0], (
+        "read_admitted_rows does not take a donor policy, so the CSR it builds is unfiltered."
+    )
     assert "_restrict_annotations" in builder, (
-        "_collect_aspect_annotations takes a policy and does not apply it."
+        "read_admitted_rows takes a policy and does not apply it."
     )

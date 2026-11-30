@@ -1,7 +1,9 @@
 ADR-D57: The vocabulary exams run inside the platform, on the codes it stores
 =============================================================================
 
-:Status: Proposed. The three questions it turns on were decided by the author on
+:Status: Deferred (2026-11-30), with ADR-D51: nothing of it was built, and
+         the vocabulary it examines is parked. It was Proposed. The three
+         questions it turns on were decided by the author on
          2026-11-08 and are recorded in the laboratory's design note
          (``agent-farm plans/DISENO-EXAMENES-VOCABULARIO.md`` at ``f334758``).
          The schema and the invariants below are this record's own, reviewed once

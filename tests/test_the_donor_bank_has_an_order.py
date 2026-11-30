@@ -28,6 +28,7 @@ import pytest
 from protea_contracts.payloads import DonorPolicy
 from sqlalchemy.orm import Session
 
+from protea.core.operations.predict_go_terms import _aspect_rows as aspect_rows
 from protea.core.operations.predict_go_terms import _batch_op_reference as refmod
 from protea.core.operations.predict_go_terms import _photo_sequences as photo_sequences
 from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -211,7 +212,7 @@ class TestThePerDonorAnnotationListIsOrdered:
                 ]
             }
         }
-        refmod._pin_annotation_order(mapa)
+        aspect_rows._pin_annotation_order(mapa)
         assert [a["go_term_id"] for a in mapa["P"]["A0A001"]] == [2, 2, 9]
         assert [a["evidence_code"] for a in mapa["P"]["A0A001"]] == ["EXP", "IPI", "IDA"]
 
@@ -225,7 +226,7 @@ class TestThePerDonorAnnotationListIsOrdered:
                 ]
             }
         }
-        refmod._pin_annotation_order(mapa)
+        aspect_rows._pin_annotation_order(mapa)
         assert [a["evidence_code"] for a in mapa["F"]["Q1"]] == [None, "IDA"]
 
     def test_it_is_stable_whatever_order_it_is_handed(self) -> None:
@@ -235,13 +236,13 @@ class TestThePerDonorAnnotationListIsOrdered:
         ]
         a = {"P": {"X": list(base)}}
         b = {"P": {"X": list(reversed(base))}}
-        refmod._pin_annotation_order(a)
-        refmod._pin_annotation_order(b)
+        aspect_rows._pin_annotation_order(a)
+        aspect_rows._pin_annotation_order(b)
         assert a["P"]["X"] == b["P"]["X"]
 
     def test_an_empty_map_is_fine(self) -> None:
         mapa: dict = {"P": {}, "F": {"Q1": []}}
-        refmod._pin_annotation_order(mapa)
+        aspect_rows._pin_annotation_order(mapa)
         assert mapa == {"P": {}, "F": {"Q1": []}}
 
 
@@ -261,7 +262,8 @@ class TestTheCollectorActuallyPinsTheOrder:
     """The wiring, not just the helper.
 
     Every test above exercises ``_pin_annotation_order`` directly, so deleting
-    its CALL from ``_collect_aspect_annotations`` left all of them passing. That
+    its CALL from the aspect build's reader (``_collect_aspect_annotations``, read
+    through ``_aspect_rows.read_admitted_rows``) left all of them passing. That
     is the same gap that let the real defects sit: a helper that works, never
     reached.
     """
@@ -287,7 +289,9 @@ class TestTheCollectorActuallyPinsTheOrder:
         query.filter = lambda *a, **k: query
         session = MagicMock()
         session.query.return_value = query
-        with patch.object(refmod, "_restrict_annotations", lambda q, p, channels_at=None: q):
+        with patch.object(
+            aspect_rows, "_restrict_annotations", lambda q, p, channels_at=None, **_kw: q
+        ):
             return PredictGOTermsBatchOperation._collect_aspect_annotations(
                 session, ["P"], ANN, None
             )

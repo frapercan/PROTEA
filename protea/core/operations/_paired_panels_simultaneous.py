@@ -237,7 +237,7 @@ def _family_record(
 def declared_tau_indices(
     p: ComparePairedPanelsPayload,
     sides: tuple[Side, Side],
-    load: Callable[[str], DeclaredThreshold],
+    load: Callable[[str, int], DeclaredThreshold],
 ) -> dict[str, tuple[int, int]] | None:
     """Each requested panel's ``(arm, baseline)`` declared threshold, as a column of the grid.
 
@@ -247,7 +247,8 @@ def declared_tau_indices(
     """
     if p.declared_threshold_id is None or p.baseline_declared_threshold_id is None:
         return None
-    arm, baseline = load(p.declared_threshold_id), load(p.baseline_declared_threshold_id)
+    arm = load(p.declared_threshold_id, 0)
+    baseline = load(p.baseline_declared_threshold_id, 1)
     meta = sides[0].meta()
     if meta is None:  # pragma: no cover - a side with no grid is refused earlier
         return {}

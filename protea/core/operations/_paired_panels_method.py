@@ -9,7 +9,8 @@ asked.
 
 The classification of what a method is lives in :mod:`protea.core.method_seal`,
 which has no operation in it and can be read by any surface that compares two
-prediction sets. This module is only the wiring: fetch both rows, refuse in the
+prediction sets. This module is only the wiring: fetch both rows (and, for the
+gate through a reading, each reading's input and recipe), refuse in the
 operation's own error type, and say in an event what the comparison turned out
 to be of.
 """
@@ -25,24 +26,26 @@ from protea.core.contracts.operation import EmitFn
 from protea.core.method_seal import (
     METHOD_IDENTITY_FIELDS,
     CrossedMethodAxes,
-    assert_one_axis,
+    GateSide,
+    assert_gate,
 )
+from protea.core.operating_point import applied_label
+from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 
 if TYPE_CHECKING:
     from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 
 
-#: The whole prediction_set row behind one side, columns and all.
-#:
-#: SELECT * and not a named column list, deliberately. The method seal is the
-#: COMPLEMENT of the declared axis: it requires every field it has not been told
-#: about to agree. A named list would decide here which fields the seal can ever
-#: see, so a column added to prediction_set next month would be invisible to it
-#: and free to vary -- the silent widening the seal exists to prevent, moved from
-#: the classification into the query. With the star, an unclassified column
-#: arrives at ``method_identity`` and is refused by name.
-_PREDICTION_SET_SQL = text("SELECT * FROM prediction_set WHERE id = CAST(:psid AS uuid)")
+# The whole prediction_set row behind one side, columns and all, is read by
+# ``window_fields.prediction_set_row``: SELECT * and not a named column list,
+# deliberately. The method seal is the COMPLEMENT of the declared axis: it
+# requires every field it has not been told about to agree. A named list would
+# decide here which fields the seal can ever see, so a column added to
+# prediction_set next month would be invisible to it and free to vary -- the
+# silent widening the seal exists to prevent, moved from the classification into
+# the query. With the star, an unclassified column arrives at ``method_identity``
+# and is refused by name.
 
 
 def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
@@ -61,7 +64,7 @@ def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
             "produced its numbers cannot be read. A comparison of two systems that "
             "cannot say what either system was is not a comparison."
         )
-    row = session.execute(_PREDICTION_SET_SQL, {"psid": pset}).mappings().first()
+    row = prediction_set_row(session, pset)
     if row is None:
         raise PanelComparabilityError(
             f"prediction set {pset}, behind evaluation result {prov['id']}, is not in "
@@ -69,6 +72,50 @@ def _prediction_set(session: Session, prov: dict[str, Any]) -> dict[str, Any]:
             "to differ from it in one named way."
         )
     return dict(row)
+
+
+def _fit_arms(session: Session, row: dict[str, Any], label: str) -> dict[str, Any] | None:
+    """The raw sets the reading's weights were fitted on for ``label``, as arms by window."""
+    from protea.core.operating_point import declaring_document
+    from protea.core.operating_point.declared_for import applied_weights
+    from protea.core.operating_point.window_fields import arm_at_window
+    from protea.core.operations._operating_point_reads import operating_point_store
+
+    applied = sorted(applied_weights(session, row.get("method_id")))
+    if len(applied) != 1:
+        return None
+    _, document = declaring_document(session, applied[0], operating_point_store())
+    entry = (document.get("sources") or {}).get(label) or {}
+    sets = (entry.get("fit_inputs") or {}).get("prediction_sets")
+    if not sets:
+        return None
+    return {str(window): arm_at_window(session, set_id) for window, set_id in sets.items()}
+
+
+def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
+    """A set as one side of a gate: with its one input, its recipe and its fit when it reads one."""
+    from protea.core.operating_point.window_fields import arm_at_window
+
+    name = str(row["id"])
+    label = applied_label(row.get("meta"))
+    if label is None or row.get("method_id") is None:
+        return GateSide(row=row, name=name)
+    input_id = (row.get("meta") or {})["input_sets"][label]
+    found = prediction_set_row(session, input_id)
+    recipe = session.execute(
+        text("SELECT recipe FROM method WHERE id = CAST(:m AS uuid)"), {"m": str(row["method_id"])}
+    ).scalar_one_or_none()
+    if found is None or recipe is None:
+        return GateSide(row=row, name=name)
+    return GateSide(
+        row=row,
+        name=name,
+        label=label,
+        input_row=found,
+        recipe=recipe,
+        fit_arms=_fit_arms(session, row, label),
+        input_arm=arm_at_window(session, input_id),
+    )
 
 
 def _method_gate(
@@ -93,8 +140,12 @@ def _method_gate(
     so a caller that already handles one incomparable pair handles both.
     """
     a, b = (_prediction_set(session, prov[0]), _prediction_set(session, prov[1]))
+    if p.method_gate == "direct":
+        sides = (GateSide(row=a, name=str(a["id"])), GateSide(row=b, name=str(b["id"])))
+    else:
+        sides = (_reading_side(session, a), _reading_side(session, b))
     try:
-        axis = assert_one_axis(p.method_axis, a, b, names=(str(a["id"]), str(b["id"])))
+        axis = assert_gate(p.method_gate, p.method_axis, *sides)
     except CrossedMethodAxes as exc:
         raise PanelComparabilityError(str(exc)) from exc
     emit(
@@ -102,6 +153,7 @@ def _method_gate(
         f"the two arms differ in {list(axis) or 'no method field'} and nothing else",
         {
             "axis": list(axis),
+            "gate": p.method_gate,
             "a_prediction_set_id": str(a["id"]),
             "b_prediction_set_id": str(b["id"]),
             "sealed_fields": [f for f in METHOD_IDENTITY_FIELDS if f not in axis],

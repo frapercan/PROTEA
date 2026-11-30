@@ -25,11 +25,12 @@ export default defineConfig({
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }], ["github"]]
     : "list",
-  // Boot the showcase mock so the Next.js server (running in
+  // Boot the mock API so the Next.js server (running in
   // production mode with NEXT_PUBLIC_API_URL=http://localhost:8000)
   // gets a real backend on the other end of every server-side fetch
-  // issued by RSC components (e.g. HomeShowcase). page.route() does
-  // NOT intercept Node-side fetches; this real socket does.
+  // issued by RSC components (e.g. the front page's live figures).
+  // page.route() does NOT intercept Node-side fetches; this real
+  // socket does.
   // See e2e/mock-server/showcase-server.mjs + e2e/flows/fixtures/
   // showcase-mock.ts for the test-side control endpoints.
   webServer: {

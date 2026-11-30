@@ -1,7 +1,13 @@
 ADR-D43: Stacked meta-reranker (evidence scorers plus a shallow per-category combiner)
 ======================================================================================
 
-:Status: Accepted
+:Status: Superseded by ADR-D67 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D67: sources are combined by rungs 7, 8 and 11 of the
+                literature ladder (regime calibration, the calibrated
+                maximum and the reranker over sources), each fitted out of
+                fold on the fitting windows and adopted only by the
+                adoption rule. The scorer and combiner ports of this record
+                remain as code.
 :Date: 2026-06-17
 :Phase: MR (meta-reranker)
 

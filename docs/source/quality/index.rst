@@ -583,9 +583,10 @@ Two notes about the auto-merge policy:
   blocking the merge. The required checks list is conservative on
   purpose; advisory checks are visible signals that get fixed in
   follow-up PRs.
-* **Hotfixes** to ``main`` (production) follow a separate flow:
-  cherry-picked from develop, gated by the same checks, manually
-  merged by an operator.
+* **Hotfixes** take the path of any change, a pull request to
+  ``develop``: the public instance follows ``develop``, so a fix reaches
+  it once its merge passes the develop follower's gates
+  (:doc:`/runbooks/release-process`). ``main`` carries only releases.
 
 Observability and SLO
 ----------------------

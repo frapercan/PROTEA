@@ -1,0 +1,142 @@
+// The front page's story is driven by data: the rung manifest
+// (lib/ladderStatus.json) and the navigation list (lib/navigation.ts). Their
+// keys reach next-intl dynamically (`t(`rungs.${concept}`)`), which the scan in
+// everyKeyTheWebAsksForExists.test.ts cannot follow, so this file checks them.
+
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import de from "@/messages/de.json";
+import en from "@/messages/en.json";
+import es from "@/messages/es.json";
+import pt from "@/messages/pt.json";
+import zh from "@/messages/zh.json";
+import { LADDER_STATUS, ladderCounts } from "@/lib/ladderStatus";
+import { SURFACES, publicSurfaces, visibleSurfaces } from "@/lib/navigation";
+
+const CATALOGUES: ReadonlyArray<[string, unknown]> = [
+  ["en", en],
+  ["es", es],
+  ["de", de],
+  ["pt", pt],
+  ["zh", zh],
+];
+
+function resolves(catalogue: unknown, key: string): boolean {
+  let node: unknown = catalogue;
+  for (const part of key.split(".")) {
+    if (node === null || typeof node !== "object" || !(part in node)) return false;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return typeof node === "string" && node.trim().length > 0;
+}
+
+describe("the rung manifest", () => {
+  const { rungs } = LADDER_STATUS;
+
+  it("names each rung once, in ladder order", () => {
+    expect(new Set(rungs.map((r) => r.concept)).size).toBe(rungs.length);
+    expect(new Set(rungs.map((r) => r.position)).size).toBe(rungs.length);
+  });
+
+  it("names the rungs the platform declares, in the platform's order", () => {
+    // The platform pins its rung vocabulary to a fixture of the semantic
+    // model's release (tests/fixtures/semantic_model_rungs.json at the
+    // repository root); the manifest must name the same rungs at the same
+    // positions. Skipped when the web app is checked out on its own.
+    const fixture = path.resolve(__dirname, "../../../tests/fixtures/semantic_model_rungs.json");
+    if (!fs.existsSync(fixture)) return;
+    const model = JSON.parse(fs.readFileSync(fixture, "utf8")) as {
+      rungs: Array<{ id: string; ladder_position: string; method_family: string | null }>;
+    };
+    expect(rungs.map((r) => [r.concept, r.position, r.family])).toEqual(
+      model.rungs.map((r) => [r.id, r.ladder_position, r.method_family]),
+    );
+  });
+
+  it("states only what a rung can be: read or running on the toy only once built, on the corpus only once read on the toy", () => {
+    for (const rung of rungs) {
+      for (const n of rung.builtBy) expect(Number.isInteger(n) && n > 0, `${rung.concept} #${n}`).toBe(true);
+      if (rung.toy.state !== "not_started") {
+        expect(rung.builtBy.length, `${rung.concept} is read before it is built`).toBeGreaterThan(0);
+        expect(rung.toy.stage, `${rung.concept} names no stage`).toBeTruthy();
+      }
+      if (rung.corpus.state !== "not_started") expect(rung.toy.state, rung.concept).toBe("read");
+    }
+  });
+
+  it("agrees with the reading it reports", () => {
+    const counts = ladderCounts(rungs);
+    expect(counts.total).toBe(rungs.length);
+    const read = rungs.filter((r) => r.toy.state === "read");
+    expect(read[0].position).toBe(LADDER_STATUS.toyReading.firstRung);
+    expect(read[read.length - 1].position).toBe(LADDER_STATUS.toyReading.lastRung);
+    expect(read.every((r) => r.toy.stage === LADDER_STATUS.toyReading.stage)).toBe(true);
+    expect(LADDER_STATUS.toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(LADDER_STATUS.toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("has every rung, family and note in every locale", () => {
+    for (const [name, catalogue] of CATALOGUES) {
+      for (const rung of rungs) {
+        expect(resolves(catalogue, `ladder.rungs.${rung.concept}`), `${name}: ${rung.concept}`).toBe(true);
+        if (rung.family) expect(resolves(catalogue, `ladder.families.${rung.family}`), `${name}: ${rung.family}`).toBe(true);
+        if (rung.toy.note) expect(resolves(catalogue, `ladder.notes.${rung.toy.note}`), `${name}: ${rung.toy.note}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("the front page's words", () => {
+  it("has every entry point, protocol line, seed and next step in every locale", () => {
+    const keys = [
+      ...["annotate", "evaluation", "proteins", "docs", "api", "code"].flatMap((k) => [`start.${k}.title`, `start.${k}.body`]),
+      ...["windows", "instance211", "instance227", "instrument", "toy"].map((k) => `protocol.${k}`),
+      ...["product", "docs", "thesis", "ontology", "abstraction"].map((k) => `seeds.${k}`),
+      ...["toy", "build", "corpus", "release"].map((k) => `next.${k}`),
+    ];
+    for (const [name, catalogue] of CATALOGUES) {
+      for (const key of keys) expect(resolves(catalogue, `landing.${key}`), `${name}: landing.${key}`).toBe(true);
+    }
+  });
+
+  it("never calls the held-out test window read, spent or used up", () => {
+    // 227->230 is read once, at the end, by the author's word: the page may say
+    // that it will be, never that it has been.
+    const english = JSON.stringify((en as { landing: unknown; history: unknown }).landing) + JSON.stringify((en as { history: unknown }).history);
+    expect(english).not.toMatch(/\b(spent|used up)\b/i);
+    expect(english).not.toMatch(/227->230[^.]*\b(was|has been|is) read\b/i);
+  });
+});
+
+describe("the navigation list", () => {
+  it("names and describes every page in the catalogue", () => {
+    for (const surface of SURFACES) {
+      expect(resolves(en, `nav.${surface.labelKey}`), surface.labelKey).toBe(true);
+      expect(resolves(en, `nav.hints.${surface.hintKey}`), surface.hintKey).toBe(true);
+    }
+  });
+
+  it("offers an anonymous visitor the public pages only", () => {
+    const anonymous = visibleSurfaces({ signedIn: false, role: "viewer" });
+    expect(anonymous.every((s) => s.audience === "public")).toBe(true);
+    expect(anonymous.map((s) => s.href)).toContain("/instrument/proteins");
+    expect(anonymous.map((s) => s.href)).not.toContain("/instrument/jobs");
+  });
+
+  it("keeps the maintenance page for an operator", () => {
+    const viewer = visibleSurfaces({ signedIn: true, role: "viewer" }).map((s) => s.href);
+    const operator = visibleSurfaces({ signedIn: true, role: "operator" }).map((s) => s.href);
+    expect(viewer).not.toContain("/maintenance");
+    expect(operator).toContain("/maintenance");
+    expect(viewer).toContain("/instrument/jobs");
+  });
+
+  it("no longer offers the agent farm anywhere", () => {
+    expect(SURFACES.some((s) => s.href.includes("/farm"))).toBe(false);
+  });
+
+  it("tells a crawler about public pages only", () => {
+    expect(publicSurfaces().every((s) => s.audience === "public" && !s.minRole)).toBe(true);
+  });
+});

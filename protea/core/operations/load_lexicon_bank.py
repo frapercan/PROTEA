@@ -4,7 +4,8 @@ The cluster half is :mod:`protea.core.lexicon_bank.build`. This operation refuse
 before writing anything unless:
 
 - ``lexicon/<name>/lexicon-bank.json`` hashes to the sha256 the payload names, is
-  ``complete`` and is the bank of that name;
+  ``complete``, is the bank of that name and holds both passes (a manifest of the
+  cut alone, written for a population only the segment encoder reads, is refused);
 - the weights the payload names are a registered lexicon (kind ``lexicon``) whose
   sha256 is the one the bank was decoded with, and so is its parity record's;
 - every photo it names is loaded (by manifest sha256, cut and kind);
@@ -75,7 +76,7 @@ def root_of(bank_dir: Path, name: str) -> Path:
 
 
 def read_bank_manifest(root: Path, name: str, expected_sha256: str) -> dict[str, Any]:
-    """The verified manifest, refused unless it hashes as named, is complete and is this lexicon's."""
+    """The verified manifest: hashed as named, complete, this lexicon's and of both passes."""
     path = root / "lexicon-bank.json"
     if not path.is_file():
         raise LexiconBankRefused(f"{path} does not exist")
@@ -90,6 +91,12 @@ def read_bank_manifest(root: Path, name: str, expected_sha256: str) -> dict[str,
     if manifest.get("name") != name:
         raise LexiconBankRefused(
             f"the manifest is the bank of {manifest.get('name')!r}, not of {name!r}"
+        )
+    missing = [p for p in PASSES if p not in (manifest.get("passes") or {})]
+    if missing:
+        raise LexiconBankRefused(
+            f"the bank holds no {' and no '.join(missing)} pass: the platform loads both passes "
+            "(the cut alone is the segment encoder's input, read on the cluster)"
         )
     return manifest
 

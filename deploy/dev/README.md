@@ -17,7 +17,7 @@ containers.
 
 | Unit | What | Listens on | Memory cap |
 | - | - | - | - |
-| `protea-dev-postgres` (Quadlet) | Postgres 18 with pgvector | `127.0.0.1:26432` | 3G |
+| `protea-dev-postgres` (Quadlet) | Postgres 18 with pgvector | `127.0.0.1:26432` | 8G (3G until 2026-11-30) |
 | `protea-dev-rabbitmq` (Quadlet) | RabbitMQ 4.3.5 | `127.0.0.1:26672` (AMQP), `127.0.0.1:26673` (management) | 1G |
 | `protea-dev-minio` (Quadlet) | MinIO | `127.0.0.1:26900` (API), `127.0.0.1:26901` (console) | 768M |
 | `protea-dev-wait-infra.service` | waits until the three answer | | |

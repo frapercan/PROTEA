@@ -1,7 +1,9 @@
 ADR-D8: UI component library
 =============================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted, and shadcn/ui was never
+         adopted: the web application keeps its own components on
+         Tailwind 4.
 :Date: 2026-05-05
 :Phase: F8a
 
