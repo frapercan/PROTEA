@@ -15,7 +15,8 @@ before it runs; this check covers a cancellation that lands after that.
 
 A job that runs its units of work itself, rather than fanning them out, reads the same mark
 on its own row between two of them (:func:`job_cancelled`): ``store_evidence_channels`` does
-after every batch it commits, so ``POST /jobs/{id}/cancel`` stops it there.
+after every batch it commits, so ``POST /jobs/{id}/cancel`` stops it there. The worker reads
+it too when an operation returns, and writes no SUCCEEDED over a person's cancellation.
 """
 
 from __future__ import annotations
