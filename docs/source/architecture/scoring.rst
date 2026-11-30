@@ -141,20 +141,39 @@ in [0, 1].
    that carry it, divided by the depth: goPredSim's reliability index over
    ``k`` neighbours, with its bandwidth ``h = 0.5``.
 
-No row holds the similarity vote's denominator, the neighbourhood: a ledger
-names only the donors of its own term. The step rebuilds it as the union of
-the ledgers of one protein's candidates, in one aspect when the set's record
-says its search ranked each aspect on its own (``aspect_separated_knn``), and
-across aspects when it ranked one list; a set whose record does not say is
-refused for this signal. The union is the neighbourhood when every neighbour
-left a candidate, as every neighbour of an aspect-separated search donates a
-term of its aspect, and the step asserts it: within the depth the ledgers must
-name the positions 1 to ``min(k, n)``, where ``n`` is the deepest position any
-of them reaches, since no row records how many neighbours the search returned.
-A protein whose ledgers skip a position stops the run, with the protein, the
-aspect and the missing positions in the message. A neighbour leaves no
+No candidate row holds the similarity vote's denominator, the neighbourhood: a
+ledger names only the donors of its own term, and a neighbour leaves no
 candidate when every term it donated was dropped, for instance as a denial of
-the query.
+the query. The neighbourhood is one protein's in one aspect when the set's
+record says its search ranked each aspect on its own (``aspect_separated_knn``),
+and the protein's when it ranked one list; a set whose record does not say is
+refused for this signal.
+
+A set whose receipt says ``neighbourhoods_recorded`` holds every neighbour its
+search returned for each query and list (``prediction_neighbourhood``, written
+by the batch before any candidate is dropped), and the vote divides by that
+record within the depth: a neighbour every one of whose candidates was denied
+still counts, and the vote of a term is the summed similarity of the recorded
+neighbours its ledger names over the summed similarity of every recorded
+neighbour, one similarity per position. The step reads the records of a chunk's
+proteins in one query, only for a configuration that weights the vote, and
+refuses a list its candidates come from that has no record, and a ledger that
+names a donor the record does not hold at its position and distance (within
+``1e-6``, which a depth counted in sequences needs: a position keeps the
+smallest distance of one sequence's copies). A distance radius
+(``max_distance``) selects candidates by their nearest donor and leaves the
+neighbourhood as it is: the denominator is still every recorded neighbour
+within the depth.
+
+A set written before the record existed has only its ledgers. The step rebuilds
+the neighbourhood as the union of one protein's ledgers and asserts it: within
+the depth the ledgers must name the positions 1 to ``min(k, n)``, where ``n``
+is the deepest position any of them reaches, since no candidate row records how
+many neighbours the search returned. A protein whose ledgers skip a position
+stops the run, with the protein, the aspect and the missing positions in the
+message, which also says that predicting the set again records its
+neighbourhoods. A neighbour deeper than every ledger is not seen by that
+assertion; the record has no such blind spot.
 
 Two presets weight one signal each, ``similarity_vote`` and
 ``kernel_fraction``. They are defined beside the others

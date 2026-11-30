@@ -67,6 +67,7 @@ __all__ = (
     "call_pipeline_predict",
     "enrich_v6_features",
 )
+from protea.core.operations._neighbourhood_record import record_neighbourhoods
 from protea.core.operations._parent_guard import parent_cancelled
 from protea.core.operations.predict_go_terms._batch_op_feature import _FeatureLoadingMixin
 from protea.core.operations.predict_go_terms._batch_op_reference import _ReferenceMixin
@@ -99,12 +100,15 @@ class _KnnResult(NamedTuple):
     """KNN dispatch outcome shared between v6 enrichment and ancestor expansion.
 
     Carries the query batch alongside the predictions so the v6 enrichment
-    helper can reuse it without an extra parameter.
+    helper can reuse it without an extra parameter, and every neighbour the
+    search returned (``_neighbourhood_record``), which the batch records before
+    any candidate is dropped.
     """
 
     prediction_dicts: list[dict[str, Any]]
     v6_ctx: dict[str, Any] | None
     query_batch: _QueryBatch
+    neighbourhoods: tuple[dict[str, Any], ...] = ()
 
 
 class PredictGOTermsBatchOperation(
@@ -188,6 +192,7 @@ class PredictGOTermsBatchOperation(
         knn_result = self._run_knn_path(session, ctx, query_batch, ref_data, emit)
         if knn_result is None:
             return OperationResult(result={"predictions": 0})
+        recorded = self._record_neighbourhoods(session, ctx, knn_result, emit)
 
         prediction_dicts, reranker_stats = self._run_post_knn_pipeline(
             session, ctx, knn_result, ref_data, emit
@@ -210,6 +215,7 @@ class PredictGOTermsBatchOperation(
             result={
                 "predictions": len(prediction_dicts),
                 "store_chunks": len(store_messages),
+                "neighbourhoods_recorded": recorded,
             },
             publish_operations=store_messages,
         )
@@ -344,6 +350,21 @@ class PredictGOTermsBatchOperation(
             return self._run_aspect_separated_path(session, ctx, query_batch, ref_data)
         return self._run_unified_path(session, ctx, query_batch, ref_data, emit)
 
+    @staticmethod
+    def _record_neighbourhoods(
+        session: Session, ctx: _BatchExecCtx, knn_result: _KnnResult, emit: EmitFn
+    ) -> int:
+        """Record every neighbour the search returned, before any candidate is dropped.
+
+        A neighbour all of whose candidates the post-KNN steps drop (each a
+        denial of the query) stays in its query's neighbourhood, which the
+        similarity-weighted vote divides by. Written in this batch's
+        transaction, which commits before the write stage gets the candidates.
+        """
+        recorded = record_neighbourhoods(session, ctx.prediction_set_id, knn_result.neighbourhoods)
+        emit("predict_go_terms_batch.neighbourhoods", None, {"recorded": recorded}, "info")
+        return recorded
+
     def _emit_done(
         self,
         emit: EmitFn,
@@ -397,6 +418,7 @@ class PredictGOTermsBatchOperation(
         dict[str, list[list[tuple[str, float]]]],
         dict[str, dict[str, list[dict[str, Any]]]],
         dict[tuple[str, str], dict[str, Any]],
+        tuple[dict[str, Any], ...],
     ]:
         return _aspect.run_aspect_separated_knn(self, session, ctx)
 

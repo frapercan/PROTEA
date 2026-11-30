@@ -1,99 +1,97 @@
 # protea-method-runtime
 
-Tier 3 distribution channel for PROTEA inference, per ADR-D15. Slim
-container shipping `protea-method` plus the ProtT5 query encoder and a
-FASTA-in / TSV-out CLI (`protea-predict`).
+The method runtime image of one PROTEA revision (ADR-D70): a method fitted on the
+platform is applied from this image, reading a bundle the platform built and
+registered by sha256. The contract is documented once, in
+`docs/source/architecture/method-interface.rst`; this file says how to build and
+run the image.
 
-Published as `ghcr.io/frapercan/protea/method-runtime:<tag>` by
-`.github/workflows/method-runtime-container.yml` on push-to-main,
-release, and manual dispatch. Tag scheme follows PROTEA SemVer releases
-(plus `latest` for the default branch and `sha-<short>` for any commit).
+## The three verbs
 
-## Audience
-
-Per ADR-D15 the package has three faces:
-
-| Tier | Footprint | Use case |
-|------|-----------|----------|
-| 1 | `pip install protea-method` | Caller already has embeddings; just predict |
-| 2 | `pip install protea-method[esm]` | Caller has FASTA; embed + predict end-to-end |
-| 3 | This image | HPC airgap, single FASTA-in / TSV-out container |
-
-The LAFA v2 submission containers (ADR-D23: `protea-knn-v1`,
-`protea-knn-8plm`, `protea-v18`) layer their bind-mount conventions on
-top of this image so the heavy layers (Python + torch + transformers +
-`protea-method`) only build once.
-
-## Bundle layout
-
-The frozen reference bundle is bind-mounted at runtime; nothing is
-baked into the image. The schema matches the v1 LAFA wrapper
-(`apps/lafa_container/protea_main.py`):
+The entry point is `python -m protea.core.method_runtime`, built from PROTEA's
+database-free modules (the Dockerfile copies exactly their import closure, which
+`tests/test_method_runtime_image.py` checks). No verb opens a network connection.
 
 ```
-<bundle>/
-├── manifest.json                # cutoff_version + feature_schema_sha
-├── reference_embeddings.parquet # (accession, embedding)
-├── reference_annotations.parquet# (accession, go_term_id, go_id, ...)
-├── go_term_metadata.parquet     # (go_term_id, go_id, aspect, name, ia_weight)
-├── pca_state.npz                # mean + components for query PCA (optional)
-├── anc2vec.npz                  # Anc2Vec GO embedding dictionary (optional)
-└── reranker/                    # per-aspect LightGBM boosters
-    ├── F.txt                    # MFO booster (optional)
-    ├── P.txt                    # BPO booster (optional)
-    ├── C.txt                    # CCO booster (optional)
-    └── routing.json             # provenance (optional, not enforced)
+describe [--method CODE] [--bundle /bundle]
+build    --method CODE --inputs /inputs/manifest.json --out /bundle
+predict  --bundle /bundle --query_file /app/data/queries.fasta \
+         --output /app/output/predictions.tsv [--method_id UUID]
 ```
 
-A legacy single-booster layout (`reranker.txt` at the bundle root) is
-accepted; the per-aspect `reranker/` directory takes precedence when
-both are present. Either booster path is skipped under `--no_reranker`.
+- `describe`: the codes this revision declares, a method's document, and a
+  bundle's root sha256, instance and files once the bundle is verified.
+- `build`: packages the inputs a manifest lists into a bundle with its
+  `MANIFEST.json`, `SHA256SUMS` and root sha256. It never fits. The platform's
+  `build_method_bundle` runs the same function and stores the bundle in its
+  compartment.
+- `predict`: verifies the bundle, runs the method's predict path on the queries and
+  writes the TSV (`protein`, `go_id`, `aspect`, `score`) and the record of the run
+  beside it (`predictions.json`). This revision declares rung 0's methods for
+  `build`; their predict paths come with route step B2.
 
-## Run example
+Exit status: 0 done, 1 refused (the reason on standard error), 2 a call the command
+line does not take.
+
+## Building the image of a revision
 
 ```bash
-docker run --rm \
-    -v /path/to/protea-frozen-v226-2025-05-03:/bundle \
-    -v $HOME/.cache/huggingface:/hf-cache \
-    -e HF_CACHE=/hf-cache \
-    -v $PWD/queries.fasta:/queries.fasta \
-    -v $PWD/predictions.tsv:/predictions.tsv \
-    ghcr.io/frapercan/protea/method-runtime:latest \
-        --query_file /queries.fasta \
-        --frozen_data_dir /bundle \
-        --output /predictions.tsv \
-        --aspect_separated
+bash deploy/method_runtime/build_image.sh <revision> [<record folder>]
 ```
 
-## CLI reference
+Podman over this Dockerfile, from a clean copy of the revision's tree, with the
+`protea-method` commit the revision pins and the CUDA build of torch the Dockerfile
+pins (`TORCH_VERSION`, `TORCH_CUDA`; set `TORCH_CUDA` for a node whose driver needs
+an older build). The image is tagged `protea-method-runtime:<commit>` and declares
+its revision (`PROTEA_CODE_REVISION`, the `org.opencontainers.image.revision`
+label). The script prints the build's record (tag, image id and digest, commit and
+tree, `protea-method` commit, torch build, host, time) and writes it to the record
+folder when one is given. It pushes nothing.
 
+| Build arg | Default | Notes |
+|-----------|---------|-------|
+| `PROTEA_REVISION` | empty | The revision the image declares; `build_image.sh` and the release workflow pass it. |
+| `PROTEA_METHOD_REF` | `main` | The `protea-method` commit; `build_image.sh` passes the one the revision pins. |
+| `TORCH_VERSION` | `2.12.0` | The torch `poetry.lock` pins. |
+| `TORCH_CUDA` | `cu130` | The CUDA build of torch; an older one for an older driver. |
+
+## Running it
+
+```bash
+podman run --rm --network none \
+    -v /path/to/bundle:/bundle:ro \
+    -v $PWD/queries.fasta:/app/data/queries.fasta:ro \
+    -v $PWD/out:/app/output \
+    protea-method-runtime:<commit> \
+        predict --bundle /bundle --query_file /app/data/queries.fasta \
+                --output /app/output/predictions.tsv
 ```
-protea-predict
-    --query_file PATH          FASTA of query sequences
-    --frozen_data_dir PATH     Bind-mounted bundle directory
-    --output PATH              Output TSV (gzipped if suffix is .gz)
-    --k INT                    KNN neighbours (default 5)
-    --metric {cosine,l2}       Distance metric (default cosine)
-    --backend {numpy,faiss}    KNN backend (default numpy)
-    --aspect_separated         One KNN per GO aspect (P / F / C)
-    --no_v6                    Skip v6 feature enrichment
-    --no_reranker              Skip LightGBM rerank
-    --model_dir PATH           HuggingFace cache (default $HF_CACHE)
+
+A method that runs on the card adds the node's device
+(`--device nvidia.com/gpu=all`).
+
+## Publication
+
+A release publishes this Dockerfile as `ghcr.io/frapercan/protea/method-runtime`
+through `.github/workflows/method-runtime-container.yml`, declaring the release's
+revision. There is no second image name.
+
+## The earlier CLI
+
+The image still carries the FASTA-in, TSV-out CLI of ADR-D15 tier 3,
+`/app/protea_predict.py` with the ProtT5 query encoder (`prott5_encoder.py`),
+`self_prior.py` and `universal_scorer.py`, over the earlier frozen bundle layout
+(`manifest.json`, `reference_embeddings.parquet`, `reference_annotations.parquet`,
+`go_term_metadata.parquet`, optional `pca_state.npz`, `anc2vec.npz` and
+`reranker/`). The LAFA submission images under `apps/lafa_*` call it by path; it is
+no longer the entry point, and route step B4 retires it with them. To run it by
+hand:
+
+```bash
+podman run --rm --entrypoint python \
+    -v /path/to/frozen-bundle:/bundle:ro \
+    -v $PWD/queries.fasta:/queries.fasta:ro \
+    -v $PWD/out:/out \
+    protea-method-runtime:<commit> /app/protea_predict.py \
+        --query_file /queries.fasta --frozen_data_dir /bundle --output /out/predictions.tsv
 ```
-
-Output is tab-separated `<query_accession>\t<go_id>\t<score>` with one
-row per (query, GO term) candidate. When no booster ships in the
-bundle (or `--no_reranker` is set) the score is `max(0, 1 - distance)`.
-
-## Build args
-
-| Arg | Default | Notes |
-|-----|---------|-------|
-| `PROTEA_METHOD_REF` | `master` | Git ref of `protea-method` to install (use a tag for reproducible builds). |
-
-## Relationship to `apps/lafa_container/`
-
-`apps/lafa_container/` is the F-LAFA v1 wrapper that shipped in PROTEA
-`v0.7.0`-`v0.7.2`. It will be rebased on top of this image as part of
-F-LAFA v2 (separate slice). Until then both images co-exist; this one
-is the base layer, the LAFA v1 image is the legacy delivery.

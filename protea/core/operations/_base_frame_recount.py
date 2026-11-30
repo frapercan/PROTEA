@@ -23,7 +23,9 @@ would multiply its size to no purpose.
 The neighbourhood signals of ``_donor_recount`` are added here too, at the
 cut and only when a scoring configuration weights them: the similarity vote
 reads a protein's rows together, so it can only be taken where the whole
-frame of the protein is at hand.
+frame of the protein is at hand. Over a set that records every neighbour its
+search returned, the frame's proteins' records are read here as well, once
+per chunk, and the vote divides by them.
 """
 
 from __future__ import annotations
@@ -35,13 +37,15 @@ from protea.core.operations._donor_recount import (
     SIMILARITY_VOTE,
     DepthCut,
     NeighbourhoodRequest,
+    RecordedNeighbourhood,
+    RecordedNeighbourhoodMismatch,
     kernel_fraction,
     recount_at_depth,
     similarity_votes,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 __all__ = (
     "DONOR_LEDGER_COLS",
@@ -110,7 +114,10 @@ def cut_of(ctx: Any) -> DepthCut | None:
 
 
 def recount_frame_aggregates(
-    df: Any, cut: DepthCut | None, neighbourhood: NeighbourhoodRequest | None = None
+    df: Any,
+    cut: DepthCut | None,
+    neighbourhood: NeighbourhoodRequest | None = None,
+    records: Mapping[tuple[str, str], RecordedNeighbourhood] | None = None,
 ) -> Any:
     """Rewrite the cut-dependent columns from each row's donor ledger.
 
@@ -125,6 +132,9 @@ def recount_frame_aggregates(
             to add neither. Asked for only by a configuration that weights
             them, since the similarity vote stops at a protein whose
             neighbourhood is not whole (``similarity_votes``).
+        records: The recorded neighbourhoods of the frame's proteins, by
+            protein and aspect (``*`` for a unified search), when the request
+            says the set records them; read by the similarity vote only.
 
     Returns:
         The frame with the cut-dependent columns recounted, the asked
@@ -153,7 +163,7 @@ def recount_frame_aggregates(
             None if got is None else got.distance_std
         )
     if neighbourhood is not None:
-        recounted.update(_neighbourhood_columns(df, ledgers, cut, neighbourhood))
+        recounted.update(_neighbourhood_columns(df, ledgers, cut, neighbourhood, records))
     out = df.copy()
     for name, values in recounted.items():
         out[name] = values
@@ -161,15 +171,19 @@ def recount_frame_aggregates(
 
 
 def _neighbourhood_columns(
-    df: Any, ledgers: list[dict[str, Any]], cut: DepthCut, request: NeighbourhoodRequest
+    df: Any,
+    ledgers: list[dict[str, Any]],
+    cut: DepthCut,
+    request: NeighbourhoodRequest,
+    records: Mapping[tuple[str, str], RecordedNeighbourhood] | None = None,
 ) -> dict[str, list[Any]]:
     """The asked neighbourhood signals of every row, in the frame's order.
 
     The kernel fraction reads each row alone. The similarity vote reads a
     protein's rows together, per aspect when the search ranked each aspect on
-    its own (``NeighbourhoodRequest.by_aspect``), since their ledgers together
-    are the neighbourhood it divides by. ``ledgers`` are the frame's rows'
-    ledgers, in its order.
+    its own (``NeighbourhoodRequest.by_aspect``), over the neighbourhood the set
+    recorded for them, or over their ledgers' union in a set that records none.
+    ``ledgers`` are the frame's rows' ledgers, in its order.
     """
     out: dict[str, list[Any]] = {}
     if KERNEL_FRACTION in request.signals:
@@ -180,11 +194,40 @@ def _neighbourhood_columns(
         for key, index in df.groupby(keys, sort=False, dropna=False).indices.items():
             named = key if isinstance(key, tuple) else (key,)
             where = "protein " + " in aspect ".join(str(part) for part in named)
-            group = similarity_votes([ledgers[i] for i in index], cut, where)
+            recorded = _record_of(named, request, records, where)
+            group = similarity_votes([ledgers[i] for i in index], cut, where, recorded)
             for i, vote in zip(index, group, strict=True):
                 votes[i] = vote
         out[SIMILARITY_VOTE] = votes
     return out
+
+
+def _record_of(
+    named: tuple[Any, ...],
+    request: NeighbourhoodRequest,
+    records: Mapping[tuple[str, str], RecordedNeighbourhood] | None,
+    where: str,
+) -> RecordedNeighbourhood | None:
+    """The record one group's vote divides by: None over a set that records none.
+
+    A set that records its neighbourhoods records one for every query and list
+    its candidates come from, so a group without one is refused.
+    """
+    if not request.recorded:
+        return None
+    from protea.infrastructure.orm.models.embedding.prediction_neighbourhood import (
+        UNIFIED_ASPECT,
+    )
+
+    aspect = str(named[1]) if request.by_aspect else UNIFIED_ASPECT
+    recorded = (records or {}).get((str(named[0]), aspect))
+    if recorded is None:
+        raise RecordedNeighbourhoodMismatch(
+            f"{where}: the set records every neighbour its search returned "
+            f"(neighbourhoods_recorded) and holds no record for this protein in the list "
+            f"{aspect!r}, from which its candidates come"
+        )
+    return recorded
 
 
 def _as_lists(row: dict[str, Any]) -> dict[str, Any]:
@@ -232,4 +275,15 @@ def build_base_frame(
             .reset_index(drop=True)
         )
     neighbourhood = getattr(ctx, "neighbourhood", None)
-    return recount_frame_aggregates(df, cut, neighbourhood), raw_count
+    records = None
+    if (
+        cut is not None
+        and raw_count
+        and neighbourhood is not None
+        and neighbourhood.recorded
+        and SIMILARITY_VOTE in neighbourhood.signals
+    ):
+        from protea.core.operations._neighbourhood_record import read_neighbourhoods
+
+        records = read_neighbourhoods(session, ctx.pred_set_id, ctx.delta_proteins)
+    return recount_frame_aggregates(df, cut, neighbourhood, records), raw_count

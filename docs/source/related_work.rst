@@ -137,17 +137,17 @@ pre-trained protein language models:
 - **ESM-C** :cite:`esmc2024`. Compressed ESM family released by EvolutionaryScale
   in 2024. The 300 M checkpoint produces 960-dimensional embeddings at a
   fraction of the inference cost of ESM-2 650 M while preserving most of the
-  downstream task performance. ESM-C is the default backend in PROTEA's
-  benchmarks because of this favourable cost/accuracy trade-off.
+  downstream task performance. ESM-C was the default backend of PROTEA's
+  earlier benchmarks because of this favourable cost/accuracy trade-off.
 - **Ankh.** Encoder/decoder T5-style protein model from
   ElnaggarLab, available as ``ankh-base`` and ``ankh-large`` checkpoints.
   Loaded via the same ``T5EncoderModel`` path as ProtT5, but the backend
   forces ``bfloat16`` on CUDA (FP16 overflows to ``NaN``) and tokenises
   char-by-char with ``is_split_into_words=True`` because Ankh's
   SentencePiece vocabulary maps literal spaces to ``<unk>``; the
-  ``<AA2fold>`` prefix is never injected. Not yet used in the benchmark
-  tables (see :doc:`/results`); included for parity with the upstream
-  protein-PLM survey.
+  ``<AA2fold>`` prefix is never injected. Ankh base drives every rung of
+  the literature ladder, and the eight models are read under its recipe at
+  one rung (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`).
 
 All four backends are wrapped by a single ``EmbeddingConfig`` row that
 records the model checkpoint, layer selection, pooling strategy, and any
@@ -167,6 +167,8 @@ embedding-based GO predictor can be benchmarked against external tools
 (Pannzer2, InterProScan, eggNOG-mapper) under a *fair* temporal holdout:
 reference annotations frozen at ``t0``, ground truth computed from
 ``t1 − t0``, and every data source tagged with an immutable version.
-Chapter :doc:`results` quantifies the effect of this discipline through a
-data-leakage analysis of the external tools and a set of ablation studies
-over the PROTEA pipeline itself.
+The literature ladder measures what each published method adds under that
+discipline, rung by rung (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`).
+The earlier data-leakage analysis of the external tools
+(:doc:`/historical/pre-v227`) and the ablations of the sealed board's pipeline
+(:doc:`/ablation`) are part of the platform's history.

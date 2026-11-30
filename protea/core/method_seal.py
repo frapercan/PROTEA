@@ -257,6 +257,11 @@ _EXECUTION_META: Mapping[str, str] = {
         "different queries remove different numbers. The choice is the "
         "denials key, which is identity"
     ),
+    "neighbourhoods_recorded": (
+        "that every neighbour each query's search returned was recorded beside the "
+        "candidates (prediction_neighbourhood). It changes no candidate, and the "
+        "neighbours follow from the method's inputs, which are identity"
+    ),
     "batch_size": (
         "how many queries ride in one forward pass. The search is per query and "
         "the arithmetic does not read the batch, so the same query gets the same "

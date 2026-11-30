@@ -42,25 +42,23 @@ PROTEA is the successor to [PIS](https://github.com/CBBIO/protein-information-sy
 
 ## The temporal split
 
-Evaluation is keyed to dated GOA releases, so a prediction is always scored against the future relative to what the model could know:
+Evaluation is keyed to GOA releases, so a prediction is always scored against what became known after the method's inputs were fixed. Each window is named by the two releases that open and close it, and each carries a role ([ADR-D67](docs/source/adr/D67-the-literature-ladder.rst), [the benchmark](docs/source/architecture/benchmark.rst)):
 
-| Role | GOA release | Date | Meaning |
-|---|---|---|---|
-| Training / reference history | 160 ... 220 | 2016-11-01 ... 2024-04-16 | KNN reference pool and reranker training pairs |
-| `t0` (inputs) | 227 | 2025-09-04 | the model sees only annotations known at this date |
-| `t1` (ground truth) | 230 | 2026-03-04 | predictions are scored against annotations that appeared by this date |
+| Window | Role | What the role allows |
+|---|---|---|
+| 160 -> 194 | `training` | a method may be fitted on its gains |
+| 177 -> 205 | `training` | a method may be fitted on its gains |
+| 194 -> 211 | `training` | a method may be fitted on its gains |
+| 211 -> 227 | `validation` | a method is selected and read on it, never fitted on its labels |
+| 227 -> 230 | `held_out_test` | the held-out test window: only the final frozen method is evaluated on it, once, at the end, by the author's word |
 
-The live evaluation window is the one the community board scores, so the same artifact that scores on this benchmark is the one submitted to it. Window boundaries are given as dates rather than release numbers, because the contribution is the productised environment and not a particular numbering of the source. Each (protein, namespace) pair is classed into the CAFA **NK / LK / PK** tiers by what was already known at `t0`. Earlier windows are used as validated checkpoints; the split points and their dates come from the live annotation release timeline on `/evaluation`.
+Each window's truth is built the way LAFA builds its own windows, and each target is classed into a knowledge category (no knowledge, limited knowledge or partial knowledge) by what was known when its window opened. Every method is read in nine cells, three knowledge categories by three GO aspects. Nothing from GOA release 228 onward enters development before the held-out test.
 
 ---
 
-## Methods and levers
+## Methods: the literature ladder
 
-The score is built from a stack of levers explored across the project:
-
-- **In the pipeline today**: KNN annotation transfer over PLM embeddings (eight PLM backends); learned LightGBM re-ranking of KNN candidates (LambdaRank, IA weighting, per-tier NK/LK/PK); a self-prior that injects each target's own `t0` non-experimental annotations; leakage-free, date-windowed evaluation with information-accretion weighting.
-- **Validated offline, integration in progress**: a learned k-WTA hard-negative retrieval encoder that projects a PLM embedding into a GO-aligned sparse code and beats dense KNN by a wide margin in reranked tests.
-- **On the roadmap** (levers from the strongest CAFA solutions, being adopted): conditional-probability hierarchical modulation, meta-stacking over evidence arms, soft two-way (Pmin/Pmax) ontology propagation, and literature TF-IDF plus PPI-graph features.
+The published ways of transferring GO terms between proteins are reproduced inside PROTEA as the rungs of one ladder, in order: GO term frequency; the protein's own annotations; homology, by the top hit's identity and by the vote over every hit; the nearest neighbour and the neighbourhood vote in a protein language model's space; the reading of an arm at a declared threshold; the search-space transform; the recipe across language models; regime calibration and the calibrated maximum; the own-annotation ranker; supervised heads; the reranker over sources; and the project's own representations, the count map and the segment encoder. Each rung is a method of the platform, read with one evaluator on the same windows and compared with the rung below it, cell by cell. A rung replaces its reference in the recipe only when intervals that hold for the nine cells together resolve some cell in its favour and none against it. Every method belongs to one of three families: explainable units, embeddings with a re-ranker, and a world model. The protocol is [ADR-D67](docs/source/adr/D67-the-literature-ladder.rst).
 
 ---
 

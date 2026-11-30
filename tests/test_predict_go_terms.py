@@ -1353,7 +1353,7 @@ class TestAspectSeparatedDelegation:
         ctx = self._build_ctx(fixture, payload)
 
         # PROTEA delegated path
-        predictions, _nbya, _gmbya, _pf = op._run_aspect_separated_knn(MagicMock(), ctx)
+        predictions, _nbya, _gmbya, _pf, _hoods = op._run_aspect_separated_knn(MagicMock(), ctx)
 
         # Direct pipeline.predict() call on the same data
         cfg = PredictConfig(
@@ -1419,7 +1419,7 @@ class TestAspectSeparatedDelegation:
         self._patch_db_loaders(op, fixture)
         ctx = self._build_ctx(fixture, payload)
 
-        predictions, _, _, _ = op._run_aspect_separated_knn(MagicMock(), ctx)
+        predictions, _, _, _, _ = op._run_aspect_separated_knn(MagicMock(), ctx)
         assert predictions, "fixture must produce at least one row"
         for row in predictions:
             assert row["prediction_set_id"] == str(ctx.prediction_set_id)

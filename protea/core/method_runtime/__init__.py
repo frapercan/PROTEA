@@ -1,0 +1,61 @@
+"""The method interface: one runtime image per revision, three verbs, bundles by sha256.
+
+ADR-D70. A method is fitted natively (a platform operation or a cluster file stage)
+and applied by the runtime image of the revision the platform runs,
+``protea-method-runtime:<revision>``, through three verbs:
+
+- ``describe``: what the runtime declares for a method (:mod:`.methods`), and a
+  bundle's identity once it is verified;
+- ``build``: packages the inputs an inputs manifest lists into a bundle with its
+  ``MANIFEST.json``, its ``SHA256SUMS`` and its root sha256 (:mod:`.bundle`); it never
+  fits;
+- ``predict``: runs a method from its verified bundle on a query FASTA and writes the
+  platform form, a TSV and the record of the run (:mod:`.verbs`).
+
+The platform's ``build_method_bundle`` calls the same build as the image's ``build``
+verb and stores each bundle in its compartment, ``methods/<family>/<code>/bundle/<bundle
+sha256>/``, registered as ``model_weights`` of kind ``method_bundle`` and pinned by the
+method with the role ``bundle``.
+
+This package imports nothing from the platform's database side, so the image holds it
+and nothing that needs a database: the closure of ``python -m
+protea.core.method_runtime`` is the standard library and the two helpers it shares with
+the cluster's file stages (``protea.core.file_stage``, ``protea.core.code_revision``).
+The documentation of the contract is ``docs/source/architecture/method-interface.rst``.
+"""
+
+from protea.core.method_runtime.bundle import (
+    BundleInput,
+    InputsManifest,
+    VerifiedBundle,
+    build_bundle,
+    compartment,
+    manifest_lines,
+    verify_bundle,
+    write_inputs_manifest,
+)
+from protea.core.method_runtime.contract import (
+    CONTRACT_VERSION,
+    PREDICTION_COLUMNS,
+    BundleRefused,
+    revision_seal,
+)
+from protea.core.method_runtime.methods import DECLARED, MethodDeclaration, declaration
+
+__all__ = [
+    "CONTRACT_VERSION",
+    "DECLARED",
+    "PREDICTION_COLUMNS",
+    "BundleInput",
+    "BundleRefused",
+    "InputsManifest",
+    "MethodDeclaration",
+    "VerifiedBundle",
+    "build_bundle",
+    "compartment",
+    "declaration",
+    "manifest_lines",
+    "revision_seal",
+    "verify_bundle",
+    "write_inputs_manifest",
+]
