@@ -50,6 +50,8 @@ export const COMPARISON_ROLES = [
   "against_reference",
   "against_secondary_reference",
   "axis",
+  "lexicon_comparison",
+  "data_scale_comparison",
   "choice_confirmation",
   "sub_source_calibration",
   "comparator",
