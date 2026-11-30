@@ -8,8 +8,9 @@ image: the verbs import nothing a database or a card needs.
   identity once the bundle is verified;
 - ``build`` packages an inputs folder, and two builds of one folder give one root;
 - ``predict`` verifies the bundle before it reads a query, refuses a method with no
-  predict path in this revision, and, with a toy predict path, writes the platform
-  form: a TSV under its header and the record of the run beside it;
+  predict path, and, with a toy predict path, writes the platform form: a TSV under
+  its header and the record of the run beside it (the declared methods' own predict
+  paths are ``tests/test_method_runtime_predict_paths.py``'s);
 - the module runs as ``python -m``.
 """
 
@@ -32,7 +33,7 @@ from protea.core.method_runtime.bundle import BundleInput, InputsManifest, write
 from protea.core.method_runtime.contract import CONTRACT_VERSION, PREDICTION_COLUMNS
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE = "term-frequency-lafa-direct-container"
+CODE = "term-frequency-direct-reviewed-experimental-container"
 TABLE = b"a count table\n"
 SNAPSHOT = "5c1a2b3c-0000-4000-8000-000000000211"
 
@@ -88,7 +89,7 @@ def test_describe_documents_one_method(capsys: pytest.CaptureFixture[str]) -> No
         "explains": False,
     }
     assert [i["path"] for i in document["inputs"]] == ["term-frequency.parquet"]
-    assert document["resources"] == {"device": "cpu"}
+    assert document["resources"] == {"device": "cpu", "memory_gb": 4}
     assert document["determinism"] == "same-bytes"
     assert document["output"] == {
         "columns": list(PREDICTION_COLUMNS),
@@ -143,14 +144,22 @@ def test_build_refuses_a_method_the_manifest_is_not_for(
     assert code == 1 and "build: refused: the inputs manifest is for" in err
 
 
-def test_predict_refuses_a_method_with_no_predict_path_yet(
-    bundle: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_predict_refuses_a_method_with_no_predict_path(
+    bundle: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    declared = {**methods.DECLARED, CODE: replace(methods.DECLARED[CODE], predict=None)}
+    monkeypatch.setattr(methods, "DECLARED", MappingProxyType(declared))
     code, _, err = _run(
         capsys, "predict", "--bundle", str(bundle),
         "--query_file", str(_queries(tmp_path / "q.fasta")), "--output", str(tmp_path / "p.tsv"),
     )  # fmt: skip
-    assert code == 1 and "no predict path for term-frequency-lafa-direct-container" in err
+    assert (
+        code == 1
+        and "no predict path for term-frequency-direct-reviewed-experimental-container" in err
+    )
     assert not (tmp_path / "p.tsv").exists()
 
 

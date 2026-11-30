@@ -125,8 +125,11 @@ over a bundle registered by sha256 (:doc:`/architecture/method-interface`).
 ``build_method_bundle`` calls: the contract's version and refusal and the revision
 seal; the methods the runtime declares, with the files each bundle holds; the
 bundle itself (its inputs manifest, ``MANIFEST.json``, ``SHA256SUMS``, the root
-sha256, the verification and the compartment); and the verbs with their entry
-point. Standard library only, so the image needs nothing of the database side.
+sha256, the verification and the compartment); the verbs with their entry point;
+the predict paths of rungs 0, 1, 2a and 2b, each over the one apply its native
+operation calls; and the parity gate, ``check_method_parity``. Standard library and
+pyarrow only, so the image needs nothing of the database side;
+``protea.core.method_parity`` reads the gate's two sides from stored sets.
 
 .. automodule:: protea.core.method_runtime.contract
    :members:
@@ -144,6 +147,31 @@ point. Standard library only, so the image needs nothing of the database side.
    :show-inheritance:
 
 .. automodule:: protea.core.method_runtime.verbs
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.term_frequency
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.own_annotations
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.homology_transfer
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.parity
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_parity
    :members:
    :undoc-members:
    :show-inheritance:

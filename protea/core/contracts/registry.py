@@ -16,14 +16,16 @@ class OperationRegistry:
     def __init__(self) -> None:
         self._ops: dict[str, Operation] = {}
         self._specs: dict[str, OperationSpec] = {}
+        self._aliases: dict[str, str] = {}
 
     def register(self, op: Operation, spec: OperationSpec) -> None:
         """Register ``op`` under its name with the spec it declares.
 
-        Refused: a name already registered, a missing spec, and a spec whose queue
-        already carries the other kind of message, since one queue has one consumer.
+        Refused: a name already registered or kept as an old name, a missing spec, and a
+        spec whose queue already carries the other kind of message, since one queue has
+        one consumer.
         """
-        if op.name in self._ops:
+        if op.name in self._ops or op.name in self._aliases:
             raise ValueError(f"Operation already registered: {op.name}")
         if not isinstance(spec, OperationSpec):
             raise TypeError(
@@ -48,19 +50,42 @@ class OperationRegistry:
                 return name
         return None
 
+    def alias(self, old: str, name: str) -> None:
+        """Let ``old``, a renamed operation's former name, resolve to ``name``.
+
+        A job row keeps the operation name it was stored with, so a renamed operation
+        keeps its old name here: ``get`` and ``spec`` resolve it, for the worker that
+        runs a stored job and the pages that describe one. ``specs`` lists each
+        operation once, under its own name, so routing and ``POST /jobs`` read the new
+        name only. Refused: an old name that is a registered operation, and a name
+        that is not registered.
+        """
+        if old in self._ops:
+            raise ValueError(f"{old} is a registered operation, not an old name of one")
+        if name not in self._ops:
+            raise ValueError(f"{old} cannot resolve to {name}, which is not registered")
+        self._aliases[old] = name
+
+    def aliases(self) -> dict[str, str]:
+        """Every old name and the operation it resolves to (a copy)."""
+        return dict(self._aliases)
+
+    def _resolved(self, name: str) -> str:
+        return self._aliases.get(name, name)
+
     def get(self, name: str) -> Operation:
         try:
-            return self._ops[name]
+            return self._ops[self._resolved(name)]
         except KeyError as e:
             raise KeyError(f"Unknown operation: {name}") from e
 
     def spec(self, name: str) -> OperationSpec:
-        """The spec ``name`` declared when it was registered."""
+        """The spec ``name`` declared when it was registered (an old name resolves)."""
         try:
-            return self._specs[name]
+            return self._specs[self._resolved(name)]
         except KeyError as e:
             raise KeyError(f"Unknown operation: {name}") from e
 
     def specs(self) -> dict[str, OperationSpec]:
-        """Every registered operation's spec, by name (a copy)."""
+        """Every registered operation's spec, by its own name (a copy)."""
         return dict(self._specs)

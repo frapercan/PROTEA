@@ -22,7 +22,11 @@ the explainable-units family. For the window named by ``evaluation_set_id``
    the method reads nothing later than t0.
 4. Every term scores 1, as democafa's baseline does: the method has no
    parameter. Its explanation names the evidence codes of the direct
-   annotations whose closure holds the term.
+   annotations whose closure holds the term. Each target's kept terms
+   (:func:`own_terms`) become rows through
+   :func:`protea.core.method_runtime.own_annotations.own_annotation_rows`, the one
+   apply the runtime image's ``predict`` also calls on the terms a bundle holds
+   (ADR-D70).
 
 THE CHANNELS. Each own row has an evidence channel at the cut (ADR-D59), read
 with the photo's channel table and the target's review state there
@@ -84,8 +88,8 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 import pyarrow as pa
@@ -104,6 +108,7 @@ from protea.core.count_map.inputs import ROOTS
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evaluation import _EXP_CODES
 from protea.core.marks import MARK_RELEASE
+from protea.core.method_runtime.own_annotations import OwnTerm, own_annotation_rows
 from protea.core.method_write import (
     DeclaredTargets,
     SetContext,
@@ -279,6 +284,44 @@ def channel_mask(channels: Iterable[str]) -> int:
     return sum(CHANNEL_BITS[channel] for channel in set(channels))
 
 
+def own_terms(
+    positives: Mapping[str, Mapping[str, set[str]]],
+    negatives: Mapping[str, set[str]],
+    codes: Mapping[str, Mapping[str, set[str]]],
+    known: Container[str],
+    channels: Mapping[str, Mapping[str, set[str]]] | None = None,
+) -> dict[str, list[OwnTerm]]:
+    """Each target's kept terms: every reconciled term but roots, denials and unknown terms.
+
+    ``known`` holds the GO ids the set may be written in (the window's pivot). The
+    terms of a target come in aspect, then GO id, order. With ``channels`` (each
+    target's closed terms with the channels that imply them, as :func:`term_codes`
+    gives them), a term records its ``channel_mask``. A term that no direct closure
+    names (a remap) takes every code and every channel of its target.
+    """
+    kept: dict[str, list[OwnTerm]] = {}
+    for protein in sorted(positives):
+        denied = negatives.get(protein, set())
+        mine = codes.get(protein, {})
+        every = tuple(sorted(set().union(*mine.values()))) if mine else ()
+        held = (channels or {}).get(protein, {})
+        all_held: set[str] = set().union(*held.values()) if held else set()
+        terms = [
+            OwnTerm(
+                go_id,
+                aspect,
+                tuple(sorted(mine[go_id])) if go_id in mine else every,
+                None if channels is None else channel_mask(held.get(go_id, all_held)),
+            )
+            for aspect in sorted(positives[protein])
+            for go_id in sorted(positives[protein][aspect])
+            if go_id not in ROOTS and go_id not in denied and go_id in known
+        ]
+        if terms:
+            kept[protein] = terms
+    return kept
+
+
 def prediction_rows(
     positives: Mapping[str, Mapping[str, set[str]]],
     negatives: Mapping[str, set[str]],
@@ -286,31 +329,15 @@ def prediction_rows(
     ids: Mapping[str, int],
     channels: Mapping[str, Mapping[str, set[str]]] | None = None,
 ) -> Iterator[tuple[str, int, float, dict[str, Any]]]:
-    """(accession, go_term_id, 1.0, explanation) for every reconciled term but roots and denials.
+    """(accession, go_term_id, 1.0, explanation) for every kept term (:func:`own_terms`).
 
-    With ``channels`` (each target's closed terms with the channels that imply them,
-    as :func:`term_codes` gives them), the explanation records the term's
-    ``channel_mask``. A term that no direct closure names (a remap) takes every code
-    and every channel of its target.
+    The rows of the one apply,
+    :func:`protea.core.method_runtime.own_annotations.own_annotation_rows`, with each
+    GO id written as its ``go_term`` id.
     """
-    for protein in sorted(positives):
-        denied = negatives.get(protein, set())
-        mine = codes.get(protein, {})
-        every = sorted(set().union(*mine.values())) if mine else []
-        held = (channels or {}).get(protein, {})
-        all_held: set[str] = set().union(*held.values()) if held else set()
-        for aspect in sorted(positives[protein]):
-            for go_id in sorted(positives[protein][aspect]):
-                if go_id in ROOTS or go_id in denied or go_id not in ids:
-                    continue
-                why: dict[str, Any] = {
-                    "own": True,
-                    "aspect": aspect,
-                    "codes": sorted(mine[go_id]) if go_id in mine else every,
-                }
-                if channels is not None:
-                    why["channel_mask"] = channel_mask(held.get(go_id, all_held))
-                yield protein, ids[go_id], 1.0, why
+    kept = own_terms(positives, negatives, codes, ids, channels)
+    for protein, go_id, _aspect, score, why in own_annotation_rows(kept, sorted(kept)):
+        yield protein, ids[go_id], score, why
 
 
 def method_code(lafa: bool, channels: Sequence[str] | None) -> str:
@@ -373,11 +400,13 @@ def resolve(session: Session, evaluation_set_id: str) -> tuple[EvaluationSet, Cu
 
 @dataclass(frozen=True)
 class OwnRead:
-    """What a run read: the targets, the set that declared them, and the rows it writes."""
+    """What a run read: the targets, the set that declared them, the rows it writes, and
+    each target's kept terms, which the rows are written from."""
 
     targets: list[str]
     declared: DeclaredTargets | None
     rows: list[tuple[str, int, float, dict[str, Any]]]
+    terms: dict[str, list[OwnTerm]] = field(default_factory=dict)
 
 
 def read_own(
@@ -401,8 +430,12 @@ def read_own(
     codes = {p: term_codes(terms, parents) for p, terms in direct.codes.items()}
     held = {p: term_codes(terms, parents) for p, terms in direct.channels.items()}
     ids = term_ids(session, eset.pivot_snapshot_id)
-    rows = list(prediction_rows(positives, negatives, codes, ids, held))
-    return OwnRead(targets, declared, rows)
+    kept = own_terms(positives, negatives, codes, ids, held)
+    rows = [
+        (protein, ids[go_id], score, why)
+        for protein, go_id, _aspect, score, why in own_annotation_rows(kept, sorted(kept))
+    ]
+    return OwnRead(targets, declared, rows, kept)
 
 
 def lafa_positives(
@@ -534,4 +567,4 @@ class RunOwnAnnotationsOperation:
         return OperationResult(result=result)
 
 
-__all__ = ["RunOwnAnnotationsOperation", "RunOwnAnnotationsPayload"]
+__all__ = ["OwnRead", "RunOwnAnnotationsOperation", "RunOwnAnnotationsPayload", "own_terms"]
