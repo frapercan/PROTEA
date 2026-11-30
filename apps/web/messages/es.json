@@ -2651,7 +2651,8 @@
       "count_map": "Mapa de conteos",
       "operating_threshold": "Umbral declarado",
       "regime_calibration": "Calibración por régimen",
-      "calibrated_maximum": "Máximo calibrado"
+      "calibrated_maximum": "Máximo calibrado",
+      "own_annotation_ranker": "Ordenador de anotaciones propias"
     }
   },
   "explorations": {

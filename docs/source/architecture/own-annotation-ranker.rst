@@ -128,3 +128,65 @@ as the lower end of its 95 % Wilson interval,
 seen on one protein cannot make another certain. Only terms held by 1 to 1,000
 proteins anchor (the cap of ``build_go_cooccurrence``, which the laboratory read), and
 the bounds are kept at single precision, as the laboratory kept them.
+
+The fit
+-------
+
+``fit_own_annotation_ranker`` (a job on ``protea.training``,
+:mod:`protea.core.operations.fit_own_annotation_ranker`) fits the trees on the fitting
+windows only (role ``training``, the own-graph frame); nothing is fitted on a window
+of another role, not even cross-fitted. Its payload names the fitting windows, one own
+annotations set per window (``candidate_sets``, each certified by the evaluator's
+leakage guard on its window, all of one arm), the channel set
+(``evidence_channels``), the shared folds (``count`` and ``seed``) and each window's
+information-accretion set.
+
+**The rows.** Each window's feature table is kept to its benchmark pairs (the
+(protein, aspect) pairs the evaluator averages over): these are the scoring rows. The
+rows fitted on leave out the partial-knowledge known terms, the terms outside the
+window's terms of interest and the roots; a row's label is 1 when the term is among the
+pair's gains, and its fold is its protein's in the shared assignment
+(:mod:`protea.core.calibration.folds`).
+
+**Nested selection** (:mod:`protea.core.own_annotation_ranker.fit`, through
+:func:`protea.core.calibration.nested.nested_grid_selection`). A candidate is a point
+of the grid (leaves {15, 63} by minimum leaf {50, 200}) and a number of rounds. For each
+outer fold and grid point, a booster grows one round at a time on the folds other than
+the outer fold and its inner fold, and its log loss on the inner fold is read after
+every round (summed by the platform from the booster's raw scores, so the curve is the
+same bytes on every run). The five boosters of a grid point grow together and stop
+when each curve and their sum have gone 100 rounds without a new least value, or at
+5,000 rounds. A fold's choice is the candidate of least inner loss; the full model's,
+the candidate of least pooled loss; ties go to the grid's order, then fewer rounds. The
+fold model of a fold is trained on every other fold with its choice's rounds rescaled
+by the ratio of the rows, and scores its fold: the out-of-fold scores. The full model
+is trained on every row. Every booster is LightGBM's binary objective, learning rate
+0.05, feature and bagging fractions 0.8 (bagging every round), L2 penalty 1.0, seed 0,
+deterministic on eight threads.
+
+**What it keeps.** The out-of-fold scores of every scoring row, restored within the
+window's candidates (the restoration, below), are the out-of-fold artifact (labelled
+``own_annotation_ranker``), which a regime calibration reads as a source of kind
+``own_annotations_ranked``; rendered and evaluated by the evaluator's code, they give the
+declared threshold per cell. The weights, of kind ``own_annotation_ranker``, are a JSON
+document: the recipe (the features, the channel set, the grid and the constants, the
+folds, the fitting windows), the candidates sets, the model's inputs (each feature's
+column and the categories: the t0 categories, the aspects, and the organisms of the
+fitting rows, most proteins first), the nested record (each fold's choice, the full
+choice, every inner and pooled curve), the windows' records (their benchmark pairs,
+the pairs no candidate reaches, the t0 category's disagreement with the evaluator's),
+the gain share of each feature, the full model and the five fold models (LightGBM text
+files stored by sha256) and the declared block. They are registered once per content,
+as fitted on the latest fitting window's t1 corpus.
+
+The restoration
+---------------
+
+Each candidate takes the maximum of its own score and the scores of the target's
+candidates below it, under the window's ancestry: the platform's hierarchy restoration
+(:func:`protea.core.hierarchy_restoration.restore`) kept to the candidates. The ranker
+writes one row per candidate, the rows the own annotations method wrote; an ancestor
+that is no candidate (an aspect's root) is left to the evaluator, whose propagation
+fills it with the same maximum. The fit's out-of-fold scores are restored by
+:func:`protea.core.own_annotation_ranker.apply.restored_within_candidates`, the function
+the apply calls.
