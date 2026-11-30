@@ -88,6 +88,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -573,9 +574,7 @@ def _list_matrix(table: object, column: str, n_rows: int, n_tau: int, *, where: 
         )
     if n_rows == 0:
         return np.zeros((0, n_tau), dtype=np.float64)
-    lengths = np.asarray(
-        pc.list_value_length(col).to_numpy(zero_copy_only=False), dtype=np.int64
-    )
+    lengths = np.asarray(pc.list_value_length(col).to_numpy(zero_copy_only=False), dtype=np.int64)
     if lengths.size != n_rows or not bool(np.all(lengths == n_tau)):
         observed = sorted(set(int(v) for v in lengths))[:5]
         raise GridInvariantError(
@@ -602,12 +601,37 @@ def load_setting_grid(
     raises on an absent column first, and what it raises is an arrow field-ref
     dump naming ``__fragment_index``, so a producer whose footer disagrees with
     its columns got a stack trace where this module has a message.
+
+    The three steps are separate functions so a reader of several weightings can
+    read the file once (``_operating_point_reads.load_sides``): the schema's
+    gates (:func:`grid_columns_checked`), the read, and the arrays and their
+    gates (:func:`setting_grid_from_table`).
     """
     import pyarrow.parquet as pq
 
-    where = f"evaluation result {result_id}, setting {meta.setting}"
-    tp_col, pred_col, gt_col = VARIANT_COLUMNS[variant]
     present = set(pq.read_schema(path).names)
+    wanted = grid_columns_checked(path, meta, variant, present, result_id=result_id)
+    table = pq.read_table(path, columns=wanted)
+    return setting_grid_from_table(
+        table, meta, variant, result_id=result_id, accept_flat_grid=accept_flat_grid
+    )
+
+
+def grid_columns(variant: str) -> list[str]:
+    """The columns one weighting reads from a grid file, in order, each once."""
+    tp_col, pred_col, gt_col = VARIANT_COLUMNS[variant]
+    return list(dict.fromkeys([*_KEY_COLUMNS, tp_col, pred_col, gt_col, ELIGIBILITY_COLUMN]))
+
+
+def grid_columns_checked(
+    path: Path, meta: GridMeta, variant: str, present: set[str], *, result_id: str
+) -> list[str]:
+    """The columns one weighting reads from a file whose columns are ``present``, gated.
+
+    Refuses a file that carries the single-threshold artefact's columns, and a
+    file that lacks a column of the weighting.
+    """
+    where = f"evaluation result {result_id}, setting {meta.setting}"
     stray = LEGACY_MARKER_COLUMNS & present
     if stray:
         raise ThresholdGridUnavailableError(
@@ -616,8 +640,8 @@ def load_setting_grid(
             "table under a new name; refusing rather than computing a fixed-threshold "
             "interval, which is an interval for a different statistic."
         )
-    wanted = [*_KEY_COLUMNS, tp_col, pred_col, gt_col, ELIGIBILITY_COLUMN]
-    missing = [name for name in dict.fromkeys(wanted) if name not in present]
+    wanted = grid_columns(variant)
+    missing = [name for name in wanted if name not in present]
     if missing:
         raise GridInvariantError(
             f"{where}: {path.name} declares variants {list(meta.variants)} but does not carry "
@@ -625,8 +649,15 @@ def load_setting_grid(
             f"variant it advertises. {ELIGIBILITY_COLUMN!r} is required whatever the variants: "
             "it is the unweighted ground-truth count that says which proteins were scored."
         )
-    table = pq.read_table(path, columns=list(dict.fromkeys(wanted)))
+    return wanted
 
+
+def setting_grid_from_table(
+    table: Any, meta: GridMeta, variant: str, *, result_id: str, accept_flat_grid: bool = False
+) -> SettingGrid:
+    """One weighting's per-namespace arrays from the columns read, with every gate on the rows."""
+    where = f"evaluation result {result_id}, setting {meta.setting}"
+    tp_col, pred_col, gt_col = VARIANT_COLUMNS[variant]
     accs = [str(v) for v in table["protein_accession"].to_pylist()]
     spaces = [str(v) for v in table["namespace"].to_pylist()]
     if len(set(zip(accs, spaces, strict=True))) != len(accs):
