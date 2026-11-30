@@ -1284,9 +1284,24 @@
     "campaignStep": "paso de campaña {step}",
     "campaignWindow": "ventana {window}",
     "unfinished": "<b>Esta ejecución no terminó.</b> El trabajo acabó {status} tras {done} de {total} lotes, así que estas predicciones cubren parte del conjunto de consulta. Todo lo que sigue describe lo que la ejecución tenía configurado hacer, no lo que hizo.",
+    "unfinishedStatus": "<b>Esta ejecución no terminó.</b> El trabajo acabó {status}, así que estas predicciones pueden cubrir solo parte del conjunto de consulta. Todo lo que sigue describe lo que la ejecución tenía configurado hacer, no lo que hizo.",
+    "unfinishedChildJobs": "<b>Esta ejecución no terminó.</b> {failed} de los {total} trabajos hijos del trabajo no terminaron con éxito, así que estas predicciones pueden cubrir solo parte del conjunto de consulta. Todo lo que sigue describe lo que la ejecución tenía configurado hacer, no lo que hizo.",
+    "unfinishedUpstream": "La ejecución que se quedó a medias escribió el conjunto de predicciones {set}, del que se derivó este.",
+    "completionUnknown": "El registro no dice si la ejecución que produjo este conjunto cubrió todo su conjunto de consulta.",
+    "status": {
+      "queued": "en cola",
+      "running": "en ejecución",
+      "succeeded": "completado",
+      "failed": "fallido",
+      "cancelled": "cancelado"
+    },
     "noParameters": "Esta ejecución no registró parámetros. Se produjo antes de que los conjuntos de predicciones llevaran recibo, así que el motor de búsqueda, la métrica de distancia y la política de donantes son desconocidos, no los valores por defecto.",
     "instanceRelease": "instancia {release}",
     "statistics": "estadísticos {id}, sha256 {sha256}",
+    "depthOfSearch": "K = {depth} de los {searched} que devolvió la búsqueda",
+    "sequenceDepthOfSearch": "las primeras {depth} secuencias distintas de los {searched} vecinos que devolvió la búsqueda",
+    "sequenceDepth": "las primeras {depth} secuencias distintas",
+    "distanceCut": "{distance} (el de la búsqueda: {searched})",
     "donors": "donantes:",
     "evidenceCodes": "{count, plural, one {# código de evidencia} other {# códigos de evidencia}}",
     "donorSet": "conjunto de donantes {id}",
@@ -1304,6 +1319,104 @@
       "donorBank": "banco de donantes",
       "threshold": "umbral",
       "selfExclusion": "autoexclusión"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "marco de paridad",
+        "title": "Puntuado en el marco bloqueado por paridad: la cifra es comparable con la clasificación del benchmark externo."
+      },
+      "internal": {
+        "label": "marco interno",
+        "title": "Puntuado en el marco interno sobre toda la verdad de referencia: no es directamente comparable con la clasificación del benchmark externo."
+      },
+      "other": {
+        "label": "marco {frame}",
+        "title": "El marco de puntuación que registró este resultado."
+      }
+    },
+    "frame": {
+      "label": "marco: {reading}, {population}",
+      "title": "Lo que representa el sello de este resultado: {reading}; {population}; {terms}; {weighting}; paso de la rejilla de umbrales {step}; {caps}; pivote ontológico {pivot}. Dos resultados se pueden leer uno junto al otro solo cuando sus sellos coinciden.",
+      "reading": {
+        "raw": "en crudo",
+        "percentileRank": "por percentil"
+      },
+      "population": {
+        "all": "todos los objetivos",
+        "predicted": "solo los objetivos con predicción"
+      },
+      "terms": {
+        "liveInBothEnds": "términos vigentes en ambos extremos de la ventana",
+        "pivotTerms": "los términos del pivote ontológico",
+        "file": "términos de un fichero proporcionado",
+        "rule": "términos según la regla {rule}"
+      },
+      "weighting": {
+        "weighted": "ponderado por el conjunto de acreción de información {id}",
+        "unweighted": "sin ponderar"
+      },
+      "caps": {
+        "none": "sin límite de términos ni de distancia de los donantes",
+        "terms": "como máximo {terms} términos por proteína",
+        "distance": "donantes a una distancia de como máximo {distance}",
+        "both": "como máximo {terms} términos por proteína, donantes a una distancia de como máximo {distance}"
+      },
+      "notRecorded": "sin registrar"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Sello del marco {digest}. Dos resultados se pueden leer uno junto al otro solo cuando sus sellos coinciden; el sello es un resumen de la ventana, el pivote ontológico, el conjunto de acreción y los ajustes de la evaluación."
+      },
+      "unsealed": {
+        "label": "sin sellar",
+        "title": "Sin sello de marco: no se puede mostrar que este resultado comparta marco con ningún otro, así que no se ha hecho ninguna comparación con él."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "ventana: {name}",
+        "title": "La ventana de evaluación en la que se midió este resultado ({id})."
+      },
+      "selection": {
+        "title": "Una ventana de selección: aquí se pueden elegir campeones."
+      },
+      "test": {
+        "title": "Una ventana de prueba que se informa una sola vez: reservada, y puntuada solo después de congelar la selección."
+      },
+      "other": {
+        "title": "Una ventana de evaluación fuera del protocolo de origen móvil."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "selección",
+        "title": "Se usa para seleccionar modelo o umbral; corresponde a una ventana de selección."
+      },
+      "test": {
+        "label": "prueba",
+        "title": "Una medición que se informa una sola vez sobre la ventana reservada: la cifra que se publica."
+      },
+      "probe": {
+        "label": "sondeo",
+        "title": "Una lectura exploratoria, que no debe alimentar la selección."
+      },
+      "other": {
+        "label": "papel {role}",
+        "title": "El papel de higiene frente a fugas que registró este resultado."
+      }
+    },
+    "arms": {
+      "group": "Brazos del método",
+      "enabled": "{arm}: activado en esta evaluación",
+      "disabled": "{arm}: desactivado en esta evaluación",
+      "names": {
+        "nearestNeighbours": "vecinos más cercanos",
+        "reranker": "reordenador",
+        "perceptronTower": "torre de perceptrones",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {

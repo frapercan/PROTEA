@@ -1284,9 +1284,24 @@
     "campaignStep": "campaign step {step}",
     "campaignWindow": "window {window}",
     "unfinished": "<b>This run did not finish.</b> The job ended {status} after {done} of {total} batches, so these predictions cover part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedStatus": "<b>This run did not finish.</b> The job ended {status}, so these predictions may cover only part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedChildJobs": "<b>This run did not finish.</b> {failed} of the job's {total} child jobs did not succeed, so these predictions may cover only part of the query set. Everything below describes what the run was configured to do, not what it did.",
+    "unfinishedUpstream": "The run that stopped short wrote prediction set {set}, which this set was derived from.",
+    "completionUnknown": "The record does not say whether the run behind this set covered its whole query set.",
+    "status": {
+      "queued": "queued",
+      "running": "running",
+      "succeeded": "succeeded",
+      "failed": "failed",
+      "cancelled": "cancelled"
+    },
     "noParameters": "This run recorded no parameters. It was produced before prediction sets carried a receipt, so the search backend, the distance metric and the donor policy are unknown rather than default.",
     "instanceRelease": "instance {release}",
     "statistics": "statistics {id}, sha256 {sha256}",
+    "depthOfSearch": "K = {depth} of the {searched} the search returned",
+    "sequenceDepthOfSearch": "the first {depth} distinct sequences of the {searched} neighbours the search returned",
+    "sequenceDepth": "the first {depth} distinct sequences",
+    "distanceCut": "{distance} (the search's: {searched})",
     "donors": "donors:",
     "evidenceCodes": "{count, plural, one {# evidence code} other {# evidence codes}}",
     "donorSet": "donor set {id}",
@@ -1304,6 +1319,104 @@
       "donorBank": "donor bank",
       "threshold": "threshold",
       "selfExclusion": "self exclusion"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "parity frame",
+        "title": "Scored in the parity-locked frame: the number is comparable to the external benchmark's leaderboard."
+      },
+      "internal": {
+        "label": "internal frame",
+        "title": "Scored in the internal frame over the full ground truth: not directly comparable to the external benchmark's leaderboard."
+      },
+      "other": {
+        "label": "frame {frame}",
+        "title": "The scoring frame this result recorded."
+      }
+    },
+    "frame": {
+      "label": "frame: {reading}, {population}",
+      "title": "What this result's seal stands for: {reading}; {population}; {terms}; {weighting}; threshold grid step {step}; {caps}; ontology pivot {pivot}. Two results may be read side by side only when their seals match.",
+      "reading": {
+        "raw": "raw scores",
+        "percentileRank": "percentile ranks"
+      },
+      "population": {
+        "all": "every target",
+        "predicted": "only the targets with a prediction"
+      },
+      "terms": {
+        "liveInBothEnds": "terms live at both ends of the window",
+        "pivotTerms": "the ontology pivot's terms",
+        "file": "terms from a supplied file",
+        "rule": "terms by the rule {rule}"
+      },
+      "weighting": {
+        "weighted": "weighted by information accretion set {id}",
+        "unweighted": "unweighted"
+      },
+      "caps": {
+        "none": "no cap on terms or donor distance",
+        "terms": "at most {terms} terms per protein",
+        "distance": "donors at most {distance} away",
+        "both": "at most {terms} terms per protein, donors at most {distance} away"
+      },
+      "notRecorded": "not recorded"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Frame seal {digest}. Two results may be read side by side only when their seals match; the seal is a digest of the window, the ontology pivot, the accretion set and the evaluation's settings."
+      },
+      "unsealed": {
+        "label": "unsealed",
+        "title": "No frame seal: this result cannot be shown to share a frame with any other, so no comparison with it has been made."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "window: {name}",
+        "title": "The evaluation window this result was measured on ({id})."
+      },
+      "selection": {
+        "title": "A selection window: champions may be picked here."
+      },
+      "test": {
+        "title": "A report-once test window: held out, and scored only after selection is frozen."
+      },
+      "other": {
+        "title": "An evaluation window outside the rolling-origin protocol."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "select",
+        "title": "Used for model or threshold selection; it belongs on a selection window."
+      },
+      "test": {
+        "label": "test",
+        "title": "A report-once measurement on the held-out window: the number to publish."
+      },
+      "probe": {
+        "label": "probe",
+        "title": "An exploratory read, which must not feed selection."
+      },
+      "other": {
+        "label": "role {role}",
+        "title": "The leakage-hygiene role this result recorded."
+      }
+    },
+    "arms": {
+      "group": "Method arms",
+      "enabled": "{arm}: enabled for this evaluation",
+      "disabled": "{arm}: disabled for this evaluation",
+      "names": {
+        "nearestNeighbours": "nearest neighbours",
+        "reranker": "re-ranker",
+        "perceptronTower": "perceptron tower",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {

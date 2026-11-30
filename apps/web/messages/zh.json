@@ -1285,9 +1285,24 @@
     "campaignStep": "活动步骤 {step}",
     "campaignWindow": "窗口 {window}",
     "unfinished": "<b>此次运行没有完成。</b>该作业在 {total} 个批次中完成 {done} 个后以 {status} 结束，因此这些预测只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedStatus": "<b>此次运行没有完成。</b>该作业以 {status} 结束，因此这些预测可能只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedChildJobs": "<b>此次运行没有完成。</b>该作业的 {total} 个子作业中有 {failed} 个没有成功，因此这些预测可能只覆盖查询集的一部分。下面的内容描述的是此次运行被配置要做的事，而不是它实际做了什么。",
+    "unfinishedUpstream": "中途停止的那次运行写入了预测集 {set}，本集合由它派生而来。",
+    "completionUnknown": "记录中没有说明产生本集合的运行是否覆盖了其完整的查询集。",
+    "status": {
+      "queued": "排队中",
+      "running": "运行中",
+      "succeeded": "成功",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
     "noParameters": "此次运行没有记录参数。它产生于预测集带有凭据之前，因此搜索后端、距离度量和供体策略是未知的，而不是默认值。",
     "instanceRelease": "实例 {release}",
     "statistics": "统计量 {id}，sha256 {sha256}",
+    "depthOfSearch": "K = {depth}（搜索返回的 {searched} 个中）",
+    "sequenceDepthOfSearch": "搜索返回的 {searched} 个近邻中的前 {depth} 条不同序列",
+    "sequenceDepth": "前 {depth} 条不同序列",
+    "distanceCut": "{distance}（搜索的阈值：{searched}）",
     "donors": "供体：",
     "evidenceCodes": "{count, plural, other {# 个证据代码}}",
     "donorSet": "供体集 {id}",
@@ -1305,6 +1320,104 @@
       "donorBank": "供体库",
       "threshold": "阈值",
       "selfExclusion": "自身排除"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "对等框架",
+        "title": "在锁定对等的框架中评分：该数字可与外部基准的排行榜比较。"
+      },
+      "internal": {
+        "label": "内部框架",
+        "title": "在内部框架中针对完整参考真值评分：不能直接与外部基准的排行榜比较。"
+      },
+      "other": {
+        "label": "框架 {frame}",
+        "title": "此结果记录的评分框架。"
+      }
+    },
+    "frame": {
+      "label": "框架：{reading}，{population}",
+      "title": "此结果的封存值所代表的内容：{reading}；{population}；{terms}；{weighting}；阈值网格步长 {step}；{caps}；本体枢轴 {pivot}。只有封存值相同的两个结果才能并列阅读。",
+      "reading": {
+        "raw": "原始分数",
+        "percentileRank": "按百分位"
+      },
+      "population": {
+        "all": "所有目标",
+        "predicted": "仅有预测的目标"
+      },
+      "terms": {
+        "liveInBothEnds": "在窗口两端均有效的术语",
+        "pivotTerms": "本体枢轴中的术语",
+        "file": "来自所提供文件的术语",
+        "rule": "按规则 {rule} 确定的术语"
+      },
+      "weighting": {
+        "weighted": "按信息增益集 {id} 加权",
+        "unweighted": "未加权"
+      },
+      "caps": {
+        "none": "术语数和供体距离均无上限",
+        "terms": "每个蛋白质最多 {terms} 个术语",
+        "distance": "供体距离最多 {distance}",
+        "both": "每个蛋白质最多 {terms} 个术语，供体距离最多 {distance}"
+      },
+      "notRecorded": "未记录"
+    },
+    "seal": {
+      "sealed": {
+        "title": "框架封存值 {digest}。只有封存值相同的两个结果才能并列阅读；封存值是由窗口、本体枢轴、信息增益集和评估设置计算出的摘要。"
+      },
+      "unsealed": {
+        "label": "未封存",
+        "title": "没有框架封存值：无法证明此结果与其他任何结果共享同一框架，因此没有与它做任何比较。"
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "窗口：{name}",
+        "title": "测得此结果的评估窗口（{id}）。"
+      },
+      "selection": {
+        "title": "选择窗口：可以在此挑选最佳方案。"
+      },
+      "test": {
+        "title": "只报告一次的测试窗口：被保留，只有在选择冻结后才评分。"
+      },
+      "other": {
+        "title": "滚动起点协议之外的评估窗口。"
+      }
+    },
+    "role": {
+      "select": {
+        "label": "选择",
+        "title": "用于模型或阈值选择；应位于选择窗口上。"
+      },
+      "test": {
+        "label": "测试",
+        "title": "在保留窗口上只报告一次的测量：可发表的数字。"
+      },
+      "probe": {
+        "label": "探查",
+        "title": "探索性读取，不得用于选择。"
+      },
+      "other": {
+        "label": "角色 {role}",
+        "title": "此结果记录的防泄漏角色。"
+      }
+    },
+    "arms": {
+      "group": "方法分支",
+      "enabled": "{arm}：在此次评估中启用",
+      "disabled": "{arm}：在此次评估中停用",
+      "names": {
+        "nearestNeighbours": "最近邻",
+        "reranker": "重排序器",
+        "perceptronTower": "感知机塔",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {

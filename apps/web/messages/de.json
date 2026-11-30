@@ -1285,9 +1285,24 @@
     "campaignStep": "Kampagnenschritt {step}",
     "campaignWindow": "Fenster {window}",
     "unfinished": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status} nach {done} von {total} Stapeln, daher decken diese Vorhersagen nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedStatus": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status}, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedChildJobs": "<b>Dieser Lauf wurde nicht beendet.</b> {failed} von {total} Kind-Jobs des Jobs waren nicht erfolgreich, daher decken diese Vorhersagen möglicherweise nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "unfinishedUpstream": "Der vorzeitig beendete Lauf schrieb die Vorhersagemenge {set}, aus der diese Menge abgeleitet wurde.",
+    "completionUnknown": "Der Datensatz sagt nicht, ob der Lauf hinter dieser Menge ihre ganze Abfragemenge abgedeckt hat.",
+    "status": {
+      "queued": "Status wartend",
+      "running": "Status laufend",
+      "succeeded": "Erfolg",
+      "failed": "Fehler",
+      "cancelled": "Abbruch"
+    },
     "noParameters": "Dieser Lauf hat keine Parameter verzeichnet. Er entstand, bevor Vorhersagemengen einen Beleg trugen; Such-Backend, Distanzmetrik und Spenderregel sind daher unbekannt, nicht voreingestellt.",
     "instanceRelease": "Instanz {release}",
     "statistics": "Statistiken {id}, sha256 {sha256}",
+    "depthOfSearch": "K = {depth} von den {searched}, die die Suche lieferte",
+    "sequenceDepthOfSearch": "die ersten {depth} verschiedenen Sequenzen der {searched} Nachbarn, die die Suche lieferte",
+    "sequenceDepth": "die ersten {depth} verschiedenen Sequenzen",
+    "distanceCut": "{distance} (Schwelle der Suche: {searched})",
     "donors": "Spender:",
     "evidenceCodes": "{count, plural, one {# Evidenzcode} other {# Evidenzcodes}}",
     "donorSet": "Spendermenge {id}",
@@ -1305,6 +1320,104 @@
       "donorBank": "Spenderbestand",
       "threshold": "Schwelle",
       "selfExclusion": "Selbstausschluss"
+    }
+  },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "Paritätsrahmen",
+        "title": "Im paritätsgebundenen Rahmen bewertet: Die Zahl ist mit der Rangliste des externen Benchmarks vergleichbar."
+      },
+      "internal": {
+        "label": "interner Rahmen",
+        "title": "Im internen Rahmen über die gesamte Referenz bewertet: nicht direkt mit der Rangliste des externen Benchmarks vergleichbar."
+      },
+      "other": {
+        "label": "Rahmen {frame}",
+        "title": "Der Bewertungsrahmen, den dieses Ergebnis verzeichnet hat."
+      }
+    },
+    "frame": {
+      "label": "Rahmen: {reading}, {population}",
+      "title": "Wofür das Siegel dieses Ergebnisses steht: {reading}; {population}; {terms}; {weighting}; Schrittweite des Schwellenrasters {step}; {caps}; Ontologie-Pivot {pivot}. Zwei Ergebnisse dürfen nur nebeneinander gelesen werden, wenn ihre Siegel übereinstimmen.",
+      "reading": {
+        "raw": "rohe Scores",
+        "percentileRank": "nach Perzentilrang"
+      },
+      "population": {
+        "all": "alle Zielproteine",
+        "predicted": "nur die Zielproteine mit einer Vorhersage"
+      },
+      "terms": {
+        "liveInBothEnds": "Terme, die an beiden Enden des Fensters gültig sind",
+        "pivotTerms": "die Terme des Ontologie-Pivots",
+        "file": "Terme aus einer bereitgestellten Datei",
+        "rule": "Terme nach der Regel {rule}"
+      },
+      "weighting": {
+        "weighted": "gewichtet mit der Information-Accretion-Menge {id}",
+        "unweighted": "ungewichtet"
+      },
+      "caps": {
+        "none": "keine Obergrenze für Terme oder Spenderdistanz",
+        "terms": "höchstens {terms} Terme pro Protein",
+        "distance": "Spender höchstens {distance} entfernt",
+        "both": "höchstens {terms} Terme pro Protein, Spender höchstens {distance} entfernt"
+      },
+      "notRecorded": "nicht verzeichnet"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Rahmensiegel {digest}. Zwei Ergebnisse dürfen nur nebeneinander gelesen werden, wenn ihre Siegel übereinstimmen; das Siegel ist ein Digest aus Fenster, Ontologie-Pivot, Accretion-Menge und den Einstellungen der Auswertung."
+      },
+      "unsealed": {
+        "label": "unversiegelt",
+        "title": "Kein Rahmensiegel: Es lässt sich nicht zeigen, dass dieses Ergebnis einen Rahmen mit einem anderen teilt, daher wurde kein Vergleich damit angestellt."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "Fenster: {name}",
+        "title": "Das Auswertungsfenster, in dem dieses Ergebnis gemessen wurde ({id})."
+      },
+      "selection": {
+        "title": "Ein Auswahlfenster: Hier dürfen Champions gewählt werden."
+      },
+      "test": {
+        "title": "Ein nur einmal berichtetes Testfenster: zurückgehalten und erst bewertet, nachdem die Auswahl eingefroren ist."
+      },
+      "other": {
+        "title": "Ein Auswertungsfenster außerhalb des Rolling-Origin-Protokolls."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "Auswahl",
+        "title": "Wird zur Modell- oder Schwellenauswahl verwendet; gehört in ein Auswahlfenster."
+      },
+      "test": {
+        "label": "Test",
+        "title": "Eine nur einmal berichtete Messung im zurückgehaltenen Fenster: die Zahl, die veröffentlicht wird."
+      },
+      "probe": {
+        "label": "Sondierung",
+        "title": "Eine explorative Lesung, die nicht in die Auswahl einfließen darf."
+      },
+      "other": {
+        "label": "Rolle {role}",
+        "title": "Die Rolle gegen Datenlecks, die dieses Ergebnis verzeichnet hat."
+      }
+    },
+    "arms": {
+      "group": "Methodenarme",
+      "enabled": "{arm}: in dieser Auswertung aktiviert",
+      "disabled": "{arm}: in dieser Auswertung deaktiviert",
+      "names": {
+        "nearestNeighbours": "nächste Nachbarn",
+        "reranker": "Reranker",
+        "perceptronTower": "Perzeptron-Turm",
+        "interPro": "InterPro"
+      }
     }
   },
   "strataPanel": {
