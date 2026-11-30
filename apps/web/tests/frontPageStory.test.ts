@@ -1,7 +1,9 @@
 // The front page's story is driven by data: the rung manifest
 // (lib/ladderStatus.json) and the navigation list (lib/navigation.ts). Their
-// keys reach next-intl dynamically (`t(`rungs.${concept}`)`), which the scan in
-// everyKeyTheWebAsksForExists.test.ts cannot follow, so this file checks them.
+// keys reach next-intl dynamically (`tModel(concept)`, `t(`families.${family}`)`),
+// which the scan in everyKeyTheWebAsksForExists.test.ts cannot follow, so this file
+// checks them. A rung's label is the semantic model's, in the `model` namespace that
+// scripts/build_model_labels.py generates per locale (messages/model/<locale>.json).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -11,15 +13,20 @@ import en from "@/messages/en.json";
 import es from "@/messages/es.json";
 import pt from "@/messages/pt.json";
 import zh from "@/messages/zh.json";
+import modelDe from "@/messages/model/de.json";
+import modelEn from "@/messages/model/en.json";
+import modelEs from "@/messages/model/es.json";
+import modelPt from "@/messages/model/pt.json";
+import modelZh from "@/messages/model/zh.json";
 import { LADDER_STATUS, ladderCounts } from "@/lib/ladderStatus";
 import { SURFACES, publicSurfaces, visibleSurfaces } from "@/lib/navigation";
 
 const CATALOGUES: ReadonlyArray<[string, unknown]> = [
-  ["en", en],
-  ["es", es],
-  ["de", de],
-  ["pt", pt],
-  ["zh", zh],
+  ["en", { ...en, model: modelEn }],
+  ["es", { ...es, model: modelEs }],
+  ["de", { ...de, model: modelDe }],
+  ["pt", { ...pt, model: modelPt }],
+  ["zh", { ...zh, model: modelZh }],
 ];
 
 function resolves(catalogue: unknown, key: string): boolean {
@@ -85,10 +92,19 @@ describe("the rung manifest", () => {
     expect(LADDER_STATUS.toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
   });
 
+  it("names the version of the semantic model the platform pins", () => {
+    // The caption names the model's version; the platform's pin record is the source.
+    // Skipped when the web app is checked out on its own.
+    const pin = path.resolve(__dirname, "../../../protea/core/semantic_model/pin.json");
+    if (!fs.existsSync(pin)) return;
+    const { version } = JSON.parse(fs.readFileSync(pin, "utf8")) as { version: string };
+    expect(LADDER_STATUS.semanticModelVersion).toBe(version);
+  });
+
   it("has every rung, family and note in every locale", () => {
     for (const [name, catalogue] of CATALOGUES) {
       for (const rung of rungs) {
-        expect(resolves(catalogue, `ladder.rungs.${rung.concept}`), `${name}: ${rung.concept}`).toBe(true);
+        expect(resolves(catalogue, `model.${rung.concept}`), `${name}: ${rung.concept}`).toBe(true);
         if (rung.family) expect(resolves(catalogue, `ladder.families.${rung.family}`), `${name}: ${rung.family}`).toBe(true);
         if (rung.toy.note) expect(resolves(catalogue, `ladder.notes.${rung.toy.note}`), `${name}: ${rung.toy.note}`).toBe(true);
       }

@@ -35,7 +35,11 @@ function Chip({ state, children }: { state: StageState; children: React.ReactNod
 }
 
 export async function LadderStatus() {
-  const [t, locale] = await Promise.all([getTranslations("ladder"), getLocale()]);
+  const [t, tModel, locale] = await Promise.all([
+    getTranslations("ladder"),
+    getTranslations("model"),
+    getLocale(),
+  ]);
   const { rungs, asOf, semanticModelVersion } = LADDER_STATUS;
   const counts = ladderCounts(rungs);
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(
@@ -89,7 +93,7 @@ export async function LadderStatus() {
                   {rung.position}
                 </th>
                 <td className="py-2.5 pr-3">
-                  <span className="text-[var(--foreground)]">{t(`rungs.${rung.concept}`)}</span>
+                  <span className="text-[var(--foreground)]">{tModel(rung.concept)}</span>
                   {rung.family && (
                     <span className="mt-0.5 block text-[12px] text-[var(--subtle)]">
                       {t(`families.${rung.family}`)}

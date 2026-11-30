@@ -2862,7 +2862,7 @@
     "termsAndPrivacy": "Termos e privacidade"
   },
   "ladder": {
-    "_note": "Rung labels in English and Spanish are the semantic model's (version 0.2.5); the German, Portuguese and Chinese ones are the web's translations, pending review.",
+    "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Onde está cada degrau da escada da literatura",
     "summary": "{built} de {total} degraus estão construídos, {toy} foram lidos na amostra e {running} estão agora a ser executados nela; {corpus, plural, =0 {nenhum foi ainda lido no corpus completo} one {# foi lido no corpus completo} other {# foram lidos no corpus completo}}.",
     "caption": "À data de {date}. Cada degrau é designado como o <model>modelo semântico</model> o designa (versão {version}). Construído: o seu método é executado dentro da plataforma em develop, com os pull requests que o construíram. Amostra: lido numa amostra declarada de cada janela, que não decide nada. Corpus completo: lido nas janelas completas, no armazém público.",
@@ -2882,24 +2882,6 @@
     },
     "notes": {
       "pretraining": "O seu codificador está a ser pré-treinado no UniRef50."
-    },
-    "rungs": {
-      "term_frequency": "frequência de termos GO",
-      "own_annotations": "anotações próprias",
-      "top_hit_identity": "identidade do melhor acerto",
-      "homology_vote": "voto por homologia",
-      "nearest_neighbour": "vizinho mais próximo",
-      "neighbourhood_vote": "voto da vizinhança",
-      "reading_of_an_arm": "leitura de uma configuração avaliada",
-      "search_space_transform": "transformação do espaço de pesquisa",
-      "recipe_across_language_models": "receita nos modelos de linguagem",
-      "regime_calibration": "calibração por regime",
-      "calibrated_maximum": "máximo calibrado",
-      "own_annotation_ranker": "ordenador de anotações próprias",
-      "supervised_head": "cabeça supervisionada",
-      "reranker_over_sources": "reordenador sobre as fontes",
-      "count_map": "mapa de contagens",
-      "segment_encoder": "codificador de segmentos"
     },
     "families": {
       "explainable-units": "unidades explicáveis",
