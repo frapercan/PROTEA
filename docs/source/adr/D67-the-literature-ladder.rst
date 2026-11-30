@@ -9,6 +9,9 @@ ADR-D67: The literature ladder: one instrument, two instances, a toy before the 
              channels), ADR-D60 (one universe, three families), ADR-D61
              (homology table), ADR-D62 (embedding bank), ADR-D64 (methods fitted
              inside the platform, proposed)
+:Note: 2026-11-30, PROTEA #1348 moves the cafaeval-protea pin of decision 6
+       to ``8eaff9bf`` (cafaeval-protea #29: the ontology parsed once, each
+       prediction file read once); this record keeps its original wording.
 
 Context
 ~~~~~~~
@@ -134,11 +137,8 @@ Decision
    separate source. InterPro is not a separate source at first: its electronic
    annotations belong to the mirror channel.
 
-6. **Instrument.** cafaeval-protea ``8eaff9bf`` with LAFA's options
-   (``-prop fill -norm cafa -no_orphans``, ``-known`` on PK, ``th_step`` 0.01);
-   amended 2026-11-30 (#1348) from ``203af0a2`` to the merge of
-   cafaeval-protea #29, which parses the ontology once and reads each prediction
-   file once.
+6. **Instrument.** cafaeval-protea ``203af0a2`` with LAFA's options
+   (``-prop fill -norm cafa -no_orphans``, ``-known`` on PK, ``th_step`` 0.01).
    Per cell: the oracle Fmax with its threshold and edge flags (``f_micro_w``
    headline, ``f_w`` beside it); F, precision, recall and coverage at the
    declared threshold; S at the declared threshold and Smin (information-accretion
