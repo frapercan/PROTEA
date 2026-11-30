@@ -5,6 +5,7 @@ import {
   isBuilt,
   ladderCounts,
   pullRequestUrl,
+  toyStages,
   type StageState,
 } from "@/lib/ladderStatus";
 
@@ -120,7 +121,7 @@ export async function LadderStatus() {
                   )}
                 </td>
                 <td className="py-2.5 pr-3">
-                  <Chip state={rung.toy.state}>{stateLabel(rung.toy.state, rung.toy.stage)}</Chip>
+                  <Chip state={rung.toy.state}>{stateLabel(rung.toy.state, toyStages(rung).join(", "))}</Chip>
                   {rung.toy.note && (
                     <span className="mt-1 block text-[12px] text-[var(--subtle)]">{t(`notes.${rung.toy.note}`)}</span>
                   )}
