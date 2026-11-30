@@ -287,6 +287,17 @@ def _channel_flags(mask: int | None) -> dict[str, int]:
     return {f"channel_{c}": int(bool(bits & CHANNEL_BIT[c])) for c in OWN_CHANNEL_ORDER}
 
 
+def _bounds(ordered: Sequence[OwnTerm], known: frozenset[str], cut: CutStatistics) -> list[float]:
+    """Each term's co-annotation bound, in the terms' order; 0 for a term the corpus lacks."""
+    column = cut.coannotation.column()
+    reached = [i for i, term in enumerate(ordered) if term.go_id in column]
+    best = cut.coannotation.best(known, [column[ordered[i].go_id] for i in reached])
+    bounds = [0.0] * len(ordered)
+    for i, value in zip(reached, best, strict=True):
+        bounds[i] = float(value)
+    return bounds
+
+
 def _target_rows(
     accession: str,
     terms: Sequence[OwnTerm],
@@ -299,13 +310,9 @@ def _target_rows(
     candidates_by_aspect = Counter(t.aspect for t in terms)
     direct_by_aspect = Counter(cut.aspect_of[t] for t in direct)
     known_all = state.known_terms()
-    column = cut.coannotation.column()
     ordered = sorted(terms, key=lambda t: (t.aspect, t.go_id))
-    bounds = cut.coannotation.best(
-        known_all, [column[t.go_id] for t in ordered if t.go_id in column]
-    )
-    bound_of = dict(zip((t.go_id for t in ordered if t.go_id in column), bounds, strict=True))
-    for term in ordered:
+    bounds = _bounds(ordered, known_all, cut)
+    for term, bound in zip(ordered, bounds, strict=True):
         known_here = state.known.get(term.aspect, frozenset())
         yield {
             "accession": accession,
@@ -323,7 +330,7 @@ def _target_rows(
             "direct_own_terms_in_aspect": direct_by_aspect.get(term.aspect, 0),
             "known_terms_in_aspect": len(known_here),
             "known_terms": len(known_all),
-            "coannotation_bound": float(bound_of.get(term.go_id, 0.0)),
+            "coannotation_bound": bound,
             **_channel_flags(term.channel_mask),
         }
 
