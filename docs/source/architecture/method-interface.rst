@@ -277,7 +277,7 @@ What this revision declares
 ---------------------------
 
 The runtime of this revision declares rung 0 through the image, for each native
-variant of term frequency: ``term-frequency-lafa-direct-container``,
+variant of term frequency: ``term-frequency-direct-reviewed-experimental-container``,
 ``term-frequency-propagated-reviewed-experimental-container`` and
 ``term-frequency-propagated-experimental-container``. Each bundle holds one file,
 ``term-frequency.parquet``: the count table ``run_term_frequency`` writes as a set's
@@ -290,7 +290,7 @@ A bundle for rung 0 at a window, from the native set's evidence artifact:
 .. code-block:: json
 
    {
-     "method_code": "term-frequency-lafa-direct-container",
+     "method_code": "term-frequency-direct-reviewed-experimental-container",
      "evaluation_set_id": "<the window>",
      "recipe": {"...": "the native method's recipe"},
      "inputs": [

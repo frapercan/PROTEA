@@ -525,10 +525,26 @@ window of a frame (ADR-D60, decision 1): its role (``training``,
 ``validation``, ``held_out_test``, beside ADR-D40's ``valid`` and ``test``) and
 the truth rules its build applied. It also holds the named rule sets a
 ``generate_evaluation_set`` payload can select (``t0-graph-frame`` and
-``lafa-frame``) and ``common_truth_rules``, which refuses a list of windows
+``own-graph-frame``) and ``common_truth_rules``, which refuses a list of windows
 whose stored rules differ, are legacy, or cannot be compared across cuts.
 
 .. automodule:: protea.core.window_declarations
+   :members:
+   :show-inheritance:
+
+Earlier names
+-------------
+
+``protea.core.earlier_names`` holds the earlier name of everything renamed by its
+content on 2026-11-30, when the author decided that no name carries a competition's
+name, each with the name that replaced it: one mapping per vocabulary (operations,
+truth rule sets, binding rules, evidence regimes, window modes and stats keys, result
+frames, term frequency variants, ladder labels, routes, settings and method codes).
+Stored records keep the spelling they were written with, and every reader resolves an
+earlier spelling here; ``method_code_successor`` says which current method code
+replaces an earlier one. :ref:`no-competition-names` states the rule.
+
+.. automodule:: protea.core.earlier_names
    :members:
    :show-inheritance:
 
@@ -897,7 +913,7 @@ are documented below; the four ephemeral siblings
    :undoc-members:
    :show-inheritance:
 
-**run_cafa_evaluation**
+**evaluate_prediction_set**
    Runs ``cafaeval`` for NK, LK, and PK settings against a given prediction
    set. Downloads the OBO file, writes ground-truth and prediction TSVs, calls
    ``cafa_eval()`` three times (NK and LK without ``-known``, PK with
@@ -907,7 +923,7 @@ are documented below; the four ephemeral siblings
    window once, under ``eval_inputs/<sha256>``; the prediction file is not
    stored, and is rebuilt from the set when a reader asks for it.
 
-.. automodule:: protea.core.operations.run_cafa_evaluation
+.. automodule:: protea.core.operations.evaluate_prediction_set
    :members:
    :undoc-members:
    :show-inheritance:
@@ -1069,20 +1085,20 @@ not part of the public API.
 - ``protea.core.operations.predict_go_terms._unified_path``: unified
   in-process execution path used when a single worker handles both KNN
   and write phases.
-- ``protea.core.operations._run_cafa_artifacts``: artifact download and
-  staging helpers for ``run_cafa_evaluation``, and the writer of the
+- ``protea.core.operations._evaluate_prediction_set_artifacts``: artifact download and
+  staging helpers for ``evaluate_prediction_set``, and the writer of the
   prediction file: a set's stored scores, as stored.
 - ``protea.core.operations._candidate_scoring``: the arithmetic that turns a
   candidate's evidence into a score, applied by ``score_prediction_set``.
-- ``protea.core.operations._run_cafa_data_helpers``: data-loading helpers
-  for the CAFA evaluation pipeline.
-- ``protea.core.operations._run_cafa_eval_driver``: driver that calls
+- ``protea.core.operations._evaluate_prediction_set_data_helpers``: data-loading helpers
+  for ``evaluate_prediction_set``.
+- ``protea.core.operations._evaluate_prediction_set_driver``: driver that calls
   ``cafaeval.cafa_eval`` and collects per-namespace results.
-- ``protea.core.operations._run_cafa_helpers``: shared helper functions
-  used across the ``_run_cafa_*`` modules.
-- ``protea.core.operations._run_cafa_setup``: environment and directory
-  setup for a CAFA evaluation run.
-- ``protea.core.operations._run_cafa_summary``: summarises cafaeval
+- ``protea.core.operations._evaluate_prediction_set_helpers``: shared helper functions
+  used across the ``_evaluate_prediction_set_*`` modules.
+- ``protea.core.operations._evaluate_prediction_set_setup``: environment and directory
+  setup for an evaluation run.
+- ``protea.core.operations._evaluate_prediction_set_summary``: summarises cafaeval
   results into ``EvaluationResult`` rows.
 - ``protea.core.operations._evaluation_inputs``: where each file an
   evaluation staged is kept: the run's own outputs under the result's
@@ -1238,7 +1254,7 @@ not part of the public API.
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_payload
+.. automodule:: protea.core.operations._evaluate_prediction_set_payload
    :members:
    :undoc-members:
    :show-inheritance:
@@ -1320,32 +1336,32 @@ not part of the public API.
    :show-inheritance:
    :noindex:
 
-.. automodule:: protea.core.operations._run_cafa_artifacts
+.. automodule:: protea.core.operations._evaluate_prediction_set_artifacts
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_data_helpers
+.. automodule:: protea.core.operations._evaluate_prediction_set_data_helpers
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_eval_driver
+.. automodule:: protea.core.operations._evaluate_prediction_set_driver
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_helpers
+.. automodule:: protea.core.operations._evaluate_prediction_set_helpers
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_setup
+.. automodule:: protea.core.operations._evaluate_prediction_set_setup
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.core.operations._run_cafa_summary
+.. automodule:: protea.core.operations._evaluate_prediction_set_summary
    :members:
    :undoc-members:
    :show-inheritance:

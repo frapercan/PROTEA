@@ -612,7 +612,7 @@ Three observability surfaces are instrumented:
     these against an SLO of *95 % of jobs reach SUCCEEDED or FAILED
     within 6 h of dispatch*, with a separate panel per long-running
     operation (``export_research_dataset``, ``compute_embeddings``,
-    ``run_cafa_evaluation``).
+    ``evaluate_prediction_set``).
 
 **Traces (OpenTelemetry)**
     FastAPI + SQLAlchemy + pika are instrumented via OTel

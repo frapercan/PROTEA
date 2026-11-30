@@ -5,8 +5,9 @@ The benchmark
    :local:
    :depth: 2
 
-The benchmark is four windows of :doc:`lafa-frame`, the frame that builds a
-window's truth the way LAFA builds its own windows: three windows to train on
+The benchmark is four windows of :doc:`the own-graph frame <own-graph-frame>`, the
+frame that builds a window's truth by LAFA's rules, the way LAFA builds its own
+windows: three windows to train on
 and one to validate on, each scored with LAFA's information accretion at its
 start. Methods are compared on it during development. The held-out test is
 LAFA's own window, scored once, at the end.
@@ -38,7 +39,7 @@ How a window is built
 ---------------------
 
 Name the rule set and the role, and nothing else; the rule set fixes the four
-rules, the closure and the population (:doc:`lafa-frame`):
+rules, the closure and the population (:doc:`own-graph-frame`):
 
 .. code-block:: json
 
@@ -48,7 +49,7 @@ rules, the closure and the population (:doc:`lafa-frame`):
      "payload": {
        "old_annotation_set_id": "<the start's corpus>",
        "new_annotation_set_id": "<the end's corpus>",
-       "truth_rule_set": "lafa-frame",
+       "truth_rule_set": "own-graph-frame",
        "window_role": "training"
      }
    }
@@ -64,7 +65,7 @@ window's start, with LAFA's thirteen codes and only its Swiss-Prot cohort:
      "payload": {
        "ontology_snapshot_id": "<the start's ontology>",
        "annotation_set_id": "<the start's corpus>",
-       "evidence_regime": "lafa",
+       "evidence_regime": "experimental_evidence_codes",
        "cohort": "swissprot"
      }
    }
@@ -84,16 +85,17 @@ PROTEA's evaluator, ``cafaeval-protea``, runs ``cafaeval`` with LAFA's flags
 ``-known`` with PK's known terms for PK), at the window's pivot, which for this
 frame is the start's ontology. One setting is the benchmark's and has to be
 named: the information accretion table, the one over the window's start with
-the regime ``lafa`` and the cohort ``swissprot``. The terms of interest and the
+the regime ``experimental_evidence_codes`` (called ``lafa`` until 2026-11-30)
+and the cohort ``swissprot``. The terms of interest and the
 population are not settings: they are the window's, and the evaluator takes
-them from it (:doc:`lafa-frame`). The terms are those live in both ontologies,
+them from it (:doc:`own-graph-frame`). The terms are those live in both ontologies,
 which the window's truth was trimmed to; the population is every target, an
 unpredicted one counted as a failure, as LAFA scores.
 
 .. code-block:: json
 
    {
-     "operation": "run_cafa_evaluation",
+     "operation": "evaluate_prediction_set",
      "queue_name": "protea.evaluations",
      "payload": {
        "evaluation_set_id": "<the window>",
@@ -109,8 +111,8 @@ Before this benchmark, each pair of corpora had two windows of the t0-graph
 frame (``t0-graph-frame``), one over every protein and one over the Swiss-Prot
 list of the start
 (``superset_at_t0``). The eight are marked superseded
-(``supersede_evaluation_sets``), each pointing to the window of LAFA's frame
-over the same corpora, with the date and the reason. Nothing was deleted: the
+(``supersede_evaluation_sets``), each pointing to the window of the own-graph
+frame over the same corpora, with the date and the reason. Nothing was deleted: the
 results computed on them stay records of what was measured.
 
 Read with care
@@ -122,16 +124,23 @@ end is closed under its own ontology, as LAFA does, so a term that gained a
 parent between the two ontologies is a gain at t1 with no new annotation, and
 that is large on windows this long. LAFA counts these gains and so does the
 frame, which records how many on every window:
-``lafa_pk_proteins_made_by_the_ontology`` and
-``lafa_pk_pairs_made_by_the_ontology``, counted over every protein before the
-population. :doc:`lafa-frame` lists it with the frame's other known flaws.
+``own_graph_pk_proteins_made_by_the_ontology`` and
+``own_graph_pk_pairs_made_by_the_ontology``, counted over every protein before the
+population. :doc:`own-graph-frame` lists it with the frame's other known flaws.
 
 The record
 ----------
 
 The windows, their information accretion tables and the windows they replace,
 as the development store holds them, written by
-``scripts/benchmark/write_record.py``:
+``scripts/benchmark/write_record.py``. The record was written before
+2026-11-30 and spells the names its rows were stored under, each read as its
+current name (:ref:`no-competition-names`): the binding rule ``cafa`` is
+``binding_and_ancestors_t1``, the evidence regime ``lafa`` is
+``experimental_evidence_codes``, the counts ``lafa_pk_...`` are
+``own_graph_pk_...``, and ``lafa-frame`` in its notes is ``own-graph-frame``.
+``lafa_workflow`` and ``lafa_package`` cite LAFA's workflow and package and keep
+their names.
 
 .. literalinclude:: ../_data/benchmark-development-store.json
    :language: json

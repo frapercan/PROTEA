@@ -581,11 +581,11 @@ Create a scoring config and apply it to a prediction set:
      -d '{"operation": "score_prediction_set", "queue_name": "protea.jobs",
           "payload": {"prediction_set_id": "<candidate-set>", "scoring_config_id": "<config-id>"}}'
 
-   # Download the scored set's stored scores in CAFA format, for a window's targets
-   curl -s "http://127.0.0.1:8000/embeddings/prediction-sets/<scored-set>/predictions-cafa.tsv?eval_id=<eval-id>" \
+   # Download the scored set's stored scores as three columns, for a window's targets
+   curl -s "http://127.0.0.1:8000/embeddings/prediction-sets/<scored-set>/predictions-three-columns.tsv?eval_id=<eval-id>" \
      -o scored.tsv
 
-   # The numbers come from the evaluator: run_cafa_evaluation on the scored set
+   # The numbers come from the evaluator: evaluate_prediction_set on the scored set
 
 Scale batch workers
 --------------------

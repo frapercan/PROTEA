@@ -1,17 +1,21 @@
-LAFA's frame
-============
+The own-graph frame
+===================
 
 .. contents:: On this page
    :local:
    :depth: 2
 
-LAFA's frame builds a window's ground truth the way LAFA builds its own
-windows, so that a number PROTEA reports on a window means what the same number
-means on LAFA's leaderboard. It is the frame of the benchmark: on 2026-11-20 the
+The own-graph frame builds a window's ground truth by LAFA's rules, the way LAFA
+builds its own windows, so that a number PROTEA reports on a window means what
+the same number means on LAFA's leaderboard. Its name says what sets it apart:
+each end of a window is named and closed under its own graph, the ontology
+released with that end. It is the frame of the benchmark: on 2026-11-20 the
 author asked for the benchmark to be faithful to CAFA and LAFA, with one
 departure of his own, the ``NOT`` rows, described below. The code is
-:mod:`protea.core.lafa_frame`; a window built by it is named by the rule set
-``lafa-frame``.
+:mod:`protea.core.own_graph_frame`; a window built by it is named by the rule set
+``own-graph-frame``. Until 2026-11-30 the frame was called LAFA's frame and the
+rule set ``lafa-frame``, a name that still resolves to the same rules
+(:ref:`no-competition-names`).
 
 Where the rules come from
 -------------------------
@@ -91,7 +95,7 @@ activity" and to "identical protein binding", and an experimental ``NOT`` to
 activity", which only the kinase supported. The molecular-function root stays,
 because the binding annotation supports it.
 
-The window's ``not_codes`` says which ``NOT`` rows count; ``lafa-frame`` says
+The window's ``not_codes`` says which ``NOT`` rows count; ``own-graph-frame`` says
 ``experimental``.
 
 Known flaws
@@ -108,12 +112,13 @@ under its own ontology, so when the t1 ontology gives a term a new parent that
 was live at t0 already, a protein annotated to that term at both ends gains the
 parent at t1 without any new annotation. LAFA's own code asks about it in a
 comment ("should not be gaining?"). The frame keeps it, to stay faithful, and
-``tests/test_lafa_frame.py`` pins it. The longer the window, the more the
+``tests/test_own_graph_frame.py`` pins it. The longer the window, the more the
 ontology changes, so the larger this share of PK: every window of the frame
 records it in its stats, over every protein before the population, as
-``lafa_pk_pairs_made_by_the_ontology`` (gained pairs that no new direct
-annotation explains) and ``lafa_pk_proteins_made_by_the_ontology`` (PK proteins
-none of whose gains one explains).
+``own_graph_pk_pairs_made_by_the_ontology`` (gained pairs that no new direct
+annotation explains) and ``own_graph_pk_proteins_made_by_the_ontology`` (PK
+proteins none of whose gains one explains). A window built before 2026-11-30
+records its counts under the earlier prefix ``lafa_``, read as the current one.
 
 **PROTEA's reconciled path negates after its closure.** Every window PROTEA
 built before this frame removed the negated terms from the propagated set, not
@@ -142,10 +147,11 @@ included, so a frame window evaluated without naming it was scored over 47,328
 terms.
 
 LAFA's information accretion is a table of PROTEA's own
-``compute_information_accretion`` with the evidence regime ``lafa`` and the
-cohort ``swissprot``: the corpus's own Swiss-Prot list, the fourth axis a table
-is identified by. On cut 211 it is the table LAFA's own code computes from the
-same files, term by term:
+``compute_information_accretion`` with the evidence regime
+``experimental_evidence_codes`` (the thirteen codes of step 1, called ``lafa``
+until 2026-11-30) and the cohort ``swissprot``: the corpus's own Swiss-Prot
+list, the fourth axis a table is identified by. On cut 211 it is the table
+LAFA's own code computes from the same files, term by term:
 
 .. literalinclude:: ../_data/lafa-information-accretion-check-211.json
    :language: json
@@ -160,8 +166,13 @@ What a window of the frame declares
 ``toi_rule``            ``both_ends_trimmed``
 ``not_codes``           ``experimental``
 ``closure``             ``per_side_t0_pivot``
-``binding``             ``cafa``
+``binding``             ``binding_and_ancestors_t1``
 ======================  ==============================
+
+The binding rule's name says what it drops: a protein's propagated function
+side at t1 when it holds only protein binding and its two ancestors (step 5). A
+window built before 2026-11-30 stores it as ``cafa``, its earlier name, read as
+the current one.
 
 Its target population is ``swissprot_same_sequence``, and its stats carry the
 two commits and the counts of every step: ids renamed and dropped at each end,
@@ -177,7 +188,7 @@ To build one, name the rule set and nothing else:
      "payload": {
        "old_annotation_set_id": "<the t0 corpus>",
        "new_annotation_set_id": "<the t1 corpus>",
-       "truth_rule_set": "lafa-frame",
+       "truth_rule_set": "own-graph-frame",
        "window_role": "validation"
      }
    }
@@ -193,7 +204,7 @@ Jaccard index of 1.0 for the frame as LAFA publishes it. With the author's
 record of the check holds the digest of every input, the commits on both sides
 and the comparison per category:
 
-.. literalinclude:: ../_data/lafa-frame-check-211-227.json
+.. literalinclude:: ../_data/own-graph-frame-check-211-227.json
    :language: json
 
 The check is three scripts in ``scripts/lafa_check``, and anyone with a store
@@ -215,12 +226,12 @@ its ``pyproject.toml`` does not declare ``obonet``, ``networkx`` or ``tqdm``,
 which it imports, so an environment built from it alone fails at the first step
 that needs one.
 
-**In the test suite.** ``tests/test_lafa_frame.py`` pins every step on
+**In the test suite.** ``tests/test_own_graph_frame.py`` pins every step on
 ontologies small enough to read, including the order of the two renamings, the
 binding rule after the trim, the departure and the gains made by the ontology;
-``tests/test_lafa_frame_store.py`` runs the frame end to end through its SQL in
+``tests/test_own_graph_frame_store.py`` runs the frame end to end through its SQL in
 Postgres, together with LAFA's targets. On the six cuts of the frame in the
 development store, the binding set read from each ontology is exactly the three
 terms, and the ontology of cut 227 has as many live terms as the information
 accretion LAFA published for its window starting there
-(``IA_TERMS`` in ``tests/test_lafa_profile_acceptance.py``).
+(``IA_TERMS`` in ``tests/test_own_graph_profile_acceptance.py``).

@@ -80,7 +80,7 @@ Embeddings service helpers
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: protea.services._embeddings_cafa_helpers
+.. automodule:: protea.services._embeddings_three_column_helpers
    :members:
    :undoc-members:
    :show-inheritance:

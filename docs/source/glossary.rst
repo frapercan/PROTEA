@@ -137,7 +137,7 @@ any entry from another page.
    EvaluationSet
       The CAFA-style temporal-holdout split derived from a (t0, t1) pair of
       annotation sets. Stores per-protein :term:`NK`/:term:`LK`/:term:`PK`
-      classifications per namespace. Consumed by ``run_cafa_evaluation`` and
+      classifications per namespace. Consumed by ``evaluate_prediction_set`` and
       the re-ranker training pipeline.
 
    evidence code
@@ -252,10 +252,16 @@ any entry from another page.
       Python via NumPy or :term:`FAISS` (never via pgvector SQL at scale).
 
    LAFA
-      **Large-scale Annotation with Functional Annotators.** The PROTEA
-      inference layer (implemented in ``protea-method``) that wraps the KNN
-      prediction + re-ranker scoring pipeline into a single callable for
-      CAFA submission and benchmark evaluation.
+      **Longitudinal Assessment of Function Annotation.** A continuous
+      benchmark of protein function prediction (https://functionbench.net/)
+      that runs the method containers submitted to it and scores them on
+      windows between two GOA releases, and that publishes the code building
+      those windows (the workflow ``CAFA_forever`` and the package
+      ``democafa_package``). PROTEA builds its benchmark's windows by LAFA's
+      rules, in the own-graph frame (:doc:`/architecture/own-graph-frame`);
+      the images PROTEA submitted to LAFA (``apps/lafa_*``) retire with route
+      step B4. No PROTEA component is named after it
+      (:ref:`no-competition-names`).
 
    LCP
       **Largest Contentful Paint.** A Core Web Vitals metric that measures
@@ -569,13 +575,13 @@ any entry from another page.
    EvaluationResult
       An ORM row that stores the per-aspect and combined Fmax,
       :term:`AuPRC`, and coverage metrics produced by
-      ``run_cafa_evaluation`` for a given :term:`PredictionSet` against a
+      ``evaluate_prediction_set`` for a given :term:`PredictionSet` against a
       frozen :term:`EvaluationSet`. Multiple runs against the same
       prediction set (e.g. with different thresholds) create separate rows.
 
    evaluation runner
       A runner plugin (from ``protea-runners``) that submits a
-      ``run_cafa_evaluation`` job and waits for the :term:`EvaluationResult`
+      ``evaluate_prediction_set`` job and waits for the :term:`EvaluationResult`
       rows to be available. Used by the experiment automation layer to
       benchmark a :term:`PredictionSet` without manual API calls.
 

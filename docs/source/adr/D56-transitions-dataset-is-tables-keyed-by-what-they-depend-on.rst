@@ -607,7 +607,7 @@ export per cut with every ``(t, t')`` inside it is what that column is for.
 
 ``dataset.eval_snapshot_pair`` is a single ``varchar``, so the held-out side is
 one window. That is left as it is: the official evaluation remains
-``run_cafa_evaluation`` over the platform's window, and the dataset's held-out
+``evaluate_prediction_set`` over the platform's window, and the dataset's held-out
 side serves internal selection during training, where held-out proteins inside
 the same windows are enough.
 

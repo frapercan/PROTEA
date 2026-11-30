@@ -8,7 +8,7 @@ Clean Reproducible Evaluation Frame (R0.1)
    campaign that sealed the board, with the figures of the champion it started
    from; it was written on 2026-06-24, and its evaluator wording was last
    updated on 2026-11-20. Windows are now built by
-   :doc:`LAFA's frame </architecture/lafa-frame>`, and the literature ladder
+   :doc:`LAFA's frame </architecture/own-graph-frame>`, and the literature ladder
    replaced that campaign's protocol and method
    (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`, accepted on 2026-11-29);
    none of the runbook's figures is a reading of the ladder. The page is kept as
@@ -44,7 +44,7 @@ operation payload. Both eval operations now thread it onto the persisted
 row (via :func:`protea.core.utils.job_id_from_payload`):
 
 - ``generate_evaluation_set`` stamps it onto the ``EvaluationSet.job_id``;
-- ``run_cafa_evaluation`` stamps it onto the ``EvaluationResult.job_id``.
+- ``evaluate_prediction_set`` stamps it onto the ``EvaluationResult.job_id``.
 
 So a row produced through ``POST /jobs`` is traceable back to the job
 that produced it (and through the job, to the exact payload, OBO, IA, and
@@ -86,7 +86,7 @@ cross-band contamination at runtime and in CI):
   prior native delta; use the explicit asymmetric pins for the clean
   frame.
 - **IA.** The Information Accretion artifact that weights ``f_micro_w``,
-  passed as ``ia_file`` on ``run_cafa_evaluation`` (or resolved from the
+  passed as ``ia_file`` on ``evaluate_prediction_set`` (or resolved from the
   snapshot ``ia_url``). It must be the t0 IA for the band; the band
   registry refuses the uniform IC=1 fallback for a band-declared cell.
 - **TOI.** The terms of interest restricting which terms count toward
@@ -96,7 +96,7 @@ cross-band contamination at runtime and in CI):
   2026-11-20 (``toi_file`` and ``toi_rule`` are refused). LAFA passes a
   release-specific ``groundtruth_terms_of_interest.txt``; a window of
   LAFA's frame derives the same terms, the ids live in both ontologies
-  (:doc:`/architecture/lafa-frame`).
+  (:doc:`/architecture/own-graph-frame`).
 
 Step 1: generate the evaluation set (job-backed, cross-OBO)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -132,13 +132,13 @@ Notes:
 Step 2: run the baseline dense-KNN reranked evaluation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Dispatch ``run_cafa_evaluation`` against the eval set and the dense-KNN
+Dispatch ``evaluate_prediction_set`` against the eval set and the dense-KNN
 ``PredictionSet``, with the LAFA cafaeval recipe and the frame stamps:
 
 .. code-block:: json
 
    {
-     "operation": "run_cafa_evaluation",
+     "operation": "evaluate_prediction_set",
      "payload": {
        "evaluation_set_id": "<eval-set-uuid-from-step-1>",
        "prediction_set_id": "<dense-knn-prediction-set-uuid>",
@@ -177,13 +177,13 @@ the same prediction set. The two ``EvaluationResult`` rows must agree on
 ``job_id`` and ``id`` differ; the metric values do not).
 
 Why this is deterministic: the cafaeval driver
-(:func:`protea.core.operations._run_cafa_eval_driver._invoke_cafaeval_signal_safe`)
+(:func:`protea.core.operations._evaluate_prediction_set_driver._invoke_evaluator_signal_safe`)
 runs no RNG. LightGBM ``predict`` is deterministic; the dense base frame
 is deduplicated with a stable ``mergesort`` on
 ``(protein_accession, go_id, distance)``; ground truth is written from
 sorted iterables; the threshold grid is a fixed ``np.arange``. The
 synthetic-ontology and opt-in real-leaderboard parity tests in
-``tests/test_lafa_frame_parity.py`` pin that PROTEA's driver scores in
+``tests/test_own_graph_frame_parity.py`` pin that PROTEA's driver scores in
 the exact same frame as the LAFA scorer and that ``th_step`` is
 load-bearing.
 

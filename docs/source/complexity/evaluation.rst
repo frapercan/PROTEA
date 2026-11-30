@@ -1,7 +1,7 @@
 Evaluation and strata
 =====================
 
-Every prediction set is read with one instrument: ``run_cafa_evaluation`` with
+Every prediction set is read with one instrument: ``evaluate_prediction_set`` with
 ``cafaeval-protea`` pinned at ``8eaff9bf`` (cafaeval-protea #29: the ontology
 parsed once and each prediction file read once) and LAFA's options, three
 settings (no, limited and partial knowledge), 99 thresholds and a per-protein

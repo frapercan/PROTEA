@@ -12,7 +12,7 @@ Context: the root of the evidence chain was a third-party link
 parses it into ``GOTerm`` and ``GOTermRelationship`` rows, and discards the
 bytes. The only record kept is ``ontology_snapshot.obo_url``.
 
-``run_cafa_evaluation`` then re-fetches that URL on every run
+``evaluate_prediction_set`` then re-fetches that URL on every run
 (``_stage_evaluator_inputs`` calling ``_artifacts.download_obo``), as does
 ``batch_rescore_evaluation``. So the ontology behind a published score is not
 something the project holds. It is a request to EBI, repeated at scoring time,
@@ -58,7 +58,7 @@ Decision
    ``LoadOntologySnapshotOperation._parse_terms``. A check that inherits the
    parser it is checking cannot detect a parser-level disagreement.
 
-4. **``run_cafa_evaluation`` prefers the archive.** ``_resolve_obo`` reads
+4. **``evaluate_prediction_set`` prefers the archive.** ``_resolve_obo`` reads
    ``obo_uri`` through the artifact store and verifies the recorded hash. The
    upstream path survives as a fallback and now emits at ``warning`` level,
    stating that the run depends on the URL still serving the same bytes.

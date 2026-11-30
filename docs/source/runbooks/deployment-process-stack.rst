@@ -229,7 +229,7 @@ manage.sh reference
      - Send SIGTERM to all tracked processes (via PID files in
        ``logs/pids/``). API and frontend receive SIGKILL (safe; no
        in-flight jobs). Workers receive SIGTERM so long-running jobs
-       (e.g. ``run_cafa_evaluation``) finish their current page commit
+       (e.g. ``evaluate_prediction_set``) finish their current page commit
        before exiting.
    * - ``status``
      - Print a table of all tracked workers (name, PID, RSS in MB,

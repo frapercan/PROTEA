@@ -466,7 +466,7 @@ evidence the platform cannot tell the two apart.
    records a case where a single 0.98 to 0.99 step in that threshold moved the
    count by 17 percent across 32 rung-1 runs whose scored cohort was provably
    identical (see the note in
-   ``protea/core/operations/_run_cafa_artifacts.py``). So a -0.976 correlation
+   ``protea/core/operations/_evaluate_prediction_set_artifacts.py``). So a -0.976 correlation
    is consistent with arms covering different populations and equally
    consistent with arms whose optima landed at different thresholds, and
    ``cafaeval`` reports per cell rather than per protein, so neither reading
