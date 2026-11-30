@@ -392,7 +392,7 @@ any entry from another page.
       :term:`OntologySnapshot`. Holds many ``GOPrediction`` rows.
 
    PROTEA
-      **PROtein funcTional Embedding-based Annotation.** The main annotation
+      **PROtein functional Embedding-based Annotation.** The main annotation
       platform developed as part of the doctoral thesis of Francisco Miguel
       Perez Canales. PROTEA consolidates the PIS and FANTASIA codebases into
       a clean, modular architecture covering ingestion, embedding, KNN

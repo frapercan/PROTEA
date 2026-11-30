@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+type: software
+title: "PROTEA"
+abstract: >-
+  PROTEA (PROtein functional Embedding-based Annotation) is the open science platform
+  of a doctoral thesis on protein function prediction. It ingests proteins, Gene
+  Ontology releases and annotations, computes protein language model embeddings, runs
+  the published ways of transferring Gene Ontology terms to a protein as methods of
+  one platform, and evaluates every method with one evaluator on the same time
+  windows, keeping the record each reading comes from.
+authors:
+  - family-names: "Pérez Canales"
+    given-names: "Francisco Miguel"
+    orcid: "https://orcid.org/0009-0008-6422-2303"
+repository-code: "https://github.com/frapercan/PROTEA"
+url: "https://protea.readthedocs.io"
+license: Unlicense
+keywords:
+  - "protein function prediction"
+  - "Gene Ontology"
+  - "protein language models"
+  - "benchmarking"
+  - "open science"

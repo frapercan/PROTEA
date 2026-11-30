@@ -74,12 +74,13 @@ choosing hyperparameters and is not used to fit the delivered artefact.
 | `/input/queries.fasta` | read-only | query FASTA |
 | `/input/go-basic.obo` | read-only | the ontology at the cutoff |
 | `/output` | writable | `predictions.tsv` |
-| `/hf-cache` | read-only | backbone weights |
+| `/hf-cache` | writable on the first run | the backbone's files, fetched there and checked by sha256 |
 
 Missing or unusable mounts exit with distinct codes: 64 bundle, 65
 queries, 66 output directory absent, 67 ontology, 68 output not writable
 by the container's uid, 69 output not a bind mount so the predictions
-would be discarded, 70 no backbone cache.
+would be discarded, 70 the backbone's files absent and not fetchable,
+71 a backbone file that does not hash to its pin.
 
 ## Output
 
@@ -139,8 +140,12 @@ family. Retrieval never moves to the GPU.
 
 ## Caveats
 
-- No runtime downloads beyond the backbone, which can be pre-seeded into
-  the cache mount.
+- The image does not carry the backbone's weights. The first run fetches
+  Ankh base from its official repository at a pinned commit into the cache
+  mount, and every run checks each file against its pinned sha256 (exit 70
+  when the files are absent and cannot be fetched, 71 when one does not hash
+  to its pin). A cache seeded beforehand with `hf download
+  ElnaggarLab/ankh-base` works offline.
 - Deterministic: retrieval is exact, not an approximate index.
 - Sequences are truncated at 2048 residues. On the 7,401 targets of one
   release window that touched 216 proteins, 2.9 percent, and the longest
@@ -158,6 +163,16 @@ family. Retrieval never moves to the GPU.
   distinct donors but also exact ties in retrieval: a query matching a
   sequence held by five accessions fills five neighbour slots with the
   same vector.
+
+## Licence
+
+The code is under the Unlicense. Ankh base, the backbone, is licensed under
+the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+licence (Elnaggar et al., arXiv:2301.06568, 2023). The bundle's encoder and
+bank were computed from Ankh base embeddings and the predictions are derived
+from them, so they carry the same licence: they are for non-commercial
+research, and adaptations are shared under the same licence with that
+attribution. The image's `/app/NOTICE` says the same.
 
 ## Parity check
 

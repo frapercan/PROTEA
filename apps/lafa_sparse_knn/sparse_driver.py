@@ -43,6 +43,8 @@ from typing import Any
 
 import numpy as np
 
+from apps.lafa_sparse_knn.backbone import BackboneMissing, BackboneRefused, ensure_backbone
+
 #: Queries scored per similarity block. 256 x 575k x 4 bytes is about
 #: 590 MB, which keeps the container inside a modest memory budget
 #: regardless of how many sequences the evaluator sends.
@@ -293,20 +295,20 @@ def embed_queries(
     import torch
     from protea_backends.ankh import AnkhBackend
 
-    # Fail here rather than silently reaching for the network. The backend loads
-    # the checkpoint through the HuggingFace cache, and if the mount is absent or
-    # the cache variables point elsewhere it downloads instead, which is slow
-    # with a network and fatal without one. An evaluator running offline should
-    # see the reason, not a timeout.
-    cache = Path(os.environ.get("HF_HOME", ""))
-    if cache.name and not (cache / "hub").is_dir():
-        log(f"warning: {cache}/hub is not present, the backbone will be fetched")
+    # The image does not carry the backbone's weights (Ankh's licence is
+    # non-commercial and share-alike). The backbone module returns a folder whose
+    # every file it checked against the pinned sha256, fetching what is absent
+    # from the official repository, and the backend loads from that folder, so
+    # nothing reaches the Hub by name. It raises BackboneMissing or
+    # BackboneRefused, which main() turns into exit codes 70 and 71.
+    folder = ensure_backbone(recipe["model_name"])
+    log(f"backbone {recipe['model_name']} from {folder}, every file checked against its sha256")
 
     backend = AnkhBackend()
     config = _BundleEmbeddingConfig(recipe)
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    model, tokenizer = backend.load_model(recipe["model_name"], dev, _silent_emit)
+    model, tokenizer = backend.load_model(str(folder), dev, _silent_emit)
     log(f"backbone {recipe['model_name']} on {dev}")
 
     order = list(sequences)
@@ -796,7 +798,14 @@ def main(argv: list[str] | None = None) -> int:
     encoder, top_k = load_encoder(bundle)
     recipe = json.loads((bundle / "EMBEDDING_RECIPE.json").read_text())
 
-    kept, embeddings = embed_queries(queries, recipe, args.device, args.batch_size)
+    try:
+        kept, embeddings = embed_queries(queries, recipe, args.device, args.batch_size)
+    except BackboneMissing as exc:
+        log(f"no backbone: {exc}")
+        return 70
+    except BackboneRefused as exc:
+        log(f"backbone refused: {exc}")
+        return 71
     if not kept:
         log("no query embedded, writing an empty prediction file")
         Path(args.output).write_text("")

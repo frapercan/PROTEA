@@ -96,7 +96,7 @@ LABEL org.opencontainers.image.title="protea-method-runtime" \
       org.opencontainers.image.description="The method runtime of one PROTEA revision: describe, build and predict over bundles registered by sha256." \
       org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
       org.opencontainers.image.revision="${PROTEA_REVISION}" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="Unlicense"
 
 # Drop privileges. /bundle and /hf-cache are bind-mount points the
 # caller provides.
