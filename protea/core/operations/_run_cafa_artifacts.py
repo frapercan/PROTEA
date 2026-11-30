@@ -93,12 +93,11 @@ def download_tsv(url: str, dest: str) -> None:
 
     Accepts HTTP(S) URLs, ``s3://bucket/key`` artifact-store URIs, and local
     filesystem paths (absolute or ``file://`` scheme).  Local paths are
-    resolved without any network request, which is useful during development
-    when the IA file lives inside the repository
-    (``data/benchmarks/IA_cafa6.tsv``) and ``ia_url`` is set to its absolute
-    path.  Once the file is pushed to GitHub the URL can be switched to the
-    raw.githubusercontent.com address and the same code path handles it
-    transparently.
+    resolved without any network request, which is how a table no public URL
+    serves is read: the operator keeps a copy and sets ``ia_url`` to its path.
+    The CAFA 6 table ``IA_cafa6.tsv`` is one (the challenge's files need a
+    sign-in); its readers check the copy against the sha256 pinned in
+    ``protea.core.supplied_ia_tables``.
 
     ``s3://`` is resolved through the configured ``ArtifactStore`` rather than
     over HTTP, which is what makes an artifact published by

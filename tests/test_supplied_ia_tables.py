@@ -84,6 +84,10 @@ class TestThePin:
         assert set(supplied.SUPPLIED_IA_TABLES) <= accepted
         assert ia_token("/operator/copies/IA_cafa6.tsv") in supplied.SUPPLIED_IA_TABLES
 
+    def test_the_repository_no_longer_ships_the_table(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        assert not (root / "data" / "benchmarks" / "IA_cafa6.tsv").exists()
+
 
 class TestTheReaders:
     def test_the_evaluation_refuses_a_payload_table_with_other_bytes(
