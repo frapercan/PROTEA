@@ -147,9 +147,10 @@
       },
       "CreateApiKeyRequest": {
         "additionalProperties": false,
-        "description": "Body for ``POST /auth/api-keys``.\n\nThe caller only chooses the human-readable label; entropy is\ngenerated server-side so we never trust a client-supplied value.",
+        "description": "Body for ``POST /auth/api-keys``.\n\nThe caller chooses the human-readable label and the role the key\ncarries; entropy is generated server-side so we never trust a\nclient-supplied value.",
         "example": {
-          "name": "lab-runner-2026-05"
+          "name": "lab-runner-2026-05",
+          "role": "operator"
         },
         "properties": {
           "name": {
@@ -157,6 +158,17 @@
             "maxLength": 255,
             "minLength": 1,
             "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "default": "viewer",
+            "description": "Role the key carries: ``viewer`` (reads only, the default), ``operator`` (dispatches jobs and runs maintenance) or ``admin``. A role above viewer is granted by an admin only, and never above the creator's own role (403); any other value is refused (422).",
+            "enum": [
+              "viewer",
+              "operator",
+              "admin"
+            ],
+            "title": "Role",
             "type": "string"
           }
         },
@@ -5057,7 +5069,7 @@
     },
     "/v1/auth/api-keys": {
       "get": {
-        "description": "Return registered API keys newest-first.\n\nThe response never includes the secret \u2014 only the prefix and the\nname. Use this endpoint to confirm a key was created or to look\nup the id of a key you want to revoke.",
+        "description": "Return registered API keys newest-first.\n\nThe response never includes the secret: only the prefix, the name\nand the role the gate reads. Use this endpoint to confirm a key was\ncreated with the role it was given, or to look up the id of a key\nyou want to revoke.",
         "operationId": "list_api_keys_v1_auth_api_keys_get",
         "parameters": [
           {
@@ -5161,7 +5173,7 @@
         ]
       },
       "post": {
-        "description": "Create a fresh API key and return its raw value **once**.\n\nResponse shape::\n\n    {\n      \"id\": \"<uuid>\",\n      \"prefix\": \"abc12345\",\n      \"name\": \"lab-runner-2026-05\",\n      \"key\": \"<the only chance to copy this>\",\n      \"created_at\": \"...\"\n    }\n\nThe raw ``key`` field is the value the caller should store in their\nsecret manager / CI. PROTEA stores only the sha256 hash + the\n8-char prefix; we cannot recover the value if it is lost (just mint\nanother and revoke the misplaced one).",
+        "description": "Create a fresh API key with the requested role and return its raw value **once**.\n\nResponse shape::\n\n    {\n      \"id\": \"<uuid>\",\n      \"prefix\": \"abc12345\",\n      \"name\": \"lab-runner-2026-05\",\n      \"role\": \"operator\",\n      \"key\": \"<the only chance to copy this>\",\n      \"created_at\": \"...\"\n    }\n\nA role the creator may not grant (:func:`protea.api.roles.may_grant`)\nis refused with 403 and no key is written.\n\nThe raw ``key`` field is the value the caller should store in their\nsecret manager / CI. PROTEA stores only the sha256 hash + the\n8-char prefix; we cannot recover the value if it is lost (just mint\nanother and revoke the misplaced one).",
         "operationId": "create_api_key_v1_auth_api_keys_post",
         "parameters": [
           {
