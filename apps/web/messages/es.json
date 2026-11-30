@@ -2861,7 +2861,7 @@
     "termsAndPrivacy": "Términos y privacidad"
   },
   "ladder": {
-    "_note": "Rung labels in English and Spanish are the semantic model's (version 0.2.5); the German, Portuguese and Chinese ones are the web's translations, pending review.",
+    "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Dónde está cada peldaño de la escalera de la literatura",
     "summary": "{built} de {total} peldaños están construidos, {toy} se han leído sobre la muestra y {running} se están ejecutando ahora en ella; {corpus, plural, =0 {ninguno se ha leído todavía sobre el corpus completo} one {# se ha leído sobre el corpus completo} other {# se han leído sobre el corpus completo}}.",
     "caption": "A fecha de {date}. Cada peldaño se nombra como lo nombra el <model>modelo semántico</model> (versión {version}). Construido: su método se ejecuta dentro de la plataforma en develop, con los pull requests que lo construyeron. Muestra: leído sobre una muestra declarada de cada ventana, que no decide nada. Corpus completo: leído sobre las ventanas completas, en el almacén público.",
@@ -2881,24 +2881,6 @@
     },
     "notes": {
       "pretraining": "Su codificador se está preentrenando sobre UniRef50."
-    },
-    "rungs": {
-      "term_frequency": "frecuencia de términos GO",
-      "own_annotations": "anotaciones propias",
-      "top_hit_identity": "identidad del mejor acierto",
-      "homology_vote": "voto por homología",
-      "nearest_neighbour": "vecino más cercano",
-      "neighbourhood_vote": "voto del vecindario",
-      "reading_of_an_arm": "lectura de una configuración evaluada",
-      "search_space_transform": "transformación del espacio de búsqueda",
-      "recipe_across_language_models": "receta en los modelos de lenguaje",
-      "regime_calibration": "calibración por régimen",
-      "calibrated_maximum": "máximo calibrado",
-      "own_annotation_ranker": "ordenador de anotaciones propias",
-      "supervised_head": "cabeza supervisada",
-      "reranker_over_sources": "reordenador sobre las fuentes",
-      "count_map": "mapa de conteos",
-      "segment_encoder": "codificador de segmentos"
     },
     "families": {
       "explainable-units": "unidades explicables",

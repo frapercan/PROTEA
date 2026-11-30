@@ -2861,7 +2861,7 @@
     "termsAndPrivacy": "Terms and privacy"
   },
   "ladder": {
-    "_note": "Rung labels in English and Spanish are the semantic model's (version 0.2.5); the German, Portuguese and Chinese ones are the web's translations, pending review.",
+    "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Where each rung of the literature ladder stands",
     "summary": "{built} of {total} rungs are built, {toy} are read on the toy and {running} are running on it now; {corpus, plural, =0 {none is read on the full corpus yet} one {# is read on the full corpus} other {# are read on the full corpus}}.",
     "caption": "As of {date}. Each rung is named as the <model>semantic model</model> names it (version {version}). Built: its method runs inside the platform on develop, with the pull requests that built it. Toy: read on a declared sample of each window, which decides nothing. Full corpus: read on the full windows, in the public store.",
@@ -2881,24 +2881,6 @@
     },
     "notes": {
       "pretraining": "Its encoder is being pretrained on UniRef50."
-    },
-    "rungs": {
-      "term_frequency": "GO term frequency",
-      "own_annotations": "own annotations",
-      "top_hit_identity": "top-hit identity",
-      "homology_vote": "homology vote",
-      "nearest_neighbour": "nearest neighbour",
-      "neighbourhood_vote": "neighbourhood vote",
-      "reading_of_an_arm": "reading of an arm",
-      "search_space_transform": "search-space transform",
-      "recipe_across_language_models": "recipe across language models",
-      "regime_calibration": "regime calibration",
-      "calibrated_maximum": "calibrated maximum",
-      "own_annotation_ranker": "own-annotation ranker",
-      "supervised_head": "supervised head",
-      "reranker_over_sources": "reranker over sources",
-      "count_map": "count map",
-      "segment_encoder": "segment encoder"
     },
     "families": {
       "explainable-units": "explainable units",

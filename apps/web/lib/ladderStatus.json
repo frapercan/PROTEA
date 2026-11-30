@@ -1,7 +1,7 @@
 {
-  "_about": "Where each rung of the literature ladder stands, as the front page shows it. Update it with the stage or the pull request that moves a rung, and move asOf with it. A rung's concept, position and family are the semantic model's (frapercan/protein-function-prediction-semantic-model, the version below); its words live in the message catalogues under ladder.rungs. builtBy lists the pull requests on develop that built the rung's method; an empty list means not built yet. toy and corpus are not_started, running or read; a toy reading decides nothing (ADR-D67, decision 14).",
+  "_about": "Where each rung of the literature ladder stands, as the front page shows it. Update it with the stage or the pull request that moves a rung, and move asOf with it. A rung's concept, position and family are the semantic model's (frapercan/protein-function-prediction-semantic-model, the version below); its words are the model's labels, generated per locale into messages/model/<locale>.json (the model namespace). builtBy lists the pull requests on develop that built the rung's method; an empty list means not built yet. toy and corpus are not_started, running or read; a toy reading decides nothing (ADR-D67, decision 14).",
   "asOf": "2026-11-30",
-  "semanticModelVersion": "0.2.5",
+  "semanticModelVersion": "0.2.12",
   "toyReading": {
     "stage": "S4",
     "firstRung": "0",
