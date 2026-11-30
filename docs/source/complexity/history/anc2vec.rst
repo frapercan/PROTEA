@@ -1,6 +1,13 @@
 Anc2Vec Complexity
 ===================
 
+.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+   :class: danger
+
+   The anc2vec GO term embeddings (GO release of 2020-10-06) were features of
+   the July re-ranker's export. No run of the literature ladder reads them today.
+   The code it included is shown as it was at revision ``70721a46``.
+
 .. note::
 
    **Lookup: O(1) per GO term (hash table). Batch lookup: O(N) in the
@@ -16,9 +23,19 @@ Anc2Vec Complexity
 The implementation is in ``protea_method.anc2vec`` (extracted from
 ``protea/core/anc2vec_embeddings.py``):
 
-.. literalinclude:: ../../../protea/core/anc2vec_embeddings.py
-   :language: python
-   :pyobject: get_index
+.. code-block:: python
+   :caption: protea/core/anc2vec_embeddings.py, get_index, at 70721a46
+
+   def get_index(path: str | None = None) -> Anc2VecIndex:
+       """Return a process-wide singleton index keyed by path.
+
+       Resolves the default path through env var > repo-relative fallback
+       when no path is passed. See the module docstring for the full
+       contract and operator-facing failure mode.
+       """
+       if path is not None:
+           return _get_index_lib(path)
+       return _get_index_lib(str(_resolve_default_path()))
 
 .. rubric:: Runtime characteristics
 

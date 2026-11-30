@@ -1,6 +1,14 @@
 Pipeline Overview: Big-O per Stage
 ====================================
 
+.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+   :class: danger
+
+   This table summarised the July pipeline: the v226 corpus, the research export
+   with its re-ranker features, and the FARM-EXP.13 timings on one A100. The
+   current summary, with measured rates for the components that run today, is on
+   :doc:`/complexity/index`.
+
 The table below summarises the asymptotic cost of every major PROTEA
 stage. Symbols used throughout this section:
 
@@ -16,12 +24,12 @@ stage. Symbols used throughout this section:
      - Sequence length (residues). ESM-2 / ESM-C cap at 1024; T5/ProstT5 cap
        at the configured ``max_length``.
    * - ``d``
-     - Embedding dimension (320–2560 depending on PLM)
+     - Embedding dimension (320 to 2560 depending on PLM)
    * - ``n``
-     - Reference pool size (the "train" snapshot). Typically 300k–550k
+     - Reference pool size (the "train" snapshot). Typically 300k to 550k
        in the PROTEA v226 corpus.
    * - ``q``
-     - Query pool size (the "test" snapshot). Typically 3k–15k.
+     - Query pool size (the "test" snapshot). Typically 3k to 15k.
    * - ``k``
      - Number of nearest neighbours (3, 5, or 10 in the FARM-EXP.13 grid)
    * - ``T``
