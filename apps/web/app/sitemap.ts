@@ -1,9 +1,16 @@
 import type { MetadataRoute } from "next";
+import { publicSurfaces } from "@/lib/navigation";
 
-// Public routes that should appear in search engine indexes. Operator,
-// admin, auth and profile routes are deliberately excluded; they are
-// either gated by middleware or carry user-specific state and have no
-// indexable content.
+// Public routes that should appear in search engine indexes. The pages a
+// visitor is offered only after signing in, and the operator, admin, auth and
+// profile routes, are deliberately left out: they are either gated or carry
+// user-specific state, and a crawler that indexes them sends readers to a
+// sign-in page.
+//
+// The instrument's pages come from the list the rail and the hub read
+// (lib/navigation.ts), so a page offered to the public is the page a crawler
+// is told about. The pillar pages left this list when they moved to the
+// History page (2026-11-30); their old addresses redirect there.
 //
 // One row per (locale, path) pair so search engines see hreflang
 // alternates for the same canonical resource. `alternates.languages`
@@ -11,39 +18,23 @@ import type { MetadataRoute } from "next";
 
 const LOCALES = ["en", "es", "de", "pt", "zh"] as const;
 
-const PUBLIC_PATHS: ReadonlyArray<{
+type Entry = {
   path: string;
   changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
   priority: number;
-}> = [
+};
+
+const PAGES: ReadonlyArray<Entry> = [
   { path: "", changeFrequency: "daily", priority: 1.0 },
-  // The book: the top-level entrance, and four pages a reader arrives on from
-  // outside. They were absent from this list while every instrument page was
-  // in it, so the crawler was told about the tools and not about the argument.
-  { path: "/pillar/1", changeFrequency: "weekly", priority: 0.9 },
-  { path: "/pillar/2", changeFrequency: "weekly", priority: 0.9 },
-  { path: "/pillar/3", changeFrequency: "weekly", priority: 0.9 },
-  { path: "/pillar/4", changeFrequency: "weekly", priority: 0.9 },
-  { path: "/instrument", changeFrequency: "daily", priority: 0.9 },
-  { path: "/instrument/graph", changeFrequency: "daily", priority: 0.9 },
-  // Stratified evaluation, which is what a cell of the matrix opens into. It
-  // was the one result surface with no entry anywhere: not here and not in the
-  // sidebar, so the only way to it was a hand-typed URL.
-  { path: "/instrument/stratum", changeFrequency: "daily", priority: 0.8 },
   { path: "/annotate", changeFrequency: "weekly", priority: 0.8 },
-  { path: "/instrument/proteins", changeFrequency: "daily", priority: 0.8 },
-  { path: "/instrument/annotations", changeFrequency: "daily", priority: 0.7 },
-  { path: "/instrument/embeddings", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/instrument/weights", changeFrequency: "weekly", priority: 0.6 },
-  { path: "/instrument/datasets", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/instrument/query-sets", changeFrequency: "weekly", priority: 0.6 },
-  { path: "/instrument/functional-annotation", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/instrument/scoring", changeFrequency: "weekly", priority: 0.6 },
-  { path: "/instrument/evaluation", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/instrument/reranker", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/instrument/jobs", changeFrequency: "hourly", priority: 0.5 },
-  { path: "/instrument/stack", changeFrequency: "hourly", priority: 0.4 },
+  { path: "/instrument", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/history", changeFrequency: "monthly", priority: 0.5 },
   { path: "/support", changeFrequency: "monthly", priority: 0.3 },
+];
+
+const PUBLIC_PATHS: ReadonlyArray<Entry> = [
+  ...PAGES,
+  ...publicSurfaces().map((s) => ({ path: s.href, changeFrequency: "daily" as const, priority: 0.7 })),
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

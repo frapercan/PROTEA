@@ -3,6 +3,8 @@
 // Found on 2026-10-28 while making the campaign's own result legible: the
 // sitemap listed thirteen instrument pages and NOT ONE page of the book, so a
 // crawler was told about the tools and not about the argument they support.
+// Since 2026-11-30 the book is on the History page and the sitemap lists the
+// public pages of lib/navigation.ts.
 // /instrument/graph appeared twice, and /instrument/stratum -- the surface the
 // stratified evaluation lives on, which is what the campaign exists to show --
 // appeared neither here nor in the sidebar, so the only way to it was a
@@ -42,11 +44,23 @@ describe("sitemap coverage", () => {
     expect(entries.length).toBe(paths().length * LOCALES.length);
   });
 
-  it("tells a crawler about the argument and not only about the tools", () => {
-    // The book is the entrance. A sitemap that lists the instrument and omits
-    // the four pillars describes a toolbox rather than a thesis.
-    for (const pillar of ["/pillar/1", "/pillar/2", "/pillar/3", "/pillar/4"]) {
-      expect(paths(), pillar).toContain(pillar);
+  it("tells a crawler about the story and not only about the tools", () => {
+    // The front page tells the thesis's story and the History page keeps the
+    // earlier one. A sitemap that lists the instrument and omits them
+    // describes a toolbox rather than a thesis.
+    expect(paths()).toContain("");
+    expect(paths()).toContain("/history");
+  });
+
+  it("no longer lists the pillar pages, which redirect to the History page", () => {
+    expect(paths().filter((p) => p.startsWith("/pillar"))).toEqual([]);
+  });
+
+  it("lists only the pages an anonymous visitor is offered", () => {
+    // The pipeline and operation pages are offered after sign-in; a crawler
+    // sent there lands on a sign-in page or on a tool it cannot use.
+    for (const signedInOnly of ["/instrument/jobs", "/instrument/stack", "/instrument/graph", "/instrument/reranker"]) {
+      expect(paths(), signedInOnly).not.toContain(signedInOnly);
     }
   });
 

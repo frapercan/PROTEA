@@ -1,8 +1,13 @@
 /**
- * What changed and what comes next, as the front page tells it (the author,
- * 2026-11-24: useful to whoever comes back). One entry per change a visitor
- * would notice, newest first, written in all five locales of the site. Add an
- * entry with the deploy that ships the change.
+ * The front page of 24 November 2026, kept as it was published.
+ *
+ * From 24 to 30 November the front page carried a hand-written log of what had
+ * changed and a list of what came next, in all five locales of the site. The
+ * author set the plans aside on 28 November, when the literature ladder became
+ * the plan, and on 30 November the front page turned to the ladder's story. The
+ * entries stay here, word for word, for the History page; they are a record and
+ * are not updated. What is new now is read from the repository
+ * (lib/recentChanges.ts).
  */
 
 export const LOCALES = ["es", "en", "de", "pt", "zh"] as const;
@@ -12,7 +17,8 @@ export type Localized = Record<Locale, string>;
 export type Change = { date: string; text: Localized };
 export type Plan = { text: Localized };
 
-export const CHANGES: Change[] = [
+/** What the front page of 24 November said had changed, newest first. */
+export const NOVEMBER_CHANGES: Change[] = [
   {
     date: "2026-11-24",
     text: {
@@ -55,7 +61,8 @@ export const CHANGES: Change[] = [
   },
 ];
 
-export const PLANS: Plan[] = [
+/** What it said came next: superseded on 28 November 2026 by the literature ladder. */
+export const NOVEMBER_PLANS: Plan[] = [
   {
     text: {
       es: "Etapa 1, lo que cada proteína ya sabe: sus anotaciones existentes como línea base pura, y esas mismas anotaciones ordenadas por un modelo aprendido.",

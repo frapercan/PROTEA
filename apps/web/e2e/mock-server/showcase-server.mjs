@@ -1,9 +1,11 @@
-// Tiny stateful HTTP mock for the PROTEA API surface that the homepage
-// RSC reaches at render time. Playwright `page.route()` cannot
-// intercept fetches that originate inside the Next.js server (the
-// HomeShowcase server component calls `getShowcase()` via `fetch` from
+// Tiny stateful HTTP mock for the PROTEA API surface that server
+// components reach at render time. Playwright `page.route()` cannot
+// intercept fetches that originate inside the Next.js server (the front
+// page reads its live figures and the API's revision via `fetch` from
 // the Node runtime, not from the browser), so we need a real socket
-// listener on the URL `NEXT_PUBLIC_API_URL` resolves to.
+// listener on the URL `NEXT_PUBLIC_API_URL` resolves to. The showcase
+// seed outlived the showcase (retired 2026-11-30) and is kept for the
+// fixture that drives it.
 //
 // Surface:
 //   GET  /showcase/                  -> current seed (default payload)
@@ -132,7 +134,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  // eslint-disable-next-line no-console
   console.log(`[mock-api] listening on http://127.0.0.1:${PORT}`);
 });
 
