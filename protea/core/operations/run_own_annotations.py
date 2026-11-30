@@ -104,6 +104,7 @@ from protea.core._evaluation_graph import _bfs_closure, _load_parents_by_go_id
 from protea.core._lafa_frame_data import load_end_ontology, load_end_rows
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.count_map.inputs import ROOTS
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evaluation import _EXP_CODES
@@ -127,7 +128,6 @@ from protea.infrastructure.orm.models.annotation.annotation_set import Annotatio
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.method.method import SHORT_NAME_MAX
 
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)

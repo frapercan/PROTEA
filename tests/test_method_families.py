@@ -15,6 +15,7 @@ from dataclasses import replace
 import pytest
 
 from protea.core.contracts.method import Family
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.families import (
     FAMILIES,
     FamilyEntry,
@@ -35,7 +36,7 @@ class TestTheTwoDescriptors:
         names = [entry.short_name for entry in FAMILIES.values()]
         assert len(set(names)) == len(names)
         for entry in FAMILIES.values():
-            assert len(entry.short_name) <= 64
+            assert len(entry.short_name) <= SHORT_NAME_MAX
             assert _SLUG.fullmatch(entry.short_name)
             # The family's own slug: one name, so a sentence and a key agree.
             assert entry.short_name == entry.family.value

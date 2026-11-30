@@ -50,8 +50,6 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal
 
-from protea.core.contracts.short_name import SHORT_NAME_MAX
-
 __all__ = [
     "DATED_REFERENCES",
     "METHOD_NAMESPACE",
@@ -112,13 +110,16 @@ Digest = str
 DATED_REFERENCES: tuple[str, ...] = ("annotation_set", "evaluation_set", "model_weights")
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
-#: The most characters a pin's role may have: the width of ``method_pin.role``. A method's
-#: code is held to ADR-D58's :data:`~protea.core.contracts.short_name.SHORT_NAME_MAX`.
+#: ADR-D58's limit on a short name, which holds a method's code:
+#: :data:`protea.core.contracts.short_name.SHORT_NAME_MAX`, restated because this module
+#: imports nothing outside the standard library. A test holds the two equal.
+_SHORT_NAME_MAX = 77
+#: The most characters a pin's role may have: the width of ``method_pin.role``.
 _ROLE_MAX = 64
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def _slug(value: object, what: str, limit: int = SHORT_NAME_MAX) -> str:
+def _slug(value: object, what: str, limit: int = _SHORT_NAME_MAX) -> str:
     """Refuse anything but the lowercase slug ADR-D58 gives a short descriptor."""
     if not isinstance(value, str) or len(value) > limit or not _SLUG.fullmatch(value):
         raise ValueError(

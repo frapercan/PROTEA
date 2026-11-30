@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.embedding_bank import build
 from protea.core.embedding_bank.build import embed_pass, manifest_pass, prepare_pass
 from protea.core.operations import load_embedding_bank as loader
@@ -31,6 +32,7 @@ from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingB
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
+from tests.helpers.short_name_widening import widening_migration
 from tests.test_embedding_bank_build import CONFIG_ID, RECIPE, _Backend, _vector
 from tests.test_load_cut_photo import _load, build_photo, pg_session  # noqa: F401
 
@@ -288,8 +290,10 @@ class TestTheSchema:
         spec.loader.exec_module(migration)
         for name in ("DIGESTS_CHECK", "COUNTS_CHECK", "STATUS_CHECK"):
             assert getattr(migration, name) == getattr(model, name), name
-        for name in ("SHORT_NAME_CHECK", "DESCRIPTIONS_CHECK"):
-            assert getattr(migration, name) == getattr(cut_photo, name), name
+        assert migration.DESCRIPTIONS_CHECK == cut_photo.DESCRIPTIONS_CHECK
+        widening = widening_migration()
+        assert migration.SHORT_NAME_CHECK == widening.PREVIOUS_SHORT_NAME_CHECK
+        assert model.SHORT_NAME_CHECK == widening.SHORT_NAME_CHECK
         assert (migration.revision, migration.down_revision) == ("b8e3f1c6d2a4", "d2f6a8c4e0b7")
         source = _MIGRATION.read_text(encoding="utf-8")
         for column in EmbeddingBank.__table__.columns:
@@ -310,5 +314,5 @@ class TestTheSchema:
         }
         short, long = loader.descriptors(manifest)
         assert short == "bank-prot-t5-xl-half-uniref50-enc-cuts-160-177-194-205-211-227"
-        assert len(short) <= 64
+        assert len(short) <= SHORT_NAME_MAX
         assert "2,523,987" in long and "NVIDIA B200" in long and "160, 177, 194" in long
