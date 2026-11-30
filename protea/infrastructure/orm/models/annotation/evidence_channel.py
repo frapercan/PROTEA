@@ -51,10 +51,13 @@ from protea.infrastructure.orm.base import Base
 
 #: ``protea.core.cut_photo.channels.CHANNELS``, restated so the schema does not
 #: import the builder (a test pins the two equal).
-CHANNEL_CHECK = (
-    "channel IN ('curated', 'no_data', 'orthology_electronic', 'phylogenetic', "
-    "'reviewed_field_electronic', 'signature_electronic', 'truth')"
+CHANNEL_NAMES = (
+    "'curated', 'no_data', 'orthology_electronic', 'phylogenetic', "
+    "'reviewed_field_electronic', 'signature_electronic', 'truth'"
 )
+CHANNEL_CHECK = f"channel IN ({CHANNEL_NAMES})"
+#: The channel an annotation row carries (``protein_go_annotation.evidence_channel``).
+ANNOTATION_CHANNEL_CHECK = f"evidence_channel IN ({CHANNEL_NAMES})"
 #: ADR-D58, decision 2: a short descriptor is a lowercase slug of at most 64 characters.
 SHORT_NAME_CHECK = "short_name ~ '^[a-z0-9][a-z0-9-]*$' AND length(short_name) <= 64"
 TABLE_CHECK = "length(sha256) = 64 AND length(description) > 0"
