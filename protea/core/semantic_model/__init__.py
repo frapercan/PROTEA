@@ -87,11 +87,25 @@ class Concept:
     ladder_order: int | None = None
     ladder_position: str | None = None
     method_family: str | None = None
+    label_de: str | None = None
+    label_pt: str | None = None
+    label_zh: str | None = None
 
     @property
     def is_rung(self) -> bool:
         """A rung of the literature ladder is a card that carries a ladder order."""
         return self.ladder_order is not None
+
+    def labels(self) -> dict[str, str]:
+        """The concept's label in each locale of the user interface the model gives it."""
+        found = {
+            "en": self.label_en,
+            "es": self.label_es,
+            "de": self.label_de,
+            "pt": self.label_pt,
+            "zh": self.label_zh,
+        }
+        return {locale: label for locale, label in found.items() if label}
 
 
 @dataclass(frozen=True)
@@ -158,6 +172,9 @@ def _concept(card: Mapping[str, Any]) -> Concept:
         ladder_order=card.get("ladder_order"),
         ladder_position=card.get("ladder_position"),
         method_family=card.get("method_family"),
+        label_de=card.get("label_de"),
+        label_pt=card.get("label_pt"),
+        label_zh=card.get("label_zh"),
     )
 
 

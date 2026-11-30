@@ -2862,7 +2862,7 @@
     "termsAndPrivacy": "Nutzungsbedingungen und Datenschutz"
   },
   "ladder": {
-    "_note": "Rung labels in English and Spanish are the semantic model's (version 0.2.5); the German, Portuguese and Chinese ones are the web's translations, pending review.",
+    "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Wo jede Sprosse der Leiter der Literatur steht",
     "summary": "{built} von {total} Sprossen sind gebaut, {toy} sind auf der Stichprobe gelesen und {running} laufen dort gerade; {corpus, plural, =0 {noch keine ist auf dem vollständigen Korpus gelesen} one {# ist auf dem vollständigen Korpus gelesen} other {# sind auf dem vollständigen Korpus gelesen}}.",
     "caption": "Stand {date}. Jede Sprosse heißt so, wie das <model>semantische Modell</model> sie nennt (Version {version}). Gebaut: ihre Methode läuft in der Plattform auf develop, mit den Pull Requests, die sie gebaut haben. Stichprobe: gelesen auf einer festgelegten Stichprobe jedes Fensters, die nichts entscheidet. Vollständiger Korpus: gelesen auf den vollständigen Fenstern, im öffentlichen Bestand.",
@@ -2882,24 +2882,6 @@
     },
     "notes": {
       "pretraining": "Sein Encoder wird gerade auf UniRef50 vortrainiert."
-    },
-    "rungs": {
-      "term_frequency": "GO-Begriffshäufigkeit",
-      "own_annotations": "eigene Annotationen",
-      "top_hit_identity": "Identität des besten Treffers",
-      "homology_vote": "Homologie-Abstimmung",
-      "nearest_neighbour": "nächster Nachbar",
-      "neighbourhood_vote": "Nachbarschaftsabstimmung",
-      "reading_of_an_arm": "Auswertung einer Konfiguration",
-      "search_space_transform": "Transformation des Suchraums",
-      "recipe_across_language_models": "Rezept über die Sprachmodelle",
-      "regime_calibration": "Kalibrierung nach Regime",
-      "calibrated_maximum": "kalibriertes Maximum",
-      "own_annotation_ranker": "Ranker der eigenen Annotationen",
-      "supervised_head": "überwachter Kopf",
-      "reranker_over_sources": "Reranker über die Quellen",
-      "count_map": "Zählkarte",
-      "segment_encoder": "Segment-Encoder"
     },
     "families": {
       "explainable-units": "erklärbare Einheiten",

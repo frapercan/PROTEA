@@ -2862,7 +2862,7 @@
     "termsAndPrivacy": "条款与隐私"
   },
   "ladder": {
-    "_note": "Rung labels in English and Spanish are the semantic model's (version 0.2.5); the German, Portuguese and Chinese ones are the web's translations, pending review.",
+    "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "文献阶梯每一级的进展",
     "summary": "{total} 级中已构建 {built} 级，{toy} 级已在样本上读取，{running} 级正在样本上运行；{corpus, plural, =0 {尚无任何一级在完整语料库上读取} other {# 级已在完整语料库上读取}}。",
     "caption": "截至 {date}。每一级都沿用<model>语义模型</model>（版本 {version}）中的名称。已构建：其方法已在 develop 上的平台内运行，并列出构建它的拉取请求。样本：在每个窗口预先声明的样本上读取，不决定任何事情。完整语料库：在公开库中的完整窗口上读取。",
@@ -2882,24 +2882,6 @@
     },
     "notes": {
       "pretraining": "其编码器正在 UniRef50 上预训练。"
-    },
-    "rungs": {
-      "term_frequency": "GO 术语频率",
-      "own_annotations": "自身注释",
-      "top_hit_identity": "最佳命中一致性",
-      "homology_vote": "同源投票",
-      "nearest_neighbour": "最近邻",
-      "neighbourhood_vote": "邻域投票",
-      "reading_of_an_arm": "配置的读取",
-      "search_space_transform": "搜索空间变换",
-      "recipe_across_language_models": "跨语言模型的配方",
-      "regime_calibration": "分区校准",
-      "calibrated_maximum": "校准最大值",
-      "own_annotation_ranker": "自身注释排序器",
-      "supervised_head": "监督头",
-      "reranker_over_sources": "基于多来源的重排序器",
-      "count_map": "计数映射",
-      "segment_encoder": "片段编码器"
     },
     "families": {
       "explainable-units": "可解释单元",

@@ -11,10 +11,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import messages from "@/messages/en.json";
+import catalogue from "@/messages/en.json";
+import model from "@/messages/model/en.json";
 import type { PairedComparison } from "@/lib/pairedComparison";
 import type { Receipt } from "@/lib/receipt";
 import { LADDER_TOY_ARMS } from "./fixtures/ladderToyArms";
+
+// The catalogue with the semantic model's labels, as i18n/request.ts merges them.
+const messages = { ...catalogue, model };
 
 const getPredictionSetReceipt = vi.fn();
 const getAnnotateConfiguration = vi.fn();
