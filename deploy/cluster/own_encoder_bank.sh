@@ -39,6 +39,13 @@
 #           writes bank-<config>.json (exit 3 when refused). One shard (FIRST = LAST) is the
 #           measured first job. BANK_DIR is the photos' bank, whatever the encoder trained on.
 #
+# The log names each pass's outcome in words. A training's record (own-encoder.json) is its
+# manifest, read after an exit 0: complete, or measurement for a sample, and an exit 0
+# without a record that says so ends the job with 1. Vectors says done after an exit 0 (the
+# bank's manifest, when it writes one, is then complete) and refused after an exit 3. Any
+# pass says refused for 2, stopped for time for 4 and for 143 (submit it again), failed
+# otherwise. OWN_ENCODER_<MODE>_EXIT gives the job's exit.
+#
 # Resources go on the sbatch line; the training's memory from the sample's record
 # (host_peak_gb, the training process's peak: its draw workers share its pages, which the
 # log's peak memory counts once per process; the whole lexico-93k cut of the photos, 9.6
@@ -70,6 +77,9 @@ RUN=${SLURM_JOB_ID:-$$}
 STOP_AFTER=${STOP_AFTER:-3300}
 train() { "$PY" -m protea.core.own_encoder.train "$@"; }
 vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 # The corpus and the start of a training mode, as the training's arguments.
 corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
   if [ "$1" = uniref50 ]; then
@@ -112,7 +122,19 @@ case "$MODE" in
   *) log "REFUSED: unknown mode $MODE"; rc=2 ;;
 esac
 set -e
-log "$MODE exit $rc in $(( $(date +%s) - t )) s (0 done, 2 refused, 3 manifest refused; 4 stopped for time and 143 a SIGTERM outside the steps: submit again)"
+case "$MODE:$rc" in
+  *:2) said="refused" ;;
+  train:0) said=$(manifest_status "$rc" "$ENC/own-encoder.json") ;;
+  sample:0) said=$(manifest_status "$rc" "$ENC/sample-$RUN/own-encoder.json") ;;
+  vectors:0) said="done" ;;
+  vectors:3) said="refused" ;;
+  # 143 is the time limit's SIGTERM where a pass does not stop by itself: submit it again.
+  *:4|*:143) said="stopped for time" ;;
+  *) said="failed" ;;
+esac
+log "$MODE exit $rc in $(( $(date +%s) - t )) s ($said)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+# An exit 0 is a success only when the record says so: refused exits 3, no readable status 1.
+if [ "$rc" -eq 0 ]; then case $said in refused) rc=3 ;; failed) rc=1 ;; esac; fi
 log "OWN_ENCODER_${MODE^^}_EXIT $rc"
 exit "$rc"

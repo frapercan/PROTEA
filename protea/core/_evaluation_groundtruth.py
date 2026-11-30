@@ -211,20 +211,7 @@ def load_evaluation_data_for_set(session: Session, eval_set) -> tuple[Evaluation
     should use the pivot snapshot (not the old set's) when loading the OBO for
     cafaeval, since propagated go_ids live in pivot term space.
     """
-    from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
-
-    ann_old = session.get(AnnotationSet, eval_set.old_annotation_set_id)
-    ann_new = session.get(AnnotationSet, eval_set.new_annotation_set_id)
-
-    stats = eval_set.stats or {}
-    pivot_raw = stats.get("pivot_ontology_snapshot_id")
-    if pivot_raw:
-        pivot_id = uuid.UUID(str(pivot_raw))
-    else:
-        # Both ann_new and ann_old are validated non-None by the caller
-        # (run_cafa_evaluation); the ternary short-circuits before
-        # dereferencing ann_old when ann_new is set.
-        pivot_id = ann_new.ontology_snapshot_id if ann_new else ann_old.ontology_snapshot_id  # type: ignore[union-attr]
+    pivot_id = pivot_snapshot_id_of(session, eval_set)
 
     if not eval_set.groundtruth_uri:
         raise RuntimeError(
@@ -239,6 +226,28 @@ def load_evaluation_data_for_set(session: Session, eval_set) -> tuple[Evaluation
     read = read_groundtruth(session, eval_set)
     data = deserialize_evaluation_data_from_bytes(read.blob)
     return data, pivot_id
+
+
+def pivot_snapshot_id_of(session: Session, eval_set) -> uuid.UUID:
+    """The ontology snapshot a window's truth is expressed on: its pivot.
+
+    The one the window recorded in ``stats``, or else its closing corpus's
+    snapshot, or else its opening corpus's. :func:`load_evaluation_data_for_set`
+    returns it beside the truth; a caller that needs the pivot without the truth,
+    such as one rebuilding the window's terms of interest, reads it here.
+    """
+    from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+
+    ann_old = session.get(AnnotationSet, eval_set.old_annotation_set_id)
+    ann_new = session.get(AnnotationSet, eval_set.new_annotation_set_id)
+
+    pivot_raw = (eval_set.stats or {}).get("pivot_ontology_snapshot_id")
+    if pivot_raw:
+        return uuid.UUID(str(pivot_raw))
+    # Both ann_new and ann_old are validated non-None by the caller
+    # (run_cafa_evaluation); the ternary short-circuits before
+    # dereferencing ann_old when ann_new is set.
+    return ann_new.ontology_snapshot_id if ann_new else ann_old.ontology_snapshot_id  # type: ignore[union-attr]
 
 
 def groundtruth_key_for(eval_set_id) -> str:

@@ -43,9 +43,9 @@ Rules the scripts assume
   first and read from the shared scratch.
 - **Only code is shipped.** ``send_builder_code.sh`` sends the files listed in
   ``deploy/cluster/builder_files.txt`` from a commit, never the working tree: the
-  job scripts, ``fetch_source.sh`` and the import closure of their tools, and
-  ``tests/test_cluster_builder_files.py`` fails when that list stops being the
-  closure. The closure needs the standard library and
+  job scripts and the helpers they source, ``fetch_source.sh`` and the import
+  closure of their tools, and ``tests/test_cluster_builder_files.py`` fails when
+  that list stops being the closure. The closure needs the standard library and
   pyarrow only; the cluster provides a Python with pyarrow, passed as the first
   argument of each job.
 - **Arguments are positional.** Some clusters cancel jobs submitted with
@@ -60,6 +60,28 @@ Rules the scripts assume
 - **The mark is checked twice.** The scripts refuse a GOA release after 227 and a
   UniProt release from 2025_04 on before touching a byte, and the tools refuse them
   again (``protea.core.source_guards``).
+- **A success line means every pass exited 0.** A job ends its log with its success
+  line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
+  ``HOMOLOGY_DIAGNOSTICS_BUILT``, ``SEGMENT_FAMILIES_DONE``, ``LEXICON_BANK_COMPLETE``,
+  ``UNIREF50_LINES_EXTRACTED``, ``UNIREF50_SAMPLE_PREPARED``) only then, and only when
+  its manifest, if it writes one, says ``complete`` (or ``measurement`` for a sample); otherwise it exits with
+  the first failing pass's code, 3 for a refused manifest, so neither Slurm nor a
+  reader of the log takes a refused build as built. The line that reports a manifest
+  pass gives the pass's exit and its status, for example
+  ``manifest exit 3 (refused)``: ``complete``, ``measurement`` or ``refused`` as the
+  manifest records it, read only when the pass exited 0 or 3, or ``failed`` when it
+  exited otherwise or left no manifest with one of those statuses (a pass that
+  exited 0 then fails the job with 1); the self-scores job, which writes a manifest
+  per cut, names each status once (``complete, refused``). Every job that reads a
+  manifest's status does so with one helper, ``deploy/cluster/manifest_status.sh``,
+  sourced from the shipped code before its first pass; the own encoder's training
+  record is its manifest. A pass that writes no manifest says ``done``, ``refused``
+  (exit 2), ``stopped for time`` (exit 4, or the own encoder's 143, the time limit's
+  SIGTERM where a pass does not stop by itself: submit it again) or ``failed``. The
+  banks' jobs log the job's exit as ``BANK_<MODE>_EXIT``, ``LEXICON_<MODE>_EXIT`` or
+  ``OWN_ENCODER_<MODE>_EXIT``, their last line but for a complete lexicon bank's
+  success line, which follows it. ``tests/test_cluster_job_exits.py`` runs the jobs
+  that read a manifest with stand-in passes and checks all of this.
 
 Before you start
 ----------------
@@ -120,9 +142,10 @@ Steps
    release publishes TrEMBL only as this flat file) and keeps the entries of the
    members outside Swiss-Prot (``unreviewed_sequences.parquet``); it writes the md5
    of that stream beside the photo, and the manifest refuses the photo unless it is
-   the published one. The log
-   ends with ``manifest exit 0`` (complete) or ``3`` (refused) and the sha256 of
-   ``photo.json``.
+   the published one. The log gives the manifest pass's exit with the photo's status,
+   ``manifest exit 0 (complete)`` or ``manifest exit 3 (refused)``, and the sha256 of
+   ``photo.json``; it ends with ``CUT_PHOTO_BUILT <photo>`` only for a complete photo,
+   and a refused one exits 3.
 
    A cut that only ends a window (205, the end of 177->205) is built **truth-only**
    instead, in one job that also measures its superset and reads neither UniRef nor
@@ -185,6 +208,40 @@ downloaded but the MMseqs2 binary and no data is sent.
    recorded by their sha256 and can be deleted.
 5. **Fetch** ``hits.parquet`` and ``homology.json`` and check the output against
    the manifest before loading.
+
+The homology diagnostics of the toy windows
+-------------------------------------------
+
+The literature ladder's toy (ADR-D67) asks whether a pool-restricted search finds what
+the homology tables hold: each toy window's targets are searched against the level-1 pool
+of the photo of the cut that opens the window (the members entered by truth, as the
+platform's level-1 declaration chooses them), with MMseqs2's defaults as the tables ran
+(``mmseqs2-defaults``) and with ``-e 10 --max-seqs 500``, a BLAST-like breadth
+(``blast-like-breadth``): eight searches for the four toy windows, in one CPU job. The
+photos are already on the cluster; the only data sent are the targets' md5 lists, and
+nothing is loaded.
+
+1. **Send the targets' md5 lists** into one folder on the cluster, one file per window
+   named by the cut that opens it (``<cut>.md5``), one sequence md5 per line, each send
+   logged with its sha256.
+2. **Submit the job** from the shipped code, with the pinned MMseqs2 binary::
+
+     sbatch -p cpu_partition --constraint=cpu -c 16 --mem=32G -t 00:30:00 \
+       homology_diagnostics.sh PYTHON CODE_DIR OUT REVISION MMSEQS_BIN MMSEQS_SHA256 \
+       TARGETS PHOTO_DIR [PHOTO_DIR ...]
+
+   It refuses an ``OUT`` that already holds a run, a list line that is not an md5, a
+   list no photo reads and a target md5 the photo lacks (exit 2); a missing input exits
+   1 and a search that failed 3. It writes ``<cut>/targets.fasta`` and
+   ``<cut>/pool.fasta`` (recorded by their sha256), ``<cut>/<setting>/hits.parquet``
+   and ``diagnostics.json``, which is its manifest: per cut, the pool's size and the
+   sha256 of its sorted md5 list (to compare with the level-1 set the platform declared
+   at that cut); per setting, the hits, the targets with hits, the hits per target and
+   the top hit's identity as quantiles; and the targets whose top hit differs between
+   the two settings.
+3. **Fetch** ``diagnostics.json`` with its sha256 once the log ends with
+   ``HOMOLOGY_DIAGNOSTICS_BUILT <OUT>``, which it does only when the report says
+   ``complete``.
 
 The embedding bank of the photos
 --------------------------------
