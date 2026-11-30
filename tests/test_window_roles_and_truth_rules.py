@@ -39,8 +39,8 @@ from protea.core.window_declarations import (
     NAMEABLE_CLOSURES,
     NAMED_TARGET_POPULATIONS,
     NAMED_TRUTH_RULES,
-    OCTOBER_HEADLINE_FRAME,
     SAME_SNAPSHOT_RULES,
+    T0_GRAPH_FRAME,
     WINDOW_ROLES,
     MixedTruthRulesError,
     TruthRules,
@@ -127,7 +127,7 @@ class TestTheRuleVocabularies:
             TruthRules("projected", "live_in_both_ends", "experimental", "t0_graph", "democafa")
 
     def test_the_stored_shape_round_trips(self) -> None:
-        stored = OCTOBER_HEADLINE_FRAME.as_json()
+        stored = T0_GRAPH_FRAME.as_json()
         assert stored == {
             "profile": "projected",
             "toi_rule": "live_in_both_ends",
@@ -135,7 +135,7 @@ class TestTheRuleVocabularies:
             "closure": "t0_graph",
             "binding": "descendants_both_ends",
         }
-        assert TruthRules.from_json(stored) == OCTOBER_HEADLINE_FRAME
+        assert TruthRules.from_json(stored) == T0_GRAPH_FRAME
 
     @pytest.mark.parametrize(
         "stored",
@@ -212,9 +212,9 @@ class TestTheClosure:
 
 
 class TestTheNamedRuleSet:
-    def test_the_october_headline_frame_is_the_authors_choice(self) -> None:
+    def test_the_t0_graph_frame_is_the_authors_choice(self) -> None:
         # 2026-11-15: the four training windows take the rules of ea0f4334.
-        assert NAMED_TRUTH_RULES["october-headline-frame"] == TruthRules(
+        assert NAMED_TRUTH_RULES["t0-graph-frame"] == TruthRules(
             profile="projected",
             toi_rule="live_in_both_ends",
             not_codes="experimental",
@@ -254,40 +254,40 @@ def _window(rules: TruthRules | dict | None) -> SimpleNamespace:
 
 class TestOneFrameOneSetOfRules:
     def test_windows_built_under_one_set_return_it(self) -> None:
-        windows = [_window(OCTOBER_HEADLINE_FRAME) for _ in range(4)]
-        assert common_truth_rules(windows) == OCTOBER_HEADLINE_FRAME
+        windows = [_window(T0_GRAPH_FRAME) for _ in range(4)]
+        assert common_truth_rules(windows) == T0_GRAPH_FRAME
 
     def test_mixed_rules_are_refused_and_both_sets_are_named(self) -> None:
-        october = _window(OCTOBER_HEADLINE_FRAME)
+        t0_graph = _window(T0_GRAPH_FRAME)
         per_side = _window(TruthRules(**PER_SIDE_DEFAULTS))
 
         with pytest.raises(MixedTruthRulesError, match="different truth rules") as refused:
-            common_truth_rules([october, per_side])
+            common_truth_rules([t0_graph, per_side])
 
         message = str(refused.value)
         assert "closure=t0_graph" in message and "closure=per_side" in message
-        assert str(october.id) in message and str(per_side.id) in message
+        assert str(t0_graph.id) in message and str(per_side.id) in message
 
     def test_one_rule_apart_is_enough(self) -> None:
         other = TruthRules(
             "projected", "live_in_both_ends", "any", "t0_graph", "descendants_both_ends"
         )
         with pytest.raises(MixedTruthRulesError):
-            common_truth_rules([_window(OCTOBER_HEADLINE_FRAME), _window(other)])
+            common_truth_rules([_window(T0_GRAPH_FRAME), _window(other)])
 
     def test_the_binding_rule_alone_is_enough(self) -> None:
         with pytest.raises(MixedTruthRulesError):
             common_truth_rules(
                 [
-                    _window(OCTOBER_HEADLINE_FRAME),
-                    _window(replace(OCTOBER_HEADLINE_FRAME, binding="cafa")),
+                    _window(T0_GRAPH_FRAME),
+                    _window(replace(T0_GRAPH_FRAME, binding="cafa")),
                 ]
             )
 
     def test_a_legacy_window_is_refused_by_id(self) -> None:
         legacy = _window(None)
         with pytest.raises(MixedTruthRulesError, match="legacy") as refused:
-            common_truth_rules([_window(OCTOBER_HEADLINE_FRAME), legacy])
+            common_truth_rules([_window(T0_GRAPH_FRAME), legacy])
         assert str(legacy.id) in str(refused.value)
 
     def test_legacy_windows_alone_are_not_agreement(self) -> None:
@@ -304,7 +304,7 @@ class TestOneFrameOneSetOfRules:
             common_truth_rules([])
 
     def test_by_id_an_unknown_window_is_refused(self) -> None:
-        known = SimpleNamespace(id=uuid.uuid4(), truth_rules=OCTOBER_HEADLINE_FRAME.as_json())
+        known = SimpleNamespace(id=uuid.uuid4(), truth_rules=T0_GRAPH_FRAME.as_json())
         missing = uuid.uuid4()
         session = MagicMock()
         session.query.return_value.filter.return_value.all.return_value = [known]
@@ -314,10 +314,9 @@ class TestOneFrameOneSetOfRules:
 
     def test_by_id_known_windows_are_compared(self) -> None:
         rows = [
-            SimpleNamespace(id=uuid.uuid4(), truth_rules=OCTOBER_HEADLINE_FRAME.as_json())
-            for _ in range(2)
+            SimpleNamespace(id=uuid.uuid4(), truth_rules=T0_GRAPH_FRAME.as_json()) for _ in range(2)
         ]
         session = MagicMock()
         session.query.return_value.filter.return_value.all.return_value = rows
 
-        assert common_truth_rules_of(session, [r.id for r in rows]) == OCTOBER_HEADLINE_FRAME
+        assert common_truth_rules_of(session, [r.id for r in rows]) == T0_GRAPH_FRAME
