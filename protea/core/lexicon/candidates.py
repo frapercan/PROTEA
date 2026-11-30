@@ -208,7 +208,9 @@ def prepare(lex: Lexicon, cand: torch.Tensor, cmask: torch.Tensor) -> dict[str, 
     """The tables gathered onto every protein's states, as the exact passes read them.
 
     E (B, 20, S), TR (B, 8, S) = mm, mi, md, me, ii, im, dd, dm, ENTW (B, S), COLF
-    (B, S), CMS (B,), GE (4,), LQ (20,), and the theme, column and used of every state.
+    (B, S), CMS (B,), GE (4,), LQ (20,), the theme, column and used of every state, and
+    the candidates themselves (``cand`` and ``cmask``, whose states lie end to end in
+    that order).
     """
     theme, colj, used, cms = ragged_index(lex, cand, cmask)
     E = lex.log_emissions[theme, colj].transpose(1, 2)
@@ -229,4 +231,6 @@ def prepare(lex: Lexicon, cand: torch.Tensor, cmask: torch.Tensor) -> dict[str, 
         "theme": theme,
         "colj": colj,
         "used": used,
+        "cand": cand,
+        "cmask": cmask,
     }

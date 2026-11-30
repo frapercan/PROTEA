@@ -279,15 +279,18 @@ def test_a_proteins_alphas_do_not_depend_on_the_width_of_its_chunk() -> None:
             assert torch.equal(a.view(torch.int32), b.view(torch.int32))
 
 
-def _cut_bytes(lex, sequences: list[str], budget) -> bytes:
-    """The cut table the bank would write for these sequences, as one Arrow IPC stream."""
+def _table_bytes(lex, sequences: list[str], budget, pass_name: str) -> bytes:
+    """The table the bank would write for these sequences in one pass, as one Arrow IPC stream."""
     import pyarrow as pa
 
-    from protea.core.lexicon.decode import cut
-    from protea.core.lexicon_bank.build import cut_table
+    from protea.core.lexicon.decode import cut, theme_mass
+    from protea.core.lexicon_bank.build import cut_table, mass_table
 
     md5s = [f"{i:032x}" for i in range(len(sequences))]
-    table = cut_table(md5s, cut(lex, sequences, "cuda", budget))
+    if pass_name == "cut":
+        table = cut_table(md5s, cut(lex, sequences, "cuda", budget))
+    else:
+        table = mass_table(md5s, theme_mass(lex, sequences, "cuda", budget))
     sink = pa.BufferOutputStream()
     with pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table.combine_chunks())
@@ -295,16 +298,20 @@ def _cut_bytes(lex, sequences: list[str], budget) -> bytes:
 
 
 @needs_card
-def test_the_cut_writes_the_same_bytes_under_every_budget() -> None:
+@pytest.mark.parametrize(("pass_name", "states_per_residue"), [("cut", 1e6), ("mass", 4.0)])
+def test_both_passes_write_the_same_bytes_under_every_budget(
+    pass_name: str, states_per_residue: float
+) -> None:
     """One protein per chunk, every protein in one chunk, or batches of eight in small chunks:
-    the same table, byte for byte."""
+    the same cut table, and the same theme mass table, byte for byte."""
     from protea.core.lexicon.decode import Budget
 
     lex = _long_lexicon()
     seqs = _planted_sequences(lex, 5, 64)
-    one_by_one = _cut_bytes(lex, seqs, Budget(states_per_residue=1e6, max_batch=1, chunk_gb=1e-12))
-    for budget in (
-        Budget(states_per_residue=1e6, chunk_gb=100.0),
-        Budget(states_per_residue=1e6, max_batch=8, chunk_gb=0.002),
-    ):
-        assert _cut_bytes(lex, seqs, budget) == one_by_one
+
+    def table(**budget: float) -> bytes:
+        return _table_bytes(lex, seqs, Budget(states_per_residue, **budget), pass_name)
+
+    one_by_one = table(max_batch=1, chunk_gb=1e-12)
+    assert table(chunk_gb=100.0) == one_by_one
+    assert table(max_batch=8, chunk_gb=0.002) == one_by_one

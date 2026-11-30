@@ -264,13 +264,15 @@ The theme mass: forward in the sum semiring and match counts
 **Approach.** The same candidates, under a budget of four states per residue.
 The forward pass runs in the sum semiring and stores the match alphas; the
 backward pass keeps only the betas and each match state's expected count. The
-counts are summed by theme on the card (``scatter_add_``), divided by the length
-and stored sparse: the themes present and their shares in half precision.
+counts are added over the letters on the card in letter order, copied to the host
+and summed per candidate in a fixed order (a candidate's states are contiguous:
+``numpy.add.reduceat``), then divided by the length and stored sparse: the themes
+present and their shares in half precision.
 
 **Cost model.** The filter's ``O(R x Lambda)``, plus ``O(L x min(4 L, 5e8 / L))``
 per protein for the dynamic programming. The chunk budget counts 8 bytes per
-state and residue. Each protein's 32,768 sums are copied to the host and
-sparsified.
+state and residue. Each protein's state counts (at most ``4 L``) are copied to
+the host and summed per candidate.
 
 **Measured.** Over the photos' bank (2,523,987 sequences, 1,402,305,064
 residues; B200; the mass shard records): 3.59 hours for ``lexico-93k`` and 3.64
@@ -282,9 +284,11 @@ on the desktop card, 279 of 300 rows are identical and none differs by more than
 
 **Limits and levers.** The filter bounds the mass up to about 2,000 residues;
 above 4,096 the sum-semiring pass dominates, one program per protein. The sums
-per theme are atomic additions, whose order can change between runs; a
-deterministic segmented sum (each candidate's states are contiguous) would make
-the mass reproducible to the byte. Nothing reads the mass yet (ADR-D63).
+per theme were atomic additions after a torch sum over the letters, whose order
+could change between chunks and runs: on the desktop card, 1 of the 300 sample
+proteins changed its shares between two budgets. Summed in a fixed order, the
+three budgets write the same bytes, in the same time (56.4 seconds for the three,
+before and after). Nothing reads the mass yet (ADR-D63).
 
 Host work between kernels
 -------------------------

@@ -11,11 +11,11 @@
 
 Sequences are decoded in batches of padded residues, and each batch in chunks
 whose stored states fit a memory budget, proteins with few states first. A
-protein's cut does not depend on its batch or chunk: every kernel runs one protein
-per program, and the exact passes run the same compiled code whatever the chunk's
-shape (``candidates.chunk_width``), so the budget changes the cut's speed, never its
-bytes. The theme mass sums each theme's counts with atomic additions on the card,
-whose order can still move its last bits.
+protein's result does not depend on its batch or chunk: every kernel runs one
+protein per program, the exact passes run the same compiled code whatever the
+chunk's shape (``candidates.chunk_width``), and the theme mass adds each theme's
+counts in a fixed order (``theme_mass``), so the budget changes the speed, never
+the bytes.
 """
 
 from __future__ import annotations
@@ -162,29 +162,59 @@ def cut(
     return out
 
 
+def letters_in_order(counts: torch.Tensor) -> torch.Tensor:
+    """(B, S) every state's expected count over the letters of (B, 20, S), added in letter order."""
+    total = counts[:, 0].clone()
+    for letter in range(1, counts.shape[1]):
+        total += counts[:, letter]
+    return total
+
+
+def protein_shares(
+    occupancy: np.ndarray, themes: np.ndarray, widths: np.ndarray, length: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """One protein's (themes, shares), sorted by theme, the zero shares left out.
+
+    ``occupancy`` holds the protein's states, its candidates' columns end to end in the
+    order of ``themes``; each candidate's states are summed by ``numpy.add.reduceat``,
+    whose order depends only on the candidate's width.
+    """
+    if len(themes) == 0:
+        return np.zeros(0, np.int32), np.zeros(0, np.float16)
+    sums = np.add.reduceat(occupancy[: int(widths.sum())], np.cumsum(widths) - widths)
+    shares = (sums / np.float32(length)).astype(np.float16)
+    order = np.argsort(themes, kind="stable")
+    kept = shares[order] != 0
+    return themes[order][kept].astype(np.int32), shares[order][kept]
+
+
 @torch.no_grad()
 def theme_mass(
     lex: Lexicon, sequences: Sequence[str], device: str, budget: Budget = MASS_BUDGET
 ) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Every sequence's theme mass as (themes, shares), sparse and sorted by theme, in input order."""
+    """Every sequence's theme mass as (themes, shares), sparse and sorted by theme, in input order.
+
+    A theme's mass is the sum of its match states' expected counts over the letters and its
+    columns, taken in a fixed order (``letters_in_order``, ``protein_shares``), so that it
+    does not depend on the proteins a protein is decoded with.
+    """
     from protea.core.lexicon.kernels_dp import match_counts
 
     out: list[tuple[np.ndarray, np.ndarray]] = [
         (np.zeros(0, np.int32), np.zeros(0, np.float16))
     ] * len(sequences)
+    widths_of = lex.length.cpu().numpy()
 
     def on_chunk(
         rows: list[int], X: torch.Tensor, lens: torch.Tensor, tables: dict[str, torch.Tensor]
     ) -> None:
-        DE = match_counts(tables, X, lens)
-        occ = torch.where(tables["used"], DE.sum(1), torch.zeros_like(DE[:, 0]))
-        mass = torch.zeros(len(rows), lex.K, device=X.device).scatter_add_(
-            1, tables["theme"], occ.float()
-        )
-        share = (mass / lens[:, None].float()).cpu().numpy().astype(np.float16)
+        occupancy = letters_in_order(match_counts(tables, X, lens)).cpu().numpy()
+        cand = tables["cand"].cpu().numpy()
+        count = tables["cmask"].sum(1).cpu().numpy()
+        length = lens.cpu().numpy()
         for j, r in enumerate(rows):
-            themes = np.flatnonzero(share[j]).astype(np.int32)
-            out[r] = (themes, share[j, themes])
+            themes = cand[j, : count[j]]
+            out[r] = protein_shares(occupancy[j], themes, widths_of[themes], int(length[j]))
 
     _decode(lex, sequences, (device, budget, 8.0), on_chunk)
     return out
