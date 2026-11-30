@@ -114,8 +114,8 @@ References
 ~~~~~~~~~~
 
 - The release runbook, :doc:`/runbooks/release-process`, and its section on how
-  the public instance follows ``develop``: `PROTEA pull request #1336
-  <https://github.com/frapercan/PROTEA/pull/1336>`_ (draft).
-- The follower, ``scripts/services/protea-follow-develop.sh``, its checks, its
-  dumps, its timer and its runbook: `agent-farm pull request #451
-  <https://github.com/frapercan/agent-farm/pull/451>`_ (draft).
+  the public instance follows ``develop``, added by `PROTEA pull request #1336
+  <https://github.com/frapercan/PROTEA/pull/1336>`_.
+- The follower, ``scripts/services/protea-follow-develop.sh`` in agent-farm,
+  with its checks, its dumps, its timer and its runbook, added by `agent-farm
+  pull request #451 <https://github.com/frapercan/agent-farm/pull/451>`_.
