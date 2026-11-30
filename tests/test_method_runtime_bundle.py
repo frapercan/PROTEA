@@ -29,6 +29,7 @@ from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.method_runtime import bundle as mb
 from protea.core.method_runtime.contract import CONTRACT_VERSION, BundleRefused, revision_seal
 from protea.core.method_runtime.methods import DECLARED, DeclaredInput, MethodDeclaration
+from protea.core.operation_spec import RESOURCES
 
 TOY = MethodDeclaration(
     code="toy-two-files-container",
@@ -335,7 +336,7 @@ def test_every_declared_method_can_be_built_and_named() -> None:
         assert declared.code == code and code.endswith("-container")
         assert Family(declared.family)
         assert len(f"{code}-211") <= 64, "the method's short name holds its code and cut"
-        assert declared.device in ("cpu", "card")
+        assert declared.device in RESOURCES
         for item in declared.inputs:
             assert mb.checked_path(item.path) == item.path and item.about
 

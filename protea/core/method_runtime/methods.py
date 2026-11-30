@@ -35,8 +35,9 @@ from protea.core.method_runtime.contract import BundleRefused
 PredictionRow = tuple[str, str, str, float]
 #: A method's predict path: the verified bundle folder and the queries, to its rows.
 Predictor = Callable[[Path, Mapping[str, str]], Iterable[PredictionRow]]
-#: Where a method runs: on the processor, or on the node's card.
-Device = Literal["cpu", "card"]
+#: Where a method runs: on the processor or on the node's card, spelled as an
+#: operation's ``resource`` is (``protea.core.operation_spec.Resource``).
+Device = Literal["cpu", "gpu"]
 
 
 @dataclass(frozen=True)

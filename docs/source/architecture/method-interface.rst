@@ -101,7 +101,7 @@ The describe document
      - Each file the method's bundle holds: its ``path`` and what it is
        (``about``).
    * - ``resources``
-     - ``device``: ``cpu`` or ``card``.
+     - ``device``: ``cpu`` or ``gpu``, the values of an operation's ``resource``.
    * - ``determinism``
      - ``same-bytes``: the same bundle and queries give the same bytes, and a
        query's rows do not depend on the other queries. The image's tests check
