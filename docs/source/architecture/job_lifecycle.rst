@@ -186,9 +186,12 @@ Any queued child jobs (status = QUEUED) are also cancelled atomically.
 
 .. note::
    Cancellation of a RUNNING job is a soft cancel: it marks the DB row as CANCELLED but
-   does not interrupt the worker process. The worker will still complete the operation and
-   attempt to write SUCCEEDED/FAILED, but the CANCELLED status is already committed and
-   takes precedence in the frontend view.
+   does not interrupt the worker process. An operation that runs units of work of its own
+   reads the mark between two of them and starts no other (``store_evidence_channels``
+   does after every batch it commits); any other runs to its end. When the operation
+   returns, the worker keeps the CANCELLED status and the time of the cancellation, and
+   writes no ``job.succeeded``. An operation that raises after the cancellation still
+   marks the job FAILED, with its error.
 
 .. seealso::
 
