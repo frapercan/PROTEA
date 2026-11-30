@@ -81,6 +81,12 @@ function recorded(value: string | null | undefined): string | null {
   return v === "" ? null : v;
 }
 
+/** `table[key]` when the table itself holds the key: a recorded value is data,
+ *  and "constructor" must not find a function on the prototype. */
+function own<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
 // --- Harness label (earlier generation) ---
 
 /** Each stored harness label, with the catalogue key its words are under. */
@@ -93,7 +99,7 @@ const HARNESS: Record<string, { key: string; className: string }> = {
 export function frameBadge(frame: string | null | undefined, t: Translate): Badge | null {
   const value = recorded(frame);
   if (value === null) return null;
-  const known = HARNESS[value];
+  const known = own(HARNESS, value);
   if (known) {
     return { label: t(`harness.${known.key}.label`), title: t(`harness.${known.key}.title`), className: known.className };
   }
@@ -112,7 +118,8 @@ function shortId(id: string): string {
 
 function readingWords(m: FrameMaterial, t: Translate): string {
   const reading = recorded(m.score_reading) ?? "raw";
-  return reading in READINGS ? t(`frame.reading.${READINGS[reading]}`) : reading;
+  const key = own(READINGS, reading);
+  return key ? t(`frame.reading.${key}`) : reading;
 }
 
 function populationWords(m: FrameMaterial, t: Translate): string {
@@ -124,7 +131,8 @@ function termsWords(m: FrameMaterial, t: Translate): string {
   if (recorded(m.toi_file)) return t("frame.terms.file");
   const rule = recorded(m.toi_rule);
   if (rule === null) return t("frame.notRecorded");
-  return rule in TERMS_RULES ? t(`frame.terms.${TERMS_RULES[rule]}`) : t("frame.terms.rule", { rule });
+  const key = own(TERMS_RULES, rule);
+  return key ? t(`frame.terms.${key}`) : t("frame.terms.rule", { rule });
 }
 
 function capsWords(m: FrameMaterial, t: Translate): string {
@@ -247,8 +255,9 @@ const ROLES: Record<string, string> = { select: AMBER, test: EMERALD, probe: SKY
 export function leakageBadge(role: string | null | undefined, t: Translate): Badge | null {
   const value = recorded(role);
   if (value === null) return null;
-  if (value in ROLES) {
-    return { label: t(`role.${value}.label`), title: t(`role.${value}.title`), className: ROLES[value] };
+  const className = own(ROLES, value);
+  if (className) {
+    return { label: t(`role.${value}.label`), title: t(`role.${value}.title`), className };
   }
   return { label: t("role.other.label", { role: value }), title: t("role.other.title"), className: NEUTRAL };
 }

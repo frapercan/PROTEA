@@ -81,6 +81,12 @@ describe("frameBadge, the harness label an earlier result recorded", () => {
 
   it("shows a label it does not know as recorded", () => {
     expect(frameBadge("weird", t)?.label).toBe("frame weird");
+    // A recorded value is data: a name the prototype holds is not a known label.
+    expect(frameBadge("constructor", t)?.label).toBe("frame constructor");
+    expect(leakageBadge("toString", t)?.label).toBe("role toString");
+    expect(resolvedFrameBadge({ ...MATERIAL, score_reading: "valueOf" }, t)?.label).toBe(
+      "frame: valueOf, every target",
+    );
   });
 });
 
