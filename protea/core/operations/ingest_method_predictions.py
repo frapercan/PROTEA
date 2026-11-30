@@ -76,6 +76,7 @@ from protea.core.contracts.operation import (
     OperationResult,
     ProteaPayload,
 )
+from protea.core.method_runtime.contract import PREDICTION_COLUMNS
 from protea.core.operations._encoder_artifact import resolve_encoder_artifact
 from protea.core.query_population import population_of
 from protea.core.utils import contract_payload, job_id_from_payload
@@ -89,9 +90,10 @@ from protea.infrastructure.orm.models.embedding.embedding_config import (
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
-#: The columns the file must declare, in order. The fourth is redundant for
-#: scoring and load-bearing as a check; see the module docstring.
-TSV_COLUMNS: tuple[str, ...] = ("protein", "go_id", "aspect", "score")
+#: The columns the file must declare, in order: the prediction file of the method
+#: runtime's platform form, which its ``predict`` verb writes. The fourth is redundant
+#: for scoring and load-bearing as a check; see the module docstring.
+TSV_COLUMNS: tuple[str, ...] = PREDICTION_COLUMNS
 
 #: How many rows ride in one INSERT. Rows are streamed rather than read whole:
 #: the long window's dump is 5,295,100 lines and holding it as Python tuples

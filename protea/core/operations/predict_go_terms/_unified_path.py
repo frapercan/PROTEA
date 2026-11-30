@@ -85,6 +85,7 @@ def run_unified_path(
         prediction_dicts=adapter_result.predictions,
         v6_ctx=v6_ctx,
         query_batch=query_batch,
+        neighbourhoods=adapter_result.neighbourhoods,
     )
 
 

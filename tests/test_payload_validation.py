@@ -62,6 +62,7 @@ from protea.core.operations.audit_per_protein_artifacts import (
     AuditPerProteinArtifactsPayload,
 )
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrencePayload
+from protea.core.operations.build_method_bundle import BuildMethodBundlePayload
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsPayload,
@@ -1369,6 +1370,18 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "ontology_snapshot_id": "snap",
         },
         ("image_id",),
+    ),
+    # A bundle's input path is relative and plain: it cannot leave the bundle.
+    (
+        "build_method_bundle",
+        BuildMethodBundlePayload,
+        {
+            "method_code": "term-frequency-lafa-direct-container",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "recipe": {},
+            "inputs": [{"path": "../escape.parquet", "uri": "k", "sha256": "0" * 64, "refs": []}],
+        },
+        ("inputs", 0, "path"),
     ),
 ]
 

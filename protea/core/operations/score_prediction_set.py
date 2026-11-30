@@ -12,7 +12,9 @@ WHAT IT DOES, per protein, in the evaluator's own order:
 1. reads the protein's candidates, cut to a depth when one is named, keeps the
    nearest row per term, and recounts the neighbour aggregates at the cut
    (``_base_frame_recount``), with the votes weighted by distance when the
-   configuration weights them (``_donor_recount``);
+   configuration weights them (``_donor_recount``), the similarity-weighted
+   vote over every neighbour the candidate set recorded for the protein
+   (``_neighbourhood_record``) when its receipt says it records them;
 2. checks that the cut was applied (``_depth_guard``);
 3. drops what the bank denies (``protea.core.denials``), the bank being the
    candidate set's annotation set and the ontology its own;

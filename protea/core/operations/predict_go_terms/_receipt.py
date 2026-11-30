@@ -29,6 +29,7 @@ from protea_method._self_by_sequence import resolve_self_exclusion
 
 from protea.core import denials
 from protea.core.code_revision import code_revision, dependency_revisions
+from protea.core.operations._donor_recount import NEIGHBOURHOODS_RECORDED
 from protea.core.query_population import population_of
 
 if TYPE_CHECKING:
@@ -87,6 +88,11 @@ def run_receipt(
         # Recorded on every receipt: this method honours the bank's denials when
         # it predicts, so the evaluator does not have to (protea.core.denials).
         "denials": {"honoured": True, **denials.POLICY},
+        # Every neighbour the search returns for each query is recorded beside
+        # the candidates (prediction_neighbourhood), whatever the denials drop,
+        # and the similarity-weighted vote divides by that record. Absent on the
+        # sets written before it, whose vote is rebuilt from their candidates.
+        NEIGHBOURHOODS_RECORDED: True,
         "features": [f for f in _FEATURE_FLAGS if getattr(p, f, False)],
     }
     if getattr(p, "query_accessions", None):

@@ -116,6 +116,38 @@ still empty, one of the conditions of the promotion milestone.
    :undoc-members:
    :show-inheritance:
 
+The method interface
+--------------------
+
+ADR-D70 applies a method from one runtime image per revision, through three verbs
+over a bundle registered by sha256 (:doc:`/architecture/method-interface`).
+``protea.core.method_runtime`` is what the image runs and what
+``build_method_bundle`` calls: the contract's version and refusal and the revision
+seal; the methods the runtime declares, with the files each bundle holds; the
+bundle itself (its inputs manifest, ``MANIFEST.json``, ``SHA256SUMS``, the root
+sha256, the verification and the compartment); and the verbs with their entry
+point. Standard library only, so the image needs nothing of the database side.
+
+.. automodule:: protea.core.method_runtime.contract
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.methods
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.bundle
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.verbs
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Retry middleware
 ----------------
 

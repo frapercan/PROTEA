@@ -1,8 +1,9 @@
 Serve Learned-Code Retrieval (novel queries)
 ============================================
 
-The validated k-WTA retrieval encoder (config ``d8979601``) stores
-GO-aligned codes, not a raw PLM vector. Offline those codes were
+The k-WTA retrieval encoder validated for the sealed board (config
+``d8979601``, :doc:`/results`) stores GO-aligned codes, not a raw PLM
+vector. Offline those codes were
 materialised by ``apply_learned_encoder`` over BASE embeddings already
 pre-computed for every pool protein. A NOVEL ``/annotate`` query has no
 pre-computed base embedding, so pinning retrieval to a learned config used
