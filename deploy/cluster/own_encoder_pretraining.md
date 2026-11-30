@@ -124,27 +124,54 @@ release note's count (the log's line `entries 53,625,855; ...`).
 
 ## 4. The cut pilot (one B200)
 
-A slice of 8 shards spread over the sample, nothing written into the cut. The record
+A slice of 16 shards placed by mean length, nothing written into the cut: the first
+shard, the last and six more on a grid even in log length, then eight that each split
+the stretch between two measured slices holding the most projected seconds. The cut's
+rate falls about tenfold between a few hundred and 2,000 to 3,000 residues, which
+slices spaced by shard number miss: the first pilot of this sample (job 3871296, eight
+slices by shard number, seven of them below 1,000 residues) projected 59.3 hours for
+the 1,804 shards written by 05:05 CET on 2026-11-30, which took 79.9. The record
 `$SAMPLE/lexicon/lexico-93k/pilot-<run>.json` holds each slice's sequences and
-residues per second, `projection.hours` and `projection.ranges` (shards grouped in 50
-projected minutes). The photos' cut ran at 62k residues per second at length 640 and
-20.9k at 5,668, so the pilot takes minutes.
+residues per second and its `placement` (the rule that chose it; a refinement also
+names its stretch and the rate the slices before it gave its length),
+`projection.hours` and `projection.ranges` (shards grouped in 50 projected minutes),
+also written as `ranges-<run>.txt`, one `FIRST LAST MINUTES` line per range. At the
+rates lexico-93k's shard records measured, the 16 slices take about 18 minutes, those
+between 1,000 and 4,000 residues 70 to 195 seconds each. The pilot
+stops starting slices past its grid before it would pass the script's `STOP_AFTER`
+(6,600 s) and still writes its record (`stopped_for_time`), so it gets the cut jobs'
+two hours.
 
 ```bash
-sbatch $GPU -c 8 --mem=16G -t 00:30:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
-  $LEX_PT $LEX_SHA lexico-93k $REV pilot 8 50
+sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV pilot 16 50
 ```
 
 ## 5. The full cut (one B200 job per range)
 
-The ranges: `$PY -c 'import json,sys; [print(r["first"], r["last"], r["minutes"]) for r in json.load(open(sys.argv[1]))["projection"]["ranges"]]' $SAMPLE/lexicon/lexico-93k/pilot-<run>.json`.
-One job per range, every one on a B200 (the manifest refuses a cut under two kinds of
-card); a job stops before a shard it could not finish (exit 4): submit the same range
-again and it resumes.
+The ranges are the lines of `$SAMPLE/lexicon/lexico-93k/ranges-<run>.txt`: range i is
+line i + 1, `FIRST LAST MINUTES`. One job per range, every one on a B200 (the manifest
+refuses a cut under two kinds of card); a job stops before a shard it could not finish
+(exit 4): submit the same range again and it resumes.
 
 ```bash
 sbatch $GPU -c 8 --mem=16G -t 02:00:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
   $LEX_PT $LEX_SHA lexico-93k $REV cut FIRST LAST
+```
+
+Between waves, when jobs stop for time or the hours drift from the plan, replan from the
+records (a CPU job of seconds). It projects the shards not written yet through every
+written shard's measured rate and the plan's slices, groups them into new ranges and
+compares each range of the plan with what its written shards took
+(`plan_ranges[].actual_over_projected`, and `plan_actual_over_projected` over all of
+them); it prints the hours left and writes `replan-<run>.json` and `ranges-<run>.txt`
+beside the plan. A shard whose job is still running has no record yet and is planned
+again, so submit the new ranges once the running jobs have ended. A replan's record
+can be the plan of the next one.
+
+```bash
+sbatch -c 1 --mem=2G -t 00:15:00 $JOBS/lexicon_bank.sh $PY $CODE $SAMPLE \
+  $LEX_PT $LEX_SHA lexico-93k $REV replan $SAMPLE/lexicon/lexico-93k/pilot-<run>.json 50
 ```
 
 ## 6. The cut's manifest (one CPU job)

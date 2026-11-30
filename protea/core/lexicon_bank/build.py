@@ -20,11 +20,22 @@ must hash to the sha256 the job names before anything is read.
 
 ``pilot`` measures the cut before a population is cut whole: it cuts a slice of
 about ``PILOT_SLICE_RESIDUES`` residues (every k-th sequence, so still in length
-order) out of shards spread from the first to the last, writes nothing into the
-cut, and records each slice's sequences and residues per second on the card. From
-them it projects every shard's time (the residue rate at the shard's mean length,
-interpolated between the slices in log-log) and groups the shards into ranges of
-at most the minutes a job is given: ``lexicon/<name>/pilot-<run>.json``.
+order) out of shards placed by mean length (``protea.core.lexicon_bank.plan``: the
+first shard, the last and a grid even in log length, then the middles of the
+stretches with the most projected seconds), writes nothing into the cut, and
+records each slice's sequences and residues per second on the card and why it was
+chosen. From them it projects every shard's time (the residue rate at the shard's
+mean length, piecewise linear between the slices in log-log) and groups the shards
+into ranges of at most the minutes a job is given: ``lexicon/<name>/pilot-<run>.json``,
+and the ranges alone, one ``FIRST LAST MINUTES`` line each, in
+``lexicon/<name>/ranges-<run>.txt``.
+
+``replan`` corrects a plan while the cut runs, from the records alone: the shards
+not written yet are projected again through the plan's slices and every written
+shard's measured rate, and grouped into new ranges (``replan-<run>.json`` and its
+``ranges-<run>.txt``); each range of the plan it replaces is compared with what its
+written shards took. It reads no lexicon and writes nothing into the cut. A shard
+whose job is still running has no record yet and is planned again.
 
 ``manifest`` writes ``lexicon/<name>/lexicon-bank.json``: the lexicon (sha256,
 step, themes, columns), the population (the prepare record), the parity record
@@ -43,7 +54,8 @@ import json
 import math
 import sys
 import time
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +66,7 @@ import pyarrow.parquet as pq
 
 from protea.core import file_stage
 from protea.core.file_stage import file_sha256, read_record, write_record
+from protea.core.lexicon_bank import plan as cut_plan
 
 PASSES = ("cut", "mass")
 _SOFTWARE = ("torch", "triton", "numpy", "pyarrow")
@@ -215,15 +228,6 @@ def decode_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
 # Pilot ---------------------------------------------------------------------------
 
 
-def spread(shards: int, count: int) -> list[int]:
-    """``count`` shard numbers spread evenly from the first shard to the last."""
-    if count >= shards:
-        return list(range(shards))
-    if count <= 1:
-        return [shards // 2]
-    return sorted({round(i * (shards - 1) / (count - 1)) for i in range(count)})
-
-
 def _slice(sequences: list[str]) -> list[str]:
     """Every k-th sequence, k chosen so the slice holds about ``PILOT_SLICE_RESIDUES``."""
     residues = sum(len(s) for s in sequences)
@@ -250,59 +254,64 @@ def _measure(ctx: dict[str, Any], shard: int, sequences: list[str]) -> dict[str,
     }
 
 
-def project(
-    shards: list[dict[str, Any]], measured: list[dict[str, Any]], job_minutes: float
-) -> dict[str, Any]:
-    """Every shard's projected seconds and the shards grouped into jobs of ``job_minutes``.
+def _write_ranges(root: Path, run_id: str, ranges: list[dict[str, Any]]) -> dict[str, Any]:
+    """``ranges-<run>.txt``, one ``FIRST LAST MINUTES`` line per range, written whole, then moved."""
+    path = root / f"ranges-{run_id}.txt"
+    partial = path.with_suffix(".partial")
+    partial.write_text(cut_plan.ranges_text(ranges), encoding="utf-8")
+    partial.rename(path)
+    return {"file": path.name, "sha256": file_sha256(path), "ranges": len(ranges)}
 
-    A shard's rate is the residue rate at its mean length, interpolated between the
-    measured slices in log-log and held at the nearest slice's outside them. A range
-    holds consecutive shards whose projected minutes fit ``job_minutes``; a shard that
-    alone needs more is a range of its own.
-    """
-    points = sorted(
-        (math.log(m["mean_length"]), math.log(m["residues_per_second"])) for m in measured
-    )
-    xs, ys = [p[0] for p in points], [p[1] for p in points]
-    seconds = []
-    for shard in shards:
-        length = shard["residues"] / max(shard["rows"], 1)
-        rate = math.exp(float(np.interp(math.log(max(length, 1.0)), xs, ys)))
-        seconds.append(shard["residues"] / rate)
-    ranges: list[dict[str, Any]] = []
-    for shard, cost in zip(shards, seconds, strict=True):
-        if ranges and ranges[-1]["minutes"] + cost / 60 <= job_minutes:
-            ranges[-1]["last"] = shard["shard"]
-            ranges[-1]["minutes"] += cost / 60
-        else:
-            ranges.append({"first": shard["shard"], "last": shard["shard"], "minutes": cost / 60})
-    return {
-        "hours": round(sum(seconds) / 3600, 2),
-        "job_minutes": job_minutes,
-        "shard_seconds": [round(s, 1) for s in seconds],
-        "ranges": [{**r, "minutes": round(r["minutes"], 1)} for r in ranges],
-    }
+
+def _slice_fits(
+    started: float, stop_after: float | None
+) -> Callable[[Sequence[Mapping[str, Any]]], bool]:
+    """Whether one more slice fits: the passes' rule, the slowest slice so far with its margin."""
+
+    def may_start(measured: Sequence[Mapping[str, Any]]) -> bool:
+        slowest = max((float(m["seconds"]) for m in measured), default=0.0)
+        spent = time.monotonic() - started
+        return not stop_after or spent + cut_plan.SLOWEST_MARGIN * slowest <= stop_after
+
+    return may_start
 
 
 def pilot_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
-    """Cut a slice of ``run['shards']`` spread shards, time it and project the whole cut.
+    """Cut slices of ``run['shards']`` shards placed by mean length, time them, project the cut.
 
     ``run`` holds what a cut pass's run holds but the range, plus ``shards`` (how many
-    shards to slice) and ``job_minutes`` (the work one job is given). Nothing is written
-    into the cut: the record is ``lexicon/<name>/pilot-<run>.json``.
+    slices, at least two: the first and the last shard are always among them),
+    ``job_minutes`` (the work one job is given) and an optional ``stop_after`` (seconds:
+    no slice past the grid starts unless it fits). Nothing is written into the cut: the
+    record is ``lexicon/<name>/pilot-<run>.json``, its ranges ``ranges-<run>.txt``.
     """
     started = time.monotonic()
     sha = checked_lexicon(Path(run["lexicon"]), run["lexicon_sha256"])
     shards = read_record(bank / "shards.json")["shards"]
     if not shards:
         raise LexiconBankRefused(f"{bank} holds no shard to measure")
+    if int(run["shards"]) < 2:
+        raise LexiconBankRefused(
+            "a pilot measures the first and the last shard: two slices at least"
+        )
     ctx = _context({**run, "pass": "cut"})
-    chosen = spread(len(shards), int(run["shards"]))
-    _measure(ctx, chosen[0], _shard_rows(bank, chosen[0])[1][:PILOT_WARMUP])
+    first = int(shards[0]["shard"])
+    _measure(ctx, first, _shard_rows(bank, first)[1][:PILOT_WARMUP])
+    may_start = _slice_fits(started, run.get("stop_after"))
     measured = []
-    for shard in chosen:
-        measured.append(_measure(ctx, shard, _slice(_shard_rows(bank, shard)[1])))
-        print(f"{time.strftime('%H:%M:%S')} pilot {json.dumps(measured[-1])}", flush=True)
+    slices = cut_plan.place_slices(
+        shards,
+        int(run["shards"]),
+        lambda shard: _measure(ctx, shard, _slice(_shard_rows(bank, shard)[1])),
+        may_start,
+    )
+    for measurement in slices:
+        measured.append(measurement)
+        print(f"{time.strftime('%H:%M:%S')} pilot {json.dumps(measurement)}", flush=True)
+    wanted = min(int(run["shards"]), len(shards))
+    projection = cut_plan.project(shards, measured, float(run["job_minutes"]))
+    root = lexicon_dir(bank, name)
+    root.mkdir(parents=True, exist_ok=True)
     prepare = read_record(bank / "prepare.json")
     record = {
         "pass": "pilot",
@@ -312,12 +321,86 @@ def pilot_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
         "slice_residues": PILOT_SLICE_RESIDUES,
         "budget": ctx["budget"].__dict__,
         "environment": file_stage.environment(run["device"], _SOFTWARE),
+        "placement": {
+            "slices": int(run["shards"]),
+            "rules": dict(Counter(m["placement"]["rule"] for m in measured)),
+        },
+        "stopped_for_time": len(measured) < wanted and not may_start(measured),
         "measured": measured,
-        "projection": project(shards, measured, float(run["job_minutes"])),
+        "projection": projection,
+        "ranges_file": _write_ranges(root, run["run_id"], projection["ranges"]),
         "seconds": round(time.monotonic() - started),
     }
-    lexicon_dir(bank, name).mkdir(parents=True, exist_ok=True)
-    write_record(lexicon_dir(bank, name) / f"pilot-{run['run_id']}.json", record)
+    write_record(root / f"pilot-{run['run_id']}.json", record)
+    return record
+
+
+# Replan ----------------------------------------------------------------------------
+
+
+def _written(out: Path, shards: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """The records of the shards a pass has written, by shard."""
+    paths = {int(s["shard"]): out / f"shard-{int(s['shard']):05d}.json" for s in shards}
+    return {shard: read_record(path) for shard, path in paths.items() if path.exists()}
+
+
+def _plan_problems(
+    plan: dict[str, Any], sha: str, population: dict[str, Any], shards: int
+) -> list[str]:
+    """Why a record cannot be the plan a replan of this cut replaces."""
+    if plan.get("pass") not in ("pilot", "replan"):
+        return [f"the plan is a {plan.get('pass')!r} record, not a pilot's or a replan's"]
+    problems = []
+    if plan.get("lexicon_sha256") != sha:
+        problems.append("the plan was made with another lexicon")
+    if plan.get("population") != population:
+        problems.append("the plan is another population's")
+    if len(plan["projection"]["shard_seconds"]) != shards:
+        problems.append(
+            f"the plan projects {len(plan['projection']['shard_seconds'])} shards, not {shards}"
+        )
+    return problems
+
+
+def replan_pass(bank: Path, name: str, run: dict[str, Any]) -> dict[str, Any]:
+    """Project and group again the shards the cut has not written, from the records alone.
+
+    ``run`` holds ``plan`` (the path of the pilot or replan record it replaces, made with
+    the lexicon ``lexicon_sha256`` over this population), ``job_minutes`` and ``run_id``.
+    The record is ``lexicon/<name>/replan-<run>.json``, the new ranges ``ranges-<run>.txt``;
+    it carries the plan's slices, so the next replan can replace it in turn.
+    """
+    started = time.monotonic()
+    root = lexicon_dir(bank, name)
+    plan_path = Path(run["plan"])
+    plan = read_record(plan_path)
+    shards = read_record(bank / "shards.json")["shards"]
+    prepare = read_record(bank / "prepare.json")
+    population = {k: prepare[k] for k in ("sequences", "residues", "shards")}
+    problems = _plan_problems(plan, run["lexicon_sha256"], population, len(shards))
+    if problems:
+        raise LexiconBankRefused(f"{plan_path}: " + "; ".join(problems))
+    planned = cut_plan.replan(
+        shards, plan, _written(root / "cut", shards), float(run["job_minutes"])
+    )
+    root.mkdir(parents=True, exist_ok=True)
+    record = {
+        "pass": "replan",
+        "lexicon_sha256": run["lexicon_sha256"],
+        "run_id": run["run_id"],
+        "plan": {
+            "file": plan_path.name,
+            "sha256": file_sha256(plan_path),
+            "pass": plan["pass"],
+            "run_id": plan["run_id"],
+        },
+        "population": population,
+        "measured": plan["measured"],
+        **planned,
+        "ranges_file": _write_ranges(root, run["run_id"], planned["projection"]["ranges"]),
+        "seconds": round(time.monotonic() - started),
+    }
+    write_record(root / f"replan-{run['run_id']}.json", record)
     return record
 
 
@@ -455,6 +538,14 @@ def _parser() -> argparse.ArgumentParser:
     p_pilot.add_argument("--job-minutes", type=float, required=True)
     p_pilot.add_argument("--device", default="cuda")
     p_pilot.add_argument("--run-id", required=True)
+    p_pilot.add_argument("--stop-after", type=int, default=None)
+    p_replan = sub.add_parser("replan")
+    p_replan.add_argument("--bank", type=Path, required=True)
+    p_replan.add_argument("--name", required=True)
+    p_replan.add_argument("--lexicon-sha256", required=True)
+    p_replan.add_argument("--plan", type=Path, required=True)
+    p_replan.add_argument("--job-minutes", type=float, required=True)
+    p_replan.add_argument("--run-id", required=True)
     p_man = sub.add_parser("manifest")
     p_man.add_argument("--bank", type=Path, required=True)
     p_man.add_argument("--name", required=True)
@@ -465,6 +556,48 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _plan_main(args: argparse.Namespace) -> int:
+    """The pilot or the replan; either prints the hours it projects and its ranges' file."""
+    if args.pass_name == "pilot":
+        pilot = {
+            "lexicon": str(args.lexicon),
+            "lexicon_sha256": args.lexicon_sha256,
+            "shards": args.shards,
+            "job_minutes": args.job_minutes,
+            "device": args.device,
+            "run_id": args.run_id,
+            "stop_after": args.stop_after,
+        }
+        record = pilot_pass(args.bank, args.name, pilot)
+        if record["stopped_for_time"]:
+            print(f"stopped for time after {len(record['measured'])} slices")
+        print(f"projected cut: {record['projection']['hours']} hours in", end=" ")
+    else:
+        run = {
+            "plan": str(args.plan),
+            "lexicon_sha256": args.lexicon_sha256,
+            "job_minutes": args.job_minutes,
+            "run_id": args.run_id,
+        }
+        record = replan_pass(args.bank, args.name, run)
+        ratio = record["plan_actual_over_projected"]
+        if ratio is None:
+            print("no shard the plan projects is written yet")
+        else:
+            print(f"the plan's shards written took {ratio} times their projection")
+        print(
+            f"left: {len(record['shards_left'])} of {len(record['projection']['shard_seconds'])}"
+            f" shards, {record['projection']['hours']} hours projected in",
+            end=" ",
+        )
+    ranges = record["ranges_file"]
+    folder = lexicon_dir(args.bank, args.name)
+    print(
+        f"{ranges['ranges']} jobs of at most {args.job_minutes} minutes: {folder / ranges['file']}"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -472,18 +605,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             lexicon = {"sha256": args.lexicon_sha256, "parity": args.parity}
             manifest = manifest_pass(args.bank, args.name, lexicon, args.revision, args.passes)
             return 0 if manifest["status"] == "complete" else 3
-        if args.pass_name == "pilot":
-            pilot = {
-                "lexicon": str(args.lexicon),
-                "lexicon_sha256": args.lexicon_sha256,
-                "shards": args.shards,
-                "job_minutes": args.job_minutes,
-                "device": args.device,
-                "run_id": args.run_id,
-            }
-            projection = pilot_pass(args.bank, args.name, pilot)["projection"]
-            print(f"projected cut: {projection['hours']} hours in {len(projection['ranges'])} jobs")
-            return 0
+        if args.pass_name in ("pilot", "replan"):
+            return _plan_main(args)
         run = {
             "pass": args.pass_name,
             "lexicon": str(args.lexicon),
