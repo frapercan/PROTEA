@@ -40,17 +40,26 @@ describe("the rung manifest", () => {
   });
 
   it("names the rungs the platform declares, in the platform's order", () => {
-    // The platform pins its rung vocabulary to a fixture of the semantic
-    // model's release (tests/fixtures/semantic_model_rungs.json at the
-    // repository root); the manifest must name the same rungs at the same
-    // positions. Skipped when the web app is checked out on its own.
-    const fixture = path.resolve(__dirname, "../../../tests/fixtures/semantic_model_rungs.json");
-    if (!fs.existsSync(fixture)) return;
-    const model = JSON.parse(fs.readFileSync(fixture, "utf8")) as {
-      rungs: Array<{ id: string; ladder_position: string; method_family: string | null }>;
+    // The platform pins its rung vocabulary to its one copy of the semantic
+    // model (protea/core/semantic_model/concepts.json at the repository root,
+    // pinned to a release tag): the rungs are the cards that carry a ladder
+    // order, in that order, and the manifest must name the same rungs at the
+    // same positions. Skipped when the web app is checked out on its own.
+    const copy = path.resolve(__dirname, "../../../protea/core/semantic_model/concepts.json");
+    if (!fs.existsSync(copy)) return;
+    const model = JSON.parse(fs.readFileSync(copy, "utf8")) as {
+      concepts: Array<{
+        id: string;
+        ladder_order?: number;
+        ladder_position?: string;
+        method_family?: string;
+      }>;
     };
+    const modelRungs = model.concepts
+      .filter((card) => card.ladder_order !== undefined)
+      .sort((a, b) => (a.ladder_order ?? 0) - (b.ladder_order ?? 0));
     expect(rungs.map((r) => [r.concept, r.position, r.family])).toEqual(
-      model.rungs.map((r) => [r.id, r.ladder_position, r.method_family]),
+      modelRungs.map((card) => [card.id, card.ladder_position, card.method_family ?? null]),
     );
   });
 

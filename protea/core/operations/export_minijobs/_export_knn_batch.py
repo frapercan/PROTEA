@@ -4,8 +4,8 @@ Implements F-EXPORT-MINIJOB.3.
 
 Receives a per-pair KNN payload dispatched by ``ExportCoordinatorOperation``,
 runs KNN search for (annotation_set_id, embedding_config_id), writes the
-top-k indices/distances/accessions to a temp npz under:
-  ``temp/coordinator/<coordinator_job_id>/knn/<pair_id>.npz``
+top-k indices/distances/accessions to a temp npz under
+``temp/coordinator/<coordinator_job_id>/knn/<pair_id>.npz``,
 then publishes a follow-on message to ``protea.training.features`` so the
 CPU feature-computation minijob can pick it up.
 """
@@ -63,6 +63,7 @@ class ExportKnnBatchOperation:
     """Run KNN for one snapshot pair and write a temp npz shard.
 
     Pipeline:
+
     1. Load all embeddings for ``embedding_config_id`` (disk-cache warm path).
     2. Build per-aspect reference set for ``annotation_set_id``.
     3. Run KNN search (backend selected by ``search_backend``).

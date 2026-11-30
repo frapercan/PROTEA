@@ -1,3 +1,70 @@
+"""Load a GOA release (a GAF file) as an annotation set.
+
+| **How to invoke this:** see *Load GOA annotations* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``AnnotationSet``, ``ProteinGOAnnotation`` (see *Annotation sets* in :doc:`/architecture/data_model`).
+
+Streams a GOA GAF 2.2 file (plain or gzip) and bulk-inserts
+``AnnotationSet`` + ``ProteinGOAnnotation`` rows. Only accessions already
+present in the ``protein`` table are retained; all others are silently
+skipped.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 10 65
+
+   * - Field
+     - Default
+     - Description
+   * - ``ontology_snapshot_id``
+     - *(required)*
+     - UUID of the ``OntologySnapshot`` row these annotations belong to.
+   * - ``gaf_url``
+     - *(required)*
+     - HTTP(S) URL to the GAF file (plain or ``.gz``).
+   * - ``source_version``
+     - *(required)*
+     - Human-readable version label stored in ``AnnotationSet.source_version``.
+   * - ``page_size``
+     - ``10000``
+     - Lines buffered per commit cycle.
+   * - ``timeout_seconds``
+     - ``300``
+     - HTTP stream timeout.
+   * - ``commit_every_page``
+     - ``true``
+     - Commit after each page to bound memory use (recommended for large GAFs).
+   * - ``total_limit``
+     - ``null``
+     - Stop after this many annotation rows (for testing).
+   * - ``enqueue_evaluation_set_against_prior``
+     - ``false``
+     - When the load ends, enqueue a ``generate_evaluation_set`` between the
+       latest prior ``goa`` release and this one, as every load did before
+       the flag existed. Off by default: the universe of ADR-D60 declares
+       every frame with its role and its truth rules, and a frame opened by
+       every load declares neither.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. validate payload; resolve OntologySnapshot and canonical accession set
+   2. create AnnotationSet row (source="goa")
+   3. stream GAF lines:
+      a. skip comment lines (starting with "!")
+      b. parse 15-column tab-separated record
+      c. filter against canonical accessions; skip unknown
+      d. resolve go_term_id from go_id; skip if term unknown in snapshot
+      e. buffer ProteinGOAnnotation rows
+      f. flush + commit every page_size rows
+   4. only with enqueue_evaluation_set_against_prior: enqueue the frame
+      (prior goa release -> this one) as a generate_evaluation_set child job
+   5. emit("load_goa_annotations.done", ...)
+   6. return OperationResult(result={annotation_set_id, inserted, skipped})
+"""
+
 from __future__ import annotations
 
 import time
@@ -18,7 +85,8 @@ from protea.core.contracts.operation import (
     ProteaPayload,
     RetryLaterError,
 )
-from protea.core.operations._donor_admission import channel_source, store_channels
+from protea.core.operations._donor_admission import channel_source
+from protea.core.operations._evidence_channel_store import store_channels
 from protea.core.operations._gaf_header import (
     HeaderUnreadableError,
     assert_not_newer_than_declared,

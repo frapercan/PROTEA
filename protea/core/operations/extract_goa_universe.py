@@ -52,6 +52,79 @@ WHICH ACCESSIONS, EXACTLY. The criterion is four tiers and lives in the payload;
 :mod:`protea.core.operations._universe_sources` holds the evidence sets, the
 measurements behind each inclusion and exclusion, and the Swiss-Prot-from-GAF
 rule. ADR-D49 is the decision record.
+
+| **How to invoke this:** see *Build the protein universe from a GOA release* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``Protein`` (insert only, accession and canonicality; see *Proteins and sequences* in :doc:`/architecture/data_model`).
+| **Decision record:** :doc:`ADR-D49 </adr/D49-corpus-is-four-tiers-of-the-gaf-series>`.
+
+Scans one GOA GAF and makes every accession it admits exist in ``protein`` as an
+**accession-only row**: accession, ``canonical_accession``, ``is_canonical``,
+``isoform_index`` and ``first_admitted_release``, with no sequence and no
+UniProt metadata. It runs BEFORE ``load_goa_annotations`` for the same release
+and on the same cached file, because
+``protein_go_annotation.protein_accession`` is a foreign key and the loader can
+only skip what is not there.
+
+It opens no connection but the one that fetches the GAF. Sequences, audit dates
+and merged accessions are ``resolve_protein_sequences``' job, once, after the
+series. That makes a release pass a pure function of a cached file, and
+therefore safe to re-run.
+
+Admission is four tiers, declared in the payload rather than hardcoded, and the
+evidence sets with the measurement behind each inclusion live in
+``protea/core/operations/_universe_sources.py``. ``NOT``-qualified rows admit:
+a ``NOT`` is curated knowledge and the evaluation propagates it.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 18 57
+
+   * - Field
+     - Default
+     - Description
+   * - ``gaf_url``
+     - *(required)*
+     - HTTP(S) URL to the GAF file (plain or ``.gz``), or a local cache server.
+   * - ``release``
+     - *(required)*
+     - GOA release number, written onto every inserted row as
+       ``protein.first_admitted_release``. Required rather than parsed out of
+       the URL, because a number read from a filename is a guess and this one
+       goes into the corpus.
+   * - ``admit``
+     - ``["truth", "curated_inference", "swissprot_of_release"]``
+     - Which tiers admit a protein. An unknown tier name raises; an empty list
+       raises. See ADR-D49 for what each tier is and what it measured.
+   * - ``timeout_seconds``
+     - ``120``
+     - HTTP stream timeout for the GAF fetch.
+   * - ``dry_run``
+     - ``false``
+     - Scan and report without writing a row.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. validate payload; resolve the evidence codes the requested tiers admit
+   2. stream the GAF with a RAW-COLUMN predicate (0,24% of lines survive it,
+      so building a record first would cost 11,5 min a release instead of 4,4):
+      a. admit if the evidence code is in the tiers' code set
+      b. else reject and COUNT if the code is unknown to the ECO mapping
+      c. else admit if tier swissprot_of_release and the GAF's entry name
+         says the entry is reviewed at this release
+      d. reject rows whose DB Object Type is not a protein, counted apart
+   3. gate the surviving accessions through the UniProtKB accession grammar
+   4. query protein for which of them are already there
+   5. Core-INSERT the absent ones, accession only, committing per chunk
+   6. UPDATE first_admitted_release where it IS NULL or greater (a minimum,
+      so an out-of-order run still leaves the true earliest release)
+   7. emit("extract_goa_universe.done", ...)
+   8. return OperationResult(result={admissible_accessions, missing,
+      proteins_inserted, first_release_written, malformed_accessions,
+      rows_not_a_protein, filas_por_nivel, codigos_desconocidos, ...})
 """
 
 from __future__ import annotations

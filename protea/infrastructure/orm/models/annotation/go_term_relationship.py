@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
@@ -20,9 +20,13 @@ class GOTermRelationship(Base):
     ``child_go_term_id`` → ``parent_go_term_id`` with a given ``relation_type``
     (``is_a``, ``part_of``, ``regulates``, ``negatively_regulates``,
     ``positively_regulates``).
+
+    ``GET /annotations/snapshots/{id}/subgraph`` reads it for its breadth-first ancestor
+    traversal.
     """
 
     __tablename__ = "go_term_relationship"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("ontology_snapshot",)
     __table_args__ = (
         UniqueConstraint(
             "child_go_term_id",

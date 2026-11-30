@@ -22,6 +22,60 @@ which must be a window of LAFA's frame:
 
 It reads labels at t0 and nothing later and fits nothing, so it names no training
 window; the same method over the same window again is a no-op.
+
+Scores every target of a window of LAFA's frame by how often each term is held at t0:
+term frequency, the CAFA Naive, rung 0 of the literature ladder and a native method of
+the explainable-units family. A job on ``protea.training``.
+
+The population counted is the photo's members with an experimental row at the cut
+(``experimental``), or those of them in its Swiss-Prot superset
+(``reviewed_experimental``, LAFA's). Two variants (:mod:`protea.core.term_frequency`):
+
+- ``lafa_direct``, LAFA's literal, as CAFA_forever runs democafa's ``naive.py
+  --n_terms 1500`` on the unpropagated ``train_terms.tsv`` of ``retrieve_terms -sgc
+  'Experimental,IC,TAS'``: the population's direct rows, NOT rows dropped without
+  negating, each id named under t0's own ontology (an alternative id as its primary,
+  an obsolete term as its replacement, a term not alive dropped), one row per protein,
+  term and aspect; ``N_t / D_aspect``, the proteins with a row on the term over the
+  proteins with any row in its aspect (the roots' own counts when all three roots
+  carry rows, a refusal naming the aspects when only some do, where democafa stops);
+  in an aspect with more than 500 terms, every score at or below the 500th largest is
+  zero. Over the roots' counts a term held by more proteins than its root scores above
+  1 in democafa, and the literal writes it as 1: a departure the set's ``branch``
+  (``root_counts``) implies, and one no raw reading sees, since a score at or above 1 is
+  above every threshold of the evaluator's grid (a reading calibrated per cell sees those
+  terms tied at 1). It counts LAFA's population only;
+- ``propagated``, the recipe's variant: every protein's closed state at t0 as LAFA's
+  frame states it (each NOT term of t0 and everything under it out of the direct
+  terms first), ``N_t / N_root`` with ``N_root`` the proteins holding a term in the
+  aspect, roots out, and every term whose four-decimal rendering is at or above the
+  evaluator grid's first element (0.01).
+
+The same vector goes to every target: the window's declared target set when it has
+one (a toy window's sample, or a full window's ``evaluation_targets`` set), which the
+set names as its ``query_set_id``, and otherwise the proteins its truth scores, named
+by their digest. The rows are compact (``prediction_score``, one row per target) and
+every term id is checked against the window's t0 snapshot before one is written
+(``protea.core.method_write.copy_scores``). The count table (every counted term, its
+proteins, its aspect's denominator and its score) goes to the store as the set's
+``evidence_artifact``; the branch taken, the denominators, the cap and the naming
+counts are its ``written_counts``. The same method over the same window again is a
+no-op.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, of LAFA's frame, opening on a loaded full photo.
+   * - ``population``
+     - ``reviewed_experimental`` or ``experimental``.
+   * - ``variant``
+     - ``lafa_direct`` (with ``reviewed_experimental`` only) or ``propagated``.
 """
 
 from __future__ import annotations

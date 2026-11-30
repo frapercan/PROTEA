@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,9 +20,12 @@ class Sequence(Base):
     - Stores raw amino-acid sequence.
     - Deduplicated by sequence_hash (MD5).
     - A Sequence can be referenced by MANY proteins (Sequence.proteins).
+
+    ``sequence_hash`` is the MD5 the rows are deduplicated by.
     """
 
     __tablename__ = "sequence"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("universe_of_a_cut",)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     sequence: Mapped[str] = mapped_column(Text, nullable=False)

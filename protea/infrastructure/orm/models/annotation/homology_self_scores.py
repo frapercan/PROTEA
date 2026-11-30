@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -49,6 +49,7 @@ class HomologySelfScores(Base):
     """The self-alignment bit score of every query of one homology table."""
 
     __tablename__ = "homology_self_scores"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("homology_vote",)
     __table_args__ = (
         CheckConstraint(SHORT_NAME_CHECK, name="ck_homology_self_scores_short_name"),
         CheckConstraint(DESCRIPTIONS_CHECK, name="ck_homology_self_scores_descriptions"),

@@ -12,7 +12,10 @@ from protea.infrastructure.orm.base import Base
 
 
 class SupportEntry(Base):
-    """A thumbs-up + optional comment submitted by a visitor."""
+    """A thumbs-up + optional comment submitted by a visitor.
+
+    Its comment holds at most 500 characters.
+    """
 
     __tablename__ = "support_entry"
     __table_args__ = (

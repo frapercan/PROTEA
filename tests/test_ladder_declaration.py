@@ -1,14 +1,11 @@
 """A reading or a comparison declares its rung of the literature ladder, before the read.
 
-The vocabulary is constant in code and pinned here to a committed fixture of the
-semantic model (``tests/fixtures/semantic_model_rungs.json``): the rung cards that
-carry a ladder order, in that order, with the model's version, the commit it was
-generated from and the sha256 of its ``data/concepts.yaml``. Nothing reads the
+The vocabulary is constant in code and pinned here to the platform's one copy of
+the semantic model (``protea/core/semantic_model``, read through its one reader):
+the rung cards that carry a ladder order, in that order. The copy is pinned to a
+release tag of the model, with the commit the tag named and the sha256 of each
+vendored file (``tests/test_the_semantic_model_is_vendored.py``). Nothing reads the
 model at run time.
-
-The fixture is generated from the model's release ``v0.2.0``
-(``git show v0.2.0:data/concepts.yaml``, the cards with a ``ladder_order`` sorted
-by it), and ``tag`` names it.
 
 Then the declaration itself: unset, a comparison's payload and result are what they
 were; set, the job's result carries it, the paired comparisons' serialiser returns
@@ -18,7 +15,6 @@ do not allow is refused before anything is read.
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from pathlib import Path
@@ -27,6 +23,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from protea.core import semantic_model
 from protea.core.ladder_declaration import (
     ADOPTION_ROLES,
     CHOICE_RUNGS,
@@ -54,7 +51,6 @@ from tests.test_compare_paired_panels import (
     _write_reselection_panel,
 )
 
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "semantic_model_rungs.json"
 
 _IDS = {
     "evaluation_result_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001",
@@ -69,7 +65,18 @@ _PICK = str(uuid.UUID("4b8f0b48-1f0e-4f45-9c43-5d3e21b2a004"))
 
 @pytest.fixture(scope="module")
 def model() -> dict[str, Any]:
-    return json.loads(FIXTURE.read_text())
+    """The rung cards of the vendored model, in ladder order, and its pin record."""
+    rungs = [
+        {
+            "id": rung.id,
+            "ladder_order": rung.ladder_order,
+            "ladder_position": rung.ladder_position,
+            "method_family": rung.method_family,
+            "status": rung.status,
+        }
+        for rung in semantic_model.load().rungs()
+    ]
+    return {"pin": semantic_model.read_pin(), "rungs": rungs}
 
 
 class TestTheVocabularyIsTheModels:
@@ -81,10 +88,11 @@ class TestTheVocabularyIsTheModels:
         assert RUNG_CONCEPTS == tuple(rung["id"] for rung in model["rungs"])
         assert all(rung["status"] == "accepted" for rung in model["rungs"])
 
-    def test_the_fixture_names_what_it_was_generated_from(self, model: dict[str, Any]) -> None:
-        assert model["model"] == "frapercan/protein-function-prediction-semantic-model"
-        assert model["version"] == "0.2.0"
-        assert len(model["commit"]) == 40 and len(model["concepts_sha256"]) == 64
+    def test_the_copy_names_the_release_it_was_vendored_from(self, model: dict[str, Any]) -> None:
+        pin = model["pin"]
+        assert pin.model == "frapercan/protein-function-prediction-semantic-model"
+        assert pin.tag == f"v{pin.version}" and semantic_model.load().version == pin.version
+        assert len(pin.commit) == 40 and len(pin.files[0].sha256) == 64
 
     def test_the_rungs_that_read_a_stack_version_are_rungs_with_a_method(
         self, model: dict[str, Any]

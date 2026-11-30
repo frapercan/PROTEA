@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -40,6 +40,7 @@ class EvaluationOperatingPoint(Base):
     """An evaluation result read at the per-cell thresholds one weights row declares."""
 
     __tablename__ = "evaluation_operating_point"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("operating_point_reading",)
     __table_args__ = (
         UniqueConstraint(
             "evaluation_result_id",

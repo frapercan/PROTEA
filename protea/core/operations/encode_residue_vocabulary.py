@@ -33,6 +33,49 @@ under ``source_embedding_config_id``, and the model that runs is that config's. 
 already holding a row under the target config is skipped, so a corpus run resumes.
 
 It trains nothing. The vocabulary arrives frozen through the artifact store.
+
+Keeps the sparse code of EVERY residue of a corpus under a frozen residue vocabulary
+(ADR-D51). A coordinator on ``protea.embeddings`` resolves the vocabulary artifact,
+creates the target configuration (backend ``residue-vocabulary``, cut taken from the
+artifact's ``training_release``) and fans out ``encode_residue_vocabulary_batch``
+messages to ``protea.embeddings.batch``. Each batch runs Ankh with exact attention, one
+hidden state per selected layer (``embed_batch_per_layer`` in protea-backends), encodes
+every residue with :mod:`protea.core.residue_vocabulary`, puts one compressed shard in the
+artifact store (:mod:`protea.core.residue_code_shards`) and publishes one message to
+``protea.embeddings.write``. There ``store_residue_codes``, on the host that owns the
+database, checks the shard against the message, inserts one ``residue_code`` row per
+sequence and advances the parent job, as ``store_embeddings`` does for
+``compute_embeddings``. :func:`protea.core.residue_codes.load_residue_codes` reads the
+codes back.
+
+**Where the shard goes first.** A node that sets ``operation.residue_shard_spool_dir``
+does not put the shard in the store from the card's loop: the batch writes it to that
+folder on the node's disk (whole, flushed, renamed into place) and publishes its message to
+``upload_residue_shard`` on ``protea.embeddings.upload`` instead, so the card encodes the
+next batch while the shard goes out. On 2026-11-03 the inline put took 35 % of every batch
+of the corpus pass, with the card idle throughout. A batch that finds less than
+``operation.residue_shard_spool_min_free_gib`` free on the spool's file system fails before
+it spends the card, because the spool only grows when nothing uploads it. A node that sets
+no spool keeps the inline put.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``source_embedding_config_id``
+     - The corpus (sequences with an embedding under it) and the model that runs.
+   * - ``vocabulary_artifact_uri`` or ``vocabulary_artifact_path``
+     - Exactly one: the ``residue-vocabulary`` artifact (an ``.npz`` with ``meta_json``).
+   * - ``sequences_per_job``
+     - Sequences per batch message (default 256).
+   * - ``residues_per_call``
+     - Residues per backend call, which bounds the host copy of the states (default 32768).
+   * - ``sequence_id_limit``
+     - Optional cap on the sequences encoded, for trials.
 """
 
 from __future__ import annotations

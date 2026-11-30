@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import (
     Date,
@@ -64,6 +64,7 @@ class SwissProtRelease(Base):
     """
 
     __tablename__ = "swissprot_release"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("target_population",)
     __table_args__ = (
         # One row per archived release. A second is a duplicate by construction.
         UniqueConstraint("release", name="uq_swissprot_release_release"),
@@ -120,6 +121,7 @@ class SwissProtMembership(Base):
     """
 
     __tablename__ = "swissprot_membership"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("target_population",)
 
     release_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

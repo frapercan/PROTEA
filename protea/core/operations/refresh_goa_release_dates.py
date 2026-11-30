@@ -85,7 +85,7 @@ class RefreshGoaReleaseDatesOperation:
     """Refresh ``source_published_at`` on existing ``goa`` AnnotationSets.
 
     Reads the EBI old-UNIPROT listing, extracts ``(version, published_at)``
-    for every ``goa_uniprot_all.gaf.<N>.gz`` row, and ``UPDATE``s the
+    for every ``goa_uniprot_all.gaf.<N>.gz`` row, and updates the
     matching AnnotationSet rows. Rows whose integer version is absent
     from the listing are left untouched (still NULL or whatever the
     prior value was). Rows present in the listing but not in the DB

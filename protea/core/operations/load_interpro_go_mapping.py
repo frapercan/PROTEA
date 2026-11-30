@@ -22,6 +22,60 @@ The pattern is:
 Evidence is implicit (curator-asserted IEA in the consuming pipeline)
 so the ``evidence`` column captures the literal upstream label
 (``"IEA"`` by default) without inventing extra metadata.
+
+| **Tables touched:** writes ``interpro_go_mapping`` (upsert).
+
+Downloads the EBI ``interpro2go`` flat file and upserts
+``(ipr_accession, go_id, source_version)`` rows into the
+``interpro_go_mapping`` table. The operation is idempotent: the unique
+constraint ``uq_interpro_go_mapping_pair`` on ``(ipr_accession, go_id,
+source_version)`` means that re-running for the same release is a no-op.
+
+.. list-table:: Payload fields
+   :header-rows: 1
+   :widths: 30 20 50
+
+   * - Field
+     - Default
+     - Description
+   * - ``source_version``
+     - *(required)*
+     - InterPro release tag stored with every row, e.g.
+       ``"InterPro-104.0"``. Used as the join key by
+       ``predict_go_terms_from_interpro``.
+   * - ``mapping_url``
+     - EBI FTP endpoint
+     - URL of the ``interpro2go`` flat file. Defaults to
+       ``https://ftp.ebi.ac.uk/pub/databases/GO/goa/external2go/interpro2go``.
+   * - ``evidence``
+     - ``"IEA"``
+     - Evidence code stored with each mapping row.
+   * - ``timeout_seconds``
+     - ``120``
+     - HTTP request timeout in seconds.
+   * - ``chunk_size``
+     - ``1000``
+     - Upsert batch size.
+   * - ``published_at``
+     - ``null``
+     - ISO date the mapping file was published. With ``cut_release`` and
+       ``cut_date`` it dates the mapping against the cut it serves.
+   * - ``cut_release``
+     - ``null``
+     - GOA release of the cut the mapping serves.
+   * - ``cut_date``
+     - ``null``
+     - ISO date that GOA release was published.
+
+The three dating fields go together: all three or none. Given, the payload
+refuses a cut after the mark (227) and a mapping published after its cut,
+before anything is downloaded (ADR-D60). Left out, the load runs as before. A
+dated load must also name its file: the default URL serves whatever file is
+current when the job runs, so nothing would tie its bytes to ``published_at``,
+and the payload refuses it.
+
+The result dict reports ``rows_parsed``, ``rows_inserted``, and
+``rows_skipped_duplicate``.
 """
 
 from __future__ import annotations
