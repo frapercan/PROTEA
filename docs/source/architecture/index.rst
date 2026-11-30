@@ -49,6 +49,10 @@ concern and links to the others where they intersect.
    with three verbs (``describe``, ``build``, ``predict``), and each method's bundle
    built by ``build_method_bundle`` into a compartment named by its sha256.
 
+:doc:`own-annotation-ranker`
+   Rung 9 of the literature ladder: gradient-boosted trees that rank a protein's own
+   annotations at a window's start, and their feature table column by column.
+
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite
    repositories, the optional ``agent-farm`` orchestration system, and
@@ -128,6 +132,7 @@ The full ADR index lives at :doc:`/adr/index`.
    benchmark
    scoring
    method-interface
+   own-annotation-ranker
    orchestration
    auth
    export-coordinator
