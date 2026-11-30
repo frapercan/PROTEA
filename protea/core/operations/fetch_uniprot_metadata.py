@@ -1,3 +1,113 @@
+"""Fetch the UniProt entries of the stored proteins as metadata rows.
+
+| **How to invoke this:** see *Fetch UniProt metadata for existing proteins* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``ProteinUniProtMetadata`` (see :doc:`/architecture/data_model`).
+
+Fetches functional annotations from the UniProt REST API in TSV format and
+upserts ``ProteinUniProtMetadata`` rows, one per canonical accession.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 10 65
+
+   * - Field
+     - Default
+     - Description
+   * - ``search_criteria``
+     - *(required)*
+     - Raw UniProt query string.
+   * - ``page_size``
+     - ``500``
+     - Results per TSV page.
+   * - ``total_limit``
+     - ``null``
+     - Stop after this many rows.
+   * - ``timeout_seconds``
+     - ``60``
+     - HTTP timeout per page.
+   * - ``compressed``
+     - ``true``
+     - Request gzip-compressed TSV.
+   * - ``max_retries``
+     - ``6``
+     - Maximum retry attempts.
+   * - ``backoff_base_seconds``
+     - ``0.8``
+     - Backoff base (seconds).
+   * - ``backoff_max_seconds``
+     - ``20.0``
+     - Maximum wait (seconds).
+   * - ``jitter_seconds``
+     - ``0.4``
+     - Jitter added to backoff.
+   * - ``commit_every_page``
+     - ``true``
+     - Commit after each page (reduces memory pressure on large ingests).
+   * - ``update_protein_core``
+     - ``true``
+     - Backfill ``reviewed``, ``organism``, ``gene_name``, ``length`` on
+       existing ``Protein`` rows if those fields are currently ``null``.
+   * - ``user_agent``
+     - *PROTEA/fetch_uniprot_metadata ...*
+     - ``User-Agent`` header.
+
+.. rubric:: TSV field mapping
+
+The operation requests 25 TSV fields from UniProt and maps them to
+``ProteinUniProtMetadata`` columns:
+
+.. list-table::
+   :header-rows: 1
+
+   * - DB column
+     - UniProt TSV header
+   * - ``function_cc``
+     - Function [CC]
+   * - ``catalytic_activity``
+     - Catalytic activity
+   * - ``ec_number``
+     - EC number
+   * - ``pathway``
+     - Pathway
+   * - ``kinetics``
+     - Kinetics
+   * - ``absorption``
+     - Absorption
+   * - ``active_site``
+     - Active site
+   * - ``binding_site``
+     - Binding site
+   * - ``cofactor``
+     - Cofactor
+   * - ``dna_binding``
+     - DNA binding
+   * - ``activity_regulation``
+     - Activity regulation
+   * - ``ph_dependence``
+     - pH dependence
+   * - ``redox_potential``
+     - Redox potential
+   * - ``rhea_id``
+     - Rhea ID
+   * - ``site``
+     - Site
+   * - ``temperature_dependence``
+     - Temperature dependence
+   * - ``keywords``
+     - Keywords
+   * - ``features``
+     - Features
+
+.. rubric:: Isoform scoping
+
+Because ``ProteinUniProtMetadata`` is keyed by ``canonical_accession``, all
+isoforms of a protein share a single metadata record. The canonical accession
+is resolved via ``Protein.parse_isoform(accession)[0]`` for each row in the
+TSV response.
+"""
+
 from __future__ import annotations
 
 import time

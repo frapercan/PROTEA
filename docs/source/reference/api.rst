@@ -1019,7 +1019,7 @@ Common payload examples by operation:
 
 .. seealso::
 
-   - :doc:`/architecture/operations`: every operation referenced in a
+   - :doc:`/reference/components/index`: every operation referenced in a
      payload, with field-level documentation.
    - :doc:`/appendix/howto_guides`: concrete ``curl`` recipes that submit
      each endpoint end-to-end.

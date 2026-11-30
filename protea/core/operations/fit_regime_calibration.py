@@ -24,6 +24,98 @@ later than its start, an input set the leakage guard cannot certify on its windo
 that read a corpus, a donor set or a photo later than its start, a source whose sets
 are not one arm at the fitting windows, a lower level fitted on other windows or under
 another fold assignment.
+
+Fits a regime calibration (rung 7), or one arm's per-cell reading (rung 5: one source,
+``strata: ["cell"]``), on the fitting windows, and registers ``regime_calibration``
+weights. A job on ``protea.training``, of the embedding-reranker family.
+
+Only windows of role ``training`` are read: their groundtruth (the gains of their
+benchmark pairs, the partial-knowledge known terms), their terms of interest and their
+t0 side. Each source's scores on each window's targets are made hierarchy-consistent, kept
+on the window's benchmark pairs (the scoring rows) and, without the known terms, the terms
+outside the terms of interest and the roots, fitted on (the fitting rows). Each row is keyed
+by its calibration stratum (:mod:`protea.core.calibration.calibration_stratum`): the t0
+category by aspect, the source, its channel, its best donor's admission route at the
+window's photo (``no_donor`` for a source without donors) and its identity band (a
+homology vote's best voter from its evidence; a neighbour's closest donor through the
+cut's homology table; a target's placement for a source without donors; a row the
+restoration added takes the donor of the descendant that raised it), as ``strata``
+declares. The fold assignment is drawn by protein group over the instance's photos with
+the declared seed (:mod:`protea.core.calibration.folds`) by every fit and checked against
+the one the store keeps for the instance (named by the seed, the count and the photos'
+manifests): a kept assignment that does not hash to its digest, or whose digest is not
+the fresh draw's, is refused, and so is a photo without a manifest. Every input set is
+certified by the leakage guard on its window, and every row it read beside its method
+(its donor corpus, its donor set's photo, every photo its method pins) is dated by the
+window's start; a source's sets at the fitting windows must be one arm
+(:mod:`protea.core.operating_point.window_fields`); a lower level read through its
+out-of-fold artifact must have been fitted on the same windows under the same
+assignment.
+
+Per source (:mod:`protea.core.calibration.regime`): for each outer fold, the merges are
+chosen by a cross-validation inside the other folds (adjacent bands, then routes, then
+channels, where a pooled isotonic map is no worse out of fold) and a map per final
+stratum fitted on them scores the fold. A stratum without a positive or a negative row
+in some outer fold's training folds (each taken whole: a fold's choice judges the four
+folds its model trains on, the full choice every outer fold's) is then coarsened inside
+its sub-source's cell, in the order of the design's section 3.10: merged with its
+nearest band in the same channel and route (level ``forced_band``), else with every
+stratum of its channel,
+the routes pooled (``forced_route``), else with every stratum of its cell, the channels
+pooled (``forced_channel``), each forced merge logged under its own level apart from the
+Brier merges. Only a cell degenerate as one stratum takes the category step, joining the
+same sub-source's whole cell in another category (no knowledge toward limited; limited
+toward no knowledge, then partial; partial toward limited), and it is refused only when
+no such cell exists in any direction it may take; a fold model that would be trained on no row is refused. The full maps
+take their merges from a cross-validation over every fold. The out-of-fold calibrated scores are restored under each
+window's ancestry, kept as the out-of-fold artifact (``window``, ``accession``, ``aspect``,
+``term``, ``score``, ``fold``, ``source``), rendered and evaluated by the evaluator's own
+code, and pooled per cell into the source's declared threshold.
+
+The document records, per source, the declared block, the stratum tree before and after
+the merges with rows, positives and proteins, the merges with the out-of-fold squared
+errors behind them, the step functions, the Venn-Abers widths, the nested choices, the
+feature coverage per window and the restoration counts; per window, the t0 category's
+disagreement with the evaluator's and the benchmark pairs no source proposes for; and
+each window's information-accretion set. The weights are registered as fitted on the
+latest window's t1 corpus, once per content: the same calibration under another name is
+the row already registered. The fitted method's code is fixed per weights kind with the
+fit's content digest (``regime-calibration-<12 hex>``); it lives at the instance the
+latest window ends at, names the fitting windows (role ``fit``) and pins its weights and
+every lower level it read.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``name``
+     - The weights' name (the fitted method's code is the kind with the content digest).
+   * - ``fitting_windows``
+     - The fitting windows (role ``training``).
+   * - ``sources``
+     - Each source: ``label``, ``kind`` (``own_annotations``, ``homology_vote``,
+       ``nearest_neighbour``, ``prior``, ``own_annotations_ranked``, ``supervised_head``,
+       ``count_map``), ``channel`` and ``fit_inputs`` (``prediction_sets``, one set per
+       fitting window; or ``out_of_fold_weights_id`` with ``label_in_weights``).
+   * - ``strata``
+     - The stratum keys: ``cell`` always, and any of ``source``, ``channel``, ``route``,
+       ``identity_band``.
+   * - ``identity``
+     - ``local`` (MMseqs2's ``fident``) or ``global`` (``nident / max(qlen, slen)``) for
+       the identity band.
+   * - ``calibrator``, ``merge``
+     - ``isotonic``; ``adjacent_out_of_fold_brier``.
+   * - ``folds``
+     - ``count`` (5) and ``seed`` (``ladder-folds-1`` for instance 211).
+   * - ``information_accretion_set_ids``
+     - Per fitting window, the information-accretion set its out-of-fold grid is weighted
+       by: computed on the window's own graph (its pivot) from a corpus dated at or
+       before its start, or refused. The document records each set, and two candidates of
+       a choice are comparable only under the same sets.
 """
 
 from __future__ import annotations

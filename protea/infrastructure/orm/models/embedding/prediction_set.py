@@ -41,6 +41,10 @@ class PredictionSet(Base):
     is not a vote over one embedding, and ``method_id`` is NULL for every set
     written before methods had rows of their own. A set with neither names no
     producer and is refused by ``ck_prediction_set_has_a_producer``.
+
+    It references the ``OntologySnapshot`` used too, and the ``QuerySet`` when the predictions
+    were run from a FASTA upload. Every set written before the method tables has a
+    configuration and no method.
     """
 
     __tablename__ = "prediction_set"

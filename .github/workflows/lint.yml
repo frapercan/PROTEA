@@ -80,6 +80,16 @@ jobs:
       - name: OpenAPI cross-reference check (DS.3)
         run: python scripts/check_openapi_refs.py
 
+      # The platform's one copy of the semantic model, offline: each vendored file
+      # hashes to its pin record and the tag names the version the concepts declare.
+      - name: semantic model copy matches its pin
+        run: poetry run python scripts/sync_semantic_model.py --check
+
+      # WP-S2: every operation and every table declares the concept it implements,
+      # each a concept of the pinned model, or waits in the allowance; prints coverage.
+      - name: every piece declares its concept
+        run: poetry run python scripts/check_concept_declarations.py
+
       # Cada conjunto declarado, descrito y verificable. EN MODO INFORME: los
       # seis fallan al menos un criterio hoy, asi que bloquear ahora pararia
       # todo cambio no relacionado hasta que aterrice una docena de

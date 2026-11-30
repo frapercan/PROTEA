@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -41,6 +41,7 @@ class ReferenceReproduction(Base):
     """A verified comparison between one window and one external reference."""
 
     __tablename__ = "reference_reproduction"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("window_truth",)
     __table_args__ = (
         # The window, the reference and the reference's bytes. See the module
         # docstring: a regenerated contract is a new claim, not an update.

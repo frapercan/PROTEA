@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -48,6 +49,7 @@ class ExplorationLink(Base):
     """
 
     __tablename__ = "exploration_link"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("exploration",)
     __table_args__ = (
         CheckConstraint(check_in("role", LINK_ROLES), name="ck_exploration_link_role"),
         CheckConstraint(_exactly_one(LINK_TARGETS), name="ck_exploration_link_one_target"),

@@ -56,6 +56,65 @@ Out of scope (see IP.4 plan-first sub-plan):
 * Score blending across PredictionSets (T-RES.3 ensemble router).
 * Ancestor / aspect propagation (the caller is expected to enable
   the existing post-process pipeline if needed).
+
+| **Tables touched:** writes one ``PredictionSet`` row and ``GOPrediction`` rows.
+
+A parallel-signal GO term predictor (IP.4b). Given a set of query proteins
+whose ``InterProAnnotation`` rows are already in the DB, the operation:
+
+1. Joins each protein's distinct InterPro accessions against
+   ``interpro_go_mapping`` at the requested ``source_version``.
+2. Resolves GO IDs against the target ``OntologySnapshot``.
+3. Aggregates per-protein votes: N distinct InterPro entries on the same
+   protein mapping to the same GO term yield a vote count of N, with
+   ``distance = 1.0 / N`` (matching the KNN convention).
+4. Persists the result as a new ``PredictionSet`` tagged
+   ``meta["algorithm"] = "interpro_propagation"``.
+
+The operation is single-stage (no batch fan-out): the three-table join is
+a cheap index scan and the per-protein InterPro hit count is O(10-100).
+
+.. list-table:: Payload fields
+   :header-rows: 1
+   :widths: 30 20 50
+
+   * - Field
+     - Default
+     - Description
+   * - ``embedding_config_id``
+     - *(required)*
+     - UUID of the ``EmbeddingConfig`` used as the trace pointer for
+       the new ``PredictionSet``. The model is not re-run; this field
+       satisfies the NOT NULL FK on the table.
+   * - ``annotation_set_id``
+     - *(required)*
+     - UUID of the ``AnnotationSet`` that acts as the trace pointer
+       for the new ``PredictionSet``.
+   * - ``ontology_snapshot_id``
+     - *(required)*
+     - UUID of the ``OntologySnapshot`` used to resolve GO IDs.
+   * - ``source_version``
+     - *(required)*
+     - InterPro2GO mapping release tag (must match a previously loaded
+       ``load_interpro_go_mapping`` run, e.g. ``"InterPro-104.0"``).
+   * - ``query_set_id``
+     - ``null``
+     - UUID of a ``QuerySet``. At least one of ``query_set_id`` /
+       ``query_accessions`` is required; both may be set (union used).
+   * - ``query_accessions``
+     - ``null``
+     - Explicit list of UniProt accessions.
+   * - ``ipr_release_floor``
+     - ``null``
+     - If set, only ``InterProAnnotation`` rows whose ``ipr_release``
+       is at or above this floor contribute to the join.
+   * - ``chunk_size``
+     - ``1000``
+     - Accession batch size for the three-table join.
+
+The result dict reports ``prediction_set_id``, ``proteins_with_ipr``,
+``proteins_with_predictions``, ``candidate_pairs``, and
+``predictions_inserted``.
 """
 
 from __future__ import annotations

@@ -1,3 +1,94 @@
+"""Fetch protein sequences from UniProt and store them, one row per distinct sequence.
+
+| **How to invoke this:** see *Submit a job via the API* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``Protein`` and ``Sequence`` (see :doc:`/architecture/data_model`).
+
+Fetches protein sequences from the UniProt REST API in FASTA format and
+upserts them into the ``protein`` and ``sequence`` tables.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 10 65
+
+   * - Field
+     - Default
+     - Description
+   * - ``search_criteria``
+     - *(required)*
+     - Raw UniProt query string. Example: ``reviewed:true AND organism_id:9606``
+   * - ``page_size``
+     - ``500``
+     - Results per page (1 or more). Larger values reduce round-trips.
+   * - ``total_limit``
+     - ``null``
+     - Stop after this many records (useful for testing).
+   * - ``timeout_seconds``
+     - ``60``
+     - HTTP request timeout per page.
+   * - ``include_isoforms``
+     - ``true``
+     - Append ``includeIsoform=true`` to the UniProt query.
+   * - ``compressed``
+     - ``false``
+     - Request gzip-compressed responses.
+   * - ``max_retries``
+     - ``6``
+     - Maximum retry attempts per page before raising.
+   * - ``backoff_base_seconds``
+     - ``0.8``
+     - Exponential backoff base (seconds).
+   * - ``backoff_max_seconds``
+     - ``20.0``
+     - Maximum wait between retries (seconds).
+   * - ``jitter_seconds``
+     - ``0.4``
+     - Random jitter added to each backoff wait.
+   * - ``user_agent``
+     - *PROTEA/insert_proteins ...*
+     - ``User-Agent`` header sent to UniProt.
+
+.. rubric:: Execution flow
+
+.. code-block:: text
+
+   1. validate payload (Pydantic)
+   2. for each FASTA page from UniProt:
+      a. parse FASTA → list of records (accession, sequence, metadata)
+      b. compute MD5 hash per sequence
+      c. bulk-load existing Sequence rows by hash (chunks of 5 000)
+      d. INSERT missing Sequence rows → obtain IDs
+      e. bulk-load existing Protein rows by accession (chunks of 5 000)
+      f. INSERT new Protein rows / conservative UPDATE existing rows
+      g. session.flush(): no commit per page (commit on job success)
+      h. emit("insert_proteins.page_done", ...)
+   3. if total_limit reached → emit warning + break
+   4. emit("insert_proteins.done", ...)
+   5. return OperationResult(result={counts and timing})
+
+.. rubric:: Sequence deduplication
+
+``Sequence`` rows are keyed by ``sequence_hash`` (MD5 of the amino-acid
+string). Many ``Protein`` rows can point to the same ``Sequence`` row;
+``sequence_id`` is deliberately non-unique. This eliminates redundant storage
+for identical sequences across species or isoforms.
+
+.. rubric:: Conservative protein update
+
+For proteins that already exist, ``insert_proteins`` applies a
+*fill-in-blanks* policy: it only overwrites a field if the current DB value
+is ``None`` or empty. Existing non-null values are never overwritten. This
+prevents a re-ingestion from degrading data that was enriched by a later step.
+
+.. rubric:: Isoform handling
+
+Accessions of the form ``<canonical>-<n>`` are parsed by
+``Protein.parse_isoform()``. Both the isoform accession and the canonical
+accession are stored. ``is_canonical = False`` for isoforms;
+``isoform_index`` stores the numeric suffix.
+"""
+
 from __future__ import annotations
 
 import time
