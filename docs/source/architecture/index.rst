@@ -60,13 +60,18 @@ concern and links to the others where they intersect.
    semantics, accepted search backends (numpy/faiss/torch), and
    ``annotation_set_id`` auto-derivation.
 
+:doc:`decisions-in-force`
+   Every decision record that binds PROTEA today, one sentence each, grouped
+   by theme as in the register, in the words of the semantic model.
+
 Architecture Decision Records
 -----------------------------
 
 The pages above describe **what** the architecture looks like today. The
 :doc:`/adr/index` records explain **why** each major decision was taken:
 the constraint, the rejected alternatives, and the trade-off that closed
-the question.
+the question. :doc:`decisions-in-force` states the records in force in one
+sentence each, and the register keeps the others under History.
 
 .. list-table::
    :header-rows: 1
@@ -113,4 +118,5 @@ The full ADR index lives at :doc:`/adr/index`.
    orchestration
    auth
    export-coordinator
+   decisions-in-force
    /adr/index

@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import tempfile
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from protea.core.operations._paired_panels_artifact import (
     GRID_FILENAME,
     LEGACY_FILENAME,
     NAMESPACE_TO_CAFA,
+    VARIANT_ESTIMATORS,
     GridMeta,
     PanelComparabilityError,
     SettingGrid,
@@ -43,6 +45,14 @@ from protea.core.operations._paired_panels_artifact import (
     resolve_setting_file,
 )
 from protea.core.operations._paired_panels_stratum import Restriction
+
+# The verdict and the tally live beside the panel; re-exported, since readers of
+# the tally (the graph's edges) import it from here.
+from protea.core.operations._paired_panels_verdict import (  # noqa: F401
+    TALLY_KEYS,
+    tally,
+    verdict_for,
+)
 from protea.core.operations._run_cafa_helpers import eval_artifact_key
 
 # The exact-path control. ``_micro`` is the function behind every published
@@ -89,11 +99,29 @@ class PanelConfig:
     #: beside an index: the two cannot then disagree, and every consumer of it
     #: below needs the index and not the word.
     tau_index: int | None = None
+    #: Each panel's ``(arm, baseline)`` columns when each arm is read at its own
+    #: declared threshold, in place of :attr:`tau_index`.
+    declared: Mapping[str, tuple[int, int]] | None = None
+    #: ``per_panel`` resamples each panel alone; ``simultaneous`` shares one stream.
+    family: str = "per_panel"
 
     @property
     def operating_point(self) -> str:
-        """The vocabulary word for what :attr:`tau_index` says, never stored twice."""
-        return boot.RESELECTED_PER_RESAMPLE if self.tau_index is None else boot.FIXED
+        """The vocabulary word for what the columns say, never stored twice."""
+        if self.tau_index is None and self.declared is None:
+            return boot.RESELECTED_PER_RESAMPLE
+        return boot.FIXED
+
+    def taus(self, key: str) -> tuple[int | None, int | None]:
+        """The columns panel ``key`` is read at, ``(arm, baseline)``."""
+        if self.declared is None:
+            return self.tau_index, self.tau_index
+        if key not in self.declared:
+            raise PanelComparabilityError(
+                f"panel {key} has artefacts on both sides and no declared threshold on one of "
+                "them; a panel is read at the threshold each arm declared for it"
+            )
+        return self.declared[key]
 
 
 @dataclass
@@ -114,11 +142,19 @@ class Side:
         grid = self.grids.get(setting)
         return None if grid is None else grid.panels.get(namespace)
 
-    def stored_metric(self, setting: str, aspect: str) -> float | None:
-        """The published cell for this panel, when the result row carries one."""
+    def stored_cell(self, setting: str, aspect: str) -> dict[str, Any]:
+        """The cell the result row published for this panel; empty when it published none."""
         blob = self.provenance.get("results") or {}
-        cell = (blob.get(setting) or {}).get(aspect) or {}
-        value = cell.get("f_micro_w")
+        return (blob.get(setting) or {}).get(aspect) or {}
+
+    def stored_metric(self, setting: str, aspect: str) -> float | None:
+        """The published value of the estimator this side's grid composes, if any.
+
+        Keyed by the variant read (:data:`VARIANT_ESTIMATORS`). Reading ``f_micro_w``
+        for both variants set an unweighted maximum against a weighted cell.
+        """
+        metric = VARIANT_ESTIMATORS[self.grids[setting].variant]
+        value = self.stored_cell(setting, aspect).get(metric)
         return None if value is None else float(value)
 
 
@@ -147,20 +183,20 @@ def resolve_tau_index(
     return meta.tau_index(float(declared_tau or 0.0))
 
 
-def _fetch_from_store(result_id: str, settings: tuple[str, ...], root: Path) -> None:
-    """Pull the grid file, and the legacy one only when there is no grid file.
+def _fetch_from_store(
+    store: Any, result_id: str, settings: tuple[str, ...], root: Path
+) -> list[str]:
+    """Pull each setting's grid file from ``store``, and the legacy one only without it.
 
-    The legacy table is fetched so a refusal can read "found the single-threshold
+    Returns the settings a file was found for, in ``settings``' order. The
+    legacy table is fetched so a refusal can read "found the single-threshold
     table" rather than "found nothing", which are different problems with
     different fixes. It is fetched second and only on that path: every
     evaluation result in the store has one, and downloading it beside a grid
     file that supersedes it is a transfer per setting per run to support a
     refusal that cannot be raised.
     """
-    from protea.infrastructure.settings import load_settings
-    from protea.infrastructure.storage.factory import get_artifact_store
-
-    store = get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
+    found: list[str] = []
     for setting in settings:
         for name in (GRID_FILENAME, LEGACY_FILENAME):
             key = eval_artifact_key(uuid.UUID(result_id), f"{setting}/{name}")
@@ -169,7 +205,9 @@ def _fetch_from_store(result_id: str, settings: tuple[str, ...], root: Path) -> 
             target = root / setting
             target.mkdir(parents=True, exist_ok=True)
             (target / name).write_bytes(store.get(key))
+            found.append(setting)
             break
+    return found
 
 
 def load_side(
@@ -178,8 +216,14 @@ def load_side(
     provenance: dict[str, Any],
     stack: contextlib.ExitStack,
     spec: tuple[tuple[str, ...], str],
+    *,
+    accept_flat_grid: bool = False,
 ) -> Side:
-    """Resolve where one arm's bytes are, then read and gate every setting."""
+    """Resolve where one arm's bytes are, then read and gate every setting.
+
+    ``accept_flat_grid`` is passed to :func:`load_setting_grid`. Only
+    ``compare_paired_panels`` passes it, and it decides what a flat side is read for.
+    """
     settings, variant = spec
     if local_root:
         root = Path(local_root)
@@ -191,8 +235,12 @@ def load_side(
                 "indistinguishable from a comparison whose artefacts were never produced."
             )
     else:
+        from protea.infrastructure.settings import load_settings
+        from protea.infrastructure.storage.factory import get_artifact_store
+
         root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="protea_panels_")))
-        _fetch_from_store(result_id, settings, root)
+        store = get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
+        _fetch_from_store(store, result_id, settings, root)
     grids: dict[str, SettingGrid] = {}
     for setting in settings:
         path = resolve_setting_file(root, setting, result_id=result_id)
@@ -200,7 +248,9 @@ def load_side(
             continue
         meta = read_grid_metadata(path, setting, result_id=result_id)
         require_variant(meta, variant, result_id=result_id)
-        grids[setting] = load_setting_grid(path, meta, variant=variant, result_id=result_id)
+        grids[setting] = load_setting_grid(
+            path, meta, variant=variant, result_id=result_id, accept_flat_grid=accept_flat_grid
+        )
     if not grids:
         raise ThresholdGridUnavailableError(
             f"evaluation result {result_id}: no {GRID_FILENAME} was found for any of the "
@@ -332,8 +382,10 @@ def exact_path_control(arrays: boot.PanelArrays, op: boot.OperatingPoint) -> Non
         )
 
 
-def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None:
-    """Do these components describe the run that published that cell.
+def estimator_parity(
+    curve_own: np.ndarray, stored: float | None, metric: str = "f_micro_w"
+) -> bool | None:
+    """Do these components describe the run that published that cell (``metric``).
 
     Always against the MAXIMUM over the grid, whatever operating point the
     caller declared for the comparison itself. The stored cell is an Fmax
@@ -347,7 +399,8 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
     keeps the control answering its own question rather than a new one.
 
     ``None`` when the result row carries no cell for this panel, which is a
-    third state and not a pass: nothing was checked.
+    third state and not a pass: nothing was checked. A flat side's panel that
+    predicts anything never reaches it (``_paired_panels_flat`` refuses it).
 
     ALWAYS OVER THE WHOLE PANEL, never over a stratum. The stored cell was
     published over the whole population, so recomposing a restricted population
@@ -365,7 +418,7 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
     if abs(published.value - stored) > STORED_PARITY_ATOL:
         raise PanelComparabilityError(
             f"recomposing the panel from the grid artefact gives {published.value:.6f} at "
-            f"its best threshold, where the evaluation result stores {stored:.4f}. The "
+            f"its best threshold, where the evaluation result stores {metric} {stored:.4f}. The "
             "components and the published number do not describe the same run; refusing "
             "before any resampling, because this is the guard whose absence let a "
             "wrong-tau slice sit unnoticed."
@@ -376,12 +429,12 @@ def estimator_parity(curve_own: np.ndarray, stored: float | None) -> bool | None
 def arm_block(
     shared: boot.PanelArrays,
     own: boot.PanelArrays,
-    meta: GridMeta,
+    grid: SettingGrid,
     stored: float | None,
     tau_index: int | None,
     parity_from: boot.PanelArrays | None = None,
 ) -> tuple[boot.OperatingPoint, dict[str, Any]]:
-    """One arm's numbers, on the paired population and on its own.
+    """One arm's numbers, on the paired population and on its own, from its setting's ``grid``.
 
     Both are carried because the delta is defined on the intersection while the
     published marginal is over each system's own coverage. Printing only the
@@ -403,17 +456,17 @@ def arm_block(
     exact_path_control(shared, op_shared)
     exact_path_control(own, op_own)
     curve_parity = curve_own if parity_from is None else boot.panel_curve(parity_from)
-    parity = estimator_parity(curve_parity, stored)
+    parity = estimator_parity(curve_parity, stored, VARIANT_ESTIMATORS[grid.variant])
     scored = int(np.count_nonzero(shared.pred[:, op_shared.tau_index] > 0.0))
     scored_own = int(np.count_nonzero(own.pred[:, op_own.tau_index] > 0.0))
     return op_shared, {
         "estimate": float(op_shared.value),
-        "tau": float(meta.tau_grid[op_shared.tau_index]),
+        "tau": float(grid.meta.tau_grid[op_shared.tau_index]),
         "tau_index": op_shared.tau_index,
         "tau_star_tied": op_shared.tied,
         "n_tau_at_max": op_shared.n_tau_at_max,
         "estimate_own_population": float(op_own.value),
-        "tau_own_population": float(meta.tau_grid[op_own.tau_index]),
+        "tau_own_population": float(grid.meta.tau_grid[op_own.tau_index]),
         "n_own": own.n,
         # The rows of the artefact ARE the proteins cafaeval scored, so the
         # coverage that sits beside every published cell is recoverable here
@@ -429,8 +482,6 @@ def arm_block(
         "estimator_parity_checked": parity,
         "silent": bool(float(shared.pred.sum()) == 0.0),
     }
-
-
 
 
 def empty_panel(stats: dict[str, Any], reason: str, status: str) -> dict[str, Any]:
@@ -495,28 +546,18 @@ def _diagnostics(
     }
 
 
-def resample(
-    a: boot.PanelArrays,
-    b: boot.PanelArrays,
+def resampled_block(
+    draws: boot.Draws,
+    interval: boot.Interval,
     cfg: PanelConfig,
     ops: tuple[boot.OperatingPoint, boot.OperatingPoint],
-    panel_index: int,
 ) -> dict[str, Any]:
-    """The bootstrap, the interval and the MDE for one aligned panel.
+    """What a resampled panel reports: its delta, interval, detectable effect and diagnostics.
 
-    The seed is spawned from the panel's canonical index rather than taken in
-    sequence, so a run over three panels and a run over nine give the same
-    numbers for the panels they share, whatever order they were requested in.
+    One shape for both families, so a reader of a panel never asks how it was
+    resampled; the simultaneous family adds its bounds' Monte Carlo errors.
     """
     delta = float(ops[0].value - ops[1].value)
-    seed = np.random.SeedSequence(cfg.seed, spawn_key=(panel_index,))
-    draws = boot.paired_bootstrap(
-        a, b, n_resamples=cfg.n_resamples, seed=seed, tau_index=cfg.tau_index
-    )
-    jack = boot.jackknife_deltas(a, b, tau_index=cfg.tau_index)
-    interval = boot.build_interval(
-        draws.deltas, delta, jack, alpha=cfg.alpha, force_percentile=cfg.force_percentile
-    )
     mde = boot.minimum_detectable_effect(draws.deltas, delta, interval, power=cfg.power)
     return {
         "delta": delta,
@@ -531,57 +572,31 @@ def resample(
     }
 
 
-def verdict_for(panel: dict[str, Any]) -> tuple[str, str]:
-    """``(status, verdict)`` from what the interval and the MDE actually say.
+def resample(
+    a: boot.PanelArrays,
+    b: boot.PanelArrays,
+    cfg: PanelConfig,
+    ops: tuple[boot.OperatingPoint, boot.OperatingPoint],
+    panel_index: int,
+    taus: boot.TauIndex = None,
+) -> dict[str, Any]:
+    """The bootstrap, the interval and the MDE for one aligned panel, resampled alone.
 
-    **A null is read against the effect the caller came to detect, never against
-    the observed difference.** The earlier rule compared the MDE to
-    ``abs(delta)``, and that comparison can never fire: the MDE is built from
-    the same bootstrap distribution as the interval, at power 0.80, so it is
-    always about 1.43 times the half-width, while an interval covering zero
-    forces ``abs(delta)`` to be at most the half-width. Measured over 2,000
-    random panels the branch fired 0 times, so every null the campaign could
-    ever produce was stamped "could not have resolved anything", which is the
-    exact misreading the requirement exists to prevent, pointing the other way.
-    It is also the wrong comparison on its own terms: an effect is worth
-    detecting or not for reasons outside this run, so the threshold is a payload
-    field and not a function of the answer.
-
-    Three readings of an interval that covers zero, and they are different
-    facts:
-
-    ``null_with_power``   the comparison could have resolved an effect the size
-                          the caller declared, and did not find one. That is
-                          evidence of sameness, bounded by the MDE.
-    ``underpowered``      the smallest effect this comparison could have found
-                          is larger than the one the caller cares about. The
-                          null says nothing about the two systems.
-    ``null_unread``       no effect of interest was declared, so the null cannot
-                          be read at all. The MDE is reported and the caller is
-                          told what to declare; guessing a threshold here would
-                          be this operation inventing the campaign's standard.
-
-    A panel below the population floor is forced to ``not_resolved`` even when
-    its interval excludes zero: an interval from a handful of units has coverage
-    the bootstrap cannot vouch for, and reporting a win from one is how a
-    fluctuation becomes a published finding. A degenerate resample distribution
-    is never a win either, whatever its zero-width interval appears to exclude.
+    The seed is spawned from the panel's canonical index rather than taken in
+    sequence, so a run over three panels and a run over nine give the same
+    numbers for the panels they share, whatever order they were requested in.
+    ``taus`` are the panel's columns (:meth:`PanelConfig.taus`); None reads
+    ``cfg.tau_index`` for both arms.
     """
-    mde = panel["minimum_detectable_effect"]
-    effect = panel.get("effect_of_interest")
-    if panel["interval_method"] == boot.DEGENERATE:
-        return "unresolvable", "not_resolved"
-    if not panel["reportable"]:
-        return "underpowered", "not_resolved"
-    if panel["excludes_zero"]:
-        return "ok", ("a_greater" if panel["delta"] > 0 else "b_greater")
-    if mde is None:
-        return "unresolvable", "not_resolved"
-    if effect is None:
-        return "null_unread", "not_resolved"
-    if mde <= effect:
-        return "null_with_power", "not_resolved"
-    return "underpowered", "not_resolved"
+    columns = (cfg.tau_index, cfg.tau_index) if taus is None else taus
+    delta = float(ops[0].value - ops[1].value)
+    seed = np.random.SeedSequence(cfg.seed, spawn_key=(panel_index,))
+    draws = boot.paired_bootstrap(a, b, n_resamples=cfg.n_resamples, seed=seed, tau_index=columns)
+    jack = boot.jackknife_deltas(a, b, tau_index=columns)
+    interval = boot.build_interval(
+        draws.deltas, delta, jack, alpha=cfg.alpha, force_percentile=cfg.force_percentile
+    )
+    return resampled_block(draws, interval, cfg, ops)
 
 
 def absent_stats(rule: tuple[str, float]) -> dict[str, Any]:
@@ -591,7 +606,7 @@ def absent_stats(rule: tuple[str, float]) -> dict[str, Any]:
 def _arms(
     sides: tuple[Side, Side], key: str, aligned: tuple[boot.PanelArrays, boot.PanelArrays],
     raw: tuple[boot.PanelArrays, boot.PanelArrays],
-    tau_index: int | None,
+    taus: tuple[int | None, int | None],
     whole: tuple[boot.PanelArrays, boot.PanelArrays] | None = None,
 ) -> tuple[tuple[boot.OperatingPoint, boot.OperatingPoint], dict[str, Any], dict[str, Any]]:
     """Both arms' blocks. ``whole`` is the unrestricted pair, when there is one.
@@ -604,17 +619,17 @@ def _arms(
     op_a, block_a = arm_block(
         aligned[0],
         raw[0],
-        sides[0].grids[setting].meta,
+        sides[0].grids[setting],
         sides[0].stored_metric(setting, aspect),
-        tau_index,
+        taus[0],
         None if whole is None else whole[0],
     )
     op_b, block_b = arm_block(
         aligned[1],
         raw[1],
-        sides[1].grids[setting].meta,
+        sides[1].grids[setting],
         sides[1].stored_metric(setting, aspect),
-        tau_index,
+        taus[1],
         None if whole is None else whole[1],
     )
     return (op_a, op_b), block_a, block_b
@@ -690,18 +705,30 @@ def _below_floor(
     }
 
 
-def panel_result(
+@dataclass(frozen=True)
+class PreparedPanel:
+    """A paired panel with its arms read, before it is resampled."""
+
+    key: str
+    stats: dict[str, Any]
+    arms: tuple[boot.PanelArrays, boot.PanelArrays]
+    ops: tuple[boot.OperatingPoint, boot.OperatingPoint]
+    blocks: tuple[dict[str, Any], dict[str, Any]]
+    arm_silent: str | None
+    taus: tuple[int | None, int | None]
+
+
+def prepare_panel(
     sides: tuple[Side, Side],
     key: str,
     cfg: PanelConfig,
-    index: int,
     rule: tuple[str, float],
     narrow: Restriction | None = None,
-) -> dict[str, Any]:
-    """One panel's whole answer, including the answers that are refusals to answer.
+) -> PreparedPanel | dict[str, Any]:
+    """A panel up to its resample, or its finished answer when it cannot be resampled.
 
-    ``narrow`` restricts the paired population to one stratum and carries the
-    name that restriction is reported under. ``None`` is the whole panel.
+    The finished answers are the refusals to answer: an absent artefact, an
+    empty stratum, a refused population, a panel below the bootstrap floor.
     """
     reported = narrow.label if narrow else key
     raw = _raw_pair(sides, key, narrow)
@@ -720,24 +747,32 @@ def panel_result(
             f"{a.n} and {b.n}; the number and the population it is over have come apart"
         )
     assert_same_ground_truth(a, b, reported)
-    ops, block_a, block_b = _arms(sides, key, (a, b), (raw_a, raw_b), cfg.tau_index, whole)
+    taus = cfg.taus(key)
+    ops, block_a, block_b = _arms(sides, key, (a, b), (raw_a, raw_b), taus, whole)
     delta = float(ops[0].value - ops[1].value)
     silent = [n for n, blk in (("A", block_a), ("B", block_b)) if blk["silent"]]
     arm_silent = silent[0] if len(silent) == 1 else None
     if a.n < 2:
         return _below_floor(stats, block_a, block_b, delta, arm_silent)
+    return PreparedPanel(reported, stats, (a, b), ops, (block_a, block_b), arm_silent, taus)
+
+
+def finish_panel(
+    prepared: PreparedPanel, cfg: PanelConfig, resampled: dict[str, Any]
+) -> dict[str, Any]:
+    """A prepared panel with its resample, read into a status and a verdict."""
     panel: dict[str, Any] = {
-        **stats,
-        "a": block_a,
-        "b": block_b,
+        **prepared.stats,
+        "a": prepared.blocks[0],
+        "b": prepared.blocks[1],
         # A system that predicts nothing genuinely scores zero, and the
         # difference against it is a real difference. The arm is named, not
         # dropped and not treated as missing data.
-        "arm_silent": arm_silent,
-        "reportable": a.n >= cfg.min_population,
+        "arm_silent": prepared.arm_silent,
+        "reportable": prepared.arms[0].n >= cfg.min_population,
         "reason": None,
         "message": None,
-        **resample(a, b, cfg, ops, index),
+        **resampled,
     }
     panel["status"], panel["verdict"] = verdict_for(panel)
     panel["resolves"] = panel["verdict"] in ("a_greater", "b_greater")
@@ -745,33 +780,21 @@ def panel_result(
     return panel
 
 
-#: Every bucket a panel can land in, and they are six because they are six
-#: different facts. Collapsing ``null_unread`` and ``null_with_power`` into
-#: ``underpowered`` is what made a readable null unreportable; collapsing
-#: ``refused`` into ``not_computed`` is what let an identifier-space bug look
-#: like a missing file.
-TALLY_KEYS: tuple[str, ...] = (
-    "resolved",
-    "null_with_power",
-    "null_unread",
-    "underpowered",
-    "refused",
-    "not_computed",
-)
+def panel_result(
+    sides: tuple[Side, Side],
+    key: str,
+    cfg: PanelConfig,
+    index: int,
+    rule: tuple[str, float],
+    narrow: Restriction | None = None,
+) -> dict[str, Any]:
+    """One panel's whole answer, resampled alone, including the answers that are refusals.
 
-
-def tally(panels: dict[str, dict[str, Any]]) -> dict[str, int]:
-    """The one-line reading of the nine, stated once and plainly."""
-    counts = dict.fromkeys(TALLY_KEYS, 0)
-    for panel in panels.values():
-        if panel["status"] == "refused":
-            counts["refused"] += 1
-        elif panel["verdict"] == "not_computed":
-            counts["not_computed"] += 1
-        elif panel["resolves"]:
-            counts["resolved"] += 1
-        elif panel["status"] in ("null_with_power", "null_unread"):
-            counts[panel["status"]] += 1
-        else:
-            counts["underpowered"] += 1
-    return counts
+    ``narrow`` restricts the paired population to one stratum and carries the
+    name that restriction is reported under. ``None`` is the whole panel.
+    """
+    prepared = prepare_panel(sides, key, cfg, rule, narrow)
+    if isinstance(prepared, dict):
+        return prepared
+    a, b = prepared.arms
+    return finish_panel(prepared, cfg, resample(a, b, cfg, prepared.ops, index, prepared.taus))

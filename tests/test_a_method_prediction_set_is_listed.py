@@ -199,6 +199,33 @@ class TestTheReceipt:
         assert out["method"] is None
         assert out["model"]["display_name"] == "esm2_t33_650M_UR50D"
 
+    def test_the_search_says_who_left_with_the_query(self) -> None:
+        """The exclusion is part of the search, said as the receipt recorded it."""
+        after = {"exclude_self_neighbour": True, "self_exclusion": "accession_after_retrieval"}
+        search = receipts._payload(self._row(), after, None, None)["search"]
+        assert search["exclude_self_neighbour"] is True
+        assert search["self_exclusion"] == "accession_after_retrieval"
+        older = receipts._payload(self._row(), {"exclude_self_neighbour": False}, None, None)
+        assert (older["search"]["exclude_self_neighbour"], older["search"]["self_exclusion"]) == (
+            False,
+            None,
+        )
+
+    def test_the_search_names_the_space_it_ran_in(self) -> None:
+        """The receipt's block as it was recorded, and nothing for a search in the own space."""
+        block = {
+            "name": "whiten",
+            "statistics_id": "5f0c2b1e-0000-4000-8000-000000000001",
+            "statistics_sha256": "e" * 64,
+            "n": 500_211,
+            "d": 1280,
+            "shrinkage": 0.0125,
+            "removed_directions": 4,
+        }
+        out = receipts._payload(self._row(), {"embedding_transform": block}, None, None)
+        assert out["search"]["search_space"] == block
+        assert receipts._payload(self._row(), {}, None, None)["search"]["search_space"] is None
+
 
 class TestTheStrataArms:
     def _arm(self, *, model: str, config: str | None, method: str | None) -> dict[str, Any]:
@@ -243,6 +270,7 @@ class TestTheStrataArms:
             "k": 30,
             "scoring_name": None,
             "donor_policy": "permissive",
+            "search_space": None,
             "metric": None,
         }
         session = MagicMock()

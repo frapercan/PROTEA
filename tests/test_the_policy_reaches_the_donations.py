@@ -61,31 +61,63 @@ def test_every_donation_load_carries_the_policy() -> None:
     )
 
 
+def _loads_carrying_a_policy_by_function() -> set[tuple[str, str]]:
+    """(file, enclosing function) of every own-term load that passes ``donor_policy``."""
+    found: set[tuple[str, str]] = set()
+    for name in _OWN_TERM_FILES:
+        tree = ast.parse((_PKG / name).read_text())
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if (
+                    isinstance(node, ast.Call)
+                    and getattr(node.func, "attr", None) == "_load_annotations_for"
+                    and any(k.arg == "donor_policy" for k in node.keywords)
+                ):
+                    found.add((name, function.name))
+    return found
+
+
 def test_the_own_term_loads_stay_unfiltered() -> None:
     """Filtering these would empty apply_self_prior, whose whole purpose is
-    the non-experimental terms a protein already carries."""
-    wrong = [
-        f"{f}:{line}"
-        for f, line, kwargs in _calls_to("_load_annotations_for")
-        if f in _OWN_TERM_FILES and "donor_policy" in kwargs
-    ]
+    the non-experimental terms a protein already carries.
+
+    One load of a query's own terms carries a policy: the self prior's, which
+    is the run's evidence channels alone (ADR-D67, decision 2: a recipe arm never
+    reads the mirror channel, the query's own rows included). Its codes never
+    reach it; ``tests/test_donor_set_and_channels_in_the_search.py`` holds that.
+    """
+    wrong = _loads_carrying_a_policy_by_function() - {("_post_knn_pipeline.py", "apply_self_prior")}
     assert not wrong, (
         f"{len(wrong)} load(s) of a query's OWN terms now carry the donor "
         f"policy. apply_self_prior looks for non-experimental annotations, so "
-        f"an experimental-only filter empties it: {wrong}"
+        f"an experimental-only filter empties it: {sorted(wrong)}"
     )
 
 
 def test_the_csr_builder_is_filtered_too() -> None:
     """The aspect path reads a CSR cache and only falls back to a query.
-    Filtering the fallback alone leaves almost every real run unfiltered."""
+    Filtering the fallback alone leaves almost every real run unfiltered.
+
+    The CSR's rows are read by ``_aspect_rows.read_admitted_rows``, alone through
+    ``_collect_aspect_annotations`` or with the pool's donors."""
     source = (_PKG / "_batch_op_reference.py").read_text()
-    builder = source[source.index("def _collect_aspect_annotations") :]
-    builder = builder[: builder.index("return aspect_to_accset")]
-    assert "donor_policy" in builder.split(")")[0], (
+    collector = source[source.index("def _collect_aspect_annotations") :]
+    collector = collector[: collector.index("missing_aspects)\n") + len("missing_aspects)")]
+    assert "donor_policy" in collector.split(")")[0], (
         "_collect_aspect_annotations does not take a donor policy, so the CSR "
         "it builds is unfiltered and the hot path never sees the policy."
     )
+    assert "read_admitted_rows(session, annotation_set_id, donor_policy" in collector, (
+        "_collect_aspect_annotations takes a policy and does not hand it to the reader."
+    )
+    reader = (_PKG / "_aspect_rows.py").read_text()
+    builder = reader[reader.index("def read_admitted_rows") :]
+    builder = builder[: builder.index("return by_aspect, go_maps")]
+    assert "donor_policy" in builder.split(")")[0], (
+        "read_admitted_rows does not take a donor policy, so the CSR it builds is unfiltered."
+    )
     assert "_restrict_annotations" in builder, (
-        "_collect_aspect_annotations takes a policy and does not apply it."
+        "read_admitted_rows takes a policy and does not apply it."
     )

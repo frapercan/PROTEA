@@ -16,6 +16,8 @@
 
 import { useEffect, useState } from "react";
 
+import { channelsLabel, EXCLUSION_LABEL, type PanelArm } from "@/lib/windowPanel";
+
 type Receipt = {
   prediction_set_id: string;
   has_receipt: boolean;
@@ -26,12 +28,23 @@ type Receipt = {
     backend: string | null;
     distance_threshold: number | null;
     aspect_separated: boolean | null;
+    /** Whether the query was excluded from its own neighbourhood; absent on older receipts. */
+    exclude_self_neighbour?: boolean | null;
+    /** The rule it left by, when the run named one; absent when the run left it to the flag. */
+    self_exclusion?: string | null;
+    /** The space the search ran in: the transform and the statistics row that defines it.
+     *  Absent when it ran in the configuration's own space, as on every older receipt. */
+    search_space?: PanelArm["search_space"];
   };
   donors: {
     bank_release: string | null;
     bank_published_at: string | null;
     regime: string;
     evidence_codes: string[] | null;
+    /** The declared set of photo members the donors were restricted to; absent on older receipts. */
+    donor_set_id?: string | null;
+    /** The evidence channels a donation could come through; absent on older receipts. */
+    evidence_channels?: string[] | null;
   };
   campaign: { rung: string | null; window: string | null; scorer: string | null } | null;
   run: {
@@ -43,6 +56,34 @@ type Receipt = {
   };
   job_id: string | null;
 };
+
+/**
+ * Who left the query's neighbourhood with it: the rule the run named, or the one
+ * the flag means when it named none ("sequence" when true, "none" when false).
+ * Null when the receipt records neither.
+ */
+function selfExclusion(search: Receipt["search"]): string | null {
+  const rule =
+    search.self_exclusion ??
+    (search.exclude_self_neighbour == null ? null : search.exclude_self_neighbour ? "sequence" : "none");
+  return rule == null ? null : (EXCLUSION_LABEL[rule]?.long ?? rule);
+}
+
+/**
+ * The space the search ran in: the transform, and the statistics row that defines it by the
+ * first characters of its id and its sha256. Null when the receipt names none.
+ */
+function searchSpace(space: Receipt["search"]["search_space"]): React.ReactNode {
+  if (!space) return null;
+  return (
+    <>
+      {space.name}
+      <span className="block break-all text-[10px] text-slate-400">
+        statistics {space.statistics_id.slice(0, 8)}, sha256 {space.statistics_sha256}
+      </span>
+    </>
+  );
+}
 
 /** A value the record does not carry, drawn as absent rather than blank. */
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -118,6 +159,10 @@ export function RunReceipt({ predictionSetId }: { predictionSetId: string }) {
         <Field label="distance" value={r.search.metric} />
         <Field label="search" value={r.search.backend} />
         <Field
+          label="search space"
+          value={searchSpace(r.search.search_space) ?? (r.has_receipt ? "none" : null)}
+        />
+        <Field
           label="donor bank"
           value={
             r.donors.bank_release
@@ -131,6 +176,7 @@ export function RunReceipt({ predictionSetId }: { predictionSetId: string }) {
           label="threshold"
           value={r.search.distance_threshold ?? (r.has_receipt ? "none" : null)}
         />
+        <Field label="self exclusion" value={selfExclusion(r.search)} />
       </dl>
 
       <p className="mt-2 text-[11px] leading-snug text-slate-600">
@@ -141,6 +187,12 @@ export function RunReceipt({ predictionSetId }: { predictionSetId: string }) {
             {" "}
             ({r.donors.evidence_codes.length} evidence codes)
           </span>
+        ) : null}
+        {r.donors.donor_set_id ? (
+          <span className="text-slate-400"> (donor set {r.donors.donor_set_id.slice(0, 8)})</span>
+        ) : null}
+        {r.donors.evidence_channels?.length ? (
+          <span className="text-slate-400"> ({channelsLabel(r.donors.evidence_channels)})</span>
         ) : null}
       </p>
     </section>

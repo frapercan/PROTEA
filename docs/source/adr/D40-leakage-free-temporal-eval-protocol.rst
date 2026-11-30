@@ -1,7 +1,13 @@
 ADR-D40: Leakage-free temporal evaluation protocol (rolling-origin TRAIN/VALID/TEST)
 ====================================================================================
 
-:Status: Accepted
+:Status: Superseded by ADR-D67 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D67: the temporal protocol of two instances. Declared
+                thresholds and choices among candidates come from the
+                out-of-fold readings of the fitting windows and are
+                confirmed once on the selection window 211->227; the frozen
+                recipe of instance 227 is read once on the held-out test
+                window 227->230, by the author's word.
 :Date: 2026-06-06
 :Author: Francisco Miguel Pérez Canales
 :Phase: F-EVAL

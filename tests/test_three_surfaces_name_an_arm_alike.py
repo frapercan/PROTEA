@@ -26,11 +26,14 @@ ladder one against another.
 from __future__ import annotations
 
 import uuid
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from protea.api.routers import strata, stratum_proteins
 from protea.api.routers._arm_identity import (
     ARM_IDENTITY_COLUMNS,
     DEPTH_IDENTITY_COLUMN,
@@ -47,7 +50,7 @@ from protea.api.routers.stratum_proteins import _ARM
 from tests.helpers.prediction_sets import make_parents, make_prediction_set
 
 #: Every name the shared fragment produces.
-_IDENTITY_ALIASES = ("donor_policy", "self_exclusion", "features", "code_revision")
+_IDENTITY_ALIASES = ("donor_policy", "self_exclusion", "features", "code_revision", "search_space")
 
 _SURFACES = {
     "graph panels": _Q_PANELS,
@@ -233,6 +236,218 @@ def test_the_fragment_separates_the_regimes_it_claims_to(postgres_url: str) -> N
         assert rows["corrected"][2] == "alignments+taxonomy"
 
         session.rollback()
+
+
+def test_the_fragment_names_the_donor_set_the_channels_and_the_exclusion_after_retrieval(
+    postgres_url: str,
+) -> None:
+    """Each new field of the donor policy is a level of its own, and nothing old moves.
+
+    Without the set and the channels in the name, a breadth level and the
+    recipe arm read 'permissive' beside the unrestricted arm. Without its own
+    branch, a run whose query left after retrieval read 'self-excluded', the
+    level of the exclusion by sequence.
+    """
+    from protea.infrastructure.orm.base import Base
+
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+    revision = {"features": [], "code_revision": "b" * 40, "exclude_self_neighbour": True}
+    level = "0d1e2f3a-0000-4000-8000-000000000001"
+    recipe = [
+        "truth",
+        "curated",
+        "phylogenetic",
+        "orthology_electronic",
+        "reviewed_field_electronic",
+    ]
+    regimes = {
+        "every member": {**revision, "donor_policy": {}},
+        "level": {**revision, "donor_policy": {"donor_set_id": level}},
+        "recipe": {**revision, "donor_policy": {"evidence_channels": recipe}},
+        "level and truth": {
+            **revision,
+            "donor_policy": {"donor_set_id": level, "evidence_channels": ["truth"]},
+        },
+        "codes and truth": {
+            **revision,
+            "donor_policy": {"evidence_codes": ["EXP"], "evidence_channels": ["truth"]},
+        },
+        "after retrieval": {
+            **revision,
+            "donor_policy": {},
+            "self_exclusion": "accession_after_retrieval",
+        },
+        "empty codes": {**revision, "donor_policy": {"evidence_codes": []}},
+    }
+    with Session(engine) as session:
+        parents = make_parents(session)
+        ids = {name: make_prediction_set(session, parents, meta) for name, meta in regimes.items()}
+        rows = _identity_rows(session, ids)
+        session.rollback()
+
+    donors = {name: row[0] for name, row in rows.items()}
+    assert donors == {
+        "every member": "permissive",
+        "level": "donor set 0d1e2f3a",
+        "recipe": "channels truth+curated+phylogenetic+orthology_electronic"
+        "+reviewed_field_electronic",
+        "level and truth": "donor set 0d1e2f3a + channels truth",
+        "codes and truth": "evidence-gated + channels truth",
+        "after retrieval": "permissive",
+        "empty codes": "permissive",
+    }
+    assert rows["after retrieval"][1] == "self-excluded-after-retrieval"
+    assert rows["every member"][1] == "self-excluded"
+
+
+def test_the_fragment_names_the_space_a_search_ran_in(postgres_url: str) -> None:
+    """A whitened search is a level of its own, and an arm in its configuration's space is not renamed.
+
+    NULL without an ``embedding_transform`` block, so ``_level_name`` leaves the
+    column out of every arm recorded before a search could run in a declared space.
+    """
+    from protea.infrastructure.orm.base import Base
+
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+    revision = {"features": [], "code_revision": "c" * 40, "exclude_self_neighbour": True}
+    statistics = {"statistics_id": str(uuid.uuid4()), "statistics_sha256": "d" * 64}
+    regimes = {
+        "own space": {**revision, "donor_policy": {}},
+        "whitened": {
+            **revision,
+            "donor_policy": {},
+            "embedding_transform": {"name": "whiten", **statistics},
+        },
+        "fixed count": {
+            **revision,
+            "donor_policy": {},
+            "embedding_transform": {"name": "remove_dominant_directions_fixed_count", **statistics},
+        },
+    }
+    with Session(engine) as session:
+        parents = make_parents(session)
+        ids = {name: make_prediction_set(session, parents, meta) for name, meta in regimes.items()}
+        rows = _identity_rows(session, ids)
+        session.rollback()
+
+    assert {name: row[4] for name, row in rows.items()} == {
+        "own space": None,
+        "whitened": "whiten",
+        "fixed count": "remove_dominant_directions_fixed_count",
+    }
+    assert rows["own space"][:4] == rows["whitened"][:4] == rows["fixed count"][:4]
+
+
+def _strata_list_row(space: str | None) -> dict[str, Any]:
+    """A row of the strata list's query: one model's arm, searched in ``space``."""
+    return {
+        "evaluation_result_id": uuid.uuid4(),
+        "embedding_config_id": uuid.uuid4(),
+        "method_id": None,
+        "model": "esm2_650m",
+        "display_name": "esm2_650m",
+        "layer_indices": [33],
+        "k": 30,
+        "scoring_name": None,
+        "donor_policy": "permissive",
+        "search_space": space,
+        "metric": "cosine",
+    }
+
+
+def _stratum_view_arm(row: Any) -> dict[str, Any]:
+    """The arm the per-protein stratum view answers with, for a row of its query."""
+    placed = stratum_proteins._Placed(rows=[], tau=None, no_donor=0, no_length=0, off_scale=0)
+    response = stratum_proteins._response(
+        uuid.uuid4(),
+        row,
+        stratum_proteins._Counted(placed, [], [], 0),
+        stratum_proteins._Cell("NK", "biological_process"),
+        stratum_proteins._Where(setting="NK", aspect="BPO", length=None, homology=None),
+        stratum_proteins._Page(sort="f_asc", limit=100, offset=0),
+    )
+    arm: dict[str, Any] = response["arm"]
+    return arm
+
+
+@pytest.mark.parametrize("space", ["whiten", None])
+def test_the_strata_list_and_the_stratum_view_hand_the_space_on(space: str | None) -> None:
+    """Producing the column is not enough; both strata surfaces hand it to their reader.
+
+    None for an arm that searched its configuration's own space, which the stratum
+    page reads as that space and not as a field the record lacks.
+    """
+    session = MagicMock()
+    session.execute.return_value.mappings.return_value.all.return_value = [_strata_list_row(space)]
+    (listed,) = strata._load_arms(session, str(uuid.uuid4()))
+    viewed = _stratum_view_arm(
+        {
+            "prediction_set_id": str(uuid.uuid4()),
+            "embedding_name": "esm2_650m",
+            "scoring_name": None,
+            "donor_policy": "permissive",
+            "search_space": space,
+            "depth": "retrieval depth 30",
+            "metric": "cosine",
+        }
+    )
+    assert listed["search_space"] == viewed["search_space"] == space
+
+
+def test_the_strata_surfaces_read_the_space_off_the_record(postgres_url: str) -> None:
+    """Through the strata list's query and the stratum view's, against real Postgres.
+
+    Two arms of one configuration, one window and one depth: the whitened arm reads
+    ``whiten`` on both surfaces and its raw twin reads None.
+    """
+    from protea.infrastructure.orm.base import Base
+    from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
+    from tests.helpers.windows import make_window
+
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+    statistics = {"statistics_id": str(uuid.uuid4()), "statistics_sha256": "d" * 64}
+    regimes = {
+        "own space": {"donor_policy": {}},
+        "whitened": {
+            "donor_policy": {},
+            "embedding_transform": {"name": "whiten", **statistics},
+        },
+    }
+    with Session(engine) as session:
+        parents = make_parents(session)
+        window = make_window(session, snapshot_version="search-space-surfaces")
+        results: dict[str, uuid.UUID] = {}
+        for name, meta in regimes.items():
+            result = EvaluationResult(
+                evaluation_set_id=window,
+                prediction_set_id=make_prediction_set(session, parents, meta),
+                results={},
+            )
+            session.add(result)
+            session.flush()
+            results[name] = result.id
+        listed = {
+            arm["evaluation_result_id"]: arm["search_space"]
+            for arm in strata._load_arms(session, str(window))
+        }
+        viewed = {
+            name: _stratum_view_arm(session.execute(_ARM, {"rid": rid}).mappings().first())
+            for name, rid in results.items()
+        }
+        session.rollback()
+
+    expected = {"own space": None, "whitened": "whiten"}
+    assert {name: listed[str(rid)] for name, rid in results.items()} == expected
+    assert {name: arm["search_space"] for name, arm in viewed.items()} == expected
 
 
 def _identity_rows(

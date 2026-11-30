@@ -96,6 +96,20 @@ describe("varyingArmFields", () => {
     expect(armLabel(arms[0], varyingArmFields(arms))).toContain("k=10");
   });
 
+  it("tells a raw and a whitened search of one model apart by the space", () => {
+    // The two agree on every other field, so a picker without the space would
+    // offer two identical rows. A null space is the configuration's own: it
+    // adds nothing to the label and never reads as the string "null".
+    const arms = groupArms([
+      row({ evaluation_result_id: "raw-arm", search_space: null }),
+      row({ evaluation_result_id: "whitened", search_space: "whiten" }),
+    ]);
+    const fields = varyingArmFields(arms);
+    expect(fields).toEqual(["search_space"]);
+    expect(armLabel(arms[1], fields)).toBe("whiten");
+    expect(armLabel(arms[0], fields)).toBe("raw-arm");
+  });
+
   it("drops fields an older API build does not send", () => {
     // Rendering "undefined" where the answer is "this build cannot say" is
     // how a gap becomes a value.

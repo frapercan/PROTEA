@@ -68,6 +68,19 @@ from protea.infrastructure.storage import ArtifactStore, get_artifact_store
 #: and the population the settings were scored over.
 _NOT_SETTINGS: tuple[str, ...] = ("artifacts", "terms_of_interest", "population")
 
+#: The leakage role a result takes from its window's role when the request names
+#: none. A frame's fitting (``training``) and selection (``validation``) windows
+#: feed selection, as ADR-D40's ``valid`` does; ADR-D40's ``test`` and the
+#: held-out test (``held_out_test``) are tests. A role not listed derives nothing,
+#: and the result is left unstamped.
+DERIVED_LEAKAGE_ROLES: dict[str, str] = {
+    "valid": "select",
+    "test": "test",
+    "training": "select",
+    "validation": "select",
+    "held_out_test": "test",
+}
+
 
 def _refuse_a_cyclic_snapshot(session: Session, snapshot: Any, emit: EmitFn) -> None:
     """Refuse a snapshot whose True Path Rule edges close a cycle, by name.
@@ -177,12 +190,14 @@ class RunCafaEvaluationOperation:
         p = RunCafaEvaluationPayload.model_validate(contract_payload(payload))
         inputs = self._load_evaluation_inputs(session, p, emit)
         self._stamp_window_role(inputs.eval_set, p.window_role, emit)
+        # Before the pipeline: a leakage role the window refuses is refused
+        # before anything is staged or scored.
+        provenance = self._build_eval_provenance(p, inputs.eval_set)
         # Pre-generate result_id so the artifact-store prefix matches the DB row.
         result_id = uuid.uuid4()
         artifact_store = get_artifact_store(load_settings(Path(__file__).resolve().parents[3]))
         ctx = _PipelineCtx(inputs=inputs, result_id=result_id, artifact_store=artifact_store)
         results = self._run_evaluation_pipeline(session, p, ctx, emit)
-        provenance = self._build_eval_provenance(p, inputs.eval_set)
         eval_result = build_result_row(
             ResultRow(
                 result_id=result_id,
@@ -284,16 +299,26 @@ class RunCafaEvaluationOperation:
         F-METHOD-EVAL-SURFACE) from the payload:
 
         - ``leakage_role``: explicit, else derived from the (now possibly
-          stamped) EvaluationSet ``window_role`` ('valid'->'select',
-          'test'->'test').
+          stamped) EvaluationSet ``window_role`` (:data:`DERIVED_LEAKAGE_ROLES`:
+          the fitting and selection windows of a frame, and ADR-D40's 'valid',
+          feed selection; ADR-D40's 'test' and the held-out test are tests). A
+          result on the held-out test is a test whatever the request says, so a
+          request for another leakage role is refused: the role is what keeps
+          the result out of every fit and selection.
         - ``arms_enabled``: as the caller labels the method, or None. It is no
           longer derived: the evaluator runs no arm, and what the method ran is
           in its prediction set's record.
         """
         leakage_role = p.leakage_role
+        if eval_set.window_role == "held_out_test" and leakage_role not in (None, "test"):
+            raise ValueError(
+                f"evaluation set {eval_set.id} is a held-out test (window_role "
+                f"'held_out_test'), so its results carry the leakage role 'test'; the "
+                f"request asked for {leakage_role!r}, which would let a fit or a selection "
+                "read them"
+            )
         if leakage_role is None:
-            leakage_role = {"valid": "select", "test": "test"}.get(eval_set.window_role or "")
-            leakage_role = leakage_role or None
+            leakage_role = DERIVED_LEAKAGE_ROLES.get(eval_set.window_role or "")
         return p.frame, p.temporal_window, leakage_role, p.arms_enabled
 
     def _run_evaluation_pipeline(

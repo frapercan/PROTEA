@@ -53,6 +53,25 @@ def iter_evaluation_artifacts_zip(
     yield buf.getvalue()
 
 
+#: The metrics table's columns after the setting and the namespace, each one a key of
+#: a cell of the result: Fmax with its precision, recall, threshold and coverage, the
+#: proteins scored, and S's minimum with its threshold in both weightings. A run
+#: without an information-accretion table records no weighted pair, and its fields
+#: are empty.
+_METRICS_COLUMNS: tuple[str, ...] = (
+    "fmax",
+    "precision",
+    "recall",
+    "tau",
+    "coverage",
+    "n_proteins",
+    "smin",
+    "tau_smin",
+    "smin_w",
+    "tau_smin_w",
+)
+
+
 def render_evaluation_metrics_tsv(
     result: EvaluationResult,
     aspect_codes: tuple[str, ...],
@@ -63,15 +82,11 @@ def render_evaluation_metrics_tsv(
     so the service stays free of the domain layer. Returns a
     generator suitable for ``StreamingResponse``.
     """
-    yield "setting\tnamespace\tfmax\tprecision\trecall\ttau\tcoverage\tn_proteins\n"
+    yield "\t".join(("setting", "namespace", *_METRICS_COLUMNS)) + "\n"
     for setting in ("NK", "LK", "PK"):
         ns_data = result.results.get(setting, {})
         for ns in aspect_codes:
             m = ns_data.get(ns)
             if m is None:
                 continue
-            yield (
-                f"{setting}\t{ns}\t{m.get('fmax', '')}\t{m.get('precision', '')}\t"
-                f"{m.get('recall', '')}\t{m.get('tau', '')}\t{m.get('coverage', '')}\t"
-                f"{m.get('n_proteins', '')}\n"
-            )
+            yield "\t".join((setting, ns, *(f"{m.get(c, '')}" for c in _METRICS_COLUMNS))) + "\n"

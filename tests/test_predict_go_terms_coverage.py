@@ -974,16 +974,16 @@ class TestLoadAnnotationsFor:
 
 class TestFetchAnnotationChunk:
     def test_aspect_filter_adds_join(self) -> None:
+        """The second ``filter`` is the positive rows every reader admits through."""
         op = PredictGOTermsBatchOperation()
         session = MagicMock()
         filtered = session.query.return_value.filter.return_value
-        filtered.join.return_value.filter.return_value.all.return_value = [
-            ("R1", 10, None, "IEA"),
-        ]
+        aspect = filtered.join.return_value.filter.return_value
+        aspect.filter.return_value.all.return_value = [("R1", 10, None, "IEA")]
         rows = op._fetch_annotation_chunk(session, uuid.uuid4(), ["R1"], aspect="P")
         assert rows == [("R1", 10, None, "IEA")]
         # Without aspect: same query, no extra join.
-        filtered.all.return_value = [("R2", 11, None, "IEA")]
+        filtered.filter.return_value.all.return_value = [("R2", 11, None, "IEA")]
         rows = op._fetch_annotation_chunk(session, uuid.uuid4(), ["R2"], aspect=None)
         assert rows == [("R2", 11, None, "IEA")]
 
@@ -1951,7 +1951,8 @@ class TestCollectAspectAnnotations:
         """Drive the yield_per iterator with a stub row list; verify
         per-aspect accession sets and go_maps."""
         session = MagicMock()
-        chain = session.query.return_value.join.return_value.filter.return_value
+        # The second ``filter`` is the positive rows every reader admits through.
+        chain = session.query.return_value.join.return_value.filter.return_value.filter.return_value
         chain.yield_per.return_value = iter(
             [
                 ("R1", "P", 101, None, "IEA"),

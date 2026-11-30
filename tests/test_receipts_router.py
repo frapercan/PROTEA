@@ -46,6 +46,24 @@ class TestDonorRegime:
         assert _donors({"admitted_by_release": 211})["admitted_by_release"] == 211
         assert _donors({"evidence_codes": [], "admitted_by_release": 211})["admitted_by_release"] == 211
 
+    def test_an_empty_code_list_is_every_annotation(self):
+        """Every reader of the policy admits every code under ``[]``, as unset."""
+        out = _donors({"evidence_codes": [], "reviewed_only": True})
+        assert out["regime"] == "every annotation in the bank"
+        assert out["evidence_codes"] is None
+        assert out["reviewed_only"] is True
+
+    def test_the_channels_are_named_whether_or_not_codes_are(self):
+        recipe = ["truth", "curated"]
+        alone = _donors({"evidence_channels": recipe})
+        assert alone["regime"] == "the annotations of the channels truth, curated at the cut"
+        both = _donors({"evidence_codes": [*EXPERIMENTAL, "IEA"], "evidence_channels": recipe})
+        assert both["regime"] == (
+            "experimental and curated, electronic included; "
+            "through the channels truth, curated at the cut"
+        )
+        assert both["evidence_channels"] == recipe
+
 
 class TestTheRunSaysWhetherItFinished:
     """A cancelled run leaves its written batches behind.

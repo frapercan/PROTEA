@@ -8,6 +8,7 @@ keeps importing it from ``protea.core.operations.generate_evaluation_set``.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from pydantic import field_validator, model_validator
@@ -37,7 +38,7 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     # ``"valid"`` (selection + threshold tuning) | ``"test"`` (report once)
     # | ``None`` (unbound). Defaults to None so existing callers are
     # unaffected. ADR-D60 adds the roles of a frame: ``"training"``,
-    # ``"validation"`` and ``"test_spent"``.
+    # ``"validation"`` and ``"held_out_test"``.
     window_role: str | None = None
     # A named set of truth rules (``protea.core.window_declarations``), e.g.
     # ``"october-headline-frame"`` or ``"lafa-frame"``. It fills
@@ -84,6 +85,17 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     # is what the author chose for the four windows of the frame (ADR-D60,
     # 2026-11-16). Part of the identity: it changes the delta.
     target_population: str = TARGET_POPULATIONS[0]
+    # A declared sample of the window's targets (a ``window_sample`` query set):
+    # the window is then its parent's (the sample's window) kept to the sample's
+    # proteins, its truth the parent's verified truth filtered, never recomputed.
+    # Orthogonal to ``target_population``, which a named rule set may fix. Part of
+    # the identity. None scores the whole population, as every stored window does.
+    target_query_set_id: str | None = None
+
+    @field_validator("target_query_set_id", mode="before")
+    @classmethod
+    def _a_query_set_id(cls, value: Any) -> str | None:
+        return None if value is None else str(uuid.UUID(str(value)))
 
     @field_validator("target_population")
     @classmethod
@@ -125,10 +137,9 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     #: to be scored once, at the end, and a flag that can be set by reflex is a
     #: flag that gets set by reflex. See split_registry.HOLDOUT_WAIVER.
     holdout_waiver: str | None = None
-    #: The other sentence: a band BEYOND the spent holdout, which begins at or
-    #: after it and therefore cannot be a second look at it. Separate from the
-    #: waiver because the waiver says of itself that it is the single pass, and
-    #: that pass is written on a row already. Honoured only when the window's
+    #: The other sentence: a band BEYOND the holdout, which begins at or after
+    #: it and therefore cannot read it. Separate from the waiver, because the
+    #: waiver says of itself that it is the single pass. Honoured only when the window's
     #: start is at or after the band's end; a straddle is refused by name. See
     #: split_registry.PROSPECTIVE_DECLARATION.
     prospective_declaration: str | None = None

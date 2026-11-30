@@ -63,6 +63,9 @@ from protea.core.operations.audit_per_protein_artifacts import (
 )
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrencePayload
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
+from protea.core.operations.compute_embedding_space_statistics import (
+    ComputeEmbeddingSpaceStatisticsPayload,
+)
 from protea.core.operations.compute_embeddings import (
     ComputeEmbeddingsBatchPayload,
     ComputeEmbeddingsPayload,
@@ -81,9 +84,16 @@ from protea.core.operations.declare_exam_population import (
     DeclareExamPopulationPayload,
 )
 from protea.core.operations.declare_member_taxa import DeclareMemberTaxaPayload
+from protea.core.operations.declare_photo_member_set import (
+    DeclarePhotoMemberSetPayload,
+)
 from protea.core.operations.declare_query_set_provenance import (
     DeclareQuerySetProvenancePayload,
 )
+from protea.core.operations.declare_operating_threshold import (
+    DeclareOperatingThresholdPayload,
+)
+from protea.core.operations.declare_window_sample import DeclareWindowSamplePayload
 from protea.core.operations.encode_residue_sparse import (
     EncodeResidueSparseBatchPayload,
     EncodeResidueSparsePayload,
@@ -131,6 +141,7 @@ from protea.core.operations.load_embedding_bank import LoadEmbeddingBankPayload
 from protea.core.operations.load_goa_annotations import (
     LoadGOAAnnotationsPayload,
 )
+from protea.core.operations.load_homology_self_scores import LoadHomologySelfScoresPayload
 from protea.core.operations.load_homology_table import LoadHomologyTablePayload
 from protea.core.operations.load_interpro_go_mapping import (
     LoadInterProGoMappingPayload,
@@ -173,17 +184,27 @@ from protea.core.operations.retire_evaluation_sets import (
 )
 from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationPayload
 from protea.core.operations.run_count_map import RunCountMapPayload
+from protea.core.operations.run_homology_transfer import RunHomologyTransferPayload
 from protea.core.operations.run_interproscan_batch import (
     RunInterProScanBatchPayload,
 )
 from protea.core.operations.run_lab_method import RunLabMethodPayload
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsPayload
+from protea.core.operations.run_term_frequency import RunTermFrequencyPayload
+from protea.core.operations._calibration_payload import (
+    ApplyCoverageGuaranteePayload,
+    ApplyPayload,
+    FitCalibratedMaximumPayload,
+    FitRegimeCalibrationPayload,
+    PickOnFittingWindowsPayload,
+)
 from protea.core.operations.score_prediction_set import ScorePredictionSetPayload
 from protea.core.operations.seal_evaluation_frames import SealEvaluationFramesPayload
 from protea.core.operations.seal_evaluation_groundtruth import (
     SealEvaluationGroundtruthPayload,
 )
 from protea.core.operations.store_residue_codes import StoreResidueCodesPayload
+from protea.core.operations.read_operating_point import ReadOperatingPointPayload
 from protea.core.operations.stratify_evaluation import StratifyEvaluationPayload
 from protea.core.operations.summarize_prediction_sets import SummarizePredictionSetsPayload
 from protea.core.operations.supersede_evaluation_sets import SupersedeEvaluationSetsPayload
@@ -245,6 +266,58 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "operating_point": "fixed",
         },
         (),
+    ),
+    # invariant: the nine panels read as one family share one stream and read
+    # balanced percentile bounds; a bca interval corrects each panel on its own and
+    # has no joint coverage, so the family refuses it (and it is the default).
+    (
+        "compare_paired_panels",
+        ComparePairedPanelsPayload,
+        {
+            "evaluation_result_id": "a",
+            "baseline_evaluation_result_id": "b",
+            "interval_family": "simultaneous",
+        },
+        (),
+    ),
+    # invariant: the family is the nine panels. A family of the panels a caller chose
+    # needs less widening than the nine, so its intervals would not hold together with
+    # the panels it left out.
+    (
+        "compare_paired_panels",
+        ComparePairedPanelsPayload,
+        {
+            "evaluation_result_id": "a",
+            "baseline_evaluation_result_id": "b",
+            "interval_family": "simultaneous",
+            "interval_method": "percentile",
+            "panels": ["NK:MFO", "LK:MFO"],
+        },
+        (),
+    ),
+    # invariant: a threshold declared on a percentile reading is relative to each
+    # arm and window and travels nowhere; the operation declares on raw readings.
+    (
+        "declare_operating_threshold",
+        DeclareOperatingThresholdPayload,
+        {
+            "name": "ladder-toy-transport-threshold-ours-raw",
+            "evaluation_result_ids": ["4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001"],
+            "reading": "percentile_rank",
+        },
+        ("reading",),
+    ),
+    # invariant: a reading is per evaluator cell, so its axes include the category
+    # and the aspect; a stratum axis alone would read no cell.
+    (
+        "read_operating_point",
+        ReadOperatingPointPayload,
+        {
+            "evaluation_result_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001",
+            "declared_threshold_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a002",
+            "axes": ["homology"],
+        },
+        ("axes",),
     ),
     # invariant: a population floor of zero would report every cell, including
     # the ones holding a single protein, at the same weight as one holding
@@ -388,6 +461,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         {"table_dir": "/srv/homology/211", "manifest_sha256": "not-a-digest"},
         ("manifest_sha256",),
     ),
+    # And a table's self scores by theirs.
+    (
+        "load_homology_self_scores",
+        LoadHomologySelfScoresPayload,
+        {"scores_dir": "/srv/self-scores/211", "manifest_sha256": "not-a-digest"},
+        ("manifest_sha256",),
+    ),
     # A window placement names its window by id, and nothing else.
     (
         "place_window_targets",
@@ -405,6 +485,41 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "manifest_sha256": "not-a-digest",
         },
         ("embedding_config_id",),
+    ),
+    # The statistics of a configuration's space at a cut name the configuration and the
+    # photo by id, and nothing else.
+    (
+        "compute_embedding_space_statistics",
+        ComputeEmbeddingSpaceStatisticsPayload,
+        {
+            "embedding_config_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "cut_photo_id": "photo-211",
+        },
+        ("cut_photo_id",),
+    ),
+    # A set of photo members is chosen by the four admission flags and nothing else.
+    (
+        "declare_photo_member_set",
+        DeclarePhotoMemberSetPayload,
+        {
+            "cut_photo_id": "b98ba58b-fbb3-43cd-a7c6-412a657b826f",
+            "any_of": ["truth", "reviewed"],
+            "output_name": "donors-level-2",
+        },
+        ("any_of", 1),
+    ),
+    # A window sample names its rule: a second rule would draw another set.
+    (
+        "declare_window_sample",
+        DeclareWindowSamplePayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "units_per_cell": 300,
+            "seed": "ladder-toy-1",
+            "rule": "proportional",
+            "output_name": "ladder-toy-targets-194-211",
+        },
+        ("rule",),
     ),
     # A lexicon bank, by its lexicon's registered weights and its manifest (ADR-D63).
     (
@@ -435,12 +550,248 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         },
         ("evaluation_set_id",),
     ),
+    # Its depth is a positive number of terms, or null for the grid floor; never zero.
+    (
+        "run_count_map",
+        RunCountMapPayload,
+        {
+            "evaluation_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "lexicon_bank_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "top": 0,
+        },
+        ("top",),
+    ),
+    # Its exclusion is the target's sequence or its accession, nothing else.
+    (
+        "run_count_map",
+        RunCountMapPayload,
+        {
+            "evaluation_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "lexicon_bank_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "exclusion": "twins",
+        },
+        ("exclusion",),
+    ),
     # A window's targets read from their own non-experimental annotations at t0.
     (
         "run_own_annotations",
         RunOwnAnnotationsPayload,
         {"evaluation_set_id": "not-a-uuid"},
         ("evaluation_set_id",),
+    ),
+    # A protein's own non-experimental rows carry no truth channel: the truth is the window's.
+    (
+        "run_own_annotations",
+        RunOwnAnnotationsPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "evidence_channels": ["truth"],
+        },
+        ("evidence_channels",),
+    ),
+    # Term frequency names its population and its variant from closed vocabularies.
+    (
+        "run_term_frequency",
+        RunTermFrequencyPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "population": "reviewed_experimental",
+            "variant": "lafa",
+        },
+        ("variant",),
+    ),
+    # LAFA's literal counts LAFA's population, the reviewed experimental members.
+    (
+        "run_term_frequency",
+        RunTermFrequencyPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "population": "experimental",
+            "variant": "lafa_direct",
+        },
+        (),
+    ),
+    # A homology rule is one of three, and a vote names its denominator.
+    (
+        "run_homology_transfer",
+        RunHomologyTransferPayload,
+        {"evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf", "rule": "best_hit"},
+        ("rule",),
+    ),
+    (
+        "run_homology_transfer",
+        RunHomologyTransferPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "rule": "bitscore_identity_vote",
+            "identity": "global",
+        },
+        (),
+    ),
+    # A cap of 300 hits or more is every hit the table's search kept: no cap.
+    (
+        "run_homology_transfer",
+        RunHomologyTransferPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "rule": "bitscore_vote",
+            "denominator": "any_aspect",
+            "hit_cap": 300,
+        },
+        ("hit_cap",),
+    ),
+    # The query leaves by accession or with its twins; it never votes for itself.
+    (
+        "run_homology_transfer",
+        RunHomologyTransferPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "rule": "top_hit_identity",
+            "identity": "local",
+            "self_exclusion": "none",
+        },
+        (),
+    ),
+    # The literature ladder's calibrations: a fit names its strata from the five keys, the
+    # cell among them; one set per fitting window.
+    (
+        "fit_regime_calibration",
+        FitRegimeCalibrationPayload,
+        {
+            "name": "ladder-toy-reading",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {
+                        "prediction_sets": {
+                            "4228a366-3dc4-4c30-b4a4-287482a59edf": (
+                                "6ab4cbfd-711d-432f-be6c-2ad1738cd438"
+                            )
+                        }
+                    },
+                }
+            ],
+            "strata": ["source"],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        ("strata",),
+    ),
+    # One information-accretion set per fitting window, each window once.
+    (
+        "fit_regime_calibration",
+        FitRegimeCalibrationPayload,
+        {
+            "name": "ladder-toy-reading",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {
+                        "prediction_sets": {
+                            "4228a366-3dc4-4c30-b4a4-287482a59edf": (
+                                "6ab4cbfd-711d-432f-be6c-2ad1738cd438"
+                            )
+                        }
+                    },
+                }
+            ],
+            "strata": ["cell"],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "7bc4cbfd-711d-432f-be6c-2ad1738cd438": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        (),
+    ),
+    (
+        "apply_regime_calibration",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "not-a-uuid",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {"ours": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+        },
+        ("calibration_weights_id",),
+    ),
+    # The maximum reads its sub-sources through their out-of-fold artifacts only.
+    (
+        "fit_calibrated_maximum",
+        FitCalibratedMaximumPayload,
+        {
+            "name": "ladder-toy-maximum",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "sub_sources": [
+                {
+                    "label": "ours",
+                    "kind": "nearest_neighbour",
+                    "fit_inputs": {"out_of_fold_weights_id": "not-a-uuid"},
+                }
+            ],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        (),
+    ),
+    (
+        "apply_calibrated_maximum",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {},
+        },
+        ("inputs",),
+    ),
+    # The guarantee's rule is the one the recipe names.
+    (
+        "apply_coverage_guarantee",
+        ApplyCoverageGuaranteePayload,
+        {
+            "prediction_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "declared_threshold_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "reserve_prediction_set_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438",
+            "rule": "raise_best_term_to_one",
+        },
+        ("rule",),
+    ),
+    # A choice lists its reference first in its order.
+    (
+        "pick_on_fitting_windows",
+        PickOnFittingWindowsPayload,
+        {
+            "choice": "search_space_transform",
+            "candidates": [
+                {"label": "raw", "weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+                {"label": "whiten", "weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438"},
+            ],
+            "reference": "raw",
+            "order": ["whiten", "raw"],
+        },
+        (),
+    ),
+    # A pick names its choice, as its confirmation's label names it.
+    (
+        "pick_on_fitting_windows",
+        PickOnFittingWindowsPayload,
+        {
+            "choice": "whitening",
+            "candidates": [
+                {"label": "raw", "weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+                {"label": "whiten", "weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438"},
+            ],
+            "reference": "raw",
+            "order": ["raw", "whiten"],
+        },
+        ("choice",),
     ),
     # The members' taxa of a loaded photo, named by its manifest's sha256.
     (

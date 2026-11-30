@@ -3,7 +3,11 @@ ADR-007: Contract-first integration with ``protea-reranker-lab``
 
 :Date: 2026-04-21
 :Author: frapercan
-:Status: Accepted
+:Status: Superseded by ADR-D60 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D60, whose weights rule (the author, 2026-11-15) refits
+                inside the platform every weight fitted on GO labels, so a
+                booster no longer reaches PROTEA from the laboratory. The
+                export and its contracts remain as code.
 
 Context
 -------

@@ -118,7 +118,10 @@ Environment variable overrides
    * - ``PROTEA_REF_CACHE_DIR``
      - Directory for the on-disk KNN reference cache (embedding +
        annotation matrices keyed by ``(embedding_config_id,
-       annotation_set_id)``). Defaults to ``data/ref_cache``. Read by
+       annotation_set_id)`` and the donor policy, behind an epoch, ``e5``
+       since a pool admits its donors through positive rows only). Defaults to
+       ``data/ref_cache``. Nothing evicts it; the tuning switch
+       ``reference_pool_disk_write`` stops the writes. Read by
        :mod:`protea.core.disk_cache`.
    * - ``PROTEA_EMBEDDING_BANK_DIR``
      - Folder holding the embedding bank's shards on this node, as the builder
@@ -152,6 +155,22 @@ Environment variable overrides
        https://protea.ngrok.app``. Empty values are stripped; the
        resolved tuple is read by
        ``protea.api.app._register_middlewares`` at startup.
+   * - ``PROTEA_API_PREWARM_ENABLED``
+     - Whether the API keeps its cached aggregates warm: the protein
+       statistics and their sections, the prediction sets, the embedding
+       configurations, the ontology snapshots and the annotation sets.
+       ``true`` (the default) starts one task per aggregate that computes it
+       at start and again a minute before its time to live runs out, for as
+       long as the process runs. ``false`` starts no such task, neither the
+       first pass nor the refresh: each aggregate is computed when a request
+       reads it, and the API logs one warning at start saying the prewarm is
+       off. Meant for an instance with few readers over a large store, where
+       the refresh costs more than it serves: one statistics section counts
+       the GO terms of every protein in the newest annotation set. Read as a
+       boolean (``true`` or ``false``, ``1`` or ``0``, ``yes`` or ``no``, ``on``
+       or ``off``, in any case); any other value stops the API at start. Read
+       by ``protea.api.app._build_lifespan`` through
+       ``Settings.api_prewarm_enabled``.
    * - ``PROTEA_PAIR_FEATURE_WORKERS``
      - Number of parallel worker processes for pairwise alignment feature
        computation inside ``export_research_dataset`` (PR #421). Defaults
@@ -408,6 +427,11 @@ Module-level chunk and batch sizes used inside operations.
    * - ``numpy_query_chunk``
      - 500
      - Query chunk size para KNN numpy backend (caps memoria de la matriz de distancias).
+   * - ``reference_pool_disk_write``
+     - ``true``
+     - Write a reference pool built on a cache miss to ``PROTEA_REF_CACHE_DIR``. Off,
+       the pool is built in the worker's memory and nothing is written, for a pool
+       only one run reads; a cache already on disk is still read. Execution only.
 
 HTTP retry policy and per-source timeouts (UniProt, GOA, QuickGO,
 ontology) live inside the respective pydantic payloads

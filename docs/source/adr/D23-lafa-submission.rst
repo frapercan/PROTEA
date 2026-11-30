@@ -1,7 +1,11 @@
 ADR-D23: LAFA submission strategy
 ===================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted. Its three containers wrap
+         methods from before the literature ladder, one of them on
+         laboratory boosters fitted on labels after the 211 cut; the
+         experimentation route plans one method runtime image with a LAFA
+         form instead.
 :Date: 2026-05-05
 :Phase: F-LAFA
 

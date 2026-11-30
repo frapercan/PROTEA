@@ -4,6 +4,7 @@ from .annotation.cut_photo import (  # noqa: F401
     CutPhoto,
     CutPhotoMember,
 )
+from .annotation.evaluation_operating_point import EvaluationOperatingPoint  # noqa: F401
 from .annotation.evaluation_result import EvaluationResult  # noqa: F401
 from .annotation.evaluation_set import EvaluationSet  # noqa: F401
 from .annotation.evidence_channel import (  # noqa: F401
@@ -14,6 +15,7 @@ from .annotation.evidence_channel import (  # noqa: F401
 from .annotation.go_term import GOTerm  # noqa: F401
 from .annotation.go_term_alias import GOTermAlias  # noqa: F401
 from .annotation.go_term_relationship import GOTermRelationship  # noqa: F401
+from .annotation.homology_self_scores import HomologySelfScores  # noqa: F401
 from .annotation.homology_table import HomologyTable  # noqa: F401
 from .annotation.information_accretion_set import InformationAccretionSet  # noqa: F401
 from .annotation.interpro_annotation import InterProAnnotation  # noqa: F401
@@ -32,6 +34,7 @@ from .auth_audit import AuthAudit  # noqa: F401
 from .embedding.dataset import Dataset  # noqa: F401
 from .embedding.embedding_bank import EmbeddingBank  # noqa: F401
 from .embedding.embedding_config import EmbeddingConfig  # noqa: F401
+from .embedding.embedding_space_statistics import EmbeddingSpaceStatistics  # noqa: F401
 from .embedding.go_prediction import GOPrediction  # noqa: F401
 from .embedding.lexicon_bank import LexiconBank  # noqa: F401
 from .embedding.model_weights import ModelWeights  # noqa: F401
