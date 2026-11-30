@@ -3663,7 +3663,7 @@
     },
     "/v1/annotations/evaluation-sets/{eval_id}/results/{result_id}": {
       "delete": {
-        "description": "Delete one evaluation result row plus its stored artefacts.\n\nTwo-step: the ORM cascade clears the DB row first (collecting the\nartifact keys); the artifact store ``delete()`` is then issued for\neach key outside the session so a network failure here does not\nleave the DB inconsistent. Returns ``204`` on success, ``404`` if\nthe result is unknown.",
+        "description": "Delete one evaluation result row plus the files it stored under its own prefix.\n\nTwo-step: the ORM cascade clears the DB row first (collecting the\nartifact keys); the artifact store ``delete()`` is then issued for\neach key outside the session so a network failure here does not\nleave the DB inconsistent. The window's inputs, stored once for every\nresult that read them, are not the result's to delete and stay.\nReturns ``204`` on success, ``404`` if the result is unknown.",
         "operationId": "delete_evaluation_result_v1_annotations_evaluation_sets__eval_id__results__result_id__delete",
         "parameters": [
           {
@@ -3751,7 +3751,7 @@
     },
     "/v1/annotations/evaluation-sets/{eval_id}/results/{result_id}/artifacts.zip": {
       "get": {
-        "description": "Stream all stored cafaeval artefacts for one evaluation result as a ZIP.\n\nBundles the per-result outputs (raw predictions, CAFA scoring TSVs,\nplot images) that the artifact store keeps under the result's prefix.\nReturns ``404`` if the result is unknown or has no artefacts persisted.",
+        "description": "Stream every file one evaluation result recorded as a ZIP, built on demand.\n\nThe entries are the paths the evaluator wrote: the cafaeval outputs and the\nper-protein grid of each setting, read from the store, and the inputs the run\nread. The window's inputs are read from the one copy every result on the\nwindow shares; the prediction file, which a result written since 2026-11-30\ndoes not store, is rebuilt from the prediction set through the writer that\nstaged it, and so is an input whose stored copy is gone. Returns ``409``,\nnaming the file and both digests, when a rebuilt file's sha256 is not the one\nthe result recorded, and ``404`` if the result is unknown or recorded no files.",
         "operationId": "download_evaluation_artifacts_v1_annotations_evaluation_sets__eval_id__results__result_id__artifacts_zip_get",
         "parameters": [
           {
@@ -3808,7 +3808,7 @@
     },
     "/v1/annotations/evaluation-sets/{eval_id}/results/{result_id}/artifacts/{relpath}": {
       "get": {
-        "description": "Stream one file the result recorded, by its path under the result.\n\n``relpath`` is the path the evaluator wrote, such as\n``PK/evaluation_best_f_micro_w.tsv``, the file a cell's ``f_micro_w`` and\n``cov_w`` are read from. When the result recorded the file's sha256, the\n``X-Recorded-SHA256`` header carries it: the sha256 of the body is that\nvalue, or the stored bytes are not the ones the figures were read from.\nReturns ``404`` when the result does not belong to ``eval_id`` or recorded\nno file at ``relpath``.",
+        "description": "Stream one file the result recorded, by its path under the result.\n\n``relpath`` is the path the evaluator wrote, such as\n``PK/evaluation_best_f_micro_w.tsv``, the file a cell's ``f_micro_w`` and\n``cov_w`` are read from, or ``gt_PK.tsv``, an input the run read. When the\nresult recorded the file's sha256, the ``X-Recorded-SHA256`` header carries\nit: the sha256 of the body is that value, or the stored bytes are not the\nones the figures were read from. A file the store does not hold, such as the\nprediction file of a result written since 2026-11-30, is rebuilt through the\nwriter that staged it, and refused with ``409`` when its sha256 differs from\nthe recorded one. Returns ``404`` when the result does not belong to\n``eval_id`` or recorded no file at ``relpath``.",
         "operationId": "download_evaluation_artifact_v1_annotations_evaluation_sets__eval_id__results__result_id__artifacts__relpath__get",
         "parameters": [
           {
