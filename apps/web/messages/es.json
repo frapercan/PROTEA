@@ -1246,6 +1246,8 @@
         "against_reference": "frente a la referencia",
         "against_secondary_reference": "frente a la referencia secundaria",
         "axis": "eje",
+        "lexicon_comparison": "comparación de léxicos",
+        "data_scale_comparison": "comparación de escala de datos",
         "choice_confirmation": "confirmación de una elección",
         "sub_source_calibration": "calibración de una subfuente",
         "comparator": "comparador",

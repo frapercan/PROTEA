@@ -62,15 +62,18 @@ RUNG_CONCEPTS: tuple[str, ...] = (
 )
 
 #: What a comparison answers, in display order: the rung against its declared
-#: reference or its secondary reference; an axis of the ladder; a choice's
-#: confirmation; a sub-source's regime calibration against its per-cell reading; a
-#: literature comparator against the recipe rule; a stack version against the
-#: previous one; the coverage guarantee's cost; a dry comparison checking an
+#: reference or its secondary reference; an axis of the ladder; the segment
+#: encoder between two lexicons, and between two corpus sizes (its data scale); a
+#: choice's confirmation; a sub-source's regime calibration against its per-cell
+#: reading; a literature comparator against the recipe rule; a stack version against
+#: the previous one; the coverage guarantee's cost; a dry comparison checking an
 #: expected axis; a stratum diagnostic; a comparison reported and never adopted.
 COMPARISON_ROLES: tuple[str, ...] = (
     "against_reference",
     "against_secondary_reference",
     "axis",
+    "lexicon_comparison",
+    "data_scale_comparison",
     "choice_confirmation",
     "sub_source_calibration",
     "comparator",
@@ -278,6 +281,8 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     "segment_encoder": {
         "recipe_variant": _NONE,
         "against_reference": _NONE,
+        "lexicon_comparison": _NONE,
+        "data_scale_comparison": _NONE,
     },
 }
 

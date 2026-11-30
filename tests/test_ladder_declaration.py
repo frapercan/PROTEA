@@ -15,6 +15,7 @@ do not allow is refused before anything is read.
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from pathlib import Path
@@ -114,6 +115,20 @@ class TestTheVocabularyIsTheModels:
         for choice, rung in CHOICE_RUNGS.items():
             assert choice in LABELS[rung]["choice_confirmation"].labels
 
+    def test_the_segment_encoders_roles_are_the_ones_its_card_accepts(self) -> None:
+        """Rung 12b's comparisons: against its reference, two lexicons, two corpus sizes.
+
+        The roles its card accepts, in that order; the last two decide nothing.
+        """
+        card = semantic_model.load().concepts["segment_encoder"]
+        (accepted,) = [use.names for use in card.current_names if "lexicon_comparison" in use.names]
+        roles = tuple(kind for kind in LABELS["segment_encoder"] if kind in COMPARISON_ROLES)
+        assert roles == accepted
+        assert roles == ("against_reference", "lexicon_comparison", "data_scale_comparison")
+        for role in ("lexicon_comparison", "data_scale_comparison"):
+            assert role not in ADOPTION_ROLES
+            assert not _declare(rung="segment_encoder", role=role).adopts
+
 
 def _declare(**fields: Any) -> LadderDeclaration:
     return LadderDeclaration.model_validate(fields)
@@ -188,6 +203,8 @@ class TestWhatADeclarationMaySay:
             },
             {"rung": "count_map", "role": "against_secondary_reference"},
             {"rung": "segment_encoder", "variant": "recipe_variant"},
+            {"rung": "segment_encoder", "role": "lexicon_comparison"},
+            {"rung": "segment_encoder", "role": "data_scale_comparison"},
         ],
     )
     def test_the_accepted_names_declare(self, fields: dict[str, Any]) -> None:
@@ -216,6 +233,15 @@ class TestWhatADeclarationMaySay:
             ),
             ({"rung": "own_annotations", "role": "verdict"}, "is not one of"),
             ({"rung": "term_frequency", "role": "against_reference"}, "has no 'against_reference'"),
+            ({"rung": "count_map", "role": "lexicon_comparison"}, "has no 'lexicon_comparison'"),
+            (
+                {
+                    "rung": "segment_encoder",
+                    "role": "data_scale_comparison",
+                    "label": "nested_sample",
+                },
+                "takes no label",
+            ),
             (
                 {"rung": "term_frequency", "variant": "literal_variant", "label": "naive"},
                 "is not a label",
@@ -412,3 +438,24 @@ def test_the_window_page_names_the_roles_the_platform_declares() -> None:
         block = re.search(rf"export const {name} = \[(.*?)\] as const;", page, re.DOTALL)
         assert block is not None, f"pairedComparison.ts no longer declares {name} as read here"
         assert tuple(re.findall(r'"([a-z_]+)"', block.group(1))) == declared
+
+
+def test_every_role_has_its_words_in_the_five_locales() -> None:
+    """The window page names a role in the visitor's locale (``evaluation.paired.roles``).
+
+    A role of :data:`COMPARISON_ROLES` without its words would print its message key,
+    and the catalogues are only checked against one another. Each of the five holds
+    the words of every role, in display order, and the English ones are the visitor's
+    words the semantic model records on its adoption rule.
+    """
+    messages = Path(__file__).resolve().parents[1] / "apps/web/messages"
+    card = semantic_model.load().concepts["adoption_rule"]
+    accepted = {
+        name for use in card.current_names if "visitor's words" in use.where for name in use.names
+    }
+    for locale in ("en", "es", "de", "pt", "zh"):
+        catalogue = json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))
+        words = catalogue["evaluation"]["paired"]["roles"]
+        assert tuple(words) == COMPARISON_ROLES, locale
+        if locale == "en":
+            assert set(words.values()) == accepted

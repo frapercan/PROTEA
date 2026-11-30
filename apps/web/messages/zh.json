@@ -1247,6 +1247,8 @@
         "against_reference": "对照参照",
         "against_secondary_reference": "对照次级参照",
         "axis": "轴",
+        "lexicon_comparison": "词典比较",
+        "data_scale_comparison": "数据规模比较",
         "choice_confirmation": "选择的确认",
         "sub_source_calibration": "子来源的校准",
         "comparator": "文献对照方法",

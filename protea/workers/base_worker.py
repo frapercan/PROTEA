@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from protea.core.contracts.operation import OperationResult, RetryLaterError, make_safe_emit
 from protea.core.contracts.registry import OperationRegistry
+from protea.core.operations._parent_guard import job_cancelled
 from protea.core.provenance import stamp_library_provenance, where_it_runs
 from protea.core.retry import RetryPolicy, is_retryable, with_retry
 from protea.core.utils import utcnow
@@ -353,6 +354,9 @@ class BaseWorker:
                 {"result": result.result},
                 level="info",
             )
+        elif job_cancelled(session, job_id):
+            # Read from the row: the session's copy may predate POST /jobs/{id}/cancel.
+            logger.info("Job cancelled while it ran; it stays CANCELLED. job_id=%s", job_id)
         else:
             job.status = JobStatus.SUCCEEDED
             job.finished_at = utcnow()
