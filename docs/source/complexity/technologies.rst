@@ -104,11 +104,12 @@ filter its lines, compress with ``pigz`` and rank entries with ``blake2b``
 Evaluation
 ----------
 
-**cafaeval**, in the ``cafaeval-protea`` fork pinned at ``203af0a``, scores every
-prediction set with LAFA's options (``fill`` propagation, ``cafa``
-normalisation, 99 thresholds) and a per-protein sink. Its sparse confusion
-kernel is cheap; its ``fill`` propagation allocates a dense matrix of targets by
-terms, which sets the evaluator's memory (:doc:`evaluation`).
+**cafaeval**, in the ``cafaeval-protea`` fork pinned at ``8eaff9bf``
+(cafaeval-protea #29: the ontology parsed once and each prediction file read
+once), scores every prediction set with LAFA's options (``fill`` propagation,
+``cafa`` normalisation, 99 thresholds) and a per-protein sink. Its sparse
+confusion kernel is cheap; its ``fill`` propagation allocates a dense matrix of
+targets by terms, which sets the evaluator's memory (:doc:`evaluation`).
 
 Serving
 -------

@@ -38,8 +38,6 @@ PROTEA is the successor to [PIS](https://github.com/CBBIO/protein-information-sy
 2. **Learned re-ranking on top of KNN transfer**: beyond classical embedding-KNN annotation, PROTEA trains **LightGBM rerankers on dated GOA windows** (LambdaRank + CAFA IA weighting, per-tier NK/LK/PK models). Candidates retrieved by KNN are re-scored with alignment, taxonomy, and retrieval features.
 3. **Honest, date-windowed evaluation**: PROTEA evaluates the way LAFA does, on real temporal holdouts between two dated GOA releases rather than random splits. The model sees only the annotations known at the earlier date and is scored against those that appeared by the later one, with the official `cafaeval` library and information-accretion weighting. The platform automates the windowing, so the benchmark is leakage-free by construction and re-runs itself as each new GOA release lands.
 
-PROTEA is the post-CAFA productisation of a protein-function-prediction method that reached #19 in CAFA 6, turning it into a maintainable, deployable, continuously-evaluable system.
-
 ---
 
 ## The temporal split

@@ -841,9 +841,11 @@ Checked against a second implementation
 
 The evaluator is checked against the lab's: ``sfjepa.eval.cafa.evaluate_cell``
 in the thesis' lab repository, a separate call of ``cafaeval-protea`` with
-LAFA's flags, written for the lab's own campaigns. Both pin ``cafaeval-protea``
-203af0a, the commit that names each NK and LK per-protein row by the truth
-protein it came from.
+LAFA's flags, written for the lab's own campaigns. When the check below was
+made, both pinned ``cafaeval-protea`` 203af0a, the commit that names each NK and
+LK per-protein row by the truth protein it came from. The platform's pin has
+since moved to ``8eaff9bf`` (cafaeval-protea #29: the ontology parsed once and
+each prediction file read once).
 
 The check reads one evaluation result back through the API: the files the run
 stored (``artifacts.zip``), the information accretion table it was given, and

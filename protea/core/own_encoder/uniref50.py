@@ -19,7 +19,11 @@ declared sha256, the release and this module's filter), and ranks the entries:
 - the first ``held_out`` entries are the held-out sample, the proteins of the
   label-free curve; the next ``training`` entries, or every other entry, the
   training sample. The two are disjoint, and with one seed and one held-out
-  size a larger training sample holds every smaller one.
+  size a larger training sample holds every smaller one. The smaller sample is
+  then nested in the larger: the same release, lines, rule and seed
+  (:data:`NESTED_KEYS`), the same held-out sample, and every training accession in
+  the larger one's list (:func:`missing_accessions` counts those that are not), so
+  the segment encoder can read it from the larger one's lexicon cut.
 
 It writes, in ``--out``:
 
@@ -80,8 +84,10 @@ from protea.core.source_guards import (
 
 __all__ = [
     "LINE_FILTER",
+    "NESTED_KEYS",
     "Uniref50Refused",
     "iter_representatives",
+    "missing_accessions",
     "prepare_pass",
     "rank_key",
     "select",
@@ -103,6 +109,10 @@ RULE = (
     "big-endian integer, ties by accession; the first held_out entries are the held-out "
     "sample and the next training entries (or every other entry) the training sample"
 )
+#: What a sample shares with every sample it is nested in, as its block declares them: the
+#: release and the lines its entries were read from, and the rule and the seed that ranked
+#: them. With the same held-out sample too, a smaller training sample is the larger's head.
+NESTED_KEYS = ("release", "lines", "rule", "seed")
 _EXAMPLES = 20
 #: Every entry a sample reads is a UniRef50 cluster: its id starts so.
 _CLUSTER_PREFIX = "UniRef50_"
@@ -210,6 +220,26 @@ def select(
 def _write_list(path: Path, accessions: list[str]) -> dict[str, Any]:
     path.write_text("".join(f"{a}\n" for a in sorted(accessions)), encoding="ascii")
     return {"file": path.name, "accessions": len(accessions), "sha256": file_sha256(path)}
+
+
+def missing_accessions(listed: Path, holder: Path) -> tuple[int, str | None]:
+    """How many accessions of the list ``listed`` the list ``holder`` lacks, and the first.
+
+    Both are a sample's lists, one accession per line, sorted as this pass writes them,
+    so one pass over each reads them in constant memory (the training list of UniRef50
+    2022_03 is 1 GB). An accession counts as held only when ``holder`` lists it, so
+    lists out of order can only add to the missing, never hide one.
+    """
+    missing, first = 0, None
+    with open(listed, encoding="ascii") as ours, open(holder, encoding="ascii") as theirs:
+        held = next(theirs, None)
+        for line in ours:
+            while held is not None and held < line:
+                held = next(theirs, None)
+            if held != line:
+                missing += 1
+                first = first or line.strip()
+    return missing, first
 
 
 def _split(
