@@ -29,43 +29,39 @@ under ``[]`` would file an empty pool under the key of a full one.
 read literally (an underscore or a percent sign in a prefix is that character,
 not a wildcard), and keeps a row with no reference.
 
-THE CHANNEL OF A ROW IS READ AT THE PHOTO'S CUT. ``evidence_channels`` admits a
-row whose evidence channel (``protea.core.cut_photo.channels.CHANNELS``) is
-listed. A photo's rows are stored without their channel, which is a function of
-the row's code, its reference class and whether the protein was reviewed at the
-cut (``cut_photo_member.superset``), declared as the channel table the photo was
-classified with and computed in SQL by ``evidence_channel_of``. An annotation set
-no photo loaded has no cut to read a channel at, so a policy naming channels over
-one is refused rather than read against another photo's table.
+THE CHANNEL OF A ROW IS STORED WITH THE ROW, AT ITS PHOTO'S CUT.
+``evidence_channels`` admits a row whose evidence channel
+(``protea.core.cut_photo.channels.CHANNELS``) is listed. A channel is a function
+of the row's code, its reference class and whether the protein was reviewed at
+the cut (``cut_photo_member.superset``), declared as the channel table the photo
+was classified with. :func:`store_channels` writes it on the row
+(``protein_go_annotation.evidence_channel``) when the photo loads
+(``load_cut_photo``, and ``load_goa_annotations`` when it writes into a photo's
+set), and the column's migration wrote it for the photos loaded before, so a
+policy's channels are an equality on an indexed column
+(``ix_pga_set_evidence_channel``), not a predicate over every row of the set. An
+annotation set no photo loaded has no cut to read a channel at, so a policy
+naming channels over one is refused rather than read as admitting nothing.
 
-THE CHANNEL IS NOT COMPUTED ROW BY ROW. ``evidence_channel_of`` is a SQL function
-the planner cannot inline, and a cut holds 15 to 22 million positive rows. A code
-that decides its channel alone (every code but ``IEA``: the table gives it one
-``*`` row per review state) is matched by an uncorrelated, hashed lookup of the
-(code, review state) pairs whose channel is listed. An ``IEA`` row's channel
-depends on its reference and with/from, so the distinct (reference, with/from)
-keys of the rows read are classified once, under both review states, and the
-rows are joined to the admitted keys. A missing reference or with/from is keyed
-as the empty string, which ``evidence_channel_of`` reads alike (the Postgres
-tests pin both the equality of the two predicates and that reading).
+HOW A CHANNEL IS STORED: :data:`STORE_CHANNELS`, the one definition, which the
+migration restates (a test holds the two to one text). A code that decides its
+channel alone (every code but ``IEA``: the table gives it one ``*`` row per
+review state) takes the channel of its (code, review state) pair. An ``IEA``
+row's channel depends on its reference and with/from, so the distinct
+(reference, with/from) keys of the set's rows are classified once, under both
+review states, by ``evidence_channel_of``, and each row takes its key's channel;
+a ``*`` row, were ``IEA`` given one, comes first, as it does in the function
+(``coalesce`` of the pair's channel and the key's). A
+missing reference or with/from is keyed as the empty string, which the function
+reads alike. A row of a protein that is no member of the photo, or whose key the
+table does not list, carries no channel and is admitted by no list. The Postgres
+tests hold every stored channel to the function evaluated row by row with the
+member's review state, the admission as it was read before the column existed.
 
-A LIST NO REFERENCE CAN REACH BUILDS NO KEYS. The keys add a row to what the
-(code, review state) lookup admits only through a channel the table gives an
-``IEA`` row by its reference class: one of its rows other than ``*``
-(``ChannelSource.channels_by_reference``). A list naming none of them (truth,
-curated, phylogenetic or no data, alone or together) admits exactly the rows
-the lookup admits, so neither the keys nor their join are built: for every
-electronic key the function returns a channel the list does not name, or none.
-
-A WHOLE SET WRITES ITS KEYS ONCE. The pool and the aspect build admit the rows
-of a whole annotation set (``whole_set``). Their admitted electronic keys are
-written once, in a temporary table of the transaction that is analysed before
-the rows are joined to it, so the planner sizes that join by the keys it holds
-and hashes them, instead of sorting every row of the set by its key. The
-transaction's ``work_mem`` is raised to :data:`WHOLE_SET_WORK_MEM`, never
-lowered, for that join, the member join and the distinct donors. A reader of a
-few accessions (a batch's donations, the homology transfer, the self prior)
-classifies its own keys inline, as before.
+A WHOLE SET'S ADMISSION RAISES WORK_MEM. The pool and the aspect build admit the
+rows of a whole annotation set (``whole_set``): the transaction's ``work_mem``
+is raised to :data:`WHOLE_SET_WORK_MEM`, never lowered, so their distinct donors
+are hashed in memory. :func:`store_channels` raises it too.
 
 A DECLARED SET RESTRICTS DONORS, NOT ROWS. ``donor_set_id`` names a set of photo
 members (``declare_photo_member_set``); the pool admits only the proteins it
@@ -81,33 +77,24 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
-    Boolean,
     Column,
     MetaData,
     String,
     Table,
-    and_,
-    column,
     exists,
-    func,
     insert,
-    or_,
     select,
     text,
-    true,
-    tuple_,
-    values,
 )
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
-from protea.core.cut_photo.channels import ANY_REFERENCE
-from protea.core.cut_photo.formats import AUTOMATIC_CODE
-from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
-from protea.infrastructure.orm.models.annotation.evidence_channel import EvidenceChannel
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 
 __all__ = [
+    "RAISE_WORK_MEM",
+    "STORE_CHANNELS",
     "WHOLE_SET_WORK_MEM",
     "ChannelSource",
     "admit_channels",
@@ -117,17 +104,75 @@ __all__ = [
     "donor_set_refusal",
     "materialise_accessions",
     "positive_rows",
-    "read_channels_by_reference",
+    "store_channels",
     "write_accessions",
 ]
 
 #: The ``work_mem`` a whole set's admission raises its transaction to (never lowers).
-#: The admitted electronic keys, the photo's members and the distinct donors are each
-#: hashed, and at the store's 16MB (``docker-compose.yml``, ``deploy/dev/quadlet``) the
-#: planner sorts the set's rows instead. These statements write a temporary table or
-#: stream through a cursor, so none runs in parallel, and each hash node of the one
-#: backend takes at most this times ``hash_mem_multiplier`` (2 by default).
+#: The distinct donors of a whole set, and the keys and joins that store a photo's
+#: channels, are hashed, and at the store's 16MB (``docker-compose.yml``,
+#: ``deploy/dev/quadlet``) the planner sorts the set's rows instead. These statements
+#: write a table or stream through a cursor, so none runs in parallel, and each hash
+#: node of the one backend takes at most this times ``hash_mem_multiplier`` (2).
 WHOLE_SET_WORK_MEM = "128MB"
+#: ``SET LOCAL work_mem`` to ``:least`` unless it is already higher (``set_config``
+#: with ``is_local``), so a store configured above it is never lowered.
+RAISE_WORK_MEM = (
+    "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem')) "
+    "< pg_size_bytes(:least) THEN :least ELSE current_setting('work_mem') END, true)"
+)
+
+#: The statements that store the channel of every row of one photo's annotation set,
+#: bound to the photo (``:photo``), its set (``:set``) and its channel table
+#: (``:table``): the one definition of a stored channel (the module says how). The set
+#: and the table are bound as values, not joined, so the planner reads the set's own
+#: statistics; the channels are computed in one pass over the set's rows, with the
+#: ``*`` pairs and the keys on the inner side of a left join (a row drives every
+#: lookup, so no lookup scans the table by code across every set), and each row is
+#: rewritten only when its channel changes. The migration that added the column
+#: restates them to backfill the photos loaded before it, and a test holds the two to
+#: one text.
+STORE_CHANNELS: tuple[str, ...] = (
+    """
+    CREATE TEMPORARY TABLE photo_electronic_keys ON COMMIT DROP AS
+    SELECT k.db_reference, k.with_from, v.reviewed,
+           evidence_channel_of(:table, 'IEA', k.db_reference, k.with_from, v.reviewed)
+               AS channel
+    FROM (
+        SELECT DISTINCT coalesce(a.db_reference, '') AS db_reference,
+                        coalesce(a.with_from, '') AS with_from
+        FROM protein_go_annotation AS a
+        WHERE a.annotation_set_id = :set AND a.evidence_code = 'IEA'
+    ) AS k
+    CROSS JOIN (VALUES (false), (true)) AS v (reviewed)
+    """,
+    "ANALYZE photo_electronic_keys",
+    """
+    UPDATE protein_go_annotation AS a
+    SET evidence_channel = s.channel
+    FROM (
+        SELECT r.id, coalesce(c.channel, k.channel) AS channel
+        FROM protein_go_annotation AS r
+        JOIN cut_photo_member AS m
+            ON m.photo_id = :photo AND m.accession = r.protein_accession
+        LEFT JOIN evidence_channel AS c
+            ON c.table_sha256 = :table
+            AND c.reference_class = '*'
+            AND c.evidence_code = r.evidence_code
+            AND c.reviewed = m.superset
+        LEFT JOIN photo_electronic_keys AS k
+            ON r.evidence_code = 'IEA'
+            AND k.db_reference = coalesce(r.db_reference, '')
+            AND k.with_from = coalesce(r.with_from, '')
+            AND k.reviewed = m.superset
+        WHERE r.annotation_set_id = :set
+    ) AS s
+    WHERE a.annotation_set_id = :set
+      AND a.id = s.id
+      AND a.evidence_channel IS DISTINCT FROM s.channel
+    """,
+    "DROP TABLE photo_electronic_keys",
+)
 
 
 def positive_rows() -> Any:
@@ -143,17 +188,13 @@ def positive_rows() -> Any:
 class ChannelSource(NamedTuple):
     """The cut photo that loaded an annotation set, and the channel table it was classified with.
 
-    Where the channels of the set's rows are read: the photo's members say
-    whether each protein was reviewed at the cut.
-
-    ``channels_by_reference`` are the channels the table gives an ``IEA`` row by
-    its reference class (:func:`read_channels_by_reference`); None when they were
-    not read, which builds the electronic keys whatever the list names.
+    Where the channels of the set's rows were read: the photo's members say
+    whether each protein was reviewed at the cut, and each row of the set carries
+    the channel read there (:func:`store_channels`).
     """
 
     photo_id: uuid.UUID
     table_sha256: str
-    channels_by_reference: frozenset[str] | None = None
 
 
 def _photo_id(value: Any) -> uuid.UUID | None:
@@ -210,59 +251,30 @@ def channels_of_the_cut(
             f"set {annotation_set_id} was loaded by no cut photo: a channel is read at a "
             "photo's cut, with the channel table it was classified with"
         )
-    by_reference = read_channels_by_reference(session, source.table_sha256)
-    return source._replace(channels_by_reference=by_reference)
+    return source
 
 
-def read_channels_by_reference(session: Session, table_sha256: str) -> frozenset[str]:
-    """The channels the table ``table_sha256`` gives an ``IEA`` row by its reference class.
+def store_channels(session: Session, photo_id: uuid.UUID) -> int:
+    """Store the channel of every row of the photo's annotation set; the rows it changed.
 
-    Its ``IEA`` rows other than ``*``: the only channels an electronic key can add
-    to what the (code, review state) lookup admits. A version of the table is
-    written once and never changed, so this is a fact of the photo, not of the run.
+    :data:`STORE_CHANNELS` in the session's transaction, with ``work_mem`` raised
+    for its keys and joins. A row that already carries its channel is not written
+    again, so a second call changes nothing and a load that added rows to the set
+    gives them theirs.
     """
-    found = session.execute(
-        select(EvidenceChannel.channel)
-        .where(
-            EvidenceChannel.table_sha256 == table_sha256,
-            EvidenceChannel.evidence_code == AUTOMATIC_CODE,
-            EvidenceChannel.reference_class != ANY_REFERENCE,
+    annotation_set_id, table_sha256 = session.execute(
+        select(CutPhoto.annotation_set_id, CutPhoto.channel_table_sha256).where(
+            CutPhoto.id == photo_id
         )
-        .distinct()
-    ).scalars()
-    return frozenset(str(channel) for channel in found)
-
-
-def _key(field: Any) -> Any:
-    """A reference or with/from as an electronic key: a missing one is the empty string."""
-    return func.coalesce(field, "")
-
-
-def _admitted_electronic_keys(rows: Any, channels: list[str], table_sha256: str) -> Any:
-    """The (reference, with/from, review state) keys of the ``IEA`` rows of ``rows`` that are admitted.
-
-    Each distinct key of the rows read is classified once per review state with
-    the photo's table, rather than once per row. A ``SELECT``: inlined as a
-    subquery, or written once (:func:`_written_electronic_keys`).
-    """
-    keys = (
-        rows.with_entities(
-            _key(ProteinGOAnnotation.db_reference).label("db_reference"),
-            _key(ProteinGOAnnotation.with_from).label("with_from"),
-        )
-        .filter(ProteinGOAnnotation.evidence_code == AUTOMATIC_CODE)
-        .distinct()
-        .subquery("electronic_keys")
-    )
-    review = values(column("reviewed", Boolean), name="review_state").data([(False,), (True,)])
-    channel = func.evidence_channel_of(
-        table_sha256, AUTOMATIC_CODE, keys.c.db_reference, keys.c.with_from, review.c.reviewed
-    )
-    return (
-        select(keys.c.db_reference, keys.c.with_from, review.c.reviewed)
-        .select_from(keys.join(review, true()))
-        .where(channel.in_(channels))
-    )
+    ).one()
+    bound = {"photo": photo_id, "set": annotation_set_id, "table": table_sha256}
+    _raise_work_mem(session)
+    changed = 0
+    for statement in STORE_CHANNELS:
+        result = session.execute(text(statement), bound)
+        if statement.lstrip().startswith("UPDATE"):
+            changed += max(int(getattr(result, "rowcount", 0) or 0), 0)
+    return changed
 
 
 def _temporary_table(prefix: str, *columns: Column[Any]) -> Table:
@@ -276,49 +288,9 @@ def _temporary_table(prefix: str, *columns: Column[Any]) -> Table:
     )
 
 
-def _written_electronic_keys(rows: Any, channels: list[str], table_sha256: str) -> Table:
-    """The admitted electronic keys of ``rows``, written once in an analysed temporary table.
-
-    No index: the rows are hashed against it, and the analysis gives the planner
-    its true size, which the inline subquery's estimate does not.
-    """
-    session = rows.session
-    table = _temporary_table(
-        "admitted_electronic_keys",
-        Column("db_reference", String, nullable=False),
-        Column("with_from", String, nullable=False),
-        Column("reviewed", Boolean, nullable=False),
-    )
-    table.create(session.connection())
-    session.execute(
-        insert(table).from_select(
-            ["db_reference", "with_from", "reviewed"],
-            _admitted_electronic_keys(rows, channels, table_sha256),
-        )
-    )
-    session.execute(text(f"ANALYZE {table.name}"))
-    return table
-
-
 def _raise_work_mem(session: Session) -> None:
     """``SET LOCAL work_mem`` to :data:`WHOLE_SET_WORK_MEM` unless it is already higher."""
-    session.execute(
-        text(
-            "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem')) "
-            "< pg_size_bytes(:least) THEN :least ELSE current_setting('work_mem') END, true)"
-        ),
-        {"least": WHOLE_SET_WORK_MEM},
-    )
-
-
-def _a_reference_can_admit(listed: list[str], source: ChannelSource) -> bool:
-    """Whether an electronic key can admit a row the (code, review state) lookup does not.
-
-    True when the table's channels by reference were not read, so the keys are
-    built whenever it is not known that they add nothing.
-    """
-    by_reference = source.channels_by_reference
-    return by_reference is None or not by_reference.isdisjoint(listed)
+    session.execute(text(RAISE_WORK_MEM), {"least": WHOLE_SET_WORK_MEM})
 
 
 def admit_channels(
@@ -326,13 +298,12 @@ def admit_channels(
 ) -> Any:
     """Narrow ``rows`` (a query over ``protein_go_annotation``) to the listed channels.
 
-    Joins the photo's member row of each annotated protein, one per accession by
-    the member table's key, for the review state the channel depends on. A code
-    with a ``*`` row is admitted by its (code, review state) pair; an ``IEA`` row
-    by its key among the admitted electronic keys, which are built only when a
-    listed channel can come from a reference. ``whole_set`` writes those keys
-    once and raises ``work_mem`` (the module says why); it executes statements
-    as the query is built, on the session of ``rows``.
+    The channel each row carries, stored when its photo loaded
+    (:func:`store_channels`): an equality on the set's indexed column, with no
+    member to join and no key to classify. A row with no channel (a protein no
+    member of the photo, a key the table does not list) is admitted by no list.
+    ``whole_set`` raises ``work_mem`` for a whole set's distinct donors; it
+    executes a statement as the query is built, on the session of ``rows``.
 
     :raises ValueError: when no photo was resolved for the rows. A caller that
         forgets to resolve it is refused here instead of reading every channel.
@@ -342,42 +313,9 @@ def admit_channels(
             "the donor policy admits annotations by their evidence channel, and no cut "
             "photo was resolved for the rows it restricts"
         )
-    listed = list(channels)
     if whole_set:
         _raise_work_mem(rows.session)
-    member = aliased(CutPhotoMember, name="channel_member")
-    by_code = tuple_(ProteinGOAnnotation.evidence_code, member.superset).in_(
-        select(EvidenceChannel.evidence_code, EvidenceChannel.reviewed).where(
-            EvidenceChannel.table_sha256 == source.table_sha256,
-            EvidenceChannel.reference_class == ANY_REFERENCE,
-            EvidenceChannel.channel.in_(listed),
-        )
-    )
-    on_the_member = rows.join(
-        member,
-        and_(
-            member.photo_id == source.photo_id,
-            member.accession == ProteinGOAnnotation.protein_accession,
-        ),
-    )
-    if not _a_reference_can_admit(listed, source):
-        return on_the_member.filter(by_code)
-    electronic = (
-        _written_electronic_keys(rows, listed, source.table_sha256)
-        if whole_set
-        else _admitted_electronic_keys(rows, listed, source.table_sha256).subquery(
-            "admitted_electronic_keys"
-        )
-    )
-    return on_the_member.outerjoin(
-        electronic,
-        and_(
-            ProteinGOAnnotation.evidence_code == AUTOMATIC_CODE,
-            electronic.c.db_reference == _key(ProteinGOAnnotation.db_reference),
-            electronic.c.with_from == _key(ProteinGOAnnotation.with_from),
-            electronic.c.reviewed == member.superset,
-        ),
-    ).filter(or_(by_code, electronic.c.reviewed.is_not(None)))
+    return rows.filter(ProteinGOAnnotation.evidence_channel.in_(list(channels)))
 
 
 def _restrict_annotations(

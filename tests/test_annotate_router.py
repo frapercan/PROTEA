@@ -607,3 +607,82 @@ class TestBestEmbeddingConfigIdCached:
         assert result is None
         assert session.query.call_count > calls_after_first
         annotate.invalidate_best_config_cache()
+
+
+# ---------------------------------------------------------------------------
+# GET /annotate/configuration: what a submission is run with, read without running it
+# ---------------------------------------------------------------------------
+
+
+class TestAnnotateConfiguration:
+    def test_names_the_model_the_neighbours_and_the_donors(self, client):
+        from datetime import UTC, datetime
+
+        c, session, mock_publish = client
+        config = MagicMock(
+            id=uuid4(), model_name="facebook/esm2_t33_650M_UR50D", display_name="ESM-2 650M"
+        )
+        donors = MagicMock(
+            id=uuid4(),
+            source="goa",
+            source_version="229",
+            source_published_at=datetime(2025, 7, 22, tzinfo=UTC),
+            ontology_snapshot_id=uuid4(),
+        )
+        session.get.return_value = config
+        with (
+            patch(
+                "protea.api.routers.annotate._best_embedding_config_id_cached",
+                return_value=config.id,
+            ),
+            patch("protea.api.routers.annotate._newest_annotation_set", return_value=donors),
+        ):
+            resp = c.get("/annotate/configuration")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["embedding_config"] == {
+            "id": str(config.id),
+            "model_name": "facebook/esm2_t33_650M_UR50D",
+            "display_name": "ESM-2 650M",
+        }
+        assert body["depth"] == 5
+        assert body["self_excluded"] is False
+        assert body["distance_threshold"] is None
+        assert body["donors"] == {
+            "annotation_set_id": str(donors.id),
+            "source": "goa",
+            "release": "229",
+            "published_at": "2025-07-22",
+            "ontology_snapshot_id": str(donors.ontology_snapshot_id),
+        }
+        # Read, never run: nothing is created and nothing is queued.
+        session.add.assert_not_called()
+        mock_publish.assert_not_called()
+
+    def test_an_empty_store_names_what_the_first_submission_creates(self, client):
+        c, session, _ = client
+        with (
+            patch(
+                "protea.api.routers.annotate._best_embedding_config_id_cached",
+                return_value=None,
+            ),
+            patch("protea.api.routers.annotate._newest_annotation_set", return_value=None),
+        ):
+            body = c.get("/annotate/configuration").json()
+
+        assert body["embedding_config"] is None
+        assert body["donors"] is None
+        assert body["default_model_name"] == "facebook/esm2_t33_650M_UR50D"
+        session.add.assert_not_called()
+
+    def test_the_search_it_names_is_the_one_the_tool_sends(self):
+        """The tool's payload sets none of the three, so the payload's defaults are what runs."""
+        from protea.api.routers.annotate import AnnotateFormOptions, _predict_payload
+
+        payload = _predict_payload(uuid4(), uuid4(), uuid4(), uuid4(), AnnotateFormOptions())
+
+        assert not {"limit_per_entry", "exclude_self_neighbour", "distance_threshold"} & set(
+            payload
+        )
+        assert "donor_policy" not in payload

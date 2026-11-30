@@ -28,12 +28,10 @@ import { useHasRole, useRole } from "@/lib/useRole";
  * not even mounted in the React tree.
  *
  * Backed by ``GET /v1/auth/api-keys``, ``POST /v1/auth/api-keys``
- * and ``DELETE /v1/auth/api-keys/{id}``. The role + expiry inputs
- * collected by the mint dialog are intentionally forward-compatible
- * with the FEAT-AUTH backend schema extension (see ``lib/api.ts``
- * ``createApiKey``): the UI surfaces them today so operators learn
- * the shape, and the wire payload starts sending them the moment
- * the backend ``CreateApiKeyRequest`` model accepts the fields.
+ * and ``DELETE /v1/auth/api-keys/{id}``. A key is minted with the
+ * role chosen in the dialog, and the list shows the role the server
+ * reports for each key. The dialog's expiry is not sent yet (see
+ * ``lib/api.ts`` ``createApiKey``), and its field says so.
  */
 
 function formatDate(iso: string | null): string {

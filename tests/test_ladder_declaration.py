@@ -19,6 +19,7 @@ do not allow is refused before anything is read.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -384,3 +385,21 @@ class TestTheDeclarationOnTheTwoOperations:
         )
         assert reading.startswith("rung term_frequency, literal_variant lafa_direct: result")
         assert ComparePairedPanelsOperation().summarize_payload(_IDS).startswith("4b8f0b48")
+
+
+def test_the_window_page_names_the_roles_the_platform_declares() -> None:
+    """The window page restates the roles to name and translate each one.
+
+    ``apps/web/lib/pairedComparison.ts`` cannot import the platform, so it keeps
+    its own copy of :data:`COMPARISON_ROLES` and :data:`ADOPTION_ROLES`; a copy
+    that drifted would print a new role as its identifier, or say that a role
+    which adopts decides nothing. Read off the TypeScript source, in order.
+    """
+    page = (Path(__file__).resolve().parents[1] / "apps/web/lib/pairedComparison.ts").read_text()
+    for name, declared in (
+        ("COMPARISON_ROLES", COMPARISON_ROLES),
+        ("ADOPTION_ROLES", ADOPTION_ROLES),
+    ):
+        block = re.search(rf"export const {name} = \[(.*?)\] as const;", page, re.DOTALL)
+        assert block is not None, f"pairedComparison.ts no longer declares {name} as read here"
+        assert tuple(re.findall(r'"([a-z_]+)"', block.group(1))) == declared

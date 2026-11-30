@@ -42,6 +42,7 @@ from protea.core.evaluation import (
     groundtruth_key_for,
     serialize_evaluation_data_to_parquet,
 )
+from protea.core.operations._donor_admission import store_channels
 from protea.core.query_population import population_of
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -164,6 +165,9 @@ def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int]) -> None
         )
         for protein, go_id, code in ROWS
     )
+    session.flush()
+    # The rows carry their channel at the cut, as a photo's load writes it.
+    store_channels(session, photo.id)
 
 
 def _hits_blob(hits: tuple[tuple[str, float, int, float, float], ...]) -> bytes:

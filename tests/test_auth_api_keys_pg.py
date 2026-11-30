@@ -15,7 +15,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import protea.infrastructure.orm.models  # noqa: F401 — import-side-effect: register tables
-from protea.api.auth import require_api_key
+from protea.api.auth import generate_raw_key, hash_key, prefix_of, require_api_key
+from protea.api.roles import ROLE_ADMIN, ROLE_OPERATOR, ROLE_VIEWER, require_role
 from protea.api.routers.auth_api_keys import router as auth_router
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.api_key import ApiKey
@@ -163,3 +164,124 @@ class TestProtectedEndpoint:
                 session.query(ApiKey).filter(ApiKey.prefix == k["prefix"]).one()
             )
             assert row.last_used_at is not None
+
+
+# ---------------------------------------------------------------------------
+# The role of a new key (found by the production session on 2026-11-30: the
+# body had no ``role`` field, so every key was born viewer and could not
+# launch jobs). Unlike the classes above, these authenticate: the database
+# holds one key per role, written as the bootstrap writes its key.
+# ---------------------------------------------------------------------------
+
+
+def _store_key(factory: sessionmaker, *, name: str, role: str | None) -> str:
+    """Write a key straight into the database and return its raw value."""
+    raw = generate_raw_key()
+    with factory() as session, session.begin():
+        session.add(ApiKey(key_hash=hash_key(raw), prefix=prefix_of(raw), name=name, role=role))
+    return raw
+
+
+def _stored_roles(factory: sessionmaker) -> dict[str, str | None]:
+    with factory() as session:
+        return {row.name: row.role for row in session.query(ApiKey).all()}
+
+
+@pytest.fixture()
+def keyed_client(postgres_url: str, monkeypatch):
+    """The router over a fresh schema holding one key per role, plus an operator-gated probe."""
+    monkeypatch.setenv("PROTEA_AUTHN_REQUIRED", "true")
+
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, future=True)
+
+    app = FastAPI()
+    app.state.session_factory = factory
+    app.include_router(auth_router)
+    probe = APIRouter()
+
+    @probe.get("/operator-probe", dependencies=[Depends(require_role(ROLE_OPERATOR))])
+    def _operator_probe():
+        return {"ok": True}
+
+    app.include_router(probe)
+
+    keys = {
+        role: _store_key(factory, name=f"{role}-key", role=role)
+        for role in (ROLE_VIEWER, ROLE_OPERATOR, ROLE_ADMIN)
+    }
+    yield TestClient(app, raise_server_exceptions=True), factory, keys
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.mark.integration
+class TestTheRoleOfANewKey:
+    def test_an_admin_creates_an_operator_key_that_passes_an_operator_gate(self, keyed_client):
+        client, factory, keys = keyed_client
+        resp = client.post(
+            "/auth/api-keys",
+            json={"name": "lab-runner", "role": ROLE_OPERATOR},
+            headers={"X-Api-Key": keys[ROLE_ADMIN]},
+        )
+        assert resp.status_code == 201, resp.text
+        new_key = resp.json()
+        assert new_key["role"] == ROLE_OPERATOR
+        assert _stored_roles(factory)["lab-runner"] == ROLE_OPERATOR
+
+        probe = client.get("/operator-probe", headers={"X-Api-Key": new_key["key"]})
+        assert probe.status_code == 200, probe.text
+
+    def test_a_key_created_without_a_role_is_a_viewer_and_stays_out(self, keyed_client):
+        client, factory, keys = keyed_client
+        resp = client.post(
+            "/auth/api-keys",
+            json={"name": "dashboard-reader"},
+            headers={"X-Api-Key": keys[ROLE_ADMIN]},
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["role"] == ROLE_VIEWER
+        assert _stored_roles(factory)["dashboard-reader"] == ROLE_VIEWER
+
+        probe = client.get("/operator-probe", headers={"X-Api-Key": resp.json()["key"]})
+        assert probe.status_code == 403
+
+    @pytest.mark.parametrize(
+        ("caller", "asked"),
+        [(ROLE_OPERATOR, ROLE_ADMIN), (ROLE_OPERATOR, ROLE_OPERATOR), (ROLE_VIEWER, ROLE_OPERATOR)],
+    )
+    def test_an_escalation_is_refused_and_writes_no_key(self, keyed_client, caller, asked):
+        client, factory, keys = keyed_client
+        before = _stored_roles(factory)
+        resp = client.post(
+            "/auth/api-keys",
+            json={"name": "escalation", "role": asked},
+            headers={"X-Api-Key": keys[caller]},
+        )
+        assert resp.status_code == 403, resp.text
+        assert _stored_roles(factory) == before
+
+    def test_a_role_the_gate_does_not_rank_is_refused_and_writes_no_key(self, keyed_client):
+        client, factory, keys = keyed_client
+        before = _stored_roles(factory)
+        resp = client.post(
+            "/auth/api-keys",
+            json={"name": "unknown-role", "role": "superuser"},
+            headers={"X-Api-Key": keys[ROLE_ADMIN]},
+        )
+        assert resp.status_code == 422, resp.text
+        assert _stored_roles(factory) == before
+
+    def test_the_listing_reports_the_role_each_key_carries(self, keyed_client):
+        client, factory, keys = keyed_client
+        _store_key(factory, name="stored-before-roles", role=None)
+        resp = client.get("/auth/api-keys", headers={"X-Api-Key": keys[ROLE_ADMIN]})
+        assert resp.status_code == 200, resp.text
+        assert {row["name"]: row["role"] for row in resp.json()} == {
+            "viewer-key": ROLE_VIEWER,
+            "operator-key": ROLE_OPERATOR,
+            "admin-key": ROLE_ADMIN,
+            "stored-before-roles": ROLE_VIEWER,
+        }

@@ -87,6 +87,24 @@ def test_the_term_text_vectors_kind_is_accepted() -> None:
     } <= set(WEIGHT_KINDS)
 
 
+def test_the_weights_page_names_every_kind_the_registry_holds() -> None:
+    """The web keeps its own copy of the kinds, to offer and to label them.
+
+    ``apps/web/lib/api.ts`` cannot import the platform; a copy six kinds short
+    labelled a declared threshold's weights "weights.kinds.operating_threshold",
+    the row a paired comparison read at declared thresholds links to. Read off
+    the TypeScript source, in the platform's order.
+    """
+    import re
+
+    from protea.infrastructure.orm.models.embedding.model_weights import WEIGHT_KINDS
+
+    web = (Path(__file__).resolve().parents[1] / "apps/web/lib/api.ts").read_text()
+    block = re.search(r"export const WEIGHT_KINDS = \[(.*?)\] as const;", web, re.DOTALL)
+    assert block is not None, "lib/api.ts no longer declares WEIGHT_KINDS as read here"
+    assert tuple(re.findall(r'"([a-z_]+)"', block.group(1))) == WEIGHT_KINDS
+
+
 @pytest.mark.parametrize(
     ("filename", "expected"),
     [
