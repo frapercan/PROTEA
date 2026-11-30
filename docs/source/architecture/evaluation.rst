@@ -359,7 +359,8 @@ Data model
    - ``window_role``: ADR-D40's ``valid`` and ``test``, and the three roles of a
      frame, ``training`` (its gains may be fitted on), ``validation`` (a method
      instance is selected and read on it, never fitted on it) and
-     ``test_spent`` (a test window whose single read has happened).
+     ``held_out_test`` (the held-out test, on which only the final frozen method
+     is evaluated, once, by the author's word).
    - ``truth_rules``: the rules the build applied, as ``profile``,
      ``toi_rule``, ``not_codes`` and ``closure``. They are read from the path
      the build took and the graphs it resolved, never copied from the payload:

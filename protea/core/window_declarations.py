@@ -1,7 +1,7 @@
 """What a window declares: its role in a frame and the truth rules it was built under.
 
 ADR-D60 decision 1 puts frames in the universe: windows with a role
-(``training``, ``validation`` or ``test_spent``) and declared truth rules,
+(``training``, ``validation`` or ``held_out_test``) and declared truth rules,
 stored with each window. This module holds both vocabularies, the rule set the
 author chose on 2026-11-15, and the helper that refuses to treat windows built
 under different rules as one frame.
@@ -13,8 +13,9 @@ carry them. The three of ADR-D60 say what a window is for in a frame:
 * ``validation``: a method instance is selected and read on it, never fitted
   on it (ADR-D60: nothing is fitted on annotations after the instance cut, and
   selecting on a later window is allowed);
-* ``test_spent``: a test window whose single read has happened. It is kept so
-  the evaluator can refuse it by name.
+* ``held_out_test``: the held-out test, on which only the final frozen method
+  is evaluated, once, by the author's word. A window keeps this role: no rebind
+  moves it to another (ADR-D60, decision 5).
 
 A role is the window's role in the frame. Which windows one method instance
 fits on is that method's own declaration (ADR-D60 decision 3), because one
@@ -71,7 +72,7 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 LEGACY_WINDOW_ROLES: tuple[str, ...] = ("valid", "test")
 
 #: ADR-D60's three. See the module docstring for what each one allows.
-FRAME_WINDOW_ROLES: tuple[str, ...] = ("training", "validation", "test_spent")
+FRAME_WINDOW_ROLES: tuple[str, ...] = ("training", "validation", "held_out_test")
 
 #: Every value ``evaluation_set.window_role`` accepts besides NULL. The CHECK
 #: constraint ``ck_evaluation_set_window_role`` lists the same five.

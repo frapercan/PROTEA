@@ -38,7 +38,7 @@ class GenerateEvaluationSetPayload(ProteaPayload, frozen=True):
     # ``"valid"`` (selection + threshold tuning) | ``"test"`` (report once)
     # | ``None`` (unbound). Defaults to None so existing callers are
     # unaffected. ADR-D60 adds the roles of a frame: ``"training"``,
-    # ``"validation"`` and ``"test_spent"``.
+    # ``"validation"`` and ``"held_out_test"``.
     window_role: str | None = None
     # A named set of truth rules (``protea.core.window_declarations``), e.g.
     # ``"october-headline-frame"`` or ``"lafa-frame"``. It fills

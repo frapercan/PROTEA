@@ -14,7 +14,9 @@ ADR-D60: One universe, three method families, four contracts
          estabilice, en un hito promocionamos grande". The contracts, the
          operation descriptor, the family names and the branch rule below are
          this record's own, taken from a read-only plan of the same day; the
-         decisions that plan leaves open are listed at the end.
+         decisions that plan leaves open are listed at the end. Amended
+         2026-11-30: the third role of a frame, first spelled ``test_spent``,
+         is ``held_out_test``, by the author's decision of that day.
 :Date: 2026-11-15
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor; development rebuilt from zero beside production
@@ -74,7 +76,7 @@ Decision
   loaded as an annotation set that carries its publication date;
 - the label state at the cut (truth codes only) and the populations declared at
   the cut;
-- frames: windows with a role (``training``, ``validation`` or ``test_spent``)
+- frames: windows with a role (``training``, ``validation`` or ``held_out_test``)
   and declared truth rules, stored with each window;
 - the information accretion tables of ADR-D46, referenced by content sha256;
 - one PLM-free homology table and the exclusion groups built from it, with a
@@ -175,7 +177,8 @@ the cluster.
 ``EvaluationRequest(prediction_set_id, frame, information_accretion_set_id,
 strata, purpose)``, and its refusals live in one place:
 
-- a spent test frame;
+- a held-out test frame, outside the single evaluation of the final frozen
+  method that ADR-D64 declares;
 - a method whose instance, or any of whose windows or pins, ends after the
   frame starts;
 - a missing or mismatched information accretion table;
