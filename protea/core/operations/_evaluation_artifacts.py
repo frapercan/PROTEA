@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
 from protea.core.operations import _run_cafa_artifacts as _artifacts
+from protea.core.supplied_ia_tables import verify_supplied_ia_table
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import (
     OntologySnapshot,
 )
@@ -142,7 +143,9 @@ def resolve_ia_file(
 
     Priority: ``information_accretion_set_id`` > explicit ``payload.ia_file``
     > snapshot ``ia_url`` (downloaded once) > ``None`` (cafaeval falls back
-    to uniform IC=1, with a warning).
+    to uniform IC=1, with a warning). A supplied table pinned by content
+    (:mod:`protea.core.supplied_ia_tables`) is refused unless the copy about
+    to be scored hashes to its pin.
     """
     if ia_set_id and payload_ia_file:
         raise ValueError(
@@ -160,7 +163,12 @@ def resolve_ia_file(
         emit("run_cafa_evaluation.downloading_ia", None, {"url": snapshot.ia_url}, "info")
         _artifacts.download_tsv(snapshot.ia_url, ia_path)
     if ia_path:
-        emit("run_cafa_evaluation.ia_resolved", None, {"ia_path": ia_path}, "info")
+        # Named by its source: a downloaded copy is always ia.tsv.
+        checked = verify_supplied_ia_table(ia_path, payload_ia_file or snapshot.ia_url)
+        resolved: dict[str, str] = {"ia_path": ia_path}
+        if checked is not None:
+            resolved["content_sha256"] = checked
+        emit("run_cafa_evaluation.ia_resolved", None, resolved, "info")
         return ia_path
     emit(
         "run_cafa_evaluation.ia_missing",
