@@ -1,10 +1,8 @@
 ADR-D60: One universe, three method families, four contracts
 ==============================================================
 
-:Status: Accepted (2026-11-30), except one rule of decision 7: since
-         2026-11-30 the public instance follows ``develop`` after every
-         merge (the author), so production no longer waits for a
-         promotion milestone. The integration branch merged into
+:Status: Accepted (2026-11-30); amended by ADR-D68 (2026-11-30), which
+         replaces one rule of decision 7. The integration branch merged into
          ``develop`` on 2026-11-23 (pull request #1295). It was Proposed.
          The requirement is the author's, stated on 2026-11-15:
          "una gran refactorizacion [...] mecanismos esenciales lo mas limpios
@@ -20,6 +18,10 @@ ADR-D60: One universe, three method families, four contracts
          operation descriptor, the family names and the branch rule below are
          this record's own, taken from a read-only plan of the same day; the
          decisions that plan leaves open are listed at the end.
+:Superseded-by: ADR-D68, for decision 7's rule that a merge on ``develop``
+                does not move production by itself: since 2026-11-30 the
+                public instance follows ``develop`` after every merge, with no
+                promotion milestone. The rest of the record stands.
 :Date: 2026-11-15
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor; development rebuilt from zero beside production

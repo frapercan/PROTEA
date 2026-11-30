@@ -83,6 +83,14 @@ Interfaces and delivery
   operator, administrator), password sessions and API keys, sign-ups approved
   by hand, quotas and an audit log (:doc:`ADR-D37
   </adr/D37-feat-auth-users-roles-multi-instance>`).
+- The public instance on the laptop follows ``develop``: a follower deploys
+  every merge, migrations included, once the required checks of its pull
+  requests are green, the queues are quiet and the tip has settled; it stops
+  for the author only on a migration that touches a table over 1 GiB or
+  carries a data statement, a package that does not come from git, or a change
+  to the containers or the systemd units; a catalog dump precedes every deploy
+  that migrates, and releases tagged from ``main`` stay as archived versions
+  (:doc:`ADR-D68 </adr/D68-the-public-instance-follows-develop>`).
 
 Data model and corpus
 ---------------------
@@ -160,9 +168,8 @@ Methods and method families
 - One universe per cut serves three method families, explainable-units,
   embedding-reranker and world-model, under four contracts (the method, the
   compute stage, the evaluation and the operation descriptor), and the cluster
-  runs file stages only; since 2026-11-30 the public instance follows
-  ``develop`` after every merge instead of waiting for a promotion milestone
-  (:doc:`ADR-D60 </adr/D60-one-universe-three-method-families>`).
+  runs file stages only (:doc:`ADR-D60
+  </adr/D60-one-universe-three-method-families>`).
 
 Evaluation and protocol
 -----------------------

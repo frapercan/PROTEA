@@ -16,13 +16,14 @@ The register has three parts:
 
 A record is never rewritten. When its decision changes, only its ``:Status:``
 line changes, with a date, and a ``:Superseded-by:`` line under it names what
-replaced it.
+replaced it. The statuses below come from a status pass of every record that
+the author accepted on 2026-11-30.
 
 Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D67`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D68`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
@@ -139,8 +140,8 @@ Workers, queues and jobs, their configuration and their guards.
 Interfaces and delivery
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-The API, the web application, access, observability, images, secrets and
-releases.
+The API, the web application, access, observability, images, secrets, releases
+and the deployment of the public instance.
 
 .. list-table::
    :header-rows: 1
@@ -189,6 +190,11 @@ releases.
        approvals <D37-feat-auth-users-roles-multi-instance>`
      - Accepted
      - 2026-05-25
+   * - D68
+     - :doc:`The public instance follows develop after every merge
+       <D68-the-public-instance-follows-develop>`
+     - Accepted
+     - 2026-11-30
 
 Data model and corpus
 ~~~~~~~~~~~~~~~~~~~~~
@@ -327,7 +333,7 @@ export.
    * - D60
      - :doc:`One universe, three method families, four contracts
        <D60-one-universe-three-method-families>`
-     - Accepted, except one rule of its decision 7
+     - Accepted; amended by ADR-D68
      - 2026-11-15
 
 Evaluation and protocol
@@ -501,6 +507,12 @@ Superseded
      - Superseded by ADR-D67
      - Sources are combined by rungs 7, 8 and 11, fitted out of fold on the
        fitting windows.
+   * - D44
+     - :doc:`Continuous local deployment of the LAFA container
+       <D44-continuous-lafa-container>`
+     - Superseded by ADR-D68
+     - Never accepted; the public instance follows ``develop`` after every
+       merge, with no redeploy gate.
 
 Obsolete
 ~~~~~~~~
@@ -544,12 +556,6 @@ Obsolete
      - Obsolete
      - It names the laboratory's bench-v1 datasets, whose boosters were fitted
        on labels after the 211 cut.
-   * - D44
-     - :doc:`Continuous local deployment of the LAFA container
-       <D44-continuous-lafa-container>`
-     - Obsolete
-     - Never accepted; since 2026-11-30 the public instance follows
-       ``develop`` after every merge.
 
 Deferred
 ~~~~~~~~
@@ -708,3 +714,4 @@ Process records of a closed phase
    D64-methods-are-fitted-inside-the-platform
    D65-the-explainable-sources-of-a-cut
    D67-the-literature-ladder
+   D68-the-public-instance-follows-develop
