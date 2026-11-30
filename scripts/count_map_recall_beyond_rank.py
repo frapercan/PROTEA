@@ -31,9 +31,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from protea.core._evaluation_groundtruth import load_evaluation_data_for_set  # noqa: E402
 from protea.core.count_map.reading import TOP  # noqa: E402
 from protea.core.count_map.recall import recall_by_rank  # noqa: E402
+from protea.core.evaluation import load_evaluation_data_for_set  # noqa: E402
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet  # noqa: E402
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet  # noqa: E402
 from protea.infrastructure.session import build_session_factory  # noqa: E402

@@ -50,7 +50,12 @@ type Search = { set?: string };
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { accession, go } = await params;
-  return { title: `${decodeURIComponent(accession)} × ${decodeURIComponent(go)} · how a score is made` };
+  return {
+    title: `${decodeURIComponent(accession)} × ${decodeURIComponent(go)} · how a score is made`,
+    // Chapter zero of the retired book: no page links it, and a crawler that
+    // reaches it by an old address should not list one page per (protein, term).
+    robots: { index: false, follow: true },
+  };
 }
 
 /** Resolve a promise to its value, or to null on any thrown ApiError. */
@@ -188,7 +193,7 @@ export default async function ScorePage({
       <p className="mt-8 font-serif text-[17px] leading-[1.72] text-[var(--foreground)]">
         {t("grounding")}{" "}
         <Link
-          href={`/${locale}/pillar/1`}
+          href={`/${locale}/history#chapter-1`}
           className="text-[var(--primary)] underline decoration-[var(--border-strong)] decoration-1 underline-offset-2 hover:decoration-[var(--primary)]"
         >
           {t("groundingLink")}

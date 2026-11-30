@@ -1,7 +1,14 @@
 ADR-D10: ``schema_sha_v2`` parallel migration
 ==============================================
 
-:Status: Accepted (implementation pending)
+:Status: Superseded by ADR-D60 (2026-11-30). It was Accepted (implementation
+         pending): the column, its backfill and a dual-write flag, off by
+         default, shipped, and the inference path never moved to the
+         column.
+:Superseded-by: ADR-D60, decision 3: a fitted method is identified by its
+                recipe and its code revisions, with its weights pinned by
+                sha256; the reranker boosters this record guarded were
+                fitted on labels after the 211 cut.
 :Date: 2026-05-05
 :Decided: 2026-05-06 (user confirmation)
 :Phase: F1

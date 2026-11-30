@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 from sqlalchemy.orm import Session
 
-from protea.core.annotation_intern import intern_string
 from protea.core.contracts.operation import EmitFn
 from protea.core.disk_cache import (
     RefPoolKey,
@@ -39,6 +38,12 @@ from protea.core.operations.predict_go_terms._aspect_caches import (
     _assemble_aspect_view,
     _find_missing_aspects,
 )
+from protea.core.operations.predict_go_terms._aspect_rows import (
+    AspectRows,
+    AspectsWithThePool,
+    aspects_absent_on_disk,
+    read_admitted_rows,
+)
 from protea.core.operations.predict_go_terms._bank_shards import fill_from_shards
 from protea.core.operations.predict_go_terms._common import (
     _REF_CACHE,
@@ -54,7 +59,6 @@ from protea.core.operations.predict_go_terms._sparse_bank import (
     empty_sparse_bank,
     stream_sparse_pool,
 )
-from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
@@ -75,12 +79,22 @@ class _PoolRequest(NamedTuple):
     configuration's own. It changes the float32 copies the search reads and is
     part of the in-process key, never of the disk key: the disk cache holds the
     raw pool, which every space of it reuses.
+
+    ``aspects_with_the_pool`` are the aspects an aspect-separated build reads in
+    the same pass as the pool's donors (``._aspect_rows``); None on a unified run.
+    It changes how the rows are read, never which, so it is part of no key.
     """
 
     embedding_config_id: uuid.UUID
     annotation_set_id: uuid.UUID
     donor_policy: Any = None
     space: SearchSpace | None = None
+    aspects_with_the_pool: AspectsWithThePool | None = None
+
+    def aspects_read_with_the_pool(self, aspects: list[str]) -> AspectRows | None:
+        """``aspects`` as the pool's build read them with its donors, or None."""
+        holder = self.aspects_with_the_pool
+        return None if holder is None else holder.take(aspects)
 
     @property
     def discriminator(self) -> str:
@@ -130,34 +144,6 @@ def _bank_order(accession: Any = Protein.accession) -> tuple[Any, ...]:
     return (accession.collate("C"), SequenceEmbedding.chunk_index_s)
 
 
-def _pin_annotation_order(
-    aspect_to_go_map: dict[str, dict[str, list[dict[str, Any]]]],
-) -> None:
-    """Sort every per-donor annotation list in place, deterministically.
-
-    Same defect as the pool's, one level down. The lists are appended in whatever
-    order the plan emits, :func:`_build_anno_csr` flattens them into the CSR
-    positionally and ``_csr_lookup`` reads them back in that order, so the order
-    freezes into the on-disk CSR exactly as the pool order did. It reaches the
-    output because a candidate takes its ``evidence_code`` from the first
-    matching row, and the code multiplies the score.
-
-    Sorted here rather than with an ORDER BY because the query that fills these
-    scans 11.160.704 rows for release 219, and a sort that size on this Postgres
-    is the ``work_mem`` spill pathology. These lists hold tens of entries each,
-    so this is linear in rows already in memory.
-    """
-    for asp_map in aspect_to_go_map.values():
-        for anns in asp_map.values():
-            anns.sort(
-                key=lambda a: (
-                    a["go_term_id"],
-                    a["evidence_code"] or "",
-                    a["qualifier"] or "",
-                )
-            )
-
-
 def _aspect_indices(accessions: Any, acc_to_idx: dict[str, int]) -> np.ndarray:
     """Map an aspect's accessions onto unified-pool indices, IN ACCESSION ORDER.
 
@@ -181,6 +167,39 @@ def _aspect_indices(accessions: Any, acc_to_idx: dict[str, int]) -> np.ndarray:
         [acc_to_idx[acc] for acc in sorted(accessions) if acc in acc_to_idx],
         dtype=np.int32,
     )
+
+
+def _admitted_donors(session: Session, request: _PoolRequest, *, materialise: bool) -> Any:
+    """The pool's admitted donors: a subquery, or ``materialise`` a table written once.
+
+    A donor is admitted through a row it may donate: positive, and passing the
+    policy's filters (``_donor_admission`` says why the NOT rows left). Written,
+    it is a whole set's admission; with the aspects an aspect-separated build
+    reads (``request.aspects_with_the_pool``), the donors come from that one read
+    of the rows (``._aspect_rows``) and the rows are not admitted a second time.
+    """
+    policy = request.donor_policy
+    with_aspects = request.aspects_with_the_pool if materialise else None
+    if with_aspects is not None:
+        return with_aspects.write_donors(session, request.annotation_set_id, policy)
+    annotations = _restrict_annotations(
+        session.query(ProteinGOAnnotation.protein_accession).filter(
+            ProteinGOAnnotation.annotation_set_id == request.annotation_set_id
+        ),
+        policy,
+        channels_of_the_cut(session, request.annotation_set_id, policy),
+        whole_set=materialise,
+    )
+    if materialise:
+        return materialise_accessions(session, annotations)
+    return annotations.distinct().subquery()
+
+
+def _empty_aspect_views(unified: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every aspect's view of an empty pool, with the pool itself under the unified key."""
+    empty = {asp: _derive_reference_views([], np.empty((0,), dtype=np.float16)) for asp in _ASPECTS}
+    empty[_UNIFIED_REF_KEY] = unified
+    return empty
 
 
 def _request_for(session: Session, ctx: Any) -> _PoolRequest:
@@ -399,24 +418,10 @@ class _ReferenceMixin:
         it, and the pool is the largest thing this operation touches.
 
         ``materialise`` joins the admitted donors written once in a temporary
-        table (``_donor_admission.materialise_accessions``), not their query.
+        table (:func:`_admitted_donors`), not their query.
         """
         policy = request.donor_policy
-        # A donor is admitted through a row it may donate: positive, and passing
-        # the policy's filters (``_donor_admission`` says why the NOT rows left).
-        annotations = _restrict_annotations(
-            session.query(ProteinGOAnnotation.protein_accession).filter(
-                ProteinGOAnnotation.annotation_set_id == request.annotation_set_id
-            ),
-            policy,
-            channels_of_the_cut(session, request.annotation_set_id, policy),
-        )
-        annotated = (
-            materialise_accessions(session, annotations)
-            if materialise
-            else annotations.distinct().subquery()
-        )
-
+        annotated = _admitted_donors(session, request, materialise=materialise)
         query, accession = donor_pool_base(
             session, request.annotation_set_id, request.embedding_config_id, annotated
         )
@@ -517,16 +522,14 @@ class _ReferenceMixin:
             "info",
         )
 
+        absent = aspects_absent_on_disk(request)
+        if absent:  # read with the pool's donors when the pool is built (``._aspect_rows``)
+            request = request._replace(aspects_with_the_pool=AspectsWithThePool(absent))
         unified = self._load_reference_data(
             session, request, emit, need_cos=need_cos, need_plain=need_plain
         )
         if not unified["accessions"]:
-            empty = {
-                asp: _derive_reference_views([], np.empty((0,), dtype=np.float16))
-                for asp in _ASPECTS
-            }
-            empty[_UNIFIED_REF_KEY] = unified
-            return empty
+            return _empty_aspect_views(unified)
 
         acc_to_idx: dict[str, int] = {acc: i for i, acc in enumerate(unified["accessions"])}
         missing_aspects = _find_missing_aspects(request, pool_fingerprint(unified["accessions"]))
@@ -595,8 +598,8 @@ class _ReferenceMixin:
     ) -> dict[str, BuiltAspect]:
         """Single-pass DB scan + per-aspect on-disk persistence for the missing aspects.
 
-        Collects ``(aspect_to_accset, aspect_to_go_map)`` via
-        :meth:`_collect_aspect_annotations`, then builds the index array +
+        Takes ``(aspect_to_accset, aspect_to_go_map)`` as the pool's build read them,
+        else via :meth:`_collect_aspect_annotations`, then builds the index array +
         annotation CSR for every missing aspect and returns them, written to
         disk unless the tuning switch ``reference_pool_disk_write`` is off.
         Downstream batches read the CSR from memory; zero per-batch IN queries.
@@ -623,10 +626,10 @@ class _ReferenceMixin:
         # therefore almost every real run, unfiltered. The disk key already
         # carries the policy's discriminator, so a filtered and an unfiltered
         # pool cannot be confused for one another.
-        aspect_to_accset, aspect_to_go_map = (
-            PredictGOTermsBatchOperation._collect_aspect_annotations(
-                session, missing_aspects, asid, request.donor_policy
-            )
+        aspect_to_accset, aspect_to_go_map = request.aspects_read_with_the_pool(
+            missing_aspects
+        ) or PredictGOTermsBatchOperation._collect_aspect_annotations(
+            session, missing_aspects, asid, request.donor_policy
         )
         from protea.config.tuning import get_tuning
 
@@ -656,41 +659,8 @@ class _ReferenceMixin:
         dict[str, set[str]],
         dict[str, dict[str, list[dict[str, Any]]]],
     ]:
-        """Single-pass query that fetches every ``ProteinGOAnnotation`` row for
-        the missing aspects in one table scan, returning per-aspect accession
-        sets + per-protein GO maps. Reads the positive rows the policy admits,
-        the ones the pool admits its donors through (``_donor_admission``)."""
-        aspect_to_accset: dict[str, set[str]] = {asp: set() for asp in missing_aspects}
-        aspect_to_go_map: dict[str, dict[str, list[dict[str, Any]]]] = {
-            asp: {} for asp in missing_aspects
-        }
-        rows = (
-            session.query(
-                ProteinGOAnnotation.protein_accession,
-                GOTerm.aspect,
-                ProteinGOAnnotation.go_term_id,
-                ProteinGOAnnotation.qualifier,
-                ProteinGOAnnotation.evidence_code,
-            )
-            .join(ProteinGOAnnotation.go_term)
-            .filter(
-                ProteinGOAnnotation.annotation_set_id == annotation_set_id,
-                GOTerm.aspect.in_(missing_aspects),
-            )
-        )
-        channels_at = channels_of_the_cut(session, annotation_set_id, donor_policy)
-        rows = _restrict_annotations(rows, donor_policy, channels_at).yield_per(50_000)
-        for acc, asp, go_term_id, qualifier, evidence_code in rows:
-            if asp not in aspect_to_accset:
-                continue
-            aspect_to_accset[asp].add(acc)
-            aspect_to_go_map[asp].setdefault(acc, []).append(
-                {
-                    "go_term_id": go_term_id,
-                    # Flyweight; see ``protea.core.annotation_intern``.
-                    "qualifier": intern_string(qualifier),
-                    "evidence_code": intern_string(evidence_code),
-                }
-            )
-        _pin_annotation_order(aspect_to_go_map)
-        return aspect_to_accset, aspect_to_go_map
+        """The missing aspects' donors and annotations, read alone (``._aspect_rows``).
+
+        The positive rows the policy admits, the ones the pool admits its donors
+        through (``_donor_admission``), in one scan for every missing aspect."""
+        return read_admitted_rows(session, annotation_set_id, donor_policy, missing_aspects)

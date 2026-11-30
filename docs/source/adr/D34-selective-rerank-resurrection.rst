@@ -1,7 +1,13 @@
 ADR-D34: Selective rerank resurrection, recompute not archaeology
 =================================================================
 
-:Status: Accepted
+:Status: Superseded by ADR-D67 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D67: the selective policy rests on laboratory boosters
+                fitted on labels after the 211 cut, and under the
+                literature ladder a policy per cell enters the recipe only
+                by the adoption rule. Its first decision, recompute rather
+                than reconstruct, lives on in ADR-D60: laboratory numbers
+                do not carry over.
 :Date: 2026-05-16 (proposed), 2026-05-17 (accepted with multi-seed numbers), 2026-05-18 (closure ratified by lab LR.4 + paired CI from LB.3)
 
 .. note::

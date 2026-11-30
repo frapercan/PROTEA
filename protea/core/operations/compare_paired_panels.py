@@ -92,7 +92,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
-from protea.core.ladder_declaration import summary_prefix
+from protea.core.ladder_declaration import ADOPTION_ROLES, summary_prefix
 from protea.core.operating_point import ReadAt
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
@@ -245,6 +245,30 @@ def _frame_gate(
         "warning" if mismatch else "info",
     )
     return a, b, mismatch
+
+
+def _refuse_a_test_in_a_selection(
+    p: ComparePairedPanelsPayload, provenances: tuple[dict[str, Any], dict[str, Any]]
+) -> None:
+    """Refuse a comparison that decides when either result is a test.
+
+    A result whose leakage role is ``test`` (ADR-D40) is a report-once measurement,
+    and every result on the held-out test is one. A comparison whose ladder
+    declaration has an adoption role decides, so it is a selection, and nothing is
+    selected on a test. A comparison that decides nothing (another role, or no
+    declaration) still reads one: that is how the held-out test is reported.
+    """
+    declaration = p.ladder_declaration
+    if declaration is None or not declaration.adopts:
+        return
+    tests = [str(prov["id"]) for prov in provenances if prov.get("leakage_role") == "test"]
+    if tests:
+        raise PanelComparabilityError(
+            f"evaluation results {tests} carry the leakage role 'test', a report-once "
+            f"measurement, and a comparison of role {declaration.role!r} decides; nothing is "
+            f"selected on a test. Only a comparison whose role is not one of {list(ADOPTION_ROLES)}"
+            ", or that declares no ladder role, reads a test"
+        )
 
 
 def _grid_block(meta: GridMeta | None) -> dict[str, Any] | None:
@@ -469,6 +493,7 @@ class ComparePairedPanelsOperation(Operation):
         p = ComparePairedPanelsPayload.model_validate(contract_payload(payload))
         self._emit_start(p, emit)
         prov_a, prov_b, mismatch = _frame_gate(session, p, emit)
+        _refuse_a_test_in_a_selection(p, (prov_a, prov_b))
         # After the frame gate and before a single byte of artefact is read.
         # The two gates ask different questions -- were these numbers MEASURED
         # the same way, and were they PRODUCED by methods that differ in one

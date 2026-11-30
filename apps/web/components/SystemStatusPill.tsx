@@ -32,9 +32,11 @@ async function fetchHealth(): Promise<{ ok: boolean; sha: string | null }> {
     let sha: string | null = null;
     try {
       const json = await res.json();
-      // The PROTEA /health endpoint returns a string map. We accept any
-      // of the common shapes without crashing if absent.
+      // The PROTEA /health endpoint names the revision it runs as
+      // `code_revision`; the other shapes are accepted without crashing
+      // if absent.
       sha =
+        (typeof json?.code_revision === "string" && json.code_revision) ||
         (typeof json?.sha === "string" && json.sha) ||
         (typeof json?.commit === "string" && json.commit) ||
         (typeof json?.version === "string" && json.version) ||
@@ -71,6 +73,8 @@ export function SystemStatusPill() {
   }, []);
 
   useEffect(() => {
+    // The first poll at mount; its state updates land after the awaits.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     poll();
     const id = setInterval(poll, POLL_INTERVAL);
     const onVisibility = () => {
