@@ -79,19 +79,24 @@ def _load_ia_feature_map(
 
     Priority: explicit ``ia_file`` > ``PROTEA_IA_FEATURE_PATH`` env > the
     ontology snapshot's ``ia_url`` (downloaded once, cached). Returns an empty
-    map (with a warning) when none resolves so :func:`apply_ia` no-ops.
+    map (with a warning) when none resolves so :func:`apply_ia` no-ops. A
+    supplied table pinned by content (:mod:`protea.core.supplied_ia_tables`) is
+    refused unless the copy read hashes to its pin.
     """
     import os
 
+    from protea.core.supplied_ia_tables import verify_supplied_ia_table
     from protea.infrastructure.orm.models.annotation.ontology_snapshot import (
         OntologySnapshot,
     )
 
-    path = ia_file or os.environ.get("PROTEA_IA_FEATURE_PATH")
+    ref = ia_file or os.environ.get("PROTEA_IA_FEATURE_PATH")
+    path = ref
     if not path:
         snap = session.get(OntologySnapshot, ontology_snapshot_id)
         url = getattr(snap, "ia_url", None) if snap is not None else None
         if url:
+            ref = url
             path = _download_ia_table(url)
     if not path or not os.path.exists(path):
         emit(
@@ -104,6 +109,15 @@ def _load_ia_feature_map(
             "warning",
         )
         return {}
+    # Named by its source: the downloaded copy carries a cache name.
+    checked = verify_supplied_ia_table(path, ref)
+    if checked is not None:
+        emit(
+            "predict_go_terms_batch.ia_content_verified",
+            None,
+            {"ia_ref": ref, "content_sha256": checked},
+            "info",
+        )
     return _cached_ia_map(path)
 
 
