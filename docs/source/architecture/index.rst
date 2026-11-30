@@ -70,6 +70,12 @@ concern and links to the others where they intersect.
    Every decision record that binds PROTEA today, one sentence each, grouped
    by theme as in the register, in the words of the semantic model.
 
+:doc:`naming`
+   How a new name enters (the author accepts it, the semantic model releases
+   it, PROTEA bumps its pin, the pull request merges), the platform's one copy
+   of the model, the concept every operation and table declares, and the names
+   gate that reports what a pull request adds.
+
 Architecture Decision Records
 -----------------------------
 
@@ -126,4 +132,5 @@ The full ADR index lives at :doc:`/adr/index`.
    auth
    export-coordinator
    decisions-in-force
+   naming
    /adr/index

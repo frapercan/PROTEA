@@ -3,6 +3,14 @@
 Keeps the operation file (``compute_embeddings.py``) under the master
 plan v3.2 §3 method-LOC ceiling while leaving the operation classes
 focused on payload validation, model loading, and the publish path.
+
+.. rubric:: Batch and write workers
+
+The ``compute_embeddings_batch`` (OperationConsumer on ``protea.embeddings.batch``)
+runs GPU inference per batch and publishes float32 vectors to ``protea.embeddings.write``.
+The ``store_embeddings`` (OperationConsumer on ``protea.embeddings.write``) bulk-inserts
+``SequenceEmbedding`` rows and atomically increments ``Job.progress_current``,
+closing the parent job when all batches are done.
 """
 
 from __future__ import annotations

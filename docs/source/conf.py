@@ -16,6 +16,9 @@ extensions = [
     'sphinx_design',
     'sphinxcontrib.bibtex',
     'feature_docs_table',
+    # The concept and piece pages, from the vendored semantic model and the code's
+    # declarations; the build fails when a piece declares no concept (WP-S2, WP-S3).
+    "semantic_model_pages",
 ]
 
 # sphinxcontrib-bibtex configuration

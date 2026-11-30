@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -129,9 +129,13 @@ class QuerySet(Base):
     sampled (``evaluation_set_id``). Both carry the sorted accession list as
     their artifact, so their sha256 is the population digest of
     :func:`protea.core.query_population.population_of`.
+
+    The upload route ``POST /query-sets`` creates one from a FASTA file (a multipart
+    upload).
     """
 
     __tablename__ = "query_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("target_population",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_query_set_created_at", "created_at"),
@@ -276,9 +280,14 @@ class QuerySetEntry(Base):
     ``accession`` is the raw identifier from the FASTA header (may not exist in
     the ``protein`` table). ``sequence_id`` links to the deduplicated ``Sequence``
     row used for embedding computation and similarity search.
+
+    One row per FASTA entry. Preserves the original accession header from the FASTA file
+    and links to the deduplicated ``Sequence`` row (reuses existing sequences if the
+    amino-acid string is already in the DB).
     """
 
     __tablename__ = "query_set_entry"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("target_population",)
 
     __table_args__ = (
         UniqueConstraint("query_set_id", "accession", name="uq_query_set_entry_set_accession"),

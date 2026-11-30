@@ -1,3 +1,57 @@
+"""Load GO annotations from QuickGO's bulk download as an annotation set.
+
+| **How to invoke this:** see *Load QuickGO annotations* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``AnnotationSet``, ``ProteinGOAnnotation`` (see *Annotation sets* in :doc:`/architecture/data_model`).
+
+Streams GO annotations from the QuickGO bulk download TSV API. Proteins
+are determined by the canonical accessions already in the DB; no external
+accession list is needed. Supports optional ECO ID → evidence code mapping,
+taxon filtering, and aspect filtering.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Field
+     - Default
+     - Description
+   * - ``ontology_snapshot_id``
+     - *(required)*
+     - UUID of the ``OntologySnapshot`` row.
+   * - ``source_version``
+     - *(required)*
+     - Version label for ``AnnotationSet.source_version``.
+   * - ``quickgo_base_url``
+     - *EBI QuickGO*
+     - Base URL for the QuickGO download endpoint.
+   * - ``gene_product_ids``
+     - ``null``
+     - Explicit accession filter; ``null`` = use DB accessions.
+   * - ``use_db_accessions``
+     - ``true``
+     - Pull the accession filter from the ``protein`` table.
+   * - ``eco_mapping_url``
+     - ``null``
+     - URL to a GAF-ECO mapping file for evidence code resolution.
+   * - ``page_size``
+     - ``10000``
+     - Rows buffered per commit.
+   * - ``timeout_seconds``
+     - ``300``
+     - HTTP stream timeout per QuickGO request, in seconds.
+   * - ``commit_every_page``
+     - ``true``
+     - Commit after each page.
+   * - ``total_limit``
+     - ``null``
+     - Row cap (for testing).
+   * - ``gene_product_batch_size``
+     - ``200``
+     - Accessions per QuickGO API request when using ``use_db_accessions``.
+"""
+
 from __future__ import annotations
 
 import time

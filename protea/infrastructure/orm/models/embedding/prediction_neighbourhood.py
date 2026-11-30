@@ -27,6 +27,7 @@ number. Written by ``predict_go_terms_batch``, read by ``score_prediction_set``
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, UUID
@@ -53,9 +54,23 @@ ASPECT_CHECK = "aspect IN ('P', 'F', 'C', '*')"
 
 
 class PredictionNeighbourhood(Base):
-    """One query's neighbours in one ranked list of one prediction set, nearest first."""
+    """One query's neighbours in one ranked list of one prediction set, nearest first.
+
+    Every neighbour a ``predict_go_terms`` search returned for one query, per
+    ranked list: one row per prediction set, query and aspect (``*`` for the one
+    list of a unified search), holding the neighbours nearest first as three
+    aligned arrays, their accessions, their distances (double precision, as the
+    donor ledgers') and their ranks in distinct sequences
+    (``ck_prediction_neighbourhood_aligned``; an empty list has no row). Written
+    by the batch before any candidate is dropped, so a neighbour all of whose
+    candidates were denied is still in its query's neighbourhood, which the
+    similarity-weighted vote divides by (:doc:`/architecture/scoring`). About
+    36 bytes per neighbour with its index entry: 3.3 kB per query at depth 30
+    in three aspects. Deleted with its set.
+    """
 
     __tablename__ = "prediction_neighbourhood"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("neighbourhood_vote",)
     __table_args__ = (
         CheckConstraint(ALIGNED_CHECK, name="ck_prediction_neighbourhood_aligned"),
         CheckConstraint(NOT_EMPTY_CHECK, name="ck_prediction_neighbourhood_not_empty"),

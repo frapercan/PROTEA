@@ -102,8 +102,8 @@ TODAY: dict[str, str] = {
     "pick_on_fitting_windows": queues.JOBS,
     "declare_photo_member_set": queues.JOBS,
     "declare_window_sample": queues.JOBS,
-    # Docs and dispatchers: the residue vocabulary's coordinator (architecture/
-    # operations.rst; the weights dialog posts it), build_go_cooccurrence
+    # Docs and dispatchers: the residue vocabulary's coordinator (its module
+    # docstring; the weights dialog posts it), build_go_cooccurrence
     # (runbooks/lafa-native-parity.rst) and apply_learned_encoder (its pull request:
     # "Registered on protea.jobs").
     "encode_residue_vocabulary": queues.EMBEDDINGS,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import (
     DateTime,
@@ -42,6 +43,7 @@ class InterProGoMapping(Base):
     """
 
     __tablename__ = "interpro_go_mapping"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("mirror_channel",)
     __table_args__ = (
         UniqueConstraint(
             "ipr_accession",

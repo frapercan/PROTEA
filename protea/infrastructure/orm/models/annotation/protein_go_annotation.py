@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -31,9 +31,13 @@ class ProteinGOAnnotation(Base):
       loaded its set (ADR-D59), stored when the photo loads
       (``_donor_admission.store_channels``); NULL in a set no photo loaded, and on
       a row of a protein that is no member of the photo
+
+    One row per (protein, GO term, annotation set) triple; a donor policy's
+    ``evidence_channels`` reads the stored channel.
     """
 
     __tablename__ = "protein_go_annotation"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("annotation_set",)
 
     #: Identidad de una anotacion, y por que es un INDICE sobre ``coalesce`` y no
     #: una ``UniqueConstraint``.

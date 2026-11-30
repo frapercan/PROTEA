@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -48,6 +49,7 @@ class EmbeddingSpaceStatistics(Base):
     """The statistics of one configuration's space over one photo's member sequences."""
 
     __tablename__ = "embedding_space_statistics"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("space_statistics",)
     __table_args__ = (
         UniqueConstraint(
             "embedding_config_id",

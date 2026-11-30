@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -61,6 +61,7 @@ class EmbeddingBank(Base):
     """One configuration's bank over a set of photos, as its verified manifest declared it."""
 
     __tablename__ = "embedding_bank"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("embedding_bank",)
     __table_args__ = (
         UniqueConstraint(
             "embedding_config_id", "manifest_sha256", name="uq_embedding_bank_config_manifest"
