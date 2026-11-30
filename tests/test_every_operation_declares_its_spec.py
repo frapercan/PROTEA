@@ -84,6 +84,8 @@ TODAY: dict[str, str] = {
     "place_window_targets": queues.EVALUATIONS,
     "load_embedding_bank": queues.JOBS,
     "declare_member_taxa": queues.JOBS,
+    # Its pull request: the general queue, whose one consumer runs it apart from the loads.
+    "store_evidence_channels": queues.JOBS,
     "load_lexicon_bank": queues.JOBS,
     "load_segment_families": queues.JOBS,
     "run_count_map": queues.TRAINING,
@@ -310,7 +312,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 86
+    assert len(CATALOG) == len(registry._ops) == 87
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:
