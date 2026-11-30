@@ -185,10 +185,10 @@ def test_the_record_names_the_parents_cut_and_the_nested_sample(
 @pytest.mark.parametrize(
     ("change", "says"),
     [
-        ({"release": "2022_02"}, "they differ in release"),
-        ({"lines": {**SAMPLE["lines"], "sha256": "2" * 64}}, "they differ in lines"),
-        ({"rule": "every entry in the order read"}, "they differ in rule"),
-        ({"seed": 1}, "they differ in seed"),
+        ({"release": "2022_02"}, "release"),
+        ({"lines": {**SAMPLE["lines"], "sha256": "2" * 64}}, "lines"),
+        ({"rule": "every entry in the order read"}, "rule"),
+        ({"seed": 1}, "seed"),
     ],
 )
 def test_a_sample_declared_otherwise_is_not_nested_and_is_refused_before_its_folder(
@@ -198,7 +198,24 @@ def test_a_sample_declared_otherwise_is_not_nested_and_is_refused_before_its_fol
     _declare(nested, **change)
     monkeypatch.setattr(train, "read_corpus", _never_read)
     run = _uniref_run(tmp_path, nested, "encoder", parent_bank=parent)
-    with pytest.raises(CorpusRefused, match=f"is not nested in the sample in .*: {says}$"):
+    with pytest.raises(
+        CorpusRefused, match=f"not nested in .*: they do not declare the same {says}$"
+    ):
+        train.train_pass(run, _quiet)
+    assert not run.out.exists()
+
+
+def test_a_key_neither_sample_declares_is_not_taken_as_shared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent, nested = _samples(tmp_path)
+    for folder in (parent, nested):
+        prepare = read_record(folder / "prepare.json")
+        del prepare["uniref50"]["rule"]
+        write_record(folder / "prepare.json", prepare)
+    monkeypatch.setattr(train, "read_corpus", _never_read)
+    run = _uniref_run(tmp_path, nested, "encoder", parent_bank=parent)
+    with pytest.raises(CorpusRefused, match="they do not declare the same rule$"):
         train.train_pass(run, _quiet)
     assert not run.out.exists()
 
@@ -211,7 +228,7 @@ def test_another_held_out_sample_or_a_training_accession_the_parent_lacks_is_ref
     run = _uniref_run(tmp_path, nested, "encoder", parent_bank=parent)
     held_out = _listed(nested, "held_out")
     _relist(nested, "held_out", held_out[:-1])
-    with pytest.raises(CorpusRefused, match="they differ in held_out$"):
+    with pytest.raises(CorpusRefused, match="they do not declare the same held_out$"):
         train.train_pass(run, _quiet)
     _relist(nested, "held_out", held_out)
     _relist(nested, "training", [*_listed(nested, "training"), "UniRef50_Z99999"])
@@ -301,7 +318,7 @@ def test_the_stage_takes_the_parents_folder_apart_from_the_samples(tmp_path: Pat
     _declare(nested, seed=1)
     for mode in ("train", "sample"):
         done = _stage(*common, mode, "uniref50", "1", "1", "none", str(parent))
-        assert done.returncode == 2 and "they differ in seed" in done.stderr, done.stderr
+        assert done.returncode == 2 and "do not declare the same seed" in done.stderr, done.stderr
         assert f"the cut of {LEXICON} is the parent population's, in {parent}" in done.stdout
         assert f"OWN_ENCODER_{mode.upper()}_EXIT 2" in done.stdout
     members = tmp_path / "members.txt"

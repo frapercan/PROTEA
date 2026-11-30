@@ -202,20 +202,21 @@ def _check_nested(
     """Refuse unless the sample of ``bank`` (``prepare``) is nested in the parent's.
 
     Nested: another population (``population``, the record in ``parent``), whose sample
-    ranked the same release's lines by the same rule and seed (``uniref50.NESTED_KEYS``),
-    holds the same held-out sample (its file hashes alike) and lists every training
-    accession of ``bank``'s sample. Declarations first; the parent's lists, the larger
-    files, only when the declarations agree.
+    ranked the same release's lines by the same rule and seed (``uniref50.NESTED_KEYS``,
+    each declared by the sample: one it lacks is not taken as shared), holds the same
+    held-out sample (its file hashes alike) and lists every training accession of
+    ``bank``'s sample. Declarations first; the parent's lists, the larger files, only
+    when the declarations agree.
     """
     ours, theirs = prepare["uniref50"], population["uniref50"]
     if population["sequences_parquet_sha256"] == prepare["sequences_parquet_sha256"]:
         raise CorpusRefused(f"{parent} holds the sample's own population, not a parent of it")
-    differ = [key for key in NESTED_KEYS if ours.get(key) != theirs.get(key)]
+    differ = [key for key in NESTED_KEYS if key not in ours or ours[key] != theirs.get(key)]
     differ += ["held_out"] if ours["held_out"]["sha256"] != theirs["held_out"]["sha256"] else []
     if differ:
         raise CorpusRefused(
             f"the sample in {bank} is not nested in the sample in {parent}: "
-            f"they differ in {', '.join(differ)}"
+            f"they do not declare the same {', '.join(differ)}"
         )
     _check_files(parent, theirs, ("held_out", "training"))
     missing, first = missing_accessions(
