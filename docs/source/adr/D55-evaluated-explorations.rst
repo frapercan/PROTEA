@@ -9,6 +9,17 @@ ADR-D55: Evaluated explorations, one unit for a hypothesis, its rules, its arms,
 :Author: Francisco Miguel Pérez Canales
 :Phase: platform consolidation (the lab's research enters the platform)
 :Depends on: ADR-D51 (per-residue codes), ADR-D53 (lab method runs), ADR-D54 (model weights registry)
+:Note: 2026-11-30, explorations read the literature ladder (the ladder
+       design, section 2.13): rules that name ``adoption_rule``
+       (``one_cell_at_effect_none_against``) are read under decision 9 of
+       ADR-D67, which adds the verdict ``below_effect``; the method layer holds
+       the arms through the gate ``compare_paired_panels`` applies
+       (``method_gate``); an arm's corpus membership may be declared by the
+       photo that loaded its annotation set or a photo its method pins; under
+       ``operating_point: fixed`` a declared threshold at an edge of the grid
+       blocks and the maxima are reported; and a ``validation`` window grades
+       ``development`` (PROTEA, route step C3). This record keeps its original
+       wording.
 
 Context: results live outside the platform, and nothing says what a number compares
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

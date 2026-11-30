@@ -118,6 +118,21 @@ def _reading_side(session: Session, row: dict[str, Any]) -> GateSide:
     )
 
 
+def gate_sides(
+    session: Session, gate: str, a: dict[str, Any], b: dict[str, Any]
+) -> tuple[GateSide, GateSide]:
+    """The two sets as the sides ``assert_gate`` holds to an axis under ``gate``.
+
+    ``direct`` needs the rows alone. ``through_reading`` needs, for each set that is
+    a reading of one input, that input, its method's recipe and the arms its weights
+    were fitted on, read here. A comparison and an exploration build their sides with
+    this one function, so the two cannot read one pair differently.
+    """
+    if gate != "through_reading":
+        return GateSide(row=a, name=str(a["id"])), GateSide(row=b, name=str(b["id"]))
+    return _reading_side(session, a), _reading_side(session, b)
+
+
 def _method_gate(
     session: Session,
     p: ComparePairedPanelsPayload,
@@ -140,10 +155,7 @@ def _method_gate(
     so a caller that already handles one incomparable pair handles both.
     """
     a, b = (_prediction_set(session, prov[0]), _prediction_set(session, prov[1]))
-    if p.method_gate == "direct":
-        sides = (GateSide(row=a, name=str(a["id"])), GateSide(row=b, name=str(b["id"])))
-    else:
-        sides = (_reading_side(session, a), _reading_side(session, b))
+    sides = gate_sides(session, p.method_gate, a, b)
     try:
         axis = assert_gate(p.method_gate, p.method_axis, *sides)
     except CrossedMethodAxes as exc:

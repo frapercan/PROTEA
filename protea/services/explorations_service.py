@@ -31,6 +31,7 @@ from protea.core.explorations import (
     LINK_ROLES,
     LINK_TARGETS,
     TRANSITIONS,
+    rule_problems,
     rules_fingerprint,
 )
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
@@ -235,6 +236,17 @@ def _had_results_already(session: Session, exploration: Exploration) -> bool:
     return bool(session.execute(query).scalar())
 
 
+def _refuse_unreadable_rules(kind: str, rules: dict[str, Any]) -> None:
+    """Refuse rules whose closed keys the server cannot read, before they are frozen.
+
+    Checked where rules freeze, at the launch and at an amendment, and not on a
+    draft, whose rules may be written in several steps.
+    """
+    problems = rule_problems(kind, rules or {})
+    if problems:
+        raise ExplorationError("; ".join(problems))
+
+
 def _refuse_crossed_arms(session: Session, exploration: Exploration) -> None:
     """Refuse when the arms already differ in more than the declared axis."""
     from protea.services.exploration_receipt import launch_blockers
@@ -255,6 +267,7 @@ def launch(session: Session, exploration: Exploration, actor: Actor) -> None:
     _require_state(exploration, "draft")
     if actor.name == exploration.proposer:
         raise ExplorationError("the launcher must be a principal other than the proposer")
+    _refuse_unreadable_rules(exploration.kind, exploration.rules)
     _refuse_crossed_arms(session, exploration)
     fingerprint = rules_fingerprint(exploration.rules)
     post_hoc = _had_results_already(session, exploration)
@@ -277,6 +290,7 @@ def amend(
     _require_state(exploration, "running")
     if not reason.strip():
         raise ExplorationError("an amendment says why")
+    _refuse_unreadable_rules(exploration.kind, rules)
     before = exploration.rules_sha256
     after = rules_fingerprint(rules)
     if after == before:
