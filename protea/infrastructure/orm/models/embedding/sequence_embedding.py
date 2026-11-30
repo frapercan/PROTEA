@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, UniqueConstraint, func
@@ -50,6 +50,7 @@ class SequenceEmbedding(Base):
     """
 
     __tablename__ = "sequence_embedding"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("embedding_configuration",)
     __table_args__ = (
         UniqueConstraint(
             "sequence_id",
