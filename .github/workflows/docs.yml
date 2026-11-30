@@ -25,6 +25,19 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Build the docs in the environment the public instance builds them in
+        # The instance builds them with scripts/deploy-docs.sh, whose
+        # environment is a declared list and not this poetry one: a module-level
+        # import of a package that list does not name builds here and fails
+        # there, which on 2026-11-30 left the public documentation four
+        # revisions behind for eighty minutes. So that list is exercised on
+        # every pull request, here, where it costs a check instead of the site.
+        # Before the poetry build, because the semantic model's extension writes
+        # its generated pages into the source tree.
+        run: bash scripts/deploy-docs.sh --build-only
+
       - uses: abatilo/actions-poetry@v3
         with:
           poetry-version: ${{ matrix.poetry-version }}
@@ -41,8 +54,10 @@ jobs:
           path: .venv
           key: venv-${{ runner.os }}-py${{ matrix.python-version }}-poetry${{ matrix.poetry-version }}-docs-${{ hashFiles('**/poetry.lock') }}
 
-      - name: Install main + docs dependencies
-        run: poetry install --with docs
+      - name: Install main + docs + telemetry dependencies
+        # telemetry: the API modules import fastapi, which imports
+        # opentelemetry, which the docs no longer mock (see conf.py).
+        run: poetry install --with docs,telemetry
 
       - name: Build Sphinx docs
         run: poetry run make html -C docs

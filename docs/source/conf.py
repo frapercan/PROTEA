@@ -63,9 +63,26 @@ autodoc_mock_imports = [
     'sklearn',
     'aio_pika',
     'minio',
-    'opentelemetry',
+    # `opentelemetry` is NOT mocked: fastapi's own telemetry module annotates
+    # with its classes, and `TracerProvider | None` over a mocked class raises
+    # TypeError, which made autodoc drop all 29 modules of the API reference.
+    # The build installs opentelemetry-api, which is pure Python.
     'prometheus_client',
     'pgvector',
+    'psycopg',
+    'jwt',
+    'argon2',
+    'esm',
+    'triton',
+    # The sibling packages a module imports at module level. They are git
+    # dependencies of the platform, and these pages name the operations and the
+    # tables, never these packages' insides. `protea_contracts` and
+    # `protea_method` are NOT here: the payload pages read the first, and a
+    # schema module reads a feature constant of the second at import time, where
+    # a mock cannot be a `range()`. The build installs both at the pinned commit.
+    'protea_backends',
+    'protea_sources',
+    'protea_reranker_lab',
 ]
 
 master_doc = 'index'
