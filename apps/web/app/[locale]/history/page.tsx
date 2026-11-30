@@ -6,18 +6,23 @@ import { NineCellGrid } from "@/components/book/NineCellGrid";
 import { ReceiptFootnote } from "@/components/book/ReceiptFootnote";
 import { FRAME, METRIC, PILLARS, THESIS_SENTENCE } from "@/lib/book";
 import { EXTERNAL_RESULT, LINKS } from "@/lib/campaign";
-import { NOVEMBER_CHANGES, NOVEMBER_PLANS, inLocale } from "@/lib/history";
+import { ANNOTATION_FIRST_LOG, ANNOTATION_FIRST_PLANS, inLocale } from "@/lib/history";
 
 /**
  * The History page (the author, 2026-11-30): the story the site told before the
  * literature ladder, kept as it was published and marked as history.
  *
- *   - the argument in four chapters, July to October 2026 (lib/book.ts), which
- *     `/pillar/1` to `/pillar/4` used to carry and now redirect to;
+ *   - the argument in four chapters (lib/book.ts), on the front page from July
+ *     to October 2026, which `/pillar/1` to `/pillar/4` used to carry and now
+ *     redirect to;
  *   - the sealed nine-cell board and the one external result the site stated;
  *   - the live showcase the annotate page carried, whose old address
  *     redirects here too;
- *   - the front page of 24 November 2026: its log and its plans (lib/history.ts).
+ *   - the annotation-first front page, published on 24 November 2026: its log
+ *     and its plans (lib/history.ts).
+ *
+ * Every heading and anchor names its section by what it holds, never by a date
+ * (the author, 2026-11-30); the dates stay in the sections' text.
  *
  * The chapters are in English, as they were written (the book's language
  * policy, lib/book.ts); the page around them speaks the reader's language.
@@ -42,7 +47,7 @@ export default async function HistoryPage() {
     ["chapters", t("chaptersTitle")],
     ["board", t("boardTitle")],
     ["showcase", t("showcaseTitle")],
-    ["november", t("novemberTitle")],
+    ["annotation-first-front-page", t("annotationFirstTitle")],
   ];
 
   return (
@@ -78,7 +83,7 @@ export default async function HistoryPage() {
         </nav>
       </header>
 
-      {/* 1. The argument in four chapters, July to October 2026. */}
+      {/* 1. The argument in four chapters. */}
       <section id="chapters" aria-labelledby="history-chapters" className={SECTION}>
         <h2 id="history-chapters" className={SECTION_TITLE}>
           {t("chaptersTitle")}
@@ -185,17 +190,23 @@ export default async function HistoryPage() {
         </p>
       </section>
 
-      {/* 4. The front page of 24 November 2026, its log and its plans. */}
-      <section id="november" aria-labelledby="history-november" className={SECTION}>
-        <h2 id="history-november" className={SECTION_TITLE}>
-          {t("novemberTitle")}
+      {/* 4. The annotation-first front page, its log and its plans. */}
+      <section
+        id="annotation-first-front-page"
+        aria-labelledby="history-annotation-first-front-page"
+        className={SECTION}
+      >
+        {/* The section's earlier anchor, kept so that links to it still land here. */}
+        <span id="november" aria-hidden="true" className="block scroll-mt-24" />
+        <h2 id="history-annotation-first-front-page" className={SECTION_TITLE}>
+          {t("annotationFirstTitle")}
         </h2>
-        <p className={`mt-5 ${PROSE}`}>{t("novemberIntro")}</p>
+        <p className={`mt-5 ${PROSE}`}>{t("annotationFirstIntro")}</p>
         <div className="mt-8 grid grid-cols-1 gap-12 lg:grid-cols-2">
           <div>
-            <h3 className="text-[14px] font-semibold text-[var(--foreground)]">{t("novemberNews")}</h3>
+            <h3 className="text-[14px] font-semibold text-[var(--foreground)]">{t("annotationFirstNews")}</h3>
             <ol className="mt-4 space-y-4">
-              {NOVEMBER_CHANGES.map((entry) => (
+              {ANNOTATION_FIRST_LOG.map((entry) => (
                 <li key={entry.text.en} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4">
                   <time dateTime={entry.date} className="pt-0.5 text-[13px] tabular-nums text-[var(--subtle)]">
                     {day.format(new Date(`${entry.date}T00:00:00Z`))}
@@ -208,9 +219,9 @@ export default async function HistoryPage() {
             </ol>
           </div>
           <div>
-            <h3 className="text-[14px] font-semibold text-[var(--foreground)]">{t("novemberPlans")}</h3>
+            <h3 className="text-[14px] font-semibold text-[var(--foreground)]">{t("annotationFirstPlans")}</h3>
             <ul className="mt-4 space-y-4">
-              {NOVEMBER_PLANS.map((plan) => (
+              {ANNOTATION_FIRST_PLANS.map((plan) => (
                 <li
                   key={plan.text.en}
                   className="border-l-2 border-[var(--border-strong)] pl-4 font-serif text-[15px] leading-relaxed text-[var(--muted)]"
@@ -219,7 +230,7 @@ export default async function HistoryPage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-4 text-[13px] italic text-[var(--muted)]">{t("novemberPlansSuperseded")}</p>
+            <p className="mt-4 text-[13px] italic text-[var(--muted)]">{t("annotationFirstPlansSuperseded")}</p>
           </div>
         </div>
       </section>

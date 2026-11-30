@@ -105,8 +105,9 @@ unpredicted one counted as a failure, as LAFA scores.
 What it replaces
 ----------------
 
-Before this benchmark, each pair of corpora had two windows of the October
-frame, one over every protein and one over the Swiss-Prot list of the start
+Before this benchmark, each pair of corpora had two windows of the t0-graph
+frame (``t0-graph-frame``), one over every protein and one over the Swiss-Prot
+list of the start
 (``superset_at_t0``). The eight are marked superseded
 (``supersede_evaluation_sets``), each pointing to the window of LAFA's frame
 over the same corpora, with the date and the reason. Nothing was deleted: the

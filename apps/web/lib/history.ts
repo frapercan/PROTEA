@@ -1,5 +1,5 @@
 /**
- * The front page of 24 November 2026, kept as it was published.
+ * The annotation-first front page, kept as it was published on 24 November 2026.
  *
  * From 24 to 30 November the front page carried a hand-written log of what had
  * changed and a list of what came next, in all five locales of the site. The
@@ -17,8 +17,8 @@ export type Localized = Record<Locale, string>;
 export type Change = { date: string; text: Localized };
 export type Plan = { text: Localized };
 
-/** What the front page of 24 November said had changed, newest first. */
-export const NOVEMBER_CHANGES: Change[] = [
+/** What the annotation-first front page said had changed, newest first. */
+export const ANNOTATION_FIRST_LOG: Change[] = [
   {
     date: "2026-11-24",
     text: {
@@ -62,7 +62,7 @@ export const NOVEMBER_CHANGES: Change[] = [
 ];
 
 /** What it said came next: superseded on 28 November 2026 by the literature ladder. */
-export const NOVEMBER_PLANS: Plan[] = [
+export const ANNOTATION_FIRST_PLANS: Plan[] = [
   {
     text: {
       es: "Etapa 1, lo que cada proteína ya sabe: sus anotaciones existentes como línea base pura, y esas mismas anotaciones ordenadas por un modelo aprendido.",
