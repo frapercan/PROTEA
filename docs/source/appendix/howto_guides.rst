@@ -12,8 +12,10 @@ How-to Guides
    ontology, upload a FASTA, train a re-ranker, scale a worker) and you
    want the shortest path from a clean stack to a finished job.
 
-   **Read** :doc:`/operate/reproduce-the-sealed-board` **instead if:** you want the
-   ordered path that reproduces the sealed board in :doc:`/results`.
+   **Read** :doc:`/architecture/benchmark` **instead if:** you want the windows
+   every method is compared on and how a method is scored on them. The path
+   that reproduced the sealed board (:doc:`/results`) is part of the
+   platform's history: :doc:`/operate/reproduce-the-sealed-board`.
 
 Submit a job via the API
 ------------------------

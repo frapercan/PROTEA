@@ -166,8 +166,11 @@ any entry from another page.
 
    Fmax
       The maximum F-measure achieved over all decision thresholds for a
-      binary or multi-label classifier. The headline metric reported by
-      ``cafaeval`` and the primary measure used in :doc:`results`.
+      binary or multi-label classifier, reported by ``cafaeval``. It was the
+      primary measure of the pre-v227 board (:doc:`/historical/pre-v227`);
+      the literature ladder reads the micro F-measure weighted by
+      information accretion, at a threshold declared in advance
+      (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`).
 
    GAF
       **Gene Association File.** The plain-text tabular format used by

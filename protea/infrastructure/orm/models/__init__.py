@@ -38,6 +38,7 @@ from .embedding.embedding_space_statistics import EmbeddingSpaceStatistics  # no
 from .embedding.go_prediction import GOPrediction  # noqa: F401
 from .embedding.lexicon_bank import LexiconBank  # noqa: F401
 from .embedding.model_weights import ModelWeights  # noqa: F401
+from .embedding.prediction_neighbourhood import PredictionNeighbourhood  # noqa: F401
 from .embedding.prediction_score import PredictionScore  # noqa: F401
 from .embedding.prediction_set import PredictionSet  # noqa: F401
 from .embedding.prediction_set_protein import PredictionSetProtein  # noqa: F401
