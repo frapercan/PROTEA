@@ -116,8 +116,9 @@
   ],
   "method": [
    "operation:build_method_bundle",
+   "operation:export_bundle_inputs",
    "operation:ingest_method_predictions",
-   "operation:run_lab_method",
+   "operation:run_method",
    "table:method",
    "table:method_pin",
    "table:method_training_window"
@@ -759,6 +760,24 @@
     "purity": "database",
     "queue": "protea.embeddings.batch",
     "resource": "gpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "method"
+   ],
+   "defined_in": "protea.core.operations.export_bundle_inputs",
+   "kind": "operation",
+   "name": "export_bundle_inputs",
+   "spec": {
+    "domain": "method",
+    "family": null,
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
     "status": "active"
    }
   },
@@ -1590,9 +1609,9 @@
    "concepts": [
     "method"
    ],
-   "defined_in": "protea.core.operations.run_lab_method",
+   "defined_in": "protea.core.operations.run_method",
    "kind": "operation",
-   "name": "run_lab_method",
+   "name": "run_method",
    "spec": {
     "domain": "method",
     "family": null,
