@@ -2882,7 +2882,7 @@
       "notStarted": "todavía no"
     },
     "notes": {
-      "pretraining": "Su codificador se está preentrenando sobre UniRef50."
+      "similarityVoteOverEveryNeighbour": "El voto ponderado por similitud con profundidades 2, 5 y 30 espera a la etapa S5b, que lo lee con todos los vecinos que devolvió la búsqueda."
     },
     "families": {
       "explainable-units": "unidades explicables",

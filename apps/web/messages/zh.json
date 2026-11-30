@@ -2883,7 +2883,7 @@
       "notStarted": "尚未"
     },
     "notes": {
-      "pretraining": "其编码器正在 UniRef50 上预训练。"
+      "similarityVoteOverEveryNeighbour": "深度为 2、5 和 30 的相似度加权投票留待 S5b 阶段读取，基于搜索返回的全部近邻。"
     },
     "families": {
       "explainable-units": "可解释单元",

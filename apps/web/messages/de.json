@@ -2883,7 +2883,7 @@
       "notStarted": "noch nicht"
     },
     "notes": {
-      "pretraining": "Sein Encoder wird gerade auf UniRef50 vortrainiert."
+      "similarityVoteOverEveryNeighbour": "Die ähnlichkeitsgewichtete Abstimmung bei den Tiefen 2, 5 und 30 wartet auf Stufe S5b, die sie mit allen von der Suche gelieferten Nachbarn liest."
     },
     "families": {
       "explainable-units": "erklärbare Einheiten",

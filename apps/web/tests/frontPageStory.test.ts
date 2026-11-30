@@ -82,14 +82,20 @@ describe("the rung manifest", () => {
   });
 
   it("agrees with the reading it reports", () => {
+    // The reading block reports one stage of the toy: the rungs that stage read are its
+    // first to its last, in ladder order. A rung a later stage read names that stage.
     const counts = ladderCounts(rungs);
     expect(counts.total).toBe(rungs.length);
-    const read = rungs.filter((r) => r.toy.state === "read");
-    expect(read[0].position).toBe(LADDER_STATUS.toyReading.firstRung);
-    expect(read[read.length - 1].position).toBe(LADDER_STATUS.toyReading.lastRung);
-    expect(read.every((r) => r.toy.stage === LADDER_STATUS.toyReading.stage)).toBe(true);
-    expect(LADDER_STATUS.toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
-    expect(LADDER_STATUS.toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
+    const { toyReading } = LADDER_STATUS;
+    const positions = rungs.map((r) => r.position);
+    const first = positions.indexOf(toyReading.firstRung);
+    const last = positions.indexOf(toyReading.lastRung);
+    expect(first, toyReading.firstRung).toBeGreaterThanOrEqual(0);
+    expect(last, toyReading.lastRung).toBeGreaterThanOrEqual(first);
+    const readInItsStage = rungs.filter((r) => r.toy.state === "read" && r.toy.stage === toyReading.stage);
+    expect(readInItsStage.map((r) => r.position)).toEqual(positions.slice(first, last + 1));
+    expect(toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("names the version of the semantic model the platform pins", () => {

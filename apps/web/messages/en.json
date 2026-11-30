@@ -2882,7 +2882,7 @@
       "notStarted": "not yet"
     },
     "notes": {
-      "pretraining": "Its encoder is being pretrained on UniRef50."
+      "similarityVoteOverEveryNeighbour": "The similarity-weighted vote at depths 2, 5 and 30 waits for stage S5b, which reads it over every neighbour the search returned."
     },
     "families": {
       "explainable-units": "explainable units",
