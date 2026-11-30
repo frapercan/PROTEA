@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -113,9 +113,14 @@ class EvaluationSet(Base):
     choosing native-per-side over pivot-for-both moves the PK bucket by 21
     percent of its annotations and by 51 percent of its proteins. Two rows
     differing only in these three are two different measurements and coexist.
+
+    Stores the CAFA-style temporal holdout delta between two annotation sets
+    (old → new). The ``stats`` JSONB column contains NK/LK/PK protein and
+    annotation counts, delta protein count, and per-namespace breakdowns.
     """
 
     __tablename__ = "evaluation_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("evaluation_window",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_evaluation_set_created_at", "created_at"),

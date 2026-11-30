@@ -17,6 +17,10 @@ htmlcov/
 # Docs build
 docs/build/
 docs/_build/
+# Pages generated at every build from the semantic model and the code's declarations
+# (docs/source/_ext/semantic_model_pages.py).
+docs/source/reference/concepts/
+docs/source/reference/components/
 
 # IDE
 .idea/

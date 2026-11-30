@@ -19,6 +19,85 @@ parity reference for the plugin ports (see
 re-exported from ``compute_embeddings`` so the documented
 ``unittest.mock.patch("protea.core.operations.compute_embeddings._embed_*")``
 test pattern keeps working unchanged.
+
+Runs the protein language model forward pass for one batch of sequences.
+Loads the model on first use, caches it at process level, performs GPU
+inference (ESM-2, ESM-C, ProtT5/ProstT5, or Ankh base/large), pools
+residue-level representations according to the ``EmbeddingConfig`` strategy,
+converts to float32, and publishes a ``StoreEmbeddings`` message to
+``protea.embeddings.write``.
+
+Backends are selected via ``EmbeddingConfig.model_backend``:
+
+* ``esm``:   ESM-2 family. Dispatched through the ``protea-backends`` plugin
+  (``protea.backends`` entry_points group, T2A.1). The plugin calls
+  ``plugin.embed_chunks``; the legacy ``_embed_esm`` shim is used only as
+  a fallback when the installed plugin predates T2A.1.
+* ``esm3c``: ESM SDK ``ESMC`` (ESM3c family); FP16 on GPU, no external tokenizer.
+* ``t5``:    HuggingFace ``T5EncoderModel`` (ProstT5, ``prot_t5_xl_uniref50``, ...);
+  the ``<AA2fold>`` prefix is auto-injected when the model name contains
+  ``prostt5``. Runs through the local ``_embed_t5`` shim (plugin migration
+  pending T2A.2).
+* ``ankh``:  HuggingFace ``T5EncoderModel`` loaded via ``AutoTokenizer``
+  (``ElnaggarLab/ankh-base``, ``ElnaggarLab/ankh-large``). Shares the batched
+  T5 pipeline but with two mandatory deviations from the ProstT5 path,
+  both verified end-to-end with real weights on 2026-04-10:
+
+  1. **bfloat16 on CUDA, never float16.** Ankh was pre-trained on TPU in
+     bfloat16 and its T5 LayerNorm overflows to ``NaN`` under FP16 on every
+     forward pass. The loader pins ``torch_dtype=torch.bfloat16`` on GPU
+     and ``torch.float32`` on CPU.
+  2. **Char-level tokenisation with** ``is_split_into_words=True``. Ankh's
+     SentencePiece vocabulary treats literal spaces as ``<unk>``, so the
+     ProstT5-style ``" ".join(seq)`` path emits ~50 % ``<unk>`` tokens and
+     destroys the embedding. ``_embed_ankh`` instead passes
+     ``[list(seq) for seq in batch]`` with ``is_split_into_words=True``
+     (verified 0 ``<unk>``). The ``<AA2fold>`` prefix is never injected.
+* ``auto``:  Dispatched through the ``protea-backends`` plugin (same path as
+  ``esm``, T2A.1). Falls back to the ``_embed_esm`` shim when the plugin
+  is absent.
+
+.. rubric:: Residue-tensor convention
+
+Every backend strips **all** special tokens before pooling and chunking, so
+the residue tensor has exactly ``N`` rows where ``N`` is the amino-acid
+length of the input sequence. This makes ``chunk_index_s`` and
+``chunk_index_e`` mean the same thing on every backend: indices into the
+amino-acid sequence, not into a backend-specific token tensor.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 50 15
+
+   * - Backend
+     - Tokens stripped from residue slice
+     - residue_len
+   * - ``esm``
+     - CLS (position 0) + EOS (last position)
+     - ``N``
+   * - ``esm3c``
+     - BOS (position 0) + EOS (last position)
+     - ``N``
+   * - ``t5`` (``prot_t5_xl_uniref50``)
+     - EOS (last position)
+     - ``N``
+   * - ``t5`` (ProstT5)
+     - ``<AA2fold>`` (position 0) + EOS (last position)
+     - ``N``
+   * - ``ankh``
+     - EOS (last position)
+     - ``N``
+
+This convention was unified on 2026-04-10. Before that date, the T5 family
+kept the trailing EOS and ProstT5 additionally kept the leading
+``<AA2fold>`` prefix token, so chunk indices on those backends were offset
+by 0 to 2 positions relative to the amino-acid sequence. Embeddings computed
+under the old convention are not directly comparable with new ones and
+must be recomputed.
+
+A single GPU worker is typically sufficient because each batch already
+saturates the device; the coordinator serialises dispatch with
+``RetryLaterError(delay=60s)`` when another embedding job is ``RUNNING``.
 """
 
 from __future__ import annotations

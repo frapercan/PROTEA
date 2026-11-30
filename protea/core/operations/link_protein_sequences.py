@@ -17,6 +17,16 @@ THE POPULATION is every protein row with no ``sequence_id``, read when the job r
 as in ``resolve_protein_sequences``: a protein already linked, by either operation, is
 left alone. A protein that no photo gives a sequence for stays unlinked, and the
 result counts it.
+
+| **Tables touched:** ``Protein`` (``sequence_id`` and ``updated_at`` only).
+
+Links every protein with no sequence to the one its latest cut photo records. Each
+photo keeps every member's sequence at its cut by md5
+(``cut_photo_member.sequence_md5``), and the embedding banks were built from exactly
+those sequences, so a protein linked here is linked to the vectors the banks hold. A
+protein whose sequence changed between cuts takes the latest cut's. Nothing is asked
+of UniProt; ``resolve_protein_sequences`` is the networked alternative, and a protein
+already linked by either one is left alone.
 """
 
 from __future__ import annotations

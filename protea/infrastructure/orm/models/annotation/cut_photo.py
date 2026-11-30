@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -65,6 +65,7 @@ class CutPhoto(Base):
     """One cut's photo, as its verified manifest declared it."""
 
     __tablename__ = "cut_photo"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("cut_photo",)
     __table_args__ = (
         CheckConstraint("cut_release > 0", name="ck_cut_photo_cut_release"),
         CheckConstraint(SHORT_NAME_CHECK, name="ck_cut_photo_short_name"),
@@ -143,6 +144,7 @@ class CutPhotoMember(Base):
     """One member of one photo: its sets, its UniRef50 cluster and its paired sequence."""
 
     __tablename__ = "cut_photo_member"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("cut_photo",)
     __table_args__ = (
         CheckConstraint(MEMBER_SETS_CHECK, name="ck_cut_photo_member_sets"),
         CheckConstraint(NEIGHBOUR_ALONE_CHECK, name="ck_cut_photo_member_neighbour_alone"),

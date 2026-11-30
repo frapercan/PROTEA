@@ -14,6 +14,53 @@ sibling modules (:mod:`._unified_path`, :mod:`._aspect_helpers`,
 short delegate methods so existing unit tests that ``patch.object`` on
 :class:`PredictGOTermsBatchOperation` keep working without churn, while
 the class itself drops well below the master plan §3 500-LOC ceiling.
+
+Runs the KNN + GO transfer pipeline for one batch of query proteins. As
+of F2C.5 the heavy lifting is delegated to
+``protea_method.pipeline.predict()`` (``protea-method >= 0.2.0``); the
+in-tree adapter ``protea.core.operations._predict_go_terms_adapter``
+re-derives PROTEA-only fields from the ``PredictDiagnostics`` the
+unified path returns.
+
+1. Loads query embeddings from the DB.
+2. Resolves the reference cache (process-level float16 array; loaded from disk
+   at ``data/ref_cache/<embedding_config>__<annotation_set>_*.npy`` if present,
+   otherwise streamed from PostgreSQL in chunks of 2 000 rows and persisted).
+3. Calls ``protea_method.pipeline.predict()`` with
+   ``return_diagnostics=True``: per-aspect KNN search via numpy or
+   FAISS (``Flat`` / ``IVFFlat`` / ``HNSW``) using the configured metric
+   (``cosine`` or ``l2``), neighbour vote accumulation, and optional
+   ancestor expansion live in the pure inference library.
+4. The PROTEA adapter walks ``neighbors_by_aspect`` and
+   ``go_map_by_aspect`` to attach ``prediction_set_id``,
+   ``ref_protein_accession``, ``qualifier``, ``evidence_code`` plus the
+   legacy re-ranker aggregates (``k_position``, ``go_term_frequency``,
+   ``ref_annotation_density``, ``neighbor_distance_std``,
+   ``neighbor_vote_fraction``). Optional alignment features (NW/SW via
+   ``parasail``) and taxonomic features (``ete3`` NCBITaxa) are
+   computed on top, plus the ``v6_features`` shim
+   (``enrich_v6_features``) when ``compute_v6_features=true``.
+5. Records every neighbour the search returned for each query, per ranked list
+   (an aspect, or ``*`` for the one list of a unified search), in
+   ``prediction_neighbourhood``: the lists the vote tally walked, nearest first,
+   with each neighbour's accession, distance and rank in distinct sequences,
+   written before any candidate is dropped and in one ``INSERT ... ON CONFLICT
+   DO NOTHING`` per batch (``_neighbourhood_record``). The batch's transaction
+   commits before its store messages are published, so the record of every
+   query is stored before the last chunk can close the job. The receipt says
+   ``neighbourhoods_recorded``; the event ``predict_go_terms_batch.neighbourhoods``
+   and the batch's result (``neighbourhoods_recorded``) count the records written.
+6. Drops what the bank denies about each query (:mod:`protea.core.denials`).
+   A neighbour all of whose candidates are denied stays in the record, which the
+   similarity-weighted vote divides by (:doc:`/architecture/scoring`).
+7. Publishes a ``StorePredictions`` message to ``protea.predictions.write``.
+
+GPU is not required: KNN search runs on CPU unless a FAISS GPU index is
+configured at process startup. The re-ranker (``booster``) is applied
+*after* ancestor expansion by the injected
+:class:`~protea.core.operations.predict_go_terms._reranker_scorer.RerankerScorer`
+collaborator (T2B.4), not inside ``protea_method.pipeline.predict``,
+so the historical scoring order remains bit-exact.
 """
 
 from __future__ import annotations

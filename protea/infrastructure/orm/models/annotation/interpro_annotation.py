@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -46,6 +46,7 @@ class InterProAnnotation(Base):
     """
 
     __tablename__ = "interpro_annotation"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("mirror_channel",)
     __table_args__ = (
         CheckConstraint('"start" >= 1', name="ck_interpro_annotation_start_positive"),
         CheckConstraint('"end" >= "start"', name="ck_interpro_annotation_end_ge_start"),

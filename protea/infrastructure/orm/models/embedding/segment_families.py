@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -47,6 +47,7 @@ class SegmentFamilies(Base):
     """The families of one cut's segments under one lexicon, as its verified manifest declared them."""
 
     __tablename__ = "segment_families"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("segment_family",)
     __table_args__ = (
         UniqueConstraint(
             "cut_photo_id", "lexicon_bank_id", name="uq_segment_families_photo_lexicon_bank"

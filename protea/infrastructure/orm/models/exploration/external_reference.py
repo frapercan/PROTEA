@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import JSON, CheckConstraint, DateTime, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -26,6 +26,7 @@ class ExternalReference(Base):
     """
 
     __tablename__ = "external_reference"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("exploration",)
     __table_args__ = (
         CheckConstraint(check_in("kind", REFERENCE_KINDS), name="ck_external_reference_kind"),
         CheckConstraint(

@@ -16,6 +16,35 @@ Then it puts the scores and the manifest in the artifact store and writes one
 ``homology_self_scores`` row, derived from its table by a foreign key, with its
 ADR-D58 descriptors. A table has one row: the same manifest again is a no-op, and
 another one is refused.
+
+Declares the self-alignment bit scores of one homology table's queries, computed on
+the cluster by forced self alignments (``protea.core.homology.self_scores``, run by
+``deploy/cluster/homology_self_scores.sh``, which aligns the union of several tables'
+queries once and writes one folder per cut). A job on ``protea.jobs``.
+
+It refuses before writing anything unless the manifest hashes to the payload's sha256
+and is ``complete`` (a sampled ``measurement`` never loads), the scores parquet hashes as
+recorded and holds one positive finite bit score per query it scored, the counts
+agree, the photo it names is the loaded full photo of its cut, that photo's homology
+table has exactly the queries these scores were computed for (the sha256 of the bytes
+the table's prepare pass wrote, and their count), and every scored sequence is a
+superset sequence of the photo. Then it puts the scores and the manifest in the store
+(``homology-self-scores/<cut>/<sha256>/``) and writes one ``homology_self_scores`` row,
+derived from its table by a foreign key. A table has one row: the same manifest again
+is a no-op and another is refused.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``scores_dir``
+     - The cut's folder of the stage's output.
+   * - ``manifest_sha256``
+     - The sha256 of its ``self-scores.json``.
 """
 
 from __future__ import annotations

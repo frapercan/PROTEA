@@ -91,6 +91,73 @@ are written out as ``sin_resolver.txt`` in the artifact store, not just counted:
 a number cannot be audited, a list can. Their annotations stay in the corpus --
 the protein took part in the deltas -- and every query that needs a chain filters
 on ``sequence_id IS NOT NULL``.
+
+| **How to invoke this:** see *Give the universe its sequences* in :doc:`/appendix/howto_guides`.
+| **Tables touched:** ``Protein`` (update, plus insert for merge aliases), ``Sequence`` (insert, deduplicated by MD5).
+| **Decision record:** :doc:`ADR-D49 </adr/D49-corpus-is-four-tiers-of-the-gaf-series>`.
+
+Fetches from UniProt everything the GAF cannot say. Runs ONCE, after the last
+``extract_goa_universe`` pass of the series, over the union of the releases:
+annotations are historical and must be loaded release by release, a sequence is
+a property of the protein and only today's UniProt has it.
+
+Its population is a QUERY, not a payload field: every ``protein`` row with no
+``sequence_id``, read from the table at the moment the job runs. Three internal
+passes with three different predicates:
+
+#. **Sequences.** ``/uniprotkb/accessions`` in batches of a thousand, TSV,
+   asking for the sequence and the three audit dates in one request. An
+   accession UniProt no longer serves is simply absent from the answer.
+#. **Merged accessions.** The batch endpoint matches PRIMARY accessions only, so
+   a merged accession looks deleted. The search endpoint resolves it, and both
+   rows are stored sharing one ``sequence_id``. Embeddings are keyed on
+   ``Sequence``, so a merge costs no extra vector and no extra KNN neighbour.
+   A *demerged* accession points at several entries and is recorded with its
+   destinations rather than resolved, because choosing one is a curatorial
+   decision.
+#. **Audit dates.** Predicate ``date_created IS NULL``, which is a different and
+   much larger population: every protein ``insert_proteins`` loaded has a
+   sequence and no dates.
+
+Transport (retries, backoff, ``Retry-After``) belongs to the
+``protea_sources`` UniProt plugin. This operation imports no HTTP library, which
+``tests/test_resolve_protein_sequences.py`` pins by reading the module's AST.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 18 57
+
+   * - Field
+     - Default
+     - Description
+   * - ``timeout_seconds``
+     - ``120``
+     - Per-request timeout. The other transport knobs (six retries, backoff from
+       2s capped at 60s, half a second of jitter) are measured facts about
+       UniProt's rate limiting and are not payload fields.
+   * - ``max_accessions``
+     - ``null``
+     - Stop after this many candidates, for a smoke run. Reported back as
+       ``limit`` so a capped run cannot be read as a complete one.
+   * - ``dry_run``
+     - ``false``
+     - Count the candidates and write nothing.
+
+.. rubric:: Artifacts
+
+Published under ``protein_resolution/<job_id>/`` in the ``ArtifactStore``:
+
+- ``fusiones.tsv``: the GAF accession and the primary it merged into. Without
+  it a protein that changed accession mid-series looks like one disappearance
+  and one appearance.
+- ``sin_resolver.txt``: the accessions UniProt no longer serves, by name. This
+  used to be a count, and a count cannot be audited.
+- ``demerges.tsv``: a split accession and every entry it points at.
+
+Annotations of a protein whose sequence never arrives are KEPT: the protein took
+part in the deltas. Queries that need a chain filter on ``sequence_id IS NOT NULL``.
 """
 
 from __future__ import annotations

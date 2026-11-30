@@ -1,3 +1,5 @@
+"""Generate a window; its payload and what it does are in ``_generate_evaluation_set_payload``."""
+
 from __future__ import annotations
 
 import tempfile
