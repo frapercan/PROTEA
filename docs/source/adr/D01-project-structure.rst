@@ -1,7 +1,9 @@
 ADR-D1: Project structure (7 code repositories plus thesis)
 =============================================================
 
-:Status: Accepted
+:Status: Accepted; amended 2026-11-30: the thesis lives in the GitHub
+         repository ``frapercan/thesis`` (ADR-D16), not at the local path
+         named below.
 :Date: 2026-05-05
 :Phase: F0 (closed); enacted across F0-F2
 :Supersedes: earlier monolith assumption in plan revision 1

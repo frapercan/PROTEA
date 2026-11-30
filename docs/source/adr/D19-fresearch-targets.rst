@@ -1,7 +1,11 @@
 ADR-D19: F-RESEARCH targets
 ============================
 
-:Status: Accepted
+:Status: Superseded by ADR-D67 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D67: a research question now enters as a rung or a
+                variant of the literature ladder, compared with its
+                reference and adopted only by the adoption rule; a variant
+                that is not adopted stays in the record.
 :Date: 2026-05-05
 :Phase: F-RESEARCH
 

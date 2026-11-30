@@ -1,7 +1,8 @@
 ADR-D21: Thesis writing track parallel from F0
 ================================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted; its schedule maps thesis
+         material to the phases of plan revision 3, which have closed.
 :Date: 2026-05-05
 :Phase: F-THESIS (from F0)
 

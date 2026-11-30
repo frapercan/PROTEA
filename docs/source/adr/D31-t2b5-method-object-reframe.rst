@@ -1,7 +1,10 @@
 ADR-D31: T2B.5 Method Object reframe
 =====================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted; the refactor slice it
+         reframed closed with pull request #267, and the 60-line method
+         budget it cites is enforced by the smell gate
+         (``scripts/check_smells.py``).
 :Date: 2026-05-09
 :Phase: F2C / §24
 
