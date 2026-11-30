@@ -1,15 +1,15 @@
 LightGBM Complexity
 ====================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
-   This page described the July re-ranker: LightGBM trained outside the platform
-   from the files of ``export_research_dataset``. The literature ladder's
-   gradient-boosted rungs (rung 9, the own-annotation ranker, and rung 11, the
-   reranker over sources) are fitted inside the platform (ADR-D64, proposed) and
-   have not run yet, so the current chapter has no measured cost for them. The
-   code it included is shown as it was at revision ``70721a46``.
+   This page described the v226 platform's re-ranker: LightGBM trained outside
+   the platform from the files of ``export_research_dataset``. The literature
+   ladder's gradient-boosted rungs (rung 9, the own-annotation ranker, and rung
+   11, the reranker over sources) are fitted inside the platform (ADR-D64,
+   proposed) and have not run yet, so the current chapter has no measured cost
+   for them. The code it included is shown as it was at revision ``70721a46``.
 
 .. note::
 

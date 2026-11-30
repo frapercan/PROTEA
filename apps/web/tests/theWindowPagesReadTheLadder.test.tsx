@@ -215,7 +215,7 @@ describe("the receipt of a set", () => {
     expect(within(receipt).queryByText("not recorded")).toBeNull();
   });
 
-  it("reads a neighbour search's model and depth, and calls September's rung a campaign step", async () => {
+  it("reads a neighbour search's model and depth, and calls the arm sweep's rung a campaign step", async () => {
     getPredictionSetReceipt.mockResolvedValue({
       ...METHOD_RECEIPT,
       model: { name: "facebook/esm2_t33_650M_UR50D", display_name: "ESM-2 650M", family: "esm", pooling: "mean", max_length: 1022 },

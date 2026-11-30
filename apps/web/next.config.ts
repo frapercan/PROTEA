@@ -81,7 +81,7 @@ const nextConfig: NextConfig = {
         destination: "/:locale/instrument/evaluation",
         permanent: true,
       },
-      // The July to October story moved to the History page (2026-11-30): a
+      // The four chapters moved to the History page (2026-11-30): a
       // chapter's old address opens its chapter there, and the showcase's lands
       // on the section that records it.
       ...retiredToHistory(),

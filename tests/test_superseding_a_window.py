@@ -29,7 +29,7 @@ from protea.core.operations.supersede_evaluation_sets import (
     SupersedeEvaluationSetsPayload,
     refusals,
 )
-from protea.core.window_declarations import OCTOBER_HEADLINE_FRAME
+from protea.core.window_declarations import T0_GRAPH_FRAME
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation import evaluation_set as model
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -250,7 +250,7 @@ def _insert(engine, corpus: uuid.UUID, snapshot: uuid.UUID, profile: str) -> uui
         new_native_snapshot_id=snapshot,
         truth_profile=profile,
         stats={},
-        truth_rules=OCTOBER_HEADLINE_FRAME.as_json(),
+        truth_rules=T0_GRAPH_FRAME.as_json(),
     )
     with Session(engine, future=True) as session:
         session.add(row)

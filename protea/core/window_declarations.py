@@ -83,7 +83,7 @@ WINDOW_ROLES: tuple[str, ...] = LEGACY_WINDOW_ROLES + FRAME_WINDOW_ROLES
 #: * ``per_side``: each side closed under the graph its own corpus was loaded
 #:   under, and the pivot is the t1 one. What a call naming no graph gets.
 #: * ``t0_graph``: both sides closed under the t0 corpus's graph, which is also
-#:   the pivot. The October headline frame.
+#:   the pivot. The t0-graph frame (:data:`T0_GRAPH_FRAME`).
 #: * ``t1_graph``: both sides and the pivot at the t1 corpus's graph.
 #: * ``per_side_t0_pivot``: each side closed under its own corpus's graph, and
 #:   the pivot is the t0 one, which is the graph LAFA scores with. LAFA's frame.
@@ -185,12 +185,13 @@ SAME_SNAPSHOT_RULES = TruthRules(
     binding="none",
 )
 
-#: The truth rules of the October headline frame, ``evaluation_set ea0f4334``:
-#: experimental gains with t1 terms projected onto t0's live terms, only terms
-#: live at both ends, NOT rows only when experimental, and both sides closed
-#: under the graph of t0, which is also the pivot. The author chose them for
-#: the four training windows on 2026-11-15.
-OCTOBER_HEADLINE_FRAME = TruthRules(
+#: The truth rules of the t0-graph frame: experimental gains with t1 terms
+#: projected onto t0's live terms, only terms live at both ends, NOT rows only
+#: when experimental, and both sides closed under the graph of t0, which is also
+#: the pivot. They are the rules of the laboratory's headline window,
+#: ``evaluation_set ea0f4334``, and the author chose them for the four training
+#: windows on 2026-11-15, before LAFA's frame replaced them in the benchmark.
+T0_GRAPH_FRAME = TruthRules(
     profile="projected",
     toi_rule="live_in_both_ends",
     not_codes="experimental",
@@ -213,27 +214,46 @@ LAFA_FRAME = TruthRules(
 )
 
 #: Rule sets a ``generate_evaluation_set`` payload can name, by a name that says
-#: whose choice each one is. Every closure here must be in
-#: :data:`NAMEABLE_CLOSURES`, or the operation could not resolve its graphs.
+#: what each one is: the frame whose truth is closed under the graph of t0, and
+#: LAFA's frame. Every closure here must be in :data:`NAMEABLE_CLOSURES`, or the
+#: operation could not resolve its graphs.
 NAMED_TRUTH_RULES: Mapping[str, TruthRules] = MappingProxyType(
-    {"october-headline-frame": OCTOBER_HEADLINE_FRAME, "lafa-frame": LAFA_FRAME}
+    {"t0-graph-frame": T0_GRAPH_FRAME, "lafa-frame": LAFA_FRAME}
 )
 
+#: Earlier names of a rule set, each resolving to the set registered under its
+#: current name, so the payloads and job records that cite one keep working.
+#: ``october-headline-frame`` named the t0-graph frame until 2026-11-30, when the
+#: author asked that names say what a thing is and never when it was made. A
+#: stored window holds its rules and never their name (:meth:`TruthRules.as_json`),
+#: so the rename moves no stored row.
+RULE_SET_ALIASES: Mapping[str, str] = MappingProxyType({"october-headline-frame": "t0-graph-frame"})
+
 #: The target population a named rule set fixes, when it fixes one. LAFA's
-#: frame scores LAFA's targets; the October frame fixes none, and its windows
+#: frame scores LAFA's targets; the t0-graph frame fixes none, and its windows
 #: were built with two.
 NAMED_TARGET_POPULATIONS: Mapping[str, str] = MappingProxyType(
     {"lafa-frame": "swissprot_same_sequence"}
 )
 
 
+def rule_set_name(name: object) -> str:
+    """The current name of the rule set ``name`` names, or a refusal listing the known ones.
+
+    A current name is its own; an earlier one resolves through
+    :data:`RULE_SET_ALIASES`. Exact spelling only: a near miss is refused rather
+    than guessed.
+    """
+    if isinstance(name, str) and name in NAMED_TRUTH_RULES:
+        return name
+    if isinstance(name, str) and name in RULE_SET_ALIASES:
+        return RULE_SET_ALIASES[name]
+    raise ValueError(f"unknown truth_rule_set {name!r}; expected one of {tuple(NAMED_TRUTH_RULES)}")
+
+
 def named_truth_rules(name: object) -> TruthRules:
-    """The rule set registered under ``name``, or a refusal listing the known ones."""
-    if not isinstance(name, str) or name not in NAMED_TRUTH_RULES:
-        raise ValueError(
-            f"unknown truth_rule_set {name!r}; expected one of {tuple(NAMED_TRUTH_RULES)}"
-        )
-    return NAMED_TRUTH_RULES[name]
+    """The rule set registered under ``name`` or an earlier name of it, or a refusal."""
+    return NAMED_TRUTH_RULES[rule_set_name(name)]
 
 
 def payload_with_named_rules(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -241,16 +261,18 @@ def payload_with_named_rules(payload: Mapping[str, Any]) -> dict[str, Any]:
 
     And the target population, when the set fixes one
     (:data:`NAMED_TARGET_POPULATIONS`). A field the payload already carries must
-    agree with the set: a payload that names ``october-headline-frame`` and asks
-    for ``as_closed`` asks for two truths, and picking either would be a guess.
-    The closure is not a payload field; :func:`closing_graphs_by_default`
-    resolves it against the corpora.
+    agree with the set: a payload that names ``t0-graph-frame`` and asks for
+    ``as_closed`` asks for two truths, and picking either would be a guess. An
+    earlier name of a set is replaced by its current one, so everything after
+    the payload reads one name. The closure is not a payload field;
+    :func:`closing_graphs_by_default` resolves it against the corpora.
     """
     filled = dict(payload)
-    name = filled.get("truth_rule_set")
-    if name is None:
+    if filled.get("truth_rule_set") is None:
         return filled
-    rules = named_truth_rules(name)
+    name = rule_set_name(filled["truth_rule_set"])
+    filled["truth_rule_set"] = name
+    rules = NAMED_TRUTH_RULES[name]
     fixed = list(
         zip(
             RULE_FIELDS,
@@ -432,9 +454,10 @@ __all__ = [
     "NAMEABLE_CLOSURES",
     "NAMED_TARGET_POPULATIONS",
     "NAMED_TRUTH_RULES",
-    "OCTOBER_HEADLINE_FRAME",
     "RULE_FIELDS",
+    "RULE_SET_ALIASES",
     "SAME_SNAPSHOT_RULES",
+    "T0_GRAPH_FRAME",
     "WINDOW_ROLES",
     "DeclaredWindow",
     "MixedTruthRulesError",
@@ -448,5 +471,6 @@ __all__ = [
     "payload_with_named_rules",
     "pivot_by_default",
     "refuse_unless_named_rules_apply",
+    "rule_set_name",
     "stored_truth_rules",
 ]

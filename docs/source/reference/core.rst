@@ -524,9 +524,9 @@ Window declarations
 window of a frame (ADR-D60, decision 1): its role (``training``,
 ``validation``, ``held_out_test``, beside ADR-D40's ``valid`` and ``test``) and
 the truth rules its build applied. It also holds the named rule sets a
-``generate_evaluation_set`` payload can select (``october-headline-frame``)
-and ``common_truth_rules``, which refuses a list of windows whose stored rules
-differ, are legacy, or cannot be compared across cuts.
+``generate_evaluation_set`` payload can select (``t0-graph-frame`` and
+``lafa-frame``) and ``common_truth_rules``, which refuses a list of windows
+whose stored rules differ, are legacy, or cannot be compared across cuts.
 
 .. automodule:: protea.core.window_declarations
    :members:

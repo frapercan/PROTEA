@@ -1,13 +1,13 @@
 Export Pipeline Complexity
 ===========================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
    ``export_research_dataset`` still exists, but no run of the literature ladder
-   uses it. Its process-pool alignment and SQLite cache are the second of the two
-   alignment paths described in :doc:`/complexity/retrieval`. The code it included
-   is shown as it was at revision ``70721a46``.
+   uses it. Its process-pool alignment and SQLite cache are the second of the
+   two alignment paths described in :doc:`/complexity/retrieval`. The code it
+   included is shown as it was at revision ``70721a46``.
 
 .. note::
 
