@@ -14,7 +14,7 @@ is, how much the protein already knows experimentally, its organism, and how str
 its known terms co-occur with it. Gradient-boosted trees (LightGBM) learn that
 probability on the fitting windows only. The code is
 :mod:`protea.core.own_annotation_ranker`; it is ported from the laboratory's
-``ordena_propias.py``.
+``ordena_propias.py``, whose champion is the parity reference below.
 
 The feature table
 -----------------
@@ -187,6 +187,55 @@ candidates below it, under the window's ancestry: the platform's hierarchy resto
 (:func:`protea.core.hierarchy_restoration.restore`) kept to the candidates. The ranker
 writes one row per candidate, the rows the own annotations method wrote; an ancestor
 that is no candidate (an aspect's root) is left to the evaluator, whose propagation
-fills it with the same maximum. The fit's out-of-fold scores are restored by
-:func:`protea.core.own_annotation_ranker.apply.restored_within_candidates`, the function
-the apply calls.
+fills it with the same maximum. The fit's out-of-fold scores and the image's predictions
+are restored by the same function
+(:func:`protea.core.own_annotation_ranker.apply.restored_within_candidates`).
+
+The apply, through the method runtime image
+-------------------------------------------
+
+The fit writes no prediction set: the ranker is applied by the method runtime image
+(:doc:`method-interface`), and nowhere else.
+
+1. ``export_bundle_inputs`` with the fit (``model_weights_id``) and the own annotations
+   set of the window the ranker is applied to writes the four files of its bundle: the
+   fit's full model (``booster.txt``, as the store holds it), how the model reads the
+   table (``model-inputs.json``), the window's feature table read at its t0 under the
+   fit's channels (``candidates.parquet``) and each candidate term's ancestors in the
+   window's ontology, as the evaluator's parser reads them (``term-ancestors.parquet``).
+2. ``build_method_bundle`` packages them. The method it writes,
+   ``own-annotation-ranker-container`` at the window's cut (the ranker's code plus
+   ``-container``, as every image-run method's), pins the bundle and the fit (role
+   ``own-annotation-ranker``, the weights it applied), so its sets are read at the fit's
+   declared thresholds, and names the fit's windows as its training windows, so the
+   leakage guard dates them against the window it is applied to.
+3. ``run_method`` runs the image's ``predict``: each query's candidates scored by the
+   full model and restored within the query's candidates
+   (:func:`protea.core.own_annotation_ranker.apply.ranked_rows`, the function the fit
+   calls for its out-of-fold scores, with the restoration above). A query the table does
+   not name receives no row.
+
+The laboratory parity
+---------------------
+
+The laboratory's champion was ingested as a reference, never a result: prediction set
+``de5c9f0a-4e70-41f6-a934-e692f3da65a2`` (method ``own-annotations-ranked-coan-lafa-194``,
+fitted on the 194 to 211 window and applied to the 211 to 227 window), read raw as
+evaluation result ``fc04821a-dce5-40a7-b3e1-b82bdfcd51fa``. The job that ingested it
+recorded the sha256 of the file it read and the booster's, which name the laboratory
+run. ``scripts/own_annotation_ranker_lab_parity.py`` holds the platform to it without
+a fit, read only, on the toy windows (the design's section 3.12):
+
+1. the reference and the run, identified from the store's records and checked by
+   sha256;
+2. the feature tables of the toy fitting window and the toy selection window against
+   the run's, row by row and column by column;
+3. the run's booster, read by the platform's scoring function with the platform's
+   restoration, against the reference set on the toy selection window's targets, at
+   the six decimals the reference holds.
+
+Each comparison is made twice: with the platform's tables, and with the same builder
+fed the laboratory's state of t0 (the raw identifiers of the experimental rows closed
+under the pivot's graph, an alternative identifier dropped and no ``NOT`` statement
+read), which separates what the code computes from what the state is. The booster is
+also read on the run's own table, which tests the scoring and the restoration alone.

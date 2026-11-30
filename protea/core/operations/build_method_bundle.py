@@ -26,8 +26,11 @@ how a bundle is made, as a platform job, for a method the runtime declares
    label-free bundle), which the evaluator's guard reads through the method's pin.
 5. The method is written from its spec: the declared family and code at the window's
    instance, the payload's recipe, the runtime ``container``, and one pin of role
-   ``bundle`` that names the bundle's root sha256 and its weights row. The windows the
-   inputs name (``evaluation_set:<uuid>``) are its training windows.
+   ``bundle`` that names the bundle's root sha256 and its weights row. A method the
+   image applies in place of a native apply (the own-annotation ranker) also pins the
+   fit whose model the bundle holds, under the role of its weights kind, so its sets are
+   read at the fit's declared thresholds. The windows the inputs name
+   (``evaluation_set:<uuid>``) are its training windows.
 
 It packages and never fits: a bundle holds a fit's registered outputs or label-free
 inputs. Built again from the same inputs it finds its compartment registered, stores
@@ -55,7 +58,9 @@ or another recipe) is refused before anything is stored. The bundle goes to
 registered as ``model_weights`` of kind ``method_bundle`` (its key the compartment's
 ``SHA256SUMS``, its sha256 the root, its corpus the latest one the inputs reach).
 Last, the method is written from its spec: runtime ``container``, one pin of role
-``bundle``, and the windows the inputs name as its training windows. Built again from
+``bundle`` (and, for a method that applies a native fit's model, one pin of that fit's
+weights under the role of their kind), and the windows the inputs name as its training
+windows. Built again from
 the same inputs it finds its compartment registered, stores nothing and returns the
 same weights row and method. Events: ``build_method_bundle.fetching`` and
 ``build_method_bundle.storing`` every ten minutes while those last,
@@ -412,16 +417,53 @@ def weights_info(
     )
 
 
+def applied_pins(
+    session: Session, declared: MethodDeclaration, inputs: Sequence[BundleInputPayload]
+) -> tuple[Pin, ...]:
+    """The pin of the native fit whose model the bundle holds, for a method that applies one.
+
+    A method the image applies in place of a native apply (``applies_weights``) names
+    the fit's weights row among its inputs' references; the method pins it under the
+    role its kind spells (``own_annotation_ranker`` as ``own-annotation-ranker``), the
+    role by which a set's method says which weights it applied, so the set is read at
+    the fit's declared thresholds. Refused unless exactly one row of that kind is named.
+    """
+    if declared.applies_weights is None:
+        return ()
+    named = {
+        row
+        for item in inputs
+        for ref in item.refs
+        if (row := row_reference(ref)) is not None and row[0] == "model_weights"
+    }
+    rows = [session.get(ModelWeights, row_id) for _, row_id in sorted(named, key=str)]
+    fitted = [w for w in rows if w is not None and w.kind == declared.applies_weights]
+    if len(fitted) != 1:
+        raise BundleRefused(
+            f"{declared.code} applies the model of a {declared.applies_weights} fit, and its "
+            f"inputs name {len(fitted)} weights rows of that kind; a bundle holds one fit's model"
+        )
+    role = declared.applies_weights.replace("_", "-")
+    return (Pin(role, fitted[0].sha256, (f"model_weights:{fitted[0].id}",)),)
+
+
 def method_spec(
-    declared: MethodDeclaration, photo: CutPhoto, recipe: dict[str, Any], weights: ModelWeights
+    declared: MethodDeclaration,
+    photo: CutPhoto,
+    recipe: dict[str, Any],
+    weights: ModelWeights,
+    applied: tuple[Pin, ...] = (),
 ) -> MethodSpec:
-    """The method that applies the bundle: the declared code at the window's instance."""
+    """The method that applies the bundle: the declared code at the window's instance.
+
+    ``applied`` are the pins of the fit whose model the bundle holds (:func:`applied_pins`).
+    """
     return MethodSpec(
         family=Family(declared.family),
         code=declared.code,
         instance=InstanceCut(photo.cut_release, photo.ontology_snapshot_id),
         recipe=recipe,
-        pins=(Pin(BUNDLE_ROLE, weights.sha256, (f"model_weights:{weights.id}",)),),
+        pins=(Pin(BUNDLE_ROLE, weights.sha256, (f"model_weights:{weights.id}",)), *applied),
         runtime="container",
         explains=declared.explains,
     )
@@ -456,6 +498,7 @@ class BuildMethodBundleOperation:
             )
         inputs = with_registered_weights(session, p.inputs)
         fitted_on = latest_corpus(date_inputs(session, inputs, frame))
+        applied = applied_pins(session, declared, inputs)
         store = artifact_store()
         with tempfile.TemporaryDirectory(prefix="protea-bundle-", dir=scratch_root()) as scratch:
             work = Path(scratch)
@@ -465,7 +508,8 @@ class BuildMethodBundleOperation:
             with beating(emit, "build_method_bundle.storing", HEARTBEAT_SECONDS):
                 weights, found = store_bundle(session, store, work / "bundle", record, info)
         windows = fitting_windows(inputs)
-        method = ensure_method(session, method_spec(declared, photo, p.recipe, weights), windows)
+        spec = method_spec(declared, photo, p.recipe, weights, applied)
+        method = ensure_method(session, spec, windows)
         result = self._result(method, weights, windows, found)
         emit("build_method_bundle.done", method.short_name, result, "info")
         return OperationResult(result=result)
@@ -515,6 +559,7 @@ class BuildMethodBundleOperation:
 
 __all__ = [
     "BUNDLE_ROLE",
+    "applied_pins",
     "KIND",
     "BuildMethodBundleOperation",
     "BuildMethodBundlePayload",

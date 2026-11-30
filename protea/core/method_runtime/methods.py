@@ -55,7 +55,12 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
-from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
+from protea.core.method_runtime import (
+    homology_transfer,
+    own_annotation_ranker,
+    own_annotations,
+    term_frequency,
+)
 from protea.core.method_runtime.contract import BundleRefused
 
 #: One row of a prediction: the protein, the GO id, its aspect and the score.
@@ -112,6 +117,11 @@ class MethodDeclaration:
     native_code: str | None = None
     #: The donors its code names, for an arm that shares its native code with others.
     donors: DeclaredDonors | None = None
+    #: The weights kind of the native fit whose model the bundle holds, for a method the
+    #: image applies in place of a native apply: ``build_method_bundle`` pins the fit's
+    #: weights as the weights the method applied, so its sets are read at the fit's
+    #: declared thresholds.
+    applies_weights: str | None = None
 
     @property
     def reproduces(self) -> str:
@@ -245,6 +255,59 @@ def _homology_transfer(
     )
 
 
+#: Rung 9's bundle: the fit's full model, how it reads the table, the window's candidates
+#: with their features at t0, and each candidate term's ancestors.
+_RANKER_INPUTS = (
+    DeclaredInput(
+        path=own_annotation_ranker.BOOSTER_FILE,
+        about=(
+            "The full model of a fit_own_annotation_ranker, as LightGBM writes it: trees "
+            "fitted on the fitting windows only, their leaves, minimum leaf and rounds chosen "
+            "by nested selection in the shared folds."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.MODEL_INPUTS_FILE,
+        about=(
+            "Which column of the table feeds each of the booster's features, in its order, "
+            "and the categories of the categorical ones (the t0 category, the aspect, the "
+            "organisms the fitting rows hold); as a record, the fit's weights and the "
+            "channels its table counts."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.CANDIDATES_FILE,
+        about=(
+            "Per target of the window the bundle was built for, every own term "
+            "run_own_annotations writes for it, with the features of the term and of the "
+            "target at the window's t0 (protea.core.own_annotation_ranker.features). A "
+            "query receives its own terms, ranked; a query the table does not name, none."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.TERM_ANCESTORS_FILE,
+        about=(
+            "Each candidate term's ancestors under the window's ontology, itself included, "
+            "as the evaluator's parser reads them: the restoration's graph."
+        ),
+    ),
+)
+
+
+def _own_annotation_ranker() -> MethodDeclaration:
+    """Rung 9: the image applies the model its native fit wrote (the fit writes no set)."""
+    return MethodDeclaration(
+        code=own_annotation_ranker.CODE,
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=_RANKER_INPUTS,
+        predict=own_annotation_ranker.predict,
+        memory_gb=8,
+        applies_weights=own_annotation_ranker.APPLIED_KIND,
+    )
+
+
 #: The knowledge cut the ladder's toy windows open at, where each arm's donors are taken.
 _DONOR_CUT = 211
 #: The five recipe channels (design-final 4.2) in the order of
@@ -320,6 +383,7 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
+            _own_annotation_ranker(),
         )
     }
 )

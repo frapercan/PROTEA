@@ -238,13 +238,20 @@ can serve several methods of one code. Rows point in; nothing inside points out:
 - one ``method`` row from its spec: the declared family and code at the window's
   instance, the payload's recipe, the runtime ``container``, and one pin of role
   ``bundle`` naming the root and the weights row (``model_weights:<uuid>``), with
-  the windows the inputs name as its training windows.
+  the windows the inputs name as its training windows. A method the image applies in
+  place of a native apply (its declaration's ``applies_weights``, the own-annotation
+  ranker's ``own_annotation_ranker``) also pins the native fit whose model the bundle
+  holds, under the role its kind spells (``own-annotation-ranker``): the role by which a
+  set's method names the weights it applied, so its sets are read at the fit's
+  declared thresholds. Its inputs must name exactly one weights row of that kind.
 
 An image-run method is a method of its own. Its spec's runtime differs from the
 native method it reproduces, and so does its code, since a method's short name is
 its code and instance release, unique among methods (ADR-D58): its code ends in
-``-container``. A composite method pins its members' bundle sha256 values and
-copies nothing.
+``-container``. A method whose only apply is the image's, its fit native and writing
+no prediction set (the own-annotation ranker, rung 9), is named the same way: its code
+is the method's plus ``-container`` (``own-annotation-ranker-container``). A composite
+method pins its members' bundle sha256 values and copies nothing.
 
 The record of a run
 -------------------
@@ -346,7 +353,8 @@ What this revision declares
 
 The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b that the
 ladder's toy windows read, each through the image, with a predict path that reads its
-bundle and calls the one apply its native operation calls. The bundle of an unfitted
+bundle and calls the one apply its native operation calls, and rung 9, whose native fit
+the image applies. The bundle of an unfitted
 transfer holds what its native operation read at the cut for the targets of the window
 it was built for, so it answers those proteins.
 
@@ -388,6 +396,16 @@ it was built for, so it answers those proteins.
        its residues and the transfer scored by ``score_all``
        (:mod:`protea.core.homology.transfer`); a query whose sequence the bundle does
        not hold receives no row.
+
+   * - ``own-annotation-ranker-container`` (rung 9)
+     - ``booster.txt`` (the fit's full model), ``model-inputs.json`` (each feature's
+       column and the categories), ``candidates.parquet`` (the window's own terms with
+       their features at its t0), ``term-ancestors.parquet`` (each candidate term's
+       ancestors in the window's ontology).
+     - :mod:`protea.core.method_runtime.own_annotation_ranker`: a query's own terms,
+       scored by the booster and restored within its candidates, through
+       ``ranked_rows`` (:mod:`protea.core.own_annotation_ranker.apply`), the function its
+       fit calls; a query the table does not name, none.
 
 **The donors go in the code.** A native homology transfer keeps its donors in its set's
 receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
@@ -440,8 +458,15 @@ name). A bundle for rung 0 at a window, from the native set's evidence artifact:
      ]
    }
 
+The own-annotation ranker has no native set: ``export_bundle_inputs`` given its fit
+(``model_weights_id``) and the own annotations set of the window it is applied to
+writes its four files (:doc:`own-annotation-ranker`), and the payload's recipe is the
+fit's.
+
 The runtime image's closure needs, outside the standard library, pyarrow for these
-parquet files, which the image installs.
+parquet files, and numpy and LightGBM for the own-annotation ranker's booster; the image
+installs them, LightGBM at the version ``poetry.lock`` pins, so the booster a platform
+fit writes is read by the same LightGBM.
 
 The interface's schemas live in PROTEA for now; they move into protea-contracts
 2.0.0 within the chain of its feature contract (work package WP-20).
