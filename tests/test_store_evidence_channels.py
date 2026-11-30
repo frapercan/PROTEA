@@ -13,7 +13,10 @@ no channel), the operation is held to its contract:
 - a set is marked complete when its cursor passes its last row, and while it is
   not, the readers compute its channels and admit the same rows;
 - once no set is left, the check is validated and the index built concurrently,
-  each once; an index left INVALID, or of another definition, is built again.
+  each once; an index left INVALID, or of another definition, is built again;
+- a job a person cancels (``POST /jobs/{id}/cancel``) stops after the batch in
+  flight commits, its cursor there, validates nothing and builds nothing after the
+  cancellation, and the next job resumes at its cursor.
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
+from protea.api.routers.jobs import cancel_job
+from protea.core import queues
 from protea.core.operations import store_evidence_channels as backfill
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
 from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -41,6 +46,7 @@ from protea.core.operations.store_evidence_channels import (
     _Budget,
 )
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.job import Job
 from protea.infrastructure.session import build_session_factory
 from tests.test_donor_set_and_channels_on_postgres import (
     EDGE_MEMBERS,
@@ -138,6 +144,21 @@ class _Store:
         with self.factory() as session:
             result = StoreEvidenceChannelsOperation().execute(session, payload, emit=events)
         return result.result, events
+
+    def queue(self, **payload: Any) -> uuid.UUID:
+        """A job of the operation, QUEUED with ``payload`` as ``POST /jobs`` leaves it."""
+        job_id = uuid.uuid4()
+        with self.factory() as session:
+            session.add(
+                Job(
+                    id=job_id,
+                    operation=StoreEvidenceChannelsOperation.name,
+                    queue_name=queues.JOBS,
+                    payload=payload,
+                )
+            )
+            session.commit()
+        return job_id
 
     def rows(self) -> list[tuple[Any, ...]]:
         with self.engine.connect() as conn:
@@ -340,3 +361,92 @@ def test_one_named_set_is_filled_alone_and_the_index_waits_for_the_others(
     assert result["sets_completed"] == 1 and result["sets_left"] == 1
     assert store.markers()[store.sets[1]][1] is True and store.markers()[store.sets[0]][1] is False
     assert store.index() == "absent" and store.check_validated() is False
+
+
+# A person's cancellation ------------------------------------------------------------
+
+
+def _cancel_in_batch(
+    store: _Store, job_id: uuid.UUID, batch: int, monkeypatch: pytest.MonkeyPatch
+) -> list[int]:
+    """Cancel the job, as ``POST /jobs/{id}/cancel`` does, while batch ``batch`` is in flight.
+
+    Returns the batches the job starts, numbered from 1, filled as it runs.
+    """
+    started: list[int] = []
+    real = backfill.store_channel_range
+
+    def in_flight(*args: Any, **kwargs: Any) -> int:
+        started.append(len(started) + 1)
+        if len(started) == batch:
+            cancel_job(job_id, store.factory)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(backfill, "store_channel_range", in_flight)
+    return started
+
+
+def test_a_job_cancelled_between_batches_stops_at_its_last_committed_batch(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancellation lands while the second batch is in flight.
+
+    That batch commits and no other starts, nothing is validated or built, and the
+    next job resumes at the cursor.
+    """
+    job_id = store.queue(ids_per_batch=4)
+    started = _cancel_in_batch(store, job_id, 2, monkeypatch)
+
+    result, events = store.run(_job_id=str(job_id), ids_per_batch=4)
+
+    low, high = store.span(store.sets[0])
+    assert started == [1, 2], "no batch starts after the cancellation"
+    assert store.markers()[store.sets[0]] == (low + 7, False), "the cursor at the batch in flight"
+    assert store.markers()[store.sets[1]] == (None, False)
+    stored = [row for row in store.rows() if row[1] is not None]
+    assert stored and all(row[0] <= low + 7 and row[1] == row[2] for row in stored)
+    assert high > low + 7
+    assert store.check_validated() is False and store.index() == "absent"
+    assert result["cancelled"] is True and result["batches"] == 2 and result["sets_left"] == 2
+    assert "check" not in result and "index" not in result
+    assert events.named("done") == [result]
+    monkeypatch.undo()
+
+    result, _events = store.run(ids_per_batch=4)
+
+    assert result["sets_left"] == 0 and result["index"] == "built"
+    assert all(s == c for _id, s, c in store.rows())
+
+
+def test_a_job_cancelled_in_its_last_batch_validates_nothing_and_builds_nothing(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = store.queue()
+    _cancel_in_batch(store, job_id, _batches_for(store, 6), monkeypatch)
+
+    result, _events = store.run(_job_id=str(job_id), ids_per_batch=6)
+
+    assert result["cancelled"] is True and result["sets_left"] == 0
+    assert all(s == c for _id, s, c in store.rows()), "the last batch committed"
+    assert "check" not in result and "index" not in result
+    assert store.check_validated() is False and store.index() == "absent"
+
+
+def test_a_job_cancelled_while_its_check_is_validated_builds_no_index(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = store.queue()
+    real = backfill._while_it_runs
+
+    def cancelled_while_validating(engine: Engine, statement: str, *args: Any, **k: Any) -> None:
+        if statement == backfill._VALIDATE:
+            cancel_job(job_id, store.factory)
+        real(engine, statement, *args, **k)
+
+    monkeypatch.setattr(backfill, "_while_it_runs", cancelled_while_validating)
+
+    result, events = store.run(_job_id=str(job_id), ids_per_batch=50)
+
+    assert (result["check"], result["index"], result["cancelled"]) == ("validated", "absent", True)
+    assert store.check_validated() is True and store.index() == "absent"
+    assert not events.named("index_built")
