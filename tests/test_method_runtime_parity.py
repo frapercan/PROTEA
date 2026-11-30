@@ -44,7 +44,9 @@ def _native(**over: object) -> ParitySide:
 
 def _image(**over: object) -> ParitySide:
     receipt = {"image_digest": "sha256:" + "e" * 64, "bundle_sha256": ROOT, "method_id": METHOD_ID}
-    side = ParitySide("top-hit-identity-lafa-donors-container", METHOD_ID, ROWS, FACTS, receipt)
+    side = ParitySide(
+        "top-hit-211-reviewed-experimental-truth-container", METHOD_ID, ROWS, FACTS, receipt
+    )
     return replace(side, **over)
 
 
@@ -118,14 +120,14 @@ def test_a_fact_the_native_side_does_not_state_is_a_difference() -> None:
 
 def test_the_image_side_is_the_native_code_run_through_the_image() -> None:
     """An image code reproduces the native code this revision declares for it, whether it is
-    the native code plus -container or an arm's name that names its donors."""
-    for other in ("homology-bits-container", "homology-s2-level-1-truth-container", "x"):
+    the native code plus -container or a code that names its donors."""
+    for other in ("homology-bits-container", "bits-identity-211-experimental-truth-container", "x"):
         report = check_method_parity(_native(), _image(method_code=other))
         assert _kinds(report) == [("code", "the image-run method's code")]
-    cafa5 = check_method_parity(
-        _native(), _image(method_code="top-hit-identity-cafa5-donors-container")
+    experimental = check_method_parity(
+        _native(), _image(method_code="top-hit-211-experimental-truth-container")
     )
-    assert cafa5.equal
+    assert experimental.equal
 
 
 @pytest.mark.parametrize(

@@ -28,7 +28,7 @@ import pyarrow.parquet as pq
 
 #: The bundle's one file: the targets' own terms.
 OWN_TERMS_TABLE = "own-annotations.parquet"
-#: Every own term scores 1, as democafa's goa_nonexp baseline does.
+#: Every own term scores 1: the rule has no parameter.
 SCORE = 1.0
 
 

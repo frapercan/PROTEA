@@ -20,10 +20,11 @@ each input by its path, key, sha256 and references.
 
 THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
 donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
-of the top hit and of S2 differ only in their donors, so their image-run codes name them.
-The donors are read from the set's receipt: the evidence channels its donor policy
-admits, and the flag rule of its donor set, as the job that declared the set recorded it
-(none for every member). A set whose donors no declared code names is refused.
+of the top hit and of S2 differ only in their donors, so their image-run codes say what
+the donors are. The donors are read from the set's receipt: the evidence channels its
+donor policy admits, and the cut and flag rule of its donor set, as the job that
+declared the set recorded the rule (every member of the photo the window opens on when
+there is no set). A set whose donors no declared code names is refused.
 
 Two checks keep the files the set's own: the method the native operation would write
 from the set's recipe and receipt must be the set's method (so its photo, tables and
@@ -126,17 +127,20 @@ def native_set(
     window = session.get(EvaluationSet, uuid.UUID(str(window_id))) if window_id else None
     if window is None:
         raise BundleRefused(f"prediction set {pset.id} names no window it was read on")
-    return pset, method, window, image_declaration(method.code, donors_of(session, pset))
+    return pset, method, window, image_declaration(method.code, donors_of(session, pset, window))
 
 
 def donor_set_rule(
     session: Session, donor_set_id: str
-) -> tuple[frozenset[str], frozenset[str]] | None:
-    """The flag rule a declared donor set chose its members by, as its declaring job recorded
-    it (``any_of``, ``all_of``); None for a set no plain rule names (not a set of photo
-    members, a sample, or a rule that excludes)."""
+) -> tuple[int, frozenset[str], frozenset[str]] | None:
+    """The cut a declared donor set is taken at (its photo's) and the flag rule it chose its
+    members by, as its declaring job recorded it (``any_of``, ``all_of``); None for a set no
+    plain rule names (not a set of photo members, a sample, or a rule that excludes)."""
     row = session.get(QuerySet, uuid.UUID(donor_set_id))
     if row is None or row.source_kind != "photo_members" or row.job_id is None:
+        return None
+    photo = session.get(CutPhoto, row.cut_photo_id)
+    if photo is None:
         return None
     fields = session.execute(
         select(JobEvent.fields)
@@ -149,12 +153,16 @@ def donor_set_rule(
     if result.get("sample") or rule.get("none_of"):
         return None
     any_of, all_of = frozenset(rule.get("any_of") or ()), frozenset(rule.get("all_of") or ())
-    return (any_of, all_of) if any_of or all_of else None
+    return (int(photo.cut_release), any_of, all_of) if any_of or all_of else None
 
 
-def donors_of(session: Session, pset: PredictionSet) -> DeclaredDonors | None:
-    """The donors a native set read, as an image-run code names them; None for a set whose
-    receipt names no donors, or donors no declared code could name."""
+def donors_of(
+    session: Session, pset: PredictionSet, window: EvaluationSet
+) -> DeclaredDonors | None:
+    """The donors a native set read, as an image-run code names them: the cut they are taken
+    at, the rule of their set and the channels; None for a set whose receipt names no
+    donors, or donors no declared code could name. Every member is the photo the window
+    opens on."""
     meta = pset.meta or {}
     if "donor_policy" not in meta:
         return None
@@ -167,12 +175,13 @@ def donors_of(session: Session, pset: PredictionSet) -> DeclaredDonors | None:
         or not policy.evidence_channels
     ):
         return None
-    rule: tuple[frozenset[str], frozenset[str]] | None = (frozenset(), frozenset())
     if policy.donor_set_id is not None:
         rule = donor_set_rule(session, str(policy.donor_set_id))
+    else:
+        rule = (int(own.resolve(session, str(window.id))[1].cut_release), frozenset(), frozenset())
     if rule is None:
         return None
-    return DeclaredDonors(rule[0], rule[1], frozenset(policy.evidence_channels))
+    return DeclaredDonors(rule[0], rule[1], rule[2], frozenset(policy.evidence_channels))
 
 
 def refuse_another_method(pset: PredictionSet, rebuilt: Method | uuid.UUID) -> None:

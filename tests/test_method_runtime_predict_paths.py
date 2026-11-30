@@ -244,7 +244,7 @@ def test_a_bundle_whose_rule_is_not_its_codes_is_refused(tmp_path: Path) -> None
     files = homology_transfer.write_transfer_inputs(
         tmp_path / "files", data, RULES["homology-bits-container"], "accession", {}
     )
-    bundle = _bundle(tmp_path / "b", "top-hit-identity-lafa-donors-container", files)
+    bundle = _bundle(tmp_path / "b", "top-hit-211-reviewed-experimental-truth-container", files)
     with pytest.raises(BundleRefused, match="holds the rule of homology-bits, and"):
         _predict(bundle, tmp_path / "run", {"Q000": SEQUENCES["Q000"]})
 

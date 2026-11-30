@@ -365,14 +365,15 @@ it was built for, so it answers those proteins.
      - :mod:`protea.core.method_runtime.own_annotations`: a query receives its own
        terms, each scored 1, through ``own_annotation_rows``; a query the table does
        not name, none.
-   * - ``top-hit-identity-lafa-donors-container``,
-       ``top-hit-identity-cafa5-donors-container`` (rung 2a);
+   * - ``top-hit-211-reviewed-experimental-truth-container``,
+       ``top-hit-211-experimental-truth-container`` (rung 2a);
        ``homology-bits-container``, ``homology-bits-identity-same-aspect-container``,
        ``homology-bits-identity-top-100-container``, and the S2 arms named by their
-       donors: ``homology-s2-level-1-truth-container``,
-       ``homology-s2-level-<1, 2, 3 or 4>-recipe-channels-container``,
-       ``homology-s2-channel-<truth, curated, phylogenetic, orthology-electronic or
-       reviewed-field-electronic>-container`` (rung 2b)
+       donors: ``bits-identity-211-experimental-truth-container``,
+       ``bits-identity-211-<experimental, experimental-or-reviewed,
+       plus-curated-inference or every-member>-recipe-container``,
+       ``bits-identity-211-every-member-<truth, curated, phylogenetic, orthology or
+       reviewed-field>-container`` (rung 2b)
      - ``transfer-rule.json`` (the rule, its variants, the self exclusion, the donor
        policy as a record), ``hits.parquet``, ``donors.parquet`` (each donor's state
        by the sequence it donates through), ``sequences.parquet`` (lengths and self
@@ -386,13 +387,17 @@ it was built for, so it answers those proteins.
 receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
 share one native code, and one native method, at one cut. Through the image the donors
 are in each arm's bundle, so each arm is a method of its own, and a method's short name
-is its code and its cut, unique among methods (ADR-D58): every arm that shares a native
-code with another arm takes its name in the ladder, which names its donors, plus
-``-container``, and its declaration states those donors (the flag rule of its donor set,
-or every member, and the evidence channels its policy admits). The ladder's
-``homology-s2-toy-recipe`` arm, whose name says where it ran, is named by its donors as
-its siblings are: ``homology-s2-level-4-recipe-channels-container``. An arm whose native
-code no other arm shares keeps the native code plus ``-container``.
+is its code and its cut, unique among methods (ADR-D58). Every arm that shares a native
+code with another arm is named by what its donors are (the author, 2026-11-30):
+``<rule>-<cut>-<who donates>-<evidence>-container``, where the rule is the native code
+without ``homology-``, the cut is the knowledge cut the donor set is taken at, who
+donates is the donor pool's breadth (``experimental``, ``experimental-or-reviewed``,
+``plus-curated-inference``, ``every-member``) or ``reviewed-experimental`` (the members
+both reviewed and experimental), and the evidence is the channels they donate through
+(``truth``, the experimental evidence codes; ``recipe``, the five recipe channels; or one
+channel by its code word). Its declaration states those donors, the cut among them, so a
+code is never built at another cut. An arm whose native code no other arm shares keeps
+the native code plus ``-container``.
 
 A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
 the native operation read for the set through the same functions and returns the

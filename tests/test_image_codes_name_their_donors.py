@@ -4,14 +4,13 @@ A native homology transfer keeps its donors in its set's receipt, so the ladder'
 the top hit and of S2 that differ only in their donors share one native code, one native
 method, at one cut. Through the runtime image each arm's donors are in its bundle, so each
 is a method of its own, and a method's short name is its code and its cut, unique among
-methods (ADR-D58). The author decided that the donors go in the code: every arm that
-shares a native code with another arm takes its name in the ladder, which names its
-donors, plus ``-container``.
+methods (ADR-D58). The author decided on 2026-11-30 that the donors go in the code, named
+by what they are: ``<rule>-<cut>-<who donates>-<evidence>-container``.
 
 The arms are the native arms of rungs 0, 1, 2a and 2b that the ladder's toy windows read
-(the driver's stage S4, 19 arms): each with its native operation's payload and, for a
-homology arm, its donors (the flag rule of its donor set, none for every member, and the
-evidence channels its policy admits). The tests hold that:
+(19 arms): each with its native operation's payload and, for a homology arm, its donors
+(the cut, the flag rule of its donor set, none for every member, and the evidence
+channels its policy admits). The tests hold that:
 
 - every arm finds exactly one image-run method, the one the export would pick;
 - arms that share a native code find distinct image-run codes, each naming its donors;
@@ -31,6 +30,7 @@ from typing import Any
 import pytest
 
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
+from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import (
     DECLARED,
     DeclaredDonors,
@@ -69,7 +69,7 @@ def _homology(key: str, rule: dict[str, Any], members: tuple, channels: tuple) -
     payload = homology.RunHomologyTransferPayload.model_validate(
         {"evaluation_set_id": WINDOW, "multiplicity": "accession", **rule}
     )
-    donors = DeclaredDonors(frozenset(members[0]), frozenset(members[1]), frozenset(channels))
+    donors = DeclaredDonors(211, frozenset(members[0]), frozenset(members[1]), frozenset(channels))
     return Arm(key, homology.method_code(payload), donors)
 
 
@@ -77,13 +77,13 @@ S1 = {"rule": "bitscore_vote", "denominator": "any_aspect"}
 S2 = {"rule": "bitscore_identity_vote", "identity": "global", "denominator": "any_aspect"}
 TOP_HIT = {"rule": "top_hit_identity", "identity": "local"}
 
-#: The ladder's native arms of rungs 0, 1, 2a and 2b (the driver's stage S4).
+#: The ladder's native arms of rungs 0, 1, 2a and 2b, each keyed by what it is.
 ARMS: tuple[Arm, ...] = (
     *(
         Arm(key, frequency.method_code(frequency.RunTermFrequencyPayload.model_validate(p)))
         for key, p in (
             (
-                "term-frequency-lafa-direct",
+                "term frequency, direct rows",
                 {
                     "evaluation_set_id": WINDOW,
                     "population": "reviewed_experimental",
@@ -91,7 +91,7 @@ ARMS: tuple[Arm, ...] = (
                 },
             ),
             (
-                "term-frequency-propagated",
+                "term frequency, propagated",
                 {
                     "evaluation_set_id": WINDOW,
                     "population": "reviewed_experimental",
@@ -100,52 +100,69 @@ ARMS: tuple[Arm, ...] = (
             ),
         )
     ),  # fmt: skip
-    Arm("own-annotations-literal", own.method_code(True, None)),
-    Arm("own-annotations-recipe", own.method_code(True, own.RECIPE_OWN_CHANNELS)),
-    _homology("top-hit-identity-lafa-donors", TOP_HIT, REVIEWED_EXPERIMENTAL, TRUTH),
-    _homology("top-hit-identity-cafa5-donors", TOP_HIT, LEVEL[1], TRUTH),
-    _homology("homology-s1-level-1-truth", S1, LEVEL[1], TRUTH),
-    _homology("homology-s2-level-1-truth", S2, LEVEL[1], TRUTH),
+    Arm("own annotations, every own channel", own.method_code(True, None)),
+    Arm("own annotations, recipe channels", own.method_code(True, own.RECIPE_OWN_CHANNELS)),
+    _homology("top hit, reviewed experimental donors", TOP_HIT, REVIEWED_EXPERIMENTAL, TRUTH),
+    _homology("top hit, experimental donors", TOP_HIT, LEVEL[1], TRUTH),
+    _homology("bits, experimental donors, truth", S1, LEVEL[1], TRUTH),
+    _homology("bits-identity, experimental donors, truth", S2, LEVEL[1], TRUTH),
     _homology(
-        "homology-s2-same-aspect-level-1-truth",
+        "bits-identity same aspect, experimental donors, truth",
         {**S2, "denominator": "same_aspect"},
         LEVEL[1],
         TRUTH,
     ),
-    _homology("homology-s2-top-100-level-1-truth", {**S2, "hit_cap": 100}, LEVEL[1], TRUTH),
-    *(_homology(f"homology-s2-level-{n}-recipe-channels", S2, LEVEL[n], RECIPE) for n in (1, 2, 3)),
-    _homology("homology-s2-toy-recipe", S2, EVERY_MEMBER, RECIPE),
-    *(
-        _homology(f"homology-s2-channel-{c.replace('_', '-')}", S2, EVERY_MEMBER, (c,))
-        for c in RECIPE
+    _homology(
+        "bits-identity top 100, experimental donors, truth",
+        {**S2, "hit_cap": 100},
+        LEVEL[1],
+        TRUTH,
     ),
+    *(
+        _homology(f"bits-identity, breadth {n}, recipe channels", S2, LEVEL[n], RECIPE)
+        for n in (1, 2, 3)
+    ),
+    _homology("bits-identity, every member, recipe channels", S2, EVERY_MEMBER, RECIPE),
+    *(_homology(f"bits-identity, every member, {c}", S2, EVERY_MEMBER, (c,)) for c in RECIPE),
 )
 
 #: What each arm's image-run method is called: the native code plus -container, or, for an
-#: arm sharing its native code, its own name (the toy recipe's by its donors, level 4).
+#: arm sharing its native code, what its donors are (the author's choice of 2026-11-30).
 EXPECTED: dict[str, str] = {
-    "term-frequency-lafa-direct": "term-frequency-lafa-direct-container",
-    "term-frequency-propagated": "term-frequency-propagated-reviewed-experimental-container",
-    "own-annotations-literal": "own-annotations-nonexp-lafa-container",
-    "own-annotations-recipe": "own-annotations-recipe-channels-lafa-container",
-    "top-hit-identity-lafa-donors": "top-hit-identity-lafa-donors-container",
-    "top-hit-identity-cafa5-donors": "top-hit-identity-cafa5-donors-container",
-    "homology-s1-level-1-truth": "homology-bits-container",
-    "homology-s2-level-1-truth": "homology-s2-level-1-truth-container",
-    "homology-s2-same-aspect-level-1-truth": "homology-bits-identity-same-aspect-container",
-    "homology-s2-top-100-level-1-truth": "homology-bits-identity-top-100-container",
-    "homology-s2-level-1-recipe-channels": "homology-s2-level-1-recipe-channels-container",
-    "homology-s2-level-2-recipe-channels": "homology-s2-level-2-recipe-channels-container",
-    "homology-s2-level-3-recipe-channels": "homology-s2-level-3-recipe-channels-container",
-    "homology-s2-toy-recipe": "homology-s2-level-4-recipe-channels-container",
-    "homology-s2-channel-truth": "homology-s2-channel-truth-container",
-    "homology-s2-channel-curated": "homology-s2-channel-curated-container",
-    "homology-s2-channel-phylogenetic": "homology-s2-channel-phylogenetic-container",
-    "homology-s2-channel-orthology-electronic": (
-        "homology-s2-channel-orthology-electronic-container"
+    "term frequency, direct rows": "term-frequency-lafa-direct-container",
+    "term frequency, propagated": "term-frequency-propagated-reviewed-experimental-container",
+    "own annotations, every own channel": "own-annotations-nonexp-lafa-container",
+    "own annotations, recipe channels": "own-annotations-recipe-channels-lafa-container",
+    "top hit, reviewed experimental donors": "top-hit-211-reviewed-experimental-truth-container",
+    "top hit, experimental donors": "top-hit-211-experimental-truth-container",
+    "bits, experimental donors, truth": "homology-bits-container",
+    "bits-identity, experimental donors, truth": "bits-identity-211-experimental-truth-container",
+    "bits-identity same aspect, experimental donors, truth": (
+        "homology-bits-identity-same-aspect-container"
     ),
-    "homology-s2-channel-reviewed-field-electronic": (
-        "homology-s2-channel-reviewed-field-electronic-container"
+    "bits-identity top 100, experimental donors, truth": (
+        "homology-bits-identity-top-100-container"
+    ),
+    "bits-identity, breadth 1, recipe channels": "bits-identity-211-experimental-recipe-container",
+    "bits-identity, breadth 2, recipe channels": (
+        "bits-identity-211-experimental-or-reviewed-recipe-container"
+    ),
+    "bits-identity, breadth 3, recipe channels": (
+        "bits-identity-211-plus-curated-inference-recipe-container"
+    ),
+    "bits-identity, every member, recipe channels": (
+        "bits-identity-211-every-member-recipe-container"
+    ),
+    "bits-identity, every member, truth": "bits-identity-211-every-member-truth-container",
+    "bits-identity, every member, curated": "bits-identity-211-every-member-curated-container",
+    "bits-identity, every member, phylogenetic": (
+        "bits-identity-211-every-member-phylogenetic-container"
+    ),
+    "bits-identity, every member, orthology_electronic": (
+        "bits-identity-211-every-member-orthology-container"
+    ),
+    "bits-identity, every member, reviewed_field_electronic": (
+        "bits-identity-211-every-member-reviewed-field-container"
     ),
 }
 
@@ -164,6 +181,7 @@ def _sharing() -> dict[str, list[Arm]]:
 
 def test_the_ladder_has_its_nineteen_arms_and_two_native_codes_shared() -> None:
     assert len(ARMS) == 19 and set(EXPECTED) == {a.key for a in ARMS}
+    assert len({a.key for a in ARMS}) == 19
     assert {code: len(arms) for code, arms in _sharing().items()} == {
         "homology-top-hit": 2,
         "homology-bits-identity": 10,
@@ -181,9 +199,27 @@ def test_arms_sharing_a_native_code_find_distinct_codes_that_name_their_donors()
     for native_code, arms in _sharing().items():
         found = [_image(arm) for arm in arms]
         assert len({d.code for d in found}) == len(arms), native_code
+        rule = native_code.removeprefix("homology-")
         for arm, declared in zip(arms, found, strict=True):
             assert declared.donors == arm.donors
-            assert not declared.code.startswith(f"{native_code}-container")
+            assert declared.code.startswith(f"{rule}-211-") and declared.code.endswith("-container")
+
+
+def test_a_code_names_donors_by_what_they_are_and_never_by_a_competition() -> None:
+    """The words of a donor-named code are the rule, the cut, the donors and the evidence."""
+    for code, declared in DECLARED.items():
+        if declared.donors is None:
+            continue
+        assert f"-{declared.donors.cut_release}-" in code
+        assert not any(word in code for word in ("lafa", "cafa", "benchmark", "campaign"))
+
+
+def test_the_same_donors_at_another_cut_find_no_code() -> None:
+    arm = next(a for a in ARMS if a.key == "top hit, experimental donors")
+    assert arm.donors is not None
+    elsewhere = DeclaredDonors(227, arm.donors.any_of, arm.donors.all_of, arm.donors.channels)
+    with pytest.raises(BundleRefused, match="none of them names the donors"):
+        image_declaration(arm.native_code, elsewhere)
 
 
 def test_every_code_that_names_donors_is_an_arms_and_no_plain_code_is_left() -> None:

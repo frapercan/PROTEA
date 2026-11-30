@@ -1,8 +1,8 @@
 """run_method end to end on Postgres: rungs 0, 1, 2a and 2b through the image equal their native sets.
 
-On the small cut of ``tests/helpers/native_methods.py`` (photo at 211, window 211->227 of
-LAFA's frame, its homology table and self scores), each rung runs natively first; then
-its image-run method is made the way the ladder's driver makes it:
+On the small cut of ``tests/helpers/native_methods.py`` (photo at 211, window 211->227,
+its homology table and self scores), each rung runs natively first; then its image-run
+method is made the way the ladder's driver makes it:
 
 1. ``export_bundle_inputs`` writes the native set's bundle inputs;
 2. ``build_method_bundle`` packages them into a compartment and writes the method;
@@ -100,13 +100,13 @@ ARMS: dict[str, Arm] = {
     "rung-2a": Arm(
         homology.RunHomologyTransferOperation,
         {"rule": "top_hit_identity", "identity": "local"},
-        "top-hit-identity-lafa-donors-container",
+        "top-hit-211-reviewed-experimental-truth-container",
         {"all_of": ["truth", "superset"]},
     ),
-    "rung-2a-cafa5": Arm(
+    "rung-2a-experimental": Arm(
         homology.RunHomologyTransferOperation,
         {"rule": "top_hit_identity", "identity": "local"},
-        "top-hit-identity-cafa5-donors-container",
+        "top-hit-211-experimental-truth-container",
         {"any_of": ["truth"]},
     ),
     "rung-2b": Arm(
@@ -117,7 +117,7 @@ ARMS: dict[str, Arm] = {
             "denominator": "any_aspect",
             "donor_policy": {"evidence_channels": RECIPE_CHANNELS},
         },
-        "homology-s2-level-4-recipe-channels-container",
+        "bits-identity-211-every-member-recipe-container",
     ),
 }
 
@@ -311,13 +311,13 @@ def test_a_subset_of_the_targets_equals_the_native_set_restricted_to_it(
 def test_two_arms_of_one_native_code_are_two_methods_at_one_cut(pg: Session, world: World) -> None:
     """The two rung-2a arms share the native method and differ in their donors: through the
     image each is a method of its own, with its code, its bundle and its parity (ADR-D58)."""
-    natives = {arm: _native(pg, world, arm) for arm in ("rung-2a", "rung-2a-cafa5")}
+    natives = {arm: _native(pg, world, arm) for arm in ("rung-2a", "rung-2a-experimental")}
     native_methods = {pg.get(PredictionSet, n).method_id for n in natives.values()}
     assert len(native_methods) == 1, "one native method, two sets told apart by their donors"
     methods = {arm: pg.get(Method, _image_method(pg, n)) for arm, n in natives.items()}
     assert {m.short_name for m in methods.values()} == {
-        "top-hit-identity-lafa-donors-container-211",
-        "top-hit-identity-cafa5-donors-container-211",
+        "top-hit-211-reviewed-experimental-truth-container-211",
+        "top-hit-211-experimental-truth-container-211",
     }
     assert len({m.pins[0].sha256 for m in methods.values()}) == 2, "two bundles"
     for arm, method in methods.items():

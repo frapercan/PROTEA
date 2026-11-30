@@ -328,18 +328,21 @@ The record's rule stands: a method's short name is its code and its instance rel
 and one code at one cut is one method. Route step B2 met a case of it (ADR-D70, PROTEA
 #1367). A native homology transfer keeps its donors in its prediction set's receipt, so
 the literature ladder's arms that differ only in their donors share one native code, and
-one native method, at one cut: the two arms of rung 2a (LAFA's donors and CAFA5's) and
-ten arms of S2. Through the runtime image each arm's donors are in its bundle, so each is
-a method of its own and needs a code of its own.
+one native method, at one cut: the two arms of rung 2a (the reviewed experimental members
+and the experimental members as donors) and ten arms of S2. Through the runtime image
+each arm's donors are in its bundle, so each is a method of its own and needs a code of
+its own.
 
-On 2026-11-30 the author decided that the donors go in the code. Every arm that shares a
-native code with another arm and differs only in its donors gets its own image-run code,
-the arm's name in the ladder, which names its donors, plus ``-container``:
-``top-hit-identity-lafa-donors-container``, ``top-hit-identity-cafa5-donors-container``,
-``homology-s2-level-1-truth-container``, the S2 recipe-channel arms by their breadth
-level (``homology-s2-level-<1 to 4>-recipe-channels-container``; level 4 is every member,
-the ladder's ``homology-s2-toy-recipe`` arm, whose name says where it ran rather than who
-donates) and the S2 single-channel arms (``homology-s2-channel-<channel>-container``).
-Each is its own method, with its own bundle and its own parity with the native set it
-reproduces. An arm whose native code no other arm shares keeps the native code plus
-``-container``.
+On 2026-11-30 the author decided that the donors go in the code, named by what they are
+and never by an evaluation's name: ``<rule>-<cut>-<who donates>-<evidence>-container``.
+The rule is the native code without ``homology-`` (``top-hit``, ``bits-identity``); the
+cut is the knowledge cut the donor set is taken at; who donates is the donor pool's
+breadth (``experimental``, ``experimental-or-reviewed``, ``plus-curated-inference``,
+``every-member``) or ``reviewed-experimental``, the members both reviewed and
+experimental; and the evidence is the channels they donate through: ``truth`` (the
+experimental evidence codes), ``recipe`` (the five recipe channels) or one channel. For
+example ``top-hit-211-reviewed-experimental-truth-container`` and
+``bits-identity-211-every-member-recipe-container``, whose short names end in ``-211``
+as every method's at that cut does. Each is its own method, with its own bundle and its
+own parity with the native set it reproduces. An arm whose native code no other arm
+shares keeps the native code plus ``-container``.

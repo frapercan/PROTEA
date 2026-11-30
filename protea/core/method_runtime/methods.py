@@ -15,13 +15,18 @@ and ``check_method_parity`` (:mod:`.parity`) compares the two sets.
 THE DONORS GO IN THE CODE. A native homology transfer keeps its donors in its set's
 receipt, so the ladder's arms that differ only in their donors share one native code at
 one cut. Through the image the donors are in the bundle, so each such arm is a method of
-its own and needs a code of its own (the author's decision on the ADR-D58 question):
-every arm that shares a native code with another arm takes its name in the ladder, which
-names its donors, plus ``-container`` (``top-hit-identity-lafa-donors-container``), and
-its declaration states those donors (:class:`DeclaredDonors`: the flag rule of the donor
-set, none for every member, and the evidence channels admitted). An arm whose native
-code no other arm shares keeps the native code plus ``-container``.
-:func:`image_declaration` finds the image-run method of a native code and its donors.
+its own and needs a code of its own (the author's decision on the ADR-D58 question,
+2026-11-30): every arm that shares a native code with another arm is named by what its
+donors are, ``<rule>-<cut>-<who donates>-<evidence>-container``: the native rule
+(the native code without ``homology-``), the knowledge cut the donor set is taken at,
+the donors by their breadth (``experimental``, ``experimental-or-reviewed``,
+``plus-curated-inference``, ``every-member``) or ``reviewed-experimental`` (the members
+both reviewed and experimental), and the evidence channels they donate through
+(``truth``, the experimental evidence codes; ``recipe``, the five recipe channels; or one
+channel), as in ``top-hit-211-reviewed-experimental-truth-container``. Its declaration
+states those donors (:class:`DeclaredDonors`). An arm whose native code no other arm
+shares keeps the native code plus ``-container``. :func:`image_declaration` finds the
+image-run method of a native code and its donors.
 
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
@@ -71,14 +76,17 @@ class DeclaredInput:
 
 @dataclass(frozen=True)
 class DeclaredDonors:
-    """The donors an image-run arm's code names: the donor set's flag rule and the channels.
+    """The donors an image-run arm's code names: the cut, the donor set's rule, the channels.
 
-    ``any_of`` and ``all_of`` are the flag rule of the donor set (a declared set of the
-    photo's members, ``protea.core.cut_photo.members.FlagRule``), both empty for every
-    member, that is, no donor set; ``channels`` are the evidence channels the donor
-    policy admits. Kept as sets, so two spellings of one rule are one rule.
+    ``cut_release`` is the knowledge cut the donors are taken at (the photo of the donor
+    set, or the photo every member belongs to); ``any_of`` and ``all_of`` are the flag
+    rule of the donor set (a declared set of the photo's members,
+    ``protea.core.cut_photo.members.FlagRule``), both empty for every member, that is, no
+    donor set; ``channels`` are the evidence channels the donor policy admits. Kept as
+    sets, so two spellings of one rule are one rule.
     """
 
+    cut_release: int
     any_of: frozenset[str] = field(default_factory=frozenset)
     all_of: frozenset[str] = field(default_factory=frozenset)
     channels: frozenset[str] = field(default_factory=frozenset)
@@ -214,15 +222,15 @@ def _own_annotations(native_code: str) -> MethodDeclaration:
 
 
 def _homology_transfer(
-    native_code: str, arm: str | None = None, donors: DeclaredDonors | None = None
+    native_code: str, named: str | None = None, donors: DeclaredDonors | None = None
 ) -> MethodDeclaration:
     """Rungs 2a and 2b through the image: the native rule over the gathered hits and donors.
 
-    ``arm`` and ``donors`` name an arm that shares its native code with others: its
-    code is the arm's name in the ladder plus ``-container``.
+    ``named`` and ``donors`` name an arm that shares its native code with others: its
+    code is ``named``, which says what its donors are, plus ``-container``.
     """
     return MethodDeclaration(
-        code=f"{arm or native_code}-container",
+        code=f"{named or native_code}-container",
         family="explainable-units",
         explains=False,
         device="cpu",
@@ -234,9 +242,11 @@ def _homology_transfer(
     )
 
 
-#: The truth channel alone, and the five recipe channels (design-final 4.2) in the order of
-#: ``protea.core.cut_photo.channels.CHANNELS``: the channels the ladder's homology arms admit.
-_TRUTH = frozenset({"truth"})
+#: The knowledge cut the ladder's toy windows open at, where each arm's donors are taken.
+_DONOR_CUT = 211
+#: The five recipe channels (design-final 4.2) in the order of
+#: ``protea.core.cut_photo.channels.CHANNELS``, and each one's word in a code (the words the
+#: own-annotation codes use; the truth channel is the experimental evidence codes).
 _RECIPE_CHANNELS: tuple[str, ...] = (
     "truth",
     "curated",
@@ -244,25 +254,44 @@ _RECIPE_CHANNELS: tuple[str, ...] = (
     "orthology_electronic",
     "reviewed_field_electronic",
 )
-#: The donor sets of the ladder's homology arms, by their flag rule: LAFA's donors (the
-#: reviewed experimental members), and the cumulative breadth levels 1 to 3.
-_REVIEWED_EXPERIMENTAL = frozenset({"truth", "superset"})
-_LEVELS: dict[int, frozenset[str]] = {
-    1: frozenset({"truth"}),
-    2: frozenset({"truth", "superset"}),
-    3: frozenset({"truth", "superset", "curated"}),
-}
+_CHANNEL_WORDS: Mapping[str, str] = MappingProxyType(
+    {
+        "truth": "truth",
+        "curated": "curated",
+        "phylogenetic": "phylogenetic",
+        "orthology_electronic": "orthology",
+        "reviewed_field_electronic": "reviewed-field",
+    }
+)
+#: Who donates, by the flag rule of the donor set (any_of, all_of): the members both
+#: reviewed and experimental, and the donor pool's breadth levels; every member is no set.
+_WHO_DONATES: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingProxyType(
+    {
+        "reviewed-experimental": (frozenset(), frozenset({"truth", "superset"})),
+        "experimental": (frozenset({"truth"}), frozenset()),
+        "experimental-or-reviewed": (frozenset({"truth", "superset"}), frozenset()),
+        "plus-curated-inference": (frozenset({"truth", "superset", "curated"}), frozenset()),
+        "every-member": (frozenset(), frozenset()),
+    }
+)
+
+
+def _named_by_donors(native_code: str, who: str, channels: tuple[str, ...]) -> MethodDeclaration:
+    """An arm that shares its native code: ``<rule>-<cut>-<who donates>-<evidence>-container``."""
+    any_of, all_of = _WHO_DONATES[who]
+    evidence = "recipe" if channels == _RECIPE_CHANNELS else _CHANNEL_WORDS[channels[0]]
+    rule = native_code.removeprefix("homology-")
+    donors = DeclaredDonors(_DONOR_CUT, any_of, all_of, frozenset(channels))
+    return _homology_transfer(native_code, f"{rule}-{_DONOR_CUT}-{who}-{evidence}", donors)
+
+
+_TOP_HIT = "homology-top-hit"
 #: The S2 rule of the ladder (the bit score and global identity vote, any-aspect denominator).
 _S2 = "homology-bits-identity"
 
-
-def _s2(arm: str, donors: DeclaredDonors) -> MethodDeclaration:
-    return _homology_transfer(_S2, f"homology-s2-{arm}", donors)
-
-
 #: Every method this revision's runtime declares, by code: the native arms of rungs 0,
 #: 1, 2a and 2b that the toy windows of the ladder read, each through the image. The arms
-#: of the top hit and of S2 differ in their donors, so each is named by them.
+#: of the top hit and of S2 differ in their donors, so each is named by what they are.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -272,35 +301,20 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             _term_frequency("term-frequency-propagated-experimental"),
             _own_annotations("own-annotations-nonexp-lafa"),
             _own_annotations("own-annotations-recipe-channels-lafa"),
-            _homology_transfer(
-                "homology-top-hit",
-                "top-hit-identity-lafa-donors",
-                DeclaredDonors(all_of=_REVIEWED_EXPERIMENTAL, channels=_TRUTH),
-            ),
-            _homology_transfer(
-                "homology-top-hit",
-                "top-hit-identity-cafa5-donors",
-                DeclaredDonors(any_of=_LEVELS[1], channels=_TRUTH),
-            ),
+            _named_by_donors(_TOP_HIT, "reviewed-experimental", ("truth",)),
+            _named_by_donors(_TOP_HIT, "experimental", ("truth",)),
             _homology_transfer("homology-bits"),
-            _s2("level-1-truth", DeclaredDonors(any_of=_LEVELS[1], channels=_TRUTH)),
+            _named_by_donors(_S2, "experimental", ("truth",)),
             *(
-                _s2(
-                    f"level-{level}-recipe-channels",
-                    DeclaredDonors(any_of=_LEVELS[level], channels=frozenset(_RECIPE_CHANNELS)),
+                _named_by_donors(_S2, who, _RECIPE_CHANNELS)
+                for who in (
+                    "experimental",
+                    "experimental-or-reviewed",
+                    "plus-curated-inference",
+                    "every-member",
                 )
-                for level in (1, 2, 3)
             ),
-            # Level 4, every member: the ladder's arm is homology-s2-toy-recipe, whose name
-            # says where it ran, not who donates; named by its donors as its siblings are.
-            _s2("level-4-recipe-channels", DeclaredDonors(channels=frozenset(_RECIPE_CHANNELS))),
-            *(
-                _s2(
-                    f"channel-{channel.replace('_', '-')}",
-                    DeclaredDonors(channels=frozenset({channel})),
-                )
-                for channel in _RECIPE_CHANNELS
-            ),
+            *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
         )
