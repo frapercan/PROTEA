@@ -55,6 +55,7 @@ import pyarrow.parquet as pq
 
 from protea.core.file_stage import read_record, write_record
 from protea.core.method_runtime.contract import BundleRefused
+from protea.core.row_alignment import lookup_by
 
 VECTORS_FILE = "vectors.parquet"
 DONORS_FILE = "donors.parquet"
@@ -227,9 +228,12 @@ def _pool(bundle: Path, vectors: Mapping[str, np.ndarray]) -> _Pool:
     held = pa.array(sorted(vectors), pa.string())
     table = table.filter(pc.is_in(table.column("md5"), value_set=held))
     pairs = table.group_by(["accession", "md5"]).aggregate([])
-    md5_of = dict(
-        zip(pairs.column("accession").to_pylist(), pairs.column("md5").to_pylist(), strict=True)
+    one_sequence = lookup_by(
+        zip(pairs.column("accession").to_pylist(), pairs.column("md5").to_pylist(), strict=True),
+        lambda pair: pair[0],
+        context=f"the donors' sequences in {DONORS_FILE}",
     )
+    md5_of = {accession: md5 for accession, (_, md5) in one_sequence.items()}
     accessions = sorted(md5_of)
     position = {a: i for i, a in enumerate(accessions)}
     stacked = (
