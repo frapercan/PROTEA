@@ -1,6 +1,16 @@
 LightGBM Complexity
 ====================
 
+.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+   :class: danger
+
+   This page described the July re-ranker: LightGBM trained outside the platform
+   from the files of ``export_research_dataset``. The literature ladder's
+   gradient-boosted rungs (rung 9, the own-annotation ranker, and rung 11, the
+   reranker over sources) are fitted inside the platform (ADR-D64, proposed) and
+   have not run yet, so the current chapter has no measured cost for them. The
+   code it included is shown as it was at revision ``70721a46``.
+
 .. note::
 
    **Inference: O(C * depth) per candidate, where C = q * k * T.**
@@ -28,9 +38,18 @@ LightGBM training is **not** done inside PROTEA. The pipeline is:
    for schema-drift detection.
 4. Inference calls ``predict`` from ``protea_method.reranker``:
 
-.. literalinclude:: ../../../protea/core/reranker.py
-   :language: python
-   :lines: 87,94,95,96,97,98,99,100,101,102
+.. code-block:: python
+   :caption: protea/core/reranker.py, lines 87 and 94 to 102, at 70721a46
+
+       A shallow copy is returned so callers passing a DataFrame slice (e.g.
+       out = df.copy()
+
+       if "aspect_code" in feats and "aspect" in out.columns:
+           codes = out["aspect"].map(reranker_aspect_code)
+           if codes.isna().any():
+               out["aspect_code"] = pd.to_numeric(codes, errors="coerce").astype(np.float64)
+           else:
+               out["aspect_code"] = codes.astype(np.int64)
 
 .. rubric:: Schema-drift guard
 
