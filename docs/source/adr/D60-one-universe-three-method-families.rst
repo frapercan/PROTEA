@@ -14,9 +14,7 @@ ADR-D60: One universe, three method families, four contracts
          estabilice, en un hito promocionamos grande". The contracts, the
          operation descriptor, the family names and the branch rule below are
          this record's own, taken from a read-only plan of the same day; the
-         decisions that plan leaves open are listed at the end. Amended
-         2026-11-30: the third role of a frame, first spelled ``test_spent``,
-         is ``held_out_test``, by the author's decision of that day.
+         decisions that plan leaves open are listed at the end.
 :Date: 2026-11-15
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor; development rebuilt from zero beside production
@@ -25,6 +23,10 @@ ADR-D60: One universe, three method families, four contracts
              protocol), ADR-D53 (a laboratory method runs as a platform job),
              ADR-D56 (tables keyed by what they depend on), ADR-D58
              (descriptors)
+:Note: 2026-11-30, the window role ``test_spent`` is renamed ``held_out_test``,
+       and 227->230 is the held-out test, on which only the final frozen
+       method is evaluated, once, by the author's word (PROTEA #1333); this
+       record keeps its original wording.
 
 Context: three lines of method, three universes, and a method the schema can only name as an embedding
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -76,7 +78,7 @@ Decision
   loaded as an annotation set that carries its publication date;
 - the label state at the cut (truth codes only) and the populations declared at
   the cut;
-- frames: windows with a role (``training``, ``validation`` or ``held_out_test``)
+- frames: windows with a role (``training``, ``validation`` or ``test_spent``)
   and declared truth rules, stored with each window;
 - the information accretion tables of ADR-D46, referenced by content sha256;
 - one PLM-free homology table and the exclusion groups built from it, with a
@@ -177,8 +179,7 @@ the cluster.
 ``EvaluationRequest(prediction_set_id, frame, information_accretion_set_id,
 strata, purpose)``, and its refusals live in one place:
 
-- a held-out test frame, outside the single evaluation of the final frozen
-  method that ADR-D64 declares;
+- a spent test frame;
 - a method whose instance, or any of whose windows or pins, ends after the
   frame starts;
 - a missing or mismatched information accretion table;
@@ -234,8 +235,8 @@ Consequences
   database-holding nodes consume.
 - One-time scripts and dead paths are deleted on the integration branch, one
   commit per group, so each deletion can be reverted alone.
-- 227->230 is the held-out test window: the frozen method is read on it once,
-  by the author's word. Development never reads it.
+- Rebuilding the data does not restore the 227->230 test, which was spent on
+  2026-10-27. Development never reads it.
 
 Alternatives considered
 ~~~~~~~~~~~~~~~~~~~~~~~

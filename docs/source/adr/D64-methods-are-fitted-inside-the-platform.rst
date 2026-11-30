@@ -7,7 +7,7 @@ ADR-D64: Methods are fitted inside the platform, selected on 211->227 and decide
          taken before it (the author, 2026-11-17, restated on 2026-11-23). The
          second is the plan, whose fourth step is this mechanism ("Sigamos tus
          recomendaciones"). Amended 2026-11-29 to agree with ADR-D67 and
-         develop, and on 2026-11-30 with the window role's name.
+         develop.
 :Date: 2026-11-17
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor, phases 5 and 6 (methods and the unified evaluation)
@@ -15,6 +15,9 @@ ADR-D64: Methods are fitted inside the platform, selected on 211->227 and decide
              evaluation contract and the weights rule), ADR-D54 (the weights
              registry), ADR-D55 (evaluated explorations), ADR-D61 (the strata's
              homology table), ADR-D62 (a file stage on the cluster)
+:Note: 2026-11-30, the window role this record calls open is named
+       ``held_out_test`` (PROTEA #1333); this record keeps its original
+       wording.
 
 Context: the contract exists, the fitting does not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -112,9 +115,9 @@ Consequences
 - The evaluation contract of ADR-D60 (decision 5) gains one declared path: the
   single decisive read of 227->230 for the frozen recipe, on the author's word;
   every other read of it stays refused. The path and its guard are planned
-  (step H2 of the experimentation route). The window role is ``held_out_test``,
-  the name the author chose on 2026-11-30 for the code, the semantic model and
-  the documentation.
+  (step H2 of the experimentation route), and the window role's name is open:
+  the route proposes ``held_out_test`` in place of the name the code and the
+  semantic model use today.
 
 Alternatives considered
 ~~~~~~~~~~~~~~~~~~~~~~~
