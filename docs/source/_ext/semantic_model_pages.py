@@ -221,6 +221,7 @@ def index_page(
 ) -> str:
     from protea.core.semantic_model.declarations import (
         AWAITING_A_CONCEPT,
+        OPERATIONS_OUTSIDE_THE_MODEL,
         OUTSIDE_THE_MODEL,
         PROPOSED_CONCEPTS,
         TABLES_OUTSIDE_THE_MODEL,
@@ -252,13 +253,18 @@ def index_page(
         lines.append("")
     lines += title("Pieces whose concept is a proposal", "-")
     lines += [
-        "These pieces declare no concept yet: the concept each would implement is a proposal",
-        "to the author (``AWAITING_A_CONCEPT`` in",
-        "``protea/core/semantic_model/declarations.py``). The list empties as he decides: an",
-        "accepted concept enters a release of the model, the pin is bumped, and each piece",
-        "declares it.",
+        "A piece whose concept is still a proposal to the author declares none and waits in",
+        "``AWAITING_A_CONCEPT`` (``protea/core/semantic_model/declarations.py``). The list",
+        "empties as he decides: an accepted concept enters a release of the model, the pin is",
+        "bumped, and each piece declares it.",
         "",
     ]
+    if not AWAITING_A_CONCEPT:
+        lines += [
+            "None waits today: every operation and every table in scope declares the concepts",
+            "it implements.",
+            "",
+        ]
     by_proposal: dict[str, list[str]] = defaultdict(list)
     for key, proposal in AWAITING_A_CONCEPT.items():
         kind, name = key.split(":", 1)
@@ -274,13 +280,17 @@ def index_page(
                 f"{escaped(proposed.definition)} Pieces: {pieces}."
             )
     lines.append("")
-    lines += title("Tables outside the model", "-")
+    lines += title("Outside the model", "-")
     outside = ", ".join(
         f":doc:`{t} </reference/components/table/{t}>`" for t in sorted(TABLES_OUTSIDE_THE_MODEL)
     )
+    probes = ", ".join(
+        f":doc:`{o} </reference/components/operation/{o}>`"
+        for o in sorted(OPERATIONS_OUTSIDE_THE_MODEL)
+    )
     lines += [
         "The platform's accounts and jobs stay out of the model, as the author decided on",
-        f"2026-11-30: {outside}.",
+        f"2026-11-30: the tables {outside}, and the job system's probe {probes}.",
         "",
         ".. toctree::",
         "   :hidden:",
@@ -323,6 +333,7 @@ def helper_modules(module_name: str) -> list[str]:
 def concepts_text(piece: Piece, model: SemanticModel) -> str:
     from protea.core.semantic_model.declarations import (
         AWAITING_A_CONCEPT,
+        OPERATIONS_OUTSIDE_THE_MODEL,
         OUTSIDE_THE_MODEL,
         PROPOSED_CONCEPTS,
         TABLES_OUTSIDE_THE_MODEL,
@@ -332,6 +343,11 @@ def concepts_text(piece: Piece, model: SemanticModel) -> str:
         return ", ".join(concept_link(model.concepts[c]) for c in piece.implements)
     if piece.kind == "table" and piece.name in TABLES_OUTSIDE_THE_MODEL:
         return "none: the account and job tables stay outside the model (the author, 2026-11-30)"
+    if piece.kind == "operation" and piece.name in OPERATIONS_OUTSIDE_THE_MODEL:
+        return (
+            "none: the job system's probe stays outside the model, with the job tables "
+            "(the author, 2026-11-30)"
+        )
     proposal = AWAITING_A_CONCEPT.get(piece.key)
     if proposal == OUTSIDE_THE_MODEL:
         return "none yet: proposed to the author to stay outside the model, with the job tables"

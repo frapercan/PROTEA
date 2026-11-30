@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import (
     CheckConstraint,
@@ -48,6 +48,7 @@ class PredictionSet(Base):
     """
 
     __tablename__ = "prediction_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``; Postgres
         # walks an ASC b-tree backwards just as efficiently.

@@ -18,9 +18,11 @@ from protea.core.operation_spec import OperationSpec, spec_problems
 from protea.core.semantic_model import Concept, SemanticModel, load
 from protea.core.semantic_model.declarations import (
     AWAITING_A_CONCEPT,
+    OPERATIONS_OUTSIDE_THE_MODEL,
     OUTSIDE_THE_MODEL,
     PROPOSED_CONCEPTS,
     TABLES_OUTSIDE_THE_MODEL,
+    Exemptions,
     Piece,
     ProposedConcept,
     declaration_problems,
@@ -52,13 +54,21 @@ class TestThePlatformDeclaresItsConcepts:
 
         assert len(operations) == len(CATALOG)
         assert TABLES_OUTSIDE_THE_MODEL <= {t.name for t in tables}
+        assert OPERATIONS_OUTSIDE_THE_MODEL <= {o.name for o in operations}
 
     def test_the_allowance_lists_only_pieces_that_declare_nothing(
         self, operations: tuple[Piece, ...], tables: tuple[Piece, ...]
     ) -> None:
         undeclared = {p.key for p in (*operations, *tables) if not p.implements}
-        outside = {f"table:{name}" for name in TABLES_OUTSIDE_THE_MODEL}
+        outside = {f"table:{name}" for name in TABLES_OUTSIDE_THE_MODEL} | {
+            f"operation:{name}" for name in OPERATIONS_OUTSIDE_THE_MODEL
+        }
         assert set(AWAITING_A_CONCEPT) == undeclared - outside
+
+    def test_the_allowance_is_empty_once_the_author_has_decided(self) -> None:
+        """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out."""
+        assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
+        assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 
     def test_every_proposal_waits_for_a_concept_the_model_does_not_hold_yet(self) -> None:
         model = load()
@@ -111,15 +121,15 @@ def _problems(
     awaiting: dict[str, str] | None = None,
     proposed: dict[str, ProposedConcept] | None = None,
     outside: frozenset[str] = frozenset(),
+    outside_operations: frozenset[str] = frozenset(),
 ) -> list[str]:
-    return declaration_problems(
-        _MODEL,
-        operations,
-        tables or [],
+    exemptions = Exemptions(
         awaiting=awaiting or {},
         proposed=proposed or {},
-        outside=outside,
+        tables_outside=outside,
+        operations_outside=outside_operations,
     )
+    return declaration_problems(_MODEL, operations, tables or [], exemptions)
 
 
 class TestTheRules:
@@ -179,6 +189,14 @@ class TestTheRules:
     def test_a_rung_without_a_family_takes_an_operation_of_any_family(self) -> None:
         operation = _operation("fit_reading", "reading_of_an_arm", family="embedding-reranker")
         assert _problems([operation]) == []
+
+    def test_an_operation_outside_the_model_declares_nothing(self) -> None:
+        outside = frozenset({"ping"})
+        assert _problems([_operation("ping")], outside_operations=outside) == []
+        (problem,) = _problems([_operation("ping", "cut_photo")], outside_operations=outside)
+        assert "operation ping is outside the model" in problem
+        (problem,) = _problems([], outside_operations=outside)
+        assert "OPERATIONS_OUTSIDE_THE_MODEL lists ping" in problem
 
     def test_a_table_outside_the_model_declares_nothing(self) -> None:
         outside = frozenset({"user"})

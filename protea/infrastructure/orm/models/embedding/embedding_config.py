@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -166,6 +166,7 @@ class EmbeddingConfig(Base):
     """
 
     __tablename__ = "embedding_config"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("embedding_configuration",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_embedding_config_created_at", "created_at"),
