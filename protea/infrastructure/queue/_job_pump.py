@@ -26,6 +26,16 @@ the pump cannot dispatch a SECOND job re-entrantly into the same callback.
 ``sessionmaker`` inside the call, and the only AMQP it does is ``publish_job`` /
 ``publish_operation``, which open their own connection from a URL rather than
 touching this channel. The two threads never share a pika object.
+
+**Why the wait is on the job thread.** The pump runs inside the consumer's
+callback, where pika is already dispatching. A nested ``process_data_events``
+may not dispatch, so it returns only when its time limit runs out, and a wake
+from another thread (``add_callback_threadsafe``) cannot end it early. Pumping
+five seconds at a time therefore held each ack up to five seconds after its
+job: a toy evaluation of about 6.5 s of work kept the worker for about 10.3 s
+(the review of 2026-11-30). ``Thread.join`` returns the moment the job ends, so
+the wait is a join with a timeout, and the connection is serviced between two
+joins without blocking.
 """
 
 from __future__ import annotations
@@ -40,13 +50,17 @@ from pika.spec import Basic
 
 logger = logging.getLogger(__name__)
 
-#: How long each pump call blocks before checking on the job thread.
-_PUMP_SECONDS = 5.0
+#: The longest the connection goes unserviced while a job runs. The wait on the
+#: job thread ends the moment the job does, so this bounds how late a heartbeat
+#: is read or sent, never how late the ack is: a small fraction of the shortest
+#: heartbeat the tuning allows (one second; the default is 600).
+_PUMP_SECONDS = 0.25
 
 
 def run_while_pumping(channel: BlockingChannel, run: Callable[[], None], job_id: UUID) -> None:
     """Run ``run`` on a worker thread while this one answers heartbeats.
 
+    Returns the moment the job ends, so the ack follows the job at once.
     The exception is re-raised HERE, on the caller's thread, so the branches
     around the call see it exactly as they would from a direct call.
     """
@@ -60,15 +74,17 @@ def run_while_pumping(channel: BlockingChannel, run: Callable[[], None], job_id:
 
     thread = threading.Thread(target=_run, name=f"job-{job_id}", daemon=True)
     thread.start()
+    thread.join(timeout=_PUMP_SECONDS)
     while thread.is_alive():
         try:
-            channel.connection.process_data_events(time_limit=_PUMP_SECONDS)
+            # Never blocks: it reads what has arrived and sends what is due.
+            channel.connection.process_data_events(time_limit=0)
         except Exception as exc:  # noqa: BLE001
             # The link died anyway. Let the job finish and let the ack fail
             # loudly rather than abandoning work already underway.
             logger.warning("AMQP pump stopped; job continues. job_id=%s error=%s", job_id, exc)
-            thread.join()
             break
+        thread.join(timeout=_PUMP_SECONDS)
     thread.join()
     if "exc" in box:
         raise box["exc"]
