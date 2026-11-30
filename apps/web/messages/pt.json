@@ -2826,6 +2826,8 @@
       "oracles": "Onde existe uma implementação publicada, o seu próprio código foi executado como referência independente em cada janela. A frequência de termos GO e a identidade do melhor acerto coincidem com ela (diferença máxima {difference}). As anotações próprias afastam-se dela em {fewest, number} a {most, number} de cerca de {pairsFewest, number} a {pairsMost, number} pares de proteína e termo por janela, por desenho: a plataforma retira os termos NOT experimentais de uma proteína e os seus descendentes, enquanto o código publicado só descarta as linhas NOT.",
       "reproduced": "Uma nova implantação e uma nova execução desde zero reproduziram exatamente as {readings, number} leituras, em duas revisões do código (<fromLink>{from}</fromLink> e <toLink>{to}</toLink>).",
       "comparison": "A comparação emparelhada sobre as nove células, com os seus intervalos simultâneos, funcionou do princípio ao fim: o voto por homologia face às anotações próprias.",
+      "latest": "Etapas posteriores leram mais degraus na amostra, cada um marcado com a sua etapa na tabela acima; a última, {stage}, leu {rungs} na revisão <link>{revision}</link>.",
+      "latestRung": "o degrau {position} ({name})",
       "running": "A etapa {stage}, degraus {first} a {last}, está agora a ser executada na amostra."
     },
     "readNote": "Os números da amostra não decidem nada (ADR-D67, decisão 14), por isso nenhum é citado aqui. Essas leituras estão no armazém de desenvolvimento, que não é público.",
@@ -2840,7 +2842,7 @@
     },
     "nextTitle": "O que vem a seguir",
     "next": {
-      "toy": "Terminar a amostra: agora os degraus 3 a 6b, depois os degraus de calibração 7 e 8 e as nossas próprias representações, o degrau 12.",
+      "toy": "Terminar a amostra: a etapa S5b volta a ler o voto ponderado pela semelhança do degrau 4, com todos os vizinhos devolvidos pela pesquisa; depois, a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324. Os degraus 9, 10 e 11a ainda não estão construídos.",
       "build": "Construir os degraus 9 a 11: o ordenador de anotações próprias, duas cabeças supervisionadas e o reordenador sobre as fontes.",
       "corpus": "Ler cada degrau no corpus completo de 211->227, no armazém público.",
       "release": "Depois, a instância 227 e o seu único teste reservado, e os métodos escolhidos servidos aqui, sobre as suas sequências, com a sua documentação no PyPI."
@@ -2866,7 +2868,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Onde está cada degrau da escada da literatura",
-    "summary": "{built} de {total} degraus estão construídos, {toy} foram lidos na amostra e {running} estão agora a ser executados nela; {corpus, plural, =0 {nenhum foi ainda lido no corpus completo} one {# foi lido no corpus completo} other {# foram lidos no corpus completo}}.",
+    "summary": "{built} de {total} degraus estão construídos{running, plural, =0 { e {toy} foram lidos na amostra} one {, {toy} foram lidos na amostra e # está agora a ser executado nela} other {, {toy} foram lidos na amostra e # estão agora a ser executados nela}}; {corpus, plural, =0 {nenhum foi ainda lido no corpus completo} one {# foi lido no corpus completo} other {# foram lidos no corpus completo}}.",
     "caption": "À data de {date}. Cada degrau é designado como o <model>modelo semântico</model> o designa (versão {version}). Construído: o seu método é executado dentro da plataforma em develop, com os pull requests que o construíram. Amostra: lido numa amostra declarada de cada janela, que não decide nada. Corpus completo: lido nas janelas completas, no armazém público.",
     "columns": {
       "position": "Degrau",

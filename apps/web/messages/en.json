@@ -2825,6 +2825,8 @@
       "oracles": "Where a published implementation exists, its own code was run as an independent reference on every window. GO term frequency and top-hit identity agree with it (largest difference {difference}). Own annotations depart from it in {fewest, number} to {most, number} of about {pairsFewest, number} to {pairsMost, number} protein and term pairs per window, by design: the platform removes a protein's experimental NOT terms and their descendants, where the published code drops only the NOT rows.",
       "reproduced": "A redeploy and a rerun from zero reproduced every one of the {readings, number} readings exactly, at two code revisions (<fromLink>{from}</fromLink> and <toLink>{to}</toLink>).",
       "comparison": "The paired comparison over the nine cells, with its simultaneous intervals, ran end to end: the homology vote against own annotations.",
+      "latest": "Later stages read more rungs on the toy, each marked with its stage in the table above; the last of them, {stage}, read {rungs} at revision <link>{revision}</link>.",
+      "latestRung": "rung {position} ({name})",
       "running": "Stage {stage}, rungs {first} to {last}, is running on the toy now."
     },
     "readNote": "Toy numbers decide nothing (ADR-D67, decision 14), so none is quoted here. The toy readings live in the development store, which is not public.",
@@ -2839,7 +2841,7 @@
     },
     "nextTitle": "What comes next",
     "next": {
-      "toy": "Finish the toy: rungs 3 to 6b now, then the calibration rungs 7 and 8, and our own representations, rung 12.",
+      "toy": "Finish the toy: stage S5b reads rung 4's similarity-weighted vote again, over every neighbour the search returned; then stage S6 reads the calibration rungs 7 and 8, built by #1324. Rungs 9, 10 and 11a are not built yet.",
       "build": "Build rungs 9 to 11: the own-annotation ranker, two supervised heads and the reranker over the sources.",
       "corpus": "Read every rung on the full corpus of 211->227, in the public store.",
       "release": "Then instance 227 and its single held-out test, and the chosen methods served here, on your sequences, documented on PyPI."
@@ -2865,7 +2867,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Where each rung of the literature ladder stands",
-    "summary": "{built} of {total} rungs are built, {toy} are read on the toy and {running} are running on it now; {corpus, plural, =0 {none is read on the full corpus yet} one {# is read on the full corpus} other {# are read on the full corpus}}.",
+    "summary": "{built} of {total} rungs are built{running, plural, =0 { and {toy} are read on the toy} one {, {toy} are read on the toy and # is running on it now} other {, {toy} are read on the toy and # are running on it now}}; {corpus, plural, =0 {none is read on the full corpus yet} one {# is read on the full corpus} other {# are read on the full corpus}}.",
     "caption": "As of {date}. Each rung is named as the <model>semantic model</model> names it (version {version}). Built: its method runs inside the platform on develop, with the pull requests that built it. Toy: read on a declared sample of each window, which decides nothing. Full corpus: read on the full windows, in the public store.",
     "columns": {
       "position": "Rung",

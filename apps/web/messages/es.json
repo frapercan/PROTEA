@@ -2825,6 +2825,8 @@
       "oracles": "Allí donde existe una implementación publicada, su propio código se ejecutó como referencia independiente en cada ventana. La frecuencia de términos GO y la identidad del mejor acierto coinciden con ella (diferencia máxima {difference}). Las anotaciones propias se apartan de ella en {fewest, number} a {most, number} de unos {pairsFewest, number} a {pairsMost, number} pares de proteína y término por ventana, por diseño: la plataforma retira los términos NOT experimentales de una proteína y sus descendientes, mientras que el código publicado solo descarta las filas NOT.",
       "reproduced": "Un nuevo despliegue y una nueva ejecución desde cero reprodujeron exactamente las {readings, number} lecturas, en dos revisiones del código (<fromLink>{from}</fromLink> y <toLink>{to}</toLink>).",
       "comparison": "La comparación pareada sobre las nueve celdas, con sus intervalos simultáneos, funcionó de principio a fin: el voto por homología frente a las anotaciones propias.",
+      "latest": "Etapas posteriores leyeron más peldaños sobre la muestra, cada uno marcado con su etapa en la tabla de arriba; la última, {stage}, leyó {rungs} en la revisión <link>{revision}</link>.",
+      "latestRung": "el peldaño {position} ({name})",
       "running": "La etapa {stage}, peldaños {first} a {last}, se está ejecutando ahora sobre la muestra."
     },
     "readNote": "Los números de la muestra no deciden nada (ADR-D67, decisión 14), así que aquí no se cita ninguno. Esas lecturas viven en el almacén de desarrollo, que no es público.",
@@ -2839,7 +2841,7 @@
     },
     "nextTitle": "Qué viene",
     "next": {
-      "toy": "Terminar la muestra: ahora los peldaños 3 a 6b, después los peldaños de calibración 7 y 8 y nuestras propias representaciones, el peldaño 12.",
+      "toy": "Terminar la muestra: la etapa S5b vuelve a leer el voto ponderado por similitud del peldaño 4, con todos los vecinos que devolvió la búsqueda; después, la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324. Los peldaños 9, 10 y 11a todavía no están construidos.",
       "build": "Construir los peldaños 9 a 11: el ordenador de anotaciones propias, dos cabezas supervisadas y el reordenador sobre las fuentes.",
       "corpus": "Leer cada peldaño sobre el corpus completo de 211->227, en el almacén público.",
       "release": "Después, la instancia 227 y su única prueba reservada, y los métodos elegidos servidos aquí, sobre tus secuencias, con su documentación en PyPI."
@@ -2865,7 +2867,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Dónde está cada peldaño de la escalera de la literatura",
-    "summary": "{built} de {total} peldaños están construidos, {toy} se han leído sobre la muestra y {running} se están ejecutando ahora en ella; {corpus, plural, =0 {ninguno se ha leído todavía sobre el corpus completo} one {# se ha leído sobre el corpus completo} other {# se han leído sobre el corpus completo}}.",
+    "summary": "{built} de {total} peldaños están construidos{running, plural, =0 { y {toy} se han leído sobre la muestra} one {, {toy} se han leído sobre la muestra y # se está ejecutando ahora en ella} other {, {toy} se han leído sobre la muestra y # se están ejecutando ahora en ella}}; {corpus, plural, =0 {ninguno se ha leído todavía sobre el corpus completo} one {# se ha leído sobre el corpus completo} other {# se han leído sobre el corpus completo}}.",
     "caption": "A fecha de {date}. Cada peldaño se nombra como lo nombra el <model>modelo semántico</model> (versión {version}). Construido: su método se ejecuta dentro de la plataforma en develop, con los pull requests que lo construyeron. Muestra: leído sobre una muestra declarada de cada ventana, que no decide nada. Corpus completo: leído sobre las ventanas completas, en el almacén público.",
     "columns": {
       "position": "Peldaño",

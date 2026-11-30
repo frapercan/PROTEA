@@ -2826,6 +2826,8 @@
       "oracles": "Wo es eine veröffentlichte Implementierung gibt, lief ihr eigener Code als unabhängige Referenz auf jedem Fenster. GO-Begriffshäufigkeit und Identität des besten Treffers stimmen mit ihr überein (größte Abweichung {difference}). Die eigenen Annotationen weichen in {fewest, number} bis {most, number} von etwa {pairsFewest, number} bis {pairsMost, number} Protein-Begriff-Paaren pro Fenster ab, und zwar gewollt: Die Plattform entfernt die experimentellen NOT-Begriffe eines Proteins und ihre Nachfahren, während der veröffentlichte Code nur die NOT-Zeilen verwirft.",
       "reproduced": "Eine Neuinstallation und ein Neulauf von null haben alle {readings, number} Auswertungen exakt reproduziert, bei zwei Code-Revisionen (<fromLink>{from}</fromLink> und <toLink>{to}</toLink>).",
       "comparison": "Der gepaarte Vergleich über die neun Zellen mit seinen simultanen Intervallen lief vollständig durch: die Homologie-Abstimmung gegen die eigenen Annotationen.",
+      "latest": "Spätere Stufen haben weitere Sprossen auf der Stichprobe gelesen, jede in der Tabelle oben mit ihrer Stufe gekennzeichnet; die letzte davon, {stage}, hat {rungs} bei Revision <link>{revision}</link> gelesen.",
+      "latestRung": "Sprosse {position} ({name})",
       "running": "Stufe {stage}, Sprossen {first} bis {last}, läuft gerade auf der Stichprobe."
     },
     "readNote": "Die Zahlen der Stichprobe entscheiden nichts (ADR-D67, Entscheidung 14), deshalb wird hier keine genannt. Diese Auswertungen liegen im Entwicklungsbestand, der nicht öffentlich ist.",
@@ -2840,7 +2842,7 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: jetzt die Sprossen 3 bis 6b, dann die Kalibrierungssprossen 7 und 8 und unsere eigenen Repräsentationen, Sprosse 12.",
+      "toy": "Die Stichprobe abschließen: Stufe S5b liest die ähnlichkeitsgewichtete Abstimmung von Sprosse 4 erneut, mit allen von der Suche gelieferten Nachbarn; danach liest Stufe S6 die Kalibrierungssprossen 7 und 8, gebaut von #1324. Die Sprossen 9, 10 und 11a sind noch nicht gebaut.",
       "build": "Die Sprossen 9 bis 11 bauen: den Ranker der eigenen Annotationen, zwei überwachte Köpfe und den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
@@ -2866,7 +2868,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "Wo jede Sprosse der Leiter der Literatur steht",
-    "summary": "{built} von {total} Sprossen sind gebaut, {toy} sind auf der Stichprobe gelesen und {running} laufen dort gerade; {corpus, plural, =0 {noch keine ist auf dem vollständigen Korpus gelesen} one {# ist auf dem vollständigen Korpus gelesen} other {# sind auf dem vollständigen Korpus gelesen}}.",
+    "summary": "{built} von {total} Sprossen sind gebaut{running, plural, =0 { und {toy} sind auf der Stichprobe gelesen} one {, {toy} sind auf der Stichprobe gelesen und # läuft dort gerade} other {, {toy} sind auf der Stichprobe gelesen und # laufen dort gerade}}; {corpus, plural, =0 {noch keine ist auf dem vollständigen Korpus gelesen} one {# ist auf dem vollständigen Korpus gelesen} other {# sind auf dem vollständigen Korpus gelesen}}.",
     "caption": "Stand {date}. Jede Sprosse heißt so, wie das <model>semantische Modell</model> sie nennt (Version {version}). Gebaut: ihre Methode läuft in der Plattform auf develop, mit den Pull Requests, die sie gebaut haben. Stichprobe: gelesen auf einer festgelegten Stichprobe jedes Fensters, die nichts entscheidet. Vollständiger Korpus: gelesen auf den vollständigen Fenstern, im öffentlichen Bestand.",
     "columns": {
       "position": "Sprosse",

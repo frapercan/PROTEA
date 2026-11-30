@@ -2826,6 +2826,8 @@
       "oracles": "凡有已发表实现的地方，都在每个窗口上运行其原始代码作为独立参照。GO 术语频率和最佳命中一致性与之吻合（最大差异 {difference}）。自身注释在每个窗口约 {pairsFewest, number} 至 {pairsMost, number} 个蛋白质与术语对中，有 {fewest, number} 至 {most, number} 个与之不同，这是有意为之：平台会移除蛋白质的实验性 NOT 术语及其后代，而已发表的代码只丢弃 NOT 行。",
       "reproduced": "重新部署并从零重新运行后，{readings, number} 次读取在两个代码版本（<fromLink>{from}</fromLink> 和 <toLink>{to}</toLink>）上被完全复现。",
       "comparison": "九个单元格上的配对比较及其同时置信区间已完整运行：同源投票对比自身注释。",
+      "latest": "后续阶段在样本上读取了更多级，每一级都在上表中标出其阶段；其中最后一个阶段 {stage} 读取了{rungs}，代码版本 <link>{revision}</link>。",
+      "latestRung": "第 {position} 级（{name}）",
       "running": "{stage} 阶段（第 {first} 至 {last} 级）正在样本上运行。"
     },
     "readNote": "样本上的数字不决定任何事情（ADR-D67，决定 14），因此这里不引用任何数字。这些读取结果保存在开发库中，不对外公开。",
@@ -2840,7 +2842,7 @@
     },
     "nextTitle": "下一步",
     "next": {
-      "toy": "完成样本：现在是第 3 至 6b 级，然后是校准级 7 和 8，以及我们自己的表示，第 12 级。",
+      "toy": "完成样本：S5b 阶段基于搜索返回的全部近邻，重新读取第 4 级的相似度加权投票；随后 S6 阶段读取校准级 7 和 8（由 #1324 构建）。第 9、10 和 11a 级尚未构建。",
       "build": "构建第 9 至 11 级：自身注释排序器、两个监督头，以及基于多来源的重排序器。",
       "corpus": "在公开库中，在 211->227 的完整语料库上读取每一级。",
       "release": "然后是实例 227 及其唯一一次保留测试，并在这里为您的序列提供所选方法，配以 PyPI 上的文档。"
@@ -2866,7 +2868,7 @@
   "ladder": {
     "_note": "Rung labels come from the semantic model, generated per locale into messages/model/<locale>.json (the model namespace) by scripts/build_model_labels.py; the family labels below are the web's, the German, Portuguese and Chinese ones pending review.",
     "tableCaption": "文献阶梯每一级的进展",
-    "summary": "{total} 级中已构建 {built} 级，{toy} 级已在样本上读取，{running} 级正在样本上运行；{corpus, plural, =0 {尚无任何一级在完整语料库上读取} other {# 级已在完整语料库上读取}}。",
+    "summary": "{total} 级中已构建 {built} 级，{toy} 级已在样本上读取{running, plural, =0 {} other {，# 级正在样本上运行}}；{corpus, plural, =0 {尚无任何一级在完整语料库上读取} other {# 级已在完整语料库上读取}}。",
     "caption": "截至 {date}。每一级都沿用<model>语义模型</model>（版本 {version}）中的名称。已构建：其方法已在 develop 上的平台内运行，并列出构建它的拉取请求。样本：在每个窗口预先声明的样本上读取，不决定任何事情。完整语料库：在公开库中的完整窗口上读取。",
     "columns": {
       "position": "级",

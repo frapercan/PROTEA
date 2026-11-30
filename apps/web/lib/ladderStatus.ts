@@ -52,9 +52,17 @@ export type ToyReading = {
   largestOracleDifference: string;
   notRuleDeviationPairs: { fewest: number; most: number };
   pairsPerWindow: { fewest: number; most: number };
-  runningStage: string;
-  runningFirstRung: string;
-  runningLastRung: string;
+  /**
+   * The last stage of the toy that was read, when it came after `stage`, and the code
+   * revision it ran at. The front page names it with the rungs the table says it read.
+   */
+  latest?: { stage: string; revision: string };
+  /**
+   * A stage declared running on the toy, with its first and last rung. A file kept by
+   * hand cannot know what runs now, so it is left out unless a stage is declared
+   * running, and the front page then claims nothing runs.
+   */
+  running?: { stage: string; firstRung: string; lastRung: string };
 };
 
 export type LadderStatus = {
@@ -91,6 +99,11 @@ export function shortRevision(sha: string): string {
 /** Whether a pull request on develop has built the rung's method. */
 export function isBuilt(rung: RungStatus): boolean {
   return rung.builtBy.length > 0;
+}
+
+/** The rungs the table says a stage of the toy read, in ladder order. */
+export function rungsReadIn(rungs: readonly RungStatus[], stage: string): RungStatus[] {
+  return rungs.filter((r) => r.toy.state === "read" && r.toy.stage === stage);
 }
 
 /** How many rungs have reached each milestone, for the block's summary line. */
