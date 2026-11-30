@@ -5,9 +5,9 @@
  * The file holds states and provenance only: which pull requests built a rung's
  * method, and whether the rung has been read on the toy windows or on the full
  * corpus. A rung's name is the semantic model's concept (the rung cards of
- * frapercan/protein-function-prediction-semantic-model); its words are in the
- * message catalogues under `ladder.rungs`, in English and Spanish as the model
- * labels them, and in German, Portuguese and Chinese as the web translates them.
+ * frapercan/protein-function-prediction-semantic-model); its words are the model's
+ * labels in the five locales, which scripts/build_model_labels.py generates from the
+ * platform's pinned copy into `messages/model/<locale>.json`, the `model` namespace.
  *
  * Nothing here is read from the API: no route serves the ladder yet (the
  * surfaces design plans `GET /ladder`), so the file is updated by hand with the
