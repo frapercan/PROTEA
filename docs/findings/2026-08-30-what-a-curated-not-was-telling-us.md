@@ -1,5 +1,13 @@
 # What a curated NOT was telling us, and what the run did with it
 
+> **History, 2026-11-30.** A note of the campaign that sealed the board, kept as
+> it was written. It describes the store, the code and the measurements of that
+> campaign, on frames the current protocol does not use, and none of its figures
+> is a reading of the literature ladder, which replaced that campaign's protocol
+> and method (ADR-D67, accepted on 2026-11-29). The documentation's History page
+> (`docs/source/historical/index.rst`) lists it with the pages of the sealed
+> board.
+
 A NOT annotation is a curator saying, with evidence, that a protein does not do
 something. It is not a gap in the record. It is a statement, and it is usually
 written because somebody had reason to believe the opposite, which in this
