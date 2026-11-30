@@ -79,8 +79,8 @@ identifiers; the model holds concepts only, with no card per piece:
 :mod:`protea.core.semantic_model.declarations` checks them against the copy: every
 registered operation and every table in scope declares at least one concept the model
 holds; an operation that implements a rung whose card carries a method family names
-that family or none; the account and job tables, which the author left out of the model
-on 2026-11-30, declare nothing. ``tests/test_every_piece_declares_its_concept.py``, the
+that family or none; the account and job tables and the job system's probe ``ping``,
+which the author left out of the model on 2026-11-30, declare nothing. ``tests/test_every_piece_declares_its_concept.py``, the
 lint step ``scripts/check_concept_declarations.py`` (which also prints the coverage) and
 the documentation's build refuse anything it finds.
 
@@ -88,7 +88,10 @@ the documentation's build refuse anything it finds.
 nothing and waits in ``AWAITING_A_CONCEPT``, with the concept proposed for it
 (``PROPOSED_CONCEPTS``: its recommended name and its definition). It empties as the
 author decides: once a release of the model holds the proposed concept and the pin is
-bumped, the check asks each of its pieces to declare it and leave the allowance.
+bumped, the check asks each of its pieces to declare it and leave the allowance. It is
+empty today: the six concepts proposed for its first 27 pieces are cards of the model
+from version 0.2.10, and the job system's probe ``ping`` stays outside the model with
+the job tables (``OPERATIONS_OUTSIDE_THE_MODEL``).
 
 **A new operation or table** declares its concept in the same pull request that adds it:
 a ``description``, a module docstring (or, for a table, a class docstring) and

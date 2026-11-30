@@ -10,7 +10,8 @@ single canonical pair:
 * an Information Accretion (IA) artifact computed from that same snapshot plus
   the band's t0 corpus. A table this platform computed is identified by the
   sha256 of its content (``InformationAccretionSet.content_sha256``); a
-  supplied table, by its file name.
+  supplied table, by its file name, and the bytes behind a pinned name by
+  their sha256 (``protea.core.supplied_ia_tables``).
 
 These are DERIVED, pinned values: a cell never free-floats its snapshot or
 its IA. Mixing a snapshot or IA from one band into a cell declared for
@@ -150,7 +151,8 @@ class Band:
 # FTP publication dates and the GO release archive:
 #   * v226 (t0 = goa 226, 2025-05-03): latest GO release on/before that date is
 #     releases/2025-03-16 (April 2025 has no GO release; the next is March). IA
-#     = IA_cafa6.tsv (the historical benchmark IA, snapshot 35c3ad67 ia_url).
+#     = IA_cafa6.tsv (the historical benchmark IA, snapshot 35c3ad67 ia_url),
+#     supplied by the operator and pinned by sha256 in supplied_ia_tables.
 #   * v227 (t0 = goa 227, 2025-09-04): ontology = releases/2025-07-22, the exact
 #     data-version in LAFA's own lafa_t0_Sep_2025/go-basic.obo. IA =
 #     lafa_t0_Sep_2025/IA.tsv (39906 terms), the exact table the deployed LAFA

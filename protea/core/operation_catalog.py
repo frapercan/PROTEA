@@ -14,11 +14,12 @@ plan's section C table gives it, and
 
 Each spec also declares the concepts of the semantic model its operation
 implements (``implements``, WP-S2), by their identifiers in the model. An
-operation without one is either an operation whose concept is still a proposal
-to the author, listed with that proposal in
-:data:`protea.core.semantic_model.declarations.AWAITING_A_CONCEPT`, or a missing
-declaration, which ``tests/test_every_piece_declares_its_concept.py`` and the
-documentation's build refuse.
+operation without one is the job system's probe ``ping``, which stays outside
+the model (:data:`protea.core.semantic_model.declarations.OPERATIONS_OUTSIDE_THE_MODEL`),
+an operation whose concept is still a proposal to the author, listed with that
+proposal in :data:`protea.core.semantic_model.declarations.AWAITING_A_CONCEPT`,
+or a missing declaration, which ``tests/test_every_piece_declares_its_concept.py``
+and the documentation's build refuse.
 """
 
 from __future__ import annotations
@@ -225,7 +226,7 @@ _EVALUATED = OperationSpec(
 #: The universe: what one cut is built from, read by every family (ADR-D60, decision 1).
 _UNIVERSE: tuple[_Row, ...] = (
     (InsertProteinsOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
-    (FetchUniProtMetadataOperation, _FETCHED),
+    (FetchUniProtMetadataOperation, replace(_FETCHED, implements=("current_uniprot_entry",))),
     (LoadOntologySnapshotOperation, replace(_FETCHED, implements=("ontology_snapshot",))),
     (ArchiveOntologySnapshotOperation, replace(_FETCHED, implements=("ontology_snapshot",))),
     (LoadOntologyAliasesOperation, replace(_DERIVED, implements=("ontology_snapshot",))),
@@ -236,7 +237,7 @@ _UNIVERSE: tuple[_Row, ...] = (
     (ExtractGoaUniverseOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
     (ResolveProteinSequencesOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
     # Today's entries, for display only: nothing on a cut reads what it writes.
-    (ResolveProteinMetadataOperation, _FETCHED),
+    (ResolveProteinMetadataOperation, replace(_FETCHED, implements=("current_uniprot_entry",))),
     # The photos' sequences, linked without asking UniProt (the author, 2026-11-24).
     (LinkProteinSequencesOperation, replace(_DERIVED, implements=("universe_of_a_cut",))),
     # Its auto-frame child is a generate_evaluation_set job on protea.jobs.
@@ -246,7 +247,7 @@ _UNIVERSE: tuple[_Row, ...] = (
     ),
     (LoadSwissProtReleaseOperation, replace(_FETCHED, implements=("target_population",))),
     (LoadCutPhotoOperation, replace(_DERIVED, implements=("cut_photo",))),
-    (LoadHomologyTableOperation, _DERIVED),
+    (LoadHomologyTableOperation, replace(_DERIVED, implements=("homology_table",))),
     # The self scores of a table's queries, computed on the cluster: a twin's bit score.
     (LoadHomologySelfScoresOperation, replace(_DERIVED, implements=("homology_vote",))),
     (DeclareMemberTaxaOperation, replace(_DERIVED, implements=("cut_photo",))),
@@ -329,15 +330,22 @@ _REPRESENTATION_JOB = OperationSpec(
 #: Representations: pooled embeddings every family reads, and the world model's
 #: per-residue codes (ADR-D51) with what measures and exports them.
 _REPRESENTATION: tuple[_Row, ...] = (
-    (ComputeEmbeddingsOperation, _EMBEDDINGS_COORDINATOR),
+    (
+        ComputeEmbeddingsOperation,
+        replace(_EMBEDDINGS_COORDINATOR, implements=("embedding_configuration",)),
+    ),
     (
         ComputeEmbeddingsBatchOperation,
-        replace(_CARD_BATCH, publishes_to=(queues.EMBEDDINGS_WRITE,)),
+        replace(
+            _CARD_BATCH,
+            publishes_to=(queues.EMBEDDINGS_WRITE,),
+            implements=("embedding_configuration",),
+        ),
     ),
-    (StoreEmbeddingsOperation, _EMBEDDINGS_WRITE),
+    (StoreEmbeddingsOperation, replace(_EMBEDDINGS_WRITE, implements=("embedding_configuration",))),
     (
         EncodeResidueVocabularyOperation,
-        replace(_EMBEDDINGS_COORDINATOR, family="world-model"),
+        replace(_EMBEDDINGS_COORDINATOR, family="world-model", implements=("residue_vocabulary",)),
     ),
     (
         EncodeResidueVocabularyBatchOperation,
@@ -345,6 +353,7 @@ _REPRESENTATION: tuple[_Row, ...] = (
             _CARD_BATCH,
             family="world-model",
             publishes_to=(queues.EMBEDDINGS_WRITE, queues.EMBEDDINGS_UPLOAD),
+            implements=("residue_vocabulary",),
         ),
     ),
     (
@@ -357,25 +366,47 @@ _REPRESENTATION: tuple[_Row, ...] = (
             resource="network",
             family="world-model",
             publishes_to=(queues.EMBEDDINGS_WRITE,),
+            implements=("residue_vocabulary",),
         ),
     ),
-    (StoreResidueCodesOperation, replace(_EMBEDDINGS_WRITE, family="world-model")),
+    (
+        StoreResidueCodesOperation,
+        replace(_EMBEDDINGS_WRITE, family="world-model", implements=("residue_vocabulary",)),
+    ),
     (
         EncodeResidueSparseOperation,
-        replace(_EMBEDDINGS_COORDINATOR, family="world-model", status="review"),
+        replace(
+            _EMBEDDINGS_COORDINATOR,
+            family="world-model",
+            status="review",
+            implements=("residue_vocabulary",),
+        ),
     ),
     # Writes its codes from the batch itself, so it publishes nothing.
     (
         EncodeResidueSparseBatchOperation,
-        replace(_CARD_BATCH, family="world-model", status="review"),
+        replace(
+            _CARD_BATCH, family="world-model", status="review", implements=("residue_vocabulary",)
+        ),
     ),
     # Runs a model on the card, so it goes where a job consumer holds one.
     (
         MeasureEmbeddingMagnitudeOperation,
-        replace(_REPRESENTATION_JOB, queue=queues.METHODS, resource="gpu"),
+        replace(
+            _REPRESENTATION_JOB,
+            queue=queues.METHODS,
+            resource="gpu",
+            implements=("embedding_configuration",),
+        ),
     ),
-    (ApplyLearnedEncoderOperation, replace(_REPRESENTATION_JOB, status="review")),
-    (CountBackendParametersOperation, _REPRESENTATION_JOB),
+    (
+        ApplyLearnedEncoderOperation,
+        replace(_REPRESENTATION_JOB, status="review", implements=("embedding_configuration",)),
+    ),
+    (
+        CountBackendParametersOperation,
+        replace(_REPRESENTATION_JOB, implements=("embedding_configuration",)),
+    ),
     # The bank computed on the cluster (ADR-D62), loaded where the database is.
     (LoadEmbeddingBankOperation, replace(_REPRESENTATION_JOB, implements=("embedding_bank",))),
     # The label-free statistics of a bank's space at a cut, read from its shards on the
@@ -400,7 +431,10 @@ _REPRESENTATION: tuple[_Row, ...] = (
             _REPRESENTATION_JOB, family="world-model", status="review", implements=("world_model",)
         ),
     ),
-    (DeclareExamPopulationOperation, replace(_REPRESENTATION_JOB, family="world-model")),
+    (
+        DeclareExamPopulationOperation,
+        replace(_REPRESENTATION_JOB, family="world-model", implements=("residue_vocabulary",)),
+    ),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.
@@ -468,7 +502,7 @@ _METHOD: tuple[_Row, ...] = (
     # A transfer method's candidates become predictions here, with a record: the
     # evaluator scores what a method stored and nothing else (closure, step 4).
     (ScorePredictionSetOperation, replace(_METHOD_JOB, implements=("neighbourhood_vote",))),
-    (SummarizePredictionSetsOperation, _METHOD_JOB),
+    (SummarizePredictionSetsOperation, replace(_METHOD_JOB, implements=("prediction_set",))),
     # The offline half of the association feature the prediction path reads.
     (
         BuildGoCooccurrenceOperation,

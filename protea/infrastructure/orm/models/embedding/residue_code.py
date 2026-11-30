@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -37,6 +37,7 @@ class ResidueCode(Base):
     """
 
     __tablename__ = "residue_code"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("residue_vocabulary",)
     __table_args__ = (
         UniqueConstraint(
             "sequence_id",
