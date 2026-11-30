@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 #: lists disagree, and the migration that installs it carries the same text.
 WINDOW_ROLE_CHECK = (
     "window_role IS NULL OR window_role IN "
-    "('valid', 'test', 'training', 'validation', 'test_spent')"
+    "('valid', 'test', 'training', 'validation', 'held_out_test')"
 )
 
 #: The five keys of ``truth_rules`` and the values each may take: the
@@ -96,7 +96,7 @@ class EvaluationSet(Base):
     the structural piece that lets selection happen off the reported
     window (no winner's-curse). The field is metadata only: it does not
     change how the delta is computed. ADR-D60 adds the roles of a frame,
-    ``"training"``, ``"validation"`` and ``"test_spent"``; see
+    ``"training"``, ``"validation"`` and ``"held_out_test"``; see
     :mod:`protea.core.window_declarations` for what each one allows.
 
     ``truth_rules`` is what the build APPLIED, as a JSON object with five
@@ -260,8 +260,8 @@ class EvaluationSet(Base):
     groundtruth_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # ADR D40: rolling-origin protocol window this set is bound to.
     # ``"valid"`` | ``"test"`` | ``None`` (unbound), and since ADR-D60 the
-    # frame roles ``"training"`` | ``"validation"`` | ``"test_spent"``, which
-    # is why the column is 16 wide and no longer 8. Nullable so legacy
+    # frame roles ``"training"`` | ``"validation"`` | ``"held_out_test"``,
+    # which is why the column is 16 wide and no longer 8. Nullable so legacy
     # rows and ad-hoc episodes carry no role; a CHECK constraint keeps
     # the value set closed without a native enum (cheaper to evolve).
     window_role: Mapped[str | None] = mapped_column(String(16), nullable=True)

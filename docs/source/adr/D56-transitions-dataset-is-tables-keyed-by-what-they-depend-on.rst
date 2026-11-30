@@ -9,6 +9,9 @@ ADR-D56: The transitions dataset is tables keyed by what they depend on
 :Date: 2026-11-07
 :Author: Francisco Miguel Pérez Canales
 :Phase: single world model of a protein's knowledge (D29)
+:Note: 2026-11-30, 227->230 is the held-out test, on which only the final
+       frozen method is evaluated, once, by the author's word (PROTEA #1333);
+       this record keeps its original wording.
 
 Context: a feature family cannot add a grain
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
