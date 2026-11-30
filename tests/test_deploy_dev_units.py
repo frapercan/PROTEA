@@ -180,10 +180,21 @@ def test_the_prediction_batch_worker_has_room_for_every_evidence_and_no_swap():
 
 
 def test_postgres_is_sized_as_planned():
+    """Production's sizing (docker-compose.yml) since 2026-11-30; 3G with 768MB before.
+
+    At 3G the toy ladder's annotation scans evicted the cache as fast as they read it.
+    """
     keys = _keys(QUADLET / "protea-dev-postgres.container")
-    assert keys["MemoryMax"] == ["3G"]
+    assert keys["MemoryMax"] == ["8G"]
+    assert keys["ShmSize"] == ["2g"]
     (command,) = keys["Exec"]
-    for setting in ("shared_buffers=768MB", "max_wal_size=8GB", "temp_file_limit=100GB"):
+    for setting in (
+        "shared_buffers=2GB",
+        "effective_cache_size=5GB",
+        "work_mem=16MB",
+        "max_wal_size=8GB",
+        "temp_file_limit=100GB",
+    ):
         assert f"-c {setting}" in command
 
 
