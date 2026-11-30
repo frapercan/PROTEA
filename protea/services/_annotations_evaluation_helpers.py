@@ -93,6 +93,30 @@ def list_evaluation_results_data(
         .order_by(EvaluationResult.created_at.desc())
         .all()
     )
+    return _results_to_dicts(session, rows)
+
+
+def get_evaluation_result_data(
+    session: Session,
+    eval_id: uuid.UUID,
+    result_id: uuid.UUID,
+) -> dict[str, Any]:
+    """One result of a window, served as the window's list serves each of its rows.
+
+    The window page reads every result's arm and cells from the window's summary
+    and asks for a result's whole record (its files, its provenance, the code
+    that evaluated it) only when a reader opens its row: the list of whole
+    records was 6.9 MB on the full 211 -> 227 window, read on every visit.
+
+    Raises :class:`EntityNotFoundError` when the result does not exist or does
+    not belong to ``eval_id``.
+    """
+    result, _ = get_eval_result_with_keys(session, eval_id, result_id)
+    return _results_to_dicts(session, [result])[0]
+
+
+def _results_to_dicts(session: Session, rows: list[EvaluationResult]) -> list[dict[str, Any]]:
+    """Each row with the revision and the reading its job recorded and its set's arm."""
     jobs = [r.job_id for r in rows if r.job_id]
     revisions = job_revisions(session, jobs)
     readings = job_readings(session, jobs)
@@ -302,6 +326,9 @@ def evaluation_set_to_dict(e: EvaluationSet) -> dict[str, Any]:
         "supersession_note": e.supersession_note,
         "job_id": str(e.job_id) if e.job_id else None,
         "created_at": e.created_at.isoformat(),
+        # What the window is, in the sentence its build derived (its two corpora,
+        # rules, targets and role); None on a window built before the column.
+        "description": e.description,
         "stats": e.stats,
         "window_role": e.window_role,
         # What the build APPLIED, beside the three rules above, which are what

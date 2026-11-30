@@ -3052,6 +3052,30 @@
         ]
       }
     },
+    "/v1/annotate/configuration": {
+      "get": {
+        "description": "What a sequence submitted to ``POST /annotate`` is run with, read without running it.\n\nThe annotate page said that the tool transfers GO terms from a sequence's\nnearest annotated neighbours, and not which model, how many neighbours, which\ndonors or which release: a reader had to submit a sequence and open its\nreceipt to find out. This answers the same choices ``POST /annotate`` makes,\nby the same functions, and creates nothing.\n\n* ``embedding_config``: the configuration the embeddings are computed with,\n  the operator's pin or the smallest model with embeddings; ``None`` while the\n  store holds none, when the first submission creates ``default_model_name``.\n* ``depth``, ``self_excluded`` and ``distance_threshold``: the neighbour\n  search. The tool's ``predict_go_terms`` payload sets none of the three, so\n  they are the payload's defaults: five neighbours, a sequence the store holds\n  may be its own nearest neighbour, and no distance cut.\n* ``donors``: the annotation set whose annotations are transferred, the one\n  whose source was published last; every one of its annotations may donate,\n  since the tool's payload names no donor policy. ``None`` while none is\n  loaded, when ``POST /annotate`` answers 409.",
+        "operationId": "annotate_configuration_v1_annotate_configuration_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Annotate Configuration V1 Annotate Configuration Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What the annotate tool runs",
+        "tags": [
+          "annotate"
+        ]
+      }
+    },
     "/v1/annotations/evaluation-sets": {
       "get": {
         "description": "List all evaluation sets, newest first.",
@@ -3744,6 +3768,65 @@
           }
         },
         "summary": "Delete an evaluation result",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "get": {
+        "description": "One result row, as the list of the set's results serves each of its rows.\n\nThe window page reads the set's results from its summary and asks for one\nresult's whole record (the files it wrote with their sha256, its provenance,\nthe code revision that evaluated it) when a reader opens that result.\nReturns ``404`` when the result is unknown or belongs to another set.",
+        "operationId": "get_evaluation_result_v1_annotations_evaluation_sets__eval_id__results__result_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Eval Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Result Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Evaluation Result V1 Annotations Evaluation Sets  Eval Id  Results  Result Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get one evaluation result of an evaluation set",
         "tags": [
           "annotations"
         ]
