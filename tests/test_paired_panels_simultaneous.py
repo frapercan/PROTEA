@@ -360,7 +360,9 @@ class TestEachArmAtItsDeclaredThreshold:
                 base, "operating_threshold", TH_STEP, {"NK:MFO": TAUS[1]}, {"NK:MFO": True}
             ),
         }
-        monkeypatch.setattr(operation, "_threshold_loader", lambda _s: lambda wid: declared[wid])
+        monkeypatch.setattr(
+            operation, "_threshold_loader", lambda _s, _labels: lambda wid, _side: declared[wid]
+        )
         result = _run(
             tmp_path,
             min_population=_GUARD_N,

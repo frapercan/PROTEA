@@ -1,7 +1,8 @@
 """The migration that gives ``evaluation_set`` the frame roles and the truth rules.
 
 Two halves. Without a database: the migration names exactly what it undoes,
-carries the same CHECK text as the model, and renders the DDL it is meant to.
+carries the CHECK texts the later revisions restore on a downgrade, and renders
+the DDL it is meant to.
 Against Postgres (``--with-postgres``, CI): the CHECKs refuse what they are for,
 a row written under the old schema keeps NULL rules and reads as legacy, and
 the downgrade refuses to narrow the roles while a row uses a new one.
@@ -33,7 +34,6 @@ from sqlalchemy.orm import Session
 
 from protea.core.window_declarations import OCTOBER_HEADLINE_FRAME
 from protea.infrastructure.orm.base import Base
-from protea.infrastructure.orm.models.annotation import evaluation_set as model
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
@@ -81,17 +81,24 @@ def test_the_module_pins_its_revision_and_names_an_existing_parent() -> None:
     assert module.down_revision in declared
 
 
-def test_it_carries_the_models_check_text() -> None:
+def _later(name: str) -> ModuleType:
+    """A later revision, loaded by path as this one is."""
+    spec = importlib.util.spec_from_file_location(f"_{name[:12]}", _VERSIONS / name)
+    later = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(later)
+    return later
+
+
+def test_it_carries_the_check_texts_the_later_revisions_restore() -> None:
     module = _module()
-    assert module.WINDOW_ROLE_CHECK == model.WINDOW_ROLE_CHECK
-    # The truth rules check moved on when the binding rule was declared
-    # (7c2e9b4d1a6f): this migration's text is what that one restores on a
-    # downgrade, and the model carries that one's.
-    later = _VERSIONS / "7c2e9b4d1a6f_a_window_declares_its_protein_binding_rule.py"
-    spec = importlib.util.spec_from_file_location("_7c2e9b4d1a6f", later)
-    binding = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(binding)
+    # Both checks moved on, and the model carries the later texts: the truth
+    # rules when the binding rule was declared (7c2e9b4d1a6f), the roles when
+    # test_spent was renamed held_out_test (c6e2d4667a5e). This migration's
+    # texts are what those two restore on a downgrade.
+    binding = _later("7c2e9b4d1a6f_a_window_declares_its_protein_binding_rule.py")
     assert module.TRUTH_RULES_CHECK == binding.PREVIOUS_TRUTH_RULES_CHECK
+    rename = _later("c6e2d4667a5e_the_window_role_test_spent_is_renamed_held_out_test.py")
+    assert module.WINDOW_ROLE_CHECK == rename.PREVIOUS_WINDOW_ROLE_CHECK
 
 
 def test_the_downgrade_restores_the_check_of_d40() -> None:
@@ -137,6 +144,7 @@ def test_the_upgrade_renders_the_ddl_it_is_meant_to() -> None:
     assert "ALTER COLUMN window_role TYPE VARCHAR(16)" in sql
     assert "ADD COLUMN truth_rules JSONB" in sql
     assert "ADD CONSTRAINT ck_evaluation_set_truth_rules CHECK" in sql
+    # The third role under the spelling of its day; c6e2d4667a5e renames it.
     assert "'test_spent'" in sql and "'direct_terms'" in sql
     # Nothing is backfilled: no UPDATE, so every existing row keeps NULL.
     assert "UPDATE" not in sql
@@ -233,7 +241,7 @@ def _raw_legacy_row(
     return row_id
 
 
-@pytest.mark.parametrize("role", ["training", "validation", "test_spent", "valid", "test"])
+@pytest.mark.parametrize("role", ["training", "validation", "held_out_test", "valid", "test"])
 def test_every_role_is_accepted_with_the_october_rules(pg_engine, role: str) -> None:
     snapshot, corpus = _graphs(pg_engine)
     row = _insert(
@@ -291,6 +299,8 @@ def test_a_row_from_before_keeps_null_rules_and_its_role(pg_engine) -> None:
             {"id": legacy},
         ).one()
     assert tuple(stored) == ("valid", None)
+    # The CHECK this revision installs, with the third role spelled as it was
+    # then; c6e2d4667a5e renames it.
     _insert(pg_engine, corpus, snapshot, spelling=1, window_role="test_spent")
 
 

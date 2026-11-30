@@ -16,17 +16,18 @@ import { NextIntlClientProvider } from "next-intl";
 import { getMessages, getTranslations } from "next-intl/server";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { AUTHOR } from "@/lib/campaign";
 
-// Inter Variable — primary UI/body. Excellent legibility at small sizes,
+// Inter Variable: primary UI/body. Excellent legibility at small sizes,
 // open-source, supports continuous weights for subtle hover transitions.
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin", "latin-ext"],
   display: "swap",
 });
-// Geist Mono — retained for IDs, UUIDs, SHAs, code snippets.
+// Geist Mono: retained for IDs, UUIDs, SHAs, code snippets.
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-// Newsreader — opt-in serif for hero H1s and landing headlines.
+// Newsreader: opt-in serif for hero H1s and landing headlines.
 // Apply via `font-serif` utility, kept off-by-default for chrome text.
 const newsreader = Newsreader({
   variable: "--font-newsreader",
@@ -48,9 +49,6 @@ const newsreader = Newsreader({
 // owns one (Next will fall back to the page title/description, which
 // is the right behavior).
 const SITE_URL = "https://protea.ngrok.app";
-const SITE_TITLE = "PROTEA, Protein functional Embedding-based Annotation";
-const SITE_DESCRIPTION =
-  "PROTEA predicts Gene Ontology functions for protein sequences using protein language model embeddings, KNN transfer, and a learning to rank reranker. Open research platform.";
 
 // Map next-intl locales to BCP-47 + OpenGraph locale tags.
 const OG_LOCALE_MAP: Record<string, string> = {
@@ -69,6 +67,11 @@ export async function generateMetadata(
   { params }: { params: Promise<{ locale: string }> },
 ): Promise<Metadata> {
   const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "layout" });
+  // One spelling of the name and of its expansion, the README's, in every
+  // locale's own words for the description.
+  const siteTitle = t("title");
+  const siteDescription = t("description");
   const ogLocale = OG_LOCALE_MAP[locale] ?? OG_LOCALE_MAP.en;
   const languages: Record<string, string> = {};
   for (const code of Object.keys(OG_LOCALE_MAP)) {
@@ -78,25 +81,23 @@ export async function generateMetadata(
     metadataBase: new URL(SITE_URL),
     title: {
       template: "%s | PROTEA",
-      default: SITE_TITLE,
+      default: siteTitle,
     },
-    description: SITE_DESCRIPTION,
+    description: siteDescription,
     applicationName: "PROTEA",
     keywords: [
       "PROTEA",
       "Gene Ontology",
       "GO term prediction",
-      "protein function",
+      "protein function prediction",
       "protein language model",
+      "literature ladder",
       "CAFA",
+      "LAFA",
       "bioinformatics",
-      "ESM",
-      "ProstT5",
-      "ESMC",
-      "LightGBM reranker",
     ],
-    authors: [{ name: "Francisco Miguel Perez Canales" }],
-    creator: "Francisco Miguel Perez Canales",
+    authors: [{ name: AUTHOR.name }],
+    creator: AUTHOR.name,
     robots: {
       index: true,
       follow: true,
@@ -118,8 +119,8 @@ export async function generateMetadata(
       type: "website",
       url: `/${locale}`,
       siteName: "PROTEA",
-      title: SITE_TITLE,
-      description: SITE_DESCRIPTION,
+      title: siteTitle,
+      description: siteDescription,
       locale: ogLocale,
       alternateLocale: Object.values(OG_LOCALE_MAP).filter((l) => l !== ogLocale),
       // A STATIC file, absolute, declared rather than derived.
@@ -136,14 +137,14 @@ export async function generateMetadata(
           url: `${SITE_URL}/og/protea-1200x630.png`,
           width: 1200,
           height: 630,
-          alt: SITE_TITLE,
+          alt: siteTitle,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: SITE_TITLE,
-      description: SITE_DESCRIPTION,
+      title: siteTitle,
+      description: siteDescription,
       images: [`${SITE_URL}/og/protea-1200x630.png`],
     },
     icons: {

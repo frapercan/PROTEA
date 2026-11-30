@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
@@ -48,7 +49,12 @@ def decoder(fake_decoder: None) -> None:  # noqa: F811
     """The stand-in decoder of the lexicon bank's own tests."""
 
 
-def _bank(tmp_path: Path, photo_dir: Path, parity_sha: str | None = None) -> tuple[Path, str, str]:
+def _bank(
+    tmp_path: Path,
+    photo_dir: Path,
+    parity_sha: str | None = None,
+    passes: tuple[str, ...] = ("cut", "mass"),
+) -> tuple[Path, str, str]:
     """The photo's lexicon bank decoded by the stand-in; its directory, manifest sha256 and lexicon sha256."""
     bank = tmp_path / "bank"
     prepare_pass([photo_dir], bank, 8)
@@ -56,13 +62,13 @@ def _bank(tmp_path: Path, photo_dir: Path, parity_sha: str | None = None) -> tup
     lexicon.write_bytes(b"weights")
     sha = hashlib.sha256(b"weights").hexdigest()
     run = {"lexicon": str(lexicon), "lexicon_sha256": sha, "first": 0, "last": 999, "device": "cpu"}
-    for name in ("cut", "mass"):
+    for name in passes:
         decode_pass(bank, NAME, {**run, "pass": name, "run_id": f"job-{name}", "stop_after": None})
     parity = tmp_path / "parity.json"
     parity.write_text(
         json.dumps({"lexicon_sha256": parity_sha or sha, "cut": {"labels": 9, "proteins": 9}})
     )
-    manifest_pass(bank, NAME, {"sha256": sha, "parity": parity}, "builder-revision")
+    manifest_pass(bank, NAME, {"sha256": sha, "parity": parity}, "builder-revision", passes)
     manifest = bank / "lexicon" / NAME / "lexicon-bank.json"
     return bank, hashlib.sha256(manifest.read_bytes()).hexdigest(), sha
 
@@ -155,6 +161,26 @@ def test_a_photo_the_platform_has_not_loaded_is_refused(
     bank, sha, lex_sha = _bank(tmp_path, photo_dir)
     with pytest.raises(LexiconBankRefused, match="no loaded photo"):
         _run(db, bank, sha, _weights(db, lex_sha))
+
+
+def test_a_bank_of_the_cut_alone_is_refused_before_the_database_is_read(
+    tmp_path: Path, decoder: None
+) -> None:
+    # The cluster writes a cut-alone manifest for a population only the segment encoder
+    # reads (a UniRef50 sample): complete for the encoder, never a bank the platform loads.
+    photo_dir, _ = build_photo(tmp_path)
+    bank, sha, _ = _bank(tmp_path, photo_dir, passes=("cut",))
+    manifest = json.loads((bank / "lexicon" / NAME / "lexicon-bank.json").read_text())
+    assert manifest["status"] == "complete" and set(manifest["passes"]) == {"cut"}
+    payload = {
+        "bank_dir": str(bank),
+        "name": NAME,
+        "model_weights_id": str(uuid.uuid4()),
+        "manifest_sha256": sha,
+    }
+    no_database = cast(Session, None)  # the refusal comes before any read of it
+    with pytest.raises(LexiconBankRefused, match="holds no mass pass"):
+        LoadLexiconBankOperation().execute(no_database, payload, emit=lambda *a, **k: None)
 
 
 _MIGRATION = (

@@ -1,7 +1,11 @@
 ADR-D12: F-EXP as QA reproduction of the canonical pipeline
 ============================================================
 
-:Status: Accepted
+:Status: Superseded by ADR-D67 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D67: the literature ladder is the campaign whose numbers
+                the thesis reports, and its toy runs every rung end to end,
+                with parity where a reference exists, before the full
+                corpus does.
 :Date: 2026-05-05
 :Phase: F-EXP
 

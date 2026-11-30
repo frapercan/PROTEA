@@ -1,20 +1,27 @@
-// Critical user flow: the front door is the instrument (the author, 2026-11-24).
-// `/` opens with what PROTEA does in plain words and the annotate form, then
-// live figures, what has changed and what comes next, and where to go from
-// there. The pillar pages stay reachable by their own URL, with their own test.
+// Critical user flow: the front page tells the thesis's story now (the author,
+// 2026-11-30): the question, the literature ladder and its protocol, where each
+// rung stands, what has been read and with what provenance, the five seeds, and
+// the researcher's ways in. The July to November story is on the History page,
+// and the old addresses of the pillar pages and of the showcase redirect there.
 //
-// We keep the mock-api fixture so the Playwright webServer (showcase mock)
-// still boots for the project. The figures are read on the server and show a
-// dash when the API cannot answer.
+// We keep the mock-api fixture so the Playwright webServer (the mock API)
+// still boots for the project. The mock answers [] to every path, so the live
+// figures say they are being counted and the log of changes says the instance's
+// revision could not be read, which is what the page must do when the API is
+// cold: say so, never print a dash.
 import { test, expect } from "./fixtures/mock-api";
 
-test.describe("instrument front door", () => {
-  test("opens in plain language, with the annotate form on the page", async ({ page }) => {
+test.describe("front page", () => {
+  test("asks the thesis's question and offers the ways in", async ({ page }) => {
     await page.goto("/en/");
     await expect(
-      page.getByRole("heading", { level: 1, name: /predicts what a protein does/i }),
+      page.getByRole("heading", { level: 1, name: /what does each kind of evidence add/i }),
     ).toBeVisible();
-    await expect(page.locator("#annotate-form")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Annotate a sequence/i })).toHaveAttribute("href", /\/en\/annotate\/?$/);
+    await expect(page.getByRole("link", { name: /The evaluation windows/i })).toHaveAttribute(
+      "href",
+      /\/en\/instrument\/evaluation\/?$/,
+    );
   });
 
   test("names who built it", async ({ page }) => {
@@ -23,39 +30,50 @@ test.describe("instrument front door", () => {
     await expect(page.getByRole("link", { name: /^ORCID$/ })).toBeVisible();
   });
 
-  test("shows the figures, what is new and what comes next, and no sealed board", async ({ page }) => {
+  test("tells the ladder, where each rung stands and what is read, and no sealed board", async ({ page }) => {
     await page.goto("/en/");
-    await expect(page.getByRole("heading", { level: 2, name: /In figures/i })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: /What is new/i })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: /What comes next/i })).toBeVisible();
+    for (const title of [/The literature ladder/i, /Where each rung stands/i, /What is read so far/i, /The five seeds/i, /What comes next/i]) {
+      await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
+    }
+    // The status block: one row per rung, the first read on the toy.
+    const table = page.getByRole("table", { name: /Where each rung of the literature ladder stands/i });
+    await expect(table.getByRole("row", { name: /GO term frequency/i })).toContainText(/read \(S4\)/);
+    await expect(table.getByRole("row", { name: /supervised head/i })).toContainText(/not yet/);
     await expect(page.getByText(/we do not win, we explain/i)).toHaveCount(0);
   });
 
-  test("the footer opens the instrument", async ({ page }) => {
+  test("never prints a dash for a figure it could not read", async ({ page }) => {
     await page.goto("/en/");
-    const all = page.getByRole("link", { name: /Open the instrument/i });
-    for (const href of await all.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) {
-      expect(href).toMatch(/\/instrument\/?$/);
-    }
-    const instrument = all.first();
-    await expect(instrument).toBeVisible();
-    await instrument.click();
-    await page.waitForURL(/\/instrument\/?$/);
-    expect(page.url()).toMatch(/\/instrument\/?$/);
+    const figures = page.getByRole("heading", { level: 2, name: /In figures/i }).locator("xpath=..");
+    await expect(figures.getByText(/being counted|could not be read now/).first()).toBeVisible();
+    await expect(figures.locator("dd", { hasText: /^-$/ })).toHaveCount(0);
+  });
+
+  test("says where the changes are when it cannot read the instance's revision", async ({ page }) => {
+    await page.goto("/en/");
+    await expect(page.getByRole("heading", { level: 2, name: /What is new/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /repository's history/i }).first()).toHaveAttribute(
+      "href",
+      /github\.com\/frapercan\/PROTEA\/commits\//,
+    );
+  });
+
+  test("opens the History page", async ({ page }) => {
+    await page.goto("/en/");
+    await page.getByRole("link", { name: /^History/ }).last().click();
+    await page.waitForURL(/\/en\/history\/?$/);
+    await expect(page.getByRole("heading", { level: 1, name: /before the literature ladder/i })).toBeVisible();
   });
 });
 
-test.describe("pillar page", () => {
-  test("carries claim, evidence and the pulled-footnote receipt", async ({ page }) => {
-    await page.goto("/en/pillar/1");
+test.describe("History page", () => {
+  test("keeps the four chapters, marked as history, with their receipts", async ({ page }) => {
+    await page.goto("/en/history/");
+    await expect(page.getByRole("note")).toContainText(/a record, not a current claim/i);
+    await expect(page.getByRole("heading", { level: 3, name: /taxonomy of evidence/i })).toBeVisible();
 
-    await expect(page.getByRole("heading", { level: 1, name: /taxonomy of evidence/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /^The claim$/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /^The evidence$/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Our caveats/i })).toBeVisible();
-
-    // The receipt is a footnote you pull: a marker button, collapsed by default,
-    // that expands the artifact path in place.
+    // The receipt is still a footnote you pull: a marker button, collapsed by
+    // default, that expands the artifact path in place.
     const marker = page.getByRole("button", { name: /Show the receipt/i }).first();
     await expect(marker).toHaveAttribute("aria-expanded", "false");
     await marker.click();
@@ -63,13 +81,22 @@ test.describe("pillar page", () => {
     await expect(page.getByText("storage/feature_necessity/gain_report.json")).toBeVisible();
   });
 
-  test("an out-of-range pillar renders the not-found boundary", async ({ page }) => {
-    // parseN rejects anything outside 1..4, so the page calls notFound() and
-    // the locale not-found boundary takes over. Assert the boundary is shown
-    // and no pillar content leaked; the HTTP status is 404 in production and a
-    // known 200 in the dev server, so we assert on the rendered boundary.
-    await page.goto("/en/pillar/9");
-    await expect(page.getByText("404").first()).toBeVisible();
-    await expect(page.getByRole("heading", { name: /The claim/i })).toHaveCount(0);
+  test("keeps the sealed board, the showcase and the plans of 24 November", async ({ page }) => {
+    await page.goto("/en/history/");
+    for (const title of [/The sealed board/i, /The live showcase/i, /The front page of 24 November 2026/i]) {
+      await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
+    }
+    await expect(page.getByText(/superseded on 28 November 2026 by the literature ladder/i)).toBeVisible();
+  });
+
+  test("a chapter's old address opens it on the History page", async ({ page }) => {
+    await page.goto("/en/pillar/3/");
+    await expect(page).toHaveURL(/\/en\/history\/?#chapter-3$/);
+    await expect(page.getByRole("heading", { level: 3, name: /map of regimes/i })).toBeVisible();
+  });
+
+  test("the showcase's old address lands on the History page", async ({ page }) => {
+    await page.goto("/en/showcase/");
+    await expect(page).toHaveURL(/\/en\/history\/?#showcase$/);
   });
 });

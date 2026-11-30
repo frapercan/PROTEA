@@ -51,8 +51,9 @@ metadata enrichment, and job orchestration.
       :shadow: md
       :text-align: left
 
-      :bdg-warning:`Performance` Big-O profile per pipeline stage, measured
-      hot paths, and a guide to profiling with scalene and pyinstrument.
+      :bdg-warning:`Performance` How PROTEA approaches cost, the technologies
+      it uses, and how each component scales, with measured rates and the
+      records they come from.
 
    .. grid-item-card:: Results
       :link: results

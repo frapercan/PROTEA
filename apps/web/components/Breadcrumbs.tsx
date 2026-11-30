@@ -36,16 +36,16 @@ type NavKey =
 /**
  * Segments that namespace a URL without being a page of their own.
  *
- * `/en/pillar/1` renders, `/en/pillar` does not: app/[locale]/pillar has only
- * a [n] child. The crumb loop linked every segment regardless, so the middle
- * crumb of every chapter took the reader to Next's bare built-in 404, with no
- * sidebar, no locale and no way back. Verified 2026-10-07: /en/pillar/ gives
- * 308 then 404 with the title "404: This page could not be found."
+ * `/en/score/P12345/GO:0005515` renders, `/en/score` does not: app/[locale]/score
+ * has only an [accession] child. The crumb loop linked every segment
+ * regardless, so the middle crumb took the reader to Next's bare built-in 404,
+ * with no sidebar, no locale and no way back (found on the pillar pages,
+ * 2026-10-07, which have since moved to the History page).
  *
  * Keep this in step with the routes: a segment belongs here when its
  * directory under app/[locale] has no page.tsx of its own.
  */
-const NON_ROUTE_SEGMENTS = new Set(["pillar", "score"]);
+const NON_ROUTE_SEGMENTS = new Set(["score"]);
 
 const SEGMENT_TO_NAV_KEY: Record<string, NavKey> = {
   instrument: "instrument",
@@ -102,7 +102,7 @@ export function Breadcrumbs() {
 
   return (
     <div className="w-full max-w-screen-2xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 lg:pt-6">
-      <nav className="flex items-center flex-wrap gap-1.5 text-sm text-slate-500" aria-label="Breadcrumb">
+      <nav className="flex items-center flex-wrap gap-1.5 text-sm text-slate-500" aria-label={t("breadcrumb")}>
         {crumbs.map((crumb, i) => {
           const isLast = i === crumbs.length - 1;
           return (

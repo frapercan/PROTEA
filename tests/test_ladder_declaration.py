@@ -28,6 +28,7 @@ from pydantic import ValidationError
 
 from protea.core.ladder_declaration import (
     ADOPTION_ROLES,
+    CHOICE_RUNGS,
     COMPARISON_ROLES,
     LABELS,
     READING_VARIANTS,
@@ -45,7 +46,12 @@ from protea.core.operations.read_operating_point import (
     _declared,
 )
 from protea.services._annotations_paired_helpers import comparison_to_dict
-from tests.test_compare_paired_panels import _GUARD_N, _run, _write_reselection_panel
+from tests.test_compare_paired_panels import (
+    _GUARD_N,
+    _run,
+    _session,
+    _write_reselection_panel,
+)
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "semantic_model_rungs.json"
 
@@ -92,6 +98,12 @@ class TestTheVocabularyIsTheModels:
         for rung, rules in LABELS.items():
             assert set(rules) <= known, rung
         assert set(ADOPTION_ROLES) <= set(COMPARISON_ROLES)
+
+    def test_every_choice_is_a_confirmations_label_of_one_rung(self) -> None:
+        assert CHOICE_RUNGS["calibration_identity"] == "regime_calibration"
+        assert CHOICE_RUNGS["reranker_objective"] == "reranker_over_sources"
+        for choice, rung in CHOICE_RUNGS.items():
+            assert choice in LABELS[rung]["choice_confirmation"].labels
 
 
 def _declare(**fields: Any) -> LadderDeclaration:
@@ -302,9 +314,18 @@ class TestTheDeclarationOnTheTwoOperations:
     ) -> None:
         _write_reselection_panel(tmp_path)
         declared = {"rung": "reading_of_an_arm", "role": "against_reference"}
-        plain = _run(tmp_path, min_population=_GUARD_N, interval_method="percentile")
+        # Two results a selection may read: a role that decides refuses a test
+        # (tests/test_a_held_out_test_result_feeds_no_fit_or_selection.py).
+        selectable = {"leakage_role": "select"}
+        plain = _run(
+            tmp_path,
+            session=_session(a=selectable, b=selectable),
+            min_population=_GUARD_N,
+            interval_method="percentile",
+        )
         marked = _run(
             tmp_path,
+            session=_session(a=selectable, b=selectable),
             min_population=_GUARD_N,
             interval_method="percentile",
             ladder_declaration=declared,

@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { CAMPAIGN_STATUS, LIVE_ANNOTATION_AVAILABLE } from "@/lib/campaign";
+import { acceptPolicy } from "@/lib/usagePolicy";
 import { AwaitingData, QuietLink } from "@/components/AwaitingData";
 import {
   annotateProteins,
@@ -45,6 +46,7 @@ export function AnnotateForm() {
   const t = useTranslations("home");
   const locale = useLocale();
   const router = useRouter();
+  const pathname = usePathname();
 
   const [fasta, setFasta] = useState("");
   const [stage, setStage] = useState<Stage>("idle");
@@ -114,6 +116,9 @@ export function AnnotateForm() {
 
   const handleSubmit = async () => {
     if (!fasta.trim()) return;
+    // Submitting is accepting the usage policy, as the line under the button
+    // says; the notice at the foot of the page goes away with it.
+    acceptPolicy();
     abortRef.current = false;
     setError(null);
     setStage("uploading");
@@ -121,7 +126,7 @@ export function AnnotateForm() {
 
     try {
       // Step 1: Upload FASTA + create embedding job
-      setProgress(t("annotateUploading" as any));
+      setProgress(t("annotateUploading"));
       const result: AnnotateResult = await annotateProteins({
         fastaText: fasta,
         name: `Annotation ${new Date().toISOString().slice(0, 16)}`,
@@ -132,7 +137,7 @@ export function AnnotateForm() {
       setProgress("");
       const embedResult = await pollJob(result.embedding_job_id);
       if (embedResult === "failed") {
-        throw new Error("Embedding computation failed");
+        throw new Error(t("annotateEmbeddingFailed"));
       }
 
       // Step 3: Launch prediction
@@ -143,7 +148,7 @@ export function AnnotateForm() {
       // Step 4: Poll prediction job
       const predictResult = await pollJob(predictJob.id);
       if (predictResult === "failed") {
-        throw new Error("Prediction failed");
+        throw new Error(t("annotatePredictionFailed"));
       }
 
       // Step 5: Resolve the prediction set created for this query_set via a
@@ -176,9 +181,9 @@ export function AnnotateForm() {
 
       setStage("done");
       setProgress("");
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStage("error");
-      setError(err?.message ?? "Unknown error");
+      setError(err instanceof Error && err.message ? err.message : t("annotateUnknownError"));
     }
   };
 
@@ -258,13 +263,13 @@ export function AnnotateForm() {
   return (
     <section className="rounded-2xl border-2 border-blue-100 bg-gradient-to-b from-blue-50/60 to-white p-6 sm:p-8">
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mb-1">
-        {t("annotateTitle" as any)}
+        {t("annotateTitle")}
       </h2>
       <p className="text-sm text-slate-500 mb-5">
-        {t("annotateDescription" as any)}
+        {t("annotateDescription")}
       </p>
 
-      {/* Queue-busy banner — blocks submission while the GPU pipeline is
+      {/* Queue-busy banner: blocks submission while the GPU pipeline is
           saturated. Designed to leave first-time visitors with somewhere
           to go: friendly explanation, link to the benchmark (existing
           public results), and a collapsed disclosure for the raw queue
@@ -300,17 +305,17 @@ export function AnnotateForm() {
             <span aria-hidden className="text-base leading-none">⏳</span>
             <div className="flex-1 min-w-0">
               <p className="font-semibold">
-                {t("annotateQueueBlockedTitle" as any)}
+                {t("annotateQueueBlockedTitle")}
               </p>
               <p className="mt-1 text-amber-800">
-                {t("annotateQueueBlockedFriendly" as any)}
+                {t("annotateQueueBlockedFriendly")}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Link
                   href={`/${locale}/instrument/evaluation`}
                   className="inline-flex min-h-[40px] items-center gap-1 rounded-md bg-white px-3 py-2 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200 hover:bg-amber-100 transition-colors"
                 >
-                  {t("annotateQueueViewResults" as any)}
+                  {t("annotateQueueViewResults")}
                   <span aria-hidden>→</span>
                 </Link>
                 <button
@@ -320,8 +325,8 @@ export function AnnotateForm() {
                   className="inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-amber-800 underline hover:text-amber-900 transition-colors"
                 >
                   {showQueueDetails
-                    ? t("annotateQueueHideDetails" as any)
-                    : t("annotateQueueShowDetails" as any)}
+                    ? t("annotateQueueHideDetails")
+                    : t("annotateQueueShowDetails")}
                 </button>
               </div>
               {showQueueDetails && (
@@ -330,13 +335,13 @@ export function AnnotateForm() {
                     <li>
                       <span className="font-mono break-all">{runningOperation}</span>
                       {", "}
-                      {t("annotateQueueRunningLabel" as any)}
+                      {t("annotateQueueRunningLabel")}
                       {runningPct != null ? ` (${runningPct}%)` : ""}
                     </li>
                   )}
                   {queuedCount > 0 && (
                     <li>
-                      {t("annotateQueueWaitingLabel" as any)}: {queuedCount}
+                      {t("annotateQueueWaitingLabel")}: {queuedCount}
                     </li>
                   )}
                 </ul>
@@ -359,7 +364,7 @@ export function AnnotateForm() {
           <div className="flex items-start gap-2">
             <span aria-hidden className="text-base leading-none">🖥️</span>
             <p className="flex-1 min-w-0">
-              {t.rich("annotateNoComputeNotice" as any, {
+              {t.rich("annotateNoComputeNotice", {
                 guia: (chunks) => (
                   <a
                     href={COMPUTE_NODE_GUIDE}
@@ -391,14 +396,14 @@ export function AnnotateForm() {
         onDrop={handleDrop}
       >
         <label htmlFor="annotate-fasta-input" className="sr-only">
-          {t("annotateInputAriaLabel" as any)}
+          {t("annotateInputAriaLabel")}
         </label>
         <textarea
           id="annotate-fasta-input"
           value={fasta}
           onChange={(e) => setFasta(e.target.value)}
-          placeholder={t("annotatePlaceholder" as any)}
-          aria-label={t("annotateInputAriaLabel" as any)}
+          placeholder={t("annotatePlaceholder")}
+          aria-label={t("annotateInputAriaLabel")}
           rows={6}
           disabled={isRunning || blocked}
           className="w-full rounded-lg p-4 text-xs font-mono text-slate-700 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-300 resize-y disabled:opacity-50 disabled:cursor-not-allowed bg-transparent"
@@ -410,14 +415,14 @@ export function AnnotateForm() {
               onClick={() => setFasta(EXAMPLE_FASTA)}
               className="inline-flex min-h-[44px] items-center justify-center rounded-md px-3 py-2 text-xs font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-50 underline transition-colors"
             >
-              {t("annotateTryExample" as any)}
+              {t("annotateTryExample")}
             </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               className="inline-flex min-h-[44px] items-center justify-center rounded-md px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 underline transition-colors"
             >
-              {t("annotateUploadFile" as any)}
+              {t("annotateUploadFile")}
             </button>
           </div>
         )}
@@ -442,7 +447,7 @@ export function AnnotateForm() {
             paused
               ? t("annotatePausedTitle")
               : isQueueBlocked
-                ? t("annotateQueueBlockedTitle" as any)
+                ? t("annotateQueueBlockedTitle")
                 : undefined
           }
           className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -468,12 +473,12 @@ export function AnnotateForm() {
                   d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
                 />
               </svg>
-              {stage === "uploading" && t("annotateUploading" as any)}
-              {stage === "embedding" && t("annotateEmbedding" as any)}
-              {stage === "predicting" && t("annotatePredicting" as any)}
+              {stage === "uploading" && t("annotateUploading")}
+              {stage === "embedding" && t("annotateEmbedding")}
+              {stage === "predicting" && t("annotatePredicting")}
             </span>
           ) : (
-            t("annotateButton" as any)
+            t("annotateButton")
           )}
         </button>
 
@@ -487,7 +492,7 @@ export function AnnotateForm() {
             onClick={() => setFasta(EXAMPLE_FASTA)}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-50 underline transition-colors"
           >
-            {t("annotateUseExample" as any)}
+            {t("annotateUseExample")}
             <span aria-hidden>→</span>
           </button>
         )}
@@ -498,7 +503,7 @@ export function AnnotateForm() {
 
         {stage === "done" && (
           <span className="text-sm text-green-600 font-medium">
-            {t("annotateDone" as any)}
+            {t("annotateDone")}
           </span>
         )}
 
@@ -506,6 +511,18 @@ export function AnnotateForm() {
           <span className="text-sm text-red-600">{error}</span>
         )}
       </div>
+
+      {/* The usage policy is accepted here, where a sequence is submitted,
+          instead of by a wall over every page. */}
+      <p className="mt-3 text-xs leading-relaxed text-slate-500">
+        {t.rich("annotateConsent", {
+          terms: (chunks) => (
+            <Link href={`${pathname}?policy=1`} scroll={false} className="text-blue-700 underline hover:text-blue-900">
+              {chunks}
+            </Link>
+          ),
+        })}
+      </p>
 
       {/* Progress bar */}
       {isRunning && (
@@ -531,9 +548,9 @@ export function AnnotateForm() {
             })}
           </div>
           <div className="flex justify-between mt-1 text-[10px] text-slate-600">
-            <span>{t("annotateStepUpload" as any)}</span>
-            <span>{t("annotateStepEmbed" as any)}</span>
-            <span>{t("annotateStepPredict" as any)}</span>
+            <span>{t("annotateStepUpload")}</span>
+            <span>{t("annotateStepEmbed")}</span>
+            <span>{t("annotateStepPredict")}</span>
           </div>
         </div>
       )}

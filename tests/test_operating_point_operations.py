@@ -565,12 +565,17 @@ def _arm(
 
 
 def _result(
-    pg: Session, window: EvaluationSet, pset: PredictionSet, reading: str = "raw"
+    pg: Session,
+    window: EvaluationSet,
+    pset: PredictionSet,
+    reading: str = "raw",
+    leakage_role: str | None = None,
 ) -> EvaluationResult:
     result = EvaluationResult(
         evaluation_set_id=window.id,
         prediction_set_id=pset.id,
         results={"reading": {"score_reading": reading, "th_step": TH_STEP}},
+        leakage_role=leakage_role,
     )
     pg.add(result)
     pg.flush()
@@ -587,7 +592,13 @@ def _fitting_results(
     for number, (start, end, scale) in enumerate(FITTING):
         window = _window(pg, start, end, changes.get("roles", {}).get(number, "training"))
         pset = _arm(pg, window, start, changes.get("recipes", {}).get(number, "propagated"))
-        result = _result(pg, window, pset, changes.get("readings", {}).get(number, "raw"))
+        result = _result(
+            pg,
+            window,
+            pset,
+            changes.get("readings", {}).get(number, "raw"),
+            changes.get("leakage_roles", {}).get(number),
+        )
         _grids(store, result.id, window.id, scale, tmp)
         out.append(result)
     pg.commit()
@@ -662,6 +673,7 @@ def test_a_threshold_is_the_argmax_of_the_pooled_fitting_windows(
     [
         ({"readings": {1: "percentile_rank"}}, reads.OperatingPointRefused, "percentile_rank"),
         ({"roles": {2: "validation"}}, reads.OperatingPointRefused, "fitting windows"),
+        ({"leakage_roles": {1: "test"}}, reads.OperatingPointRefused, "leakage role 'test'"),
         ({"recipes": {0: "lafa_direct"}}, WindowArmsDiffer, "method_id"),
     ],
 )
@@ -742,6 +754,25 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     again = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     assert again["evaluation_operating_point_id"] == str(row.id)
     assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 1
+
+
+@pytest.mark.integration
+def test_a_transport_threshold_is_read_on_the_arm_it_was_declared_on(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    weights_id = _declare(pg, _fitting_results(pg, store, tmp_path))["weights_id"]
+    window = _window(pg, 211, 227, "validation")
+    other_arm = _result(pg, window, _arm(pg, window, 211, "lafa_direct"))
+    _grids(store, other_arm.id, window.id, 0.6, tmp_path)
+    pg.commit()
+    payload = {
+        "evaluation_result_id": str(other_arm.id),
+        "declared_threshold_id": weights_id,
+        "axes": ["category", "aspect"],
+        "_job_id": None,
+    }
+    with pytest.raises(WindowArmsDiffer, match="method_id"):
+        ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None)
 
 
 @pytest.mark.integration

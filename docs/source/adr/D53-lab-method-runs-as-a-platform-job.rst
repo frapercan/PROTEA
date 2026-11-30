@@ -1,7 +1,9 @@
 ADR-D53: A laboratory method runs as a platform job, from an image pinned by id
 ===============================================================================
 
-:Status: Proposed
+:Status: Accepted (2026-11-30). It was Proposed. ``run_lab_method`` and the
+         child ingestion it enqueues are in ``develop``; the
+         experimentation route plans to extend it to every method bundle.
 :Date: 2026-11-03
 :Author: Francisco Miguel Pérez Canales
 :Phase: platform consolidation (the lab's research enters the platform)
