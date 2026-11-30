@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 
 /**
  * Discreet header button that opens the global CommandPalette by
@@ -12,12 +13,15 @@ import { useEffect, useState } from "react";
  * swaps after hydration.
  */
 export function CommandPaletteTrigger() {
+  const t = useTranslations("nav");
   const [isMac, setIsMac] = useState(false);
 
   useEffect(() => {
     if (typeof navigator === "undefined") return;
     const ua = navigator.userAgent.toLowerCase();
     const platform = (navigator as Navigator & { platform?: string }).platform?.toLowerCase() ?? "";
+    // Read once after mount: the platform is known only in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsMac(/mac|iphone|ipad|ipod/.test(ua) || /mac/.test(platform));
   }, []);
 
@@ -29,11 +33,11 @@ export function CommandPaletteTrigger() {
   // every viewport while the desktop pill stays informative:
   //
   //   xs (<640px): icon-only 44x44 button (Apple HIG / WCAG 2.5.5).
-  //   sm+        : full pill with "Search…" label + ⌘K / Ctrl+K hint.
+  //   sm+        : full pill with the "Search" label + ⌘K / Ctrl+K hint.
   //
   // Both variants share the same click handler and a single accessible
   // name so screen readers announce them identically.
-  const ariaLabel = "Open command palette";
+  const ariaLabel = t("paletteOpenLabel");
   return (
     <>
       <button
@@ -75,7 +79,7 @@ export function CommandPaletteTrigger() {
           <circle cx="7" cy="7" r="5" />
           <path d="M11 11l3 3" />
         </svg>
-        <span className="hidden md:inline">Search…</span>
+        <span className="hidden md:inline">{t("search")}</span>
         <span className="flex items-center gap-0.5">
           <kbd className="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[10px] font-medium text-slate-500">
             {isMac ? "⌘" : "Ctrl"}
