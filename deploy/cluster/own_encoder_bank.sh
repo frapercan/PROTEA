@@ -2,15 +2,21 @@
 # The own segment encoder (jepa-segments) and its embedding bank, with the tools shipped as
 # code only by send_builder_code.sh. The input is a complete lexicon bank's cut over the
 # population prepared in BANK_DIR: the photos' (an embedding bank's, ADR-D62, ADR-D63) or a
-# declared UniRef50 sample's (uniref50_prepare.sh, ADR-D67 decision 3, cut by lexicon_bank.sh);
-# nothing is downloaded and the encoder never reads a label.
+# declared UniRef50 sample's (uniref50_prepare.sh, ADR-D67 decision 3, cut by lexicon_bank.sh),
+# or the cut over a parent population that sample is nested in (PARENT_BANK_DIR); nothing is
+# downloaded and the encoder never reads a label.
 #
 # CORPUS is a file of member md5s, one per line (corpus photo-members), or the word uniref50:
 # every sequence of the sample BANK_DIR holds, its held-out sample the curve's proteins.
 # INITIAL_ENCODER_DIR, when given, is a complete pretrained encoder's folder: the run starts
-# from its last state and is a fine-tune, whose weights get a configuration of their own.
+# from its last state and is a fine-tune, whose weights get a configuration of their own; the
+# word none stands for no such folder when a PARENT_BANK_DIR follows. PARENT_BANK_DIR, with
+# the corpus uniref50, is the folder of a UniRef50 sample that BANK_DIR's sample is nested in
+# (the same release, lines, rule and seed, the same held-out file, every training accession in
+# its list): its LEXICON cut is read for BANK_DIR's sequences alone, in their own order, and
+# BANK_DIR needs no cut of its own.
 #
-#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR]
+#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
 #           trains the encoder in ENCODER_DIR: a plan of PLAN_STEPS steps (the learning
 #           rate and the target's momentum are functions of the step), declared by the
 #           first job and kept by every job that resumes it, this job stopping after
@@ -20,7 +26,7 @@
 #           files ends it with 143: submit it again too. It writes encoder.npz and
 #           own-encoder.json, each whole. One job at a time: a second one on ENCODER_DIR is
 #           refused (exit 2) while the first holds ENCODER_DIR/training.lock.
-#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR]
+#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
 #           the measured first job: the first MINUTES of a PLAN_STEPS plan on the same
 #           data in ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate
 #           (progress.steps_per_minute, from which the training's PLAN_STEPS is chosen),
@@ -61,8 +67,11 @@ ENC=${5:?encoder dir}; REV=${6:?revision}; MODE=${7:?mode}
 shift 7
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
+# The folder whose LEXICON cut is read: BANK_DIR, or a training's PARENT_BANK_DIR.
+CUT=$BANK
+case "$MODE" in train|sample) CUT=${5:-$BANK} ;; esac
 [ -s "$BANK/prepare.json" ] || { log "MISSING $BANK/prepare.json"; exit 1; }
-[ -s "$BANK/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX"; exit 1; }
+[ -s "$CUT/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX in $CUT"; exit 1; }
 RUN=${SLURM_JOB_ID:-$$}
 # The vectors pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-3300}
@@ -72,25 +81,29 @@ vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
 # measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
 source "$CODE/deploy/cluster/manifest_status.sh"
 # The corpus and the start of a training mode, as the training's arguments.
-corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR]
+corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
   if [ "$1" = uniref50 ]; then
     FROM=(--corpus uniref50)
   else
     [ -s "$1" ] || { log "MISSING $1"; exit 1; }
     FROM=(--corpus photo-members --members "$1")
   fi
-  if [ -n "${2:-}" ]; then
+  if [ -n "${2:-}" ] && [ "$2" != none ]; then
     [ -s "$2/own-encoder.json" ] || { log "MISSING the pretrained encoder $2/own-encoder.json"; exit 1; }
     FROM+=(--initial-encoder "$2")
+  fi
+  if [ -n "${3:-}" ]; then
+    FROM+=(--parent-bank "$3")
   fi
 }
 # The training saves its state and stops at a SIGTERM; the script waits for it and logs.
 trap 'log "SIGTERM: the job saves its state and stops"' TERM
 log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
+[ "$CUT" = "$BANK" ] || log "the cut of $LEX is the parent population's, in $CUT"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
 case "$MODE" in
-  train|sample) corpus_of "${1:?corpus}" "${4:-}" ;;
+  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" ;;
 esac
 set +e
 case "$MODE" in
