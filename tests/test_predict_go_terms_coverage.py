@@ -1847,7 +1847,7 @@ class TestRunAspectSeparatedPath:
         with patch.object(
             op,
             "_run_aspect_separated_knn",
-            return_value=(predictions, {"P": []}, {"P": {}}, {("Q1", "R1"): {}}),
+            return_value=(predictions, {"P": []}, {"P": {}}, {("Q1", "R1"): {}}, ()),
         ):
             out = op._run_aspect_separated_path(MagicMock(), ctx, query_batch, {})
         assert out.prediction_dicts == predictions
@@ -1870,7 +1870,7 @@ class TestRunAspectSeparatedPath:
         with patch.object(
             op,
             "_run_aspect_separated_knn",
-            return_value=([{"go_term_id": 1}], {}, {}, {}),
+            return_value=([{"go_term_id": 1}], {}, {}, {}, ()),
         ):
             out = op._run_aspect_separated_path(MagicMock(), ctx, query_batch, {})
         assert out.v6_ctx is None

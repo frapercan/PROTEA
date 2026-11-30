@@ -195,29 +195,49 @@ def _window_end(session: Session, evaluation_set_id: uuid.UUID) -> int | None:
     return None if window is None else _release(session, window.new_annotation_set_id)
 
 
-def _pin_cut(session: Session, pin: MethodPin, ref: str) -> DeclaredCut | None:
-    """The release a pin reference dates, or None when it names nothing datable.
+@dataclass(frozen=True)
+class ReachedCorpus:
+    """The corpus a dated reference reaches: its annotation set and that set's release."""
 
-    A weights row that declares no training cut makes no claim, like a
-    pretrained backbone's NULL in ``embedding_config``. A dated reference to a
-    row that is gone, or whose release cannot be read, is a claim nobody can
-    check, and comes back undated so the caller refuses it.
+    annotation_set_id: uuid.UUID | None
+    release: int | None
+
+
+def reached_corpus(session: Session, ref: str) -> ReachedCorpus | None:
+    """The corpus a reference reaches, or None when it names nothing datable.
+
+    An annotation set reaches itself, a window the corpus it ends at, and a
+    weights row the annotation set it was fitted on. A weights row that declares
+    no training cut makes no claim, like a pretrained backbone's NULL in
+    ``embedding_config``. A dated reference to a row that is gone, or whose
+    release cannot be read, is a claim nobody can check, and comes back with no
+    release so the caller refuses it.
     """
     row = row_reference(ref)
     if row is None:
         return None
     table, row_id = row
-    what = f"its {pin.role} pin {pin.sha256[:12]} through {ref}"
     if table == "annotation_set":
-        return DeclaredCut(what, _release(session, row_id))
+        return ReachedCorpus(row_id, _release(session, row_id))
     if table == "evaluation_set":
-        return DeclaredCut(what, _window_end(session, row_id))
+        window = session.get(EvaluationSet, row_id)
+        end = None if window is None else window.new_annotation_set_id
+        return ReachedCorpus(end, _release(session, end))
     weights = session.get(ModelWeights, row_id)
     if weights is None:
-        return DeclaredCut(what, None)
+        return ReachedCorpus(None, None)
     if weights.trained_on_annotation_set_id is None:
         return None
-    return DeclaredCut(what, _release(session, weights.trained_on_annotation_set_id))
+    fitted_on = weights.trained_on_annotation_set_id
+    return ReachedCorpus(fitted_on, _release(session, fitted_on))
+
+
+def _pin_cut(session: Session, pin: MethodPin, ref: str) -> DeclaredCut | None:
+    """The release a pin reference dates, or None when it names nothing datable."""
+    reached = reached_corpus(session, ref)
+    if reached is None:
+        return None
+    return DeclaredCut(f"its {pin.role} pin {pin.sha256[:12]} through {ref}", reached.release)
 
 
 def declared_cuts(session: Session, method: Method) -> list[DeclaredCut]:

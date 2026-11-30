@@ -10,12 +10,13 @@ run here, offline.
 
 from __future__ import annotations
 
-import ast
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.import_closure import closure
 
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "deploy" / "cluster"
@@ -41,42 +42,9 @@ ENTRY_POINTS = {
 }
 
 
-def _path_of(module: str) -> Path | None:
-    for candidate in (
-        ROOT / (module.replace(".", "/") + ".py"),
-        ROOT / module.replace(".", "/") / "__init__.py",
-    ):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 def _closure(entry_points: tuple[str, ...] = tuple(ENTRY_POINTS)) -> tuple[set[str], set[str]]:
     """The files under ``protea/`` the entry points import, and every outside module."""
-    todo, seen, outside = list(entry_points), set(), set()
-    while todo:
-        module = todo.pop()
-        path = _path_of(module)
-        if path is None or module in seen:
-            continue
-        seen.add(module)
-        parts = module.split(".")
-        todo.extend(".".join(parts[:i]) for i in range(1, len(parts)))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                if node.module.startswith("protea"):
-                    todo.append(node.module)
-                    todo.extend(f"{node.module}.{alias.name}" for alias in node.names)
-                else:
-                    outside.add(node.module.split(".")[0])
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name.startswith("protea"):
-                        todo.append(alias.name)
-                    else:
-                        outside.add(alias.name.split(".")[0])
-    files = {str(p.relative_to(ROOT)) for m in seen if (p := _path_of(m)) is not None}
-    return files, outside
+    return closure(entry_points)
 
 
 def _listed() -> set[str]:

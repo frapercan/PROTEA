@@ -46,6 +46,9 @@ jobs:
           context: .
           file: apps/method_runtime/Dockerfile
           push: true
+          # The image declares the revision it was built from (ADR-D70).
+          build-args: |
+            PROTEA_REVISION=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=method-runtime
