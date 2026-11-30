@@ -114,9 +114,13 @@ Annotation sets
 **ProteinGOAnnotation**
    One row per (protein, GO term, annotation set) triple. Stores all GAF/QuickGO
    evidence fields verbatim. ``evidence_channel`` is the row's evidence channel at
-   the cut of the photo that loaded its set (ADR-D59), stored when the photo loads
-   and read by a donor policy's ``evidence_channels``; it is empty in a set no
-   photo loaded.
+   the cut of the photo that loaded its set (ADR-D59), stored when the photo loads,
+   or by the ``store_evidence_channels`` job for a photo loaded before the column;
+   it is empty in a set no photo loaded. A donor policy's ``evidence_channels``
+   read it once the photo's set carries every channel
+   (``cut_photo.evidence_channels_stored_at``; ``evidence_channels_stored_through``
+   is how far the job has gone), and compute the channels as they read the rows
+   until then.
 
 Embeddings
 ----------

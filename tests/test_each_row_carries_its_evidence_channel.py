@@ -1,17 +1,21 @@
 """Each annotation row carries its evidence channel: the column, and the migration that adds it.
 
 ``protein_go_annotation.evidence_channel`` holds a row's channel at the cut of the
-photo that loaded its set, written by ``_donor_admission.store_channels``. The
-migration that adds it restates the code's statements and check, and backfills the
-photos loaded before it; the texts are held to one here, and on Postgres the
-revision upgrades over a photo loaded before it (every row takes the channel the
-function gives it with the member's review state), downgrades and upgrades again.
+photo that loaded its set, written by ``_evidence_channel_store`` (a photo's load,
+or the ``store_evidence_channels`` operation for the photos loaded before it). The
+migration is schema only: three nullable columns and a check added NOT VALID, as
+Alembic operations and no SQL text. Here its texts are held to the model's, and on
+Postgres the revision upgrades over a photo loaded before it without touching a
+row (every channel stays NULL, the check is not validated, no index is built),
+downgrades and upgrades again.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
+import time
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -24,8 +28,8 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.cut_photo.channels import CHANNELS
-from protea.core.operations import _donor_admission as admission
 from protea.infrastructure.orm.models.annotation import evidence_channel as model
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.protein.protein import Protein
@@ -39,6 +43,11 @@ _MIGRATION = (
     / "versions"
     / "d45e334696f4_each_annotation_row_carries_its_evidence_channel.py"
 )
+#: The columns the revision adds, by table.
+_ADDED = {
+    "protein_go_annotation": {"evidence_channel"},
+    "cut_photo": {"evidence_channels_stored_through", "evidence_channels_stored_at"},
+}
 
 
 def _migration() -> ModuleType:
@@ -54,7 +63,7 @@ def _squash(sql: str) -> str:
     return " ".join(sql.split())
 
 
-class TestTheColumn:
+class TestTheColumns:
     def test_the_check_admits_the_channels_the_code_declares(self) -> None:
         assert set(re.findall(r"'([a-z_]+)'", model.ANNOTATION_CHANNEL_CHECK)) == set(CHANNELS)
         assert model.CHANNEL_CHECK == model.ANNOTATION_CHANNEL_CHECK.removeprefix("evidence_")
@@ -62,11 +71,16 @@ class TestTheColumn:
     def test_the_model_declares_the_column_its_check_and_its_index(self) -> None:
         table = ProteinGOAnnotation.__table__
         column = table.c.evidence_channel
-        assert column.nullable and column.type.length == 32
+        assert column.nullable and column.type.length == 32 and column.server_default is None
         (index,) = (i for i in table.indexes if i.name == "ix_pga_set_evidence_channel")
         assert [c.name for c in index.columns] == ["annotation_set_id", "evidence_channel"]
         (check,) = (c for c in table.constraints if c.name == "ck_pga_evidence_channel")
         assert str(check.sqltext) == model.ANNOTATION_CHANNEL_CHECK
+
+    def test_the_photo_declares_how_far_its_set_carries_them(self) -> None:
+        columns = CutPhoto.__table__.c
+        for name in _ADDED["cut_photo"]:
+            assert columns[name].nullable and columns[name].server_default is None, name
 
 
 class TestTheMigration:
@@ -74,30 +88,51 @@ class TestTheMigration:
         migration = _migration()
         assert (migration.revision, migration.down_revision) == ("d45e334696f4", "c6e2d4667a5e")
 
-    def test_it_stores_the_channels_with_the_codes_statements(self) -> None:
-        """One definition: the backfill is the statements a photo's load runs."""
+    def test_it_holds_the_models_check(self) -> None:
         migration = _migration()
-        assert [_squash(s) for s in migration.STORE_CHANNELS] == [
-            _squash(s) for s in admission.STORE_CHANNELS
-        ]
-        assert _squash(migration.RAISE_WORK_MEM) == _squash(admission.RAISE_WORK_MEM)
-        assert migration.WHOLE_SET_WORK_MEM == admission.WHOLE_SET_WORK_MEM
         assert _squash(migration.ANNOTATION_CHANNEL_CHECK) == _squash(
             model.ANNOTATION_CHANNEL_CHECK
         )
 
-    def test_it_names_what_the_model_declares(self) -> None:
+    def test_it_runs_alembic_operations_only(self) -> None:
+        """No SQL text and no data: what an auditor of the hop reads without stopping."""
         source = _MIGRATION.read_text(encoding="utf-8")
-        for name in ("evidence_channel", "ck_pga_evidence_channel", "ix_pga_set_evidence_channel"):
+        tree = ast.parse(source)
+        calls = [
+            f"{node.func.value.id}.{node.func.attr}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+        ]
+        operations = sorted({call for call in calls if call.startswith("op.")})
+        assert operations == [
+            "op.add_column",
+            "op.create_check_constraint",
+            "op.drop_column",
+            "op.drop_constraint",
+            "op.drop_index",
+        ]
+        assert not {"op.execute", "op.get_bind", "sa.text"} & set(calls)
+        assert "postgresql_not_valid=True" in source
+        code = source.split('"""', 2)[2]
+        for statement in ("UPDATE ", "INSERT ", "DELETE ", "CREATE INDEX", "execute("):
+            assert statement not in code, statement
+
+    def test_it_names_what_the_models_declare(self) -> None:
+        source = _MIGRATION.read_text(encoding="utf-8")
+        for names in _ADDED.values():
+            for name in names:
+                assert f'"{name}"' in source, name
+        for name in ("ck_pga_evidence_channel", "ix_pga_set_evidence_channel"):
             assert f'"{name}"' in source, name
 
 
 # On Postgres ------------------------------------------------------------------------
 
 
-def _photo_loaded_before_the_column(url: str) -> uuid.UUID:
-    """A photo with a reviewed and an unreviewed member, a row of every key each, and a
-    row of a protein that is no member, written as the store held them before."""
+def _photo_with_every_key(url: str) -> uuid.UUID:
+    """A photo with a reviewed and an unreviewed member and a row of every key each."""
     engine = create_engine(url, future=True)
     with Session(engine, future=True) as session:
         photo = make_photo(session, [member("R1", "s"), member("U1", "n")])
@@ -110,30 +145,26 @@ def _photo_loaded_before_the_column(url: str) -> uuid.UUID:
             for i in range(len(_KEYS))
         ]
         session.add_all(terms)
-        session.add_all(Protein(accession=a, canonical_accession=a) for a in ("R1", "U1", "X1"))
+        session.add_all(Protein(accession=a, canonical_accession=a) for a in ("R1", "U1"))
         session.flush()
-        rows = [
-            {"accession": accession, "term": term.id, "code": code, "reference": reference}
-            | {"with_from": with_from}
-            for accession in ("R1", "U1")
-            for term, (code, reference, with_from) in zip(terms, _KEYS, strict=True)
-        ]
-        rows.append(
-            {
-                "accession": "X1",
-                "term": terms[0].id,
-                "code": "EXP",
-                "reference": "PMID:7",
-                "with_from": None,
-            }
-        )
         session.execute(
             text(
                 "INSERT INTO protein_go_annotation (annotation_set_id, protein_accession, "
                 "go_term_id, evidence_code, db_reference, with_from) "
                 "VALUES (:set, :accession, :term, :code, :reference, :with_from)"
             ),
-            [{"set": photo.annotation_set_id, **row} for row in rows],
+            [
+                {
+                    "set": photo.annotation_set_id,
+                    "accession": accession,
+                    "term": term.id,
+                    "code": code,
+                    "reference": reference,
+                    "with_from": with_from,
+                }
+                for accession in ("R1", "U1")
+                for term, (code, reference, with_from) in zip(terms, _KEYS, strict=True)
+            ],
         )
         session.commit()
         photo_id = photo.id
@@ -141,72 +172,71 @@ def _photo_loaded_before_the_column(url: str) -> uuid.UUID:
     return photo_id
 
 
-def _stored_and_computed(url: str, photo: uuid.UUID) -> list[tuple[Any, ...]]:
-    engine = create_engine(url, future=True)
-    try:
-        with engine.connect() as conn:
-            return [
-                tuple(row)
-                for row in conn.execute(
-                    text(
-                        "SELECT a.protein_accession, a.evidence_code, a.evidence_channel, "
-                        "CASE WHEN m.accession IS NOT NULL THEN evidence_channel_of("
-                        "p.channel_table_sha256, a.evidence_code, a.db_reference, a.with_from, "
-                        "m.superset) END "
-                        "FROM protein_go_annotation a JOIN cut_photo p "
-                        "ON p.annotation_set_id = a.annotation_set_id "
-                        "LEFT JOIN cut_photo_member m "
-                        "ON m.photo_id = p.id AND m.accession = a.protein_accession "
-                        "WHERE p.id = :photo ORDER BY a.id"
-                    ),
-                    {"photo": photo},
-                )
-            ]
-    finally:
-        engine.dispose()
-
-
-def _schema(url: str) -> tuple[set[str], set[str], set[str]]:
+def _schema(url: str) -> dict[str, Any]:
+    """The revision's columns, index and check as the database holds them, and the rows."""
     engine = create_engine(url, future=True)
     try:
         inspector = sa.inspect(engine)
-        columns = {c["name"] for c in inspector.get_columns("protein_go_annotation")}
-        indexes = {i["name"] for i in inspector.get_indexes("protein_go_annotation")}
-        checks = {c["name"] for c in inspector.get_check_constraints("protein_go_annotation")}
-        return columns, indexes, checks
+        with engine.connect() as conn:
+            check = conn.execute(
+                text(
+                    "SELECT convalidated FROM pg_constraint "
+                    "WHERE conname = 'ck_pga_evidence_channel'"
+                )
+            ).scalar_one_or_none()
+            rows = conn.execute(text("SELECT count(*) FROM protein_go_annotation")).scalar_one()
+            stored = 0
+            if "evidence_channel" in {
+                c["name"] for c in inspector.get_columns("protein_go_annotation")
+            }:
+                stored = conn.execute(
+                    text("SELECT count(evidence_channel) FROM protein_go_annotation")
+                ).scalar_one()
+        return {
+            "annotation": {c["name"] for c in inspector.get_columns("protein_go_annotation")},
+            "photo": {c["name"] for c in inspector.get_columns("cut_photo")},
+            "indexes": {i["name"] for i in inspector.get_indexes("protein_go_annotation")},
+            "check validated": check,
+            "rows": rows,
+            "rows with a channel": stored,
+        }
     finally:
         engine.dispose()
 
 
 @pytest.mark.integration
-def test_the_revision_backfills_a_loaded_photo_and_downgrades(
+def test_the_revision_adds_the_schema_and_touches_no_row(
     alembic_config: Any,  # noqa: F811
     fresh_database: str,  # noqa: F811
 ) -> None:
     from alembic import command
 
     migration = _migration()
-    command.upgrade(alembic_config, migration.down_revision)
-    assert "evidence_channel" not in _schema(fresh_database)[0]
-    photo = _photo_loaded_before_the_column(fresh_database)
-
+    # Written through the models, which name the revision's columns, then taken back to
+    # the store as it was before the revision: the photo and its rows, no column.
     command.upgrade(alembic_config, migration.revision)
+    _photo_with_every_key(fresh_database)
+    command.downgrade(alembic_config, migration.down_revision)
+    before = _schema(fresh_database)
+    assert not _ADDED["cut_photo"] & before["photo"] and before["rows"] == 2 * len(_KEYS)
 
-    columns, indexes, checks = _schema(fresh_database)
-    assert "evidence_channel" in columns
-    assert "ix_pga_set_evidence_channel" in indexes
-    assert "ck_pga_evidence_channel" in checks
-    rows = _stored_and_computed(fresh_database, photo)
-    assert len(rows) == 2 * len(_KEYS) + 1
-    assert all(stored == computed for _a, _code, stored, computed in rows)
-    assert {stored for a, _code, stored, _computed in rows if a == "X1"} == {None}
-    assert {stored for _a, _code, stored, _computed in rows} - {None} == set(CHANNELS)
+    started = time.monotonic()
+    command.upgrade(alembic_config, migration.revision)
+    upgraded_in = time.monotonic() - started
+
+    schema = _schema(fresh_database)
+    assert _ADDED["protein_go_annotation"] <= schema["annotation"]
+    assert _ADDED["cut_photo"] <= schema["photo"]
+    assert schema["check validated"] is False, "added NOT VALID: no row is scanned"
+    assert "ix_pga_set_evidence_channel" not in schema["indexes"], "built by the operation"
+    assert schema["rows"] == 2 * len(_KEYS) and schema["rows with a channel"] == 0
+    assert upgraded_in < 30, "four statements on the catalog, no row read or written"
 
     command.downgrade(alembic_config, migration.down_revision)
-    columns, indexes, checks = _schema(fresh_database)
-    assert "evidence_channel" not in columns
-    assert "ix_pga_set_evidence_channel" not in indexes
-    assert "ck_pga_evidence_channel" not in checks
+    schema = _schema(fresh_database)
+    assert not _ADDED["protein_go_annotation"] & schema["annotation"]
+    assert not _ADDED["cut_photo"] & schema["photo"]
+    assert schema["check validated"] is None
 
     command.upgrade(alembic_config, migration.revision)
-    assert _stored_and_computed(fresh_database, photo) == rows
+    assert _schema(fresh_database)["check validated"] is False
