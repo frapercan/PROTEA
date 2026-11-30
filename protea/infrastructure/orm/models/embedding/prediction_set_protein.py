@@ -10,6 +10,7 @@ set of 1.8 million candidate pairs.
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
@@ -22,6 +23,7 @@ class PredictionSetProtein(Base):
     """A protein's terms in one set, and its closest neighbour's distance."""
 
     __tablename__ = "prediction_set_protein"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
 
     prediction_set_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

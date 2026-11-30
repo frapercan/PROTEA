@@ -21,6 +21,7 @@ prediction file written from either form is the same to the last digit.
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String
 from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, UUID
@@ -47,6 +48,7 @@ class PredictionScore(Base):
     """
 
     __tablename__ = "prediction_score"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
     __table_args__ = (
         CheckConstraint(ALIGNED_CHECK, name="ck_prediction_score_aligned"),
         CheckConstraint(NOT_EMPTY_CHECK, name="ck_prediction_score_not_empty"),
