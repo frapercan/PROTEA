@@ -23,8 +23,8 @@ the efficiency review that produced most of these measurements.
      - :doc:`retrieval`
    * - The cut's forward pass collapses for proteins of 1,000 to 4,000 residues
      - 13.7 % of the residues, 37.6 % of the cut time so far
-     - Decided: one B200 job comparing 40 and 120 GB chunks; a larger budget
-       for future cuts only if the tables match; decision bits later
+     - Done: 120 GB chunks for future cuts, the same tables as 40 GB on the six
+       trough slices and twice their rate (job 3882907); decision bits later
      - :doc:`lexicon_decoder`
    * - The evaluations copy their inputs into the artifact store
      - 49.45 of 51.07 GB under ``eval_artifacts``

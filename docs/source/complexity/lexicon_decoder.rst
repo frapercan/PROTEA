@@ -29,7 +29,7 @@ most 300,000 padded residues and 512 sequences, then for each batch:
 1. the **candidate filter** scores every (protein, theme) pair and keeps, per
    protein, the themes worth a state budget;
 2. the proteins are split into **chunks** whose stored states fit a memory
-   budget (40 GB for the cut, 24 GB for the mass), fewest states first;
+   budget (120 GB for the cut, 24 GB for the mass), fewest states first;
 3. one **Triton program per protein** runs the dynamic programming of the chunk;
 4. the host reads the results back and writes the segments or the shares.
 
@@ -124,9 +124,10 @@ the cost is about ``O(L^2)`` per protein until the per-protein cap binds:
 
 Above roughly 1,600 to 2,200 residues (inferred from the states per residue),
 every protein costs the same 5e8 state-steps. Memory is ``12 x L x S`` bytes of
-stored alphas per protein, at most 6 GB at the cap, so a 40 GB chunk holds only
-six such proteins. With one program per protein, a chunk of six proteins keeps
-six of the B200's streaming multiprocessors busy out of about 150.
+stored alphas per protein, at most 6 GB at the cap, so a 120 GB chunk holds
+twenty such proteins (a 40 GB one held six). With one program per protein, a
+chunk of twenty proteins keeps twenty of the B200's streaming multiprocessors busy
+out of about 150.
 
 **Measured.** The cut of the UniRef50 2022_03 sample with ``lexico-93k``
 (53,625,855 sequences, 15,195,930,036 residues in 1,808 shards; B200; code
@@ -216,27 +217,52 @@ The cap is also a method bound: a very long protein keeps only its best
 **Determinism.** At a fixed budget and card the cut is byte-identical twice
 (jobs 3872903 and 3872961). Larger batch budgets (1,024, 2,048 and 4,096
 sequences) changed the table's sha256 on all eight pilot slices while every
-segment count stayed equal (job 3872903). The probable cause, not yet verified,
-is that Triton compiles a different variant when an integer argument such as
-``S`` is divisible by 16, so the delete chain's scan adds in another order and
-rare ties flip. The decoder's docstring says a protein's result does not depend
-on its batch; until that is fixed, the budget is part of a cut's identity and is
-recorded in every run record.
+segment count stayed equal (job 3872903), and 120 GB chunks did the same against
+40 GB on six (job 3877419). The cause, measured on the desktop card on 2026-11-30
+with ``lexico-93k``: Triton compiled the forward once per divisibility by 16 of
+its integer arguments, eight of which are multiples of the chunk's width ``S``,
+and the variants laid the 2,048-state tile out with one (odd ``S``), four (other
+even ``S``) or eight (``S`` a multiple of 16) neighbouring states per thread. The
+delete chain's scan adds the delete transitions in the order of that layout: one
+protein of 879 residues and 109,293 states, its tables only widened, kept every
+alpha at odd widths and changed 8.7 to 10.4 million delete alphas by one float32
+step at the others, from the first residue on. Over 300 sequences of the UniRef50
+sample cut under three budgets, 13 best-path scores moved by one or two steps,
+each in a protein whose chunk width changed class, and no segment or column
+moved.
+
+Every chunk's width is now 16 k + 2 (``candidates.chunk_width``) and the stride of
+its longest protein is not specialised, so each pass compiles once, with four
+states per thread: the same 300 sequences write the same bytes under the three
+budgets, and half of them are cut in 79 seconds against 87 before (twice each,
+interleaved). Against the code before, 25 to 28 of the 300 best-path scores move
+by up to four steps and no path does; on the B200, one trough slice of 1,117
+sequences lost two of its 10,651 segments (job 3882907 against job 3877419). So a
+cut finishes with the code it started with, and the budget stays in every run
+record. On the B200 (job 3882907, code ``da5c1d7``) the six trough slices of job
+3877419 wrote the same tables at 40 and 120 GB.
 
 **Levers.**
 
-- *Larger chunks on the B200* (exact if the bytes hold). The default budget
-  peaked at 43 GB on a card with 179 GiB; chunks of 120 to 150 GB would hold
-  three to four times more of the long proteins (estimate: two to four times
-  faster in the band). On 2026-11-30 the author decided one B200 job comparing
-  40 and 120 GB chunks on pilot and long-sequence shards, and a larger budget
-  only for future cuts, if the tables match; the running cuts keep theirs.
+- *Larger chunks on the B200* (done, exact). The budget of 40 GB peaked at 43 GB
+  on a card with 179 GiB. On 2026-11-30 the author decided a larger budget for
+  future cuts if one B200 job found the same tables, and job 3882907 did: the six
+  trough slices took 291 seconds at 120 GB against 585 at 40 (39,809 residues per
+  second against 19,819; 1.02 and 1.04 times faster at 241 and 438 residues, 1.87
+  to 2.23 at 1,201 to 3,254; 125 GB at the peak). The cut's default is 120 GB; the
+  running cuts keep theirs.
 - *Decision bits instead of stored alphas* (exact if the tie rules are kept):
   the forward stores which predecessor won, about half a byte per state and
   residue instead of 12, and the traceback follows the bits: 24 times more
   proteins per chunk. Gated on byte parity with the current kernel.
-- *Pad ``S`` to a multiple of 16*, so the compiled variant, and with it the bytes,
-  no longer depends on the batch.
+- *The width's remainder on the B200* (exact). Any fixed remainder modulo 16
+  keeps the bytes. On the desktop card the four-states-per-thread layout that 2
+  gives is the fastest: one chunk of six proteins of 438 residues took 0.154
+  seconds, against 0.193 with every shape argument unspecialised (one state per
+  thread) and 0.212 at a multiple of 16 (eight). On the B200 the remainder 2 cut
+  the six trough slices 5 % faster at 40 GB and 6 % at 120 than the code before
+  (584.5 and 291.0 seconds against 614.2 and 308.2, jobs 3882907 and 3877419); the
+  remainder 0 was not timed there.
 
 The theme mass: forward in the sum semiring and match counts
 ------------------------------------------------------------
@@ -244,13 +270,15 @@ The theme mass: forward in the sum semiring and match counts
 **Approach.** The same candidates, under a budget of four states per residue.
 The forward pass runs in the sum semiring and stores the match alphas; the
 backward pass keeps only the betas and each match state's expected count. The
-counts are summed by theme on the card (``scatter_add_``), divided by the length
-and stored sparse: the themes present and their shares in half precision.
+counts are added over the letters on the card in letter order, copied to the host
+and summed per candidate in a fixed order (a candidate's states are contiguous:
+``numpy.add.reduceat``), then divided by the length and stored sparse: the themes
+present and their shares in half precision.
 
 **Cost model.** The filter's ``O(R x Lambda)``, plus ``O(L x min(4 L, 5e8 / L))``
 per protein for the dynamic programming. The chunk budget counts 8 bytes per
-state and residue. Each protein's 32,768 sums are copied to the host and
-sparsified.
+state and residue. Each protein's state counts (at most ``4 L``) are copied to
+the host and summed per candidate.
 
 **Measured.** Over the photos' bank (2,523,987 sequences, 1,402,305,064
 residues; B200; the mass shard records): 3.59 hours for ``lexico-93k`` and 3.64
@@ -262,9 +290,11 @@ on the desktop card, 279 of 300 rows are identical and none differs by more than
 
 **Limits and levers.** The filter bounds the mass up to about 2,000 residues;
 above 4,096 the sum-semiring pass dominates, one program per protein. The sums
-per theme are atomic additions, whose order can change between runs; a
-deterministic segmented sum (each candidate's states are contiguous) would make
-the mass reproducible to the byte. Nothing reads the mass yet (ADR-D63).
+per theme were atomic additions after a torch sum over the letters, whose order
+could change between chunks and runs: on the desktop card, 1 of the 300 sample
+proteins changed its shares between two budgets. Summed in a fixed order, the
+three budgets write the same bytes, in the same time (56.4 seconds for the three,
+before and after). Nothing reads the mass yet (ADR-D63).
 
 Host work between kernels
 -------------------------
