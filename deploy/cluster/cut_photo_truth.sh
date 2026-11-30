@@ -9,7 +9,9 @@
 # Reads the GOA file and the paired Swiss-Prot archive fetch_source.sh downloaded on the
 # login node (SRC_DIR). The GOA file must hash to GOA_SHA256 before a line of it is read.
 # The superset table and its record go to MEASURED_DIR; the photo to OUT. The manifest
-# says complete or refused (the build exits 3 when refused).
+# says complete or refused, and the log names which. The job logs CUT_PHOTO_BUILT only
+# when every pass exited 0 and the manifest reads complete; otherwise it exits with the
+# first failing pass's code (3 when the manifest is refused, 1 when it cannot be read).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -37,6 +39,19 @@ got=$(sha256sum "$GOA" | cut -d' ' -f1)
 log "GOA sha256 ok"
 mkdir -p "$MEAS" "$OUT"
 build() { "$PY" -m protea.core.cut_photo.build "$@"; }
+# The manifest pass's outcome in words: the status its manifest records (complete, measurement
+# or refused), read only when the pass exited 0 or 3, which it does once it has written the
+# manifest, so a manifest left by an earlier run is never read; "failed" otherwise, and when
+# the manifest cannot be read or records another status.
+manifest_status() {  # EXIT MANIFEST
+  local status=failed
+  case $1 in
+    0|3) status=$("$PY" -I -c \
+           'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' \
+           "$2" 2>/dev/null) || status=failed ;;
+  esac
+  case $status in complete|measurement|refused) echo "$status" ;; *) echo failed ;; esac
+}
 at_cut=(--cut-release "$CUT" --cut-date "$CUT_DATE" --out "$OUT")
 goa_file=(--source-url "$GOA_URL" --source-sha256 "$GOA_SHA")
 log "start truth-only photo, cut $CUT, code $REV on $(hostname)"
@@ -56,6 +71,10 @@ log "sequences pass in $(( $(date +%s) - t )) s"
 set +e
 build manifest --out "$OUT" --revision "$REV"; rc=$?
 set -e
-log "manifest exit $rc (0 complete, 3 refused); sha256 $(sha256sum "$OUT/photo.json" | cut -d' ' -f1)"
+status=$(manifest_status "$rc" "$OUT/photo.json")
+log "manifest exit $rc ($status); sha256 $(sha256sum "$OUT/photo.json" | cut -d' ' -f1)"
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+[ "$rc" -eq 0 ] || exit "$rc"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+case $status in refused) exit 3 ;; failed) exit 1 ;; esac
 log "CUT_PHOTO_BUILT $OUT"

@@ -60,6 +60,19 @@ Rules the scripts assume
 - **The mark is checked twice.** The scripts refuse a GOA release after 227 and a
   UniProt release from 2025_04 on before touching a byte, and the tools refuse them
   again (``protea.core.source_guards``).
+- **A success line means every pass exited 0.** A job ends its log with its success
+  line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
+  ``SEGMENT_FAMILIES_DONE``) only then, and only when its manifest says ``complete``
+  (or ``measurement`` for a sample); otherwise it exits with the first failing pass's
+  code, 3 for a refused manifest, so neither Slurm nor a reader of the log takes a
+  refused build as built. The line that reports the manifest pass gives the pass's
+  exit and one status word, for example ``manifest exit 3 (refused)``: ``complete``,
+  ``measurement`` or ``refused`` as the manifest records it, read only when the pass
+  exited 0 or 3, or ``failed`` when it exited otherwise or left no manifest with one
+  of those statuses (a pass that exited 0 then fails the job with 1). The embedding
+  bank's passes that write no manifest say ``done`` or ``stopped for time``.
+  ``tests/test_cluster_job_exits.py`` runs each job with stand-in passes and checks
+  all of this.
 
 Before you start
 ----------------
@@ -120,9 +133,10 @@ Steps
    release publishes TrEMBL only as this flat file) and keeps the entries of the
    members outside Swiss-Prot (``unreviewed_sequences.parquet``); it writes the md5
    of that stream beside the photo, and the manifest refuses the photo unless it is
-   the published one. The log
-   ends with ``manifest exit 0`` (complete) or ``3`` (refused) and the sha256 of
-   ``photo.json``.
+   the published one. The log gives the manifest pass's exit with the photo's status,
+   ``manifest exit 0 (complete)`` or ``manifest exit 3 (refused)``, and the sha256 of
+   ``photo.json``; it ends with ``CUT_PHOTO_BUILT <photo>`` only for a complete photo,
+   and a refused one exits 3.
 
    A cut that only ends a window (205, the end of 177->205) is built **truth-only**
    instead, in one job that also measures its superset and reads neither UniRef nor
