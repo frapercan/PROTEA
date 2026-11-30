@@ -385,6 +385,17 @@ Data model
    ``run_cafa_evaluation``. Multiple ``EvaluationResult`` rows can exist per
    ``EvaluationSet``, one per (prediction\_set, run).
 
+   Each result carries the leakage role of ADR-D40: ``select`` (it may feed a
+   selection), ``test`` (a report-once measurement) or ``probe`` (exploratory).
+   A request that names none takes it from the window's role: ``training``,
+   ``validation`` and ``valid`` give ``select``; ``test`` and ``held_out_test``
+   give ``test``. A result on a ``held_out_test`` window is always ``test``, and
+   a request for another role is refused before anything is scored. A ``test``
+   result feeds no fit and no selection: ``declare_operating_threshold`` refuses
+   it, and so does a ``compare_paired_panels`` whose ladder declaration has an
+   adoption role. A comparison that decides nothing reads it, which is how the
+   held-out test is reported.
+
 See :doc:`../reference/infrastructure` for the full ORM schema.
 
 Benchmark: PROTEA vs external tools

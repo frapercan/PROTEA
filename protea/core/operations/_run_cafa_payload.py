@@ -210,7 +210,8 @@ class RunCafaEvaluationPayload(ProteaPayload, frozen=True):
             "held-out measurement), or 'probe' (exploratory, must not feed "
             "selection). When None it is derived from the EvaluationSet "
             "window_role ('training', 'validation' and 'valid' -> 'select'; "
-            "'test' -> 'test')."
+            "'test' and 'held_out_test' -> 'test'). A held_out_test window's "
+            "results are 'test' whatever is asked: another value is refused."
         ),
     )
     arms_enabled: dict[str, bool] | None = Field(
