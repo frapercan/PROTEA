@@ -15,7 +15,9 @@ which must be a window of LAFA's frame:
 3. The same vector for every target: the window's declared target set when it has
    one, otherwise the proteins its truth scores. The rows are compact
    (``prediction_score``, one per target) and every term id is checked against the
-   window's t0 snapshot before one is written.
+   window's t0 snapshot before one is written. They are the rows of
+   :func:`protea.core.method_runtime.term_frequency.vector_rows`, the one apply the
+   runtime image's ``predict`` also calls on the count table a bundle holds (ADR-D70).
 4. The count table behind the vector (every counted term, its proteins, its
    aspect's denominator and its score) goes to the store as the set's
    ``evidence_artifact``; what was counted and written is its ``written_counts``.
@@ -41,6 +43,7 @@ from protea.core._lafa_frame_data import load_end_ontology
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.evaluation import _EXP_CODES
+from protea.core.method_runtime.term_frequency import vector_rows
 from protea.core.method_write import (
     SetContext,
     artifact_store,
@@ -328,7 +331,7 @@ class RunTermFrequencyOperation:
     ) -> OperationResult:
         eset, photo, method, counted, targets, declared = run
         ids = pivot_ids(session, eset, counted.scores, TermFrequencyRefused)
-        vector = [(ids[term], score) for term, score in sorted(counted.scores.items())]
+        terms = len(counted.scores)
         evidence = store_evidence(
             artifact_store(),
             evidence_table(counted, p),
@@ -337,8 +340,8 @@ class RunTermFrequencyOperation:
         )
         written_counts = {
             "targets": len(targets),
-            "terms": len(vector),
-            "rows": len(targets) * len(vector),
+            "terms": terms,
+            "rows": len(targets) * terms,
             "denominators": counted.denominators,
             **counted.record,
         }
@@ -348,10 +351,10 @@ class RunTermFrequencyOperation:
             SetContext(
                 annotation_set_id=photo.annotation_set_id,
                 ontology_snapshot_id=eset.pivot_snapshot_id,
-                limit_per_entry=max(len(vector), 1),
+                limit_per_entry=max(terms, 1),
                 description=(
                     f"Term frequency ({p.variant}) over the {p.population} population at cut "
-                    f"{photo.cut_release}: {len(vector):,} terms, the same vector for each of the "
+                    f"{photo.cut_release}: {terms:,} terms, the same vector for each of the "
                     f"{len(targets):,} targets of window {eset.id}."
                 ),
                 meta={
@@ -363,15 +366,14 @@ class RunTermFrequencyOperation:
                 **population_spelling(targets, declared),
             ),
         )
-        written = copy_scores(
-            session, pset, ((target, term, score) for target in targets for term, score in vector)
-        )
+        rows = vector_rows(counted.scores, counted.aspect_of, targets)
+        written = copy_scores(session, pset, ((t, ids[go_id], s) for t, go_id, _, s in rows))
         result = {
             "prediction_set_id": str(pset.id),
             "method_id": str(method.id),
             "method": method.short_name,
             "rows": written,
-            "terms": len(vector),
+            "terms": terms,
             "targets": len(targets),
             "evidence_artifact": evidence,
         }

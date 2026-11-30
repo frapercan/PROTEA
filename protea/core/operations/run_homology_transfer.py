@@ -40,8 +40,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections import ChainMap, Counter
-from collections.abc import Iterator, Mapping
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -57,11 +56,13 @@ from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPaylo
 from protea.core.homology import transfer
 from protea.core.homology.transfer import (
     Denominator,
-    Hit,
+    Gathered,
     Identity,
     Multiplicity,
     Rule,
     TransferRule,
+    rule_code,
+    score_all,
 )
 from protea.core.method_write import (
     SetContext,
@@ -75,7 +76,6 @@ from protea.core.method_write import (
 )
 from protea.core.operations._donor_admission import donor_set_refusal
 from protea.core.operations._homology_transfer_inputs import (
-    DonorRows,
     donor_states,
     donors_by_md5,
     self_bits,
@@ -203,27 +203,9 @@ def resolve(session: Session, p: RunHomologyTransferPayload) -> Sources:
 
 
 def method_code(p: RunHomologyTransferPayload) -> str:
-    """The method's code: the rule, then each variant that departs from the rule's reference.
-
-    The references are those of the literature: local identity for the top hit,
-    global for S2, the any-aspect denominator, no cap, multiplicity by accession.
-    """
-    rule = {
-        "top_hit_identity": "top-hit",
-        "bitscore_vote": "bits",
-        "bitscore_identity_vote": "bits-identity",
-    }
-    reference = "local" if p.rule == "top_hit_identity" else "global"
-    parts = ["homology", rule[p.rule]]
-    if p.identity is not None and p.identity != reference:
-        parts.append(p.identity)
-    if p.denominator == "same_aspect":
-        parts.append("same-aspect")
-    if p.hit_cap is not None:
-        parts.append(f"top-{p.hit_cap}")
-    if p.multiplicity == "sequence":
-        parts.append("by-sequence")
-    return "-".join(parts)
+    """The method's code: the rule, then each variant that departs from the rule's reference
+    (:func:`protea.core.homology.transfer.rule_code`)."""
+    return rule_code(p.rule_of())
 
 
 def method_spec(src: Sources, p: RunHomologyTransferPayload) -> MethodSpec:
@@ -283,20 +265,6 @@ def _scratch_root() -> Path:
     return root
 
 
-@dataclass(frozen=True)
-class Gathered:
-    """What the cut says about the targets: sequences, hits, donors, states and self scores."""
-
-    targets: list[str]
-    md5_of: dict[str, str]
-    hits: dict[str, list[Hit]]
-    donors: dict[str, list[str]]
-    states: DonorRows
-    #: The target sequences' self scores; None for a rule that reads no bit score.
-    self_bits: dict[str, float] | None
-    lengths: dict[str, int]
-
-
 def gather(
     session: Session, src: Sources, p: RunHomologyTransferPayload, targets: list[str]
 ) -> Gathered:
@@ -318,44 +286,6 @@ def gather(
     scores = self_bits(artifact_store(), src.scores, set(md5_of.values())) if src.scores else None
     lengths = sequence_lengths(session, wanted) if p.identity == "global" else {}
     return Gathered(targets, md5_of, hits, donors, states, scores, lengths)
-
-
-def target_hits(data: Gathered, md5: str, rule: TransferRule) -> list[Hit]:
-    """A target sequence's hits of the table and its twin hit, with global identity when read."""
-    found = data.hits.get(md5, [])
-    if rule.identity == "global":
-        qlen = data.lengths[md5]
-        found = [
-            h._replace(
-                global_identity=transfer.global_identity(
-                    h.fident, h.alnlen, qlen, data.lengths[h.md5]
-                )
-            )
-            for h in found
-        ]
-    self_score = (data.self_bits or {}).get(md5)
-    return [*found, transfer.twin_hit(md5, self_score, data.lengths.get(md5))]
-
-
-def donors_for(data: Gathered, accession: str, self_exclusion: str) -> Mapping[str, list[str]]:
-    """The donors each hit sequence may name for this target: its own accession out, and its
-    twins with it under ``sequence`` exclusion."""
-    md5 = data.md5_of[accession]
-    twins = [a for a in data.donors.get(md5, []) if a != accession]
-    return ChainMap({md5: twins if self_exclusion == "accession" else []}, data.donors)
-
-
-def score_all(
-    data: Gathered, rule: TransferRule, self_exclusion: str
-) -> Iterator[tuple[str, transfer.Voters, list[transfer.ScoredTerm]]]:
-    """Each target with a sequence: its voters and its scored terms."""
-    for accession in data.targets:
-        if accession not in data.md5_of:
-            continue
-        hits = target_hits(data, data.md5_of[accession], rule)
-        donors = donors_for(data, accession, self_exclusion)
-        voters = transfer.voters_of(hits, donors, data.states.terms, rule)
-        yield accession, voters, transfer.score_target(voters.voters, data.states.aspects, rule)
 
 
 class RunHomologyTransferOperation:

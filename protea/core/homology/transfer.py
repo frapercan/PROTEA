@@ -34,12 +34,19 @@ Their variants:
 A voter's terms are its donor state at t0, closed and with its NOT terms out, so a
 target's scores are consistent with the ontology by construction: a term never
 scores below a descendant it implies.
+
+THE APPLY. :func:`score_all` scores every target of what a run gathered at the cut
+(:class:`Gathered`: the targets' sequences, the hits, the donors behind each sequence,
+their states, the self scores and the lengths). It is the one apply of rungs 2a and 2b:
+``run_homology_transfer`` calls it on what it reads from the store, and the runtime
+image's ``predict`` on what a bundle holds
+(:mod:`protea.core.method_runtime.homology_transfer`).
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections import ChainMap, defaultdict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -99,6 +106,33 @@ class TransferRule:
     @property
     def is_vote(self) -> bool:
         return self.rule in READS_BITS
+
+
+#: Each rule's word in a method code.
+_RULE_WORDS: Mapping[str, str] = {
+    "top_hit_identity": "top-hit",
+    "bitscore_vote": "bits",
+    "bitscore_identity_vote": "bits-identity",
+}
+
+
+def rule_code(rule: TransferRule) -> str:
+    """The method code of a rule: the rule, then each variant that departs from its reference.
+
+    The references are those of the literature: local identity for the top hit,
+    global for S2, the any-aspect denominator, no cap, multiplicity by accession.
+    """
+    reference = "local" if rule.rule == "top_hit_identity" else "global"
+    parts = ["homology", _RULE_WORDS[rule.rule]]
+    if rule.identity is not None and rule.identity != reference:
+        parts.append(rule.identity)
+    if rule.denominator == "same_aspect":
+        parts.append("same-aspect")
+    if rule.hit_cap is not None:
+        parts.append(f"top-{rule.hit_cap}")
+    if rule.multiplicity == "sequence":
+        parts.append("by-sequence")
+    return "-".join(parts)
 
 
 class Hit(NamedTuple):
@@ -318,12 +352,77 @@ def score_target(
     return out
 
 
+class DonorRows(NamedTuple):
+    """Each donor's state as term indices, roots out, with every index's GO id and aspect."""
+
+    terms: dict[str, frozenset[int]]
+    go_ids: list[str]
+    aspects: list[str]
+
+
+@dataclass(frozen=True)
+class Gathered:
+    """What the cut says about the targets: sequences, hits, donors, states and self scores."""
+
+    targets: list[str]
+    md5_of: dict[str, str]
+    hits: dict[str, list[Hit]]
+    donors: dict[str, list[str]]
+    states: DonorRows
+    #: The target sequences' self scores; None for a rule that reads no bit score.
+    self_bits: dict[str, float] | None
+    lengths: dict[str, int]
+
+
+def target_hits(data: Gathered, md5: str, rule: TransferRule) -> list[Hit]:
+    """A target sequence's hits of the table and its twin hit, with global identity when read."""
+    found = data.hits.get(md5, [])
+    if rule.identity == "global":
+        qlen = data.lengths[md5]
+        found = [
+            h._replace(
+                global_identity=global_identity(h.fident, h.alnlen, qlen, data.lengths[h.md5])
+            )
+            for h in found
+        ]
+    self_score = (data.self_bits or {}).get(md5)
+    return [*found, twin_hit(md5, self_score, data.lengths.get(md5))]
+
+
+def donors_for(data: Gathered, accession: str, self_exclusion: str) -> Mapping[str, list[str]]:
+    """The donors each hit sequence may name for this target: its own accession out, and its
+    twins with it under ``sequence`` exclusion."""
+    md5 = data.md5_of[accession]
+    twins = [a for a in data.donors.get(md5, []) if a != accession]
+    return ChainMap({md5: twins if self_exclusion == "accession" else []}, data.donors)
+
+
+def score_all(
+    data: Gathered, rule: TransferRule, self_exclusion: str
+) -> Iterator[tuple[str, Voters, list[ScoredTerm]]]:
+    """Each target with a sequence, in order: its voters and its scored terms.
+
+    The apply of rungs 2a and 2b (the module docstring): a target's scores read its
+    own sequence's hits, donors and states only, so a subset of the targets scores as
+    the whole set restricted to it.
+    """
+    for accession in data.targets:
+        if accession not in data.md5_of:
+            continue
+        hits = target_hits(data, data.md5_of[accession], rule)
+        donors = donors_for(data, accession, self_exclusion)
+        voters = voters_of(hits, donors, data.states.terms, rule)
+        yield accession, voters, score_target(voters.voters, data.states.aspects, rule)
+
+
 __all__ = [
     "HIT_COLUMNS",
     "READS_BITS",
     "READS_IDENTITY",
     "RULES",
     "Denominator",
+    "DonorRows",
+    "Gathered",
     "Hit",
     "Identity",
     "Multiplicity",
@@ -333,9 +432,13 @@ __all__ = [
     "TransferRule",
     "Voter",
     "Voters",
+    "donors_for",
     "global_identity",
     "read_hits",
+    "rule_code",
+    "score_all",
     "score_target",
+    "target_hits",
     "total_weight",
     "twin_hit",
     "voters_of",
