@@ -1,7 +1,11 @@
 ADR-D22: Thesis as a concise research diary
 =============================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted. On 2026-11-20 the author
+         asked to take history out of the main paths and keep what can be
+         checked, with a thesis that need not be long and may carry
+         supplementary material; a chapter that retells the journey no
+         longer fits.
 :Date: 2026-05-05
 :Phase: F-THESIS
 

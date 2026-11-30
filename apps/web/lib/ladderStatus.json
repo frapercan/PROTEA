@@ -1,0 +1,47 @@
+{
+  "_about": "Where each rung of the literature ladder stands, as the front page shows it. Update it with the stage or the pull request that moves a rung, and move asOf with it. A rung's concept, position and family are the semantic model's (frapercan/protein-function-prediction-semantic-model, the version below); its words live in the message catalogues under ladder.rungs. builtBy lists the pull requests on develop that built the rung's method; an empty list means not built yet. toy and corpus are not_started, running or read; a toy reading decides nothing (ADR-D67, decision 14).",
+  "asOf": "2026-11-30",
+  "semanticModelVersion": "0.2.5",
+  "toyReading": {
+    "stage": "S4",
+    "firstRung": "0",
+    "lastRung": "2b",
+    "arms": 19,
+    "windows": 4,
+    "cells": 9,
+    "readings": 684,
+    "targetsPerWindow": 2100,
+    "revision": "7c2286782268970bc07aceb6e705780be0d049dd",
+    "reproducedFrom": "3877a26704996545951ecd5873224dfe17c67e39",
+    "largestOracleDifference": "2.8e-8",
+    "notRuleDeviationPairs": {
+      "fewest": 7,
+      "most": 53
+    },
+    "pairsPerWindow": {
+      "fewest": 125000,
+      "most": 132000
+    },
+    "runningStage": "S5",
+    "runningFirstRung": "3",
+    "runningLastRung": "6b"
+  },
+  "rungs": [
+    {"concept": "term_frequency", "position": "0", "family": "explainable-units", "builtBy": [1320], "toy": {"state": "read", "stage": "S4"}, "corpus": {"state": "not_started"}},
+    {"concept": "own_annotations", "position": "1", "family": "explainable-units", "builtBy": [1232, 1320], "toy": {"state": "read", "stage": "S4"}, "corpus": {"state": "not_started"}},
+    {"concept": "top_hit_identity", "position": "2a", "family": "explainable-units", "builtBy": [1320], "toy": {"state": "read", "stage": "S4"}, "corpus": {"state": "not_started"}},
+    {"concept": "homology_vote", "position": "2b", "family": "explainable-units", "builtBy": [1320, 1323], "toy": {"state": "read", "stage": "S4"}, "corpus": {"state": "not_started"}},
+    {"concept": "nearest_neighbour", "position": "3", "family": "embedding-reranker", "builtBy": [1292, 1316], "toy": {"state": "running", "stage": "S5"}, "corpus": {"state": "not_started"}},
+    {"concept": "neighbourhood_vote", "position": "4", "family": "embedding-reranker", "builtBy": [1311], "toy": {"state": "running", "stage": "S5"}, "corpus": {"state": "not_started"}},
+    {"concept": "reading_of_an_arm", "position": "5", "family": null, "builtBy": [1318], "toy": {"state": "running", "stage": "S5"}, "corpus": {"state": "not_started"}},
+    {"concept": "search_space_transform", "position": "6", "family": "embedding-reranker", "builtBy": [1312, 1319], "toy": {"state": "running", "stage": "S5"}, "corpus": {"state": "not_started"}},
+    {"concept": "recipe_across_language_models", "position": "6b", "family": "embedding-reranker", "builtBy": [1220, 1316], "toy": {"state": "running", "stage": "S5"}, "corpus": {"state": "not_started"}},
+    {"concept": "regime_calibration", "position": "7", "family": "embedding-reranker", "builtBy": [1324], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "calibrated_maximum", "position": "8", "family": "embedding-reranker", "builtBy": [1324], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "own_annotation_ranker", "position": "9", "family": "explainable-units", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "supervised_head", "position": "10", "family": "embedding-reranker", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "reranker_over_sources", "position": "11a", "family": "embedding-reranker", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "count_map", "position": "12a", "family": "explainable-units", "builtBy": [1225, 1317], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "segment_encoder", "position": "12b", "family": "world-model", "builtBy": [1317], "toy": {"state": "not_started", "note": "pretraining"}, "corpus": {"state": "not_started"}}
+  ]
+}

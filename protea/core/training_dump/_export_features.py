@@ -188,7 +188,7 @@ def apply_export_parity_features(
         records = _union_classifier_candidates(session, valid_accessions, records, classifier_union)
     if flags.self_prior:
         _zero_baseline_family(records, FEATURE_FAMILIES["self_prior"])
-        apply_self_prior(op, session, t0_annotation_set_id, valid_accessions, records, _noop_emit)
+        apply_self_prior(op, session, t0_annotation_set_id, valid_accessions, records)
     if flags.association:
         _zero_baseline_family(records, FEATURE_FAMILIES["association"])
         apply_association(op, session, t0_annotation_set_id, valid_accessions, records, _noop_emit)

@@ -198,7 +198,7 @@ def test_cross_snapshot_self_prior_fires_via_go_id_string() -> None:
         "_load_go_id_and_aspect",
         return_value=({510: "GO:0000010", 99: "GO:0000010"}, {"GO:0000010": "F"}),
     ):
-        pkp.apply_self_prior(op, MagicMock(), _SET_ID, ["Q1"], preds, lambda *_a, **_k: None)
+        pkp.apply_self_prior(op, MagicMock(), _SET_ID, ["Q1"], preds)
     assert preds[0]["self_prior_score"] == 1.0  # bridged by the go_id string
 
 
@@ -298,7 +298,7 @@ def test_parity_self_prior_matches_predict_producer() -> None:
     op = MagicMock()
     op._load_annotations_for.return_value = _NONEXP_ANN
     with patch.object(pkp, "_load_go_id_and_aspect", return_value=(_GO_ID_BY_INT, _ASPECT_BY_GO)):
-        pkp.apply_self_prior(op, MagicMock(), _SET_ID, ["Q1"], oracle, lambda *_a, **_k: None)
+        pkp.apply_self_prior(op, MagicMock(), _SET_ID, ["Q1"], oracle)
 
     export = _run_export(_records(), ExportParityFlags(self_prior=True))
     oracle_scores = {r["go_term_id"]: r["self_prior_score"] for r in oracle}

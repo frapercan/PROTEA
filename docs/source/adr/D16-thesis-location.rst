@@ -1,7 +1,10 @@
 ADR-D16: Thesis repository location
 =====================================
 
-:Status: Accepted
+:Status: Accepted; amended 2026-11-30: the thesis manuscript lives in the
+         GitHub repository ``frapercan/thesis`` (default branch ``main``).
+         The local path ``~/Thesis2/thesis/`` named below does not exist
+         any more.
 :Date: 2026-05-05
 :Phase: F0
 

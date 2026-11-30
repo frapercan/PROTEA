@@ -1,7 +1,11 @@
 ADR-D58: Every cited entity carries a short descriptor and a long one
 =====================================================================
 
-:Status: Proposed. The requirement is the author's, stated on 2026-11-10
+:Status: Accepted (2026-11-30): the tables added since (photos, homology
+         tables, banks, methods and others) carry a short name and a
+         description, while the older entities still lack their short
+         names and the gate of decision 5 is not built. It was Proposed.
+         The requirement is the author's, stated on 2026-11-10
          ("Necesito siempre que la plataforma utilice un descriptor semantico
          breve, y otro largo... Para cada entidad practicamente") after
          correcting the same defect twice. The scope rule, the contents of each

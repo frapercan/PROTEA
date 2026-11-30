@@ -1,7 +1,11 @@
 ADR-D52: Representations by granularity in one registry, sparse first
 =====================================================================
 
-:Status: Accepted (2026-11-03, the author's answers below)
+:Status: Deferred (2026-11-30), with ADR-D51. It was Accepted (2026-11-03, the
+         author's answers below). None of its tables was built, and the
+         weights rule of ADR-D60 now refits inside the platform any
+         weight fitted on GO labels, which this record left to the
+         laboratory.
 :Date: 2026-11-03
 :Author: Francisco Miguel Pérez Canales
 :Phase: platform consolidation (the lab's research enters the platform)

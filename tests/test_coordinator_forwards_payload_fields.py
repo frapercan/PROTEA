@@ -61,6 +61,11 @@ def test_the_two_fields_that_were_actually_lost_are_forwarded() -> None:
     assert "compute_protst" in forwarded
 
 
+def test_the_search_space_reaches_the_batch() -> None:
+    """Each batch maps its queries and its pool with the space the coordinator verified."""
+    assert "embedding_transform" in _forwarded_field_names()
+
+
 def test_the_serialiser_is_still_where_this_test_thinks_it_is() -> None:
     """The structural check reads source, so it must fail loudly if that moves.
 

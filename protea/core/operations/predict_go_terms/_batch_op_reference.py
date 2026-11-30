@@ -8,13 +8,13 @@ the §3 ceiling.
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 from sqlalchemy.orm import Session
 
-from protea.core.annotation_intern import intern_string
 from protea.core.contracts.operation import EmitFn
 from protea.core.disk_cache import (
     RefPoolKey,
@@ -22,28 +22,43 @@ from protea.core.disk_cache import (
     _aspect_index_pool_path,
     _build_anno_csr,
     _derive_reference_views,
-    _load_anno_csr_from_disk,
     _load_reference_pool_cached,
     _save_anno_csr_to_disk,
     pool_fingerprint,
 )
 from protea.core.domain.aspect import ASPECT_CODES as _ASPECTS
+from protea.core.operations._donor_admission import (
+    _restrict_annotations,
+    admit_donor_set,
+    channels_of_the_cut,
+    materialise_accessions,
+)
+from protea.core.operations.predict_go_terms._aspect_caches import (
+    BuiltAspect,
+    _assemble_aspect_view,
+    _find_missing_aspects,
+)
+from protea.core.operations.predict_go_terms._aspect_rows import (
+    AspectRows,
+    AspectsWithThePool,
+    aspects_absent_on_disk,
+    read_admitted_rows,
+)
 from protea.core.operations.predict_go_terms._bank_shards import fill_from_shards
 from protea.core.operations.predict_go_terms._common import (
     _REF_CACHE,
     _UNIFIED_REF_KEY,
 )
 from protea.core.operations.predict_go_terms._photo_sequences import donor_pool_base
-from protea.core.operations.predict_go_terms._reference_aspect import _ASPECT_SLICE
 from protea.core.operations.predict_go_terms._reference_binary import fill_from_binary
 from protea.core.operations.predict_go_terms._reference_needs import reference_dtype_needs
+from protea.core.operations.predict_go_terms._search_space import SearchSpace, search_space
 from protea.core.operations.predict_go_terms._sparse_bank import (
     bank_bytes,
     bank_is_sparse,
     empty_sparse_bank,
     stream_sparse_pool,
 )
-from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
@@ -59,11 +74,27 @@ class _PoolRequest(NamedTuple):
     and the donor policy decides both which proteins the query admits and where
     the result is cached. Passing them as one value is what stops a restricted
     pool being filtered on read but stored under the unrestricted name.
+
+    ``space`` is the declared search space (``._search_space``), None for the
+    configuration's own. It changes the float32 copies the search reads and is
+    part of the in-process key, never of the disk key: the disk cache holds the
+    raw pool, which every space of it reuses.
+
+    ``aspects_with_the_pool`` are the aspects an aspect-separated build reads in
+    the same pass as the pool's donors (``._aspect_rows``); None on a unified run.
+    It changes how the rows are read, never which, so it is part of no key.
     """
 
     embedding_config_id: uuid.UUID
     annotation_set_id: uuid.UUID
     donor_policy: Any = None
+    space: SearchSpace | None = None
+    aspects_with_the_pool: AspectsWithThePool | None = None
+
+    def aspects_read_with_the_pool(self, aspects: list[str]) -> AspectRows | None:
+        """``aspects`` as the pool's build read them with its donors, or None."""
+        holder = self.aspects_with_the_pool
+        return None if holder is None else holder.take(aspects)
 
     @property
     def discriminator(self) -> str:
@@ -74,146 +105,6 @@ class _PoolRequest(NamedTuple):
     def cache_key(self) -> RefPoolKey:
         """The on-disk identity, derived rather than assembled by each caller."""
         return RefPoolKey(self.embedding_config_id, self.annotation_set_id, self.discriminator)
-
-
-def _find_missing_aspects(request: _PoolRequest, pool: str | None = None) -> list[str]:
-    """Return aspects that cannot be served from disk for THIS pool.
-
-    Takes the request so the discriminator travels with the ids: a permissive
-    cache must not answer for a restricted pool. Takes the pool fingerprint so
-    an index built against a different pool counts as missing and is rebuilt,
-    rather than reaching the view and raising there. The reference pool grows
-    whenever proteins are ingested, and a stale cache should cost one query,
-    not a manual deletion before anything can run.
-
-    ``pool`` of None skips that comparison, for callers with no pool in hand.
-    """
-    ecid, asid, d = request.embedding_config_id, request.annotation_set_id, request.discriminator
-
-    def usable(asp: str) -> bool:
-        if not _aspect_index_path(ecid, asid, asp, d).exists():
-            return False
-        recorded = _recorded_pool(ecid, asid, asp, d)
-        if recorded is None or (pool is not None and recorded != pool):
-            return False
-        return _load_anno_csr_from_disk(ecid, asid, asp, d) is not None
-
-    return [asp for asp in _ASPECTS if not usable(asp)]
-
-
-def _recorded_pool(ecid: uuid.UUID, asid: uuid.UUID, aspect: str, discriminator: str) -> str | None:
-    """The fingerprint an aspect index was built against, or None if absent.
-
-    Absent means the index predates the fingerprint, so it cannot be told
-    apart from one built against a different pool. Rebuilt, not trusted.
-    """
-    path = _aspect_index_pool_path(ecid, asid, aspect, discriminator)
-    return path.read_text(encoding="utf-8").strip() if path.exists() else None
-
-
-def _assemble_aspect_view(
-    aspect: str,
-    unified: dict[str, Any],
-    request: _PoolRequest,
-    *,
-    need_cos: bool = True,
-    need_plain: bool = True,
-) -> tuple[dict[str, Any], int]:
-    """Slice the unified embeddings by the aspect's on-disk index array and
-    attach the CSR annotation cache. Returns ``(view, n_refs)``.
-
-    Each fancy-index slice is a full copy, so for high-dim PLMs a per-aspect
-    f32 view is tens of GB. Only the copies this run reads are materialised
-    (``need_cos`` → the cosine view, ``need_plain`` → the raw view); the f16
-    slice is never read downstream and is left as an empty placeholder.
-    """
-    ecid, asid, d = request.embedding_config_id, request.annotation_set_id, request.discriminator
-    idx_path = _aspect_index_path(ecid, asid, aspect, d)
-    indices = np.load(idx_path)
-    _check_index_addresses_pool(
-        indices, unified["accessions"], aspect, _recorded_pool(ecid, asid, aspect, d)
-    )
-    aspect_accessions = [unified["accessions"][i] for i in indices]
-    unified_f32 = unified.get("embeddings_f32")
-    unified_cos = unified.get("embeddings_f32_cos")
-    # The f32 banks are NOT cut here. A fancy-index slice is a full copy, and
-    # the three aspects together are 1,777,762 rows: 10.92 GB at 1536 dims.
-    # Only ONE of them is read at a time when the aspect searches run in
-    # series, so the view carries the pool and the index array and
-    # :func:`aspect_bank` gathers the rows when a search asks for them.
-    view: dict[str, Any] = {
-        "accessions": aspect_accessions,
-        "embeddings": np.empty((0,), dtype=np.float16),
-        "embeddings_f32": None,
-        "embeddings_f32_cos": None,
-        _ASPECT_SLICE: (
-            indices,
-            unified_f32 if need_plain else None,
-            unified_cos if need_cos else None,
-        ),
-    }
-    anno_csr = _load_anno_csr_from_disk(ecid, asid, aspect, d)
-    if anno_csr is not None:
-        gtids, quals, ecodes, offsets = anno_csr
-        view.update(
-            {
-                "anno_gtids": gtids,
-                "anno_quals": quals,
-                "anno_ecodes": ecodes,
-                "anno_offsets": offsets,
-                "acc_to_anno_idx": {acc: i for i, acc in enumerate(aspect_accessions)},
-            }
-        )
-    return view, len(indices)
-
-
-def _check_index_addresses_pool(
-    indices: np.ndarray, accessions: list[str], aspect: str, built_against: str | None
-) -> None:
-    """Fail unless this index was built against exactly this pool.
-
-    Compares the pool's fingerprint, not its length. Length only catches the
-    case where the two pools happen to differ in size, and an index built
-    under a donor policy and served permissively does not: it addresses a
-    prefix of the larger pool, raises nothing, and scores plausibly on a
-    fraction of the references. That is the mode that reaches a thesis.
-
-    ``built_against`` is None for an index written before the fingerprint
-    existed. Those are unverifiable rather than known-good, so they are
-    refused and rebuilt; a cache is cheap and a silent misattribution is not.
-    """
-    actual = pool_fingerprint(accessions)
-    if built_against == actual:
-        return
-    raise ValueError(
-        f"aspect index for {aspect} was not built against this pool "
-        f"(index carries {built_against or 'no fingerprint'}, pool is {actual}, "
-        f"{len(accessions)} accessions, max index "
-        f"{int(indices.max()) if indices.size else -1}); refusing to use it."
-    )
-
-
-def _restrict_annotations(annotations: Any, donor_policy: Any) -> Any:
-    """Narrow the donating annotations to those the policy admits.
-
-    The two restrictions that act on the ANNOTATION rather than on the protein
-    sit here together, so they are read together.
-    """
-    if donor_policy is None:
-        return annotations
-
-    codes = getattr(donor_policy, "evidence_codes", None)
-    if codes:
-        annotations = annotations.filter(ProteinGOAnnotation.evidence_code.in_(list(codes)))
-
-    for prefix in getattr(donor_policy, "exclude_reference_prefixes", ()) or ():
-        # A row with no reference is not evidence of the excluded kind, so it
-        # stays. Left to SQL alone, NOT LIKE against a null drops it silently.
-        annotations = annotations.filter(
-            (ProteinGOAnnotation.db_reference.is_(None))
-            | (~ProteinGOAnnotation.db_reference.startswith(prefix))
-        )
-    return annotations
 
 
 def _bank_order(accession: Any = Protein.accession) -> tuple[Any, ...]:
@@ -253,34 +144,6 @@ def _bank_order(accession: Any = Protein.accession) -> tuple[Any, ...]:
     return (accession.collate("C"), SequenceEmbedding.chunk_index_s)
 
 
-def _pin_annotation_order(
-    aspect_to_go_map: dict[str, dict[str, list[dict[str, Any]]]],
-) -> None:
-    """Sort every per-donor annotation list in place, deterministically.
-
-    Same defect as the pool's, one level down. The lists are appended in whatever
-    order the plan emits, :func:`_build_anno_csr` flattens them into the CSR
-    positionally and ``_csr_lookup`` reads them back in that order, so the order
-    freezes into the on-disk CSR exactly as the pool order did. It reaches the
-    output because a candidate takes its ``evidence_code`` from the first
-    matching row, and the code multiplies the score.
-
-    Sorted here rather than with an ORDER BY because the query that fills these
-    scans 11.160.704 rows for release 219, and a sort that size on this Postgres
-    is the ``work_mem`` spill pathology. These lists hold tens of entries each,
-    so this is linear in rows already in memory.
-    """
-    for asp_map in aspect_to_go_map.values():
-        for anns in asp_map.values():
-            anns.sort(
-                key=lambda a: (
-                    a["go_term_id"],
-                    a["evidence_code"] or "",
-                    a["qualifier"] or "",
-                )
-            )
-
-
 def _aspect_indices(accessions: Any, acc_to_idx: dict[str, int]) -> np.ndarray:
     """Map an aspect's accessions onto unified-pool indices, IN ACCESSION ORDER.
 
@@ -306,6 +169,50 @@ def _aspect_indices(accessions: Any, acc_to_idx: dict[str, int]) -> np.ndarray:
     )
 
 
+def _admitted_donors(session: Session, request: _PoolRequest, *, materialise: bool) -> Any:
+    """The pool's admitted donors: a subquery, or ``materialise`` a table written once.
+
+    A donor is admitted through a row it may donate: positive, and passing the
+    policy's filters (``_donor_admission`` says why the NOT rows left). Written,
+    it is a whole set's admission; with the aspects an aspect-separated build
+    reads (``request.aspects_with_the_pool``), the donors come from that one read
+    of the rows (``._aspect_rows``) and the rows are not admitted a second time.
+    """
+    policy = request.donor_policy
+    with_aspects = request.aspects_with_the_pool if materialise else None
+    if with_aspects is not None:
+        return with_aspects.write_donors(session, request.annotation_set_id, policy)
+    annotations = _restrict_annotations(
+        session.query(ProteinGOAnnotation.protein_accession).filter(
+            ProteinGOAnnotation.annotation_set_id == request.annotation_set_id
+        ),
+        policy,
+        channels_of_the_cut(session, request.annotation_set_id, policy),
+        whole_set=materialise,
+    )
+    if materialise:
+        return materialise_accessions(session, annotations)
+    return annotations.distinct().subquery()
+
+
+def _empty_aspect_views(unified: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every aspect's view of an empty pool, with the pool itself under the unified key."""
+    empty = {asp: _derive_reference_views([], np.empty((0,), dtype=np.float16)) for asp in _ASPECTS}
+    empty[_UNIFIED_REF_KEY] = unified
+    return empty
+
+
+def _request_for(session: Session, ctx: Any) -> _PoolRequest:
+    """The pool a batch wants: its configuration, its annotation set, its donors, its space."""
+    p = ctx.p
+    return _PoolRequest(
+        ctx.embedding_config_id,
+        ctx.annotation_set_id,
+        getattr(p, "donor_policy", None),
+        search_space(session, p),
+    )
+
+
 class _ReferenceMixin:
     """Reference-pool cache management methods.
 
@@ -328,9 +235,7 @@ class _ReferenceMixin:
         """
         p = ctx.p
         need_cos, need_plain = reference_dtype_needs(p)
-        request = _PoolRequest(
-            ctx.embedding_config_id, ctx.annotation_set_id, getattr(p, "donor_policy", None)
-        )
+        request = _request_for(session, ctx)
         cache_key = self._process_cache_key(p, request, need_cos=need_cos, need_plain=need_plain)
         if cache_key not in _REF_CACHE:
             from protea.config.tuning import get_tuning
@@ -372,7 +277,7 @@ class _ReferenceMixin:
         Everything that changes WHAT the cached object contains belongs here.
         The donor policy does, exactly as it does on disk: without it, switching
         policies on a warm worker serves the previous policy's pool from memory
-        and nothing says so.
+        and nothing says so. The search space belongs here too (``SearchSpace.identity``).
 
         Built in one place rather than at each site that needs it, because a key
         spelled twice is a key that can disagree with itself, and the disagreement
@@ -385,6 +290,7 @@ class _ReferenceMixin:
             need_cos,
             need_plain,
             request.discriminator,
+            None if request.space is None else request.space.identity,
         )
 
     def _load_reference_data(
@@ -414,15 +320,13 @@ class _ReferenceMixin:
         if transfer is not None:
             done["transfer"] = transfer
         emit("predict_go_terms_batch.load_references_done", None, done, "info")
+        transform = None if request.space is None else request.space.apply
         return _derive_reference_views(
-            accessions, embeddings, need_cos=need_cos, need_plain=need_plain
+            accessions, embeddings, need_cos=need_cos, need_plain=need_plain, transform=transform
         )
 
     def _load_ref_pool(
-        self,
-        session: Session,
-        request: _PoolRequest,
-        emit: EmitFn,
+        self, session: Session, request: _PoolRequest, emit: EmitFn
     ) -> tuple[list[str], np.ndarray, str, str | None]:
         """Fetch ``(accessions, embeddings, source, transfer)`` via disk cache or DB.
 
@@ -438,12 +342,15 @@ class _ReferenceMixin:
         from protea.config.tuning import get_tuning
         from protea.core.disk_cache import _is_cache_fresh
 
+        # Built on its first use, with the admitted donors written once: the count
+        # and the stream read them, and a fresh cache builds nothing.
+        accession_q = functools.cache(
+            lambda: self._reference_pool_query(session, request, materialise=True)
+        )
         # A sparse bank never reaches the disk cache; ``NO_DISK_CACHE_FOR_SPARSE``
         # says why and what it costs.
         if bank_is_sparse(session, request.embedding_config_id):
-            accessions, codes, _ = self._stream_reference_pool(
-                self._reference_pool_query(session, request), sparse=True
-            )
+            accessions, codes, _ = self._stream_reference_pool(accession_q(), sparse=True)
             return accessions, codes, "database", "text"
 
         freshness_sec = get_tuning().operation.ref_cache_freshness_seconds
@@ -454,11 +361,10 @@ class _ReferenceMixin:
         # query is what stops a restricted pool being stored under, or read
         # from, the unrestricted name.
         key = request.cache_key
-        accession_q = self._reference_pool_query(session, request)
 
         def _db_loader() -> tuple[list[str], np.ndarray]:
             nonlocal source, transfer
-            accs, embs, source, transfer = self._stream_pool(session, request, accession_q)
+            accs, embs, source, transfer = self._stream_pool(session, request, accession_q())
             return accs, embs
 
         fresh = freshness_sec > 0 and _is_cache_fresh(
@@ -467,7 +373,7 @@ class _ReferenceMixin:
             freshness_sec,
             request.discriminator,
         )
-        expected: int | None = None if fresh else accession_q.count()
+        expected: int | None = None if fresh else accession_q().count()
 
         accessions, embeddings = _load_reference_pool_cached(
             key,
@@ -475,6 +381,7 @@ class _ReferenceMixin:
             expected_count=expected,
             emit=lambda ev, fields: emit(f"predict_go_terms_batch.{ev}", None, fields, "info"),
             freshness_seconds=freshness_sec,
+            write=get_tuning().operation.reference_pool_disk_write,
         )
         return accessions, embeddings, source, transfer
 
@@ -493,29 +400,32 @@ class _ReferenceMixin:
         accessions, vectors, transfer = self._stream_reference_pool(accession_q)
         return accessions, vectors, "database", transfer
 
-    def _reference_pool_query(self, session: Session, request: _PoolRequest) -> Any:
+    def _reference_pool_query(
+        self, session: Session, request: _PoolRequest, *, materialise: bool = False
+    ) -> Any:
         """Return the accession-only query for the reference pool.
 
         ``donor_policy`` restricts which proteins may donate annotations. The
-        permissive default keeps the historical pool, every protein carrying an
-        embedding and an annotation in the set, so an unrestricted run resolves
-        exactly the query it always did.
+        permissive default is every protein carrying an embedding and a
+        positive annotation in the set: a protein whose rows of the set are all
+        ``NOT`` rows donates nothing, and since the pool cache's epoch 5 it
+        takes no neighbour slot either. A declared set of photo members
+        (``donor_set_id``) keeps the donors it lists.
 
         The restriction is applied HERE, in the query, rather than by filtering
         the materialised pool afterwards. Filtering afterwards would mean
         streaming the whole pool out of the database in order to discard part of
         it, and the pool is the largest thing this operation touches.
+
+        ``materialise`` joins the admitted donors written once in a temporary
+        table (:func:`_admitted_donors`), not their query.
         """
         policy = request.donor_policy
-        annotations = session.query(ProteinGOAnnotation.protein_accession).filter(
-            ProteinGOAnnotation.annotation_set_id == request.annotation_set_id
-        )
-        annotations = _restrict_annotations(annotations, policy)
-        annotated_sq = annotations.distinct().subquery()
-
+        annotated = _admitted_donors(session, request, materialise=materialise)
         query, accession = donor_pool_base(
-            session, request.annotation_set_id, request.embedding_config_id, annotated_sq
+            session, request.annotation_set_id, request.embedding_config_id, annotated
         )
+        query = admit_donor_set(query, accession, getattr(policy, "donor_set_id", None))
         if policy is not None and getattr(policy, "reviewed_only", False):
             # ``reviewed`` is nullable, and an unknown review status is not a
             # reviewed one. Comparing to true excludes the nulls, which is the
@@ -612,35 +522,22 @@ class _ReferenceMixin:
             "info",
         )
 
+        absent = aspects_absent_on_disk(request)
+        if absent:  # read with the pool's donors when the pool is built (``._aspect_rows``)
+            request = request._replace(aspects_with_the_pool=AspectsWithThePool(absent))
         unified = self._load_reference_data(
             session, request, emit, need_cos=need_cos, need_plain=need_plain
         )
         if not unified["accessions"]:
-            empty = {
-                asp: _derive_reference_views([], np.empty((0,), dtype=np.float16))
-                for asp in _ASPECTS
-            }
-            empty[_UNIFIED_REF_KEY] = unified
-            return empty
+            return _empty_aspect_views(unified)
 
         acc_to_idx: dict[str, int] = {acc: i for i, acc in enumerate(unified["accessions"])}
         missing_aspects = _find_missing_aspects(request, pool_fingerprint(unified["accessions"]))
-        if missing_aspects:
-            self._query_and_persist_aspect_caches(
-                session,
-                missing_aspects,
-                unified["accessions"],
-                acc_to_idx,
-                request,
-            )
-
+        built = self._query_and_persist_aspect_caches(
+            session, missing_aspects, unified["accessions"], acc_to_idx, request
+        )
         result, total_refs = self._assemble_all_aspect_views(
-            unified,
-            missing_aspects,
-            request,
-            emit,
-            need_cos=need_cos,
-            need_plain=need_plain,
+            unified, built, request, emit, need_cos=need_cos, need_plain=need_plain
         )
         result[_UNIFIED_REF_KEY] = unified  # F2C.5b: pipeline.predict() needs unified pool
         emit(
@@ -654,7 +551,7 @@ class _ReferenceMixin:
     def _assemble_all_aspect_views(
         self,
         unified: dict[str, Any],
-        missing_aspects: list[str],
+        built: dict[str, BuiltAspect],
         request: _PoolRequest,
         emit: EmitFn,
         *,
@@ -662,7 +559,10 @@ class _ReferenceMixin:
         need_plain: bool = True,
     ) -> tuple[dict[str, dict[str, Any]], int]:
         """Slice the unified cache into per-aspect views, emit one ``done`` event
-        per aspect, and return ``(views, total_refs)``."""
+        per aspect, and return ``(views, total_refs)``.
+
+        ``built`` holds the aspects this process just built from the database,
+        served as built; every other aspect is read from the disk cache."""
         result: dict[str, dict[str, Any]] = {}
         total_refs = 0
         for aspect in _ASPECTS:
@@ -672,6 +572,7 @@ class _ReferenceMixin:
                 request,
                 need_cos=need_cos,
                 need_plain=need_plain,
+                built=built.get(aspect),
             )
             result[aspect] = view
             total_refs += n_refs
@@ -681,7 +582,7 @@ class _ReferenceMixin:
                 {
                     "aspect": aspect,
                     "references": n_refs,
-                    "source": "database" if aspect in missing_aspects else "disk_cache",
+                    "source": "database" if aspect in built else "disk_cache",
                 },
                 "info",
             )
@@ -694,14 +595,18 @@ class _ReferenceMixin:
         unified_accessions: list[str],
         acc_to_idx: dict[str, int],
         request: _PoolRequest,
-    ) -> None:
+    ) -> dict[str, BuiltAspect]:
         """Single-pass DB scan + per-aspect on-disk persistence for the missing aspects.
 
-        Collects ``(aspect_to_accset, aspect_to_go_map)`` via
-        :meth:`_collect_aspect_annotations`, then writes the index array +
-        annotation CSR for every missing aspect. Downstream batches read the
-        CSR straight from disk; zero per-batch IN queries.
+        Takes ``(aspect_to_accset, aspect_to_go_map)`` as the pool's build read them,
+        else via :meth:`_collect_aspect_annotations`, then builds the index array +
+        annotation CSR for every missing aspect and returns them, written to
+        disk unless the tuning switch ``reference_pool_disk_write`` is off.
+        Downstream batches read the CSR from memory; zero per-batch IN queries.
+        Nothing missing, nothing scanned.
         """
+        if not missing_aspects:
+            return {}
         # Resolve the (possibly test-patched) ``_collect_aspect_annotations``
         # via the concrete subclass so ``patch.object(PredictGOTermsBatchOperation,
         # "_collect_aspect_annotations", ...)`` keeps wiring through. Lazy
@@ -721,22 +626,28 @@ class _ReferenceMixin:
         # therefore almost every real run, unfiltered. The disk key already
         # carries the policy's discriminator, so a filtered and an unfiltered
         # pool cannot be confused for one another.
-        aspect_to_accset, aspect_to_go_map = (
-            PredictGOTermsBatchOperation._collect_aspect_annotations(
-                session, missing_aspects, asid, request.donor_policy
-            )
+        aspect_to_accset, aspect_to_go_map = request.aspects_read_with_the_pool(
+            missing_aspects
+        ) or PredictGOTermsBatchOperation._collect_aspect_annotations(
+            session, missing_aspects, asid, request.donor_policy
         )
+        from protea.config.tuning import get_tuning
+
+        write = get_tuning().operation.reference_pool_disk_write
+        pool = pool_fingerprint(unified_accessions)
+        built: dict[str, BuiltAspect] = {}
         for asp in missing_aspects:
-            idx_path = _aspect_index_path(ecid, asid, asp, d)
             indices = _aspect_indices(aspect_to_accset[asp], acc_to_idx)
-            idx_path.parent.mkdir(parents=True, exist_ok=True)
-            np.save(idx_path, indices)
-            _aspect_index_pool_path(ecid, asid, asp, d).write_text(
-                pool_fingerprint(unified_accessions), encoding="utf-8"
-            )
             asp_accessions = [unified_accessions[i] for i in indices]
             anno_csr = _build_anno_csr(asp_accessions, aspect_to_go_map[asp])
-            _save_anno_csr_to_disk(ecid, asid, asp, anno_csr, d)
+            built[asp] = BuiltAspect(indices, anno_csr, pool)
+            if write:
+                idx_path = _aspect_index_path(ecid, asid, asp, d)
+                idx_path.parent.mkdir(parents=True, exist_ok=True)
+                np.save(idx_path, indices)
+                _aspect_index_pool_path(ecid, asid, asp, d).write_text(pool, encoding="utf-8")
+                _save_anno_csr_to_disk(ecid, asid, asp, anno_csr, d)
+        return built
 
     @staticmethod
     def _collect_aspect_annotations(
@@ -748,43 +659,8 @@ class _ReferenceMixin:
         dict[str, set[str]],
         dict[str, dict[str, list[dict[str, Any]]]],
     ]:
-        """Single-pass query that fetches every ``ProteinGOAnnotation`` row for
-        the missing aspects in one table scan, returning per-aspect accession
-        sets + per-protein GO maps. Skips ``NOT`` qualifiers."""
-        aspect_to_accset: dict[str, set[str]] = {asp: set() for asp in missing_aspects}
-        aspect_to_go_map: dict[str, dict[str, list[dict[str, Any]]]] = {
-            asp: {} for asp in missing_aspects
-        }
-        rows = (
-            session.query(
-                ProteinGOAnnotation.protein_accession,
-                GOTerm.aspect,
-                ProteinGOAnnotation.go_term_id,
-                ProteinGOAnnotation.qualifier,
-                ProteinGOAnnotation.evidence_code,
-            )
-            .join(ProteinGOAnnotation.go_term)
-            .filter(
-                ProteinGOAnnotation.annotation_set_id == annotation_set_id,
-                GOTerm.aspect.in_(missing_aspects),
-                (
-                    ProteinGOAnnotation.qualifier.is_(None)
-                    | ~ProteinGOAnnotation.qualifier.like("%NOT%")
-                ),
-            )
-        )
-        rows = _restrict_annotations(rows, donor_policy).yield_per(50_000)
-        for acc, asp, go_term_id, qualifier, evidence_code in rows:
-            if asp not in aspect_to_accset:
-                continue
-            aspect_to_accset[asp].add(acc)
-            aspect_to_go_map[asp].setdefault(acc, []).append(
-                {
-                    "go_term_id": go_term_id,
-                    # Flyweight; see ``protea.core.annotation_intern``.
-                    "qualifier": intern_string(qualifier),
-                    "evidence_code": intern_string(evidence_code),
-                }
-            )
-        _pin_annotation_order(aspect_to_go_map)
-        return aspect_to_accset, aspect_to_go_map
+        """The missing aspects' donors and annotations, read alone (``._aspect_rows``).
+
+        The positive rows the policy admits, the ones the pool admits its donors
+        through (``_donor_admission``), in one scan for every missing aspect."""
+        return read_admitted_rows(session, annotation_set_id, donor_policy, missing_aspects)

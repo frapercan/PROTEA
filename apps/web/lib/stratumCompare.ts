@@ -27,6 +27,10 @@ export type StratumRow = {
   // different scores.
   scoring_name?: string | null;
   donor_policy?: string | null;
+  // The transform of the space the arm's search ran in, as its receipt records
+  // it; null when it searched its configuration's own space. Optional for the
+  // same reason: an older API build does not send it.
+  search_space?: string | null;
   metric?: string | null;
   n_proteins: number;
   f_micro: number;

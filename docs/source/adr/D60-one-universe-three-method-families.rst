@@ -1,7 +1,10 @@
 ADR-D60: One universe, three method families, four contracts
 ==============================================================
 
-:Status: Proposed. The requirement is the author's, stated on 2026-11-15:
+:Status: Accepted (2026-11-30); amended by ADR-D68 (2026-11-30), which
+         replaces one rule of decision 7. The integration branch merged into
+         ``develop`` on 2026-11-23 (pull request #1295). It was Proposed.
+         The requirement is the author's, stated on 2026-11-15:
          "una gran refactorizacion [...] mecanismos esenciales lo mas limpios
          posibles, pero queremos 3 brazos. PLM + Feature engineering +
          reranker, JEPA con representaciones aprendidas, Y este procedimiento
@@ -15,6 +18,10 @@ ADR-D60: One universe, three method families, four contracts
          operation descriptor, the family names and the branch rule below are
          this record's own, taken from a read-only plan of the same day; the
          decisions that plan leaves open are listed at the end.
+:Superseded-by: ADR-D68, for decision 7's rule that a merge on ``develop``
+                does not move production by itself: since 2026-11-30 the
+                public instance follows ``develop`` after every merge, with no
+                promotion milestone. The rest of the record stands.
 :Date: 2026-11-15
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor; development rebuilt from zero beside production
@@ -23,6 +30,10 @@ ADR-D60: One universe, three method families, four contracts
              protocol), ADR-D53 (a laboratory method runs as a platform job),
              ADR-D56 (tables keyed by what they depend on), ADR-D58
              (descriptors)
+:Note: 2026-11-30, the window role ``test_spent`` is renamed ``held_out_test``,
+       and 227->230 is the held-out test, on which only the final frozen
+       method is evaluated, once, by the author's word (PROTEA #1333); this
+       record keeps its original wording.
 
 Context: three lines of method, three universes, and a method the schema can only name as an embedding
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -200,7 +211,10 @@ declared revision and its database until a promotion milestone.
 - The refactor lives on a long-lived branch, ``integration/three-families``.
 - A merge on ``develop`` does not move production by itself: production serves
   a separate deploy tree, and its declaration is read from the coordination
-  repository.
+  repository. *Amended 2026-11-30:* the public instance now follows
+  ``develop`` after every merge, through the develop follower, which moves the
+  deploy tree and the declaration together once a merge passes its gates
+  (:doc:`/runbooks/release-process`).
 - The branch exists for two reasons. The declaration rule tracks the tip of
   ``develop``, and an urgent production fix must be able to leave from a
   ``develop`` that carries no refactor code.

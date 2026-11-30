@@ -3,8 +3,10 @@
 import { describe, expect, it } from "vitest";
 import {
   armLabel,
+  armModel,
   armShort,
   bandOf,
+  channelsLabel,
   bandRanking,
   championSteps,
   modelName,
@@ -80,6 +82,81 @@ describe("the names people read", () => {
     expect(sameExclusion(bySequence.arm, result("old", { depth: 30, self_exclusion: null }).arm)).toBe(true);
   });
 
+  it("says when the query left only after the asked depth was retrieved", () => {
+    const afterRetrieval = result("lafa", { depth: 5, self_exclusion: "accession_after_retrieval" });
+    expect(armLabel(afterRetrieval)).toBe("ESM-2 650M · embedding_only · k=5 · query left after retrieval");
+    expect(armShort(afterRetrieval)).toBe("650M emb k=5 after");
+    const byAccession = result("acc", { depth: 5, self_exclusion: "accession" });
+    expect(sameExclusion(afterRetrieval.arm, byAccession.arm)).toBe(false);
+  });
+
+  it("tells the breadth levels and the channel sets of one model apart", () => {
+    const level = result("l1", { donor_set: { id: "0d1e2f3a-0000", name: "donors-level-1-experimental-211" } });
+    const unnamed = result("l2", { donor_set: { id: "9f8e7d6c-0000", name: null } });
+    const recipe = result("r", {
+      evidence_channels: ["truth", "curated", "phylogenetic", "orthology_electronic", "reviewed_field_electronic"],
+    });
+    const mirror = result("m", {
+      evidence_channels: [
+        "truth",
+        "curated",
+        "phylogenetic",
+        "orthology_electronic",
+        "reviewed_field_electronic",
+        "signature_electronic",
+      ],
+    });
+    const truth = result("t", { evidence_channels: ["truth"], donor_set: level.arm.donor_set });
+    expect(armModel(level)).toBe("ESM-2 650M · donors-level-1-experimental-211");
+    expect(armModel(unnamed)).toBe("ESM-2 650M · donor set 9f8e7d6c");
+    expect(armModel(recipe)).toBe("ESM-2 650M · recipe channels");
+    expect(armModel(mirror)).toBe("ESM-2 650M · recipe channels + mirror channel");
+    expect(armModel(truth)).toBe("ESM-2 650M · donors-level-1-experimental-211 · truth channel");
+    expect(armShort(recipe)).toBe("650M · recipe channels emb k=30");
+    expect(modelsOf([level, recipe, mirror, result("plain")])).toEqual([
+      "ESM-2 650M · donors-level-1-experimental-211",
+      "ESM-2 650M · recipe channels",
+      "ESM-2 650M · recipe channels + mirror channel",
+      "ESM-2 650M",
+    ]);
+    expect(sameExclusion(level.arm, unnamed.arm)).toBe(false);
+    expect(sameExclusion(recipe.arm, mirror.arm)).toBe(false);
+    expect(
+      sameExclusion(recipe.arm, result("again", { evidence_channels: recipe.arm.evidence_channels }).arm),
+    ).toBe(true);
+  });
+
+  it("tells a raw and a whitened search of one model apart", () => {
+    const space = {
+      name: "whiten",
+      statistics_id: "5f0c2b1e-0000",
+      statistics_sha256: "e".repeat(64),
+      n: 500211,
+      d: 1280,
+      shrinkage: 0.0125,
+      removed_directions: 4,
+    };
+    const whitened = result("w", { search_space: space });
+    const raw = result("r");
+    expect(armModel(whitened)).toBe("ESM-2 650M · whiten");
+    expect(armModel(raw)).toBe("ESM-2 650M");
+    expect(armShort(whitened)).toBe("650M · whiten emb k=30");
+    expect(modelsOf([raw, whitened])).toEqual(["ESM-2 650M", "ESM-2 650M · whiten"]);
+    expect(sameExclusion(raw.arm, whitened.arm)).toBe(false);
+    expect(sameExclusion(raw.arm, result("old", { search_space: null }).arm)).toBe(true);
+    expect(sameExclusion(whitened.arm, result("again", { search_space: { ...space } }).arm)).toBe(true);
+    // The statistics of another cut define another space, whatever the transform.
+    const elsewhere = result("cut", { search_space: { ...space, statistics_sha256: "f".repeat(64) } });
+    expect(sameExclusion(whitened.arm, elsewhere.arm)).toBe(false);
+  });
+
+  it("names the channels as people do", () => {
+    expect(channelsLabel(null)).toBeNull();
+    expect(channelsLabel([])).toBeNull();
+    expect(channelsLabel(["orthology_electronic"])).toBe("orthology_electronic channel");
+    expect(channelsLabel(["truth", "curated"])).toBe("channels truth, curated");
+  });
+
   it("names a method built on the own annotations by its own name, never as them", () => {
     const ranked = result("k", {
       model: "own-annotations-ranked-coan-lafa-194",
@@ -104,6 +181,15 @@ describe("what the panel shows", () => {
   it("reads one reading, hides the superseded arms and keeps the methods", () => {
     expect(visibleResults(all, base).map((r) => r.id)).toEqual(["own", "k1", "ankh"]);
     expect(visibleResults(all, { ...base, superseded: true }).map((r) => r.id)).toContain("self");
+  });
+
+  it("keeps the arms that kept their own sequence where nothing in the window excluded it", () => {
+    // Production's shape: two method arms with no exclusion and every neighbour arm
+    // keeping the first hit on purpose. Hiding them left one arm of 114 on screen.
+    const method = result("m", { model: null, scoring: null, method: "own-annotations-nonexp-lafa-211", depth: null, exclude_self: null });
+    const a = result("a", { exclude_self: false });
+    const b = result("b", { exclude_self: false, model: "ElnaggarLab/ankh-base" });
+    expect(visibleResults([method, a, b], base).map((r) => r.id)).toEqual(["m", "a", "b"]);
   });
 
   it("filters the neighbour arms by model and depth, never the methods", () => {

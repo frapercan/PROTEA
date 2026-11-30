@@ -1,7 +1,10 @@
 ADR-D50: GO term identity has to survive the series, so alt_id becomes data
 ===========================================================================
 
-:Status: Proposed
+:Status: Accepted (2026-11-30). It was Proposed. Its mechanism is in
+         ``develop``: ``go_term_alias`` records the ``alt_id``,
+         ``replaced_by`` and ``consider`` ids of each snapshot, and the
+         truth of a window is remapped through them before it is compared.
 :Date: 2026-10-06
 :Author: Francisco Miguel Pérez Canales
 :Phase: thesis campaign, clean run (corpus construction)

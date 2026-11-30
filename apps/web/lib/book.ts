@@ -1,11 +1,13 @@
 /**
  * The book, as data.
  *
- * The interface has a front door that reads as a book rather than a control
- * panel: `/` is THE ARGUMENT, `/pillar/1..4` are its four chapters. This module
- * is the single place the argument's prose and its sealed numbers live, so a
- * claim (and every figure inside it) exists in exactly one place and the three
- * surfaces (thesis, interface, reference) can point at it instead of copying it.
+ * From July to October 2026 the interface had a front door that read as a book
+ * rather than a control panel: `/` was THE ARGUMENT and `/pillar/1..4` its four
+ * chapters. Since 2026-11-30 the book is history: the History page
+ * (app/[locale]/history) carries it as it was published, and the old chapter
+ * addresses redirect there. This module stays the single place the argument's
+ * prose and its sealed numbers live, so a claim (and every figure inside it)
+ * exists in exactly one place and is never rewritten.
  *
  * Language policy: the scholarly prose here is English only, matching the
  * doctoral manuscript (the thesis is written in English). The surrounding UI

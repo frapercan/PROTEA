@@ -44,6 +44,22 @@ WEIGHT_KINDS = (
     #: fitted strength. Fitted on GO labels at one cut, so it is registered with
     #: the annotation set it counted.
     "count_map",
+    #: A declared threshold per evaluator cell (``declare_operating_threshold``):
+    #: the grid argmax of the pooled ``f_micro_w`` over an arm's fitting windows,
+    #: with each window's own threshold and the pooled curve. A JSON document read
+    #: by ``read_operating_point`` and ``compare_paired_panels``; fitted on the
+    #: windows' labels, so registered with the latest window's t1 corpus.
+    "operating_threshold",
+    #: A regime calibration (``fit_regime_calibration``): per source, an isotonic map
+    #: per calibration stratum chosen by nested merges, the declared threshold per
+    #: cell and the out-of-fold artifact the levels above read. A reading (rung 5) is
+    #: one of one source with the cell as its only key. Registered with the latest
+    #: fitting window's t1 corpus.
+    "regime_calibration",
+    #: A calibrated maximum or one of its comparators (``fit_calibrated_maximum``):
+    #: the rule, its per-cell recalibration, the declared threshold per cell and the
+    #: out-of-fold artifact. Registered with the latest fitting window's t1 corpus.
+    "calibrated_maximum",
 )
 
 

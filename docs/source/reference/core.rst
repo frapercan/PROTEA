@@ -490,7 +490,7 @@ Window declarations
 
 ``protea.core.window_declarations`` holds what an evaluation set declares as a
 window of a frame (ADR-D60, decision 1): its role (``training``,
-``validation``, ``test_spent``, beside ADR-D40's ``valid`` and ``test``) and
+``validation``, ``held_out_test``, beside ADR-D40's ``valid`` and ``test``) and
 the truth rules its build applied. It also holds the named rule sets a
 ``generate_evaluation_set`` payload can select (``october-headline-frame``)
 and ``common_truth_rules``, which refuses a list of windows whose stored rules
@@ -511,6 +511,164 @@ result once per window (``window_placement`` and ``window_placement_target``),
 so every method evaluated on the window is stratified on the same placement.
 
 .. automodule:: protea.core.window_placement
+   :members:
+   :show-inheritance:
+
+Embedding space
+---------------
+
+``protea.core.embedding_space.statistics`` measures the space of an embedding
+configuration at a cut without labels, in two streaming float64 passes over the
+loaded bank's shards for the photo's distinct member sequences, and writes the
+artifact ``compute_embedding_space_statistics`` stores: the mean, the variances,
+the eigendecomposition of the covariance, Ledoit and Wolf's shrinkage, the
+directions the profile-likelihood scree elbow removes, the float16 rounding
+variance with the counts below it and below the shrinkage floor, the fixed count
+``floor(d / 100)``, and label-free diagnostics before and after each transform.
+``protea.core.embedding_space.transforms`` applies the five search-space
+transforms to a pool in place and in chunks, from that artifact's values.
+
+.. automodule:: protea.core.embedding_space.statistics
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.embedding_space.transforms
+   :members:
+   :show-inheritance:
+
+Operating point
+---------------
+
+``protea.core.operating_point`` holds the declared threshold's document: the block a
+weights artifact of a declaring kind carries (its grid step, and per cell the threshold
+and whether it is the grid's edge), and its verified loading.
+``protea.core.operating_point.grid`` is the one path to the per-protein grid, for a
+stored set and for a fit's in-memory scores, the metrics read off a grid at a threshold
+with the evaluator's formulas, and the threshold pooled over an arm's fitting windows.
+``protea.core.operating_point.hierarchy`` restores hierarchy consistency with the
+evaluator's own ancestors. ``protea.core.operating_point.window_fields`` lists the fields
+one arm's sets may differ in across windows and compares everything else, and reads a
+set's whole row. ``protea.core.operating_point.declared_for`` says whose threshold a set
+is read at: a calibration's weights its own method applied, or the transport threshold
+of its own arm, fitted on labels that end by the window's start.
+``protea.core.t0_category`` reads the knowledge category a method may use from a window's
+t0 side alone.
+
+.. automodule:: protea.core.operating_point
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operating_point.grid
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operating_point.hierarchy
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operating_point.window_fields
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operating_point.declared_for
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.t0_category
+   :members:
+   :show-inheritance:
+
+``protea.core.operating_point.choice`` is the pick among a choice's declared candidates on
+the fitting windows: each candidate's pooled out-of-fold ``f_micro_w`` per cell, rendered to
+four decimals, read against the reference's; out on a loss of 0.01 or more in some cell,
+then the most cells gaining 0.01 or more, the largest smallest gain and the declared order,
+and the reference when nothing gains.
+
+.. automodule:: protea.core.operating_point.choice
+   :members:
+   :show-inheritance:
+
+``protea.core.ladder_declaration`` is the vocabulary a reading or a comparison declares its
+rung of the literature ladder with: the rungs in ladder order, the comparison roles and the
+adoption roles, the reading variants, the labels each rung takes, and the declaration's own
+validation.
+
+.. automodule:: protea.core.ladder_declaration
+   :members:
+   :show-inheritance:
+
+Calibration and the identity gate
+---------------------------------
+
+``protea.core.calibration`` holds the pure pieces of rungs 5, 7 and 8, importable without
+the database: the shared fold assignment by protein group (``folds``), nested selection
+(``nested``), the calibration stratum key (``calibration_stratum``), the isotonic step function
+(``isotonic``), the adaptive merges of strata by out-of-fold Brier score (``merging``), the
+Venn-Abers pair (``venn_abers``), one source's regime calibration fitted and applied
+(``regime``), the calibrated maximum with the three literature comparators and the per-cell
+recalibration (``maximum``), the coverage guarantee (``guarantee``) and the out-of-fold
+artifact (``artifacts``).
+
+.. automodule:: protea.core.calibration
+   :members:
+
+.. automodule:: protea.core.calibration.folds
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.nested
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.calibration_stratum
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.isotonic
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.merging
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.venn_abers
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.regime
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.maximum
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.guarantee
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration.artifacts
+   :members:
+   :show-inheritance:
+
+Declared samples
+----------------
+
+``protea.core.sampling`` draws a declared sample in hash order, with no random
+state: members are taken in ascending sha256 of ``seed|scope|accession``, the scope
+being the id of what is sampled, so a sample is drawn again identically on any
+machine and independently from two scopes with one seed.
+``protea.core.sampling.window_sample`` is the rule ``declare_window_sample`` applies
+to a window's benchmark pairs, ``equal_cells_proportional_strata``: a quota per cell
+of category and aspect, spread over the strata of identity band and length band by
+largest remainder after one unit each.
+
+.. automodule:: protea.core.sampling
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.sampling.window_sample
    :members:
    :show-inheritance:
 

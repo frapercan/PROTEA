@@ -16,9 +16,11 @@ friends keep working without churn.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from protea_contracts.payloads import DonorPolicy, EvidenceChannel
 from sqlalchemy.orm import Session
 
 from protea.core import denials
@@ -181,7 +183,16 @@ def _apply_lafa_score_features(
     p = ctx.p
     accessions = knn_result.query_batch.valid_accessions
     if getattr(p, "compute_self_prior", False):
-        apply_self_prior(op, session, ctx.annotation_set_id, accessions, prediction_dicts, emit)
+        channels = getattr(getattr(p, "donor_policy", None), "evidence_channels", None)
+        queries, marked = apply_self_prior(
+            op, session, ctx.annotation_set_id, accessions, prediction_dicts, channels=channels
+        )
+        emit(
+            "predict_go_terms_batch.self_prior_done",
+            None,
+            {"queries_with_self_prior": queries, "candidates_marked": marked},
+            "info",
+        )
     if getattr(p, "compute_association", False):
         apply_association(op, session, ctx.annotation_set_id, accessions, prediction_dicts, emit)
     if getattr(p, "compute_protst", False):
@@ -225,8 +236,9 @@ def apply_self_prior(
     annotation_set_id: uuid.UUID,
     valid_accessions: list[str],
     prediction_dicts: list[dict[str, Any]],
-    emit: EmitFn,
-) -> None:
+    *,
+    channels: Sequence[EvidenceChannel] | None = None,
+) -> tuple[int, int]:
     """Set ``self_prior_score`` from each query's OWN pre-cutoff annotation.
 
     The self-prior re-injects the GOA Non-exp signal the KNN scoring
@@ -234,6 +246,8 @@ def apply_self_prior(
     candidate ``(protein, go_term_id)`` the query already carries among
     its OWN pre-cutoff NON-experimental annotations, ``self_prior_score``
     is set to ``1.0``; all other candidates keep the zero-fill default.
+    Returns the queries that carry any such annotation and the candidates
+    marked, which the caller reports.
 
     Leakage guardrails (load-bearing): annotations come from the same
     pre-cutoff ``annotation_set_id`` the KNN reference pool uses (NEVER a
@@ -242,11 +256,20 @@ def apply_self_prior(
     evidence codes are filtered out via
     :func:`protea.core.evidence_codes.is_experimental` so no experimental
     self annotation can leak in.
+
+    ``channels`` are the run's evidence channels, which the query's own rows are
+    read through with the donors' row admission (``_donor_admission``): a recipe
+    arm never reads the mirror channel, the query's own rows included (ADR-D67,
+    decision 2). The policy's codes never reach them, since an experimental-only
+    list would empty the prior. Unset (no channel named, the export) reads all.
     """
     accessions = {acc for acc in valid_accessions if acc}
     if not accessions:
-        return
-    annotations = op._load_annotations_for(session, annotation_set_id, accessions)
+        return 0, 0
+    through: dict[str, Any] = {}
+    if channels is not None:
+        through["donor_policy"] = DonorPolicy(evidence_channels=list(channels))
+    annotations = op._load_annotations_for(session, annotation_set_id, accessions, **through)
     own_nonexp = _own_nonexp_terms(annotations)
 
     # Snapshot-invariant matching (mirrors ``apply_association``): resolve the own
@@ -265,16 +288,7 @@ def apply_self_prior(
         ):
             rec["self_prior_score"] = 1.0
             hits += 1
-
-    emit(
-        "predict_go_terms_batch.self_prior_done",
-        None,
-        {
-            "queries_with_self_prior": len(own_nonexp_go),
-            "candidates_marked": hits,
-        },
-        "info",
-    )
+    return len(own_nonexp_go), hits
 
 
 def _resolve_self_prior_go_ids(

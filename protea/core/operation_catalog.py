@@ -25,7 +25,10 @@ from protea.core.operation_spec import OperationSpec
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionOperation,
 )
+from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaximumOperation
+from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
+from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotOperation,
 )
@@ -38,6 +41,9 @@ from protea.core.operations.audit_per_protein_artifacts import (
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrenceOperation
 from protea.core.operations.compare_paired_panels import (
     ComparePairedPanelsOperation,
+)
+from protea.core.operations.compute_embedding_space_statistics import (
+    ComputeEmbeddingSpaceStatisticsOperation,
 )
 from protea.core.operations.compute_embeddings import (
     ComputeEmbeddingsBatchOperation,
@@ -57,9 +63,16 @@ from protea.core.operations.declare_exam_population import (
     DeclareExamPopulationOperation,
 )
 from protea.core.operations.declare_member_taxa import DeclareMemberTaxaOperation
+from protea.core.operations.declare_operating_threshold import (
+    DeclareOperatingThresholdOperation,
+)
+from protea.core.operations.declare_photo_member_set import (
+    DeclarePhotoMemberSetOperation,
+)
 from protea.core.operations.declare_query_set_provenance import (
     DeclareQuerySetProvenanceOperation,
 )
+from protea.core.operations.declare_window_sample import DeclareWindowSampleOperation
 from protea.core.operations.encode_residue_sparse import (
     EncodeResidueSparseBatchOperation,
     EncodeResidueSparseOperation,
@@ -86,6 +99,8 @@ from protea.core.operations.export_transitions_dataset import (
 )
 from protea.core.operations.extract_goa_universe import ExtractGoaUniverseOperation
 from protea.core.operations.fetch_uniprot_metadata import FetchUniProtMetadataOperation
+from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
+from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
     IngestMethodPredictionsOperation,
@@ -97,6 +112,9 @@ from protea.core.operations.link_protein_sequences import (
 from protea.core.operations.load_cut_photo import LoadCutPhotoOperation
 from protea.core.operations.load_embedding_bank import LoadEmbeddingBankOperation
 from protea.core.operations.load_goa_annotations import LoadGOAAnnotationsOperation
+from protea.core.operations.load_homology_self_scores import (
+    LoadHomologySelfScoresOperation,
+)
 from protea.core.operations.load_homology_table import LoadHomologyTableOperation
 from protea.core.operations.load_interpro_go_mapping import (
     LoadInterProGoMappingOperation,
@@ -114,6 +132,7 @@ from protea.core.operations.load_swissprot_release import (
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudeOperation,
 )
+from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
 from protea.core.operations.ping import PingOperation
 from protea.core.operations.place_window_targets import PlaceWindowTargetsOperation
 from protea.core.operations.predict_go_terms import (
@@ -124,6 +143,7 @@ from protea.core.operations.predict_go_terms import (
 from protea.core.operations.predict_go_terms_from_interpro import (
     PredictGOTermsFromInterProOperation,
 )
+from protea.core.operations.read_operating_point import ReadOperatingPointOperation
 from protea.core.operations.refresh_goa_release_dates import (
     RefreshGoaReleaseDatesOperation,
 )
@@ -141,9 +161,11 @@ from protea.core.operations.retire_evaluation_sets import (
 )
 from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationOperation
 from protea.core.operations.run_count_map import RunCountMapOperation
+from protea.core.operations.run_homology_transfer import RunHomologyTransferOperation
 from protea.core.operations.run_interproscan_batch import RunInterProScanBatchOperation
 from protea.core.operations.run_lab_method import RunLabMethodOperation
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsOperation
+from protea.core.operations.run_term_frequency import RunTermFrequencyOperation
 from protea.core.operations.score_prediction_set import ScorePredictionSetOperation
 from protea.core.operations.seal_evaluation_frames import (
     SealEvaluationFramesOperation,
@@ -209,12 +231,18 @@ _UNIVERSE: tuple[_Row, ...] = (
     (LoadSwissProtReleaseOperation, _FETCHED),
     (LoadCutPhotoOperation, _DERIVED),
     (LoadHomologyTableOperation, _DERIVED),
+    # The self scores of a table's queries, computed on the cluster: a twin's bit score.
+    (LoadHomologySelfScoresOperation, _DERIVED),
     (DeclareMemberTaxaOperation, _DERIVED),
     (RefreshGoaReleaseDatesOperation, _FETCHED),
     (LoadInterProGoMappingOperation, replace(_FETCHED, status="mirror")),
     (RunInterProScanBatchOperation, replace(_DERIVED, status="mirror")),
     (AnalyzeAnnotationEvolutionOperation, _DERIVED),
     (DeclareCorpusPopulationOperation, _DERIVED),
+    # A photo's members by admission flag (a donor pool's breadth, a head's members), and
+    # a stratified sample of a window's targets: declared query sets the ladder reads.
+    (DeclarePhotoMemberSetOperation, _DERIVED),
+    (DeclareWindowSampleOperation, _DERIVED),
     (ComputeInformationAccretionOperation, _DERIVED),
     (GenerateEvaluationSetOperation, _DERIVED),
     (ExportEvaluationTargetsOperation, _DERIVED),
@@ -312,6 +340,12 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (CountBackendParametersOperation, _REPRESENTATION_JOB),
     # The bank computed on the cluster (ADR-D62), loaded where the database is.
     (LoadEmbeddingBankOperation, _REPRESENTATION_JOB),
+    # The label-free statistics of a bank's space at a cut, read from its shards on the
+    # node that holds them; one at a time, like the other long reads of protea.training.
+    (
+        ComputeEmbeddingSpaceStatisticsOperation,
+        replace(_REPRESENTATION_JOB, queue=queues.TRAINING),
+    ),
     # The lexicon bank decoded on the cluster (ADR-D63), for the explainable-units family.
     (LoadLexiconBankOperation, replace(_REPRESENTATION_JOB, family="explainable-units")),
     # The segment families built on the cluster (ADR-D65), units of the count map.
@@ -341,6 +375,8 @@ _METHOD_JOB = OperationSpec(
     purity="database",
     resource="cpu",
 )
+#: A calibration of the embedding-reranker family, one at a time on the training queue.
+_CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A dataset export, one at a time on the training queue.
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
@@ -393,6 +429,23 @@ _METHOD: tuple[_Row, ...] = (
         RunOwnAnnotationsOperation,
         replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
     ),
+    # The literature ladder's native rungs: term frequency (rung 0) and homology transfer
+    # (rungs 2a and 2b), each at a window's start.
+    (
+        RunTermFrequencyOperation,
+        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+    ),
+    (
+        RunHomologyTransferOperation,
+        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+    ),
+    # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows
+    # out of fold and applied to a window's declared targets, and the recipe's last step.
+    (FitRegimeCalibrationOperation, _CALIBRATION),
+    (ApplyRegimeCalibrationOperation, _CALIBRATION),
+    (FitCalibratedMaximumOperation, _CALIBRATION),
+    (ApplyCalibratedMaximumOperation, _CALIBRATION),
+    (ApplyCoverageGuaranteeOperation, _CALIBRATION),
     (RegisterIngestedMethodOperation, _METHOD_JOB),
     (
         RunLabMethodOperation,
@@ -437,6 +490,10 @@ _EVALUATION: tuple[_Row, ...] = (
     (PlaceWindowTargetsOperation, _EVALUATED),
     (StratifyEvaluationOperation, _EVALUATED),
     (ComparePairedPanelsOperation, _EVALUATED),
+    (DeclareOperatingThresholdOperation, _EVALUATED),
+    (ReadOperatingPointOperation, _EVALUATED),
+    # A choice's pick on the fitting windows: it reads weights documents, so the general queue.
+    (PickOnFittingWindowsOperation, replace(_EVALUATED, queue=queues.JOBS)),
     (SealEvaluationFramesOperation, _EVALUATED),
     (AuditEvaluationFramesOperation, replace(_EVALUATED, status="review")),
     (AuditPerProteinArtifactsOperation, replace(_EVALUATED, status="review")),

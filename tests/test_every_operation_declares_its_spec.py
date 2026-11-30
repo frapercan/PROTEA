@@ -78,6 +78,7 @@ TODAY: dict[str, str] = {
     "export_transitions_dataset": queues.TRAINING,
     "load_cut_photo": queues.JOBS,
     "load_homology_table": queues.JOBS,
+    "load_homology_self_scores": queues.JOBS,
     # Its own pull request: it streams a cut's 2.5 GB of hits, which the evaluations
     # worker's 8G holds and the general queue's 2G does not.
     "place_window_targets": queues.EVALUATIONS,
@@ -87,6 +88,18 @@ TODAY: dict[str, str] = {
     "load_segment_families": queues.JOBS,
     "run_count_map": queues.TRAINING,
     "run_own_annotations": queues.TRAINING,
+    "run_term_frequency": queues.TRAINING,
+    "run_homology_transfer": queues.TRAINING,
+    "compute_embedding_space_statistics": queues.TRAINING,
+    # The literature ladder's calibrations: CLAUDE.md's queue routing list.
+    "fit_regime_calibration": queues.TRAINING,
+    "apply_regime_calibration": queues.TRAINING,
+    "fit_calibrated_maximum": queues.TRAINING,
+    "apply_calibrated_maximum": queues.TRAINING,
+    "apply_coverage_guarantee": queues.TRAINING,
+    "pick_on_fitting_windows": queues.JOBS,
+    "declare_photo_member_set": queues.JOBS,
+    "declare_window_sample": queues.JOBS,
     # Docs and dispatchers: the residue vocabulary's coordinator (architecture/
     # operations.rst; the weights dialog posts it), build_go_cooccurrence
     # (runbooks/lafa-native-parity.rst) and apply_learned_encoder (its pull request:
@@ -98,6 +111,9 @@ TODAY: dict[str, str] = {
     "encode_residue_sparse": queues.EMBEDDINGS,
     "stratify_evaluation": queues.EVALUATIONS,
     "compare_paired_panels": queues.EVALUATIONS,
+    # The literature ladder's readings: CLAUDE.md's queue routing list.
+    "declare_operating_threshold": queues.EVALUATIONS,
+    "read_operating_point": queues.EVALUATIONS,
     "seal_evaluation_frames": queues.EVALUATIONS,
     "audit_evaluation_frames": queues.EVALUATIONS,
     "audit_per_protein_artifacts": queues.EVALUATIONS,
@@ -292,7 +308,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 71
+    assert len(CATALOG) == len(registry._ops) == 85
 
 
 def test_each_spec_routes_where_the_code_routes_today(specs: dict[str, OperationSpec]) -> None:

@@ -70,10 +70,13 @@ EXPECTED: dict[str, str] = {
     "dataset": "the frozen re-ranker dump the laboratory pulls to train",
     "cut_photo": "the corpus at a cut: Swiss-Prot, live tiers and annotated UniRef50 neighbours",
     "homology_table": "the homology of a cut: its superset searched against its photo (MMseqs2)",
+    "homology_self_scores": "the self-alignment bit score of every query of one homology table",
     "window_placement": "each target of a window on the length and identity axes, read at its start",
     "embedding_bank": "one configuration's vectors of every member sequence of a set of photos",
     "lexicon_bank": "one lexicon's cut and theme mass of every member sequence of a set of photos",
     "segment_families": "the families of one cut's lexicon segments, linked by MMseqs2",
+    "embedding_space_statistics": "label-free statistics of one configuration's space at a cut",
+    "evaluation_operating_point": "one result read at the per-cell thresholds one weights declares",
 }
 
 #: Tables whose name ends in ``_set`` but which are membership or join rows,

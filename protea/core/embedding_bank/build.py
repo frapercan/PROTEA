@@ -8,6 +8,9 @@ its md5 (recomputed from the sequence), sorted by length and then by md5, with o
 row group per shard. A shard is a run of consecutive sequences holding about
 ``--shard-tokens`` tokens, so shards cost about the same; ``shards.json`` lists
 them. A member whose sequence the photo lacks is counted and named, never guessed.
+The writer, :func:`write_population`, also writes the population of a declared
+UniRef50 sample (``protea.core.own_encoder.uniref50``), so every pass that reads a
+bank's population reads that one unchanged.
 
 ``embed`` loads ONE configuration's model through its protea-backends plugin and
 embeds a range of shards with the plugin's padded pass (``embed_chunks_padded``):
@@ -28,7 +31,10 @@ the author's rule for this bank (efficiency, with differences that must be small
 its id, the model's revision, the software and the card, the sha256 of every shard
 and the counts. Its status is ``complete``, or ``refused`` when a shard is missing,
 does not hash to its record or holds a vector that is not finite, or when the shards
-were computed under more than one revision, software set or kind of card.
+were computed under more than one revision, software set or kind of card. Its
+writer, :func:`write_bank_manifest`, also writes the manifest of the own segment
+encoder's bank (``protea.core.own_encoder.vectors``), with that encoder's own
+refusals and block.
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -205,14 +211,29 @@ def prepare_pass(photos: Sequence[Path], out: Path, shard_tokens: int) -> dict[s
     cuts = [s["cut_release"] for s in sources]
     if len(set(cuts)) != len(cuts):
         raise BankRefused(f"a cut is named twice: {sorted(cuts)}")
-    ordered = sorted((len(sequence_of[m]), m, sequence_of[m]) for m in wanted)
+    photos_read = {"photos": sorted(sources, key=lambda s: s["cut_release"])}
+    return write_population(out, ((m, sequence_of[m]) for m in wanted), shard_tokens, photos_read)
+
+
+def write_population(
+    out: Path, sequences: Iterable[tuple[str, str]], shard_tokens: int, source: dict[str, Any]
+) -> dict[str, Any]:
+    """A population as every bank reads it, and its record, ``prepare.json``.
+
+    ``sequences`` are (md5, sequence) pairs, each md5 once. They are sorted by
+    length and then by md5, cut into shards of about ``shard_tokens`` tokens and
+    written as ``sequences.parquet`` (one row group per shard) and ``shards.json``.
+    ``source`` says where they come from (``photos``, the photos read; a UniRef50
+    sample adds its own block) and opens the record.
+    """
+    ordered = sorted((len(sequence), md5, sequence) for md5, sequence in sequences)
     shards = cut_shards([length for length, _, _ in ordered], shard_tokens)
     out.mkdir(parents=True, exist_ok=True)
     _write_bank_sequences(out, ordered, shards)
     write_record(out / "shards.json", {"shards": shards})
     record = {
         "pass": "prepare",
-        "photos": sorted(sources, key=lambda s: s["cut_release"]),
+        **source,
         "sequences": len(ordered),
         "residues": sum(length for length, _, _ in ordered),
         "longest": ordered[-1][0] if ordered else 0,
@@ -520,7 +541,10 @@ def _shard_problems(out: Path, shard: dict[str, Any]) -> list[str]:
     if record["rows"] != shard["rows"]:
         problems.append(f"{name} holds {record['rows']} rows, the shard {shard['rows']}")
     if record["not_finite"]:
-        problems.append(f"{name} holds {record['not_finite']} vectors that are not finite")
+        # The own segment encoder's shard also counts the sequences it had no segment for.
+        empty = record.get("without_segments")
+        why = f" ({empty} sequences without a segment)" if empty else ""
+        problems.append(f"{name} holds {record['not_finite']} vectors that are not finite{why}")
     return problems
 
 
@@ -533,10 +557,29 @@ def _single(values: list[str]) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+#: What a bank adds to its manifest, from its shard records and the runs that wrote them:
+#: its own reasons to refuse and its own keys.
+_Extra = Callable[[list[dict[str, Any]], list[dict[str, Any]]], tuple[list[str], dict[str, Any]]]
+
+
 def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
     """Write ``bank-<config>.json`` from the prepare record, the shard records and the runs."""
+    return write_bank_manifest(bank, bank_recipe(bank, config_id), revision)
+
+
+def write_bank_manifest(
+    bank: Path, recipe: dict[str, Any], revision: str, extra: _Extra | None = None
+) -> dict[str, Any]:
+    """Write ``bank-<config>.json`` of the configuration ``recipe`` derives, and return it.
+
+    Its status is ``complete``, or ``refused`` when a shard is missing, does not hash
+    to its record, holds other rows or a vector that is not finite, or when the shards
+    were computed under more than one revision, software set or kind of card, or by a
+    run that could not name the revision. ``extra`` adds a bank's own refusals and keys
+    (the own segment encoder's bank names its encoder; ``protea.core.own_encoder``).
+    """
+    config_id = str(derive_embedding_config_id(recipe))
     prepare = read_record(bank / "prepare.json")
-    recipe = bank_recipe(bank, config_id)
     shards = read_record(bank / "shards.json")["shards"]
     out = bank / "vectors" / config_id
     problems = [p for shard in shards for p in _shard_problems(out, shard)]
@@ -556,6 +599,8 @@ def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
             problems.append(f"the shards were computed under {len(values)} values of {key}")
     if runs and "None" in regime["model_revision"]:
         problems.append("a run could not name the model's revision")
+    own_refusals, own_keys = extra(records, runs) if extra else ([], {})
+    problems += own_refusals
     manifest = {
         "table": "embedding_bank",
         "config_id": config_id,
@@ -573,6 +618,7 @@ def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
         "card": _single(regime["card"]),
         "token_budgets": sorted({r["token_budget"] for r in runs}),
         "runs": [r["run_id"] for r in runs],
+        **own_keys,
         "status": "refused" if problems else "complete",
         "refusals": problems,
         "revision": revision,

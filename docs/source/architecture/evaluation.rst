@@ -359,7 +359,8 @@ Data model
    - ``window_role``: ADR-D40's ``valid`` and ``test``, and the three roles of a
      frame, ``training`` (its gains may be fitted on), ``validation`` (a method
      instance is selected and read on it, never fitted on it) and
-     ``test_spent`` (a test window whose single read has happened).
+     ``held_out_test`` (the held-out test, on which only the final frozen method
+     is evaluated, once, by the author's word).
    - ``truth_rules``: the rules the build applied, as ``profile``,
      ``toi_rule``, ``not_codes`` and ``closure``. They are read from the path
      the build took and the graphs it resolved, never copied from the payload:
@@ -383,6 +384,17 @@ Data model
    Fmax, precision, recall, τ (threshold), and coverage. Created by
    ``run_cafa_evaluation``. Multiple ``EvaluationResult`` rows can exist per
    ``EvaluationSet``, one per (prediction\_set, run).
+
+   Each result carries the leakage role of ADR-D40: ``select`` (it may feed a
+   selection), ``test`` (a report-once measurement) or ``probe`` (exploratory).
+   A request that names none takes it from the window's role: ``training``,
+   ``validation`` and ``valid`` give ``select``; ``test`` and ``held_out_test``
+   give ``test``. A result on a ``held_out_test`` window is always ``test``, and
+   a request for another role is refused before anything is scored. A ``test``
+   result feeds no fit and no selection: ``declare_operating_threshold`` refuses
+   it, and so does a ``compare_paired_panels`` whose ladder declaration has an
+   adoption role. A comparison that decides nothing reads it, which is how the
+   held-out test is reported.
 
 See :doc:`../reference/infrastructure` for the full ORM schema.
 
@@ -644,6 +656,183 @@ GO terms) are superseded by IA-weighted ``f_micro_w``; they are kept for
 history but are not LAFA-comparable. Numbers from the v226 evaluation window
 are also kept for history but should not be compared head-to-head with LAFA
 v227 results (different band, different ground truth shape).
+
+Reading a result at a declared threshold
+----------------------------------------
+
+The oracle ``Fmax`` of a cell is the maximum over the threshold grid, chosen with the
+truth it is scored on. A reading of the literature ladder is instead read at a threshold
+each cell declared before the read, on the scale its reading lives on, and every
+comparison between two arms reads both at their declared thresholds.
+
+**One path to the grid.** A stored set and the out-of-fold scores of a fit reach the
+per-protein threshold grid by the same code
+(:mod:`protea.core.operating_point.grid`): ``evaluate_setting`` calls cafaeval with
+LAFA's options and the per-protein sink (``run_cafa_evaluation`` scores through it), and
+``evaluate_to_grid`` renders in-memory scores as the evaluator renders a stored set
+(``'%.4f'``, ordered by protein and term) and evaluates them. A fixture holds the two
+byte-identical. A result also records S's minimum in both weightings with its threshold
+(``smin``, ``tau_smin``, ``smin_w``, ``tau_smin_w``), read from cafaeval's curve.
+
+**Hierarchy restoration.** Before a calibrated reading or a fitted set is rendered and
+evaluated, every ancestor of a predicted term takes the maximum of its own score and the
+term's (:mod:`protea.core.operating_point.hierarchy`), with the ancestors cafaeval-protea's
+own parser reads from the window's OBO. The evaluator's ``fill`` and a ``max``
+propagation then read the same set, and give byte-identical per-protein grids. A raw
+literal set is not restored: LAFA scores it under ``fill``.
+
+**The t0 category.** The evaluator's category of a (protein, aspect) depends on t1. A
+method that keys anything by category uses the t0 category instead
+(:mod:`protea.core.t0_category`): partial knowledge when the protein's closed t0
+experimental state holds a term in the aspect, limited when it holds one elsewhere only,
+none otherwise, read from the window's t0 side alone. ``read_operating_point`` records how
+often the two disagree on the window's benchmark pairs.
+
+**Declared thresholds and readings.** ``declare_operating_threshold`` pools one arm's
+raw fitting-window grids into a threshold per cell (a transport diagnostic on raw
+scores); ``read_operating_point`` reads a result at the thresholds a weights row declares
+and writes one ``evaluation_operating_point`` row, per cell and per stratum.
+
+**A flat grid.** An arm whose every predicted term scores at or above the grid's top
+threshold (the own annotations score every term 1) holds the same masses at every
+threshold of its per-protein grid: one operating point. Those are the bytes of a
+single-threshold table broadcast across the grid, which the grid loader refuses on its
+content, so ``declare_operating_threshold`` declares no threshold for such an arm and
+``read_operating_point`` reads none. ``compare_paired_panels`` reads it when it re-selects
+the threshold: every resample's maximum ties at every threshold and the evaluator's tie
+rule takes the lowest, so the selection is replayed rather than skipped. The side is read
+only where its evaluation published, for every requested panel it predicts anything on,
+the cell of the comparison's estimator (``f_micro_w``, or ``f_micro`` when unweighted),
+which the parity control checks the grid against, and where that cell records the same
+tie: its ``tau`` is the grid's lowest threshold (cafaeval breaks a full tie by taking the
+lowest), so is the estimator's own peak in ``maxima`` where the cell carries it, and where
+it records both, ``coverage_w`` equals ``coverage_w_at_tau``. Parity
+alone would let through a slice taken beside the optimum, since it accepts anything
+within half a unit of the cell's fourth decimal. A flat side is recorded per setting in
+the result's ``systems.<side>.flat_grid`` and in the ``compare_paired_panels.grid``
+event, at warning level. At a fixed operating point a flat side is refused: the published
+cell is the panel's maximum, which a flat grid holds at every threshold, so nothing could
+check that the number read belongs to the declared threshold.
+
+**Simultaneous intervals.** ``compare_paired_panels`` takes ``declared_threshold_id`` and
+``baseline_declared_threshold_id``, which read each arm at its own declared threshold in
+each panel, and ``interval_family``. Under ``simultaneous`` the comparison asks for the
+nine panels (a subset is refused: a family of chosen panels needs less widening than the
+nine, so its intervals would not hold together with the ones left out), the panels share
+one stream of protein multiplicities over the union of their paired proteins, and each panel's
+interval is a balanced percentile interval (Beran 1988): its bounds are the order
+statistics of ranks ``ceil(g/2 B)`` and ``ceil((1 - g/2) B)`` of its ``B`` replicate
+differences, with one level ``g`` for every panel, the largest between ``alpha / k`` and
+``alpha`` at which the share of replicates with every panel inside its interval reaches
+the confidence. The result records ``g`` (``simultaneous_level``), the joint coverage
+reached, and each bound's Monte Carlo error, half the distance between the order
+statistics one binomial deviation of the rank either side; the caller doubles ``B``
+until every error is small enough. The detectable effect and the verdict are read from
+the simultaneous bounds, and ``bca`` is refused with the family. Without these fields a
+comparison is what it was.
+
+**Declaring the rung.** A reading (``read_operating_point``) and a comparison
+(``compare_paired_panels``) may carry a ``ladder_declaration``
+(:mod:`protea.core.ladder_declaration`): the rung of the literature ladder it belongs to, a
+reading's variant or a comparison's role, the label that tells it from its siblings, the
+stack version where the rung reads one, and for a choice's confirmation the job of its
+pick. It is written before the read and recorded with the job, its payload and its
+result, so the record of each rung can be found later; the paired comparisons route
+returns it. The rungs, roles, variants and labels are constants in code; a test pins the
+rungs to a committed fixture of the semantic model's release v0.2.0, and nothing reads the
+model at run time. Unset, a job is what it was.
+
+Calibration, the identity gate and choices among candidates
+-----------------------------------------------------------
+
+Every reading of an arm and every fitted level of the literature ladder is fitted on the
+benchmark pairs of the fitting windows (role ``training``) only, out of fold, and nothing
+is fitted on the selection window's labels, not even cross-fitted. Each fitting window's
+grid is weighted by its own information-accretion set, computed on its graph from a
+corpus dated at or before its start; every row an input read is dated by its window's
+start, and a source's sets at the fitting windows are one arm.
+
+**One fold assignment.** The folds are drawn by protein group (accessions linked by a
+shared sequence at any cut of the instance, :mod:`protea.core.calibration.folds`) with a
+recorded seed (``ladder-folds-1`` for instance 211), drawn by every fit and checked
+against the one the store keeps for the instance, and every fit records the
+assignment's digest and refuses an input fitted under another.
+
+**Nested selection.** Every choice a fit makes from labels is nested in the folds
+(:mod:`protea.core.calibration.nested`): the model that scores a fold never chose
+anything with that fold's labels, and a fold model that would be trained on no row is
+refused.
+
+**Regime calibration (rungs 5 and 7).** ``fit_regime_calibration`` fits, per source, an
+isotonic map per calibration stratum (the t0 category by aspect, never the evaluator's
+category; the sub-source; its channel; the best donor's admission route; its identity
+band), with adjacent bands, then routes, then channels merged where a pooled map is no
+worse out of fold. A stratum without a positive or a negative row in some outer fold's
+training folds, each taken whole, is then coarsened inside its sub-source's cell: its
+nearest band in its channel and route, else its channel with the routes pooled, else its
+whole cell (levels ``forced_band``, ``forced_route``, ``forced_channel``, logged apart
+from the Brier merges). Only a cell degenerate as one stratum takes the category step,
+joining the same sub-source's cell in another category along the author's rule (no
+knowledge toward limited; limited toward no knowledge, then partial; partial toward
+limited), and it is refused only when no such cell exists in any direction. The out-of-fold calibrated scores are restored,
+rendered and evaluated by the evaluator's own code, and pooled into each source's
+declared threshold per cell; they are kept as the out-of-fold artifact the levels above
+read. A reading of one arm (rung 5) is the same fit with one source and the cell as its
+only key. ``apply_regime_calibration`` applies the full maps to a window's declared
+targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
+of the fit's own fitting windows only as a declared check against the fit. One calibration is one
+method, whatever its name: the method's code is its weights kind with its content
+digest, and its weights are registered once per content.
+
+**The identity gate (rung 8).** ``fit_calibrated_maximum`` combines the sub-sources'
+calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one
+of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze et al.'s
+cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
+fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
+
+**Thresholds are a set's own.** A set is read at a declared threshold (a reading, a
+comparison at a fixed point, the coverage guarantee) only when the threshold is its own:
+the calibration it was applied from (its method pins the weights as the weights it
+applied, and a regime calibration's block is read at the source the set applied, never
+for a raw set), or the transport threshold of its own arm; and only on a window that
+starts at or after the labels the threshold was declared on end
+(:mod:`protea.core.operating_point.declared_for`).
+
+**The coverage guarantee.** ``apply_coverage_guarantee`` is the recipe's last step: each
+target's best term not known at t0, read as the evaluator reads it (written with four
+decimals), is raised to the smallest four-decimal value the evaluator counts at its
+cell's declared threshold (or the reserve's best term is forced). It completes only a set
+applied from the final arm's weights (the calibrated maximum), no apply reads a set it
+wrote, and every adoption comparison reads arms without it, at any depth of their inputs;
+its cost is read by its own comparison (role ``coverage_guarantee_cost``).
+
+**Choices among candidates.** ``pick_on_fitting_windows`` picks among a choice's declared
+candidates on their fitting-window images (:mod:`protea.core.operating_point.choice`); the
+pick is confirmed once on the selection window by a comparison whose ladder declaration has
+the role ``choice_confirmation`` and names the pick's job, which ``compare_paired_panels``
+holds to the picked candidate's set and the reference's at their declared thresholds, on
+the selection window, with simultaneous intervals. The selection window is read once per
+choice. Which comparisons count as a read of the selection window: every other
+``compare_paired_panels`` job that is queued, running or done (QUEUED, RUNNING,
+SUCCEEDED) whose ladder declaration has an adoption role (``against_reference``,
+``choice_confirmation``, ``sub_source_calibration``, ``comparator``,
+``against_previous_stack_version``). A confirmation is refused when one of them read the
+same pair either way round (the same two declared-threshold weights or the same two
+evaluation results), when another confirmation confirms the same choice on the same
+selection window, or when another confirmation names a pick of the same declaration
+(its ``choice_digest``, over the canonical declaration: the reference first, the other
+candidates sorted, the declared order kept). Once a pair is confirmed, every later
+comparison of an adoption role of it, either way round, is refused. The
+calibration identity of a regime calibration of several sources is one choice, picked on
+the image of rung 8's calibrated maximum fitted under each identity.
+
+**The gate through a reading.** ``compare_paired_panels`` takes ``method_gate``:
+``direct`` holds the two sets to the declared axis; ``through_reading`` holds two readings
+to the same recipe (unless the axis names ``reading``), each to weights fitted on its
+input's own arm, and to the same fields but their method and their inputs, and then
+applies the axis to the two inputs it read. The leakage
+guard follows every set's ``input_sets``, so an input fitted too late cannot pass through
+a reading.
 
 Checked against a second implementation
 ---------------------------------------

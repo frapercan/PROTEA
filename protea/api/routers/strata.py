@@ -190,6 +190,10 @@ def _load_arms(session: Any, evaluation_set_id: str) -> list[dict[str, Any]]:
                 # apart is the defect this endpoint exists to avoid.
                 "scoring_name": r["scoring_name"],
                 "donor_policy": r["donor_policy"],
+                # The transform of the space the arm's search ran in, None when it
+                # searched its configuration's own space. A raw and a whitened
+                # search of one model can agree on every other field here.
+                "search_space": r["search_space"],
                 "metric": r["metric"],
             }
             for r in session.execute(_ARMS, {"esid": evaluation_set_id}).mappings().all()
