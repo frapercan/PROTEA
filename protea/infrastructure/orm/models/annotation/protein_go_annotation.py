@@ -29,8 +29,11 @@ class ProteinGOAnnotation(Base):
     - ``annotation_date``: YYYYMMDD string from the source file
     - ``evidence_channel``: the row's evidence channel at the cut of the photo that
       loaded its set (ADR-D59), stored when the photo loads
-      (``_donor_admission.store_channels``); NULL in a set no photo loaded, and on
-      a row of a protein that is no member of the photo
+      (``_evidence_channel_store.store_channels``) or, for a photo loaded before the
+      column, by the ``store_evidence_channels`` operation; NULL in a set no photo
+      loaded, on a row of a protein that is no member of the photo, and on a row
+      not yet reached (``cut_photo.evidence_channels_stored_at`` says when a set's
+      rows all carry theirs)
     """
 
     __tablename__ = "protein_go_annotation"
@@ -72,7 +75,10 @@ class ProteinGOAnnotation(Base):
             unique=True,
         ),
         Index("ix_pga_set_accession", "annotation_set_id", "protein_accession"),
-        # A donor policy's channels are an equality on the set's rows.
+        # A donor policy's channels are an equality on the set's rows. On a store
+        # that migrated, ``store_evidence_channels`` builds it, concurrently, once
+        # every set's rows carry their channel, and validates the check (added
+        # NOT VALID by the migration, so the migration scans no row).
         Index("ix_pga_set_evidence_channel", "annotation_set_id", "evidence_channel"),
         CheckConstraint(ANNOTATION_CHANNEL_CHECK, name="ck_pga_evidence_channel"),
     )

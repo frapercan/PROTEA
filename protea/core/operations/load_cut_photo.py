@@ -32,9 +32,10 @@ snapshot knows, the ``cut_photo`` row with its ADR-D58 descriptors and its
 manifest stored by URI and sha256, the superset proteins' clusters and the
 neighbour profiles. Last, every row of the set takes its evidence channel at the
 cut (``protein_go_annotation.evidence_channel``, from the photo's channel table
-and each member's review state: ``_donor_admission.store_channels``), which a
-donor policy's channels then read as an equality. A cut has one photo: the same
-manifest again is a no-op, and another manifest for a cut that has one is refused.
+and each member's review state: ``_evidence_channel_store.store_channels``) and
+the set is marked as carrying them all, so a donor policy's channels read it as an
+equality. A cut has one photo: the same manifest again is a no-op, and another
+manifest for a cut that has one is refused.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ from protea.core.operations._cut_photo_channel_table import (
     declare_channel_table,
 )
 from protea.core.operations._cut_photo_errors import PhotoRefused
-from protea.core.operations._donor_admission import store_channels
+from protea.core.operations._evidence_channel_store import store_channels
 from protea.core.operations.load_goa_annotations import _IDENTITY_ELEMENTS
 from protea.core.source_guards import (
     refuse_a_cut_after_the_mark,

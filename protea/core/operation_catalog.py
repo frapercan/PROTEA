@@ -174,6 +174,7 @@ from protea.core.operations.seal_evaluation_frames import (
 from protea.core.operations.seal_evaluation_groundtruth import (
     SealEvaluationGroundtruthOperation,
 )
+from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsOperation
 from protea.core.operations.store_residue_codes import StoreResidueCodesOperation
 from protea.core.operations.stratify_evaluation import StratifyEvaluationOperation
 from protea.core.operations.summarize_prediction_sets import SummarizePredictionSetsOperation
@@ -235,6 +236,10 @@ _UNIVERSE: tuple[_Row, ...] = (
     # The self scores of a table's queries, computed on the cluster: a twin's bit score.
     (LoadHomologySelfScoresOperation, _DERIVED),
     (DeclareMemberTaxaOperation, _DERIVED),
+    # The channels of the rows of the photos loaded before the column, in committed
+    # batches, then the check validated and the index built concurrently. On the general
+    # queue, whose one consumer runs it apart from every load that writes the same table.
+    (StoreEvidenceChannelsOperation, _DERIVED),
     (RefreshGoaReleaseDatesOperation, _FETCHED),
     (LoadInterProGoMappingOperation, replace(_FETCHED, status="mirror")),
     (RunInterProScanBatchOperation, replace(_DERIVED, status="mirror")),
