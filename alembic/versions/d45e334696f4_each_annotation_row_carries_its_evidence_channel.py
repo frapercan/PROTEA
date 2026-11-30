@@ -3,30 +3,34 @@
 A donor policy's evidence channels were read from every row of a photo's
 annotation set at every admission: the row's code, reference and with/from
 classified with the photo's channel table and the member's review state at the
-cut. A cold reference pool paid that over the whole set (15 to 22 million
-positive rows a cut), and the toy ladder's stage S5 spent most of its time
-there. The channel of a row never changes once its photo is loaded, so it is
+cut. The channel of a row never changes once its photo is loaded, so it is
 stored with the row and read as an equality.
 
-- ``protein_go_annotation.evidence_channel``: nullable, one of the channels
-  ``evidence_channel.channel`` admits (``ck_pga_evidence_channel``). NULL in a
-  set no photo loaded, on a row of a protein that is no member of the photo,
-  and on a row whose key the photo's table does not list.
-- ``ix_pga_set_evidence_channel`` on ``(annotation_set_id, evidence_channel)``.
+SCHEMA ONLY. A first version of this revision wrote every channel in its upgrade:
+on the public store (113,487,299 rows, a 16 GB heap and 7 indexes of 19 GB) its
+UPDATE rewrote about 70 million rows in 45 minutes, about 26,000 rows a second,
+before the transaction was cancelled at the 45-minute cap of a hop and rolled
+back; no store applied it. The data now moves outside the migration, while the
+instance runs: the ``store_evidence_channels`` operation fills the channels set by
+set in committed batches, then validates the check and builds the index
+concurrently. This revision only declares what it needs:
 
-DATA STATEMENTS. The upgrade writes the channel of every row of every photo's
-annotation set, photo by photo in cut order, with the statements
-``protea.core.operations._donor_admission.STORE_CHANNELS`` holds (restated here
-and held to one text by a test): the distinct electronic keys of the set
-classified once by ``evidence_channel_of`` into a temporary table, then one
-UPDATE that computes every member row's channel in one pass over the set (its
-``*`` pair's, else its key's) and writes it. Every member row of a photo's set
-is rewritten once, so the table grows by those rows' new versions until it is
-vacuumed, and the run takes as long as writing them (and their entries in every
-index of the table) takes. The index is built after the rows are written.
+- ``protein_go_annotation.evidence_channel``: nullable, with no default, so adding
+  it rewrites no row.
+- ``ck_pga_evidence_channel``: the channels ``evidence_channel.channel`` admits,
+  added NOT VALID, so no row is scanned; ``store_evidence_channels`` validates it.
+- ``cut_photo.evidence_channels_stored_through`` and
+  ``cut_photo.evidence_channels_stored_at``: how far a photo's set carries its
+  channels, and when all of its rows came to; both nullable. A donor policy reads
+  the stored column of a set only once the second is set, and computes the
+  channels as it reads the rows until then.
 
-The downgrade drops the index, the check and the column: the channels are a
-function of rows the store keeps, and the upgrade writes them again.
+Every statement is an Alembic operation; none is SQL text. The index
+``ix_pga_set_evidence_channel`` is not built here: building it, even
+concurrently, would hold the hop for as long as a scan of the table takes.
+
+The downgrade drops the index (built by the operation, when it was), the check
+and the three columns.
 
 Revision ID: d45e334696f4
 Revises: c6e2d4667a5e
@@ -46,90 +50,40 @@ down_revision: str | Sequence[str] | None = "c6e2d4667a5e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: The model's check and the statements that store a photo's channels, as they stand
-#: at this revision, frozen here; a test holds them to the code's texts.
+#: The model's check as it stands at this revision, frozen here; a test holds it to
+#: the model's text.
 ANNOTATION_CHANNEL_CHECK = (
     "evidence_channel IN ('curated', 'no_data', 'orthology_electronic', 'phylogenetic', "
     "'reviewed_field_electronic', 'signature_electronic', 'truth')"
 )
-WHOLE_SET_WORK_MEM = "128MB"
-RAISE_WORK_MEM = (
-    "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem')) "
-    "< pg_size_bytes(:least) THEN :least ELSE current_setting('work_mem') END, true)"
-)
-STORE_CHANNELS: tuple[str, ...] = (
-    """
-    CREATE TEMPORARY TABLE photo_electronic_keys ON COMMIT DROP AS
-    SELECT k.db_reference, k.with_from, v.reviewed,
-           evidence_channel_of(:table, 'IEA', k.db_reference, k.with_from, v.reviewed)
-               AS channel
-    FROM (
-        SELECT DISTINCT coalesce(a.db_reference, '') AS db_reference,
-                        coalesce(a.with_from, '') AS with_from
-        FROM protein_go_annotation AS a
-        WHERE a.annotation_set_id = :set AND a.evidence_code = 'IEA'
-    ) AS k
-    CROSS JOIN (VALUES (false), (true)) AS v (reviewed)
-    """,
-    "ANALYZE photo_electronic_keys",
-    """
-    UPDATE protein_go_annotation AS a
-    SET evidence_channel = s.channel
-    FROM (
-        SELECT r.id, coalesce(c.channel, k.channel) AS channel
-        FROM protein_go_annotation AS r
-        JOIN cut_photo_member AS m
-            ON m.photo_id = :photo AND m.accession = r.protein_accession
-        LEFT JOIN evidence_channel AS c
-            ON c.table_sha256 = :table
-            AND c.reference_class = '*'
-            AND c.evidence_code = r.evidence_code
-            AND c.reviewed = m.superset
-        LEFT JOIN photo_electronic_keys AS k
-            ON r.evidence_code = 'IEA'
-            AND k.db_reference = coalesce(r.db_reference, '')
-            AND k.with_from = coalesce(r.with_from, '')
-            AND k.reviewed = m.superset
-        WHERE r.annotation_set_id = :set
-    ) AS s
-    WHERE a.annotation_set_id = :set
-      AND a.id = s.id
-      AND a.evidence_channel IS DISTINCT FROM s.channel
-    """,
-    "DROP TABLE photo_electronic_keys",
-)
 
 
 def upgrade() -> None:
-    """Upgrade schema, then write the channel of every row of every photo's set."""
+    """Upgrade schema: three nullable columns and a check added NOT VALID, no data."""
     op.add_column(
         "protein_go_annotation",
         sa.Column("evidence_channel", sa.String(length=32), nullable=True),
     )
     op.create_check_constraint(
-        "ck_pga_evidence_channel", "protein_go_annotation", ANNOTATION_CHANNEL_CHECK
-    )
-    bind = op.get_bind()
-    bind.execute(sa.text(RAISE_WORK_MEM), {"least": WHOLE_SET_WORK_MEM})
-    photos = bind.execute(
-        sa.text(
-            "SELECT id, annotation_set_id, channel_table_sha256 FROM cut_photo ORDER BY cut_release"
-        )
-    ).all()
-    for photo, annotation_set, table in photos:
-        for statement in STORE_CHANNELS:
-            bind.execute(
-                sa.text(statement), {"photo": photo, "set": annotation_set, "table": table}
-            )
-    op.create_index(
-        "ix_pga_set_evidence_channel",
+        "ck_pga_evidence_channel",
         "protein_go_annotation",
-        ["annotation_set_id", "evidence_channel"],
+        ANNOTATION_CHANNEL_CHECK,
+        postgresql_not_valid=True,
+    )
+    op.add_column(
+        "cut_photo",
+        sa.Column("evidence_channels_stored_through", sa.BigInteger(), nullable=True),
+    )
+    op.add_column(
+        "cut_photo",
+        sa.Column("evidence_channels_stored_at", sa.DateTime(timezone=True), nullable=True),
     )
 
 
 def downgrade() -> None:
-    """Downgrade schema: the channels go with their column."""
-    op.drop_index("ix_pga_set_evidence_channel", table_name="protein_go_annotation")
+    """Downgrade schema: the index the operation built, when it did, then what upgrade added."""
+    op.drop_index("ix_pga_set_evidence_channel", table_name="protein_go_annotation", if_exists=True)
+    op.drop_column("cut_photo", "evidence_channels_stored_at")
+    op.drop_column("cut_photo", "evidence_channels_stored_through")
     op.drop_constraint("ck_pga_evidence_channel", "protein_go_annotation", type_="check")
     op.drop_column("protein_go_annotation", "evidence_channel")

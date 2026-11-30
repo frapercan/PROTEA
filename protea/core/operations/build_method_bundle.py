@@ -33,6 +33,65 @@ It packages and never fits: a bundle holds a fit's registered outputs or label-f
 inputs. Built again from the same inputs it finds its compartment registered, stores
 nothing, and returns the same weights row and method. A job on ``protea.training``,
 working in the node's ``operation.method_scratch_dir``.
+
+Packages the inputs of a method the runtime image declares into its bundle, stores
+the bundle in its compartment and registers it (ADR-D70; the contract is
+:doc:`/architecture/method-interface`). A job on ``protea.training``, working in the node's
+``operation.method_scratch_dir``. It packages and never fits: a bundle holds a fit's
+registered outputs or label-free inputs.
+
+The window names the instance: the full photo it opens on gives the bundle's cut and
+ontology snapshot, and its t0 bounds what the bundle may hold. Before a byte is
+fetched, the leakage guard dates every reference of every input (a photo by its cut,
+an annotation set by its release, a window by the release it ends at, a weights row
+by the corpus it was fitted on, the row that registers an input's store key whether
+or not the payload names it) and refuses, in one ``LeakageRefusal``, every one that
+ends after t0 or cannot be dated. Each input is then fetched by its key and checked
+against its sha256, the inputs manifest is written, and the bundle is built in-process
+by :func:`protea.core.method_runtime.bundle.build_bundle`, the function the image's
+``build`` verb runs. A second method of the same code at the same cut (another bundle
+or another recipe) is refused before anything is stored. The bundle goes to
+``methods/<family>/<code>/bundle/<bundle_sha256>/``, ``SHA256SUMS`` last, and is
+registered as ``model_weights`` of kind ``method_bundle`` (its key the compartment's
+``SHA256SUMS``, its sha256 the root, its corpus the latest one the inputs reach).
+Last, the method is written from its spec: runtime ``container``, one pin of role
+``bundle``, and the windows the inputs name as its training windows. Built again from
+the same inputs it finds its compartment registered, stores nothing and returns the
+same weights row and method. Events: ``build_method_bundle.fetching`` and
+``build_method_bundle.storing`` every ten minutes while those last,
+``build_method_bundle.inputs``, ``build_method_bundle.built`` and
+``build_method_bundle.done``.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``method_code``
+     - A code the runtime of this revision declares
+       (:data:`protea.core.method_runtime.methods.DECLARED`).
+   * - ``evaluation_set_id``
+     - The window: it opens on a loaded full photo, the bundle's instance, and its
+       t0 bounds every reference.
+   * - ``recipe``
+     - The method's recipe, part of its id; for a method the image runs in a native
+       method's place, the native recipe.
+   * - ``inputs``
+     - Each input's ``path`` in the bundle, ``uri`` (its key in the store, or a URI the
+       store returned; a weights file is recognised by its key), ``sha256`` and
+       ``refs`` (``cut_photo:<uuid>``, ``annotation_set:<uuid>``,
+       ``evaluation_set:<uuid>``, ``model_weights:<uuid>``, or a locator).
+
+.. rubric:: Result fields
+
+``method_id`` and ``method`` (its short name), ``model_weights_id``,
+``bundle_sha256``, ``compartment``, ``bytes`` (the bundle's files together),
+``inputs_manifest_sha256``, ``trained_on_annotation_set_id``, ``training_windows``,
+and ``compartment_found`` (true when the compartment was already registered and
+nothing was stored).
 """
 
 from __future__ import annotations

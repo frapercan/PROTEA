@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -28,9 +28,12 @@ class AnnotationSet(Base):
     ``ontology_snapshot_id`` pins the exact GO ontology release used to
     interpret the annotations in this set. ``job_id`` links back to the PROTEA
     job that created it, providing full audit trail.
+
+    Its ``source`` is ``goa`` or ``quickgo``.
     """
 
     __tablename__ = "annotation_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("annotation_set",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_annotation_set_created_at", "created_at"),

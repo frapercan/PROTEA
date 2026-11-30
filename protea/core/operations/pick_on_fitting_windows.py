@@ -26,6 +26,41 @@ calibration of each sub-source).
 The pick is confirmed once on the selection window by ``compare_paired_panels``, whose
 ladder declaration has the role ``choice_confirmation`` and names this job; when the
 reference stays there is nothing to confirm.
+
+Picks among a choice's declared candidates on the fitting windows, the fitting-window
+image of the adoption rule. A job on ``protea.jobs``. Its payload is the declaration, written
+before anything is read: the ``choice`` (the label its confirmation declares, one of
+:data:`protea.core.ladder_declaration.CHOICE_RUNGS`), ``candidates`` (each ``label``,
+``weights_id`` and, for weights of several sources, ``label_in_weights``), the
+``reference`` and the ``order``, reference first. Each candidate's image is its pooled
+out-of-fold calibrated ``f_micro_w`` per cell, rendered to four decimals, read from its
+weights; candidates fitted on other windows, under another fold assignment or another
+information-accretion set per window are refused. Out on a loss of 0.01 or more in some
+cell; then the most cells gaining 0.01 or more, the largest smallest gain and the
+declared order; the reference stays when nothing gains
+(:mod:`protea.core.operating_point.choice`). The table, the pick, the declaration and its
+digest (``choice_digest``) are the job's result.
+
+The calibration identity (``calibration_identity``) of a regime calibration of several
+sources is picked once, on the out-of-fold image of rung 8's calibrated maximum fitted
+under each identity: every candidate is a calibrated maximum whose sub-sources were all
+calibrated under one identity, the candidates differ in that identity alone, and the
+result records the rung-8 fit each image came from (``image_from``).
+
+The pick is confirmed once by ``compare_paired_panels`` with the role
+``choice_confirmation``, naming this job: on the selection window (role ``validation``),
+the picked candidate's set against the reference's, each applied from its weights under
+the label its image was read at, once per choice. Which comparisons count as a read of the selection window: every other
+``compare_paired_panels`` job that is queued, running or done (QUEUED, RUNNING,
+SUCCEEDED) whose ladder declaration has an adoption role (``against_reference``,
+``choice_confirmation``, ``sub_source_calibration``, ``comparator``,
+``against_previous_stack_version``). A confirmation is refused when one of them read the
+same pair either way round (the same two declared-threshold weights or the same two
+evaluation results), when another confirmation confirms the same choice on the same
+selection window, or when another confirmation names a pick of the same declaration
+(its ``choice_digest``, over the canonical declaration: the reference first, the other
+candidates sorted, the declared order kept). Once a pair is confirmed, every later
+comparison of an adoption role of it, either way round, is refused.
 """
 
 from __future__ import annotations

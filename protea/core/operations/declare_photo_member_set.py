@@ -26,6 +26,57 @@ sequence, and no set of the same photo holds the same bytes. The rule itself is
 checked by the payload: a rule no member can satisfy, and the whole photo without a
 sample (the photo already is that set), are refused there. ``dry_run`` returns the
 counts, the digest and the members without a sequence, and writes nothing.
+
+Declares a set of one photo's members chosen by their admission flags, a
+``photo_members`` query set: a breadth level of a donor pool, or the members a head is
+trained on. A job on ``protea.jobs``.
+
+A member's flags are the sets it entered the photo by (``truth``, ``superset``,
+``curated``, ``neighbour``). The rule (:class:`protea.core.cut_photo.members.FlagRule`)
+admits a member that carries at least one flag of ``any_of``, every flag of ``all_of``
+and no flag of ``none_of``; the cumulative breadth levels are ``any_of [truth]``
+(``experimental``), ``any_of [truth, superset]`` (``experimental-or-reviewed``) and
+``any_of [truth, superset, curated]`` (``plus-curated-inference``), and every member
+(``every-member``) is the photo itself, which needs no set. A member's admission route
+is its first flag in the order truth, superset, curated, neighbour
+(:func:`protea.core.cut_photo.members.admission_route`).
+
+The entries are the chosen members with a sequence at the cut, each with the id of
+that sequence; a member the rule chooses without one is counted and named, never
+entered. One SELECT names the chosen members, and everything comes from it: the dry run
+counts it, the artifact (the sorted accession list, one per line, whose sha256 is the
+population digest) is aggregated from it by the database, and the entries are written
+from it by one ``INSERT ... SELECT`` in the job's transaction, so the statements a run
+issues do not grow with the members it declares. The list goes to the store under
+``query-sets/photo-members/<photo>/<sha256>/accessions.txt``, and the description
+names the photo, the rule in words, its breadth level, the sample, the counts by route
+and the members without a sequence.
+
+It refuses a rule no member can satisfy, every member without a sample, a sample as
+large as the members the rule chooses, a rule that chooses no member with a sequence,
+and a set the photo already holds with the same bytes (one photo and one set of bytes
+are one set).
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``cut_photo_id``
+     - The photo whose members are chosen.
+   * - ``any_of``, ``all_of``, ``none_of``
+     - The flag rule, each a list of ``truth``, ``superset``, ``curated`` and
+       ``neighbour`` (empty by default).
+   * - ``sample``
+     - Optional, ``{"size": n, "seed": "..."}``: the first ``n`` chosen members with a
+       sequence in ascending ``sha256(seed|photo|accession)``.
+   * - ``dry_run``
+     - Count, name and hash the set without writing anything.
+   * - ``output_name``
+     - The set's name, which gets the digest's first twelve characters.
 """
 
 from __future__ import annotations

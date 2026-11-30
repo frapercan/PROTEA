@@ -21,6 +21,26 @@ A row whose stratum combination the fit never saw is mapped by the source's own 
 and counted. The same calibration on the same input and window again is a no-op. An
 apply on one of the fit's own fitting windows is refused unless the payload declares
 it a check against the fit (``fitting_window_check``), which ``written_counts`` records.
+
+Applies ``regime_calibration`` weights to a window: one calibrated set per source. A job on
+``protea.training``, of the embedding-reranker family. The window is read through its
+declared target set (a toy window's sample, a full window's ``evaluation_targets`` set; a
+window without one is refused) and its t0 side only, never its groundtruth, its buckets or
+its t1 annotation set. Each input set is read for every target and every aspect, keyed by
+its calibration stratum as the fit keyed it, mapped by the full model's map, restored and
+written as a compact set named by the fitted method, with ``evaluation_set_id``,
+``input_identities``, ``input_sets`` and ``written_counts``. A channel, route or band
+value no row of the fitting windows held is refused; a stratum combination the fit never
+saw is mapped by the source's own map and counted. A set of another arm than the one the
+source was fitted on is refused (its sets at the fitting windows and the set given are
+held to one arm), as is a calibrated input not applied from the lower level the fit read
+under its label, and a set the coverage guarantee wrote. The same calibration on the
+same input and window again is a no-op. On one of the fit's own fitting windows the
+apply is refused unless the payload declares it a check against the fit, which ``written_counts``
+records; such a set is never scored there.
+
+Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` (one set per
+source of the fit, by its label) and ``fitting_window_check`` (false by default).
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -28,9 +28,19 @@ class Dataset(Base):
     ``manifest_sha`` is the sha256 of the serialized manifest bytes —
     two independent dumps with identical provenance will collide on this
     field, making drift detectable.
+
+    The durable handle for a frozen re-ranker dataset published to the
+    artifact store by ``export_research_dataset``. One row per successful
+    export run; ``protea-reranker-lab``'s ``pull_dataset.py`` resolves
+    either ``id`` or ``name`` against this table to download the exact
+    ``train.parquet`` / ``eval.parquet`` / ``manifest.json`` triple that
+    trained a given booster. ``schema_sha`` must equal the booster's
+    ``feature_schema_sha`` at inference (load-bearing); ``manifest_sha``
+    detects content drift across re-emissions.
     """
 
     __tablename__ = "dataset"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("reranker_over_sources",)
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_dataset_created_at", "created_at"),

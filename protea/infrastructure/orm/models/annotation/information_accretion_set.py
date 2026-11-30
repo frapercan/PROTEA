@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -64,6 +64,7 @@ class InformationAccretionSet(Base):
     """
 
     __tablename__ = "information_accretion_set"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("information_accretion_table",)
     __table_args__ = (
         # The four axes together identify one IA table. A second row for the
         # same four is a duplicate by construction.
