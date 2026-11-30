@@ -329,10 +329,10 @@ def test_the_term_frequency_variant_reads_its_earlier_name() -> None:
             "own-annotations-recipe-channels-lafa-container",
             "own-annotations-recipe-channels-own-graph-container",
         ),
-        ("count-map-themes-lexico-93k-lafa", "count-map-themes-lexico-93k-own"),
+        ("count-map-themes-lexico-93k-lafa", "count-map-themes-lexico-93k-own-graph"),
         (
             "count-map-families-permissive-lexico-93k-lafa-accession-grid",
-            "count-map-families-permissive-lexico-93k-own-accession-grid",
+            "count-map-families-permissive-lexico-93k-own-graph-accession-grid",
         ),
     ],
 )

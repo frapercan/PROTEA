@@ -313,14 +313,13 @@ def map_code(src: Sources, p: RunCountMapPayload) -> str:
 
     A window of the own-graph frame states t0 its own way, so the same map over it
     is a variant at the same cut, and a variant needs a code of its own
-    (``method_short_name``): ``-own``, ``-lafa`` until 2026-11-30, shorter than the
-    own annotations' ``-own-graph`` because the longest count map codes would pass
-    ADR-D58's 64 characters with it (:mod:`protea.core.earlier_names`). So does a
-    map whose donors are left out by accession, whose strength is fitted for that
-    reading. Every other map keeps the code it had.
+    (``method_short_name``): ``-own-graph``, as an own annotation channel set's (the
+    marker it carried until 2026-11-30 is in :mod:`protea.core.earlier_names`). So
+    does a map whose donors are left out by accession, whose strength is fitted for
+    that reading. Every other map keeps the code it had.
     """
     own_graph = src.eset.truth_profile == own_graph_frame.PROFILE
-    code = f"count-map-{p.label}-{src.lexicon.name}" + ("-own" if own_graph else "")
+    code = f"count-map-{p.label}-{src.lexicon.name}" + ("-own-graph" if own_graph else "")
     return code + ("-accession" if p.exclusion == "accession" else "")
 
 

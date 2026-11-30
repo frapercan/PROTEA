@@ -192,9 +192,12 @@ reads as ``binding_and_ancestors_t1``.
 method: the methods registered under an earlier code stay as history, with their
 results. ``method_code_successor(code)`` tells a reader which current code replaces an
 earlier one: ``term-frequency-lafa-direct`` became
-``term-frequency-direct-reviewed-experimental``, an own-annotation channel set's
-``-lafa`` became ``-own-graph``, and a count map's ``-lafa`` became ``-own``, because
-``-own-graph`` would push the longest count-map codes past ADR-D58's 64 characters.
+``term-frequency-direct-reviewed-experimental``, and the own-graph frame's marker in an
+own annotation channel set's code and in a count map's, ``-lafa``, became
+``-own-graph``. The marker is five characters longer, so the author widened ADR-D58's
+limit to the longest short name the platform derives, 77 characters, rather than
+shorten it (ADR-D58's note of 2026-11-30, PROTEA #1373): no channel set and no count
+map of the two lexicons the store keeps is refused for its length.
 
 **The guard.** ``tests/test_no_name_carries_a_competition.py`` reads every name the code
 declares or uses and every value it spells without a space, in the Python under

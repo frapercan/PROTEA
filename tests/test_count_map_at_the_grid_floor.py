@@ -260,14 +260,14 @@ def test_each_variant_is_a_method_of_its_own_and_the_default_keeps_its_spec() ->
     floor = op.method_spec(src, WEIGHTS, _payload(top=None))  # type: ignore[arg-type]
     accession = op.method_spec(src, WEIGHTS, _payload(exclusion="accession"))  # type: ignore[arg-type]
     both = op.method_spec(src, WEIGHTS, _payload(top=None, exclusion="accession"))  # type: ignore[arg-type]
-    assert default.code == "count-map-families-permissive-lexico-93k-own"
+    assert default.code == "count-map-families-permissive-lexico-93k-own-graph"
     assert "floor" not in default.recipe and default.recipe["top"] == 100
     assert default.recipe["exclusion"] == "the donors that share the target's sequence md5"
     assert floor.code == default.code + "-grid" and floor.recipe["top"] is None
     assert floor.recipe["floor"].startswith("every term whose four-decimal rendering")
     assert accession.code == default.code + "-accession"
     assert accession.recipe["exclusion"].startswith("the target's own accession only")
-    assert both.code == "count-map-families-permissive-lexico-93k-own-accession-grid"
+    assert both.code == "count-map-families-permissive-lexico-93k-own-graph-accession-grid"
     assert len({default.method_id, floor.method_id, accession.method_id, both.method_id}) == 4
     # The map's weights follow the fit, which the depth does not change.
     assert op.map_code(src, _payload(top=None)) == op.map_code(src, _payload())

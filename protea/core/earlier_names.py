@@ -119,10 +119,10 @@ METHOD_CODES: Mapping[str, str] = MappingProxyType(
 )
 
 #: The marker a native method's code carried when it read a window of the own-graph
-#: frame, and the marker it carries now, by the family of the code. An own
-#: annotation channel set takes ``-own-graph``; a count map takes ``-own``, because
-#: ``-own-graph`` would push its longest codes past ADR-D58's 64 characters
-#: (``count-map-families-permissive-lexico-93k-own-graph-accession-grid-211`` is 69).
+#: frame, and the marker it carries now, ``-own-graph``, in an own annotation channel
+#: set's code and in a count map's alike: ADR-D58's limit holds the longest code of
+#: either (``protea.core.contracts.short_name.SHORT_NAME_MAX``). One pattern per family,
+#: since what may follow the marker differs.
 _EARLIER_FRAME_MARKER = "lafa"
 _FRAME_MARKERS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
@@ -133,7 +133,7 @@ _FRAME_MARKERS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(
             rf"^(count-map-[a-z0-9-]+?)-{_EARLIER_FRAME_MARKER}((?:-accession)?(?:-grid)?)$"
         ),
-        r"\1-own\2",
+        r"\1-own-graph\2",
     ),
 )
 

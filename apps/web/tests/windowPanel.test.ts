@@ -68,7 +68,7 @@ describe("the names people read", () => {
     expect(
       armLabel(result("o", { model: null, scoring: null, method: "own-annotations-nonexp-lafa-211", depth: null })),
     ).toBe("own annotations");
-    expect(armShort(result("m", { model: null, scoring: null, depth: null, method: "count-map-families-strict-lexico-93k-own-211" }))).toBe(
+    expect(armShort(result("m", { model: null, scoring: null, depth: null, method: "count-map-families-strict-lexico-93k-own-graph-211" }))).toBe(
       "count map: families (strict)",
     );
     expect(armLabel(result("t", { model: null, scoring: null, depth: null, method: "count-map-themes-lexico-93k-211" }))).toBe(

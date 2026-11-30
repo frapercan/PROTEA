@@ -288,7 +288,7 @@ def test_the_map_over_an_own_graph_window_is_another_method_with_a_code_of_its_o
     reconciled = op.method_spec(sources("as_closed"), weights, p)  # type: ignore[arg-type]
     own_graph = op.method_spec(sources("own_graph"), weights, p)  # type: ignore[arg-type]
     assert op.map_code(sources("as_closed"), p) == "count-map-themes-lexico-test"
-    assert op.map_code(sources("own_graph"), p) == "count-map-themes-lexico-test-own"
+    assert op.map_code(sources("own_graph"), p) == "count-map-themes-lexico-test-own-graph"
     assert reconciled.recipe["state"] == "the window's rules at t0, with t0's NOT terms only"
     assert own_graph.recipe["state"] == op.OWN_GRAPH_STATE
     assert own_graph.method_id != reconciled.method_id
