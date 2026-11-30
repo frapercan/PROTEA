@@ -263,30 +263,39 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    the instance of a cut, the members of the photos up to that cut (for instance
    211, the photos of 160, 177, 194 and 211). Its sha256 is the population's
    declaration; the encoder's record repeats it.
-2. **Measure first** with a five-minute ``sample`` job; it records the held-out
-   loss every minute, the tokens per second and the card's peak in
+2. **Measure first** with a five-minute ``sample`` job, the first five minutes of a
+   plan of ``PILOT_STEPS`` steps (a guess of the training's plan: it shapes the
+   sample's curve, not its rate); it records the held-out loss every minute, the
+   steps per minute and the tokens per second, the card's and the training
+   process's peaks, and a profile of 20 steps in
    ``ENCODER_DIR/sample-<run>/own-encoder.json``, whose status is
    ``measurement``::
 
      sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G \
        -t 00:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
-       ENCODER_DIR REVISION sample CORPUS 5
+       ENCODER_DIR REVISION sample CORPUS PILOT_STEPS 5
 
    The whole lexico-93k cut (2,523,987 sequences, 9,632,941 segments) loads in
    about 4 seconds and 1.3 GB on the desktop's CPU.
 
-3. **Train** for the plan (55 minutes of training time), the memory from the
-   sample's peak times 1.5 and the limit the plan plus its measured tail::
+3. **Train** for the plan, ``PLAN_STEPS`` steps: the minutes of training it is
+   given (the laboratory's 55) times the sample's ``progress.steps_per_minute``,
+   rounded down to a thousand. The learning rate and the target's momentum are
+   functions of the step, so the encoder is regenerated from its record. The
+   memory is the sample's ``host_peak_gb`` times 1.5 (the log's peak memory also
+   counts the pages the draw workers share with the training process) and the
+   limit the plan's minutes plus the measured tail::
 
      sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=MEM \
        -t 01:15:00 own_encoder_bank.sh PYTHON CODE_DIR BANK_DIR lexico-93k \
-       ENCODER_DIR REVISION train CORPUS 55 65
+       ENCODER_DIR REVISION train CORPUS PLAN_STEPS 65
 
    A job that runs out of time first, or gets the time limit's SIGTERM, saves its
-   state and exits 4: submit it again and it resumes from ``state.pt`` under the
-   same plan, seed, corpus, lexicon and start (the state is also saved every 20
-   minutes). A SIGTERM while the job loads its corpus or writes its files ends it
-   with 143: submit it again too (the weights and the record are written whole).
+   state and exits 4: submit it again and it resumes from ``state.pt`` at the next
+   step of the same plan, under the same seed, corpus, lexicon and start (the state
+   is also saved every 20 minutes). A SIGTERM while the job loads its corpus or
+   writes its files ends it with 143: submit it again too (the weights and the
+   record are written whole).
    One job trains in a folder at a time: a second one is refused (exit 2) while
    the first holds the folder's ``training.lock``.
    The run writes ``encoder.npz`` and ``own-encoder.json`` (status ``complete``,

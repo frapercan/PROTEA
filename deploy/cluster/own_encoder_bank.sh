@@ -10,19 +10,22 @@
 # INITIAL_ENCODER_DIR, when given, is a complete pretrained encoder's folder: the run starts
 # from its last state and is a fine-tune, whose weights get a configuration of their own.
 #
-#   train   CORPUS PLAN_MINUTES WALL_MINUTES [INITIAL_ENCODER_DIR]
-#           trains the encoder in ENCODER_DIR: a PLAN_MINUTES plan of training time,
-#           declared by the first job and kept by every job that resumes it, this job
-#           stopping after WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its
-#           state saved (exit 4: submit it again and it resumes from state.pt); the state is
-#           also saved every 20 minutes. A SIGTERM while it loads or writes its files ends
-#           it with 143: submit it again too. It writes encoder.npz and own-encoder.json,
-#           each whole. One job at a time: a second one on ENCODER_DIR is refused (exit 2)
-#           while the first holds ENCODER_DIR/training.lock.
-#   sample  CORPUS MINUTES [INITIAL_ENCODER_DIR]
-#           the measured first job: MINUTES of training on the same data in
-#           ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate and the
-#           card's peak; its record says "measurement" and no bank reads it.
+#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR]
+#           trains the encoder in ENCODER_DIR: a plan of PLAN_STEPS steps (the learning
+#           rate and the target's momentum are functions of the step), declared by the
+#           first job and kept by every job that resumes it, this job stopping after
+#           WALL_MINUTES or at a SIGTERM (the time limit, a cancel) with its state saved
+#           (exit 4: submit it again and it resumes from state.pt at the next step); the
+#           state is also saved every 20 minutes. A SIGTERM while it loads or writes its
+#           files ends it with 143: submit it again too. It writes encoder.npz and
+#           own-encoder.json, each whole. One job at a time: a second one on ENCODER_DIR is
+#           refused (exit 2) while the first holds ENCODER_DIR/training.lock.
+#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR]
+#           the measured first job: the first MINUTES of a PLAN_STEPS plan on the same
+#           data in ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate
+#           (progress.steps_per_minute, from which the training's PLAN_STEPS is chosen),
+#           the card's and the process's peaks, and 20 steps profiled (profile-table.txt,
+#           profile-trace.json.gz); its record says "measurement" and no bank reads it.
 #   vectors ENCODER_SHA256 FIRST LAST
 #           the vectors of the bank shards FIRST..LAST not done yet, with the encoder in
 #           ENCODER_DIR, which must hash to ENCODER_SHA256; stops before a shard it could
@@ -30,13 +33,14 @@
 #           writes bank-<config>.json (exit 3 when refused). One shard (FIRST = LAST) is the
 #           measured first job. BANK_DIR is the photos' bank, whatever the encoder trained on.
 #
-# Resources go on the sbatch line; the training's memory from the sample's measured peak
-# (the whole lexico-93k cut of the photos, 9.6 million segments, loads in 1.3 GB on the
-# desktop's CPU):
+# Resources go on the sbatch line; the training's memory from the sample's record
+# (host_peak_gb, the training process's peak: its draw workers share its pages, which the
+# log's peak memory counts once per process; the whole lexico-93k cut of the photos, 9.6
+# million segments, loads in 1.3 GB on the desktop's CPU):
 #   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=16G -t 00:15:00 \
-#     own_encoder_bank.sh ... sample CORPUS 5
-#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=PEAK_TIMES_1_5 \
-#     -t 01:15:00 own_encoder_bank.sh ... train CORPUS 55 65
+#     own_encoder_bank.sh ... sample CORPUS PLAN_STEPS 5
+#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 16 --mem=MEM \
+#     -t 01:15:00 own_encoder_bank.sh ... train CORPUS PLAN_STEPS 65
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -76,19 +80,18 @@ log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
 case "$MODE" in
-  train) corpus_of "${1:?corpus}" "${4:-}" ;;
-  sample) corpus_of "${1:?corpus}" "${3:-}" ;;
+  train|sample) corpus_of "${1:?corpus}" "${4:-}" ;;
 esac
 set +e
 case "$MODE" in
   train)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC" \
-      --plan-minutes "${2:?plan minutes}" --wall-minutes "${3:?wall minutes}" \
+      --plan-steps "${2:?plan steps}" --wall-minutes "${3:?wall minutes}" \
       --revision "$REV" --run-id "$RUN"; rc=$? ;;
   sample)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC/sample-$RUN" \
-      --plan-minutes "${2:?minutes}" --wall-minutes "${2:?minutes}" --eval-minutes 1 \
-      --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
+      --plan-steps "${2:?plan steps}" --wall-minutes "${3:?minutes}" --eval-minutes 1 \
+      --profile-steps 20 --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
   vectors)
     vectors --bank "$BANK" --lexicon "$LEX" --encoder "$ENC" --encoder-sha256 "${1:?encoder sha256}" \
       --first "${2:?first}" --last "${3:?last}" --stop-after "$STOP_AFTER" \
