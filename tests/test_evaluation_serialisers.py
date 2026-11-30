@@ -123,7 +123,8 @@ def test_a_window_carries_all_eleven_columns_of_its_identity():
     assert body["toi_rule"] == "live_in_both_ends"
     assert body["not_codes"] == "experimental"
     assert body["target_population"] == "superset_at_t0"
-    assert body["binding_rule"] == "cafa"
+    # A window built before 2026-11-30 stores the earlier name; it is served as the current one.
+    assert body["binding_rule"] == "binding_and_ancestors_t1"
     assert body["target_query_set_id"] == str(sample)
 
 

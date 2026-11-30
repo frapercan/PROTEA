@@ -457,7 +457,7 @@ written to ``RerankerModel.metrics`` as a JSONB dict:
 - ``val_precision`` / ``val_recall`` / ``val_f1``: computed at the
   ``p ≥ 0.5`` decision threshold. These are reported for quick inspection
   but are **not** the primary objective: the re-ranker is ultimately scored
-  through the full CAFA evaluation pipeline (:doc:`evaluation`), which uses
+  through the full evaluation pipeline (:doc:`evaluation`), which uses
   IA-weighted Fmax per ``(category, namespace)`` cell.
 - ``train_samples`` / ``val_samples``: row counts after any negative
   subsampling.

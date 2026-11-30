@@ -1,6 +1,6 @@
 """Turning a finished evaluation into cells.
 
-Reads the per-protein grid `run_cafa_evaluation` writes, slices it at the
+Reads the per-protein grid `evaluate_prediction_set` writes, slices it at the
 threshold the result published, places each protein on the strata axes, and
 pools each cell micro. Written as a separate operation so it can stratify
 evaluations that already exist without rerunning them.
@@ -23,13 +23,13 @@ import uuid
 import pandas as pd
 import pytest
 
-from protea.core.operations._run_cafa_grid_artifact import (
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
     GRID_FILENAME,
     GridArtifact,
     GridFrame,
     write_grid_parquet,
 )
-from protea.core.operations._run_cafa_strata import VARIANT_COLUMNS, project
+from protea.core.operations._evaluate_prediction_set_strata import VARIANT_COLUMNS, project
 from protea.core.operations.stratify_evaluation import (
     _ASPECT_FOR_NAMESPACE,
     StratifyEvaluationOperation,
@@ -152,7 +152,7 @@ class TestTheSettingNamesTheCategory:
 
 
 class TestNamespacesMapToAspects:
-    def test_all_three_cafaeval_namespaces_are_known(self) -> None:
+    def test_all_three_evaluator_namespaces_are_known(self) -> None:
         assert set(_ASPECT_FOR_NAMESPACE) == {
             "biological_process", "molecular_function", "cellular_component"
         }

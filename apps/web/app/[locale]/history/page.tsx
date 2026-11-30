@@ -168,8 +168,8 @@ export default async function HistoryPage() {
             rank: EXTERNAL_RESULT.rank,
             teams: EXTERNAL_RESULT.teams,
             competition: EXTERNAL_RESULT.competition,
-            cafa: (chunks) => (
-              <a href={LINKS.cafaCompetition} target="_blank" rel="noopener noreferrer" className={LINK}>
+            competitionLink: (chunks) => (
+              <a href={LINKS.competition} target="_blank" rel="noopener noreferrer" className={LINK}>
                 {chunks}
               </a>
             ),

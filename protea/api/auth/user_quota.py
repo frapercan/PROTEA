@@ -2,7 +2,7 @@
 
 Provides :func:`require_user_quota`, a dependency factory that enforces
 configurable daily limits for expensive operations
-(``predict``, ``export_research_dataset``, ``run_cafa_evaluation``).
+(``predict``, ``export_research_dataset``, ``evaluate_prediction_set``).
 
 Resolution order
 ----------------

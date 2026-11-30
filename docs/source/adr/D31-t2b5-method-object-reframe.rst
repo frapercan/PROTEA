@@ -16,7 +16,7 @@ a Replace-Method-with-Method-Object refactor:
 
 - ``training_dump_helpers.execute`` (658 LOC at listing time)
 - ``_knn_transfer_and_label`` (621 LOC)
-- ``run_cafa_evaluation.execute`` (471 LOC)
+- ``evaluate_prediction_set.execute`` (471 LOC)
 - ``predict_go_terms.execute`` (333 LOC)
 
 By 2026-05-09, investigation before PR #267 revealed that the spec was
@@ -24,7 +24,7 @@ stale:
 
 - ``predict_go_terms.execute`` had already been reduced to 49 and 52 LOC
   across its two execute entrypoints by PRs #162, #169, #170, and #177.
-- AST analysis of ``run_cafa_evaluation.execute`` confirmed it is already
+- AST analysis of ``evaluate_prediction_set.execute`` confirmed it is already
   53 LOC, the parent class is 353 LOC, and all methods are below the
   60 LOC budget.
 - The ``training_dump_helpers`` cluster had been progressively broken up

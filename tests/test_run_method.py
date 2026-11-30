@@ -101,7 +101,7 @@ def test_the_old_name_resolves_to_run_method_and_new_jobs_use_the_new_one() -> N
     registry = build_operation_registry()
     assert registry.get("run_lab_method") is registry.get("run_method")
     assert registry.spec("run_lab_method") == registry.spec("run_method")
-    assert registry.aliases() == {"run_lab_method": "run_method"}
+    assert registry.aliases()["run_lab_method"] == "run_method"
     assert "run_lab_method" not in registry.specs()
     refused = refuse_job_request(registry.specs(), "run_lab_method", rm.NODE_QUEUE)
     assert refused is not None and refused.error == "unknown_operation"

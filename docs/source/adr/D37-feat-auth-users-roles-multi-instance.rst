@@ -75,7 +75,7 @@ Roles and their capabilities:
    * - ``operator``
      - All researcher capabilities plus queue management, dispatch of
        heavy operations (``export_research_dataset``,
-       ``train_reranker``, ``run_cafa_evaluation``), ``POST
+       ``train_reranker``, ``evaluate_prediction_set``), ``POST
        /datasets``, ``POST /reranker-models/import``, ``GET
        /maintenance``, ``GET /workers/status``.
    * - ``admin``
@@ -159,7 +159,7 @@ explicit ``require_role`` call):
                 POST /auth/api-keys (self only)
    operator:    POST /datasets (export_research_dataset)
                 POST /reranker-models/import
-                POST /jobs (run_cafa_evaluation)
+                POST /jobs (evaluate_prediction_set)
                 GET  /maintenance /workers/status
    admin:       POST /maintenance (vacuum, prune)
                 POST /admin/reset-db

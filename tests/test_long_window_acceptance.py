@@ -1,6 +1,6 @@
 """Acceptance harness for the long validation window, 211 -> 227.
 
-This is the sibling of :mod:`tests.test_lafa_profile_acceptance` and not a
+This is the sibling of :mod:`tests.test_own_graph_profile_acceptance` and not a
 duplicate of it. That one covers LAFA's official window (227 -> 230) under
 LAFA's rules: Swiss-Prot only, same sequence at both ends, the three-term
 binding rule, t1 alone. This one covers the lab's long window under the lab's
@@ -489,7 +489,7 @@ class TestThePackageSaysWhatTheContractSays:
         path = PACKAGE_DIR / "frame" / f"ground-truth-{setting}.tsv"
         assert _line_count(path) == COUNTS[f"{setting.lower()}_pairs"]
 
-    def test_the_excluded_known_file_is_the_one_cafaeval_reads(self) -> None:
+    def test_the_excluded_known_file_is_the_one_the_evaluator_reads(self) -> None:
         path = PACKAGE_DIR / "frame" / "known-terms.tsv"
         assert _line_count(path) == KNOWN_FILE["rows"]
         proteins = {line.split("\t", 1)[0] for line in path.read_text().splitlines()}
@@ -592,7 +592,7 @@ class TestProteaReproducesTheCells:
     def measured(self, ontology: Path, predictions_at_four_decimals: Path) -> dict:
         """``{fixture: {"NK/P": f_micro_w, ...}}`` from PROTEA's evaluator.
 
-        Called exactly as ``_run_cafa_eval_driver`` calls it, including the
+        Called exactly as ``_evaluate_prediction_set_driver`` calls it, including the
         per-protein sink, which is what keeps cafaeval on its sparse path.
         """
         from cafaeval.evaluation import PerProteinSink, cafa_eval

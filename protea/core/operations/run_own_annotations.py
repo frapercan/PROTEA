@@ -16,7 +16,7 @@ the explainable-units family. For the window named by ``evaluation_set_id``
    and aspects), minus the target's NOT terms at t0 and their descendants, and
    without the three roots. On a window of LAFA's frame, which that path does
    not build, they are stated as the frame states an end
-   (:func:`protea.core.lafa_frame.end_truth`): named and closed under t0's own
+   (:func:`protea.core.own_graph_frame.end_truth`): named and closed under t0's own
    ontology, each NOT term of t0 and everything under it taken out of the
    direct terms first. Only t0's NOT rows count, by the window's ``not_codes``:
    the method reads nothing later than t0.
@@ -98,10 +98,10 @@ from pydantic import field_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from protea.core import lafa_frame
+from protea.core import own_graph_frame
 from protea.core._cut_state import cut_state, window_of
 from protea.core._evaluation_graph import _bfs_closure, _load_parents_by_go_id
-from protea.core._lafa_frame_data import load_end_ontology, load_end_rows
+from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.contracts.short_name import SHORT_NAME_MAX
@@ -132,15 +132,17 @@ from protea.infrastructure.orm.models.embedding.prediction_set import Prediction
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)
 CODE = "own-annotations-nonexp"
-#: The same rule on a window of LAFA's frame is a variant at the same cut, and a
-#: variant needs a code of its own (``method_short_name``).
-LAFA_CODE = "own-annotations-nonexp-lafa"
+#: The same rule on a window of the own-graph frame is a variant at the same cut,
+#: and a variant needs a code of its own (``method_short_name``). It was
+#: ``own-annotations-nonexp-lafa`` until 2026-11-30, and the rows under that code
+#: stay as history (:func:`protea.core.earlier_names.method_code_successor`).
+OWN_GRAPH_CODE = "own-annotations-nonexp-own-graph"
 
 #: How a run states the targets' terms, by the window's truth profile. The words
 #: are part of the method's recipe, so the method of a LAFA window is another
 #: method, and the one of every other window keeps the id it always had.
 RECONCILED_STATE = "reconciled as the evaluator reconciles t0, minus t0's NOT terms, roots out"
-LAFA_STATE = (
+OWN_GRAPH_STATE = (
     "named and closed under t0's own ontology as LAFA's frame states an end, each NOT term "
     "of t0 and everything under it taken out first, roots out"
 )
@@ -202,7 +204,7 @@ class RunOwnAnnotationsPayload(ProteaPayload, frozen=True):
         # The method's short name is its code and its cut (method_short_name). Neither the
         # window's frame nor its cut is known here, so the longest is asked for: the code
         # of either frame at the mark, the latest cut a photo can have.
-        names = [f"{method_code(lafa, ordered)}-{MARK_RELEASE}" for lafa in (False, True)]
+        names = [f"{method_code(own_graph, ordered)}-{MARK_RELEASE}" for own_graph in (False, True)]
         longest = max(names, key=len)
         if len(longest) > SHORT_NAME_MAX:
             raise ValueError(
@@ -340,21 +342,21 @@ def prediction_rows(
         yield protein, ids[go_id], score, why
 
 
-def method_code(lafa: bool, channels: Sequence[str] | None) -> str:
+def method_code(own_graph: bool, channels: Sequence[str] | None) -> str:
     """The method's code: today's for every own channel, a code of its own for a channel set.
 
     The recipe arm's four channels are ``recipe-channels``; any other set is named by
-    its channels' words. A rule on LAFA's frame is a variant at the same cut and takes
-    the ``-lafa`` code (``method_short_name``).
+    its channels' words. A rule on the own-graph frame is a variant at the same cut and
+    takes the ``-own-graph`` code (``method_short_name``), ``-lafa`` until 2026-11-30.
     """
     if channels is None:
-        return LAFA_CODE if lafa else CODE
+        return OWN_GRAPH_CODE if own_graph else CODE
     words = (
         "recipe-channels"
         if tuple(channels) == RECIPE_OWN_CHANNELS
         else "-".join(_CHANNEL_WORDS[c] for c in channels)
     )
-    return f"own-annotations-{words}" + ("-lafa" if lafa else "")
+    return f"own-annotations-{words}" + ("-own-graph" if own_graph else "")
 
 
 def method_spec(
@@ -365,18 +367,18 @@ def method_spec(
     Unset channels leave the recipe as it always was, so every set written before the
     field keeps its method.
     """
-    lafa = truth_profile == lafa_frame.PROFILE
+    own_graph = truth_profile == own_graph_frame.PROFILE
     recipe: dict[str, Any] = {
         "source": "the target's own annotations at t0 (democafa goa_nonexp)",
         "evidence": "every code but the thirteen of the truth and ND, not NOT-qualified",
-        "state": LAFA_STATE if lafa else RECONCILED_STATE,
+        "state": OWN_GRAPH_STATE if own_graph else RECONCILED_STATE,
         "score": 1.0,
     }
     if channels is not None:
         recipe["evidence_channels"] = list(channels)
     return MethodSpec(
         family=Family.EXPLAINABLE_UNITS,
-        code=method_code(lafa, channels),
+        code=method_code(own_graph, channels),
         instance=InstanceCut(photo.cut_release, photo.ontology_snapshot_id),
         recipe=recipe,
         pins=(Pin("photo", photo.manifest_sha256, (f"cut_photo:{photo.id}",)),),
@@ -419,8 +421,8 @@ def read_own(
     targets, declared = window_targets(session, eset)
     direct = own_rows(session, photo, targets, channels)
     old = session.get(AnnotationSet, eset.old_annotation_set_id)
-    if eset.truth_profile == lafa_frame.PROFILE:
-        positives = lafa_positives(session, eset, old.ontology_snapshot_id, direct.codes)
+    if eset.truth_profile == own_graph_frame.PROFILE:
+        positives = own_graph_positives(session, eset, old.ontology_snapshot_id, direct.codes)
         negatives: Mapping[str, set[str]] = {}
     else:
         raw = {p: set(terms) for p, terms in direct.codes.items()}
@@ -438,7 +440,7 @@ def read_own(
     return OwnRead(targets, declared, rows, kept)
 
 
-def lafa_positives(
+def own_graph_positives(
     session: Session,
     eset: EvaluationSet,
     t0_snapshot_id: uuid.UUID,
@@ -456,7 +458,7 @@ def lafa_positives(
     )
     negations = {p: not_rows[p] for p in direct if p in not_rows}
     positives = {p: set(terms) for p, terms in direct.items()}
-    return lafa_frame.end_truth(t0, positives, negations, Counter(), "t0")
+    return own_graph_frame.end_truth(t0, positives, negations, Counter(), "t0")
 
 
 def channel_record(

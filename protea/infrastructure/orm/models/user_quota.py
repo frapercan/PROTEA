@@ -1,7 +1,7 @@
 """``UserQuota`` ORM model -- per-user daily operation quota (FARM-AUTH.7).
 
 Tracks how many times a given authenticated user has invoked an expensive
-operation (``predict``, ``export_research_dataset``, ``run_cafa_evaluation``)
+operation (``predict``, ``export_research_dataset``, ``evaluate_prediction_set``)
 on a given UTC calendar day.  One row exists per (user_id, day, operation)
 triple; the ``count`` column is incremented on each call.
 

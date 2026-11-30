@@ -137,7 +137,7 @@ def _live_terms_with_aspect(
     and an obsolete term is not one -- cafaeval's own graph excludes them, so
     projecting onto one would land on a node the scorer does not have.
 
-    Twinned with ``_run_cafa_setup._live_go_ids``, which asks the same
+    Twinned with ``_evaluate_prediction_set_setup._live_go_ids``, which asks the same
     question through the ORM for the terms of interest. That module imports
     this one, so the two cannot be merged without a cycle; they are two
     readings of one predicate, ``is_obsolete = false``.

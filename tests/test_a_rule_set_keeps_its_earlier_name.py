@@ -23,8 +23,8 @@ import pytest
 
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetPayload
 from protea.core.window_declarations import (
-    LAFA_FRAME,
     NAMED_TRUTH_RULES,
+    OWN_GRAPH_FRAME,
     RULE_SET_ALIASES,
     T0_GRAPH_FRAME,
     named_truth_rules,
@@ -58,7 +58,8 @@ def _ids() -> dict[str, str]:
 
 class TestBothNamesResolveToOneDeclaration:
     def test_the_earlier_name_is_an_alias_of_the_current_one(self) -> None:
-        assert RULE_SET_ALIASES == {EARLIER: CURRENT}
+        # Beside the own-graph frame's earlier name (tests/test_earlier_names_still_read.py).
+        assert RULE_SET_ALIASES == {EARLIER: CURRENT, "lafa-frame": "own-graph-frame"}
         assert rule_set_name(EARLIER) == CURRENT
         assert rule_set_name(CURRENT) == CURRENT
 
@@ -105,4 +106,4 @@ class TestAPayloadNamingEitherAsksForTheSameWindow:
         for name in (EARLIER, CURRENT):
             refuse_unless_named_rules_apply(name, T0_GRAPH_FRAME)
             with pytest.raises(ValueError, match="declares"):
-                refuse_unless_named_rules_apply(name, LAFA_FRAME)
+                refuse_unless_named_rules_apply(name, OWN_GRAPH_FRAME)

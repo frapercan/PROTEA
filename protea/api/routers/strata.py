@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from protea.api.cache import cached
 from protea.api.deps import get_session_factory, get_settings
 from protea.api.routers._arm_identity import with_arm_identity
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.infrastructure.storage.factory import ArtifactStoreUnavailable, get_artifact_store
 
 router = APIRouter(prefix="/strata", tags=["strata"])

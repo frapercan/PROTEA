@@ -82,7 +82,7 @@ def _make_quota_app(
 ) -> FastAPI:
     """Build a minimal FastAPI app with require_user_quota wired to GET /x."""
     if quota_map is None:
-        quota_map = {"predict": 3, "export_research_dataset": 2, "run_cafa_evaluation": 5}
+        quota_map = {"predict": 3, "export_research_dataset": 2, "evaluate_prediction_set": 5}
 
     app = FastAPI()
     app.state.user_quota_per_day = quota_map

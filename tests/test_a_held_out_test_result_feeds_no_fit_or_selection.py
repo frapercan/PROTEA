@@ -2,7 +2,7 @@
 
 Only the final frozen method is evaluated on a window of role ``held_out_test``,
 once, by the author's word. Its results carry ADR-D40's leakage role ``test``
-(``run_cafa_evaluation``): derived when the request names none, and refused, before
+(``evaluate_prediction_set``): derived when the request names none, and refused, before
 anything is scored, when the request names another. A ``test`` result feeds no fit
 and no selection: ``declare_operating_threshold`` refuses it whatever window it is
 on, and so does a ``compare_paired_panels`` whose ladder declaration has an adoption
@@ -22,20 +22,20 @@ import pytest
 from protea.core.ladder_declaration import ADOPTION_ROLES, LadderDeclaration
 from protea.core.operations import compare_paired_panels as comparison
 from protea.core.operations import declare_operating_threshold as threshold
+from protea.core.operations._evaluate_prediction_set_payload import EvaluatePredictionSetPayload
 from protea.core.operations._operating_point_reads import OperatingPointRefused
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
-from protea.core.operations._run_cafa_payload import RunCafaEvaluationPayload
-from protea.core.operations.run_cafa_evaluation import (
+from protea.core.operations.evaluate_prediction_set import (
     DERIVED_LEAKAGE_ROLES,
-    RunCafaEvaluationOperation,
+    EvaluatePredictionSetOperation,
 )
 
 _A = "aaaaaaaa-0000-0000-0000-000000000001"
 _B = "bbbbbbbb-0000-0000-0000-000000000002"
 
 
-def _payload(**fields: Any) -> RunCafaEvaluationPayload:
-    return RunCafaEvaluationPayload(
+def _payload(**fields: Any) -> EvaluatePredictionSetPayload:
+    return EvaluatePredictionSetPayload(
         evaluation_set_id=str(uuid.uuid4()), prediction_set_id=str(uuid.uuid4()), **fields
     )
 
@@ -50,13 +50,13 @@ def _window(role: str | None) -> SimpleNamespace:
 class TestTheResultIsATest:
     def test_the_held_out_test_derives_the_test_role(self) -> None:
         assert DERIVED_LEAKAGE_ROLES["held_out_test"] == "test"
-        _, _, role, _ = RunCafaEvaluationOperation._build_eval_provenance(
+        _, _, role, _ = EvaluatePredictionSetOperation._build_eval_provenance(
             _payload(), _window("held_out_test")
         )
         assert role == "test"
 
     def test_a_request_that_names_test_is_honoured(self) -> None:
-        _, _, role, _ = RunCafaEvaluationOperation._build_eval_provenance(
+        _, _, role, _ = EvaluatePredictionSetOperation._build_eval_provenance(
             _payload(leakage_role="test"), _window("held_out_test")
         )
         assert role == "test"
@@ -64,13 +64,13 @@ class TestTheResultIsATest:
     @pytest.mark.parametrize("asked", ["select", "probe"])
     def test_a_request_for_another_role_is_refused(self, asked: str) -> None:
         with pytest.raises(ValueError, match="is a held-out test"):
-            RunCafaEvaluationOperation._build_eval_provenance(
+            EvaluatePredictionSetOperation._build_eval_provenance(
                 _payload(leakage_role=asked), _window("held_out_test")
             )
 
     @pytest.mark.parametrize("role", ["training", "validation", "valid", "test", None])
     def test_another_window_keeps_the_request_it_was_given(self, role: str | None) -> None:
-        _, _, leakage, _ = RunCafaEvaluationOperation._build_eval_provenance(
+        _, _, leakage, _ = EvaluatePredictionSetOperation._build_eval_provenance(
             _payload(leakage_role="probe"), _window(role)
         )
         assert leakage == "probe"
@@ -80,20 +80,22 @@ class TestTheResultIsATest:
     ) -> None:
         inputs = SimpleNamespace(eval_set=_window("held_out_test"))
         monkeypatch.setattr(
-            RunCafaEvaluationOperation,
+            EvaluatePredictionSetOperation,
             "_load_evaluation_inputs",
             staticmethod(lambda session, p, emit: inputs),
         )
         store, pipeline = MagicMock(), MagicMock()
-        monkeypatch.setattr("protea.core.operations.run_cafa_evaluation.get_artifact_store", store)
-        monkeypatch.setattr(RunCafaEvaluationOperation, "_run_evaluation_pipeline", pipeline)
+        monkeypatch.setattr(
+            "protea.core.operations.evaluate_prediction_set.get_artifact_store", store
+        )
+        monkeypatch.setattr(EvaluatePredictionSetOperation, "_run_evaluation_pipeline", pipeline)
         payload = {
             "evaluation_set_id": str(uuid.uuid4()),
             "prediction_set_id": str(uuid.uuid4()),
             "leakage_role": "select",
         }
         with pytest.raises(ValueError, match="is a held-out test"):
-            RunCafaEvaluationOperation().execute(MagicMock(), payload, emit=MagicMock())
+            EvaluatePredictionSetOperation().execute(MagicMock(), payload, emit=MagicMock())
         store.assert_not_called()
         pipeline.assert_not_called()
 

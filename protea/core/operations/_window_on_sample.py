@@ -36,6 +36,7 @@ import pyarrow.parquet as pq
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
 from protea.core.contracts.operation import EmitFn
 from protea.core.evaluation import EvaluationData, fetch_groundtruth_to_file
 from protea.core.query_population import population_of
@@ -200,8 +201,12 @@ def restricted_groundtruth(path: Path, accessions: frozenset[str]) -> Restricted
 def restricted_stats(
     parent: EvaluationSet, truth: RestrictedTruth, sample: QuerySet
 ) -> dict[str, Any]:
-    """The parent's stats, with the kept truth's own counts and the restriction recorded."""
-    inherited = dict(parent.stats or {})
+    """The parent's stats, with the kept truth's own counts and the restriction recorded.
+
+    Written under the current names whatever the parent was written under
+    (:func:`protea.core.earlier_names.current_window_stats`).
+    """
+    inherited = earlier_names.current_window_stats(parent.stats or {})
     own = truth.data.stats()
     return {
         **inherited,

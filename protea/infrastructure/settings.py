@@ -112,7 +112,7 @@ class Settings:
         default_factory=lambda: {
             "predict": 100,
             "export_research_dataset": 5,
-            "run_cafa_evaluation": 20,
+            "evaluate_prediction_set": 20,
         }
     )
 
@@ -375,7 +375,7 @@ def _materialise(raw: Any, project_root: Path) -> Settings:
     _quota_defaults: dict[str, int] = {
         "predict": 100,
         "export_research_dataset": 5,
-        "run_cafa_evaluation": 20,
+        "evaluate_prediction_set": 20,
     }
     if raw.user_quota_json:
         try:

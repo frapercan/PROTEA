@@ -26,6 +26,14 @@ population and the window are not compared, since a run on a subset is asked abo
 proteins by construction, by a query set rather than the window: this is how a run on a
 subset of a window's targets is held equal to the native set restricted to them.
 
+AN EARLIER SPELLING. A method row keeps the code it was written with, and a code renamed
+by its content on 2026-11-30 is read under its current name, as every reader reads it
+(:mod:`protea.core.earlier_names`): a native set written as ``term-frequency-lafa-direct``
+is compared as ``term-frequency-direct-reviewed-experimental``. The reader that builds a
+side resolves it (:func:`protea.core.method_parity.side_of`) and keeps the stored spelling
+(``earlier_code``); the report states every resolution it compared under
+(``earlier_codes``), so the record says which spelling the set holds.
+
 Every difference is named, none is summarised away. Standard library only.
 """
 
@@ -82,7 +90,9 @@ class ParitySide:
 
     ``facts`` holds the values of :data:`PARITY_FACTS` (a missing one reads as None);
     ``receipt`` the image side's :data:`RECEIPT_FACTS`; ``method_id`` the method the
-    set names.
+    set names. ``earlier_code`` is the spelling the set's method row stores when its code
+    was renamed by its content, ``method_code`` then being the current code it reads as;
+    None when the stored code is current.
     """
 
     method_code: str
@@ -90,6 +100,7 @@ class ParitySide:
     rows: tuple[Row, ...]
     facts: Mapping[str, Any] = field(default_factory=dict)
     receipt: Mapping[str, Any] = field(default_factory=dict)
+    earlier_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,12 +118,20 @@ class ParityDifference:
 
 @dataclass(frozen=True)
 class ParityReport:
-    """What the comparison found: each side's lines and their sha256, and every difference."""
+    """What the comparison found: each side's lines and their sha256, and every difference.
+
+    ``earlier_codes`` names each side whose stored code was read under its current name:
+    the side, and its ``earlier`` and ``current`` spellings. A resolution is not a
+    difference; it is stated so the record says which spelling the set holds.
+    """
 
     lines: Mapping[str, int]
     sha256: Mapping[str, str]
     differences: tuple[ParityDifference, ...]
     restricted_to: int | None = None
+    earlier_codes: Mapping[str, Mapping[str, str]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     @property
     def equal(self) -> bool:
@@ -130,6 +149,7 @@ class ParityReport:
             "lines": dict(self.lines),
             "sha256": dict(self.sha256),
             "restricted_to": self.restricted_to,
+            "earlier_codes": {side: dict(codes) for side, codes in self.earlier_codes.items()},
             "differences": self.counts(),
             "listed": [d.document() for d in self.differences],
         }
@@ -250,6 +270,11 @@ def check_method_parity(
     differences += [ParityDifference("repeated", pair, None, pair) for pair in theirs_twice]
     differences += _rows(mine, theirs)
     order = {kind: i for i, kind in enumerate(DIFFERENCE_KINDS)}
+    earlier = {
+        name: MappingProxyType({"earlier": side.earlier_code, "current": side.method_code})
+        for name, side in (("native", native), ("image", image))
+        if side.earlier_code is not None
+    }
     return ParityReport(
         lines=MappingProxyType({"native": len(mine), "image": len(theirs)}),
         sha256=MappingProxyType(
@@ -260,6 +285,7 @@ def check_method_parity(
         ),
         differences=tuple(sorted(differences, key=lambda d: (order[d.kind], d.about))),
         restricted_to=None if wanted is None else len(wanted),
+        earlier_codes=MappingProxyType(earlier),
     )
 
 

@@ -33,10 +33,13 @@ from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.operating_point import grid
 from protea.core.operations import _operating_point_reads as reads
 from protea.core.operations import declare_operating_threshold as declare_module
+from protea.core.operations._evaluate_prediction_set_driver import EvaluatorRunContext, _grid_frame
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
+    GRID_FILENAME,
+    write_grid_parquet,
+)
+from protea.core.operations._evaluate_prediction_set_scale import annotate_maxima
 from protea.core.operations._paired_panels_artifact import SETTINGS, ThresholdGridUnavailableError
-from protea.core.operations._run_cafa_eval_driver import CafaEvalRunContext, _grid_frame
-from protea.core.operations._run_cafa_grid_artifact import GRID_FILENAME, write_grid_parquet
-from protea.core.operations._run_cafa_scale import annotate_maxima
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsOperation
 from protea.core.operations.declare_operating_threshold import DeclareOperatingThresholdOperation
 from protea.infrastructure.orm.base import Base
@@ -124,7 +127,7 @@ def _evaluated(
     evaluation = grid.evaluate_to_grid(
         grid.score_table(proteins, terms, scores), frame, root / "work", ancestry=None
     )
-    ctx = CafaEvalRunContext(
+    ctx = EvaluatorRunContext(
         artifacts_root=root,
         obo_path=frame.obo_path,
         nk_path=frame.ground_truth["NK"],
@@ -300,7 +303,7 @@ def test_a_broadcast_at_the_optimum_is_refused_on_the_recorded_threshold(
     """The premise first: the broadcast reproduces every published cell to parity's 5e-5."""
     from protea.core.operations import _paired_panels_bootstrap as boot
     from protea.core.operations._paired_panels_artifact import (
-        NAMESPACE_TO_CAFA,
+        NAMESPACE_TO_THREE_LETTER_CODE,
         load_setting_grid,
         read_grid_metadata,
     )
@@ -315,7 +318,7 @@ def test_a_broadcast_at_the_optimum_is_refused_on_the_recorded_threshold(
         )
         assert loaded.flat, setting
         for namespace, arrays in loaded.panels.items():
-            cell = arms["scored_cells"][setting][NAMESPACE_TO_CAFA[namespace]]
+            cell = arms["scored_cells"][setting][NAMESPACE_TO_THREE_LETTER_CODE[namespace]]
             value = float(boot.panel_curve(arrays).max())
             assert abs(value - cell["f_micro_w"]) <= 5e-5, (setting, namespace)
     with pytest.raises(ThresholdGridUnavailableError, match="recorded the tie") as refused:

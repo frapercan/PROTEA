@@ -231,7 +231,7 @@ def _zero_baseline_family(records: list[dict[str, Any]], columns: list[str]) -> 
             rec[col] = 0.0
 
 
-def build_lafa_family_provenance(flags: ExportParityFlags) -> tuple[FamilyProvenance, ...]:
+def build_parity_family_provenance(flags: ExportParityFlags) -> tuple[FamilyProvenance, ...]:
     """Provenance rows for the LAFA + protst_text families given the export flags.
 
     Each family is ``produced`` (a producer is wired for this export) or
@@ -354,5 +354,5 @@ __all__ = (
     "ClassifierUnionSpec",
     "ExportParityFlags",
     "apply_export_parity_features",
-    "build_lafa_family_provenance",
+    "build_parity_family_provenance",
 )

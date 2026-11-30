@@ -12,7 +12,7 @@ protein that entered Swiss-Prot after the start, a TrEMBL entry, a neighbour
 or an accession that only the end's release uses is not a target, however
 much it gained.
 
-``swissprot_same_sequence`` is LAFA's (:mod:`protea.core.lafa_frame`): the
+``swissprot_same_sequence`` is LAFA's (:mod:`protea.core.own_graph_frame`): the
 accessions in Swiss-Prot at BOTH ends, in the release paired with each end's
 photo, whose sequence has the same md5 at both. Membership at both ends and the
 same sequence are two conditions: of the 573,640 accessions in both 2025_03 and

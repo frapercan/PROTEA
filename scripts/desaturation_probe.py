@@ -1,7 +1,7 @@
 """Offline de-saturation probe for the A-SCORE IA prior (Deliverable 1).
 
 Loads a sample of one prediction_set's go_prediction feature rows, applies the
-canonical vectorised scorer (``protea.core.operations._run_cafa_artifacts._vectorized_scores``)
+canonical vectorised scorer (``protea.core.operations._evaluate_prediction_set_artifacts._vectorized_scores``)
 under several ScoringConfig variants, and reports the score distribution
 (min / mean / % at exactly 1.0 / coarse histogram) per config.
 
@@ -22,7 +22,10 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-from protea.core.operations._run_cafa_artifacts import _BASE_SCORE_COLS, _vectorized_scores
+from protea.core.operations._evaluate_prediction_set_artifacts import (
+    _BASE_SCORE_COLS,
+    _vectorized_scores,
+)
 from protea.infrastructure.orm.models.embedding.scoring_config import ScoringConfig
 
 # Score columns the scorer reads, mapped to go_prediction columns. go_id is not

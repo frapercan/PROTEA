@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from protea.core import evaluation, method_write
 from protea.core._binding_rule import DESCENDANTS_STEP
 from protea.core._evaluation_graph import _load_parents_by_go_id
-from protea.core._lafa_frame_data import EndOntology
+from protea.core._own_graph_frame_data import EndOntology
 from protea.core.code_revision import code_revision
 from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.marks import MARK_RELEASE
@@ -93,7 +93,7 @@ def test_the_side_reconciles_the_rows_it_is_handed(monkeypatch: pytest.MonkeyPat
     assert out == {"P1": {"P": {"GO:0000002", "GO:0000003"}}}
 
 
-def test_a_lafa_window_states_the_terms_as_its_frame_states_t0(
+def test_an_own_graph_window_states_the_terms_as_its_frame_states_t0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Named and closed under t0's own ontology, a NOT term of t0 taken out before the closure."""
@@ -118,14 +118,14 @@ def test_a_lafa_window_states_the_terms_as_its_frame_states_t0(
     eset = SimpleNamespace(old_annotation_set_id=uuid.uuid4(), not_codes="experimental")
     direct = {"P1": {"GO:0000013": {"IEA"}, "GO:0000005": {"IBA"}}}
 
-    stated = op.lafa_positives(None, eset, uuid.uuid4(), direct)  # type: ignore[arg-type]
+    stated = op.own_graph_positives(None, eset, uuid.uuid4(), direct)  # type: ignore[arg-type]
 
     # The alt id is named as its primary and closed upwards; the NOT term left first.
     assert stated == {"P1": {"P": {"GO:0000003", "GO:0000002", "GO:0008150"}}}
     assert asked == {"set": eset.old_annotation_set_id, "experimental_only": True}
 
 
-def test_the_method_of_a_lafa_window_is_another_method() -> None:
+def test_the_method_of_an_own_graph_window_is_another_method() -> None:
     photo = SimpleNamespace(
         id=uuid.uuid4(),
         cut_release=211,
@@ -134,13 +134,13 @@ def test_the_method_of_a_lafa_window_is_another_method() -> None:
     )
     reconciled = op.method_spec(photo)  # type: ignore[arg-type]
     assert op.method_spec(photo, "as_closed").method_id == reconciled.method_id  # type: ignore[arg-type]
-    lafa = op.method_spec(photo, "own_graph")  # type: ignore[arg-type]
-    assert lafa.method_id != reconciled.method_id
+    own_graph = op.method_spec(photo, "own_graph")  # type: ignore[arg-type]
+    assert own_graph.method_id != reconciled.method_id
     # A variant at the same cut needs a short name of its own, which the store keeps unique.
-    assert method_short_name(lafa) == "own-annotations-nonexp-lafa-211"
+    assert method_short_name(own_graph) == "own-annotations-nonexp-own-graph-211"
     assert method_short_name(reconciled) == "own-annotations-nonexp-211"
-    assert (lafa.recipe["state"], reconciled.recipe["state"]) == (
-        op.LAFA_STATE,
+    assert (own_graph.recipe["state"], reconciled.recipe["state"]) == (
+        op.OWN_GRAPH_STATE,
         op.RECONCILED_STATE,
     )
 
@@ -307,7 +307,7 @@ def test_unset_channels_keep_the_method_and_a_channel_set_is_a_method_of_its_own
     assert op.method_spec(photo, "own_graph", None).method_id == before.method_id  # type: ignore[arg-type]
     recipe = op.method_spec(photo, "own_graph", op.RECIPE_OWN_CHANNELS)  # type: ignore[arg-type]
     assert recipe.method_id != before.method_id
-    assert method_short_name(recipe) == "own-annotations-recipe-channels-lafa-211"
+    assert method_short_name(recipe) == "own-annotations-recipe-channels-own-graph-211"
     single = op.method_spec(photo, None, ("reviewed_field_electronic",))  # type: ignore[arg-type]
     assert method_short_name(single) == "own-annotations-reviewed-field-211"
 
@@ -389,7 +389,7 @@ def test_unset_channels_write_the_rows_they_always_wrote(
     direct: dict[str, dict[str, set[str]]] = {}
     for protein, go_id, code in rows:
         direct.setdefault(protein, {}).setdefault(go_id, set()).add(code)
-    positives = op.lafa_positives(pg, world.window, world.photo.ontology_snapshot_id, direct)
+    positives = op.own_graph_positives(pg, world.window, world.photo.ontology_snapshot_id, direct)
     parents = _load_parents_by_go_id(pg, world.photo.ontology_snapshot_id)
     codes = {p: op.term_codes(t, parents) for p, t in direct.items()}
     before = list(
@@ -413,7 +413,7 @@ def test_the_recipe_arm_leaves_the_mirror_out_and_records_the_channels(
     }
     result = op.RunOwnAnnotationsOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     pg.commit()
-    assert result["method"] == "own-annotations-recipe-channels-lafa-211"
+    assert result["method"] == "own-annotations-recipe-channels-own-graph-211"
     pset = pg.get(PredictionSet, uuid.UUID(result["prediction_set_id"]))
     go_id_of = {i: g for g, i in world.term_ids.items()}
     written = {

@@ -80,7 +80,7 @@ MUST_DOCUMENT_PATTERNS: list[str] = [
     "protea.core.operations.compute_embeddings",
     "protea.core.operations.predict_go_terms",
     "protea.core.operations.generate_evaluation_set",
-    "protea.core.operations.run_cafa_evaluation",
+    "protea.core.operations.evaluate_prediction_set",
     "protea.core.operations.export_research_dataset",
     # ORM models -- all primary domain models must be documented
     "protea.infrastructure.orm.models.job",

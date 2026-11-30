@@ -489,7 +489,7 @@ Artifact storage
 and its two concrete backends. It is the single surface for writing and
 reading large produced blobs (re-ranker boosters, frozen datasets) and
 is kept strictly separate from the evaluation-artifacts directory
-consumed by ``run_cafa_evaluation``.
+consumed by ``evaluate_prediction_set``.
 
 ``ArtifactStore`` is a ``typing.Protocol`` with four methods:
 

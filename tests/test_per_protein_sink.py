@@ -23,7 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from protea.core.operations._run_cafa_per_protein import rows_from_sink
+from protea.core.operations._evaluate_prediction_set_per_protein import rows_from_sink
 
 TH_STEP = 0.01
 WIDTH = 99  # the tau grid cafaeval builds from th_step (verified: _tau_array(0.01))
@@ -114,7 +114,7 @@ def test_rows_recompose_the_published_cell():
 def test_rows_recompose_the_cell_at_the_tau_the_driver_actually_passes():
     """The same contract, at the tau the driver really hands over.
 
-    ``_run_cafa_eval_driver._persist_per_protein`` builds ``tau_by_ns`` from
+    ``_evaluate_prediction_set_driver._persist_per_protein`` builds ``tau_by_ns`` from
     ``parse_results(dfs_best)``, which reads the optimum of the UNWEIGHTED
     frame, while the cell every table publishes is ``f_micro_w``, whose optimum
     is a different column. ``_EXTRA_METRIC_SPECS`` extracts four fields from the

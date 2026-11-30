@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from protea.core.operations._run_cafa_artifacts import parse_results
+from protea.core.operations._evaluate_prediction_set_artifacts import parse_results
 
 
 def _best_frame(*, cov: float, cov_max: float, n: int) -> dict:

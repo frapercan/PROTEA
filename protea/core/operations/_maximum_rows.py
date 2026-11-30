@@ -17,7 +17,7 @@ import numpy as np
 
 from protea.core.calibration.calibration_stratum import cell_of
 from protea.core.calibration.maximum import CombinationRows, SourceMatrix
-from protea.core.operations._calibration_fit import CAFA_OF
+from protea.core.operations._calibration_fit import THREE_LETTER_CODE_OF
 from protea.core.operations._calibration_frame import WindowSide
 
 
@@ -65,7 +65,7 @@ def side_by_side(
     rows = CombinationRows(
         matrix=SourceMatrix(tuple(labels), matrix, proposed),
         cells=cells,
-        aspects=np.array([CAFA_OF[a] for a in aspects], dtype=object),
+        aspects=np.array([THREE_LETTER_CODE_OF[a] for a in aspects], dtype=object),
         idbar=idbar,
         best_evalue=evalue,
     )

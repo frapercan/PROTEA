@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.core.operations.audit_per_protein_artifacts import (
     GRID_FILENAME,
     LEGACY_FILENAME,

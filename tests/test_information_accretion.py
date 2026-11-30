@@ -21,7 +21,7 @@ from protea.core.ia import build_ancestors, propagate_annotations
 from protea.core.ia_regimes import (
     DEFAULT_REGIME,
     EVIDENCE_REGIMES,
-    LAFA_EVIDENCE,
+    EXPERIMENTAL_EVIDENCE_CODES,
     resolve_regime,
 )
 from protea.core.operations.compute_information_accretion import (
@@ -126,8 +126,8 @@ def test_propagation_is_monotone_along_every_edge(seed: int) -> None:
 # 2. Evidence regime, the axis that was not expressible before
 # --------------------------------------------------------------------------
 def test_default_regime_is_board_comparable() -> None:
-    assert DEFAULT_REGIME == "lafa"
-    assert resolve_regime(DEFAULT_REGIME) == LAFA_EVIDENCE
+    assert DEFAULT_REGIME == "experimental_evidence_codes"
+    assert resolve_regime(DEFAULT_REGIME) == EXPERIMENTAL_EVIDENCE_CODES
 
 
 def test_all_regime_means_no_predicate() -> None:
@@ -139,8 +139,8 @@ def test_unknown_regime_raises_rather_than_defaulting() -> None:
         resolve_regime("swissprot-ish")
 
 
-def test_lafa_regime_is_the_thirteen_scored_codes() -> None:
-    assert set(LAFA_EVIDENCE) == {
+def test_experimental_evidence_codes_regime_is_the_thirteen_scored_codes() -> None:
+    assert set(EXPERIMENTAL_EVIDENCE_CODES) == {
         "EXP",
         "IDA",
         "IPI",
@@ -165,11 +165,11 @@ def test_regimes_are_immutable() -> None:
 # --------------------------------------------------------------------------
 # 3. Payload
 # --------------------------------------------------------------------------
-def test_payload_defaults_to_lafa_regime() -> None:
+def test_payload_defaults_to_the_experimental_evidence_codes_regime() -> None:
     p = ComputeInformationAccretionPayload.model_validate(
         {"ontology_snapshot_id": "s", "annotation_set_id": "a"}
     )
-    assert p.evidence_regime == "lafa"
+    assert p.evidence_regime == "experimental_evidence_codes"
     assert p.force is False
 
 

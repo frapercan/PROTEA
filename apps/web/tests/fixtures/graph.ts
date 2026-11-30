@@ -29,7 +29,7 @@ export const GRAPH_FIXTURE: GraphResponse = {
     },
     information_accretion_set: {
       id: "f91e31b2-d57b-410d-87a1-d016f5969f1f",
-      regime: "lafa",
+      regime: "experimental_evidence_codes",
       sha256: "308fc28ef3df566658a9e3cbe28a0c72b41000e0e1e4eec6ebfca2801c38b55e",
     },
     query_set: {

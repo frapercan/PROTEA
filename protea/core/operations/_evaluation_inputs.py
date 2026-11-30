@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from protea.core._artifact_identity import sha256_of_file
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.infrastructure.storage import ArtifactStore
 
 #: Where an input shared by every result that staged the same bytes is stored.

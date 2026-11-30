@@ -34,11 +34,11 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from protea.core._lafa_frame_data import load_end_ontology, load_end_rows
+from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core._window_population import restricted_to, same_sequence_at_both_ends
 from protea.core.evidence_codes import EXPERIMENTAL
-from protea.core.lafa_frame import LafaInputs, lafa_truth, terms_of_interest
 from protea.core.operations._evaluation_artifacts import resolve_obo
+from protea.core.own_graph_frame import OwnGraphInputs, own_graph_truth, terms_of_interest
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 
 _ROWS = text(
@@ -152,7 +152,7 @@ def main(out: Path, start_cut: int, end_cut: int, cache: Path) -> None:
             negations[protein] |= ids
     aspect_of = {**t0.live, **t1.live}
     for variant, denied in (("as_published", {}), ("with_the_not_rule", dict(negations))):
-        data, _ = lafa_truth(LafaInputs(t0, t1, t0_rows, t1_rows, denied))
+        data, _ = own_graph_truth(OwnGraphInputs(t0, t1, t0_rows, t1_rows, denied))
         kept, _ = restricted_to(data, targets.accessions)
         _write_truth(out / "frame" / variant, kept, aspect_of)
     toi = sorted(terms_of_interest(t0, t1))

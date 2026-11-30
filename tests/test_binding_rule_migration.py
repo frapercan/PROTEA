@@ -15,7 +15,6 @@ import json
 import pathlib
 import re
 import uuid
-from dataclasses import replace
 from types import ModuleType
 
 import pytest
@@ -37,9 +36,12 @@ _VERSIONS = pathlib.Path(__file__).resolve().parents[1] / "alembic" / "versions"
 _MIGRATION = _VERSIONS / "7c2e9b4d1a6f_a_window_declares_its_protein_binding_rule.py"
 #: The migration that widened the truth-rules check after this one.
 _NEXT = _VERSIONS / "5d3a8c1f7b24_a_window_can_be_built_by_lafa_s_frame.py"
+#: The migration that admitted the binding rule's current name beside ``cafa``.
+_RENAMED = _VERSIONS / "3c8f1a6d2b94_the_binding_rule_and_the_parity_frame_say_what_they_are.py"
 
-#: The t0-graph rules with CAFA's binding rule: a set the checks must accept.
-_CAFA_RULES = replace(T0_GRAPH_FRAME, binding="cafa")
+#: The t0-graph rules with CAFA's binding rule, as this migration stored it: ``cafa``,
+#: the earlier name of ``binding_and_ancestors_t1``, a set the checks must accept.
+_BINDING_AND_ANCESTORS_RULES = {**T0_GRAPH_FRAME.as_json(), "binding": "cafa"}
 
 
 def _module(path: pathlib.Path = _MIGRATION) -> ModuleType:
@@ -61,16 +63,18 @@ def test_it_follows_a_revision_that_exists() -> None:
     assert _module().down_revision in declared
 
 
-def test_it_carries_the_models_check_texts() -> None:
+def test_it_carries_the_check_texts_the_chain_restores() -> None:
     module = _module()
-    assert module.BINDING_RULE_CHECK == model.BINDING_RULE_CHECK
-    # The truth-rules check moved on with LAFA's frame, which restores this text.
+    # The column check moved on when the rule was named by its content
+    # (3c8f1a6d2b94), which restores this text.
+    assert module.BINDING_RULE_CHECK == _module(_RENAMED).PREVIOUS_BINDING_RULE_CHECK
+    # The truth-rules check moved on with the own-graph frame, which restores this text.
     assert module.TRUTH_RULES_CHECK == _module(_NEXT).PREVIOUS_TRUTH_RULES_CHECK
 
 
-def test_the_column_check_lists_the_requestable_rules() -> None:
+def test_the_column_check_lists_the_requestable_rules_and_the_earlier_name() -> None:
     quoted = re.findall(r"'([^']*)'", model.BINDING_RULE_CHECK)
-    assert quoted == list(REQUESTABLE_BINDING_RULES)
+    assert quoted == [*REQUESTABLE_BINDING_RULES, "cafa"]
 
 
 def test_the_identity_it_installs_is_the_models() -> None:
@@ -224,9 +228,9 @@ def test_the_column_check_refuses_what_a_payload_cannot_ask(pg_engine, columns) 
 @pytest.mark.parametrize(
     "rules",
     [
-        {k: v for k, v in _CAFA_RULES.as_json().items() if k != "binding"},
-        {**_CAFA_RULES.as_json(), "binding": "democafa"},
-        {**_CAFA_RULES.as_json(), "binding": None},
+        {k: v for k, v in _BINDING_AND_ANCESTORS_RULES.items() if k != "binding"},
+        {**_BINDING_AND_ANCESTORS_RULES, "binding": "democafa"},
+        {**_BINDING_AND_ANCESTORS_RULES, "binding": None},
     ],
     ids=["missing-key", "unknown", "json-null"],
 )
@@ -239,14 +243,26 @@ def test_the_rules_check_refuses_a_missing_or_unknown_binding(pg_engine, rules) 
 def test_the_binding_rule_separates_two_windows_in_the_key(pg_engine) -> None:
     snapshot, corpus = _graphs(pg_engine)
     _insert(pg_engine, corpus, snapshot)
-    _insert(pg_engine, corpus, snapshot, binding_rule="cafa", truth_rules=_CAFA_RULES.as_json())
+    _insert(
+        pg_engine, corpus, snapshot, binding_rule="cafa", truth_rules=_BINDING_AND_ANCESTORS_RULES
+    )
     with pytest.raises(DBAPIError, match="uq_evaluation_set_identity"):
-        _insert(pg_engine, corpus, snapshot, binding_rule="cafa", truth_rules=_CAFA_RULES.as_json())
+        _insert(
+            pg_engine,
+            corpus,
+            snapshot,
+            binding_rule="cafa",
+            truth_rules=_BINDING_AND_ANCESTORS_RULES,
+        )
 
 
-def test_the_downgrade_refuses_while_a_window_was_built_under_cafa(pg_engine) -> None:
+def test_the_downgrade_refuses_while_a_window_was_built_under_binding_and_ancestors(
+    pg_engine,
+) -> None:
     snapshot, corpus = _graphs(pg_engine)
-    _insert(pg_engine, corpus, snapshot, binding_rule="cafa", truth_rules=_CAFA_RULES.as_json())
+    _insert(
+        pg_engine, corpus, snapshot, binding_rule="cafa", truth_rules=_BINDING_AND_ANCESTORS_RULES
+    )
 
     with pytest.raises(RuntimeError, match="CAFA's binding rule"):
         _apply(pg_engine, "downgrade")

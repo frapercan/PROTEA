@@ -20,8 +20,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core.operations import _evaluate_prediction_set_artifacts as art
 from protea.core.operations import _method_score_predictions as fast
-from protea.core.operations import _run_cafa_artifacts as art
 from protea.core.scoring import MethodScoreMissing
 from tests.test_run_count_map import _run, _scenario, pg  # noqa: F401
 

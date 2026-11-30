@@ -33,7 +33,7 @@ DEFAULT_METADATA: dict[str, Any] = {
     "prop": "fill",
     "no_orphans": "true",
     "max_terms": "null",
-    "producer": "run_cafa_evaluation",
+    "producer": "evaluate_prediction_set",
     "producer_git_sha": "0" * 40,
     "ontology_snapshot_id": "11111111-1111-1111-1111-111111111111",
     "evaluation_set_id": "22222222-2222-2222-2222-222222222222",

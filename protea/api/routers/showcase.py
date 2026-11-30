@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from protea.api.deps import get_session_factory
 from protea.api.metrics import PRIMARY_METRIC, per_task_aggregate, primary_cell_score
 from protea.api.stages import stage_of
-from protea.core.domain.aspect import ASPECT_CAFA_CODES as _ASPECTS
+from protea.core.domain.aspect import ASPECT_THREE_LETTER_CODES as _ASPECTS
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet

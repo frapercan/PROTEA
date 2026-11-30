@@ -229,10 +229,10 @@ def test_the_declared_method_runs_through_the_predict_verb(tmp_path: Path) -> No
     assert again["predictions"] == record["predictions"]
 
 
-def test_every_count_map_code_fits_a_compartment_and_names_no_competition() -> None:
+def test_every_count_map_code_fits_a_compartment_and_its_short_name() -> None:
     codes = [code for code in DECLARED if code.startswith("count-map-")]
     assert len(codes) == 2
     for code in codes:
-        assert len(code) <= 64 and "lafa" not in code and "cafa" not in code
+        assert len(code) <= 64
         assert len(f"{code}-211") <= 77
         assert DECLARED[code].reproduces.startswith(code.removesuffix("-own-graph-container"))

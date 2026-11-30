@@ -70,7 +70,7 @@ detection problem made permanently unsolvable.
 is not one of them any more: it reads the grid as of 2026-10-27, and so does
 ``stratum_proteins``. After that move the only modules naming the legacy file
 are this one and ``audit_per_protein_artifacts``, both of which name it in
-order to REFUSE it, while ``_run_cafa_eval_driver`` still writes it for a
+order to REFUSE it, while ``_evaluate_prediction_set_driver`` still writes it for a
 weighted run. An artefact whose only readers exist to reject it is worth
 deleting at the producer, and that deletion is a separate change: the stored
 legacy files on past results stay either way, and they are what the audit
@@ -140,7 +140,7 @@ COMPARABILITY_KEYS: tuple[str, ...] = (
 #: cafaeval emits the long namespace; every other table here speaks CAFA codes.
 #: Derived from the aspect enum rather than restated, because a second copy of
 #: this mapping is the Primitive Obsession that module was added to remove.
-NAMESPACE_TO_CAFA: dict[str, str] = {a.namespace: a.cafa for a in Aspect}
+NAMESPACE_TO_THREE_LETTER_CODE: dict[str, str] = {a.namespace: a.three_letter_code for a in Aspect}
 
 #: The two variants are not the same numbers with weights of one: the weighted
 #: branch scores ``toi_ia`` and the unweighted branch scores ``toi``, which are
@@ -313,9 +313,9 @@ def _legacy_refusal(result_id: str, setting: str, legacy: Path) -> str:
         "understate it equally for two systems whose score distributions "
         "differ. A table sliced at a single tau cannot re-select anything, so "
         "there is no correct number to compute from it.\n\n"
-        "Produce the grid artefact first: run_cafa_evaluation writes "
+        "Produce the grid artefact first: evaluate_prediction_set writes "
         f"<SETTING>/{GRID_FILENAME} through "
-        "protea.core.operations._run_cafa_per_protein.grid_rows_from_sink, at "
+        "protea.core.operations._evaluate_prediction_set_per_protein.grid_rows_from_sink, at "
         f"or after the version that declares {META_PREFIX}version. Refusing "
         "rather than computing a fixed-threshold interval, which is an "
         "interval for a different statistic."
@@ -352,7 +352,7 @@ def read_grid_metadata(path: Path, setting: str, *, result_id: str) -> GridMeta:
             f"{META_PREFIX}version={values.get('version')!r}, and this operation reads "
             f"{SCHEMA_VERSION!r}. A producer wrote the columns without the contract, so "
             "nothing here can be trusted to mean what its name says. Re-run "
-            "run_cafa_evaluation with a producer that stamps the schema version."
+            "evaluate_prediction_set with a producer that stamps the schema version."
         )
     absent = [key for key in SEMANTIC_COMPARABILITY_KEYS if not values.get(key)]
     if absent:
@@ -387,7 +387,7 @@ def require_variant(meta: GridMeta, variant: str, *, result_id: str) -> None:
         f'weighting="{"ia_weighted" if variant == "weighted" else "unweighted"}" was '
         f"requested, but eval_artifacts/{result_id}/{meta.setting}/{GRID_FILENAME} declares "
         f"variants {list(meta.variants)}: the evaluation that produced it has no {variant} "
-        "components to sum. Re-run run_cafa_evaluation with information_accretion_set_id "
+        "components to sum. Re-run evaluate_prediction_set with information_accretion_set_id "
         "set, or ask for the variant it does carry and read the result under its own name. "
         "This operation does not compute an unweighted number and label it f_micro_w."
     )

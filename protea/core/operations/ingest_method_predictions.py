@@ -14,7 +14,7 @@ recording a cosine distance to a neighbour that does not exist.
 So this is the entry point for a method that scores its own candidates. It
 reads the TSV the method wrote, resolves its terms against the snapshot the
 window is scored in, and writes ``go_prediction`` rows whose score is the
-method's own. The run is then scored by ``run_cafa_evaluation`` like any
+method's own. The run is then scored by ``evaluate_prediction_set`` like any
 other, under a ``ScoringConfig`` with formula ``method_score``.
 
 WHAT IT REFUSES, AND WHY EACH ONE. A method's output arriving from another

@@ -6,17 +6,17 @@ rebuildable (``scripts/delete_rebuildable_evaluation_inputs.py``). Either way th
 file is had again by running the writer that staged it on what it was staged
 from:
 
-* a truth file: :func:`~protea.core.operations._run_cafa_artifacts.write_gt` over
+* a truth file: :func:`~protea.core.operations._evaluate_prediction_set_artifacts.write_gt` over
   its bucket of the window's truth, the parquet read through
   :func:`~protea.core.evaluation.read_groundtruth`, the door that checks it
   against the sha256 the window recorded;
 * the terms of interest: the window's rule over its ontologies
-  (:func:`~protea.core.operations._run_cafa_setup.window_terms_of_interest`),
-  written by :func:`~protea.core.operations._run_cafa_data_helpers.write_terms_of_interest`;
+  (:func:`~protea.core.operations._evaluate_prediction_set_setup.window_terms_of_interest`),
+  written by :func:`~protea.core.operations._evaluate_prediction_set_data_helpers.write_terms_of_interest`;
 * the prediction file: the set's stored scores of the window's targets
   (:func:`~protea.core.operations._method_score_predictions.write_method_predictions`),
   read as the result read them
-  (:func:`~protea.core.operations._run_cafa_scale.read_prediction_file`).
+  (:func:`~protea.core.operations._evaluate_prediction_set_scale.read_prediction_file`).
 
 What is rebuilt is compared with the sha256 the result recorded and refused when it
 differs (:class:`~._evaluation_inputs.RebuiltFileDiffers`). A difference means the
@@ -53,6 +53,13 @@ from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import ArtifactMismatch, fetch_verified_to_file, sha256_of_file
 from protea.core.evaluation import pivot_snapshot_id_of, read_groundtruth
+from protea.core.operations._evaluate_prediction_set_artifacts import (
+    WritePredictionsContext,
+    write_gt,
+)
+from protea.core.operations._evaluate_prediction_set_data_helpers import write_terms_of_interest
+from protea.core.operations._evaluate_prediction_set_scale import read_prediction_file
+from protea.core.operations._evaluate_prediction_set_setup import window_terms_of_interest
 from protea.core.operations._evaluation_inputs import (
     PREDICTION_FILE,
     REBUILDABLE_FILES,
@@ -63,10 +70,6 @@ from protea.core.operations._evaluation_inputs import (
     RecordedFile,
 )
 from protea.core.operations._method_score_predictions import write_method_predictions
-from protea.core.operations._run_cafa_artifacts import WritePredictionsContext, write_gt
-from protea.core.operations._run_cafa_data_helpers import write_terms_of_interest
-from protea.core.operations._run_cafa_scale import read_prediction_file
-from protea.core.operations._run_cafa_setup import window_terms_of_interest
 from protea.core.scoring import MethodScoreMissing
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet

@@ -112,7 +112,7 @@ or near-root terms. The open-source ``cafaeval`` package :cite:`cafaeval2023`
 is the reference implementation of the CAFA scoring protocol, including IA
 propagation, NK/LK/PK partitioning, and per-namespace Fmax reporting.
 
-PROTEA delegates scoring entirely to ``cafaeval``: the ``run_cafa_evaluation``
+PROTEA delegates scoring entirely to ``cafaeval``: the ``evaluate_prediction_set``
 operation writes CAFA-format TSVs, invokes ``cafaeval`` as a subprocess, and
 parses the resulting per-namespace metrics into an ``EvaluationResult`` row.
 This design decision avoids the temptation of reimplementing the scoring

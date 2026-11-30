@@ -483,8 +483,10 @@ class TestGenerateEvaluationSetExecute:
         it is kept to, so a lookup that ignored any of them would hand back a
         delta the caller did not ask for. The literal list is the point: it is
         what fails when a twelfth field is added to the identity and not to the
-        lookup. The ten NOT NULL columns are compared by equality, the sample
-        (NULL for the whole population) with ``IS NOT DISTINCT FROM``.
+        lookup. Nine NOT NULL columns are compared by equality, the binding rule
+        under every spelling a stored row may hold (its earlier name ``cafa``
+        too, :data:`protea.core.earlier_names.BINDING_RULES`) and the sample (NULL
+        for the whole population) with ``IS NOT DISTINCT FROM``.
         """
         session = MagicMock()
         old_set = _make_annotation_set(uuid.uuid4())
@@ -511,12 +513,15 @@ class TestGenerateEvaluationSetExecute:
             "toi_rule",
             "not_codes",
             "target_population",
-            "binding_rule",
         }
-        (clause,) = session.query.return_value.filter_by.return_value.filter.call_args.args
-        compiled = str(clause.compile(dialect=postgresql.dialect()))
+        binding, target = session.query.return_value.filter_by.return_value.filter.call_args.args
+        compiled = binding.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+        assert str(compiled) == ("evaluation_set.binding_rule IN ('descendants_both_ends')")
+        compiled = str(target.compile(dialect=postgresql.dialect()))
         assert compiled == "evaluation_set.target_query_set_id IS NOT DISTINCT FROM NULL"
-        assert len(session.query.return_value.filter_by.call_args.kwargs) + 1 == len(
+        assert len(session.query.return_value.filter_by.call_args.kwargs) + 2 == len(
             _Identity._fields
         )
 

@@ -25,7 +25,7 @@
 -- :prefix to the full id if more than one set shares the prefix.
 --
 -- The forward path (newly evaluated sets) is stamped at the source by
--- run_cafa_evaluation (window_role on the set, frame/temporal_window/
+-- evaluate_prediction_set (window_role on the set, frame/temporal_window/
 -- leakage_role/arms_enabled on the result); this script only repairs rows
 -- written before that fix landed.
 

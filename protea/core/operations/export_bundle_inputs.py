@@ -28,14 +28,18 @@ each input by its path, key, sha256 and references.
 THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
 donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
 of the top hit and of S2 differ only in their donors, so their image-run codes say what
-the donors are. The donors are read from the set's receipt: the evidence channels its
+the donors are. A native code renamed by its content is read under its current name, as
+every reader reads it (:mod:`protea.core.earlier_names`): a set its method row stores as
+``term-frequency-lafa-direct`` serves ``term-frequency-direct-reviewed-experimental``'s
+image-run code, and the recipe the payload carries names its variant by its current name,
+as the native operation writes it today. The donors are read from the set's receipt: the evidence channels its
 donor policy admits, and the cut and flag rule of its donor set, as the job that
 declared the set recorded the rule (every member of the photo the window opens on when
 there is no set). A set whose donors no declared code names is refused.
 
 Two checks keep the files the set's own: the method the native operation would write
-from the set's recipe and receipt must be the set's method (so its photo, tables and
-self scores are the ones it pinned), and the population read must be the set's (a
+from the set's recipe and receipt, under the code the set's method row stores, must be
+the set's method (so its photo, tables and self scores are the ones it pinned), and the population read must be the set's (a
 window whose declared targets changed since is refused, since the bundle would answer
 other proteins). Every input names the photo the window opens on (``cut_photo:<uuid>``),
 which the bundle's leakage guard dates at its cut; a homology input also names its
@@ -71,6 +75,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -79,7 +84,9 @@ from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
 from protea.core._cut_state import window_state
+from protea.core.contracts.method import MethodSpec
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.count_map import inputs as units_of
 from protea.core.file_stage import file_sha256
@@ -143,7 +150,8 @@ def native_set(
     window = session.get(EvaluationSet, uuid.UUID(str(window_id))) if window_id else None
     if window is None:
         raise BundleRefused(f"prediction set {pset.id} names no window it was read on")
-    return pset, method, window, image_declaration(method.code, donors_of(session, pset, window))
+    code = earlier_names.method_code_successor(method.code) or method.code
+    return pset, method, window, image_declaration(code, donors_of(session, pset, window))
 
 
 def donor_set_rule(
@@ -210,6 +218,28 @@ def refuse_another_method(pset: PredictionSet, rebuilt: Method | uuid.UUID) -> N
         )
 
 
+def spec_as_stored(spec: MethodSpec, method: Method) -> MethodSpec:
+    """The rebuilt spec under the code the set's method row stores, when that code is an
+    earlier spelling of the rebuilt one (:mod:`protea.core.earlier_names`): the method the
+    native operation wrote before its code was renamed by its content, everything else as
+    the rebuilt spec has it. Any other spec is returned as it is."""
+    if earlier_names.method_code_successor(method.code) == spec.code:
+        return replace(spec, code=method.code)
+    return spec
+
+
+def current_recipe(method: Method) -> dict[str, Any]:
+    """The native method's recipe as the native operation writes it today: a term frequency
+    variant stored under its earlier name reads as its current one
+    (:data:`protea.core.earlier_names.TERM_FREQUENCY_VARIANTS`). Nothing else a native
+    recipe of rungs 0, 1, 2a or 2b holds was renamed."""
+    recipe = dict(method.recipe)
+    variant = recipe.get("variant")
+    if isinstance(variant, str):
+        recipe["variant"] = earlier_names.current(earlier_names.TERM_FREQUENCY_VARIANTS, variant)
+    return recipe
+
+
 def refuse_another_population(
     pset: PredictionSet, targets: Sequence[str], declared: DeclaredTargets | None
 ) -> None:
@@ -256,7 +286,8 @@ def own_annotation_inputs(
     """Rung 1: each target's kept terms, read as run_own_annotations reads them."""
     eset, photo = own.resolve(session, str(window.id))
     channels = pset.method.recipe.get("evidence_channels")
-    refuse_another_method(pset, own.method_spec(photo, eset.truth_profile, channels).method_id)
+    rebuilt = own.method_spec(photo, eset.truth_profile, channels)
+    refuse_another_method(pset, spec_as_stored(rebuilt, pset.method).method_id)
     read = own.read_own(session, eset, photo, channels)
     refuse_another_population(pset, read.targets, read.declared)
     path = work / own_annotations.OWN_TERMS_TABLE
@@ -290,7 +321,7 @@ def homology_inputs(
     """Rungs 2a and 2b: what run_homology_transfer gathers at the cut for the set's targets."""
     p = transfer_payload(pset, window)
     src = homology.resolve(session, p)
-    refuse_another_method(pset, homology.method_spec(src, p).method_id)
+    refuse_another_method(pset, spec_as_stored(homology.method_spec(src, p), pset.method).method_id)
     targets, declared = window_targets(session, src.eset)
     refuse_another_population(pset, targets, declared)
     data = homology.gather(session, src, p, targets)
@@ -385,7 +416,8 @@ def count_map_inputs(
     p = count_map_payload(pset, window)
     src = counted.resolve(session, p)
     weights = pinned_map(session, pset.method)
-    refuse_another_method(pset, counted.method_spec(src, weights, p).method_id)
+    rebuilt = counted.method_spec(src, weights, p)
+    refuse_another_method(pset, spec_as_stored(rebuilt, pset.method).method_id)
     state = window_state(session, src.eset)
     donors = units_of.member_md5s(session, src.photo.id)
     targets, _ = window_targets(session, src.eset)
@@ -461,7 +493,7 @@ class ExportBundleInputsOperation:
             "payload": {
                 "method_code": declared.code,
                 "evaluation_set_id": str(window.id),
-                "recipe": dict(method.recipe),
+                "recipe": current_recipe(method),
                 "inputs": inputs,
             },
         }
@@ -472,7 +504,9 @@ class ExportBundleInputsOperation:
 __all__ = [
     "ExportBundleInputsOperation",
     "ExportBundleInputsPayload",
+    "current_recipe",
     "donor_set_rule",
     "donors_of",
     "native_set",
+    "spec_as_stored",
 ]

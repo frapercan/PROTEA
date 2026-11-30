@@ -77,7 +77,7 @@ def test_the_row_carries_the_cut_the_scored_set_records() -> None:
     """From the scored set's record to the result row, both units and the config."""
     from types import SimpleNamespace
 
-    from protea.core.operations._run_cafa_helpers import ResultRow, build_result_row
+    from protea.core.operations._evaluate_prediction_set_helpers import ResultRow, build_result_row
 
     config = uuid.uuid4()
     scored = SimpleNamespace(
@@ -103,7 +103,7 @@ def test_a_set_it_did_not_score_leaves_the_row_without_a_cut() -> None:
     """An ingested method's set has no scoring record, so there is no cut to copy."""
     from types import SimpleNamespace
 
-    from protea.core.operations._run_cafa_helpers import ResultRow, build_result_row
+    from protea.core.operations._evaluate_prediction_set_helpers import ResultRow, build_result_row
 
     inputs = SimpleNamespace(
         eval_set_id=uuid.uuid4(),

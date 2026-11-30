@@ -1,11 +1,14 @@
-"""The record of a store's benchmark: its standing LAFA windows, what they replaced, and their IA tables.
+"""The record of a store's benchmark: its standing own-graph windows, what they replaced, and their IA tables.
 
-Reads the store, read only, and writes one JSON document: for every window of
-LAFA's frame that nothing supersedes, its two corpora and ontologies, its role,
-rules, population, code revision and the counts its build recorded; the windows
-it supersedes, with the note of the mark; and the information accretion table
-LAFA scores it with, the one over its start's corpus and ontology with the regime
-``lafa`` and the cohort ``swissprot``. Run it with the store's environment::
+Reads the store, read only, and writes one JSON document: for every window of the
+own-graph frame (LAFA's rules) that nothing supersedes, its two corpora and
+ontologies, its role, rules, population, code revision and the counts its build
+recorded; the windows it supersedes, with the note of the mark; and the information
+accretion table LAFA scores it with, the one over its start's corpus and ontology
+with the regime ``experimental_evidence_codes`` and the cohort ``swissprot``. A
+window or a table stored before 2026-11-30 holds the earlier spelling of a name,
+read under the current one (``protea.core.earlier_names``). Run it with the store's
+environment::
 
     python scripts/benchmark/write_record.py <record.json>
 """
@@ -21,6 +24,17 @@ from typing import Any
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from protea.core.earlier_names import (
+    BINDING_RULES,
+    EVIDENCE_REGIMES,
+    current,
+    spellings,
+    stats_value,
+)
+
+#: The regime LAFA scores with, under its current name and its earlier one.
+_REGIMES = spellings(EVIDENCE_REGIMES, "experimental_evidence_codes")
+
 #: The counts a window's build records that a reader of the benchmark needs.
 _WINDOW_COUNTS = (
     "delta_proteins",
@@ -35,8 +49,8 @@ _WINDOW_COUNTS = (
     "population_sequence_changed",
     "population_swissprot_releases",
     "terms_of_interest",
-    "lafa_pk_proteins_made_by_the_ontology",
-    "lafa_pk_pairs_made_by_the_ontology",
+    "own_graph_pk_proteins_made_by_the_ontology",
+    "own_graph_pk_pairs_made_by_the_ontology",
     "lafa_workflow",
     "lafa_package",
 )
@@ -78,16 +92,16 @@ def _ia_table(session: Session, corpus: object, ontology: object) -> dict[str, A
             "SELECT id, term_count, protein_count, annotation_count, ia_max, ia_mean, "
             "content_sha256, code_revision, stats ->> 'rows_outside_cohort' "
             "FROM information_accretion_set WHERE annotation_set_id = :corpus "
-            "AND ontology_snapshot_id = :ontology AND evidence_regime = 'lafa' "
+            "AND ontology_snapshot_id = :ontology AND evidence_regime = ANY(:regimes) "
             "AND cohort = 'swissprot'"
         ),
-        {"corpus": corpus, "ontology": ontology},
+        {"corpus": corpus, "ontology": ontology, "regimes": list(_REGIMES)},
     ).one_or_none()
     if row is None:
         return None
     return {
         "id": str(row[0]),
-        "evidence_regime": "lafa",
+        "evidence_regime": _REGIMES[0],
         "cohort": "swissprot",
         "terms": row[1],
         "proteins": row[2],
@@ -98,6 +112,13 @@ def _ia_table(session: Session, corpus: object, ontology: object) -> dict[str, A
         "content_sha256": row[6],
         "code_revision": row[7],
     }
+
+
+def _current_rules(rules: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A window's stored truth rules with its binding rule under its current name."""
+    if not rules:
+        return rules
+    return {**rules, "binding": current(BINDING_RULES, rules.get("binding", ""))}
 
 
 def main(record_path: Path) -> None:
@@ -114,10 +135,10 @@ def main(record_path: Path) -> None:
                     "role": row["window_role"],
                     "ontologies": [row["start_ontology"], row["end_ontology"]],
                     "target_population": row["target_population"],
-                    "truth_rules": row["truth_rules"],
+                    "truth_rules": _current_rules(row["truth_rules"]),
                     "code_revision": row["code_revision"],
                     "job_id": str(row["job_id"]) if row["job_id"] else None,
-                    "counts": {key: stats.get(key) for key in _WINDOW_COUNTS},
+                    "counts": {key: stats_value(stats, key) for key in _WINDOW_COUNTS},
                     "information_accretion": _ia_table(
                         session, row["old_annotation_set_id"], row["old_native_snapshot_id"]
                     ),

@@ -6,7 +6,7 @@ import {
   ARM_FIELDS,
   STRATUM_PATH,
   armLabel,
-  aspectCafa,
+  aspectThreeLetterCode,
   aspectWire,
   groupArms,
   isSort,
@@ -125,13 +125,13 @@ describe("aspect spelling", () => {
     // returns an empty table rather than an error, which reads as "never
     // scored".
     expect(aspectWire("BPO")).toBe("P");
-    expect(aspectCafa("P")).toBe("BPO");
-    expect(aspectCafa(aspectWire("CCO"))).toBe("CCO");
+    expect(aspectThreeLetterCode("P")).toBe("BPO");
+    expect(aspectThreeLetterCode(aspectWire("CCO"))).toBe("CCO");
   });
 
   it("passes an unknown spelling through rather than inventing one", () => {
     expect(aspectWire("XXX")).toBe("XXX");
-    expect(aspectCafa("XXX")).toBe("XXX");
+    expect(aspectThreeLetterCode("XXX")).toBe("XXX");
   });
 });
 

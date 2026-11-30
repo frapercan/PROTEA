@@ -26,7 +26,7 @@ class OntologySnapshot(Base):
 
     ``obo_uri`` and ``obo_sha256`` archive the RAW OBO bytes in the artifact
     store (ADR-D47). Without them the only record of the ontology behind a score
-    is ``obo_url``, a link to a third party that ``run_cafa_evaluation``
+    is ``obo_url``, a link to a third party that ``evaluate_prediction_set``
     re-fetches on every run: if the upstream file changes or disappears, past
     scores stop being reproducible and nothing says so. Both are nullable
     because the ten snapshots loaded before that ADR predate archival; the
@@ -38,7 +38,7 @@ class OntologySnapshot(Base):
     each CAFA benchmark (e.g. ``IA_cafa6.tsv``) and contain per-term
     information-content weights that make cafaeval penalise predictions of
     common, easy-to-predict terms less than rare, specific ones.  When present,
-    ``run_cafa_evaluation`` downloads and passes this file to cafaeval
+    ``evaluate_prediction_set`` downloads and passes this file to cafaeval
     automatically — no manual path is required in the job payload.  Set a new
     ``ia_url`` on each future snapshot (CAFA7, etc.) to keep evaluations
     comparable across benchmark generations.
@@ -76,7 +76,7 @@ class OntologySnapshot(Base):
         nullable=True,
         comment=(
             "URL of the Information Accretion TSV for this ontology release "
-            "(two columns: go_id, ia_value). Used by run_cafa_evaluation to "
+            "(two columns: go_id, ia_value). Used by evaluate_prediction_set to "
             "weight GO terms by information content. NULL means uniform IC=1."
         ),
     )

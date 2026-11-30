@@ -90,7 +90,7 @@ a queue whose operations are message stages or writes, which never get a
    - ``protea.predictions``: serialised prediction coordinator
    - ``protea.training``: serialised dataset-export coordinator
      (``export_research_dataset``)
-   - ``protea.evaluations``: ``run_cafa_evaluation`` runner
+   - ``protea.evaluations``: ``evaluate_prediction_set`` runner
 
 **OperationConsumer**
    Reads a raw serialised operation payload from the queue and executes it

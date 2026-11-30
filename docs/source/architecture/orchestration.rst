@@ -79,7 +79,7 @@ Agents are clients of the public API surface, not of the internals:
 - ``GET /openapi.json`` for the API contract
 - ``POST /jobs`` to dispatch operations from the registry
   (``insert_proteins``, ``compute_embeddings``, ``predict_go_terms``,
-  ``run_cafa_evaluation``, ``export_research_dataset``, …)
+  ``evaluate_prediction_set``, ``export_research_dataset``, …)
 - ``GET /jobs/{id}`` and ``/events`` to poll progress and surface
   failures
 - ``GET /datasets/{id_or_name}`` and ``GET /scoring/rerankers`` for the

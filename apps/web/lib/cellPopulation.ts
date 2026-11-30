@@ -16,7 +16,7 @@ import { formatCount } from "@/lib/format";
 // not the size of the evaluated cohort. It moves with the operating point as
 // well as with coverage: the platform records a 0.98 -> 0.99 step in that
 // threshold moving the count by 17 per cent across 32 runs whose cohort was
-// identical (see `protea/core/operations/_run_cafa_artifacts.py`). So a low
+// identical (see `protea/core/operations/_evaluate_prediction_set_artifacts.py`). So a low
 // count is a reason to look, never on its own a verdict, and nothing here
 // withholds a row or reorders one. It marks, and the reader decides.
 

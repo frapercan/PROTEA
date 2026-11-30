@@ -245,7 +245,7 @@ def pivot_snapshot_id_of(session: Session, eval_set) -> uuid.UUID:
     if pivot_raw:
         return uuid.UUID(str(pivot_raw))
     # Both ann_new and ann_old are validated non-None by the caller
-    # (run_cafa_evaluation); the ternary short-circuits before
+    # (evaluate_prediction_set); the ternary short-circuits before
     # dereferencing ann_old when ann_new is set.
     return ann_new.ontology_snapshot_id if ann_new else ann_old.ontology_snapshot_id  # type: ignore[union-attr]
 

@@ -5,7 +5,7 @@ A panel says NK x BPO holds 1,509 proteins and that the leading level reaches
 them has nowhere to go: the population is a count and the score is a micro sum,
 and neither can be opened. This serves the rows underneath.
 
-Where the rows come from. ``run_cafa_evaluation`` writes one
+Where the rows come from. ``evaluate_prediction_set`` writes one
 ``<setting>/per_protein_grid.parquet`` beside each result, holding each
 protein's components over the WHOLE threshold sweep; this slices it at the
 threshold the run reported and divides. Its rows for one namespace under one
@@ -77,12 +77,14 @@ from protea.api.routers import _stratum_drops as drops
 from protea.api.routers._arm_identity import with_arm_identity
 from protea.api.routers._stratum_hoods import hoods
 from protea.core.domain.category import Category
-from protea.core.operations._run_cafa_grid_artifact import (
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
     GRID_FILENAME,
     GRID_META_PREFIX,
 )
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
-from protea.core.operations._run_cafa_strata import VARIANT_COLUMNS as _VARIANT_COLUMNS
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
+from protea.core.operations._evaluate_prediction_set_strata import (
+    VARIANT_COLUMNS as _VARIANT_COLUMNS,
+)
 
 # The namespace-to-aspect map is imported from the operation that WRITES the
 # strata rather than restated here. A second spelling of it would be a second
@@ -111,7 +113,7 @@ _SETTINGS: tuple[str, ...] = ("NK", "LK", "PK")
 #: holds the wire form (``P``) because that is what the column carries.
 _NAMESPACE_FOR_ASPECT: dict[str, str] = {}
 for _namespace, _aspect in _ASPECT_FOR_NAMESPACE.items():
-    _NAMESPACE_FOR_ASPECT[_aspect.cafa] = _namespace
+    _NAMESPACE_FOR_ASPECT[_aspect.three_letter_code] = _namespace
     _NAMESPACE_FOR_ASPECT[_aspect.code] = _namespace
 
 #: The arm, named the way the panels name it. ``display_name`` alone is not an
@@ -277,7 +279,7 @@ def _response(
         "setting": cell.setting,
         "where": {
             "category": cell.setting,
-            "aspect": _ASPECT_FOR_NAMESPACE[cell.namespace].cafa,
+            "aspect": _ASPECT_FOR_NAMESPACE[cell.namespace].three_letter_code,
             "length": at.length,
             "homology": at.homology,
         },

@@ -16,8 +16,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from protea.core.operations._run_cafa_helpers import artifacts_record, eval_artifact_key
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationOperation
+from protea.core.operations._evaluate_prediction_set_helpers import (
+    artifacts_record,
+    eval_artifact_key,
+)
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetOperation
 
 
 class _Store:
@@ -52,7 +55,9 @@ class TestTheEvaluatorRecordsWhatItWrote:
         _written(tmp_path)
         store, result_id = _Store(), uuid.uuid4()
 
-        uploaded = RunCafaEvaluationOperation._upload_artifacts(store, result_id, tmp_path, _quiet)
+        uploaded = EvaluatePredictionSetOperation._upload_artifacts(
+            store, result_id, tmp_path, _quiet
+        )
 
         shared = {entry["key"]: entry["sha256"] for entry in uploaded.shared_inputs.values()}
         assert set(uploaded.owned) | set(shared) == set(store.objects)
@@ -62,7 +67,7 @@ class TestTheEvaluatorRecordsWhatItWrote:
 
     def test_the_record_keeps_the_keys_its_readers_walk(self, tmp_path: Path) -> None:
         _written(tmp_path)
-        uploaded = RunCafaEvaluationOperation._upload_artifacts(
+        uploaded = EvaluatePredictionSetOperation._upload_artifacts(
             _Store(), uuid.uuid4(), tmp_path, _quiet
         )
 

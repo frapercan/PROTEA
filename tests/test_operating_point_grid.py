@@ -1,6 +1,6 @@
 """One path to the per-protein grid, and what a grid reads at a threshold.
 
-The evaluator scores a stored set (``run_cafa_evaluation``: the scores are read
+The evaluator scores a stored set (``evaluate_prediction_set``: the scores are read
 out of the database, rendered and written, and each setting is evaluated) and a
 fit scores in-memory scores (``evaluate_to_grid``). The fixture here holds the
 two byte-identical, the rendering included, on a window cafaeval scores for
@@ -23,32 +23,32 @@ import pytest
 
 from protea.core.operating_point import grid
 from protea.core.operating_point.hierarchy import ancestry_from_obo, restore
+from protea.core.operations import _evaluate_prediction_set_artifacts as artifacts
 from protea.core.operations import _method_score_predictions as method_scores
-from protea.core.operations import _run_cafa_artifacts as artifacts
+from protea.core.operations._evaluate_prediction_set_driver import (
+    EvaluatorRunContext,
+    _grid_frame,
+    evaluate_all_settings,
+)
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
+    GRID_FILENAME,
+    GridArtifact,
+    tau_grid_for,
+    write_grid_parquet,
+)
 from protea.core.operations._paired_panels_artifact import (
     SETTINGS,
     load_setting_grid,
     read_grid_metadata,
 )
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.operations._run_cafa_eval_driver import (
-    CafaEvalRunContext,
-    _grid_frame,
-    evaluate_all_settings,
-)
-from protea.core.operations._run_cafa_grid_artifact import (
-    GRID_FILENAME,
-    GridArtifact,
-    tau_grid_for,
-    write_grid_parquet,
-)
 from tests.helpers.operating_point import raw_scores, write_frame
 
 pytest.importorskip("cafaeval")
 
 
-def _context(frame: grid.EvaluatorInputs, root: Path, pred_dir: Path) -> CafaEvalRunContext:
-    return CafaEvalRunContext(
+def _context(frame: grid.EvaluatorInputs, root: Path, pred_dir: Path) -> EvaluatorRunContext:
+    return EvaluatorRunContext(
         artifacts_root=root,
         obo_path=frame.obo_path,
         nk_path=frame.ground_truth["NK"],
@@ -67,7 +67,7 @@ def _context(frame: grid.EvaluatorInputs, root: Path, pred_dir: Path) -> CafaEva
 def _stored_path(
     tmp_path: Path, frame: grid.EvaluatorInputs, stored: pa.Table, monkeypatch: Any
 ) -> dict[str, bytes]:
-    """What run_cafa_evaluation writes for a stored set: its grid files, by setting."""
+    """What evaluate_prediction_set writes for a stored set: its grid files, by setting."""
     rows = pa.table(
         {
             "protein_accession": stored["protein_accession"],
@@ -170,9 +170,9 @@ def _parsing_everything(frame: grid.EvaluatorInputs, setting: str, pred_dir: Pat
         frame.ground_truth[setting],
         ia=frame.ia_path,
         exclude=frame.known_for(setting),
-        prop=grid.CAFAEVAL_PROP,
-        norm=grid.CAFAEVAL_NORM,
-        no_orphans=grid.CAFAEVAL_NO_ORPHANS,
+        prop=grid.EVALUATOR_PROP,
+        norm=grid.EVALUATOR_NORM,
+        no_orphans=grid.EVALUATOR_NO_ORPHANS,
         toi_file=frame.toi_path,
         max_terms=frame.max_terms,
         th_step=frame.th_step,
@@ -195,10 +195,10 @@ def _same_sink(a: Any, b: Any) -> None:
 
 
 def _grids_parsing_everything(
-    frame: grid.EvaluatorInputs, pred_dir: Path, ctx: CafaEvalRunContext, out: Path
+    frame: grid.EvaluatorInputs, pred_dir: Path, ctx: EvaluatorRunContext, out: Path
 ) -> dict[str, bytes]:
     """Each setting's grid file from the call as it was, written with the evaluator's footer."""
-    from protea.core.operations._run_cafa_grid_artifact import grid_rows_from_sink
+    from protea.core.operations._evaluate_prediction_set_grid_artifact import grid_rows_from_sink
 
     files: dict[str, bytes] = {}
     for setting in SETTINGS:
@@ -324,7 +324,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
         taus = np.asarray(tau_grid_for(0.01))
         unweighted = _loaded(root / setting / GRID_FILENAME, "unweighted")
         weighted = _loaded(root / setting / GRID_FILENAME, "weighted")
-        from protea.core.operations._run_cafa_helpers import _NS_LABELS
+        from protea.core.operations._evaluate_prediction_set_helpers import _NS_LABELS
 
         assert metrics, "the fixture scores every setting"
         for namespace, arrays in unweighted.items():
@@ -347,7 +347,7 @@ class TestTheGridReadsWhatTheEvaluatorReports:
         evaluation, _ = evaluated
         for setting in SETTINGS:
             best = evaluation.settings[setting].best["s"].reset_index()
-            from protea.core.operations._run_cafa_helpers import _NS_LABELS
+            from protea.core.operations._evaluate_prediction_set_helpers import _NS_LABELS
 
             for _, row in best.iterrows():
                 cell = evaluation.settings[setting].metrics[_NS_LABELS[row["ns"]]]

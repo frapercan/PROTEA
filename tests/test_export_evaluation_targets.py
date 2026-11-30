@@ -183,7 +183,7 @@ def test_it_is_registered_so_it_can_be_dispatched():
 # ------------------------------------------------------- the round trip through LAFA
 
 
-def _lafa_parser():
+def _reference_parser():
     """LAFA's own parser, imported from the image source rather than reimplemented.
 
     A copy here would keep agreeing with itself after the real one changed, which
@@ -200,13 +200,13 @@ def _lafa_parser():
 
 
 def _round_trip(tmp_path, records):
-    parse_fasta, fasta_accessions = _lafa_parser()
+    parse_fasta, fasta_accessions = _reference_parser()
     path = tmp_path / "targets.fasta"
     path.write_bytes(format_fasta(records))
     return parse_fasta(str(path)), fasta_accessions(str(path))
 
 
-def test_the_published_file_round_trips_through_lafas_own_parser(tmp_path):
+def test_the_published_file_round_trips_through_the_reference_parser(tmp_path):
     """The claim the whole operation rests on, checked against the real reader."""
     records = [("P12345", "MKVLAA"), ("Q9Y6K9", "A" * (WRAP + 17))]
 
@@ -223,7 +223,7 @@ def test_an_isoform_accession_survives_the_pipe_rule(tmp_path):
     assert list(parsed) == ["P12345-2"]
 
 
-def test_file_order_is_what_lafa_reads_as_output_order(tmp_path):
+def test_file_order_is_what_the_reference_reads_as_output_order(tmp_path):
     records = [("P1", "MK"), ("P2", "VA"), ("P3", "LL")]
 
     _, order = _round_trip(tmp_path, records)

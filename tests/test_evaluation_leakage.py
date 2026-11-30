@@ -23,11 +23,13 @@ from protea.core._evaluation_leakage import (
     refuse_uncertifiable_encoding,
 )
 from protea.core.leakage_guard import Frame, LeakageRefusal, check_training_cut
-from protea.core.operations import run_cafa_evaluation
+from protea.core.operations import evaluate_prediction_set
 
 
 def test_the_evaluation_path_calls_the_guard():
-    src = inspect.getsource(run_cafa_evaluation.RunCafaEvaluationOperation._load_evaluation_inputs)
+    src = inspect.getsource(
+        evaluate_prediction_set.EvaluatePredictionSetOperation._load_evaluation_inputs
+    )
     assert "refuse_uncertifiable_encoding" in src
 
 

@@ -188,7 +188,7 @@ def propagate_gt(
     return list(out)
 
 
-_ASPECT_LETTER_TO_CAFA = {
+_ASPECT_LETTER_TO_THREE_LETTER_CODE = {
     "P": "BPO",
     "F": "MFO",
     "C": "CCO",
@@ -212,7 +212,7 @@ def _load_aspect_map(path: str) -> dict[str, str]:
             go_id, aspect_raw = parts[0].strip(), parts[1].strip()
             if not go_id or not aspect_raw:
                 continue
-            aspect = _ASPECT_LETTER_TO_CAFA.get(aspect_raw, aspect_raw)
+            aspect = _ASPECT_LETTER_TO_THREE_LETTER_CODE.get(aspect_raw, aspect_raw)
             out[go_id] = aspect
     return out
 

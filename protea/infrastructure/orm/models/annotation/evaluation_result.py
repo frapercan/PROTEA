@@ -18,6 +18,13 @@ if TYPE_CHECKING:
     from protea.infrastructure.orm.models.job import Job
 
 
+#: The harness labels of ``frame``: those of
+#: :data:`protea.core.operations._evaluate_prediction_set_payload.RESULT_FRAMES` and
+#: the earlier spelling a stored row may hold, spelled out so the model imports
+#: nothing from core; the migration that installs it carries the same text.
+RESULT_FRAME_CHECK = "frame IS NULL OR frame IN ('parity', 'internal', 'lafa')"
+
+
 class EvaluationResult(Base):
     """Fmax / PR / RC results from running the CAFA evaluator on a prediction set.
 
@@ -64,10 +71,12 @@ class EvaluationResult(Base):
     rows and existing flows are untouched (they read back as ``None`` and
     the UI shows an "unknown" empty state):
 
-    - ``frame``: the scoring frame the metrics live in. ``"lafa"`` marks
-      the parity-locked LAFA-frame harness (the leaderboard-comparable
-      number); ``"internal"`` marks the lab / full-GT frame. ``None`` for
-      rows scored before the frame was recorded.
+    - ``frame``: the scoring frame the metrics live in. ``"parity"`` marks
+      the harness held at parity with the reference pipeline (LAFA's, whose
+      board number it is comparable with); ``"internal"`` marks the lab /
+      full-GT frame. ``None`` for rows scored before the frame was recorded.
+      A row stamped before 2026-11-30 may hold ``"lafa"``, the earlier spelling
+      of ``"parity"`` (:data:`protea.core.earlier_names.RESULT_FRAMES`).
     - ``temporal_window``: the rolling-origin window label, e.g.
       ``"SELECT_220_227"`` (selection window) or ``"FINAL_227_230"`` (the
       report-once test window). Free text so new windows do not need a
@@ -117,10 +126,7 @@ class EvaluationResult(Base):
         # F-METHOD-EVAL-SURFACE: keep the frame + leakage-role vocabularies
         # closed at the DB level without a native enum type (cheaper to
         # extend later, mirrors ``ck_evaluation_set_window_role``).
-        CheckConstraint(
-            "frame IS NULL OR frame IN ('lafa', 'internal')",
-            name="ck_evaluation_result_frame",
-        ),
+        CheckConstraint(RESULT_FRAME_CHECK, name="ck_evaluation_result_frame"),
         CheckConstraint(
             "leakage_role IS NULL OR leakage_role IN ('select', 'test', 'probe')",
             name="ck_evaluation_result_leakage_role",
@@ -171,7 +177,7 @@ class EvaluationResult(Base):
     #: measuring the same thing, written by ``seal_evaluation_frames``.
     #:
     #: It is NOT ``frame``. That column is a harness label under a check
-    #: constraint admitting exactly 'lafa' or 'internal', and a 24-character
+    #: constraint admitting exactly its labels, and a 24-character
     #: digest would violate it. The two were confused for a day because the
     #: seal's own description named the wrong one.
     #:

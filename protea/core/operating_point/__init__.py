@@ -44,7 +44,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from protea.core.operations._paired_panels_artifact import NAMESPACE_TO_CAFA, SETTINGS
+from protea.core.operations._paired_panels_artifact import NAMESPACE_TO_THREE_LETTER_CODE, SETTINGS
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from sqlalchemy.orm import Session
@@ -79,9 +79,9 @@ def cell_key(setting: str, namespace: str) -> str:
     """``"NK:BPO"`` from a setting and cafaeval's long namespace (or a CAFA code).
 
     The one namespace-to-code lookup a cell is keyed by: the paired comparison's
-    :data:`~protea.core.operations._paired_panels_artifact.NAMESPACE_TO_CAFA`.
+    :data:`~protea.core.operations._paired_panels_artifact.NAMESPACE_TO_THREE_LETTER_CODE`.
     """
-    aspect = NAMESPACE_TO_CAFA.get(namespace, namespace)
+    aspect = NAMESPACE_TO_THREE_LETTER_CODE.get(namespace, namespace)
     key = f"{setting}:{aspect}"
     if key not in CELLS:
         raise ValueError(f"{key!r} is not one of the nine cells {list(CELLS)}")

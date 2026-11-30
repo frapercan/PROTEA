@@ -29,16 +29,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from protea.core import earlier_names
 from protea.core._binding_rule import BINDING_RULES
 from protea.core._truth_rules import GAIN_RULES, NOT_CODE_RULES, TRUTH_PROFILES
 from protea.core._window_population import TARGET_POPULATIONS
 from protea.core.evaluation import compute_evaluation_data
 from protea.core.window_declarations import (
     CLOSURES,
-    LAFA_FRAME,
     NAMEABLE_CLOSURES,
     NAMED_TARGET_POPULATIONS,
     NAMED_TRUTH_RULES,
+    OWN_GRAPH_FRAME,
     SAME_SNAPSHOT_RULES,
     T0_GRAPH_FRAME,
     WINDOW_ROLES,
@@ -96,7 +97,8 @@ class TestTheRuleVocabularies:
             ("toi_rule", GAIN_RULES),
             ("not_codes", NOT_CODE_RULES),
             ("closure", CLOSURES),
-            ("binding", BINDING_RULES),
+            # The binding rules close with the earlier name a stored row may hold.
+            ("binding", (*BINDING_RULES, *earlier_names.BINDING_RULES)),
         ):
             clause = re.search(rf"'{key}', ''\) IN \(([^)]*)\)", sql)
             assert clause is not None, f"no clause for {key}"
@@ -120,9 +122,15 @@ class TestTheRuleVocabularies:
 
     def test_an_unknown_value_is_refused_at_construction(self) -> None:
         with pytest.raises(ValueError, match="unknown closure"):
-            TruthRules("projected", "live_in_both_ends", "experimental", "graph_of_t0", "cafa")
+            TruthRules(
+                "projected",
+                "live_in_both_ends",
+                "experimental",
+                "graph_of_t0",
+                "binding_and_ancestors_t1",
+            )
         with pytest.raises(ValueError, match="unknown profile"):
-            TruthRules("remapped", "pivot_terms", "any", "per_side", "cafa")
+            TruthRules("remapped", "pivot_terms", "any", "per_side", "binding_and_ancestors_t1")
         with pytest.raises(ValueError, match="unknown binding"):
             TruthRules("projected", "live_in_both_ends", "experimental", "t0_graph", "democafa")
 
@@ -222,17 +230,17 @@ class TestTheNamedRuleSet:
             binding="descendants_both_ends",
         )
 
-    def test_the_lafa_frame_is_lafas_rules_and_scores_lafas_targets(self) -> None:
-        # 2026-11-20: the benchmark, faithful to CAFA and LAFA (protea.core.lafa_frame).
-        assert NAMED_TRUTH_RULES["lafa-frame"] == LAFA_FRAME
-        assert LAFA_FRAME == TruthRules(
+    def test_the_own_graph_frame_is_the_reference_rules_and_scores_its_targets(self) -> None:
+        # 2026-11-20: the benchmark, faithful to CAFA and LAFA (protea.core.own_graph_frame).
+        assert NAMED_TRUTH_RULES["own-graph-frame"] == OWN_GRAPH_FRAME
+        assert OWN_GRAPH_FRAME == TruthRules(
             profile="own_graph",
             toi_rule="both_ends_trimmed",
             not_codes="experimental",
             closure="per_side_t0_pivot",
-            binding="cafa",
+            binding="binding_and_ancestors_t1",
         )
-        assert NAMED_TARGET_POPULATIONS == {"lafa-frame": "swissprot_same_sequence"}
+        assert NAMED_TARGET_POPULATIONS == {"own-graph-frame": "swissprot_same_sequence"}
         assert set(NAMED_TARGET_POPULATIONS) <= set(NAMED_TRUTH_RULES)
         assert set(NAMED_TARGET_POPULATIONS.values()) <= set(TARGET_POPULATIONS)
 
@@ -280,7 +288,7 @@ class TestOneFrameOneSetOfRules:
             common_truth_rules(
                 [
                     _window(T0_GRAPH_FRAME),
-                    _window(replace(T0_GRAPH_FRAME, binding="cafa")),
+                    _window(replace(T0_GRAPH_FRAME, binding="binding_and_ancestors_t1")),
                 ]
             )
 
@@ -295,7 +303,9 @@ class TestOneFrameOneSetOfRules:
             common_truth_rules([_window(None), _window(None)])
 
     def test_explicit_closures_cannot_be_compared_even_when_equal(self) -> None:
-        explicit = TruthRules("projected", "live_in_both_ends", "experimental", "explicit", "cafa")
+        explicit = TruthRules(
+            "projected", "live_in_both_ends", "experimental", "explicit", "binding_and_ancestors_t1"
+        )
         with pytest.raises(MixedTruthRulesError, match="explicit graphs"):
             common_truth_rules([_window(explicit), _window(explicit)])
 

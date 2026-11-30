@@ -55,14 +55,14 @@ The generic `IA_cafa6.tsv` is explicitly rejected for v227: it is a
 different corpus and is what snapshot `35c3ad67`'s `ia_url` points at.
 That snapshot is SHARED with v226 runs, so it is NOT globally repointed.
 Instead each v227 eval dispatch passes an explicit `ia_file` in the
-`run_cafa_evaluation` payload; payload `ia_file` takes precedence over
+`evaluate_prediction_set` payload; payload `ia_file` takes precedence over
 the snapshot `ia_url` (see `_resolve_ia_file`), and the resolved path is
-logged as `run_cafa_evaluation.ia_resolved` so a v227 run visibly loads
+logged as `evaluate_prediction_set.ia_resolved` so a v227 run visibly loads
 the v227 IA.
 
 ## How to dispatch a v227 eval with the right IA
 
-In the `run_cafa_evaluation` payload set:
+In the `evaluate_prediction_set` payload set:
 
 ```json
 {
@@ -72,7 +72,7 @@ In the `run_cafa_evaluation` payload set:
 }
 ```
 
-The eval will emit `run_cafa_evaluation.ia_resolved` with that path,
+The eval will emit `evaluate_prediction_set.ia_resolved` with that path,
 and `EvaluationResult.results[<setting>][<aspect>]` will carry
 `f_micro_w`, `fmax_w`, `f_micro`, and `s_min` alongside the plain
 `fmax`.

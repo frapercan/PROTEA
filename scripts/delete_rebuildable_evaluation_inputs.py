@@ -61,6 +61,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import sha256_of_file
+from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.core.operations._evaluation_input_rebuild import (
     RebuildSources,
     WindowTruthReader,
@@ -74,7 +75,6 @@ from protea.core.operations._evaluation_inputs import (
     recorded_files,
     shared_input_key,
 )
-from protea.core.operations._run_cafa_helpers import eval_artifact_key
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.session import build_session_factory

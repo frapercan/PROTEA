@@ -75,12 +75,12 @@ Reproduction guide (superseded, retained for provenance)
           ``"name": "k5_aspect_sep"``
         - ``limit_per_entry``, ``search_backend``, ``faiss_index_type``;
           there is no ``name`` field on ``PredictGoTermsPayload``.
-      * - Stages 3 and 4 (``run_cafa_evaluation``)
+      * - Stages 3 and 4 (``evaluate_prediction_set``)
         - ``scoring_config_name``, ``reranker_name``
         - ``scoring_config_id`` (UUID) plus either flat
           ``reranker_id_{nk,lk,pk}`` UUIDs or the nested ``rerankers``
-          mapping. See :class:`RunCafaEvaluationPayload` in
-          :mod:`protea.core.operations.run_cafa_evaluation`.
+          mapping. See :class:`EvaluatePredictionSetPayload` in
+          :mod:`protea.core.operations.evaluate_prediction_set`.
 
    **Stage 4 specifically** also targets the retired
    ``POST /scoring/rerankers/train`` endpoint

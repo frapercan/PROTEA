@@ -1,6 +1,6 @@
 """Resolving an evaluation's input artifacts to files on disk.
 
-Three resolvers, lifted out of ``RunCafaEvaluationOperation`` unchanged.
+Three resolvers, lifted out of ``EvaluatePredictionSetOperation`` unchanged.
 They were static methods on a class they did not use, called from two
 operations, and they are the reason that file sat 101 lines over its
 budget and its class 127 over: a resolver is not part of running an
@@ -22,7 +22,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
-from protea.core.operations import _run_cafa_artifacts as _artifacts
+from protea.core.operations import _evaluate_prediction_set_artifacts as _artifacts
 from protea.core.supplied_ia_tables import verify_supplied_ia_table
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import (
     OntologySnapshot,
@@ -42,7 +42,7 @@ def resolve_obo(tmpdir: str, snapshot: OntologySnapshot, emit: EmitFn) -> str:
     obo_path = os.path.join(tmpdir, "go.obo")
     if snapshot.obo_uri:
         emit(
-            "run_cafa_evaluation.downloading_obo",
+            "evaluate_prediction_set.downloading_obo",
             None,
             {"uri": snapshot.obo_uri, "source": "artifact_store"},
             "info",
@@ -59,7 +59,7 @@ def resolve_obo(tmpdir: str, snapshot: OntologySnapshot, emit: EmitFn) -> str:
                 )
         return obo_path
     emit(
-        "run_cafa_evaluation.downloading_obo",
+        "evaluate_prediction_set.downloading_obo",
         None,
         {"url": snapshot.obo_url, "source": "upstream",
          "warning": "snapshot has no archived OBO; this run depends on the "
@@ -102,7 +102,7 @@ def resolve_ia_from_set(
         )
     ia_path = os.path.join(tmpdir, "ia.tsv")
     emit(
-        "run_cafa_evaluation.downloading_ia",
+        "evaluate_prediction_set.downloading_ia",
         None,
         {"information_accretion_set_id": ia_set_id, "uri": ia_set.artifact_uri},
         "info",
@@ -117,7 +117,7 @@ def resolve_ia_from_set(
             f"{digest}; the stored artifact has drifted"
         )
     emit(
-        "run_cafa_evaluation.ia_resolved",
+        "evaluate_prediction_set.ia_resolved",
         None,
         {
             "ia_path": ia_path,
@@ -160,7 +160,7 @@ def resolve_ia_file(
     ia_path: str | None = payload_ia_file
     if ia_path is None and snapshot.ia_url:
         ia_path = os.path.join(tmpdir, "ia.tsv")
-        emit("run_cafa_evaluation.downloading_ia", None, {"url": snapshot.ia_url}, "info")
+        emit("evaluate_prediction_set.downloading_ia", None, {"url": snapshot.ia_url}, "info")
         _artifacts.download_tsv(snapshot.ia_url, ia_path)
     if ia_path:
         # Named by its source: a downloaded copy is always ia.tsv.
@@ -168,10 +168,10 @@ def resolve_ia_file(
         resolved: dict[str, str] = {"ia_path": ia_path}
         if checked is not None:
             resolved["content_sha256"] = checked
-        emit("run_cafa_evaluation.ia_resolved", None, resolved, "info")
+        emit("evaluate_prediction_set.ia_resolved", None, resolved, "info")
         return ia_path
     emit(
-        "run_cafa_evaluation.ia_missing",
+        "evaluate_prediction_set.ia_missing",
         None,
         {
             "warning": "No IA file available; cafaeval will use uniform IC=1 for all "
@@ -184,4 +184,4 @@ def resolve_ia_file(
 
 
 
-__all__ = ["resolve_obo", "resolve_ia_file", "resolve_ia_from_set"]
+__all__ = ["resolve_ia_file", "resolve_ia_from_set", "resolve_obo"]

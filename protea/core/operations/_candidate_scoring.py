@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 
 from protea.core.operations._base_frame_recount import ledger_columns
 from protea.core.operations._donor_recount import NEIGHBOURHOOD_SIGNALS
-from protea.core.operations._run_cafa_signal_arrays import (
+from protea.core.operations._evaluate_prediction_set_signal_arrays import (
     _anc2vec_array,
     _coverage_array,
     _evidence_weight_array,

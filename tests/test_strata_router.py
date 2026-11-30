@@ -69,7 +69,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, store: _Store) -> TestClient:
 
 class TestWhenTheArtefactsExist:
     def _store(self, result_id: uuid.UUID) -> _Store:
-        from protea.core.operations._run_cafa_helpers import eval_artifact_key
+        from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 
         return _Store({eval_artifact_key(result_id, "NK/strata.parquet"): _parquet(_CELLS)})
 

@@ -170,7 +170,7 @@ Services and data stores
         - ``store_predictions``: bulk GOPrediction insert (ephemeral, no DB Job row)
       * - ``protea.evaluations``
         - QueueConsumer
-        - ``run_cafa_evaluation``: runs ``cafaeval`` for NK/LK/PK against a
+        - ``evaluate_prediction_set``: runs ``cafaeval`` for NK/LK/PK against a
           prediction set; serialised because cafaeval is single-process and
           each run can take minutes
 

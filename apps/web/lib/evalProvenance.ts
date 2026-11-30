@@ -4,8 +4,9 @@
 // Two generations of results record different things. The earlier one carried
 // four markers a harness wrote:
 //
-//   - frame:           "lafa" | "internal"  (the harness label; "lafa" names
-//                      the parity frame)
+//   - frame:           "parity" | "internal"  (the harness label; "parity" is the
+//                      frame held at parity with the reference pipeline, which a
+//                      result stored before 2026-11-30 spells "lafa")
 //   - temporal_window: free text, e.g. "SELECT_220_227" | "FINAL_227_230"
 //   - arms_enabled:    flag dict { knn, reranker, mlp_tower, interpro }
 //   - leakage_role:    "select" | "test" | "probe"  (ADR D40)
@@ -89,10 +90,13 @@ function own<T>(table: Record<string, T>, key: string): T | undefined {
 
 // --- Harness label (earlier generation) ---
 
-/** Each stored harness label, with the catalogue key its words are under. */
+/** Each stored harness label, a value of the record, with the catalogue key its words
+ *  are under. A result stored before 2026-11-30 spells the parity frame by its earlier
+ *  name. */
 const HARNESS: Record<string, { key: string; className: string }> = {
-  lafa: { key: "parity", className: FRAME },
-  internal: { key: "internal", className: NEUTRAL },
+  "parity": { key: "parity", className: FRAME },
+  "lafa": { key: "parity", className: FRAME },
+  "internal": { key: "internal", className: NEUTRAL },
 };
 
 /** The harness label an earlier result recorded, or null when it recorded none. */

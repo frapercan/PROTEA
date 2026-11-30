@@ -157,15 +157,17 @@ def sequence_ids(session: Session, photo: CutPhoto) -> dict[str, int]:
     return {accession: sequence_id for accession, sequence_id in rows}
 
 
-def lafa_stats(truth: EvaluationData, pivot: uuid.UUID, terms_of_interest: int) -> dict[str, Any]:
-    """The stats a LAFA build of this truth records: its frame, its counts and its steps."""
+def own_graph_stats(
+    truth: EvaluationData, pivot: uuid.UUID, terms_of_interest: int
+) -> dict[str, Any]:
+    """The stats an own-graph build of this truth records: its frame, its counts and its steps."""
     return {
         **truth.stats(),
         "lafa_workflow": "CAFA_forever@2ce2457",
         "lafa_package": "democafa@1102e34",
         "terms_of_interest": terms_of_interest,
-        "lafa_t0_pairs_after_trim": 4321,
-        "lafa_t1_pairs_after_trim": 5432,
+        "own_graph_t0_pairs_after_trim": 4321,
+        "own_graph_t1_pairs_after_trim": 5432,
         "old_exp_binding_dropped": 0,
         "new_exp_binding_dropped": 2,
         "outside_population_delta_proteins": 17,
@@ -173,12 +175,12 @@ def lafa_stats(truth: EvaluationData, pivot: uuid.UUID, terms_of_interest: int) 
         "population_in_both": 560000,
         "population_sequence_changed": 180,
         "population_proteins": 559820,
-        "mode": "lafa",
+        "mode": "own_graph",
         "pivot_ontology_snapshot_id": str(pivot),
         "truth_profile": "own_graph",
         "toi_rule": "both_ends_trimmed",
         "not_codes": "experimental",
-        "binding_rule": "cafa",
+        "binding_rule": "binding_and_ancestors_t1",
         "target_population": "swissprot_same_sequence",
     }
 
@@ -247,10 +249,10 @@ def make_placed_window(
         toi_rule="both_ends_trimmed",
         not_codes="experimental",
         target_population="swissprot_same_sequence",
-        binding_rule="cafa",
+        binding_rule="binding_and_ancestors_t1",
         window_role="training",
-        truth_rules=named_truth_rules("lafa-frame").as_json(),
-        stats=lafa_stats(truth, pivot, len(aspects)),
+        truth_rules=named_truth_rules("own-graph-frame").as_json(),
+        stats=own_graph_stats(truth, pivot, len(aspects)),
     )
     session.add(window)
     session.flush()
@@ -304,7 +306,7 @@ def make_placed_window(
 __all__ = [
     "FLAGS",
     "Member",
-    "lafa_stats",
+    "own_graph_stats",
     "make_homology_table",
     "make_job",
     "make_photo",

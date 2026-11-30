@@ -46,8 +46,8 @@ function toyArm(id: string, predictionSetId: string, method: string, arm: Partia
 }
 
 export const LADDER_TOY_ARMS: SummaryResult[] = [
-  // term-frequency-lafa-direct
-  toyArm("45aefbac-245c-4ffa-9945-35f191cd1381", "01649eb5-6cb2-4e90-bdd1-1792aa0676a3", "term-frequency-lafa-direct-211"),
+  // term-frequency-direct-reviewed-experimental
+  toyArm("45aefbac-245c-4ffa-9945-35f191cd1381", "01649eb5-6cb2-4e90-bdd1-1792aa0676a3", "term-frequency-direct-reviewed-experimental-211"),
   // term-frequency-propagated
   toyArm("a3a756cf-7957-4cc4-9915-58e253407eec", "0dedb905-2779-41f4-a31b-076a56556b74", "term-frequency-propagated-reviewed-experimental-211"),
   // own-annotations-literal

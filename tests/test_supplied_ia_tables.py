@@ -73,7 +73,7 @@ class TestTheCheck:
 
 
 class TestThePin:
-    def test_the_cafa6_table_is_pinned_by_a_sha256(self) -> None:
+    def test_the_published_table_is_pinned_by_a_sha256(self) -> None:
         table = supplied.SUPPLIED_IA_TABLES["IA_cafa6.tsv"]
         assert len(table.sha256) == 64
         assert int(table.sha256, 16) >= 0
@@ -104,7 +104,9 @@ class TestTheReaders:
         _pin(monkeypatch, _sha256(copy))
         emit = MagicMock()
         assert resolve_ia_file(str(tmp_path), MagicMock(ia_url=None), str(copy), emit) == str(copy)
-        resolved = [c for c in emit.call_args_list if c[0][0] == "run_cafa_evaluation.ia_resolved"]
+        resolved = [
+            c for c in emit.call_args_list if c[0][0] == "evaluate_prediction_set.ia_resolved"
+        ]
         assert resolved[0][0][2] == {"ia_path": str(copy), "content_sha256": _sha256(copy)}
 
     def test_the_prediction_feature_refuses_a_table_with_other_bytes(

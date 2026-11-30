@@ -34,8 +34,9 @@ sees in an export is a real signal or a placeholder:
 :DECLARED_ABSENT:
    The column is a first-class member of the schema and a producer exists, but
    no producer runs in the default export, so the export emits ``NaN`` and
-   LightGBM reads it as missing. The six LAFA columns are in this state per
-   ADR-D45.
+   LightGBM reads it as missing. The six candidate score columns
+   (``classifier_*``, ``self_prior_score``, ``association_*``) are in this state
+   per ADR-D45.
 :POOL_INJECTED:
    The PROTEA dump does not write the column at all; the lab's pooled
    multi-manifest loader injects it as a per-source constant at stage time

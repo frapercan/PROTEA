@@ -250,7 +250,7 @@ class TestRowFromPredictionTypedWrite:
             assert not (isinstance(value, float) and not math.isfinite(value))
 
 
-class TestLafaFeaturePersistence:
+class TestCandidateScoreFeaturePersistence:
     """LAFA per-category families (classifier / self_prior / association) + IA
     now write to typed ``GOPrediction`` columns (signal-store code-switch), and
     ONLY when the prediction dict carries them (the matching compute flag was on
@@ -258,9 +258,9 @@ class TestLafaFeaturePersistence:
     column.
     """
 
-    def test_lafa_columns_persisted_when_present(self) -> None:
+    def test_candidate_score_columns_persisted_when_present(self) -> None:
         from protea.core.operations.predict_go_terms._common import (
-            _LAFA_TYPED_FEATURE_KEYS,
+            _CANDIDATE_SCORE_FEATURE_KEYS,
         )
 
         pred_set_id = uuid.uuid4()
@@ -279,16 +279,16 @@ class TestLafaFeaturePersistence:
             "IA": 7.5,
         }
         row = _row_from_prediction(pred, pred_set_id)
-        for key in _LAFA_TYPED_FEATURE_KEYS:
+        for key in _CANDIDATE_SCORE_FEATURE_KEYS:
             assert row[key] == pred[key], f"mismatch on {key}"
         assert row["ia"] == 7.5
         assert "features" not in row
 
-    def test_default_run_leaves_lafa_columns_none(self) -> None:
+    def test_default_run_leaves_candidate_score_columns_none(self) -> None:
         """Flags off: the dict carries no LAFA/IA keys, so those typed columns
         are NULL (LightGBM missing branch), the same as legacy rows."""
         from protea.core.operations.predict_go_terms._common import (
-            _LAFA_TYPED_FEATURE_KEYS,
+            _CANDIDATE_SCORE_FEATURE_KEYS,
         )
 
         pred_set_id = uuid.uuid4()
@@ -300,11 +300,11 @@ class TestLafaFeaturePersistence:
             "vote_count": 3,
         }
         row = _row_from_prediction(pred, pred_set_id)
-        for key in _LAFA_TYPED_FEATURE_KEYS:
+        for key in _CANDIDATE_SCORE_FEATURE_KEYS:
             assert row[key] is None
         assert row["ia"] is None
 
-    def test_lafa_columns_partial_presence(self) -> None:
+    def test_candidate_score_columns_partial_presence(self) -> None:
         """Only the families whose flag was on are set; the rest stay None
         (a self_prior-only run carries just ``self_prior_score``)."""
         pred_set_id = uuid.uuid4()
@@ -321,7 +321,7 @@ class TestLafaFeaturePersistence:
         assert row["association_total"] is None
         assert row["ia"] is None
 
-    def test_lafa_nan_cleaned(self) -> None:
+    def test_candidate_score_nan_cleaned(self) -> None:
         """Non-finite LAFA / IA values are scrubbed to ``None`` by
         ``_clean_float`` before the row is inserted."""
         pred_set_id = uuid.uuid4()

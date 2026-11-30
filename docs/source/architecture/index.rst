@@ -32,7 +32,7 @@ concern and links to the others where they intersect.
    is read; the sealed board an earlier form of it produced
    (:doc:`/results`) is part of the platform's history.
 
-:doc:`lafa-frame`
+:doc:`own-graph-frame`
    The benchmark's ground truth, built the way LAFA builds its own windows:
    where each rule comes from, the one departure, and the known flaws.
 
@@ -124,7 +124,7 @@ The full ADR index lives at :doc:`/adr/index`.
    data_model
    operations
    evaluation
-   lafa-frame
+   own-graph-frame
    benchmark
    scoring
    method-interface

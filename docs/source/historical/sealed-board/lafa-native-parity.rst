@@ -83,7 +83,7 @@ back to a different band, OBO, or IA file.
   ``CAFA_forever/data/releases/Sep_2025_Mar_2026/groundtruth_terms_of_interest.txt``
   (38649 terms). The evaluator no longer takes a file: it scores over the
   window's terms, and a window of LAFA's frame derives LAFA's own
-  (:doc:`/architecture/lafa-frame`).
+  (:doc:`/architecture/own-graph-frame`).
 - **Ground truth:** the LAFA GT ``EvaluationSet`` (``evaluation_set_id``,
   e.g. ``34a634a8`` on the native checkout), with NK / LK / PK splits and
   the PK-known exclusion list.
@@ -163,13 +163,13 @@ against the live feature schema.
      ``198baf99`` / ``68f3232c`` / ``f0669e41`` reproduces the 0.3745
      headline; a converged-seed trio is what closes toward 0.3911).
 
-3. **run_cafa_evaluation** (queue ``protea.evaluations``) of the new
+3. **evaluate_prediction_set** (queue ``protea.evaluations``) of the new
    prediction set against the LAFA GT, stamped into the LAFA frame:
 
    .. code-block:: json
 
       {
-        "operation": "run_cafa_evaluation",
+        "operation": "evaluate_prediction_set",
         "payload": {
           "evaluation_set_id": "<lafa-gt-eval-set-uuid>",
           "prediction_set_id": "<new-native-prediction-set-uuid>",
@@ -199,7 +199,7 @@ comparison:
 
 1. **Sanity gate first.** Before trusting any delta, re-score the offline
    reference prediction (``predictions_merged_7401.tsv``) through the SAME
-   ``run_cafa_evaluation`` payload (skip the predict step; register the TSV
+   ``evaluate_prediction_set`` payload (skip the predict step; register the TSV
    as a ``PredictionSet`` or score it directly). It MUST reproduce
    **0.3911** within cafaeval's 3-decimal rounding (epsilon about 5e-4). If
    it does not, the frame / IA / TOI / OBO inputs are misconfigured and no
@@ -255,7 +255,7 @@ authorize the redeploy / restart:
 3. **Run build_go_cooccurrence + ANALYZE** for the t0 reference set (step 1
    above), so ``association`` is non-zero at serve.
 
-4. **Dispatch predict + run_cafa_evaluation over the 7401 frame** (steps 2
+4. **Dispatch predict + evaluate_prediction_set over the 7401 frame** (steps 2
    and 3 above), frame-stamped ``lafa``.
 
 5. **Surface on /benchmark.** ``/benchmark`` is a read-only aggregator over
@@ -266,7 +266,7 @@ authorize the redeploy / restart:
 In one line for the maintainer: **enable the ``compute_*`` LAFA feature
 flags on a deploy that carries the LAFA predict wiring, register the
 converged-seed booster trio against the live schema, run
-build_go_cooccurrence + ANALYZE, then predict + run_cafa_evaluation over
+build_go_cooccurrence + ANALYZE, then predict + evaluate_prediction_set over
 the 7401 frame stamped ``lafa``; it is blocked only because the redeploy /
 restart is maintainer-authorized.**
 

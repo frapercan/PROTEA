@@ -16,8 +16,10 @@ method is made the way the ladder's driver makes it:
    receipt naming the image digest, the bundle root and the method.
 
 Besides: two runs write the same bytes; a run on a subset of the targets equals the
-native set restricted to it; a job stored under the old name resolves; and a method of
-the wrong runtime is refused before anything runs.
+native set restricted to it; a set whose method row stores the code its operation wrote
+before the rename serves its current image-run code, and the parity report says so; a job
+stored under the old name resolves; and a method of the wrong runtime is refused before
+anything runs.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import hashlib
 import sys
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +91,7 @@ class Arm:
 ARMS: dict[str, Arm] = {
     "rung-0": Arm(
         frequency.RunTermFrequencyOperation,
-        {"population": "reviewed_experimental", "variant": "lafa_direct"},
+        {"population": "reviewed_experimental", "variant": "direct"},
         "term-frequency-direct-reviewed-experimental-container",
     ),
     "rung-1": Arm(
@@ -339,6 +341,61 @@ def test_donors_no_declared_code_names_are_refused_at_export(pg: Session, world:
         export_bundle_inputs.ExportBundleInputsOperation().execute(
             pg, {"prediction_set_id": result.result["prediction_set_id"]}, emit=_quiet
         )
+
+
+#: The code each arm's native method row stores when its operation wrote it before its
+#: code was renamed by its content (protea.core.earlier_names).
+EARLIER_CODES = {
+    "rung-0": "term-frequency-lafa-direct",
+    "rung-1": "own-annotations-recipe-channels-lafa",
+}
+
+
+def _stored_under_its_earlier_code(pg: Session, native: uuid.UUID, earlier: str) -> str:
+    """Give a native set the method row its operation wrote before the rename: the same spec
+    under the earlier code, a term frequency variant under its earlier name. The set's
+    current code is returned."""
+    pset = pg.get(PredictionSet, native)
+    spec = pset.method.spec()
+    recipe = dict(spec.recipe)
+    if recipe.get("variant") == "direct":
+        recipe["variant"] = "lafa_direct"
+    stored = Method.from_spec(replace(spec, code=earlier, recipe=recipe))
+    pg.add(stored)
+    pg.flush()
+    current = pset.method.code
+    pset.method_id = stored.id
+    pset.meta = {**pset.meta, "method": stored.short_name}
+    pg.commit()
+    pg.expire_all()
+    return current
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("arm", sorted(EARLIER_CODES))
+def test_a_set_stored_under_an_earlier_code_serves_its_current_image_run_code(
+    pg: Session, world: World, arm: str
+) -> None:
+    """S4's term frequency sets on DEV are stored as term-frequency-lafa-direct, for one. The
+    export reads such a set's code under its current name, as every reader does: it serves
+    the current method's image-run code, with the recipe as the native operation writes it
+    today; the image-run set equals the native set, and the parity report states the
+    spelling it resolved."""
+    native = _native(pg, world, arm)
+    current = _stored_under_its_earlier_code(pg, native, EARLIER_CODES[arm])
+    assert pg.get(PredictionSet, native).method.code == EARLIER_CODES[arm]
+    side = side_of(pg, native)
+    assert (side.method_code, side.earlier_code) == (current, EARLIER_CODES[arm])
+    method_id = _image_method(pg, native)
+    method = pg.get(Method, method_id)
+    assert method.code == ARMS[arm].image_code
+    assert method.recipe.get("variant") in (None, "direct")
+    _, image_set = _run_and_ingest(pg, method_id, evaluation_set_id=str(world.window.id))
+    report = compare_sets(pg, native, image_set)
+    assert report.equal, report.document()
+    assert report.document()["earlier_codes"] == {
+        "native": {"earlier": EARLIER_CODES[arm], "current": current}
+    }
 
 
 @pytest.mark.integration

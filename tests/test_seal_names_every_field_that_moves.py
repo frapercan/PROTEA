@@ -84,7 +84,7 @@ def test_the_terms_of_interest_file_seals_two_frames() -> None:
     them from the pivot is a different frame from supplying a file."""
     derived = _seal()
     supplied = _seal(toi_file="/handoff/toi-window.txt")
-    other = _seal(toi_file="/handoff/toi-lafa.txt")
+    other = _seal(toi_file="/handoff/toi-reference.txt")
     assert len({derived, supplied, other}) == 3
 
 

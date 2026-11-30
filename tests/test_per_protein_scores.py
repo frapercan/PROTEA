@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from protea.core.operations._run_cafa_per_protein import (
+from protea.core.operations._evaluate_prediction_set_per_protein import (
     PerProteinShapeError,
     _column_for_tau,
     rows_from_sink,

@@ -35,7 +35,7 @@ The same night showed four ways a number can mislead even when it is computed co
 PROTEA already has the parts of a sound measurement:
 
 * evaluation sets with a frame identity;
-* ``run_cafa_evaluation`` and ``stratify_evaluation``;
+* ``evaluate_prediction_set`` and ``stratify_evaluation``;
 * ``compare_paired_panels``, with the method seal, a declared axis, a protein-level paired
   bootstrap and a floor of 30 proteins;
 * the model weights registry;
@@ -365,7 +365,7 @@ Consequences
   is counted before it is accepted.
 * **Prerequisites,** each its own change:
 
-  * ``run_cafa_evaluation`` writes the frame digest when it creates a result;
+  * ``evaluate_prediction_set`` writes the frame digest when it creates a result;
   * ``job.started`` records the machine and interpreter;
   * the method seal classifies the keys of an ingested method and records its revisions;
   * ``run_lab_method`` takes ``model_weights_id``;

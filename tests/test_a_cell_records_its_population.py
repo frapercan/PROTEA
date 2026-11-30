@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from protea.core.operations._run_cafa_eval_driver import _record_cell_populations
-from protea.core.operations._run_cafa_grid_artifact import (
+from protea.core.operations._evaluate_prediction_set_driver import _record_cell_populations
+from protea.core.operations._evaluate_prediction_set_grid_artifact import (
     GridArtifact,
     cell_populations,
     grid_rows_from_sink,

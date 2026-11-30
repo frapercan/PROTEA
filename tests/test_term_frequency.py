@@ -24,15 +24,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from protea.core._lafa_end_ontology import EndOntology
+from protea.core._end_ontology import EndOntology
 from protea.core.operating_point.grid import SCORE_RENDERING
 from protea.core.term_frequency import (
+    CAPPED_TERMS_PER_ASPECT,
     GRID_FLOOR,
-    LAFA_TERMS_PER_ASPECT,
     ROOT_OF,
     DirectRow,
     LiteralRefused,
-    lafa_direct,
+    direct,
     propagated,
 )
 
@@ -48,7 +48,9 @@ def _ontology(live: dict[str, str], **renamings: dict[str, str]) -> EndOntology:
     )
 
 
-def _democafa_naive(rows: list[DirectRow], ontology: EndOntology, n_terms: int) -> dict[str, float]:
+def _reference_naive(
+    rows: list[DirectRow], ontology: EndOntology, n_terms: int
+) -> dict[str, float]:
     """democafa's arithmetic on rows already named: what ``naive.py`` writes, as a mapping."""
     kept = sorted({(r.protein, r.go_id, r.aspect) for r in rows})
     terms = sorted({t for _, t, _ in kept})
@@ -90,7 +92,7 @@ def test_the_literal_counts_direct_rows_over_the_proteins_of_the_aspect() -> Non
         DirectRow("F", "GO:6", "C"),
     ]
     ontology = _ontology({"GO:1": "P", "GO:2": "P", "GO:3": "F", "GO:6": "C"})
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     assert got.record["branch"] == "proteins_per_aspect"
     assert got.denominators == {"P": 2, "F": 2, "C": 1}
     assert got.scores == {"GO:1": 1.0, "GO:2": 0.5, "GO:3": 1.0, "GO:6": 1.0}
@@ -108,13 +110,13 @@ def test_the_denominator_counts_by_the_rows_own_aspect() -> None:
         DirectRow("X", "GO:5", "F"),
         DirectRow("D", "GO:6", "C"),
     ]
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     assert got.denominators == {"P": 2, "F": 2, "C": 1}
     assert got.scores["GO:1"] == 0.5 and got.scores["GO:3"] == 1.0
     # Where that would put a score above 1, as democafa would write it, the literal refuses.
     rows.append(DirectRow("E", "GO:3", "P"))
     with pytest.raises(LiteralRefused, match="GO:3"):
-        lafa_direct(rows, ontology)
+        direct(rows, ontology)
 
 
 def test_ids_are_named_as_the_t0_ontology_names_them() -> None:
@@ -129,7 +131,7 @@ def test_ids_are_named_as_the_t0_ontology_names_them() -> None:
         DirectRow("B", "GO:33", "F"),
         DirectRow("C", "GO:6", "C"),
     ]
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     assert got.proteins == {"GO:1": 1, "GO:3": 1, "GO:6": 1}
     assert got.record["naming"] == {"row_renamed_alt_id": 1, "row_renamed_replaced_by": 1}
 
@@ -146,7 +148,7 @@ def test_the_roots_counts_divide_when_all_three_carry_rows() -> None:
         DirectRow("D", "GO:3", "F"),
         DirectRow("E", "GO:6", "C"),
     ]
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     assert got.record["branch"] == "root_counts"
     assert got.denominators == {"P": 2, "F": 1, "C": 1}
     assert got.record["root_direct_proteins"] == {"P": 2, "F": 1, "C": 1}
@@ -166,9 +168,9 @@ def test_over_the_roots_counts_a_ratio_above_1_is_written_as_1() -> None:
         DirectRow("D", "GO:3", "F"),
         DirectRow("E", "GO:6", "C"),
     ]
-    theirs = _democafa_naive(rows, ontology, n_terms=3 * LAFA_TERMS_PER_ASPECT)
+    theirs = _reference_naive(rows, ontology, n_terms=3 * CAPPED_TERMS_PER_ASPECT)
     assert theirs["GO:1"] == 3.0
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     assert got.record["branch"] == "root_counts"
     assert (got.proteins["GO:1"], got.denominators["P"]) == (3, 1)
     assert got.scores["GO:1"] == 1.0
@@ -176,12 +178,12 @@ def test_over_the_roots_counts_a_ratio_above_1_is_written_as_1() -> None:
     assert got.scores == {term: min(score, 1.0) for term, score in theirs.items()}
 
 
-def test_the_literal_refuses_where_democafa_would_stop() -> None:
+def test_the_literal_refuses_where_the_reference_package_would_stop() -> None:
     ontology = _ontology({"GO:1": "P", "GO:3": "F", "GO:6": "C"})
     with pytest.raises(LiteralRefused, match=r"root of \['P'\] and not of \['F', 'C'\]"):
-        lafa_direct([DirectRow("A", ROOTS["P"], "P"), DirectRow("B", "GO:3", "F")], ontology)
+        direct([DirectRow("A", ROOTS["P"], "P"), DirectRow("B", "GO:3", "F")], ontology)
     with pytest.raises(LiteralRefused, match=r"aspect \['C'\]"):
-        lafa_direct([DirectRow("A", "GO:1", "P"), DirectRow("B", "GO:3", "F")], ontology)
+        direct([DirectRow("A", "GO:1", "P"), DirectRow("B", "GO:3", "F")], ontology)
 
 
 def _aspect_with_counts(counts: list[int]) -> tuple[list[DirectRow], EndOntology]:
@@ -197,9 +199,9 @@ def _aspect_with_counts(counts: list[int]) -> tuple[list[DirectRow], EndOntology
 
 def test_the_cap_keeps_the_terms_above_the_500th_largest_score() -> None:
     rows, ontology = _aspect_with_counts(list(range(1, 502)))
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     kept = [t for t in got.scores if t.startswith("GO:P")]
-    assert len(kept) == LAFA_TERMS_PER_ASPECT - 1
+    assert len(kept) == CAPPED_TERMS_PER_ASPECT - 1
     assert got.record["cap"]["P"] == {
         "terms": 501,
         "capped": True,
@@ -212,7 +214,7 @@ def test_the_cap_keeps_the_terms_above_the_500th_largest_score() -> None:
 def test_ties_at_the_500th_largest_score_all_go() -> None:
     counts = [1000 - i for i in range(495)] + [7] * 10
     rows, ontology = _aspect_with_counts(counts)
-    got = lafa_direct(rows, ontology)
+    got = direct(rows, ontology)
     kept = [t for t in got.scores if t.startswith("GO:P")]
     assert len(kept) == 495  # the five tied at the 500th place and the five past it all go
     assert got.record["cap"]["P"]["threshold_proteins"] == 7
@@ -231,14 +233,14 @@ def test_ties_at_the_500th_largest_score_all_go() -> None:
     ),
     cap=st.integers(min_value=1, max_value=6),
 )
-def test_the_literal_is_democafas_arithmetic(
+def test_the_literal_is_the_reference_packages_arithmetic(
     holdings: list[tuple[str, str, int]], cap: int
 ) -> None:
     rows = [DirectRow(p, f"GO:{a}{t}", a) for p, a, t in holdings]
     rows += [DirectRow("Q", f"GO:{a}0", a) for a in ("P", "F", "C")]
     ontology = _ontology({f"GO:{a}{t}": a for a in ("P", "F", "C") for t in range(12)})
-    ours = lafa_direct(rows, ontology, cap=cap)
-    theirs = _democafa_naive(rows, ontology, n_terms=3 * cap)
+    ours = direct(rows, ontology, cap=cap)
+    theirs = _reference_naive(rows, ontology, n_terms=3 * cap)
     assert set(ours.scores) == set(theirs)
     assert all(abs(ours.scores[t] - theirs[t]) <= 1e-7 for t in theirs)
 
@@ -276,7 +278,7 @@ def test_the_counts_of_the_literal_are_proteins_not_rows() -> None:
         DirectRow("B", "GO:3", "F"),
         DirectRow("C", "GO:6", "C"),
     ]
-    assert lafa_direct(rows, ontology).proteins == Counter({"GO:1": 1, "GO:3": 1, "GO:6": 1})
+    assert direct(rows, ontology).proteins == Counter({"GO:1": 1, "GO:3": 1, "GO:6": 1})
 
 
 #: Run in a fresh interpreter, with this checkout's root as its argument: sqlalchemy

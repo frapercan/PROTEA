@@ -17,7 +17,7 @@ WHAT IT WRITES, AND WHY THAT CHOICE
 
 ``SequenceEmbedding`` rows under a fresh ``EmbeddingConfig``, exactly as
 ``apply_learned_encoder`` does. That is deliberate rather than convenient. The
-unchanged ``predict_go_terms`` / KNN / re-ranker / ``run_cafa_evaluation`` path
+unchanged ``predict_go_terms`` / KNN / re-ranker / ``evaluate_prediction_set`` path
 consumes them by pointing at the new ``embedding_config_id``, so a better encoder
 reaches the evaluation without a schema change, without a migration, and without a
 second retrieval path to keep in step with the first.

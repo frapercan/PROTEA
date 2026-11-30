@@ -10,8 +10,9 @@ from typing import Any, NamedTuple
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core import own_graph_frame
 from protea.core._artifact_identity import sha256_of_file
-from protea.core._binding_rule import REQUESTABLE_BINDING_RULES
+from protea.core._binding_rule import REQUESTABLE_BINDING_RULES, binding_rule_spellings
 from protea.core._window_population import (
     TARGET_POPULATIONS,
     Population,
@@ -36,13 +37,12 @@ from protea.core.evaluation import (
     groundtruth_key_for,
     serialize_evaluation_data_to_parquet,
 )
-from protea.core.lafa_frame import PROFILE as LAFA_PROFILE
-from protea.core.lafa_frame import LafaWindow, compute_evaluation_data_lafa
 from protea.core.operations._generate_evaluation_set_payload import (
     GenerateEvaluationSetPayload,
 )
 from protea.core.operations._holdout_guard import Claim, refuse_if_the_set_reads_the_holdout
 from protea.core.operations._window_on_sample import kept_to_the_sample
+from protea.core.own_graph_frame import OwnGraphWindow, compute_evaluation_data_own_graph
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.core.window_declarations import (
     SAME_SNAPSHOT_RULES,
@@ -124,9 +124,9 @@ def _reconciled_window(ident: _Identity) -> ReconciledWindow:
     )
 
 
-def _lafa_window(ident: _Identity) -> LafaWindow:
+def _own_graph_window(ident: _Identity) -> OwnGraphWindow:
     """The identity as LAFA's frame reads it: no pivot in the build, the four rules it checks."""
-    return LafaWindow(
+    return OwnGraphWindow(
         ident.old_set_id,
         ident.new_set_id,
         ident.old_native,
@@ -385,9 +385,9 @@ class GenerateEvaluationSetOperation:
             context="building the window ending at",
             emit=emit,
         )
-        # LAFA's frame is a path of its own (protea.core.lafa_frame), named by its profile.
-        if p.truth_profile == LAFA_PROFILE:
-            mode = "lafa"
+        # The own-graph frame is a path of its own, named by its profile.
+        if p.truth_profile == own_graph_frame.PROFILE:
+            mode = "own_graph"
         else:
             mode = self._delta_mode(old_set, new_set, old_native, new_native, pivot_id)
 
@@ -525,8 +525,8 @@ class GenerateEvaluationSetOperation:
             data = compute_evaluation_data(
                 session, ident.old_set_id, ident.new_set_id, ident.pivot_id
             )
-        elif mode == "lafa":
-            data, frame_stats = compute_evaluation_data_lafa(session, _lafa_window(ident))
+        elif mode == "own_graph":
+            data, frame_stats = compute_evaluation_data_own_graph(session, _own_graph_window(ident))
         else:
             data = compute_evaluation_data_reconciled(session, _reconciled_window(ident))
         stats = {**data.stats(), **frame_stats}
@@ -602,20 +602,21 @@ class GenerateEvaluationSetOperation:
     def _existing_set(self, session: Session, ident: _Identity) -> EvaluationSet | None:
         """The EvaluationSet already stored under this identity, if any.
 
-        The identity is the five fields the delta depends on, not the two it
-        used to be. A pair of annotation sets read under a different
-        propagation graph is a different measurement: on GOA 220 -> 227 the
-        choice moves the PK bucket by 21 percent of its annotations. Looking
-        one up by the pair alone would serve a caller a set that answers a
-        question they did not ask. The declared sample is NULL for the whole
-        population, so it is compared ``IS NOT DISTINCT FROM``, as the constraint does.
+        The identity is the five fields the delta depends on, not the two it used to be. A
+        pair of annotation sets read under a different propagation graph is a different
+        measurement: on GOA 220 -> 227 the choice moves the PK bucket by 21 percent of its
+        annotations. Looking one up by the pair alone would serve a caller a set that answers
+        a question they did not ask. The declared sample is NULL for the whole population,
+        so it is compared ``IS NOT DISTINCT FROM``, as the constraint does. The binding rule
+        matches each of its spellings, the earlier one included.
         """
         columns = ident.as_columns()
+        rule = EvaluationSet.binding_rule.in_(binding_rule_spellings(columns.pop("binding_rule")))
         target = columns.pop("target_query_set_id")
         return (
             session.query(EvaluationSet)
             .filter_by(**columns)
-            .filter(EvaluationSet.target_query_set_id.is_not_distinct_from(target))
+            .filter(rule, EvaluationSet.target_query_set_id.is_not_distinct_from(target))
             .one_or_none()
         )
 

@@ -48,6 +48,13 @@ from protea_contracts import (
 from pydantic import BaseModel, ValidationError
 
 from protea.core.operation_catalog import build_operation_registry
+from protea.core.operations._calibration_payload import (
+    ApplyCoverageGuaranteePayload,
+    ApplyPayload,
+    FitCalibratedMaximumPayload,
+    FitRegimeCalibrationPayload,
+    PickOnFittingWindowsPayload,
+)
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionPayload,
 )
@@ -86,15 +93,14 @@ from protea.core.operations.declare_exam_population import (
     DeclareExamPopulationPayload,
 )
 from protea.core.operations.declare_member_taxa import DeclareMemberTaxaPayload
-from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsPayload
+from protea.core.operations.declare_operating_threshold import (
+    DeclareOperatingThresholdPayload,
+)
 from protea.core.operations.declare_photo_member_set import (
     DeclarePhotoMemberSetPayload,
 )
 from protea.core.operations.declare_query_set_provenance import (
     DeclareQuerySetProvenancePayload,
-)
-from protea.core.operations.declare_operating_threshold import (
-    DeclareOperatingThresholdPayload,
 )
 from protea.core.operations.declare_window_sample import DeclareWindowSamplePayload
 from protea.core.operations.encode_residue_sparse import (
@@ -105,6 +111,7 @@ from protea.core.operations.encode_residue_vocabulary import (
     EncodeResidueVocabularyBatchPayload,
     EncodeResidueVocabularyPayload,
 )
+from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetPayload
 from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsPayload,
 )
@@ -170,6 +177,7 @@ from protea.core.operations.place_window_targets import PlaceWindowTargetsPayloa
 from protea.core.operations.predict_go_terms_from_interpro import (
     PredictGOTermsFromInterProPayload,
 )
+from protea.core.operations.read_operating_point import ReadOperatingPointPayload
 from protea.core.operations.refresh_goa_release_dates import (
     RefreshGoaReleaseDatesPayload,
 )
@@ -185,7 +193,6 @@ from protea.core.operations.resolve_protein_sequences import (
 from protea.core.operations.retire_evaluation_sets import (
     RetireEvaluationSetsPayload,
 )
-from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationPayload
 from protea.core.operations.run_count_map import RunCountMapPayload
 from protea.core.operations.run_homology_transfer import RunHomologyTransferPayload
 from protea.core.operations.run_interproscan_batch import (
@@ -194,20 +201,13 @@ from protea.core.operations.run_interproscan_batch import (
 from protea.core.operations.run_method import RunMethodPayload
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsPayload
 from protea.core.operations.run_term_frequency import RunTermFrequencyPayload
-from protea.core.operations._calibration_payload import (
-    ApplyCoverageGuaranteePayload,
-    ApplyPayload,
-    FitCalibratedMaximumPayload,
-    FitRegimeCalibrationPayload,
-    PickOnFittingWindowsPayload,
-)
 from protea.core.operations.score_prediction_set import ScorePredictionSetPayload
 from protea.core.operations.seal_evaluation_frames import SealEvaluationFramesPayload
 from protea.core.operations.seal_evaluation_groundtruth import (
     SealEvaluationGroundtruthPayload,
 )
+from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsPayload
 from protea.core.operations.store_residue_codes import StoreResidueCodesPayload
-from protea.core.operations.read_operating_point import ReadOperatingPointPayload
 from protea.core.operations.stratify_evaluation import StratifyEvaluationPayload
 from protea.core.operations.summarize_prediction_sets import SummarizePredictionSetsPayload
 from protea.core.operations.supersede_evaluation_sets import SupersedeEvaluationSetsPayload
@@ -861,16 +861,16 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
     ),
     # missing-required: prediction_set_id
     (
-        "run_cafa_evaluation",
-        RunCafaEvaluationPayload,
+        "evaluate_prediction_set",
+        EvaluatePredictionSetPayload,
         {"evaluation_set_id": "eval"},
         ("prediction_set_id",),
     ),
     # retired: the evaluator scores what a method stored, so a request that asks
     # it to score with a config is refused with where that is done now
     (
-        "run_cafa_evaluation",
-        RunCafaEvaluationPayload,
+        "evaluate_prediction_set",
+        EvaluatePredictionSetPayload,
         {"evaluation_set_id": "eval", "prediction_set_id": "pred", "scoring_config_id": "c"},
         (),
     ),

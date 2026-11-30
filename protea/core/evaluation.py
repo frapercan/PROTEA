@@ -528,7 +528,7 @@ def _reconcile_experimental_side(
                 ns_map[aspect].add(go_id)
         if ns_map:
             out[protein] = {ns: terms for ns, terms in ns_map.items()}
-    binding_dropped += _binding_rule.drop_cafa_binding_only_f(out, side.binding)
+    binding_dropped += _binding_rule.drop_propagated_binding_only_mfo(out, side.binding)
     return out, (projection, remapped, binding_dropped)
 
 
@@ -736,7 +736,7 @@ def compute_evaluation_data_reconciled(
     with pivot, then further propagated under the pivot DAG, and the union
     across both annotation sets is applied to both sides. AFTER the closure,
     unlike the same-snapshot path: an ancestor that only a negated annotation
-    supported stays in this truth (``protea.core.lafa_frame`` negates first).
+    supported stays in this truth (``protea.core.own_graph_frame`` negates first).
     """
     refuse_unknown_rules(window)
     pivot_go_ids, pivot_aspect = _load_pivot_term_universe(session, window.pivot_snapshot_id)
@@ -782,13 +782,13 @@ from protea.core._evaluation_groundtruth import (  # noqa: E402
 )
 
 __all__ = [
-    "EvalContext",
-    "EvaluationData",
-    "compute_evaluation_data",
     "GAIN_RULES",
     "NOT_CODE_RULES",
-    "ReconciledWindow",
     "TRUTH_PROFILES",
+    "EvalContext",
+    "EvaluationData",
+    "ReconciledWindow",
+    "compute_evaluation_data",
     "compute_evaluation_data_reconciled",
     "deserialize_evaluation_data_from_bytes",
     "fetch_groundtruth_to_file",
