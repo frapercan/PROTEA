@@ -7,12 +7,15 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ContextBanner } from "@/components/ContextBanner";
 import { GoaReleaseTimeline } from "@/components/GoaReleaseTimeline";
+import { OperatorOnlyNotice, useMayLaunchJobs } from "@/components/OperatorOnly";
 import {
   listAnnotationSets, listPredictionSets, listScoringConfigs,
-  listRerankers, baseUrl,
+  listRerankers, baseUrl, deleteEvaluationResult, deleteEvaluationSet, errorText, runEvaluation,
 } from "@/lib/api";
 import type { AnnotationSet, PredictionSet, ScoringConfig, RerankerModel } from "@/lib/api";
 import { KNOWLEDGE_DEFINITION } from "@/lib/knowledgeRegimes";
+import { useWindowName } from "@/lib/useWindowName";
+import { windowLabelParts } from "@/lib/windowLabel";
 
 const labelClass = "block text-sm font-medium text-slate-700 mb-1";
 const selectClass =
@@ -82,6 +85,10 @@ type EvaluationSet = {
   created_at: string;
   /** What the window is, in a sentence its writer derives. */
   description?: string | null;
+  /** The use the ladder's protocol allows for it: training, validation, held_out_test (or a legacy role). */
+  window_role?: string | null;
+  /** The declared sample of its targets a toy window is kept to; null for a full window. */
+  target_query_set_id?: string | null;
   /** The window that replaces this one, when it has been superseded. */
   superseded_by_id?: string | null;
   stats: {
@@ -105,8 +112,6 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 const listEvaluationSets = () => apiFetch<EvaluationSet[]>("/annotations/evaluation-sets");
 const listResults = (evalId: string) =>
   apiFetch<EvaluationResult[]>(`/annotations/evaluation-sets/${evalId}/results`);
-const deleteEvaluationSet = (evalId: string) =>
-  fetch(`${baseUrl()}/annotations/evaluation-sets/${evalId}`, { method: "DELETE" });
 
 function setLabel(s: AnnotationSet) {
   const date = s.source_published_at
@@ -127,12 +132,14 @@ function predLabel(p: PredictionSet) {
   return `${parts.join(" · ")} · ${date} (${p.id.slice(0, 8)}…)`;
 }
 
-function evalLabel(e: EvaluationSet, annotationSets: AnnotationSet[]) {
-  const date = formatDate(e.created_at);
+/**
+ * What a window is made of for its name: the releases of its two annotation sets,
+ * its role and its population (lib/windowLabel), named by ``useWindowName``.
+ */
+function windowParts(e: EvaluationSet, annotationSets: AnnotationSet[]) {
   const oldSet = annotationSets.find((a) => a.id === e.old_annotation_set_id);
   const newSet = annotationSets.find((a) => a.id === e.new_annotation_set_id);
-  const delta = e.stats.delta_proteins ?? "?";
-  return `${oldSet?.source_version ?? "old"} → ${newSet?.source_version ?? "new"} · ${delta} delta proteins · ${date}`;
+  return windowLabelParts(e, { from: oldSet?.source_version, to: newSet?.source_version });
 }
 
 function DownloadLink({ href, label, filename }: { href: string; label: string; filename: string }) {
@@ -265,6 +272,11 @@ function EvaluationSetCard({
 }) {
   const t = useTranslations("evaluation");
   const locale = useLocale();
+  const nameWindow = useWindowName();
+  // Deleting a window or a result and running the evaluator are operator actions:
+  // a visitor's press was answered 401 and, for a delete, the card went away anyway.
+  const mayOperate = useMayLaunchJobs();
+  const [deleteError, setDeleteError] = useState("");
   const [results, setResults] = useState<EvaluationResult[]>([]);
   const [loadingResults, setLoadingResults] = useState(false);
   const [predSetId, setPredSetId] = useState("");
@@ -325,18 +337,10 @@ function EvaluationSetCard({
     setRunError("");
     setPendingJobId(null);
     try {
-      const body: Record<string, any> = { prediction_set_id: predSetId };
-      const res = await apiFetch<{ id: string; status: string }>(
-        `/annotations/evaluation-sets/${e.id}/run`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
+      const res = await runEvaluation(e.id, predSetId);
       setPendingJobId(res.id ?? res.status ?? null);
-    } catch (err: any) {
-      setRunError(err.message ?? "Unknown error");
+    } catch (err: unknown) {
+      setRunError(errorText(err));
     } finally {
       setRunning(false);
     }
@@ -355,7 +359,9 @@ function EvaluationSetCard({
       >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-slate-800">{evalLabel(e, annotationSets)}</div>
+            <div className="text-sm font-medium text-slate-800" title={e.window_role ? t("evaluationSetCard.role", { role: e.window_role }) : undefined}>
+              {nameWindow(windowParts(e, annotationSets))}
+            </div>
             {e.description ? <div className="mt-0.5 text-xs text-slate-500">{e.description}</div> : null}
             <Link
               href={`/${locale}/instrument/evaluation/${e.id}`}
@@ -365,17 +371,31 @@ function EvaluationSetCard({
               {t("evaluationSetCard.openPanel")} <span aria-hidden>→</span>
             </Link>
           </div>
-          <button
-            onClick={async (ev) => {
-              ev.stopPropagation();
-              if (!confirm(t("evaluationSetCard.deleteConfirm"))) return;
-              await deleteEvaluationSet(e.id);
-              onDeleted();
-            }}
-            className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 transition-colors"
-          >
-            {t("evaluationSetCard.delete")}
-          </button>
+          {mayOperate ? (
+            <div className="flex flex-col items-end gap-1">
+              <button
+                onClick={async (ev) => {
+                  ev.stopPropagation();
+                  if (!confirm(t("evaluationSetCard.deleteConfirm"))) return;
+                  setDeleteError("");
+                  try {
+                    await deleteEvaluationSet(e.id);
+                    onDeleted();
+                  } catch (err: unknown) {
+                    setDeleteError(errorText(err));
+                  }
+                }}
+                className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 transition-colors"
+              >
+                {t("evaluationSetCard.delete")}
+              </button>
+              {deleteError ? (
+                <p role="alert" className="max-w-xs text-right text-[11px] text-red-700">
+                  {t("evaluationSetCard.deleteFailed", { error: deleteError })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
           <StatBadge
@@ -521,11 +541,12 @@ function EvaluationSetCard({
 
             <button
               onClick={handleRun}
-              disabled={!predSetId || running}
+              disabled={!mayOperate || !predSetId || running}
               className={btnPrimary}
             >
               {running ? t("generateSection.generating") : t("evaluationSetCard.runEvaluation")}
             </button>
+            {mayOperate ? null : <OperatorOnlyNotice />}
           </div>
 
           {/* Results */}
@@ -646,17 +667,23 @@ function EvaluationSetCard({
                           >
                             {t("evaluationSetCard.artifactsDownload")}
                           </a>
-                          <button
-                            onClick={async () => {
-                              if (!confirm(t("evaluationSetCard.deleteResultConfirm"))) return;
-                              const res = await fetch(`${baseUrl()}/annotations/evaluation-sets/${e.id}/results/${r.id}`, { method: "DELETE" });
-                              if (!res.ok) throw new Error(await res.text());
-                              setResults((prev) => prev.filter((x) => x.id !== r.id));
-                            }}
-                            className="rounded-md border border-red-200 bg-white px-3 py-1 text-xs text-red-600 hover:bg-red-50 transition-colors"
-                          >
-                            {t("evaluationSetCard.resultDelete")}
-                          </button>
+                          {mayOperate ? (
+                            <button
+                              onClick={async () => {
+                                if (!confirm(t("evaluationSetCard.deleteResultConfirm"))) return;
+                                setDeleteError("");
+                                try {
+                                  await deleteEvaluationResult(e.id, r.id);
+                                  setResults((prev) => prev.filter((x) => x.id !== r.id));
+                                } catch (err: unknown) {
+                                  setDeleteError(errorText(err));
+                                }
+                              }}
+                              className="rounded-md border border-red-200 bg-white px-3 py-1 text-xs text-red-600 hover:bg-red-50 transition-colors"
+                            >
+                              {t("evaluationSetCard.resultDelete")}
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                       <ResultsTable results={r.results} />
@@ -676,6 +703,7 @@ function EvaluationSetCard({
 export default function EvaluationPage() {
   const t = useTranslations("evaluation");
   const locale = useLocale();
+  const nameWindow = useWindowName();
   const [annotationSets, setAnnotationSets] = useState<AnnotationSet[]>([]);
   const [predictionSets, setPredictionSets] = useState<PredictionSet[]>([]);
   const [evaluationSets, setEvaluationSets] = useState<EvaluationSet[]>([]);
@@ -888,7 +916,7 @@ export default function EvaluationPage() {
               return (
                 <li key={e.id} className="text-xs text-slate-600">
                   <Link href={`/${locale}/instrument/evaluation/${e.id}`} className="font-medium text-slate-800 hover:underline">
-                    {evalLabel(e, annotationSets)}
+                    {nameWindow(windowParts(e, annotationSets))}
                   </Link>
                   {e.description ? <span className="text-slate-500"> · {e.description}</span> : null}
                   {successor ? (
@@ -896,7 +924,7 @@ export default function EvaluationPage() {
                       {" · "}
                       {t("evaluationSetsSection.supersededBy")}{" "}
                       <Link href={`/${locale}/instrument/evaluation/${successor.id}`} className="text-blue-700 hover:underline">
-                        {evalLabel(successor, annotationSets)}
+                        {nameWindow(windowParts(successor, annotationSets))}
                       </Link>
                     </>
                   ) : null}

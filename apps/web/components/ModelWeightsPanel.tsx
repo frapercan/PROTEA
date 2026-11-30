@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { AwaitingData } from "@/components/AwaitingData";
@@ -148,11 +148,21 @@ export function ModelWeightsPanel() {
   const [dialog, setDialog] = useState<"upload" | "register" | null>(null);
   const [encoding, setEncoding] = useState<ModelWeights | null>(null);
 
+  // A link to one weights row opens it on arrival: the fragment names its id. A
+  // paired comparison read at declared thresholds links each arm's weights so.
+  const arrived = useRef(false);
   const load = useCallback(() => {
     listModelWeights()
       .then((r) => {
         setRows(r);
         setError("");
+        if (arrived.current) return;
+        arrived.current = true;
+        const wanted = decodeURIComponent(window.location.hash.slice(1));
+        if (!wanted || !r.some((w) => w.id === wanted)) return;
+        setKind("all");
+        setOpen(wanted);
+        window.setTimeout(() => document.getElementById(`weights-${wanted}`)?.scrollIntoView({ block: "start" }), 0);
       })
       .catch((e) => setError(errorText(e)));
   }, []);
@@ -223,7 +233,7 @@ export function ModelWeightsPanel() {
       {shown.length > 0 && (
         <ul className="space-y-2">
           {shown.map((w) => (
-            <li key={w.id}>
+            <li key={w.id} id={`weights-${w.id}`} className="scroll-mt-24">
               <button
                 type="button"
                 aria-expanded={open === w.id}

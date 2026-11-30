@@ -197,29 +197,49 @@ export function channelsLabel(channels: readonly string[] | null | undefined): s
   return channels.length === 1 ? `${channels[0]} channel` : `channels ${channels.join(", ")}`;
 }
 
-/** A donor set by its declared name, or by the first characters of its id. */
+/**
+ * A donor set by its declared name, or by the first characters of its id.
+ *
+ * The platform names a set of photo members after the name its declaration asked
+ * for and the first twelve characters of its sha256 (``declare_photo_member_set``);
+ * the digest is dropped here, since the set's id already identifies it and the
+ * asked name is the one that says its breadth: "donors-level-1-experimental-211".
+ */
 export function donorSetLabel(set: PanelArm["donor_set"]): string | null {
   if (!set) return null;
-  return set.name || `donor set ${set.id.slice(0, 8)}`;
+  return set.name ? set.name.replace(/-[0-9a-f]{12}$/, "") : `donor set ${set.id.slice(0, 8)}`;
+}
+
+/** What separates the factors of an arm's name, on every surface that names one. */
+export const ARM_SEPARATOR = " / ";
+
+/**
+ * Who could donate to an arm and how its search ran, whatever produced it: "exp"
+ * when its donors were experimental annotations only, the donor set and the
+ * evidence channels it was restricted to, and the transform of the space its
+ * search ran in. A neighbour arm and a method arm read them alike: a homology
+ * vote at two breadth levels, or through two channel sets, is two arms just as
+ * two donor policies of one model are.
+ */
+export function donorFactors(arm: PanelArm): string[] {
+  const parts: string[] = [];
+  if (arm.donors === "experimental") parts.push("exp");
+  const set = donorSetLabel(arm.donor_set);
+  if (set) parts.push(set);
+  const channels = channelsLabel(arm.evidence_channels);
+  if (channels) parts.push(channels);
+  if (arm.search_space) parts.push(arm.search_space.name);
+  return parts;
 }
 
 /**
- * The model as the panel tells arms apart: the PLM, "exp" when its donors were
- * experimental annotations only, the donor set and the channels it was
- * restricted to, and the transform of the space its search ran in. Keyed by the
- * PLM alone, two donor policies of one model drew as one series and filtered as
- * one model (2026-11-25); a breadth level or a channel set is a donor policy
- * too, and a raw and a whitened search of one model are two series as well.
+ * The model as the panel tells arms apart: the PLM and its donor factors. Keyed
+ * by the PLM alone, two donor policies of one model drew as one series and
+ * filtered as one model (2026-11-25); a breadth level or a channel set is a donor
+ * policy too, and a raw and a whitened search of one model are two series as well.
  */
 export function armModel(r: SummaryResult): string {
-  const parts = [modelName(r.arm.model)];
-  if (r.arm.donors === "experimental") parts.push("exp");
-  const set = donorSetLabel(r.arm.donor_set);
-  if (set) parts.push(set);
-  const channels = channelsLabel(r.arm.evidence_channels);
-  if (channels) parts.push(channels);
-  if (r.arm.search_space) parts.push(r.arm.search_space.name);
-  return parts.join(" · ");
+  return [modelName(r.arm.model), ...donorFactors(r.arm)].join(ARM_SEPARATOR);
 }
 
 /** Who left with the query, when it is not the default: "self by accession", "query left after retrieval". */
@@ -228,14 +248,28 @@ export const EXCLUSION_LABEL: Record<string, { long: string; short: string }> = 
   accession_after_retrieval: { long: "query left after retrieval", short: "after" },
 };
 
-/** The arm in full: "ESM-2 650M · embedding_only · k=1", or the method's name. */
+/**
+ * A method's arm by the method and its donor factors: "homology-bits-identity /
+ * donors-level-2-experimental-or-reviewed-211 / recipe channels". Named by the
+ * method alone, ten of the nineteen arms of the ladder's first toy reading (stage
+ * S4) read "homology-bits-identity": one method code, ten donor policies.
+ */
+function methodArm(r: SummaryResult): string {
+  const name = methodName(r.arm.method) || r.prediction_set_id.slice(0, 8);
+  return [name, ...donorFactors(r.arm)].join(ARM_SEPARATOR);
+}
+
+/**
+ * The arm in full, as every surface names it: "ESM-2 650M / embedding_only / k=1"
+ * for a neighbour arm, the method and its donor factors for a method's arm.
+ */
 export function armLabel(r: SummaryResult): string {
-  if (!isNeighbour(r)) return methodName(r.arm.method) || r.prediction_set_id.slice(0, 8);
+  if (!isNeighbour(r)) return methodArm(r);
   const parts = [armModel(r), r.arm.scoring ?? "candidates"];
   if (r.arm.depth != null) parts.push(`k=${r.arm.depth}`);
   const exclusion = EXCLUSION_LABEL[r.arm.self_exclusion ?? ""];
   if (exclusion) parts.push(exclusion.long);
-  return parts.join(" · ");
+  return parts.join(ARM_SEPARATOR);
 }
 
 /**
@@ -255,9 +289,9 @@ export function sameExclusion(a: SummaryResult["arm"], b: SummaryResult["arm"]):
   );
 }
 
-/** The arm in a few characters, for rows and cells: "650M emb k=1". */
+/** The arm in a few characters, for rows and cells: "650M emb k=1"; a method's arm in full. */
 export function armShort(r: SummaryResult): string {
-  if (!isNeighbour(r)) return methodName(r.arm.method) || r.prediction_set_id.slice(0, 8);
+  if (!isNeighbour(r)) return methodArm(r);
   const model = armModel(r).replace(/^ESM-2 /, "");
   const scoring = r.arm.scoring ? (SCORING_SHORT[r.arm.scoring] ?? r.arm.scoring) : "cand";
   const exclusion = EXCLUSION_LABEL[r.arm.self_exclusion ?? ""];

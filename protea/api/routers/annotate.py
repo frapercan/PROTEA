@@ -13,6 +13,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from protea_contracts import PredictGOTermsPayload
 from pydantic import BaseModel, Field
 from sqlalchemy import exists
 from sqlalchemy.orm import Session, sessionmaker
@@ -207,6 +208,65 @@ class AnnotateFormOptions(BaseModel):
     # NOTE: use_embedding_pca is ONLY supported in the export_research_dataset
     # (datasets.py) path and is NOT accepted by predict_go_terms. Do not add
     # it here; adding it would silently be ignored by the coordinator payload.
+
+
+@router.get("/configuration", summary="What the annotate tool runs")
+def annotate_configuration(
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    """What a sequence submitted to ``POST /annotate`` is run with, read without running it.
+
+    The annotate page said that the tool transfers GO terms from a sequence's
+    nearest annotated neighbours, and not which model, how many neighbours, which
+    donors or which release: a reader had to submit a sequence and open its
+    receipt to find out. This answers the same choices ``POST /annotate`` makes,
+    by the same functions, and creates nothing.
+
+    * ``embedding_config``: the configuration the embeddings are computed with,
+      the operator's pin or the smallest model with embeddings; ``None`` while the
+      store holds none, when the first submission creates ``default_model_name``.
+    * ``depth``, ``self_excluded`` and ``distance_threshold``: the neighbour
+      search. The tool's ``predict_go_terms`` payload sets none of the three, so
+      they are the payload's defaults: five neighbours, a sequence the store holds
+      may be its own nearest neighbour, and no distance cut.
+    * ``donors``: the annotation set whose annotations are transferred, the one
+      whose source was published last; every one of its annotations may donate,
+      since the tool's payload names no donor policy. ``None`` while none is
+      loaded, when ``POST /annotate`` answers 409.
+    """
+    from protea.config.tuning import get_tuning
+
+    search = PredictGOTermsPayload.model_fields
+    config_id = _best_embedding_config_id_cached(
+        factory, get_tuning().worker.api_cache_default_ttl_seconds
+    )
+    with session_scope(factory) as session:
+        config = session.get(EmbeddingConfig, config_id) if config_id is not None else None
+        donors = _newest_annotation_set(session)
+        return {
+            "embedding_config": None
+            if config is None
+            else {
+                "id": str(config.id),
+                "model_name": config.model_name,
+                "display_name": config.display_name,
+            },
+            "default_model_name": _DEFAULT_CONFIG["model_name"],
+            "depth": search["limit_per_entry"].default,
+            "self_excluded": search["exclude_self_neighbour"].default,
+            "distance_threshold": search["distance_threshold"].default,
+            "donors": None
+            if donors is None
+            else {
+                "annotation_set_id": str(donors.id),
+                "source": donors.source,
+                "release": donors.source_version,
+                "published_at": donors.source_published_at.date().isoformat()
+                if donors.source_published_at
+                else None,
+                "ontology_snapshot_id": str(donors.ontology_snapshot_id),
+            },
+        }
 
 
 @router.post("", summary="Annotate proteins from FASTA", dependencies=[Depends(require_anon_quota)])

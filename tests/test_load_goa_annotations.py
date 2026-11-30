@@ -1236,6 +1236,55 @@ class TestTheFrameAgainstThePriorReleaseIsOptIn:
         assert reasons == ["no_prior_goa_annotation_set"]
 
 
+class TestALoadIntoAPhotosSetGivesItsRowsTheirChannel:
+    """A photo's rows carry their evidence channel, and so do the rows a load adds to its set.
+
+    A GOA load of a cut's release on the photo's graph writes into the set the photo
+    loaded (``_existing_annotation_set``); its rows take their channel in the same
+    transaction, or a donor policy's channels would never admit them.
+    """
+
+    def _execute(self, photo):
+        from protea.core.operations import load_goa_annotations as module
+        from protea.core.operations._goa_load_report import _GoaPageTotals
+
+        op = LoadGOAAnnotationsOperation()
+        new_set = MagicMock(id=uuid.uuid4(), source="goa", source_version="211")
+        emit, _events = _make_emit()
+        payload = {
+            "ontology_snapshot_id": _SNAPSHOT_ID,
+            "gaf_url": "https://example.invalid/goa_uniprot_all.gaf.211.gz",
+            "source_version": "211",
+        }
+        stored = MagicMock(return_value=3)
+        with (
+            patch.object(op, "_check_declared_ontology", return_value={}),
+            patch.object(op, "_load_accessions", return_value={"P12345"}),
+            patch.object(op, "_load_go_term_map", return_value={"GO:0003674": 1}),
+            patch.object(op, "_create_annotation_set", return_value=new_set),
+            patch.object(op, "_stream_and_store", return_value=_GoaPageTotals()),
+            patch.object(module, "channel_source", return_value=photo) as asked,
+            patch.object(module, "store_channels", stored),
+        ):
+            session = MagicMock()
+            result = op.execute(session, payload, emit=emit)
+        asked.assert_called_once_with(session, new_set.id)
+        return result, stored, session
+
+    def test_the_rows_of_a_photos_set_take_their_channel(self):
+        from protea.core.operations._donor_admission import ChannelSource
+
+        photo = ChannelSource(uuid.uuid4(), "c" * 64)
+        result, stored, session = self._execute(photo)
+        stored.assert_called_once_with(session, photo.photo_id)
+        assert result.result["rows_given_a_channel"] == 3
+
+    def test_a_set_no_photo_loaded_has_no_channel_to_give(self):
+        result, stored, _session = self._execute(None)
+        stored.assert_not_called()
+        assert "rows_given_a_channel" not in result.result
+
+
 # ---------------------------------------------------------------------------
 # Operation name
 # ---------------------------------------------------------------------------

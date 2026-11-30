@@ -10,10 +10,22 @@
 #                          limit (exit 4: resubmit the same range, it resumes)
 #   mass     FIRST LAST    the same for the theme mass
 #   pilot    SHARDS JOB_MINUTES
-#                          the measured first job of a cut: a slice of SHARDS shards spread
-#                          over the population, timed, nothing written into the cut; its
-#                          record lexicon/NAME/pilot-<run>.json projects the whole cut's hours
-#                          and groups the shards into ranges of at most JOB_MINUTES of work
+#                          the measured first job of a cut: a slice of each of SHARDS shards
+#                          placed by mean length (the first, the last and a grid even in log
+#                          length, then the middles of the stretches the projection gives the
+#                          most seconds), timed, nothing written into the cut; its record
+#                          lexicon/NAME/pilot-<run>.json says why each slice was chosen,
+#                          projects the whole cut's hours and groups the shards into ranges of
+#                          at most JOB_MINUTES of work, also written as lexicon/NAME/
+#                          ranges-<run>.txt (one FIRST LAST MINUTES line per range); no slice
+#                          past the grid starts unless it fits by the job's limit
+#   replan   PLAN_JSON JOB_MINUTES
+#                          the shards not written yet, projected again through the plan's
+#                          slices and every written shard's measured seconds, grouped into new
+#                          ranges (lexicon/NAME/replan-<run>.json and ranges-<run>.txt), each
+#                          range of PLAN_JSON (a pilot or replan record) compared with what its
+#                          shards took; reads records only, so a CPU job. A shard whose job is
+#                          still running has no record yet and is planned again
 #   manifest PARITY_JSON [cut]
 #                          writes lexicon/NAME/lexicon-bank.json (exit 3 when refused, 1 when
 #                          the pass exits 0 without a manifest that can be read): both
@@ -24,9 +36,13 @@
 # failed); LEXICON_<MODE>_EXIT gives the job's exit.
 #
 # Triton builds a small launcher with the interpreter's headers the first time a kernel runs;
-# the cluster's uv-managed Python ships them. Resources go on the sbatch line:
-#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=96G lexicon_bank.sh ...
+# the cluster's uv-managed Python ships them. Resources go on the sbatch line. The host holds
+# one shard at a time: the largest peaks measured were 2.6 GiB for the cut (job 3873455, the
+# two UniRef50 shards with the most residues), 1.9 GiB for the theme mass (job 3736330, the
+# photos' bank) and 1.8 GiB for the pilot (job 3871296), so 16G leaves a wide margin:
+#   sbatch -p gpu_partition --gres=gpu:1 --constraint=b200 -c 8 --mem=16G lexicon_bank.sh ...
 #   sbatch -c 2 --mem=8G lexicon_bank.sh ... manifest PARITY_JSON
+#   sbatch -c 1 --mem=2G -t 00:15:00 lexicon_bank.sh ... replan PLAN_JSON JOB_MINUTES
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -43,7 +59,8 @@ log() { echo "$(date -Is) $*"; }
 [ -s "$BANK/prepare.json" ] || { log "MISSING $BANK/prepare.json"; exit 1; }
 [ -s "$LEX" ] || { log "MISSING $LEX"; exit 1; }
 RUN=${SLURM_JOB_ID:-$$}
-# The pass stops starting shards past this many seconds, leaving the tail for the records.
+# The pass stops starting shards (the pilot, slices past its grid) past this many seconds,
+# leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-6600}
 lexbank() { "$PY" -m protea.core.lexicon_bank.build "$@"; }
 # manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
@@ -60,7 +77,11 @@ case "$MODE" in
       --first "${1:?first}" --last "${2:?last}" --run-id "$RUN" --stop-after "$STOP_AFTER"; rc=$? ;;
   pilot)
     lexbank pilot --bank "$BANK" --name "$NAME" --lexicon "$LEX" --lexicon-sha256 "$LEX_SHA" \
-      --shards "${1:?shards}" --job-minutes "${2:?job minutes}" --run-id "$RUN"; rc=$? ;;
+      --shards "${1:?shards}" --job-minutes "${2:?job minutes}" --run-id "$RUN" \
+      --stop-after "$STOP_AFTER"; rc=$? ;;
+  replan)
+    lexbank replan --bank "$BANK" --name "$NAME" --lexicon-sha256 "$LEX_SHA" \
+      --plan "${1:?plan json}" --job-minutes "${2:?job minutes}" --run-id "$RUN"; rc=$? ;;
   manifest)
     passes=(cut mass)
     case "${2:-}" in

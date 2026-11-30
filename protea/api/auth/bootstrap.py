@@ -2,11 +2,9 @@
 
 THE BOOTSTRAP PROBLEM. ``POST /auth/api-keys`` is gated by
 ``require_role("admin")``, so on an empty database nobody can call it, and
-the keys it mints carry no role (they read as ``viewer``). Its router leaves
-the first key "to a manual SQL insert", and the bootstrap modes ADR-D37
-describes for the first admin are not implemented. A hand-written INSERT
-has to reproduce the hashing and the prefix by hand, and leaves no audit
-row.
+the bootstrap modes ADR-D37 describes for the first admin are not
+implemented. A hand-written INSERT has to reproduce the hashing and the
+prefix by hand, and leaves no audit row.
 
 This module is that step, built from the same pieces the router uses:
 :func:`protea.api.auth.generate_raw_key`, :func:`protea.api.auth.hash_key`,

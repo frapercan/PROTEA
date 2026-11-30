@@ -166,6 +166,14 @@
     "annotatePageLinks": "Mehr",
     "annotatePageEvaluation": "Die Auswertungsfenster ansehen",
     "annotatePageFront": "Zurück zur Startseite",
+    "annotateToolTitle": "Was dieses Werkzeug ausführt",
+    "annotateToolModel": "Embeddings berechnet mit {model}.",
+    "annotateToolNeighbours": "Nachbarn: die {depth, number} nächsten annotierten Proteine jeder Sequenz in diesem Raum{cut, select, none {, ohne Distanzgrenze} other {, innerhalb einer Distanz von {cut}}}{itself, select, excluded {; eine Sequenz ist nie ihr eigener Nachbar} other {; eine Sequenz, die der Bestand schon enthält, ist ihr eigener nächster Nachbar}}.",
+    "annotateToolDonors": "Spender: jede Annotation der {source}-Version {release}, veröffentlicht am {date}, der neuesten im Bestand.",
+    "annotateToolDonorsUndated": "Spender: jede Annotation der {source}-Version {release}, der neuesten im Bestand.",
+    "annotateToolNoDonors": "Spender: noch keine. Der Bestand enthält keine Annotationsmenge, daher wird jede Einreichung abgelehnt, bis eine geladen ist.",
+    "annotateToolReceipt": "Die Vorhersagen eines Laufs öffnen sich mit seinem Beleg, der Modell, Tiefe, Spender und Version verzeichnet, mit denen sie gelesen wurden.",
+    "annotateToolNoScore": "Für dieses Werkzeug wird kein Wert gezeigt: Keiner seiner Läufe wurde bisher nach dem Protokoll der Leiter der Literatur gelesen.",
     "annotateConsent": "Mit dem Einreichen von Sequenzen akzeptieren Sie die <terms>Nutzungsbedingungen und den Datenschutzhinweis</terms>.",
     "annotateEmbeddingFailed": "Die Embeddings konnten nicht berechnet werden.",
     "annotatePredictionFailed": "Die Vorhersage wurde nicht abgeschlossen.",
@@ -1139,7 +1147,9 @@
       "artifactsDownload": "↓ Artefakte (.zip)",
       "resultDelete": "Löschen",
       "deleteResultConfirm": "Dieses Evaluierungsergebnis löschen?",
-      "openPanel": "Ergebnisse und Schichten ansehen"
+      "openPanel": "Ergebnisse und Schichten ansehen",
+      "role": "Rolle des Fensters: {role}",
+      "deleteFailed": "Das Löschen wurde abgelehnt: {error}"
     },
     "evaluationSetsSection": {
       "heading": "Evaluierungssets",
@@ -1166,7 +1176,7 @@
     "openPredictionSet": "Vorhersagesatz öffnen",
     "openReranker": "Reranker-Modell öffnen",
     "proteinExamples": "Proteinbeispiele (Vorhersagesatz)",
-    "cellLegend": "Jede Zelle: das IA-gewichtete Mikro-F (f_micro_w), darunter die IA-gewichtete Abdeckung an der berichteten Schwelle (LAFAs cov_w) und die Größe der Zelle in der gewichteten Variante. Ergebnisse vor dem 21.11.2026 erfassen die letzten beiden nicht.",
+    "cellLegend": "Jede Zelle: das IA-gewichtete Mikro-F (f_micro_w), darunter die Größe der Zelle (n, ungewichtet). Wer ein Ergebnis öffnet, liest dessen Datensatz: Die IA-gewichtete Abdeckung an der berichteten Schwelle (LAFAs cov_w) und die gewichtete Größe (n_w) treten an die Stelle der Größe, und darunter öffnen sich Herkunft, Dateien, Beleg und Strata. Ergebnisse vor dem 2026-11-21 verzeichnen weder die Abdeckung noch die gewichtete Größe.",
     "edgeLegend": "Ein ▴ neben einem Wert: Seine Kurve erreicht ihr Maximum an der höchsten Schwelle, die noch eine Vorhersage behielt; der Wert ist also ein Rand des Rasters und kein Maximum, und aus ihm wird kein Urteil gelesen (ADR-D55). ▾: dasselbe an der niedrigsten Schwelle.",
     "pairedTitle": "Gepaarte Vergleiche",
     "pairedLegend": "Jede Zelle: das f_micro_w des Arms minus das der Basislinie, auf den Proteinen, die beide bewertet haben, mit dem Intervall eines gepaarten Bootstraps über Proteine (compare_paired_panels). Grün: der Arm liegt höher; rot: die Basislinie; grau: keines aufgelöst. Ein Zeichen neben einem Wert: das Maximum einer Seite liegt am Rand des Schwellenrasters, und daraus wird kein Urteil gelesen.",
@@ -1195,7 +1205,110 @@
     "strataCta": {
       "title": "Ergebnisse nach Schicht",
       "body": "Jeder Arm in den neun Zellen, aufgeteilt nach Sequenzidentität zum nächsten annotierten Protein und nach Länge, mit n in jedem Band."
+    },
+    "setId": "Satz {id}",
+    "jobLink": "Job {job}",
+    "columns": {
+      "result": "Ergebnis",
+      "arm": "Arm"
+    },
+    "readByPercentile": "nach Perzentil gelesen",
+    "readAs": "gelesen: {reading}",
+    "noData": "keine Daten",
+    "noIa": "keine IA",
+    "record": {
+      "open": "Datensatz öffnen",
+      "close": "Datensatz schließen",
+      "loading": "Der Datensatz des Ergebnisses wird gelesen...",
+      "failed": "Der Datensatz des Ergebnisses konnte nicht gelesen werden: {error}",
+      "revision": "Code {revision}",
+      "scoring": "Bewertung {id}",
+      "reranker": "Reranker {id}"
+    },
+    "pairedFailed": "Die gepaarten Vergleiche dieses Fensters konnten nicht gelesen werden.",
+    "paired": {
+      "arm": "Arm",
+      "job": "Job {job}",
+      "intervals": {
+        "simultaneous": "Intervalle: gemeinsam {joint} % über die {cells, number} Zellen (Niveau je Zelle {perCell} %), {method}.",
+        "perPanel": "Intervalle: {level} % {method}, jede Zelle für sich gelesen."
+      },
+      "thresholds": "An deklarierten Schwellen gelesen: die des Arms aus <arm></arm>, die der Referenz aus <baseline></baseline>.",
+      "chip": {
+        "rung": "Sprosse {position}, {name}",
+        "stackVersion": "Stack-Version {version}",
+        "axis": "Achse: {fields}",
+        "heldStill": "Methode unverändert",
+        "family": "Familie {family}",
+        "adopts": "Ein Vergleich in dieser Rolle kann seinen Arm übernehmen, wenn sein Urteil zugunsten des Arms ausfällt.",
+        "decidesNothing": "Ein Vergleich in dieser Rolle entscheidet nichts: Er wird gelesen und berichtet."
+      },
+      "roles": {
+        "against_reference": "gegen die Referenz",
+        "against_secondary_reference": "gegen die sekundäre Referenz",
+        "axis": "Achse",
+        "choice_confirmation": "Bestätigung einer Wahl",
+        "sub_source_calibration": "Kalibrierung einer Teilquelle",
+        "comparator": "Vergleichsverfahren",
+        "against_previous_stack_version": "gegen die vorige Stack-Version",
+        "coverage_guarantee_cost": "Kosten der Abdeckungsgarantie",
+        "axis_check": "Achsenprüfung",
+        "diagnostic": "Diagnose",
+        "reported_only": "nur berichtet"
+      }
+    },
+    "window": {
+      "label": "{ends}, {role}, {population}",
+      "roles": {
+        "fitting": "Anpassung",
+        "selection": "Auswahl",
+        "heldOutTest": "zurückgehaltener Test",
+        "none": "keine Rolle angegeben"
+      },
+      "toySample": "Stichprobe von {count, number} Zielproteinen",
+      "targets": "{count, number} Zielproteine",
+      "unknownEnds": "Versionen unbekannt",
+      "unknownTargets": "Zielproteine nicht gezählt"
     }
+  },
+  "receipt": {
+    "title": "Womit gemessen wurde",
+    "loading": "Der Beleg wird gelesen...",
+    "failed": "Der Beleg konnte nicht gelesen werden: {error}",
+    "notRecorded": "nicht verzeichnet",
+    "none": "keine",
+    "yes": "ja",
+    "no": "nein",
+    "incomplete": "unvollständig",
+    "campaignStep": "Kampagnenschritt {step}",
+    "campaignWindow": "Fenster {window}",
+    "unfinished": "<b>Dieser Lauf wurde nicht beendet.</b> Der Job endete mit {status} nach {done} von {total} Stapeln, daher decken diese Vorhersagen nur einen Teil der Abfragemenge ab. Alles Folgende beschreibt, wofür der Lauf konfiguriert war, nicht was er getan hat.",
+    "noParameters": "Dieser Lauf hat keine Parameter verzeichnet. Er entstand, bevor Vorhersagemengen einen Beleg trugen; Such-Backend, Distanzmetrik und Spenderregel sind daher unbekannt, nicht voreingestellt.",
+    "instanceRelease": "Instanz {release}",
+    "statistics": "Statistiken {id}, sha256 {sha256}",
+    "donors": "Spender:",
+    "evidenceCodes": "{count, plural, one {# Evidenzcode} other {# Evidenzcodes}}",
+    "donorSet": "Spendermenge {id}",
+    "fields": {
+      "method": "Methode",
+      "family": "Familie",
+      "instance": "Instanz",
+      "runtime": "Laufzeit",
+      "explains": "erklärt",
+      "model": "Modell",
+      "neighbours": "Nachbarn",
+      "distance": "Distanz",
+      "search": "Suche",
+      "searchSpace": "Suchraum",
+      "donorBank": "Spenderbestand",
+      "threshold": "Schwelle",
+      "selfExclusion": "Selbstausschluss"
+    }
+  },
+  "strataPanel": {
+    "loading": "Die Strata werden gelesen...",
+    "notStratified": "Noch nicht stratifiziert.",
+    "failed": "Die Strata dieses Ergebnisses konnten nicht gelesen werden."
   },
   "scoring": {
     "title": "Scoring",
@@ -2418,7 +2531,13 @@
       "world_model": "Weltmodell",
       "reader": "Leser",
       "generator": "Generator",
-      "method_bundle": "Methodenpaket"
+      "method_bundle": "Methodenpaket",
+      "term_text_vectors": "Textvektoren der GO-Begriffe",
+      "lexicon": "Segmentlexikon",
+      "count_map": "Zählkarte",
+      "operating_threshold": "Deklarierte Schwelle",
+      "regime_calibration": "Kalibrierung nach Regime",
+      "calibrated_maximum": "Kalibriertes Maximum"
     }
   },
   "explorations": {

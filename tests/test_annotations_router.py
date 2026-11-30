@@ -1218,6 +1218,69 @@ class TestDownloadEvaluationMetrics:
 
 
 # ---------------------------------------------------------------------------
+# GET .../results/{result_id}: one result, read when the window page opens its row
+# ---------------------------------------------------------------------------
+
+
+def _stored_result(eval_id):
+    """A real row, so the body is what the serialiser writes and not a mock's repr."""
+    from datetime import UTC, datetime
+
+    from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
+
+    return EvaluationResult(
+        id=uuid4(),
+        evaluation_set_id=eval_id,
+        prediction_set_id=uuid4(),
+        scoring_config_id=None,
+        reranker_model_id=None,
+        reranker_config=None,
+        job_id=None,
+        created_at=datetime(2026, 11, 29, 13, 35, tzinfo=UTC),
+        frame=None,
+        frame_digest="f-c353408429d4871b759c1072",
+        temporal_window=None,
+        arms_enabled=None,
+        leakage_role=None,
+        results={"NK": {"MFO": {"f_micro_w": 0.4405}}, "artifacts": {"keys": ["k"]}},
+    )
+
+
+class TestGetEvaluationResult:
+    def test_one_result_is_served_as_the_list_serves_each_row(self, client):
+        c, session = client
+        eval_id = uuid4()
+        result = _stored_result(eval_id)
+        session.get.return_value = result
+
+        resp = c.get(f"/annotations/evaluation-sets/{eval_id}/results/{result.id}")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["id"] == str(result.id)
+        assert body["evaluation_set_id"] == str(eval_id)
+        assert body["frame_digest"] == "f-c353408429d4871b759c1072"
+        assert body["results"]["NK"]["MFO"]["f_micro_w"] == 0.4405
+        assert body["results"]["artifacts"] == {"keys": ["k"]}
+
+    def test_a_result_of_another_window_is_not_found(self, client):
+        c, session = client
+        session.get.return_value = _stored_result(uuid4())
+
+        resp = c.get(f"/annotations/evaluation-sets/{uuid4()}/results/{uuid4()}")
+
+        assert resp.status_code == 404
+
+    def test_an_unknown_result_is_not_found(self, client):
+        c, session = client
+        session.get.return_value = None
+
+        resp = c.get(f"/annotations/evaluation-sets/{uuid4()}/results/{uuid4()}")
+
+        assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
 # GET .../results/{result_id}/artifacts.zip (lines 768-785)
 # ---------------------------------------------------------------------------
 

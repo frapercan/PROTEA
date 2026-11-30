@@ -18,6 +18,7 @@ from protea.core.contracts.operation import (
     ProteaPayload,
     RetryLaterError,
 )
+from protea.core.operations._donor_admission import channel_source, store_channels
 from protea.core.operations._gaf_header import (
     HeaderUnreadableError,
     assert_not_newer_than_declared,
@@ -331,6 +332,9 @@ class LoadGOAAnnotationsOperation:
             ontology_check=ontology_check,
             elapsed=time.perf_counter() - t0,
         )
+        photo = channel_source(session, annotation_set.id)
+        if photo is not None:  # a photo's set: the rows this load added take their channel
+            result["rows_given_a_channel"] = store_channels(session, photo.photo_id)
 
         # The frame against the prior release, only when the payload asks.
         publish_after_commit: list[tuple[str, uuid.UUID]] = []
