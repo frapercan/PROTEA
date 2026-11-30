@@ -581,9 +581,9 @@ def test_the_lexicon_bank_names_each_outcome_and_ends_a_complete_bank_with_its_l
         assert not run.has("LEXICON_BANK_COMPLETE"), run
 
 
-#: The own encoder's modes with their arguments after MODE.
-TRAIN = ["train", "uniref50", "55", "65"]
-SAMPLE = ["sample", "uniref50", "5"]
+#: The own encoder's modes with their arguments after MODE (a training's plan is in steps).
+TRAIN = ["train", "uniref50", "20000", "65"]
+SAMPLE = ["sample", "uniref50", "100000", "5"]
 VECTORS = ["vectors", "0" * 64, "1", "156"]
 
 
