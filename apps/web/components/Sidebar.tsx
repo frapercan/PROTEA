@@ -41,24 +41,57 @@ import {
   LogOut,
   UserPlus,
   UserCircle2,
+  History as HistoryIcon,
   type LucideIcon,
 } from "lucide-react";
 import { publicBaseUrl } from "@/lib/api";
 import { useHasRole, useIsAuthenticated, useRole } from "@/lib/useRole";
-import { hasRole, type Role } from "@/lib/auth";
-import { LINKS, surfaceHasRows } from "@/lib/campaign";
+import { LINKS } from "@/lib/campaign";
+import { SURFACE_GROUPS, SURFACE_GROUP_KEYS, visibleSurfaces, type SurfaceGroup } from "@/lib/navigation";
+
+/** The icon of each instrument page, by its path. */
+const SURFACE_ICONS: Record<string, LucideIcon> = {
+  "/instrument/proteins": Dna,
+  "/instrument/annotations": Tag,
+  "/instrument/query-sets": FolderOpen,
+  "/instrument/evaluation": Gauge,
+  "/instrument/stratum": Rows3,
+  "/instrument/explorations": FlaskConical,
+  "/instrument/graph": Workflow,
+  "/instrument/embeddings": Atom,
+  "/instrument/weights": Archive,
+  "/instrument/functional-annotation": Tags,
+  "/instrument/scoring": Sliders,
+  "/instrument/reranker": ArrowUpDown,
+  "/instrument/datasets": Archive,
+  "/feature-registry": ListTree,
+  "/instrument/jobs": Inbox,
+  "/maintenance": Wrench,
+  "/instrument/stack": Boxes,
+};
+
+const GROUP_ICONS: Record<SurfaceGroup, LucideIcon> = {
+  data: Database,
+  results: BarChart3,
+  pipeline: Workflow,
+  operations: Server,
+};
 
 /**
  * Primary navigation for PROTEA, rendered as a LEFT SIDEBAR rail.
  *
- * Information architecture (intent-first, mirrors the prior top-nav):
+ * Information architecture, in the order a reader meets it (the instrument's
+ * pages come from lib/navigation.ts, shared with the hub, the palette and the
+ * sitemap):
  *
- *   Pipeline        the actual pipeline stages (Embeddings, KNN Search,
- *                   Scoring, Re-ranker) in process order.
- *   Reference data  Proteins, GO Annotations, Query Sets.
- *   Results         Benchmark matrix + CAFA Evaluation.
- *   Operations      Jobs, Maintenance, Stack.
- *   Docs            Sphinx manual, OpenAPI/Swagger, Thesis PDF, Support.
+ *   Reference data  Proteins and GO annotations; query sets once signed in.
+ *   Results         The evaluation windows and a panel's inside; the
+ *                   explorations and the experiment graph once signed in.
+ *   Pipeline        Signed in: embeddings, weights, KNN search, scoring,
+ *                   re-ranker, datasets and the feature registry.
+ *   Operations      Signed in: jobs, the stack, maintenance for an operator.
+ *   Docs            Sphinx manual, OpenAPI/Swagger, thesis, code, History,
+ *                   support.
  *
  * Desktop (>= lg): a sticky, full-height, scrollable rail. The brand and
  * the Annotate CTA sit at the top, the grouped sections fill the body, and
@@ -74,30 +107,7 @@ type NavItem = {
   label: string;
   hint?: string;
   external?: boolean;
-  badge?: string;
   icon: LucideIcon;
-  /**
-   * Minimum role required to be OFFERED this link, mirroring the
-   * ``PROTECTED`` table in ``middleware.ts``. The edge is the real gate;
-   * this field only stops the rail advertising a destination that the
-   * edge will answer with its plain-text 403 body. Keep the two in step:
-   * every path listed in ``PROTECTED`` needs this field here, or an
-   * anonymous visitor is shown a link that cannot work.
-   */
-  minRole?: Role;
-  /**
-   * Hidden while the corpus is empty. The surface works; it would simply
-   * have nothing in it, and a rail full of those reads as a broken
-   * project rather than an unfinished dataset.
-   */
-  needsData?: boolean;
-  /**
-   * Offered only to a signed-in caller. The lab and operation pages read well
-   * to someone who knows the vocabulary behind them and badly to a first-time
-   * visitor, who gets the tool, the data, the results and the docs (the author,
-   * 2026-11-24).
-   */
-  needsAuth?: boolean;
 };
 
 type NavGroup = {
@@ -254,11 +264,6 @@ function RailContent({
                             ↗
                           </span>
                         )}
-                        {item.badge && (
-                          <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-stone-600">
-                            {item.badge}
-                          </span>
-                        )}
                       </Link>
                     </li>
                   );
@@ -308,6 +313,8 @@ export function Sidebar({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // Read once after mount: the stored choice exists only in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setDesktopCollapsed(window.localStorage.getItem("protea-sidebar-collapsed") === "1");
   }, []);
   const toggleDesktop = useCallback(() => {
@@ -333,124 +340,87 @@ export function Sidebar({
   // from ``baseUrl()``.
   const swaggerHref = `${publicBaseUrl()}/docs`;
 
-  const NAV_GROUPS: NavGroup[] = [
-    {
-      id: "pipeline",
-      title: t("pipelineGroup"),
-      hint: t("pipelineHint"),
-      icon: Workflow,
-      items: [
-        { needsAuth: true, href: "/instrument/embeddings", label: t("embeddings"), hint: "PLM embedding configs · ESM-2 · ESM3c · ProstT5 · Ankh", icon: Atom , needsData: true },
-        { needsAuth: true, href: "/instrument/weights", label: t("modelWeights"), hint: "Residue vocabularies, learned encoders and other fitted weights, by hash", icon: Archive },
-        { needsAuth: true, href: "/instrument/functional-annotation", label: t("functionalAnnotation"), hint: "Embedding-similarity GO annotation, BPO / MFO / CCO", icon: Tags , needsData: true },
-        { needsAuth: true, href: "/instrument/scoring", label: t("scoring"), hint: "Combine distance, alignment, taxonomy, evidence", badge: "LAB", icon: Sliders , needsData: true },
-        { needsAuth: true, href: "/instrument/reranker", label: t("reranker"), hint: "LightGBM reranker over scored predictions", badge: "LAB", icon: ArrowUpDown , needsData: true },
-        { needsAuth: true, href: "/instrument/datasets", label: t("datasets"), hint: "Frozen reranker dumps and export dispatcher", icon: Archive , needsData: true },
-        { needsAuth: true, href: "/feature-registry", label: t("featureRegistry"), hint: "What every reranker feature means, who produces it, and whether it is live", icon: ListTree , needsData: true },
-      ],
-    },
-    {
-      id: "data",
-      title: t("data"),
-      hint: t("dataHint"),
-      icon: Database,
-      items: [
-        { href: "/instrument/proteins", label: t("proteins"), hint: "UniProt entries · Swiss-Prot + TrEMBL, isoforms", icon: Dna },
-        { href: "/instrument/annotations", label: t("annotations"), hint: "GO ontology snapshots and ground-truth GAF / QuickGO sets", icon: Tag , needsData: true },
-        { needsAuth: true, href: "/instrument/query-sets", label: t("querySets"), hint: "FASTA uploads grouped for batch runs", icon: FolderOpen , needsData: true },
-      ],
-    },
-    {
-      id: "results",
-      title: t("results"),
-      hint: t("resultsHint"),
-      icon: BarChart3,
-      items: [
-        { needsAuth: true, href: "/instrument/explorations", label: t("explorations"), hint: "One hypothesis each: its frozen rules, its receipt, its report and its review", icon: FlaskConical },
-        { needsAuth: true, href: "/instrument/graph", label: t("graph"), hint: "Every decision as a node, with the strength of the evidence behind it", icon: Workflow , needsData: true },
-        { href: "/instrument/stratum", label: t("stratum"), hint: "One cell opened into its proteins, banded by length and by donor identity", icon: Rows3 , needsData: true },
-        { href: "/instrument/evaluation", label: t("evaluation"), hint: "Each window and its panel: the arms in its nine cells, by depth, over time and by strata", icon: Gauge , needsData: true },
-      ],
-    },
-    {
-      id: "operations",
-      title: t("system"),
-      hint: t("operationsHint"),
-      icon: Server,
-      items: [
-        { needsAuth: true, href: "/instrument/jobs", label: t("jobs"), hint: "Live job queue and event audit trail", icon: Inbox },
-        { needsAuth: true, href: "/maintenance", label: t("maintenance"), hint: "Vacuum orphan sequences and unindexed embeddings", icon: Wrench, minRole: "operator" },
-        { needsAuth: true, href: "/instrument/stack", label: t("stack"), hint: "Eight repositories, open PRs, deploy targets", icon: Boxes },
-      ],
-    },
-    {
-      id: "docs",
-      title: t("docs"),
-      icon: BookOpen,
-      items: [
-        { href: "/sphinx/", label: t("sphinx"), hint: t("sphinxHint"), external: true, icon: Book },
-        { href: swaggerHref, label: t("swagger"), hint: t("swaggerHint"), external: true, icon: Braces },
-        { href: "/thesis.pdf", label: t("thesis"), hint: t("thesisHint"), external: true, icon: GraduationCap },
-        { href: LINKS.repo, label: t("code"), hint: t("codeHint"), external: true, icon: Braces },
-        { href: "/support", label: t("support"), hint: t("supportHint"), icon: ThumbsUp },
-      ],
-    },
-  ];
+  // The instrument's pages come from one list (lib/navigation.ts), which the
+  // hub, the command palette and the sitemap read too, so the four agree on
+  // what an anonymous visitor is offered. ``useRole`` and
+  // ``useIsAuthenticated`` report an anonymous viewer during SSR and before
+  // hydration, so the server-rendered rail is the anonymous one and a gated
+  // row never flashes before the cookie is read.
+  const surfaces = visibleSurfaces({ signedIn: isAuthed, role });
+  const surfaceGroups: NavGroup[] = SURFACE_GROUPS.map((group) => ({
+    id: group,
+    title: t(SURFACE_GROUP_KEYS[group].title),
+    hint: t(SURFACE_GROUP_KEYS[group].hint),
+    icon: GROUP_ICONS[group],
+    items: surfaces
+      .filter((s) => s.group === group)
+      .map((s) => ({
+        href: s.href,
+        label: t(s.labelKey),
+        hint: t(`hints.${s.hintKey}`),
+        icon: SURFACE_ICONS[s.href] ?? LayoutGrid,
+      })),
+  }));
+
+  const docsGroup: NavGroup = {
+    id: "docs",
+    title: t("docs"),
+    icon: BookOpen,
+    items: [
+      { href: "/sphinx/", label: t("sphinx"), hint: t("sphinxHint"), external: true, icon: Book },
+      { href: swaggerHref, label: t("swagger"), hint: t("swaggerHint"), external: true, icon: Braces },
+      { href: "/thesis.pdf", label: t("thesis"), hint: t("thesisHint"), external: true, icon: GraduationCap },
+      { href: LINKS.repo, label: t("code"), hint: t("codeHint"), external: true, icon: Braces },
+      { href: "/history", label: t("history"), hint: t("hints.history"), icon: HistoryIcon },
+      { href: "/support", label: t("support"), hint: t("supportHint"), icon: ThumbsUp },
+    ],
+  };
 
   // FARM-AUTH.10 account group: surface sign-in / sign-up for guests
   // and profile / sign-out for authenticated callers. Placed before
   // the admin group so the destructive ShieldCheck section stays
   // visually anchored at the bottom of the rail.
-  NAV_GROUPS.push({
+  const accountGroup: NavGroup = {
     id: "account",
-    title: isAuthed ? "Account" : "Get started",
+    title: isAuthed ? t("accountGroup") : t("getStartedGroup"),
     icon: UserCircle2,
     items: isAuthed
       ? [
-          { href: "/profile", label: "Profile", hint: "Your account details, role and status", icon: UserCircle2 },
-          { href: "/logout", label: "Sign out", hint: "End your current session", icon: LogOut },
+          { href: "/profile", label: t("profile"), hint: t("hints.profile"), icon: UserCircle2 },
+          { href: "/logout", label: t("signOut"), hint: t("hints.signOut"), icon: LogOut },
         ]
       : [
-          { href: "/login", label: "Sign in", hint: "Use your email and password", icon: LogIn },
-          { href: "/signup", label: "Create account", hint: "Request a new researcher account", icon: UserPlus },
+          { href: "/login", label: t("signIn"), hint: t("hints.signIn"), icon: LogIn },
+          { href: "/signup", label: t("createAccount"), hint: t("hints.createAccount"), icon: UserPlus },
         ],
-  });
+  };
 
-  // Append the admin group conditionally so the entire section (group
-  // header + items) is invisible to non-admin viewers. Placing it last
-  // keeps the destructive surface visually separated from day-to-day
-  // pipeline navigation, matching the convention used for /maintenance.
-  if (isAdmin) {
-    NAV_GROUPS.push({
-      id: "admin",
-      title: t("adminGroup"),
-      hint: t("adminGroupHint"),
-      icon: ShieldCheck,
-      items: [
-        { href: "/admin/users", label: "Users", hint: "Approve sign-ups, change roles, deactivate accounts", icon: Users },
-        { href: "/admin/api-keys", label: t("apiKeys"), hint: t("apiKeysHint"), icon: KeyRound },
-        { href: "/admin/experiment-runs", label: t("experimentRuns"), hint: "F-EXP campaign narrative: hypothesis / config / findings per run", icon: GraduationCap },
-        { href: "/admin/dlq", label: t("dlq"), hint: t("dlqHint"), icon: Archive },
-      ],
-    });
-  }
+  // The admin group only for an admin, so the whole section (header and
+  // items) is invisible to everyone else. Placed last, apart from the
+  // day-to-day pages, like the maintenance page it sits beside.
+  const adminGroup: NavGroup | null = isAdmin
+    ? {
+        id: "admin",
+        title: t("adminGroup"),
+        hint: t("adminGroupHint"),
+        icon: ShieldCheck,
+        items: [
+          { href: "/admin/users", label: t("adminUsers"), hint: t("hints.adminUsers"), icon: Users },
+          { href: "/admin/api-keys", label: t("apiKeys"), hint: t("apiKeysHint"), icon: KeyRound },
+          { href: "/admin/experiment-runs", label: t("experimentRuns"), hint: t("hints.experimentRuns"), icon: GraduationCap },
+          { href: "/admin/dlq", label: t("dlq"), hint: t("dlqHint"), icon: Archive },
+        ],
+      }
+    : null;
 
-  // Drop links the viewer's role cannot open, and drop any group left
-  // empty by that. ``useRole`` reports ``viewer`` during SSR and before
-  // hydration, so the server-rendered rail is the anonymous one and a
-  // gated row never flashes before the cookie is read.
-  const visibleGroups: NavGroup[] = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        (item.minRole === undefined || hasRole(role, item.minRole)) &&
-        (!item.needsAuth || isAuthed) &&
-        (!item.needsData || surfaceHasRows(item.href)),
-    ),
-  })).filter((group) => group.items.length > 0);
+  // Groups left empty for this caller (the pipeline and the operations for
+  // an anonymous visitor) are not shown at all.
+  const visibleGroups: NavGroup[] = [...surfaceGroups, docsGroup, accountGroup, ...(adminGroup ? [adminGroup] : [])].filter(
+    (group) => group.items.length > 0,
+  );
 
   const stripped = stripLocale(pathname);
-  const annotateActive = stripped.startsWith("/instrument/functional-annotation");
+  const annotateActive = stripped === "/annotate" || stripped.startsWith("/instrument/functional-annotation");
   const closeDrawer = useCallback(() => setOpen(false), []);
 
   // Close the mobile drawer on browser back/forward navigation. In-app link
@@ -544,7 +514,7 @@ export function Sidebar({
             <Link
               href={`/${locale}`}
               className="group flex flex-1 min-w-0 items-center gap-2.5 px-4"
-              aria-label="PROTEA home"
+              aria-label={t("homeAriaLabel")}
             >
               <span
                 aria-hidden
@@ -625,7 +595,7 @@ export function Sidebar({
         <Link
           href={`/${locale}`}
           className="group flex min-w-0 items-center gap-2"
-          aria-label="PROTEA home"
+          aria-label={t("homeAriaLabel")}
         >
           <span aria-hidden className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Image src="/protea-mark.png" alt="" width={32} height={32} priority className="h-8 w-8" />
@@ -672,7 +642,7 @@ export function Sidebar({
             href={`/${locale}`}
             onClick={closeDrawer}
             className="group flex items-center gap-2.5"
-            aria-label="PROTEA home"
+            aria-label={t("homeAriaLabel")}
           >
             <span aria-hidden className="relative flex h-9 w-9 shrink-0 items-center justify-center">
               <Image src="/protea-mark.png" alt="" width={36} height={36} className="h-9 w-9 object-contain" />

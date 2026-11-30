@@ -1,5 +1,5 @@
 import { renderHook, act } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { useUrlParam, useUrlNumber } from "@/lib/useUrlParam";
 
 const mockReplace = vi.fn();
