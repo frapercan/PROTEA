@@ -46,8 +46,8 @@ def _module(revision: str) -> ModuleType:
 MIGRATION = _module("3c8f1a6d2b94")
 
 
-def test_it_follows_the_head_it_was_written_on() -> None:
-    assert MIGRATION.down_revision == "902c4837709b"
+def test_it_follows_the_migration_that_widens_every_short_name() -> None:
+    assert MIGRATION.down_revision == "6b1e4d8a2f57"
 
 
 def test_it_installs_the_models_texts() -> None:

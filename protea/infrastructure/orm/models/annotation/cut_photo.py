@@ -43,10 +43,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from protea.core.contracts.short_name import SHORT_NAME_CHECK, SHORT_NAME_MAX
 from protea.infrastructure.orm.base import Base
 
-#: ADR-D58, decision 2: a short descriptor is a lowercase slug of at most 64 characters.
-SHORT_NAME_CHECK = "short_name ~ '^[a-z0-9][a-z0-9-]*$' AND length(short_name) <= 64"
 DESCRIPTIONS_CHECK = "length(description) > 0"
 #: A full photo names the UniRef release its neighbours came from; a truth-only photo
 #: ends a window, has no neighbours and names none.
@@ -112,7 +111,7 @@ class CutPhoto(Base):
     manifest_uri: Mapped[str] = mapped_column(String(512), nullable=False)
     manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     #: ADR-D58, derived by the loader from the cut, never typed.
-    short_name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    short_name: Mapped[str] = mapped_column(String(SHORT_NAME_MAX), nullable=False, unique=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     #: The loader's revision; the builder's is the one its manifest recorded.
     code_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)

@@ -37,6 +37,7 @@ from protea.core.contracts.method import (
     Pin,
     TrainingWindow,
 )
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import (
@@ -46,6 +47,7 @@ from protea.infrastructure.orm.models.method.method import (
     method_description,
     method_short_name,
 )
+from tests.helpers.short_name_widening import widening_migration
 
 _REPO = Path(__file__).resolve().parents[1]
 _MIGRATION = _REPO / "alembic/versions/89802d1624f8_a_method_has_an_identity_of_its_own.py"
@@ -176,6 +178,31 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     return recorder
 
 
+class _Widths:
+    """Stands in for ``alembic.op`` in the widening migration and keeps each column's width."""
+
+    def __init__(self) -> None:
+        self.widths: dict[tuple[str, str], int] = {}
+
+    def alter_column(self, table: str, column: str, type_: Any = None, **_kw: Any) -> None:
+        self.widths[(table, column)] = type_.length
+
+    def drop_constraint(self, *_args: Any, **_kw: Any) -> None:
+        pass
+
+    def create_check_constraint(self, *_args: Any, **_kw: Any) -> None:
+        pass
+
+
+def _widened(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], int]:
+    """The width the later migration that widens every short name gives each column it alters."""
+    widening = widening_migration()
+    widths = _Widths()
+    monkeypatch.setattr(widening, "op", widths)
+    widening.upgrade()
+    return widths.widths
+
+
 def _shape(table: sa.Table) -> dict[str, Any]:
     """Everything about a table the comparison holds the two sides to."""
     return {
@@ -211,8 +238,23 @@ def _orm_indexes(table: str) -> dict[str, tuple[str, tuple[str, ...], bool, str 
 
 class TestTheMigrationBuildsWhatTheModelsDescribe:
     @pytest.mark.parametrize("table", NEW_TABLES)
-    def test_every_new_table_has_the_models_shape(self, recorded: _Recorder, table: str) -> None:
-        assert _shape(recorded.tables[table]) == _shape(Base.metadata.tables[table])
+    def test_every_new_table_has_the_models_shape(
+        self, recorded: _Recorder, table: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """This migration builds the table and the widening migration gives a method's code
+        and short name ADR-D58's limit: the two together are the model."""
+        shape = _shape(recorded.tables[table])
+        for (widened_table, column), width in _widened(monkeypatch).items():
+            if widened_table == table:
+                kind, _width, nullable = shape["columns"][column]
+                shape["columns"][column] = (kind, width, nullable)
+        assert shape == _shape(Base.metadata.tables[table])
+
+    def test_the_widening_gives_a_methods_names_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        widths = _widened(monkeypatch)
+        assert widths[("method", "code")] == widths[("method", "short_name")] == SHORT_NAME_MAX
 
     @pytest.mark.parametrize("table", NEW_TABLES)
     def test_every_new_table_has_the_models_indexes(self, recorded: _Recorder, table: str) -> None:
@@ -432,8 +474,11 @@ class TestAMethodCarriesItsTwoDescriptors:
     def test_a_code_too_long_for_its_short_name_is_refused(self) -> None:
         from dataclasses import replace
 
+        # The short name is the code, a hyphen and the three digits of the cut.
+        longest = replace(_spec(), code="a" * (SHORT_NAME_MAX - 4))
+        assert len(method_short_name(longest)) == SHORT_NAME_MAX
         with pytest.raises(ValueError, match="too long"):
-            method_short_name(replace(_spec(), code="a" * 64))
+            method_short_name(replace(_spec(), code="a" * (SHORT_NAME_MAX - 3)))
 
     def test_from_spec_writes_both_descriptors(self) -> None:
         spec = _spec()

@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.file_stage import file_sha256
 from protea.core.operations._bank_population import loaded_photos, population_gaps
 from protea.core.source_guards import SourceGuardError
@@ -151,7 +152,7 @@ def store_bank(root: Path, name: str, manifest_sha256: str, shards: list[dict[st
 def descriptors(manifest: dict[str, Any]) -> tuple[str, str]:
     """ADR-D58's short and long descriptors, derived from the manifest, never typed."""
     cuts = sorted(int(p["cut_release"]) for p in manifest["photos"])
-    short = f"lexicon-{manifest['name']}-cuts-{'-'.join(map(str, cuts))}"[:64]
+    short = f"lexicon-{manifest['name']}-cuts-{'-'.join(map(str, cuts))}"[:SHORT_NAME_MAX]
     cut = manifest["parity"].get("cut", {})
     return short, (
         f"The lexicon bank of {manifest['name']} over the {manifest['sequences']:,} unique member "

@@ -21,7 +21,7 @@ reject: rewriting it would be a data statement, and deleting it would lose a win
 or a result. Otherwise it restores the checks the chain had.
 
 Revision ID: 3c8f1a6d2b94
-Revises: 902c4837709b
+Revises: 6b1e4d8a2f57
 Create Date: 2026-11-30 17:00:00.000000
 
 """
@@ -34,7 +34,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "3c8f1a6d2b94"
-down_revision: str | Sequence[str] | None = "902c4837709b"
+down_revision: str | Sequence[str] | None = "6b1e4d8a2f57"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

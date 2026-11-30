@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.method_seal import assert_one_axis, method_identity
 from protea.core.operations import run_homology_transfer as op
 from protea.infrastructure.orm.base import Base
@@ -131,7 +132,7 @@ def test_every_variant_has_a_code_that_fits_a_short_name(
     payload: dict[str, Any], code: str
 ) -> None:
     p = op.RunHomologyTransferPayload.model_validate({"evaluation_set_id": _WINDOW, **payload})
-    assert op.method_code(p) == code and len(f"{code}-211") <= 64
+    assert op.method_code(p) == code and len(f"{code}-211") <= SHORT_NAME_MAX
 
 
 @pytest.mark.integration

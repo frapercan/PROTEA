@@ -60,8 +60,9 @@ channels it lists among ``curated``, ``phylogenetic``, ``orthology_electronic``,
 them) is the literal arm and every set written before the field, and the recipe arm
 lists the first four, leaving the mirror channel out. A channel set is a method of its
 own, whose code names its channels; a set whose short name (the code and the cut, on
-either frame, at the mark) would pass ADR-D58's 64 characters is refused with the
-payload, before anything runs: four sets of four channels. Whatever the filter, each
+either frame, at the mark) would pass ADR-D58's limit
+(:data:`~protea.core.contracts.short_name.SHORT_NAME_MAX`) is refused with the payload,
+before anything runs, and the limit is set so that none does. Whatever the filter, each
 written term's explanation records the channels of the direct rows that imply it
 (``channel_mask``, one bit per channel in the order of
 ``protea.core.cut_photo.channels.CHANNELS``), and the (protein, term, mask) record of
@@ -103,6 +104,7 @@ from protea.core._evaluation_graph import _bfs_closure, _load_parents_by_go_id
 from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.count_map.inputs import ROOTS
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evaluation import _EXP_CODES
@@ -126,7 +128,6 @@ from protea.infrastructure.orm.models.annotation.annotation_set import Annotatio
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.method.method import SHORT_NAME_MAX
 
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)
@@ -169,8 +170,8 @@ class RunOwnAnnotationsPayload(ProteaPayload, frozen=True):
     ``evidence_channels`` unset, or naming every own channel, is today's rule: every
     channel but the truth and no_data. The channels are kept in the order of
     ``CHANNELS``, so two orders of one list are one method. A set whose method would
-    have a short name longer than ADR-D58's 64 characters is refused here, before
-    anything runs, rather than when the method row is made.
+    have a short name longer than ADR-D58's limit is refused here, before anything runs,
+    rather than when the method row is made; the limit holds every set.
     """
 
     evaluation_set_id: str
