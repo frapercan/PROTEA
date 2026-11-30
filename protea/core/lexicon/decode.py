@@ -11,8 +11,11 @@
 
 Sequences are decoded in batches of padded residues, and each batch in chunks
 whose stored states fit a memory budget, proteins with few states first. A
-protein's result does not depend on its batch or chunk: every kernel runs one
-protein per program.
+protein's cut does not depend on its batch or chunk: every kernel runs one protein
+per program, and the exact passes run the same compiled code whatever the chunk's
+shape (``candidates.chunk_width``), so the budget changes the cut's speed, never its
+bytes. The theme mass sums each theme's counts with atomic additions on the card,
+whose order can still move its last bits.
 """
 
 from __future__ import annotations

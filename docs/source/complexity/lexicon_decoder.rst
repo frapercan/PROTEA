@@ -216,18 +216,33 @@ The cap is also a method bound: a very long protein keeps only its best
 **Determinism.** At a fixed budget and card the cut is byte-identical twice
 (jobs 3872903 and 3872961). Larger batch budgets (1,024, 2,048 and 4,096
 sequences) changed the table's sha256 on all eight pilot slices while every
-segment count stayed equal (job 3872903). The probable cause, not yet verified,
-is that Triton compiles a different variant when an integer argument such as
-``S`` is divisible by 16, so the delete chain's scan adds in another order and
-rare ties flip. The decoder's docstring says a protein's result does not depend
-on its batch; until that is fixed, the budget is part of a cut's identity and is
-recorded in every run record.
+segment count stayed equal (job 3872903), and 120 GB chunks did the same against
+40 GB on six (job 3877419). The cause, measured on the desktop card on 2026-11-30
+with ``lexico-93k``: Triton compiled the forward once per divisibility by 16 of
+its integer arguments, eight of which are multiples of the chunk's width ``S``,
+and the variants laid the 2,048-state tile out with one (odd ``S``), four (other
+even ``S``) or eight (``S`` a multiple of 16) neighbouring states per thread. The
+delete chain's scan adds the delete transitions in the order of that layout: one
+protein of 879 residues and 109,293 states, its tables only widened, kept every
+alpha at odd widths and changed 8.7 to 10.4 million delete alphas by one float32
+step at the others, from the first residue on. Over 300 sequences of the UniRef50
+sample cut under three budgets, 13 best-path scores moved by one or two steps,
+each in a protein whose chunk width changed class, and no segment or column
+moved.
+
+Every chunk's width is now 16 k + 2 (``candidates.chunk_width``) and the stride of
+its longest protein is not specialised, so each pass compiles once, with four
+states per thread: the same 300 sequences write the same bytes under the three
+budgets, and half of them are cut in 79 seconds against 87 before (twice each,
+interleaved). Against the code before, 25 to 28 of the 300 best-path scores move
+by up to four steps and no path does, so a cut finishes with the code it started
+with. The budget stays in every run record.
 
 **Levers.**
 
-- *Larger chunks on the B200* (exact if the bytes hold). The default budget
-  peaked at 43 GB on a card with 179 GiB; chunks of 120 to 150 GB would hold
-  three to four times more of the long proteins (estimate: two to four times
+- *Larger chunks on the B200* (exact: the budget no longer moves the bytes). The
+  default budget peaked at 43 GB on a card with 179 GiB; chunks of 120 to 150 GB
+  would hold three to four times more of the long proteins (estimate: two to four times
   faster in the band). On 2026-11-30 the author decided one B200 job comparing
   40 and 120 GB chunks on pilot and long-sequence shards, and a larger budget
   only for future cuts, if the tables match; the running cuts keep theirs.
@@ -235,8 +250,13 @@ recorded in every run record.
   the forward stores which predecessor won, about half a byte per state and
   residue instead of 12, and the traceback follows the bits: 24 times more
   proteins per chunk. Gated on byte parity with the current kernel.
-- *Pad ``S`` to a multiple of 16*, so the compiled variant, and with it the bytes,
-  no longer depends on the batch.
+- *The width's remainder on the B200* (exact). Any fixed remainder modulo 16
+  keeps the bytes. On the desktop card the four-states-per-thread layout that 2
+  gives is the fastest: one chunk of six proteins of 438 residues took 0.154
+  seconds, against 0.193 with every shape argument unspecialised (one state per
+  thread) and 0.212 at a multiple of 16 (eight). The B200 compiles for another
+  architecture and has not been measured; the planned job could time remainders
+  2 and 0.
 
 The theme mass: forward in the sum semiring and match counts
 ------------------------------------------------------------
