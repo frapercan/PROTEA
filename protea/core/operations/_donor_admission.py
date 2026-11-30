@@ -1,10 +1,12 @@
 """Which annotation rows a donor policy admits: one definition for every reader.
 
 Four readers apply a donor policy to the rows of an annotation set: the reference
-pool's query (``_ReferenceMixin._reference_pool_query``), the build of the
-per-aspect indices and their annotation arrays (``_collect_aspect_annotations``),
-the per-batch donation loader (``_fetch_annotation_chunk``) and the homology
-transfer's donor rows (``_homology_transfer_inputs.donor_rows``). A fifth reads a
+pool's admitted donors (``_batch_op_reference._admitted_donors``), the build of
+the per-aspect indices and their annotation arrays
+(``_aspect_rows.read_admitted_rows``, which an aspect-separated pool built from
+the store reads once for its donors too), the per-batch donation loader
+(``_fetch_annotation_chunk``) and the homology transfer's donor rows
+(``_homology_transfer_inputs.donor_rows``). A fifth reads a
 query's own rows through the run's channels alone: the self prior
 (``_post_knn_pipeline.apply_self_prior``). Each of them admits its rows with
 :func:`_restrict_annotations`, so no two of them can read one policy two ways.
@@ -47,6 +49,24 @@ rows are joined to the admitted keys. A missing reference or with/from is keyed
 as the empty string, which ``evidence_channel_of`` reads alike (the Postgres
 tests pin both the equality of the two predicates and that reading).
 
+A LIST NO REFERENCE CAN REACH BUILDS NO KEYS. The keys add a row to what the
+(code, review state) lookup admits only through a channel the table gives an
+``IEA`` row by its reference class: one of its rows other than ``*``
+(``ChannelSource.channels_by_reference``). A list naming none of them (truth,
+curated, phylogenetic or no data, alone or together) admits exactly the rows
+the lookup admits, so neither the keys nor their join are built: for every
+electronic key the function returns a channel the list does not name, or none.
+
+A WHOLE SET WRITES ITS KEYS ONCE. The pool and the aspect build admit the rows
+of a whole annotation set (``whole_set``). Their admitted electronic keys are
+written once, in a temporary table of the transaction that is analysed before
+the rows are joined to it, so the planner sizes that join by the keys it holds
+and hashes them, instead of sorting every row of the set by its key. The
+transaction's ``work_mem`` is raised to :data:`WHOLE_SET_WORK_MEM`, never
+lowered, for that join, the member join and the distinct donors. A reader of a
+few accessions (a batch's donations, the homology transfer, the self prior)
+classifies its own keys inline, as before.
+
 A DECLARED SET RESTRICTS DONORS, NOT ROWS. ``donor_set_id`` names a set of photo
 members (``declare_photo_member_set``); the pool admits only the proteins it
 lists, by one ``EXISTS`` semi-join on ``query_set_entry`` (unique on the set and
@@ -57,7 +77,7 @@ the pool's neighbours, so the loader needs no second copy of it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
@@ -88,6 +108,7 @@ from protea.infrastructure.orm.models.annotation.protein_go_annotation import Pr
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 
 __all__ = [
+    "WHOLE_SET_WORK_MEM",
     "ChannelSource",
     "admit_channels",
     "admit_donor_set",
@@ -96,7 +117,17 @@ __all__ = [
     "donor_set_refusal",
     "materialise_accessions",
     "positive_rows",
+    "read_channels_by_reference",
+    "write_accessions",
 ]
+
+#: The ``work_mem`` a whole set's admission raises its transaction to (never lowers).
+#: The admitted electronic keys, the photo's members and the distinct donors are each
+#: hashed, and at the store's 16MB (``docker-compose.yml``, ``deploy/dev/quadlet``) the
+#: planner sorts the set's rows instead. These statements write a temporary table or
+#: stream through a cursor, so none runs in parallel, and each hash node of the one
+#: backend takes at most this times ``hash_mem_multiplier`` (2 by default).
+WHOLE_SET_WORK_MEM = "128MB"
 
 
 def positive_rows() -> Any:
@@ -114,10 +145,15 @@ class ChannelSource(NamedTuple):
 
     Where the channels of the set's rows are read: the photo's members say
     whether each protein was reviewed at the cut.
+
+    ``channels_by_reference`` are the channels the table gives an ``IEA`` row by
+    its reference class (:func:`read_channels_by_reference`); None when they were
+    not read, which builds the electronic keys whatever the list names.
     """
 
     photo_id: uuid.UUID
     table_sha256: str
+    channels_by_reference: frozenset[str] | None = None
 
 
 def _photo_id(value: Any) -> uuid.UUID | None:
@@ -174,7 +210,27 @@ def channels_of_the_cut(
             f"set {annotation_set_id} was loaded by no cut photo: a channel is read at a "
             "photo's cut, with the channel table it was classified with"
         )
-    return source
+    by_reference = read_channels_by_reference(session, source.table_sha256)
+    return source._replace(channels_by_reference=by_reference)
+
+
+def read_channels_by_reference(session: Session, table_sha256: str) -> frozenset[str]:
+    """The channels the table ``table_sha256`` gives an ``IEA`` row by its reference class.
+
+    Its ``IEA`` rows other than ``*``: the only channels an electronic key can add
+    to what the (code, review state) lookup admits. A version of the table is
+    written once and never changed, so this is a fact of the photo, not of the run.
+    """
+    found = session.execute(
+        select(EvidenceChannel.channel)
+        .where(
+            EvidenceChannel.table_sha256 == table_sha256,
+            EvidenceChannel.evidence_code == AUTOMATIC_CODE,
+            EvidenceChannel.reference_class != ANY_REFERENCE,
+        )
+        .distinct()
+    ).scalars()
+    return frozenset(str(channel) for channel in found)
 
 
 def _key(field: Any) -> Any:
@@ -186,7 +242,8 @@ def _admitted_electronic_keys(rows: Any, channels: list[str], table_sha256: str)
     """The (reference, with/from, review state) keys of the ``IEA`` rows of ``rows`` that are admitted.
 
     Each distinct key of the rows read is classified once per review state with
-    the photo's table, rather than once per row.
+    the photo's table, rather than once per row. A ``SELECT``: inlined as a
+    subquery, or written once (:func:`_written_electronic_keys`).
     """
     keys = (
         rows.with_entities(
@@ -205,17 +262,77 @@ def _admitted_electronic_keys(rows: Any, channels: list[str], table_sha256: str)
         select(keys.c.db_reference, keys.c.with_from, review.c.reviewed)
         .select_from(keys.join(review, true()))
         .where(channel.in_(channels))
-        .subquery("admitted_electronic_keys")
     )
 
 
-def admit_channels(rows: Any, channels: Sequence[str], source: ChannelSource | None) -> Any:
+def _temporary_table(prefix: str, *columns: Column[Any]) -> Table:
+    """A temporary table named ``prefix`` and a fresh suffix, dropped when the transaction ends."""
+    return Table(
+        f"{prefix}_{uuid.uuid4().hex}",
+        MetaData(),
+        *columns,
+        prefixes=["TEMPORARY"],
+        postgresql_on_commit="DROP",
+    )
+
+
+def _written_electronic_keys(rows: Any, channels: list[str], table_sha256: str) -> Table:
+    """The admitted electronic keys of ``rows``, written once in an analysed temporary table.
+
+    No index: the rows are hashed against it, and the analysis gives the planner
+    its true size, which the inline subquery's estimate does not.
+    """
+    session = rows.session
+    table = _temporary_table(
+        "admitted_electronic_keys",
+        Column("db_reference", String, nullable=False),
+        Column("with_from", String, nullable=False),
+        Column("reviewed", Boolean, nullable=False),
+    )
+    table.create(session.connection())
+    session.execute(
+        insert(table).from_select(
+            ["db_reference", "with_from", "reviewed"],
+            _admitted_electronic_keys(rows, channels, table_sha256),
+        )
+    )
+    session.execute(text(f"ANALYZE {table.name}"))
+    return table
+
+
+def _raise_work_mem(session: Session) -> None:
+    """``SET LOCAL work_mem`` to :data:`WHOLE_SET_WORK_MEM` unless it is already higher."""
+    session.execute(
+        text(
+            "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem')) "
+            "< pg_size_bytes(:least) THEN :least ELSE current_setting('work_mem') END, true)"
+        ),
+        {"least": WHOLE_SET_WORK_MEM},
+    )
+
+
+def _a_reference_can_admit(listed: list[str], source: ChannelSource) -> bool:
+    """Whether an electronic key can admit a row the (code, review state) lookup does not.
+
+    True when the table's channels by reference were not read, so the keys are
+    built whenever it is not known that they add nothing.
+    """
+    by_reference = source.channels_by_reference
+    return by_reference is None or not by_reference.isdisjoint(listed)
+
+
+def admit_channels(
+    rows: Any, channels: Sequence[str], source: ChannelSource | None, *, whole_set: bool = False
+) -> Any:
     """Narrow ``rows`` (a query over ``protein_go_annotation``) to the listed channels.
 
     Joins the photo's member row of each annotated protein, one per accession by
     the member table's key, for the review state the channel depends on. A code
     with a ``*`` row is admitted by its (code, review state) pair; an ``IEA`` row
-    by its key among the admitted electronic keys.
+    by its key among the admitted electronic keys, which are built only when a
+    listed channel can come from a reference. ``whole_set`` writes those keys
+    once and raises ``work_mem`` (the module says why); it executes statements
+    as the query is built, on the session of ``rows``.
 
     :raises ValueError: when no photo was resolved for the rows. A caller that
         forgets to resolve it is refused here instead of reading every channel.
@@ -226,7 +343,8 @@ def admit_channels(rows: Any, channels: Sequence[str], source: ChannelSource | N
             "photo was resolved for the rows it restricts"
         )
     listed = list(channels)
-    electronic = _admitted_electronic_keys(rows, listed, source.table_sha256)
+    if whole_set:
+        _raise_work_mem(rows.session)
     member = aliased(CutPhotoMember, name="channel_member")
     by_code = tuple_(ProteinGOAnnotation.evidence_code, member.superset).in_(
         select(EvidenceChannel.evidence_code, EvidenceChannel.reviewed).where(
@@ -235,29 +353,39 @@ def admit_channels(rows: Any, channels: Sequence[str], source: ChannelSource | N
             EvidenceChannel.channel.in_(listed),
         )
     )
-    return (
-        rows.join(
-            member,
-            and_(
-                member.photo_id == source.photo_id,
-                member.accession == ProteinGOAnnotation.protein_accession,
-            ),
-        )
-        .outerjoin(
-            electronic,
-            and_(
-                ProteinGOAnnotation.evidence_code == AUTOMATIC_CODE,
-                electronic.c.db_reference == _key(ProteinGOAnnotation.db_reference),
-                electronic.c.with_from == _key(ProteinGOAnnotation.with_from),
-                electronic.c.reviewed == member.superset,
-            ),
-        )
-        .filter(or_(by_code, electronic.c.reviewed.is_not(None)))
+    on_the_member = rows.join(
+        member,
+        and_(
+            member.photo_id == source.photo_id,
+            member.accession == ProteinGOAnnotation.protein_accession,
+        ),
     )
+    if not _a_reference_can_admit(listed, source):
+        return on_the_member.filter(by_code)
+    electronic = (
+        _written_electronic_keys(rows, listed, source.table_sha256)
+        if whole_set
+        else _admitted_electronic_keys(rows, listed, source.table_sha256).subquery(
+            "admitted_electronic_keys"
+        )
+    )
+    return on_the_member.outerjoin(
+        electronic,
+        and_(
+            ProteinGOAnnotation.evidence_code == AUTOMATIC_CODE,
+            electronic.c.db_reference == _key(ProteinGOAnnotation.db_reference),
+            electronic.c.with_from == _key(ProteinGOAnnotation.with_from),
+            electronic.c.reviewed == member.superset,
+        ),
+    ).filter(or_(by_code, electronic.c.reviewed.is_not(None)))
 
 
 def _restrict_annotations(
-    annotations: Any, donor_policy: Any, channels_at: ChannelSource | None = None
+    annotations: Any,
+    donor_policy: Any,
+    channels_at: ChannelSource | None = None,
+    *,
+    whole_set: bool = False,
 ) -> Any:
     """The rows of ``annotations`` the policy admits: every reader's one row admission.
 
@@ -266,6 +394,7 @@ def _restrict_annotations(
     the evidence channels; combined, all apply. ``channels_at`` is where the
     channels are read (:func:`channels_of_the_cut`), and a policy naming channels
     without it is refused, so a reader cannot drop the channels silently.
+    ``whole_set`` says the rows are a whole annotation set's (:func:`admit_channels`).
     """
     annotations = annotations.filter(positive_rows())
     if donor_policy is None:
@@ -285,7 +414,7 @@ def _restrict_annotations(
 
     channels = getattr(donor_policy, "evidence_channels", None)
     if channels:
-        annotations = admit_channels(annotations, channels, channels_at)
+        annotations = admit_channels(annotations, channels, channels_at, whole_set=whole_set)
     return annotations
 
 
@@ -330,6 +459,15 @@ def donor_set_refusal(session: Session, donor_set_id: str, photo_id: uuid.UUID) 
     return None
 
 
+def _admitted_donors(session: Session) -> Table:
+    """The empty temporary table of a pool's admitted donors, one row per accession."""
+    table = _temporary_table(
+        "admitted_donors", Column("protein_accession", String, primary_key=True)
+    )
+    table.create(session.connection())
+    return table
+
+
 def materialise_accessions(session: Session, accessions: Any) -> Table:
     """The distinct accessions ``accessions`` selects, written once in a temporary table.
 
@@ -338,16 +476,27 @@ def materialise_accessions(session: Session, accessions: Any) -> Table:
     runs once, here. The table is analysed, so the planner knows its
     size, and lives as long as the session's transaction (``ON COMMIT DROP``).
     """
-    table = Table(
-        f"admitted_donors_{uuid.uuid4().hex}",
-        MetaData(),
-        Column("protein_accession", String, primary_key=True),
-        prefixes=["TEMPORARY"],
-        postgresql_on_commit="DROP",
-    )
-    table.create(session.connection())
+    table = _admitted_donors(session)
     session.execute(
         insert(table).from_select(["protein_accession"], accessions.distinct().statement)
     )
+    session.execute(text(f"ANALYZE {table.name}"))
+    return table
+
+
+def write_accessions(session: Session, accessions: Iterable[str]) -> Table:
+    """``accessions`` (distinct) written in the table :func:`materialise_accessions` writes.
+
+    For a build that has read its admitted rows already, so the admission is not
+    run again to name the donors: the aspect-separated pool reads its rows once
+    for its donors and its aspects (``predict_go_terms._aspect_rows``). One
+    ``COPY``, then the same analysis.
+    """
+    table = _admitted_donors(session)
+    raw = session.connection().connection.driver_connection
+    with raw.cursor() as cursor:
+        with cursor.copy(f"COPY {table.name} (protein_accession) FROM STDIN") as copy:
+            for accession in accessions:
+                copy.write_row((accession,))
     session.execute(text(f"ANALYZE {table.name}"))
     return table
