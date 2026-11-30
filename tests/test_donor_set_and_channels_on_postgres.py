@@ -892,7 +892,7 @@ def _aspect_predictions(
         payload=_batch(photo, config, policy, aspect_separated_knn=True),
     )
     with _identities([*_EVERY_KEY_MEMBERS, *queries]):
-        predictions, _n, _g, _f = PredictGOTermsBatchOperation()._run_aspect_separated_knn(
+        predictions, _n, _g, _f, _h = PredictGOTermsBatchOperation()._run_aspect_separated_knn(
             session, ctx
         )
     return sorted(predictions, key=lambda row: sorted((k, str(v)) for k, v in row.items()))

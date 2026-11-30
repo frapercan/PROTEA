@@ -394,10 +394,12 @@ def run_aspect_separated_knn(
     dict[str, list[list[tuple[str, float]]]],
     dict[str, dict[str, list[dict[str, Any]]]],
     dict[tuple[str, str], dict[str, Any]],
+    tuple[dict[str, Any], ...],
 ]:
     """Delegate aspect-separated KNN + vote tally to ``pipeline.predict``
     (``aspect_separated=True``). Returns the legacy 4-tuple shape v6 /
-    ancestor / reranker consumers still expect. See F2C.5b notes."""
+    ancestor / reranker consumers still expect, then every neighbour the
+    tally walked, which the batch records. See F2C.5b notes."""
     neighbors_by_aspect, inputs = _build_aspect_adapter_inputs(op, session, ctx)
     result = call_pipeline_predict_aspect_separated(
         inputs,
@@ -408,6 +410,7 @@ def run_aspect_separated_knn(
         result.neighbors_by_aspect,
         result.go_map_by_aspect,
         result.pair_features,
+        result.neighbourhoods,
     )
 
 
@@ -431,6 +434,7 @@ def run_aspect_separated_path(
         neighbors_by_aspect,
         go_map_by_aspect,
         pair_features,
+        neighbourhoods,
     ) = op._run_aspect_separated_knn(
         session,
         AspectSeparatedKnnContext(
@@ -449,7 +453,12 @@ def run_aspect_separated_path(
             "go_map_by_aspect": go_map_by_aspect,
             "pair_features": pair_features,
         }
-    return _KnnResult(prediction_dicts=prediction_dicts, v6_ctx=v6_ctx, query_batch=query_batch)
+    return _KnnResult(
+        prediction_dicts=prediction_dicts,
+        v6_ctx=v6_ctx,
+        query_batch=query_batch,
+        neighbourhoods=neighbourhoods,
+    )
 
 
 # Re-export ``call_pipeline_predict_aspect_separated`` so the batch op's
