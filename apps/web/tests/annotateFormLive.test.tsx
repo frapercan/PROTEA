@@ -29,11 +29,16 @@ const mocks = vi.hoisted(() => ({
   annotateProteins: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/en/annotate",
+}));
 
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
-  useTranslations: () => (key: string) => key,
+  // The form renders rich text (the consent line under the button), so the
+  // stand-in answers `t.rich` with the key too.
+  useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }),
 }));
 
 vi.mock("next/link", () => ({

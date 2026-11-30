@@ -15,6 +15,9 @@ ADR-D64: Methods are fitted inside the platform, selected on 211->227 and decide
              evaluation contract and the weights rule), ADR-D54 (the weights
              registry), ADR-D55 (evaluated explorations), ADR-D61 (the strata's
              homology table), ADR-D62 (a file stage on the cluster)
+:Note: 2026-11-30, the window role this record calls open is named
+       ``held_out_test`` (PROTEA #1333); this record keeps its original
+       wording.
 
 Context: the contract exists, the fitting does not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

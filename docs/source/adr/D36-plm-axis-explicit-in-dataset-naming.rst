@@ -1,7 +1,10 @@
 ADR-D36: PLM axis explicit in dataset naming
 ============================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted; it names the laboratory's
+         bench-v1 reranker datasets, whose boosters were fitted on labels
+         after the 211 cut, and no method of the literature ladder is
+         built from them.
 :Date: 2026-05-20
 
 Context

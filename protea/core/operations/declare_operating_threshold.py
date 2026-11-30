@@ -99,7 +99,12 @@ class DeclareOperatingThresholdPayload(ProteaPayload, frozen=True):
 
 
 def _refuse_unpoolable(reads: list[ResultRead]) -> None:
-    """Refuse a percentile reading, a non-fitting window, a window twice, or two grids."""
+    """Refuse a percentile reading, a test, a non-fitting window, a window twice, or two grids.
+
+    A result whose leakage role is ``test`` (ADR-D40) is a report-once measurement,
+    and every result on the held-out test is one: a threshold is a fit, and it is
+    never fitted on a test, whatever window the result is on.
+    """
     windows = [str(read.window.id) for read in reads]
     if len(set(windows)) != len(windows):
         raise OperatingPointRefused(
@@ -113,6 +118,11 @@ def _refuse_unpoolable(reads: list[ResultRead]) -> None:
                 f"evaluation result {read.result_id} read its scores as {reading!r}; a threshold "
                 "on that scale is relative to each arm and window and travels nowhere. Declare "
                 "it on raw evaluations (a transport diagnostic) or by the reading's own fit"
+            )
+        if read.result.leakage_role == "test":
+            raise OperatingPointRefused(
+                f"evaluation result {read.result_id} carries the leakage role 'test', a "
+                "report-once measurement; a threshold is a fit, and nothing is fitted on a test"
             )
         if read.window.window_role != FITTING_ROLE:
             raise OperatingPointRefused(

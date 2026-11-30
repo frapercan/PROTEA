@@ -183,7 +183,8 @@ class ComparePairedPanelsPayload(ProteaPayload, frozen=True):
                 "the rung of the literature ladder this comparison belongs to, declared before "
                 "the read: the rung, the role (what the comparison answers), its label, the stack "
                 "version where the rung reads one and, for a choice's confirmation, the job of the "
-                "pick. Recorded with the job; it changes nothing the comparison computes."
+                "pick. Recorded with the job; it changes nothing the comparison computes. A role "
+                "that decides (an adoption role) refuses a result whose leakage role is 'test'."
             ),
         ),
     ]

@@ -1,121 +1,137 @@
-Measuring Performance
-======================
+Measuring cost
+==============
 
-This page describes how to profile PROTEA operations. It covers two
-lightweight tools (scalene, pyinstrument) and the structured event log
-that PROTEA writes to its database.
+Every number in this chapter can be measured again from records the platform
+already writes. This page says where those records are and how to read them,
+and how to profile a worker when the records are not enough.
 
-.. rubric:: PROTEA's built-in timing: JobEvent
+.. contents:: On this page
+   :local:
+   :depth: 1
 
-Every ``Operation.execute`` call emits structured events via the ``emit``
-callback. Timing information is available from the DB without any extra
-tooling:
+Job events
+----------
+
+Every job writes events to the ``job_event`` table: ``ts`` (stamped by Postgres
+when the event is written, not by the emitting process), ``level``, ``event``,
+``message`` and ``fields`` (JSON). A job starts with ``job.started`` (host,
+Python, worker, code revision) and ``provenance.libraries`` (the versions it
+ran with), then writes one event per phase. The time between two consecutive
+events is the duration of the phase between them.
 
 .. code-block:: sql
 
-   SELECT event, created_at,
-          payload->>'elapsed_s' AS elapsed_s
-   FROM   job_events
-   WHERE  job_id = '<your-job-uuid>'
-   ORDER  BY created_at;
+   SELECT ts, event, fields
+   FROM   job_event
+   WHERE  job_id = '<job uuid>'
+   ORDER  BY ts;
 
-The ``export_research_dataset`` operation emits events with the
-``export_research_dataset.*`` prefix (e.g.,
-``export_research_dataset.knn_done``,
-``export_research_dataset.alignment_done``) so each sub-step can be
-timed from the event log alone.
+The same list is served by ``GET /v1/jobs/{job_id}/events``. Phase events used
+in this chapter:
 
-.. rubric:: Profiling a single job run
+- ``run_cafa_evaluation``: ``computing_delta``, ``start``, ``writing_predictions``,
+  ``score_scale``, ``evaluating`` and ``setting_done`` per setting,
+  ``artifacts_uploaded``;
+- ``run_homology_transfer``: ``inputs`` (hits and targets gathered) and ``done``;
+- ``compare_paired_panels``: ``start`` (resamples), one ``pairing`` and one
+  ``panel`` per cell, and the Monte Carlo error in the job's result.
 
-PROTEA has no single-job CLI runner. Jobs are dispatched to a queue and a
-worker consumes them, so to profile one operation end-to-end you enqueue
-exactly one job and run the worker for its queue under a profiler.
+A prediction batch reports only its total (queries, predictions, elapsed
+seconds); its phases are read from the worker's journal.
 
-**1. Dispatch one job.** ``POST /jobs`` with the operation name, its queue,
-and the operation-specific payload. This is the only supported dispatch path;
-do not poke other endpoints by hand. For example, to profile an
-``export_research_dataset`` run:
+Worker journals
+---------------
 
-.. code-block:: json
+Each development worker is a systemd unit that logs JSON lines:
 
-   {
-     "operation": "export_research_dataset",
-     "queue_name": "protea.training",
-     "payload": {"...": "operation-specific; see architecture/operations"}
-   }
+.. code-block:: bash
 
-The response is ``{"id": "<job-uuid>", "status": "queued"}``.
+   journalctl --user -u 'protea-dev-worker@protea.predictions.batch' \
+       --since '2026-11-29 16:30' -o cat
 
-**2. Profile the worker that consumes it.** ``scalene`` is the bundled
-profiler (line-level CPU + GPU + memory). Point it at ``scripts/worker.py``
-on the same queue; the worker claims the one queued job, runs it, then idles:
+- The prediction batch worker logs ``loading_reference``,
+  ``load_references_done`` (with the donors and whether the pool came from the
+  bank shards or the disk cache), ``per_aspect_all_done`` and each batch's done
+  line: the pool, aspect and batch times of :doc:`retrieval` come from these.
+- The evaluations worker carries the evaluator's own lines: ``obo parsed``,
+  ``ground truth parsed``, ``pred_parser propagated`` per aspect and
+  ``compute_metrics`` with the kernel's time.
+- The consumer's ``Job finished`` line gives the time a job held the worker,
+  rounded up by the job pump's 5 s cycle.
 
-.. parsed-literal::
+Cluster stage records
+---------------------
 
-   poetry run scalene `--cpu` `--gpu` `--memory` \\
-       scripts/worker.py `--queue` protea.training
+A file stage on the cluster writes, next to its outputs:
 
-Once the job reaches ``SUCCEEDED`` (poll ``GET /jobs/{job_id}`` or read the
-JobEvent log above), stop the worker with ``Ctrl+C``. It logs
-``Worker stopped.`` and exits cleanly, so scalene writes its HTML report to
-the current directory. Because the worker is a continuous consumer, the
-profile also captures the idle wait on the AMQP socket between messages; that
-time sits inside the consumer's blocking read and is easy to discount.
+- **a shard record** per shard: ``shard``, ``rows``, ``seconds``, ``sha256``,
+  ``run``;
+- **a run record** per job: ``budget``, ``environment`` (card, host and
+  software versions), ``range``, ``shards_done``, ``shards_left``,
+  ``stopped_for_time`` and ``seconds``;
+- **a pilot record**: the measured slices (sequences, residues, mean length,
+  seconds, rates) and the projection (hours, seconds per shard, ranges);
+- **a manifest**: the shards' sha256 and the bank's identity.
 
-The PERF.1 slice will publish pre-computed flamegraphs from the FARM-EXP.13
-run under ``docs/perf/`` once that slice lands.
+A rate by length, as in :doc:`lexicon_decoder`, is the shard records joined with
+the population's ``shards.json`` (each shard's residues and rows): the mean
+length is residues over rows, and the rate is the band's residues over its
+seconds. The cluster's accounting gives each job's state, exit code and
+elapsed time:
 
-.. rubric:: cProfile + pstats (function-level, standard library)
+.. code-block:: bash
 
-For a function-level view without any extra dependency, wrap the same worker
-with the standard-library ``cProfile`` and inspect the dump with ``pstats``:
+   sacct -X -n -P -j <job ids> --format=JobID,State,ExitCode,ElapsedRaw
 
-.. parsed-literal::
+Each job log ends with a ``peak memory`` line for the host side.
 
-   poetry run python -m cProfile -o /tmp/protea.prof \\
-       scripts/worker.py `--queue` protea.training
-   poetry run python -m pstats /tmp/protea.prof
+Memory
+------
 
-The ``cProfile`` output file is written when the interpreter exits, which the
-clean ``Ctrl+C`` shutdown above triggers.
+Every development worker has a memory ceiling with no swap, so a job that does
+not fit fails at once and says so. A unit's current and peak memory:
 
-.. rubric:: Known gap: no single-job CLI
+.. code-block:: bash
 
-The queue-plus-worker recipe profiles the whole worker process, not one job
-in isolation, so it also samples the consumer's idle wait. A thin CLI that
-runs a single job by id and exits would be cleaner, especially for
-call-stack profilers that report only on process exit. PROTEA once shipped
-``scripts/run_one_job.py`` for exactly this, but it was removed (commit
-``80ed10e``) once it drifted out of step with the queue-driven worker. The
-internal entry point still exists as ``BaseWorker.handle_job(job_id)`` in
-``protea/workers/base_worker.py`` (it claims a QUEUED job, runs its operation,
-and records the terminal transition), but nothing exposes it on the command
-line today. Until a supported wrapper lands, profile the continuous worker as
-above, or read per-step timings straight from the JobEvent log at the top of
-this page, which needs no profiler at all.
+   systemctl --user show protea-dev-worker@protea.evaluations \
+       -p MemoryCurrent -p MemoryPeak -p MemoryMax
 
-.. rubric:: Interpreting hot paths
+The toy ladder's driver also samples the worker's memory while each job runs
+and keeps the samples, and the peak, in its state file.
 
-Based on FARM-EXP.13 measurements, the typical cost breakdown for a
-single ``export_research_dataset`` cell is:
+Profiles
+--------
 
-- GPU embedding pass: 70-90% of wall clock (PLM-dependent)
-- Pairwise alignment: 5-20% (cold cache); under 1% (warm cache, PR #421)
-- KNN search: 3-8%
-- DB queries + parquet IO: under 2%
+**On a cluster card.** The cut was profiled by running the decoder on one pilot
+slice under ``torch.profiler`` and recording the plain and profiled wall times,
+the kernel time and its share, and the top operations by card and by host time
+(record ``profile-shard-516.json``, :doc:`lexicon_decoder`). Batch budgets were
+measured by cutting the same eight pilot slices under each budget and recording
+the rate, the card's peak memory and each table's sha256, so a speed-up that
+changes bytes is seen at once.
 
-If alignment dominates even on a warm cache, verify that
-``PROTEA_PAIR_FEATURE_WORKERS`` is set and that
-``PROTEA_ALIGN_CACHE_DIR`` points to a writable directory.
+**A worker on the development node.** The optional profiling group installs
+``scalene`` and ``py-spy``:
 
-.. rubric:: Forward reference: PERF.1 flamegraphs
+.. code-block:: bash
 
-The upcoming PERF.1 slice will publish scalene HTML reports for each of
-the 24 FARM-EXP.13 cells under ``docs/perf/``. This page will be
-updated with direct links once that slice ships.
+   poetry install --with profiling
+   # dispatch exactly one job to the queue, then profile its worker:
+   poetry run scalene --cpu --gpu --memory scripts/worker.py --queue protea.training
+   # or sample a running worker without stopping it:
+   py-spy record --pid <worker pid>
 
-.. rubric:: Cross-reference
+The worker is a continuous consumer, so a profile also contains its idle wait on
+the queue; stop it with Ctrl+C once the job has finished. There is no
+command-line runner for a single job; ``BaseWorker.handle_job(job_id)`` in
+``protea/workers/base_worker.py`` is the internal entry point.
 
-Thesis Ch. 5.6 summarises the profiling methodology and reproduces the
-top-line measurements used to motivate the process-pool + cache design
-in PR #421.
+Rules for a number in this chapter
+----------------------------------
+
+- Name the record it was read from, with its job, revision or date.
+- Mark anything derived from code, arithmetic or generated data as inferred or
+  as an estimate.
+- Say the units: GB is 10\ :sup:`9` bytes, GiB 2\ :sup:`30`; a rate in residues
+  per second counts the residues of the sequences read.
+- When a number changes as a run progresses, give the time it was read.

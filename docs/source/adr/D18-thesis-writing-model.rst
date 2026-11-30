@@ -1,7 +1,8 @@
 ADR-D18: Thesis writing model
 ==============================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted; it tied thesis drafts to
+         the phases of plan revision 3, which have closed.
 :Date: 2026-05-05
 :Phase: F-THESIS (sustained from F0)
 

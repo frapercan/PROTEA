@@ -1,7 +1,10 @@
 ADR-D55: Evaluated explorations, one unit for a hypothesis, its rules, its arms, its report and its review
 =========================================================================================================
 
-:Status: Accepted in principle by the author on 2026-11-04 (the lab's decision D27); the details are open for review
+:Status: Accepted (2026-11-30). It was accepted in principle by the author on
+         2026-11-04 (the lab's decision D27), with the details open for
+         review. Its tables and moves are in ``develop``, ADR-D64 and
+         ADR-D67 build on it, and its open points are listed at the end.
 :Date: 2026-11-04
 :Author: Francisco Miguel Pérez Canales
 :Phase: platform consolidation (the lab's research enters the platform)
