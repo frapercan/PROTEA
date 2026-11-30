@@ -29,7 +29,7 @@ most 300,000 padded residues and 512 sequences, then for each batch:
 1. the **candidate filter** scores every (protein, theme) pair and keeps, per
    protein, the themes worth a state budget;
 2. the proteins are split into **chunks** whose stored states fit a memory
-   budget (40 GB for the cut, 24 GB for the mass), fewest states first;
+   budget (120 GB for the cut, 24 GB for the mass), fewest states first;
 3. one **Triton program per protein** runs the dynamic programming of the chunk;
 4. the host reads the results back and writes the segments or the shares.
 
@@ -124,9 +124,10 @@ the cost is about ``O(L^2)`` per protein until the per-protein cap binds:
 
 Above roughly 1,600 to 2,200 residues (inferred from the states per residue),
 every protein costs the same 5e8 state-steps. Memory is ``12 x L x S`` bytes of
-stored alphas per protein, at most 6 GB at the cap, so a 40 GB chunk holds only
-six such proteins. With one program per protein, a chunk of six proteins keeps
-six of the B200's streaming multiprocessors busy out of about 150.
+stored alphas per protein, at most 6 GB at the cap, so a 120 GB chunk holds
+twenty such proteins (a 40 GB one held six). With one program per protein, a
+chunk of twenty proteins keeps twenty of the B200's streaming multiprocessors busy
+out of about 150.
 
 **Measured.** The cut of the UniRef50 2022_03 sample with ``lexico-93k``
 (53,625,855 sequences, 15,195,930,036 residues in 1,808 shards; B200; code
@@ -235,17 +236,21 @@ its longest protein is not specialised, so each pass compiles once, with four
 states per thread: the same 300 sequences write the same bytes under the three
 budgets, and half of them are cut in 79 seconds against 87 before (twice each,
 interleaved). Against the code before, 25 to 28 of the 300 best-path scores move
-by up to four steps and no path does, so a cut finishes with the code it started
-with. The budget stays in every run record.
+by up to four steps and no path does; on the B200, one trough slice of 1,117
+sequences lost two of its 10,651 segments (job 3882907 against job 3877419). So a
+cut finishes with the code it started with, and the budget stays in every run
+record. On the B200 (job 3882907, code ``da5c1d7``) the six trough slices of job
+3877419 wrote the same tables at 40 and 120 GB.
 
 **Levers.**
 
-- *Larger chunks on the B200* (exact: the budget no longer moves the bytes). The
-  default budget peaked at 43 GB on a card with 179 GiB; chunks of 120 to 150 GB
-  would hold three to four times more of the long proteins (estimate: two to four times
-  faster in the band). On 2026-11-30 the author decided one B200 job comparing
-  40 and 120 GB chunks on pilot and long-sequence shards, and a larger budget
-  only for future cuts, if the tables match; the running cuts keep theirs.
+- *Larger chunks on the B200* (done, exact). The budget of 40 GB peaked at 43 GB
+  on a card with 179 GiB. On 2026-11-30 the author decided a larger budget for
+  future cuts if one B200 job found the same tables, and job 3882907 did: the six
+  trough slices took 291 seconds at 120 GB against 585 at 40 (39,809 residues per
+  second against 19,819; 1.02 and 1.04 times faster at 241 and 438 residues, 1.87
+  to 2.23 at 1,201 to 3,254; 125 GB at the peak). The cut's default is 120 GB; the
+  running cuts keep theirs.
 - *Decision bits instead of stored alphas* (exact if the tie rules are kept):
   the forward stores which predecessor won, about half a byte per state and
   residue instead of 12, and the traceback follows the bits: 24 times more
@@ -254,9 +259,10 @@ with. The budget stays in every run record.
   keeps the bytes. On the desktop card the four-states-per-thread layout that 2
   gives is the fastest: one chunk of six proteins of 438 residues took 0.154
   seconds, against 0.193 with every shape argument unspecialised (one state per
-  thread) and 0.212 at a multiple of 16 (eight). The B200 compiles for another
-  architecture and has not been measured; the planned job could time remainders
-  2 and 0.
+  thread) and 0.212 at a multiple of 16 (eight). On the B200 the remainder 2 cut
+  the six trough slices 5 % faster at 40 GB and 6 % at 120 than the code before
+  (584.5 and 291.0 seconds against 614.2 and 308.2, jobs 3882907 and 3877419); the
+  remainder 0 was not timed there.
 
 The theme mass: forward in the sum semiring and match counts
 ------------------------------------------------------------

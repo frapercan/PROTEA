@@ -47,7 +47,10 @@ class Budget:
     chunk_gb: float = 24.0
 
 
-CUT_BUDGET = Budget(states_per_residue=1e6, chunk_gb=40.0)
+#: The cut's chunks hold up to 120 GB of stored states, for a B200's 179 GiB: on the six
+#: trough slices of the UniRef50 sample, twice the 40 GB rate with the same bytes (job
+#: 3882907). A cut keeps the budget and the code it started with.
+CUT_BUDGET = Budget(states_per_residue=1e6, chunk_gb=120.0)
 MASS_BUDGET = Budget(states_per_residue=4.0, chunk_gb=24.0)
 
 
