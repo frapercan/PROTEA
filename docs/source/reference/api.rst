@@ -708,11 +708,12 @@ Endpoints summary
      - Download evaluation metrics as TSV.
    * - ``GET``
      - ``/annotations/evaluation-sets/{id}/results/{rid}/artifacts.zip``
-     - Download all cafaeval artifacts as a zip.
+     - Download every file the result recorded as a zip, built on demand: a file the
+       store does not hold is rebuilt and refused (``409``) when its sha256 differs.
    * - ``GET``
      - ``/annotations/evaluation-sets/{id}/results/{rid}/artifacts/{path}``
      - Download one file the result recorded, with the sha256 it recorded for it in
-       ``X-Recorded-SHA256``.
+       ``X-Recorded-SHA256``; a file the store does not hold is rebuilt, as for the zip.
    * - ``DELETE``
      - ``/annotations/evaluation-sets/{id}/results/{rid}``
      - Delete an evaluation result.

@@ -188,7 +188,7 @@ def _training_record() -> dict:
         "corpus": {"source": "photo-members"},
         "members": {"md5s": 2_048_865, "sha256": "b" * 64},
         "lexicon": {"name": "lexico-93k"},
-        "plan": {"plan_minutes": 55.0, "max_segments": 64},
+        "plan": {"plan_steps": 20_000, "max_segments": 64},
         "initial_encoder": {"file": "initial-encoder.npz", "sha256": "e" * 64},
     }
 
@@ -216,7 +216,7 @@ def test_the_description_names_the_corpus_and_a_fine_tunes_start() -> None:
     members = own_encoder.configuration("c" * 64, _training_record())["description"]
     assert (
         "trained on the lexicon lexico-93k's cut of 2,048,865 member sequences "
-        f"(list sha256 {'b' * 64}) for a 55-minute plan" in members
+        f"(list sha256 {'b' * 64}) for a 20,000-step plan" in members
     )
     pretrained = own_encoder.configuration("d" * 64, _pretraining_record())["description"]
     assert (

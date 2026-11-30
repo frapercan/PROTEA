@@ -17,21 +17,25 @@ No label is read at all. A run may start from a complete pretrained encoder
 (``initial_encoder``: its folder's last state, which must be the state that wrote
 its ``encoder.npz``) and is then a fine-tune, whose weights get a configuration of
 their own. The run is the laboratory's (``jepa_lexico.py train --arm tramos``),
-ported:
+ported, with its schedules on steps (``protea.core.own_encoder.steps``):
 
 - proteins with one segment do not train;
 - each step draws proteins uniformly from the pool until ``tokens_per_batch / 8``
   tokens, from a generator seeded by (seed, step), so a resumed run draws the same
-  batches;
+  batches; ``draw_workers`` worker processes draw the coming steps while the card
+  trains (with none, the training process draws each step: the same batches);
 - AdamW (betas 0.9 and 0.95, weight decay 0.05), the learning rate rising over the
-  first 3 % of the planned time and falling by a cosine to 1 % of its peak, the
+  first 3 % of the planned steps and falling by a cosine to 1 % of its peak, the
   gradient clipped at norm 1; the target encoder's momentum rises from 0.996 to 1
-  over the plan;
-- the plan is in minutes of training (the steps' own time), declared by the first
-  job and kept by every job that resumes it; the held-out loss is written every
-  ``eval_minutes``, the state every ``SAVE_SECONDS`` and when a job ends: its plan
-  spent, its minutes run out, or a SIGTERM (the cluster's time limit, or a cancel),
-  after which it stops at the next step.
+  over the plan. Both are functions of the step alone, so the weights of every step
+  are regenerated from the record (the laboratory ran them on the seconds its steps
+  had taken, which no record can replay);
+- the plan is in steps (``plan_steps``), declared by the first job and kept, with
+  every setting that decides the weights, by every job that resumes it; a job's
+  minutes only limit it. The held-out loss is written every ``eval_minutes``, the
+  state every ``SAVE_SECONDS`` and when a job ends: its plan spent, its minutes run
+  out, or a SIGTERM (the cluster's time limit, or a cancel), after which it stops at
+  the next step. A resumed job takes the step the stopped one would have taken next.
 
 Outputs in ``--out``: ``state.pt`` (the state a resumed job continues from),
 ``metrics.jsonl``, ``initial-encoder.npz`` (the untrained twin, or the pretrained
@@ -40,9 +44,11 @@ the vectors read, the same bytes for the same weights) and ``own-encoder.json``,
 record: ``complete`` when the plan was spent (final: a job submitted again is
 refused), ``stopped`` when the job ended first (exit 4: submit it again and it
 resumes), or ``measurement`` for the sampled first job (``--measurement``), whose
-weights no bank may use. The record names the corpus
-source and its declaration, the lexicon, the plan, every job's progress and the
-held-out curve, each point with the job that measured it. Inputs it refuses (exit 2)
+weights no bank may use and which may profile a few of its steps
+(``--profile-steps``: ``profile-table.txt`` and ``profile-trace.json.gz``). The
+record names the corpus source and its declaration, the lexicon, the plan, every
+job's progress (its steps, their seconds, the seconds they waited for their draws)
+and the held-out curve, each point with the job that measured it. Inputs it refuses (exit 2)
 leave no record, and those it can refuse without reading its corpus (a final record,
 the lexicon bank, the declared corpus, the start, a state of another run) are refused
 before the folder is touched. One job trains in a folder at a time: it holds the lock
@@ -55,13 +61,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
-import signal
+import resource
 import sys
 import time
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
@@ -80,6 +84,7 @@ from protea.core.own_encoder import (
     UNIREF50,
     configuration_id,
     model_name,
+    steps,
 )
 from protea.core.own_encoder.corpus import (
     Corpus,
@@ -95,7 +100,6 @@ from protea.core.own_encoder.model import (
     Model,
     build,
     collate,
-    draw,
     encoder_bytes,
     masked_segment_loss,
     micro_batches,
@@ -106,7 +110,6 @@ __all__ = [
     "TrainRun",
     "main",
     "read_members",
-    "schedule",
     "split",
     "split_declared",
     "train_pass",
@@ -114,9 +117,9 @@ __all__ = [
 
 #: The held-out proteins: at most this many, drawn with this seed.
 HELD_OUT, HELD_OUT_SEED, HELD_OUT_DRAW_SEED = 2_000, 7, 12_345
-WEIGHT_DECAY, BETAS, CLIP = 0.05, (0.9, 0.95), 1.0
-WARMUP_SHARE, FINAL_SHARE, MOMENTUM = 0.03, 0.01, 0.996
 SAVE_SECONDS, LOG_EVERY = 20 * 60, 50
+#: The plan's settings that pace the job, not its weights: a resumed job may change them.
+CADENCES = ("eval_minutes", "save_minutes")
 #: The file in an encoder folder whose lock the job training in it holds.
 LOCK_FILE = "training.lock"
 _SOFTWARE = ("torch", "numpy", "pyarrow")
@@ -128,14 +131,16 @@ class TrainRun:
 
     ``members`` is the member list of the ``photo-members`` corpus, None for the
     ``uniref50`` one; ``initial_encoder`` the folder of a complete pretrained encoder
-    a fine-tune starts from.
+    a fine-tune starts from. ``plan_steps`` is the run's plan, ``wall_minutes`` this
+    job's limit; ``draw_workers`` and ``profile_steps`` change how fast a job goes and
+    what it measures, never its weights.
     """
 
     bank: Path
     lexicon: str
     members: Path | None
     out: Path
-    plan_minutes: float
+    plan_steps: int
     wall_minutes: float
     measurement: bool = False
     device: str = "cuda"
@@ -148,6 +153,8 @@ class TrainRun:
     run_id: str = "local"
     corpus: str = PHOTO_MEMBERS
     initial_encoder: Path | None = None
+    draw_workers: int = steps.DRAW_WORKERS
+    profile_steps: int = 0
 
     @property
     def budget(self) -> int:
@@ -157,7 +164,10 @@ class TrainRun:
 
 @dataclass
 class Progress:
-    """Steps taken, seconds spent on them, tokens read, the held-out curve and the jobs so far."""
+    """Steps taken, seconds spent on them, tokens read, the held-out curve and the jobs so far.
+
+    The seconds are a measure (the record's rates); the schedule reads only the step.
+    """
 
     step: int = 0
     spent: float = 0.0
@@ -207,17 +217,6 @@ def split_declared(corpus: Corpus, held_md5s: set[str]) -> tuple[np.ndarray, np.
     return np.flatnonzero(~held & two_or_more), np.flatnonzero(held & two_or_more)
 
 
-def schedule(learning_rate: float, fraction: float) -> tuple[float, float]:
-    """The learning rate and the target's momentum at ``fraction`` of the plan."""
-    if fraction < WARMUP_SHARE:
-        rate = learning_rate * fraction / WARMUP_SHARE
-    else:
-        cosine = 0.5 * (1 + math.cos(math.pi * (fraction - WARMUP_SHARE) / (1 - WARMUP_SHARE)))
-        rate = learning_rate * (FINAL_SHARE + (1 - FINAL_SHARE) * cosine)
-    momentum = 1 - (1 - MOMENTUM) * 0.5 * (1 + math.cos(math.pi * fraction))
-    return rate, momentum
-
-
 def held_out_loss(model: Model, corpus: Corpus, held: np.ndarray, run: TrainRun) -> dict[str, Any]:
     """The loss on the held-out proteins, hidden tokens drawn with a fixed seed every time."""
     model.encoder.eval()
@@ -244,43 +243,27 @@ def held_out_loss(model: Model, corpus: Corpus, held: np.ndarray, run: TrainRun)
 def _step(
     model: Model,
     optimizer: torch.optim.Optimizer,
-    data: tuple[Corpus, np.ndarray],
+    drawn: steps.DrawnStep,
     run: TrainRun,
     progress: Progress,
 ) -> dict[str, Any]:
-    """One step of the plan; the progress gains the step and its time."""
-    corpus, pool = data
-    rate, momentum = schedule(run.learning_rate, min(progress.spent / (run.plan_minutes * 60), 1.0))
-    for group in optimizer.param_groups:
-        group["lr"] = rate
-    started = time.time()
-    rng = np.random.default_rng([run.seed, progress.step])
-    batches = [collate(g, run.device) for g in draw(corpus.segments, pool, rng, run.budget)]
-    optimizer.zero_grad(set_to_none=True)
-    counts = [int((b["hidden"] & ~b["padding"]).sum()) for b in batches]
-    loss = 0.0
-    for batch, count in zip(batches, counts, strict=True):
-        if count:
-            value = masked_segment_loss(model, batch) * (count / max(sum(counts), 1))
-            value.backward()
-            loss += float(value.detach())
-    torch.nn.utils.clip_grad_norm_(model.trained_parameters(), CLIP)
-    optimizer.step()
-    with torch.no_grad():
-        for target, context in zip(
-            model.target.parameters(), model.encoder.parameters(), strict=True
-        ):
-            target.mul_(momentum).add_(context.detach(), alpha=1 - momentum)
+    """One step of the plan, on its draw; the progress gains the step and its tokens.
+
+    The step's rate and momentum are the schedule's at this step of the plan; its loss
+    stays on the card until it is logged.
+    """
+    if drawn.step != progress.step:
+        raise RuntimeError(f"step {progress.step} was given the draw of step {drawn.step}")
+    rate, momentum = steps.step_schedule(run.learning_rate, progress.step, run.plan_steps)
+    loss = steps.update(model, optimizer, drawn, (rate, momentum), run.device)
     progress.step += 1
-    progress.spent += time.time() - started
-    tokens = sum(int((~b["padding"]).sum()) for b in batches)
-    progress.tokens += tokens
+    progress.tokens += sum(drawn.tokens)
     return {
         "loss": loss,
         "lr": rate,
         "momentum": momentum,
-        "micro_batches": len(batches),
-        "tokens": tokens,
+        "micro_batches": len(drawn.batches),
+        "tokens": sum(drawn.tokens),
     }
 
 
@@ -301,7 +284,7 @@ def save_state(
         {
             "arm": "segments",
             "seed": run.seed,
-            "plan_minutes": run.plan_minutes,
+            "plan_steps": run.plan_steps,
             "identity": identity,
             "encoder": model.encoder.state_dict(),
             "predictor": model.predictor.state_dict(),
@@ -388,28 +371,6 @@ def _pretrained(run: TrainRun, model: Model, lexicon_sha256: str) -> dict[str, A
     }
 
 
-@contextmanager
-def _stop_on_sigterm() -> Iterator[list[bool]]:
-    """A flag SIGTERM sets (the cluster's time limit, or a cancel), so the loop ends and saves.
-
-    Outside the main thread no handler can be set: the job's minutes still end it.
-    """
-    flag = [False]
-
-    def stop(_signum: int, _frame: Any) -> None:
-        flag[0] = True
-
-    try:
-        previous = signal.signal(signal.SIGTERM, stop)
-    except ValueError:
-        yield flag
-        return
-    try:
-        yield flag
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-
-
 def _log(handle: TextIO, record: dict[str, Any]) -> None:
     handle.write(json.dumps(record) + "\n")
     handle.flush()
@@ -431,26 +392,44 @@ def _ended_by(run: TrainRun, progress: Progress, started: float, stop: list[bool
         return "signal"
     if run.max_steps is not None and progress.step >= run.max_steps:
         return "max_steps"
-    if progress.spent >= run.plan_minutes * 60:
+    if progress.step >= run.plan_steps:
         return "plan"
-    if (time.time() - started) / 60 >= run.wall_minutes:
+    if (time.monotonic() - started) / 60 >= run.wall_minutes:
         return "wall_minutes"
     return None
 
 
-def _job(run: TrainRun, before: Progress, after: Progress, wall: float, ended_by: str) -> dict:
-    """What one job did: its steps, its training time and tokens, its card and why it ended."""
+def _job(
+    run: TrainRun, before: Progress, after: Progress, seconds: tuple[float, float], ended_by: str
+) -> dict:
+    """What one job did: its steps, its training time and tokens, its card and why it ended.
+
+    ``seconds`` are the job's own (from its first step to its last) and those its steps
+    waited for their draws.
+    """
+    wall, waited = seconds
     return {
         "run_id": run.run_id,
         "revision": run.revision,
         "first_step": before.step,
         "last_step": after.step,
         "spent_seconds": round(after.spent - before.spent, 1),
+        "draw_wait_seconds": round(waited, 1),
+        "draw_workers": run.draw_workers,
         "tokens": after.tokens - before.tokens,
         "seconds": round(wall, 1),
         "ended_by": ended_by,
         "card": file_stage.environment(run.device, ())["card"],
     }
+
+
+def _log_step(log: TextIO, run: TrainRun, progress: Progress, record: dict[str, Any]) -> None:
+    """Every ``LOG_EVERY`` steps, the step's line: the one moment its loss is read back."""
+    if progress.step % LOG_EVERY:
+        return
+    peak = torch.cuda.max_memory_allocated() / 2**30 if run.device.startswith("cuda") else None
+    step = {"step": progress.step, "spent": round(progress.spent, 1), "gpu_peak_gb": peak}
+    _log(log, {"kind": "train", **step, **record, "loss": float(record["loss"])})
 
 
 def _loop(
@@ -459,41 +438,49 @@ def _loop(
     run: TrainRun,
     log: TextIO,
     identity: dict[str, Any],
+    profile: dict[str, Any],
 ) -> Progress:
-    """Steps until the plan is spent, the job's minutes run out, a SIGTERM or ``max_steps``."""
+    """Steps until the plan is spent, the job's minutes run out, a SIGTERM or ``max_steps``.
+
+    The steps come drawn ahead (``draw_workers``); each step's seconds include its wait
+    for its draw. ``profile`` gets a measured job's profile when it has one.
+    """
     corpus, pool, held = data
-    optimizer = torch.optim.AdamW(
-        model.trained_parameters(), lr=run.learning_rate, weight_decay=WEIGHT_DECAY, betas=BETAS
-    )
+    optimizer = steps.adamw(model, run.learning_rate)
     progress = resume_or_start(run, model, optimizer, identity)
     before = Progress(progress.step, progress.spent, progress.tokens)
     if progress.step == 0:
         _record_held_out(progress, model, (corpus, held), run, log)
-    started, last_eval, last_save = time.time(), time.time(), time.time()
-    with _stop_on_sigterm() as stop:
+    card = run.device.startswith("cuda")
+    started = last_eval = last_save = time.monotonic()
+    waited = 0.0
+    last = run.plan_steps if run.max_steps is None else min(run.plan_steps, run.max_steps)
+    with (
+        steps.stop_at_sigterm() as stop,
+        steps.profiled(run.profile_steps, run.out, card, progress.step, profile) as stepped,
+    ):
+        draws = steps.StepDraws(corpus, pool, run.seed, run.budget)
+        coming = steps.drawn_steps(draws, progress.step, last, run.draw_workers)
         while (ended_by := _ended_by(run, progress, started, stop)) is None:
-            record = _step(model, optimizer, (corpus, pool), run, progress)
-            if progress.step % LOG_EVERY == 0:
-                peak = (
-                    torch.cuda.max_memory_allocated() / 2**30
-                    if run.device.startswith("cuda")
-                    else None
-                )
-                step = {
-                    "step": progress.step,
-                    "spent": round(progress.spent, 1),
-                    "gpu_peak_gb": peak,
-                }
-                _log(log, {"kind": "train", **step, **record})
-            if time.time() - last_eval > run.eval_minutes * 60:
+            began = time.monotonic()
+            drawn = next(coming)
+            waited += time.monotonic() - began
+            record = _step(model, optimizer, drawn, run, progress)
+            seconds = time.monotonic() - began
+            progress.spent += seconds
+            stepped(seconds)
+            _log_step(log, run, progress, record)
+            if time.monotonic() - last_eval > run.eval_minutes * 60:
                 _record_held_out(progress, model, (corpus, held), run, log)
-                last_eval = time.time()
-            if time.time() - last_save > SAVE_SECONDS:
+                last_eval = time.monotonic()
+            if time.monotonic() - last_save > SAVE_SECONDS:
                 save_state(run, model, optimizer, progress, identity)
-                last_save = time.time()
+                last_save = time.monotonic()
+        del coming  # its draw workers end before the last held-out loss and the state
         if progress.held[-1]["step"] != progress.step:
             _record_held_out(progress, model, (corpus, held), run, log)
-        progress.jobs.append(_job(run, before, progress, time.time() - started, ended_by))
+        wall = time.monotonic() - started
+        progress.jobs.append(_job(run, before, progress, (wall, waited), ended_by))
         save_state(run, model, optimizer, progress, identity)
     return progress
 
@@ -522,6 +509,14 @@ def _uniref50_sample(bank: Path, cut: LexiconCut) -> tuple[dict[str, Any], set[s
         "sequences": prepare["sequences"],
     }
     return declared, set(table.column("md5").to_pylist())
+
+
+def _settings_refused(run: TrainRun) -> None:
+    """Refuse a plan without a step, a negative count, and a profile outside a measured job."""
+    if run.plan_steps < 1 or run.draw_workers < 0 or run.profile_steps < 0:
+        raise CorpusRefused("the plan needs a step or more, and no count may be negative")
+    if run.profile_steps and not run.measurement:
+        raise CorpusRefused("only a measured job (--measurement) profiles its steps")
 
 
 def _final(run: TrainRun, identity: dict[str, Any] | None = None) -> None:
@@ -595,10 +590,15 @@ def _record(
 def _identity(
     run: TrainRun, cut: LexiconCut, population: dict[str, Any], start: dict[str, Any] | None
 ) -> dict:
-    """What every job of one run must share: its plan, seed, corpus, lexicon and start."""
+    """What every job of one run must share: its plan, seed, corpus, lexicon and start.
+
+    The plan is its steps and every setting that decides the weights (the record's
+    ``plan`` without its cadences), so a job of another revision that changed one of
+    them is refused rather than resumed under a plan the record would misstate.
+    """
     declared = population.get("members") or population["uniref50"]["training"]
     return {
-        "plan_minutes": run.plan_minutes,
+        "plan": {k: v for k, v in _plan(run).items() if k not in CADENCES},
         "seed": run.seed,
         "corpus": run.corpus,
         "corpus_sha256": declared["sha256"],
@@ -616,17 +616,17 @@ def _plan(run: TrainRun) -> dict[str, Any]:
     sample (the record's ``uniref50.held_out``), so it is null there.
     """
     return {
-        "plan_minutes": run.plan_minutes,
+        "plan_steps": run.plan_steps,
         "seed": run.seed,
         "tokens_per_batch": run.tokens_per_batch,
         "tokens_per_step": run.budget,
         "learning_rate": run.learning_rate,
-        "weight_decay": WEIGHT_DECAY,
-        "betas": list(BETAS),
-        "gradient_clip": CLIP,
-        "warmup_share": WARMUP_SHARE,
-        "final_share": FINAL_SHARE,
-        "momentum": [MOMENTUM, 1.0],
+        "weight_decay": steps.WEIGHT_DECAY,
+        "betas": list(steps.BETAS),
+        "gradient_clip": steps.CLIP,
+        "warmup_share": steps.WARMUP_SHARE,
+        "final_share": steps.FINAL_SHARE,
+        "momentum": [steps.MOMENTUM, 1.0],
         "hidden_share": HIDDEN_SHARE,
         "max_segments": MAX_SEGMENTS,
         "width": WIDTH,
@@ -639,7 +639,24 @@ def _plan(run: TrainRun) -> dict[str, Any]:
 def _status(run: TrainRun, progress: Progress) -> str:
     if run.measurement:
         return "measurement"
-    return "complete" if progress.spent >= run.plan_minutes * 60 else "stopped"
+    return "complete" if progress.step >= run.plan_steps else "stopped"
+
+
+def _progress(run: TrainRun, progress: Progress) -> dict[str, Any]:
+    """The record's progress: steps, their seconds and tokens, and the rates they give.
+
+    ``steps_per_minute`` is the steps' own rate (the held-out losses and the saves
+    excluded): a training pilot's rate turns a budget of minutes into a plan of steps.
+    """
+    spent = max(progress.spent, 1e-9)
+    return {
+        "steps": progress.step,
+        "spent_seconds": round(progress.spent, 1),
+        "steps_per_minute": round(60 * progress.step / spent, 1),
+        "tokens": progress.tokens,
+        "tokens_per_second": round(progress.tokens / spent),
+        "complete": progress.step >= run.plan_steps,
+    }
 
 
 def _finish(
@@ -648,6 +665,7 @@ def _finish(
     progress: Progress,
     record: dict[str, Any],
     start: dict[str, Any] | None,
+    profile: dict[str, Any],
 ) -> dict[str, Any]:
     """``encoder.npz`` and ``own-encoder.json``, the record of the encoder these weights are.
 
@@ -655,7 +673,8 @@ def _finish(
     writes the state: the weights first, the record that names them last. A job killed
     here (a SIGKILL, or a SIGTERM once the loop's handler is restored) leaves the last
     weights and record whole, or new weights that the last record does not name, which
-    every reader refuses; the job submitted again resumes and writes both.
+    every reader refuses; the job submitted again resumes and writes both. A measured
+    job's ``profile``, when it has one, joins the record.
     """
     blob = encoder_bytes(model.target)
     sha = hashlib.sha256(blob).hexdigest()
@@ -676,19 +695,17 @@ def _finish(
         "config_id": str(configuration_id(sha)),
         **record,
         "plan": _plan(run),
-        "progress": {
-            "steps": progress.step,
-            "spent_seconds": round(progress.spent, 1),
-            "tokens": progress.tokens,
-            "tokens_per_second": round(progress.tokens / max(progress.spent, 1e-9)),
-            "complete": progress.spent >= run.plan_minutes * 60,
-        },
+        "progress": _progress(run, progress),
         "jobs": progress.jobs,
         "held_out_curve": progress.held,
+        **({"profile": profile} if profile else {}),
         "environment": file_stage.environment(run.device, _SOFTWARE),
         "gpu_peak_gb": torch.cuda.max_memory_allocated() / 2**30
         if run.device.startswith("cuda")
         else None,
+        # The training process's own peak (its corpus, its model): the draw workers share
+        # its pages, which a sum of the processes' resident sets counts once per worker.
+        "host_peak_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20,
         "run_id": run.run_id,
         "revision": run.revision,
     }
@@ -709,6 +726,7 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     folder at once) and reads the corpus, whose own refusals come before any write.
     """
     loaded = time.monotonic()
+    _settings_refused(run)
     _final(run)
     cut = checked_lexicon_cut(run.bank, run.lexicon)
     population, held_md5s, members = _declared(run, cut)
@@ -726,10 +744,11 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
         record["corpus"].update(pool=len(pool), held_out=len(held))
         record["load_seconds"] = round(time.monotonic() - loaded, 1)
         with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
-            begin = {"run_id": run.run_id, "plan_minutes": run.plan_minutes}
+            begin = {"run_id": run.run_id, "plan_steps": run.plan_steps}
             _log(log, {"kind": "start", **begin, **record["corpus"]})
-            progress = _loop(model, (corpus, pool, held), run, log, identity)
-            manifest = _finish(run, model, progress, record, start)
+            profile: dict[str, Any] = {}
+            progress = _loop(model, (corpus, pool, held), run, log, identity, profile)
+            manifest = _finish(run, model, progress, record, start, profile)
             _log(log, {"kind": "done", "step": progress.step, "status": manifest["status"]})
     say(json.dumps({k: manifest[k] for k in ("status", "model_name", "progress")}))
     return manifest
@@ -746,9 +765,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--members", type=Path, default=None)
     parser.add_argument("--initial-encoder", type=Path, default=None)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--plan-minutes", type=float, required=True)
+    parser.add_argument("--plan-steps", type=int, required=True)
     parser.add_argument("--wall-minutes", type=float, required=True)
     parser.add_argument("--measurement", action="store_true")
+    parser.add_argument("--profile-steps", type=int, default=0)
+    parser.add_argument("--draw-workers", type=int, default=steps.DRAW_WORKERS)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--eval-minutes", type=float, default=10.0)
@@ -759,23 +780,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """0 complete or measured, 2 refused, 4 stopped before the plan was spent (resubmit)."""
-    args = _parser().parse_args(argv)
-    run = TrainRun(
-        bank=args.bank,
-        lexicon=args.lexicon,
-        members=args.members,
-        out=args.out,
-        plan_minutes=args.plan_minutes,
-        wall_minutes=args.wall_minutes,
-        measurement=args.measurement,
-        device=args.device,
-        seed=args.seed,
-        eval_minutes=args.eval_minutes,
-        revision=args.revision,
-        run_id=args.run_id,
-        corpus=args.corpus,
-        initial_encoder=args.initial_encoder,
-    )
+    run = TrainRun(**vars(_parser().parse_args(argv)))  # each option is the run's field
     try:
         manifest = train_pass(run)
     except CorpusRefused as refused:
