@@ -1409,10 +1409,10 @@
       "enabled": "{arm}: in dieser Auswertung aktiviert",
       "disabled": "{arm}: in dieser Auswertung deaktiviert",
       "names": {
-        "knn": "nächste Nachbarn",
+        "nearestNeighbours": "nächste Nachbarn",
         "reranker": "Reranker",
-        "mlp_tower": "Perzeptron-Turm",
-        "interpro": "InterPro"
+        "perceptronTower": "Perzeptron-Turm",
+        "interPro": "InterPro"
       }
     }
   },

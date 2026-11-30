@@ -1408,10 +1408,10 @@
       "enabled": "{arm}: activado en esta evaluación",
       "disabled": "{arm}: desactivado en esta evaluación",
       "names": {
-        "knn": "vecinos más cercanos",
+        "nearestNeighbours": "vecinos más cercanos",
         "reranker": "reordenador",
-        "mlp_tower": "torre de perceptrones",
-        "interpro": "InterPro"
+        "perceptronTower": "torre de perceptrones",
+        "interPro": "InterPro"
       }
     }
   },

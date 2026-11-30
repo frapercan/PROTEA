@@ -230,9 +230,15 @@ export function measuredWindowBadge(window: MeasuredWindow | null | undefined, t
 
 // --- Method arms (earlier generation) ---
 
-/** Canonical arm order. Driven by a constant (not the payload keys) so the
- *  chips keep their order and a new arm slots in here and in the catalogue. */
-export const ARM_ORDER: readonly string[] = ["knn", "reranker", "mlp_tower", "interpro"];
+/** Canonical arm order, each arm's key in the record with the catalogue key its
+ *  name is under. Driven by a constant (not the payload keys) so the chips keep
+ *  their order and a new arm slots in here and in the catalogue. */
+export const ARM_ORDER: readonly { key: string; name: string }[] = [
+  { key: "knn", name: "nearestNeighbours" },
+  { key: "reranker", name: "reranker" },
+  { key: "mlp_tower", name: "perceptronTower" },
+  { key: "interpro", name: "interPro" },
+];
 
 export type ArmBadge = { key: string; label: string; title: string; enabled: boolean };
 
@@ -240,8 +246,8 @@ export type ArmBadge = { key: string; label: string; title: string; enabled: boo
  *  recorded no composition. */
 export function armsList(arms: EvalArms | null | undefined, t: Translate): ArmBadge[] | null {
   if (arms == null || typeof arms !== "object") return null;
-  return ARM_ORDER.map((key) => {
-    const label = t(`arms.names.${key}`);
+  return ARM_ORDER.map(({ key, name }) => {
+    const label = t(`arms.names.${name}`);
     const enabled = Boolean(arms[key]);
     return { key, label, enabled, title: t(enabled ? "arms.enabled" : "arms.disabled", { arm: label }) };
   });

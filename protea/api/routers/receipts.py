@@ -182,7 +182,7 @@ def _derived_from(meta: Mapping[str, Any]) -> list[str]:
     return [str(n) for n in named if n]
 
 
-def _uuid(value: Any) -> uuid.UUID | None:
+def _as_id(value: Any) -> uuid.UUID | None:
     """``value`` as an id, or None when it is not one: a record is read, not trusted."""
     try:
         return uuid.UUID(str(value))
@@ -212,7 +212,7 @@ class _RunReader:
     seen: set[str] = field(default_factory=set)
 
     def job(self, job_id: Any) -> dict[str, Any] | None:
-        jid = _uuid(job_id) if job_id else None
+        jid = _as_id(job_id) if job_id else None
         found = self.session.execute(_JOB, {"jid": jid}).mappings().first() if jid else None
         return dict(found) if found else None
 
@@ -229,7 +229,7 @@ class _RunReader:
         for source in _derived_from(meta):
             if source in self.seen:
                 continue
-            sid = _uuid(source) if depth < _DERIVATION_DEPTH else None
+            sid = _as_id(source) if depth < _DERIVATION_DEPTH else None
             row = self.session.execute(_SOURCE, {"sid": sid}).mappings().first() if sid else None
             if row is None:
                 self.seen.add(source)

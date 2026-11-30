@@ -1409,10 +1409,10 @@
       "enabled": "{arm}：在此次评估中启用",
       "disabled": "{arm}：在此次评估中停用",
       "names": {
-        "knn": "最近邻",
+        "nearestNeighbours": "最近邻",
         "reranker": "重排序器",
-        "mlp_tower": "感知机塔",
-        "interpro": "InterPro"
+        "perceptronTower": "感知机塔",
+        "interPro": "InterPro"
       }
     }
   },
