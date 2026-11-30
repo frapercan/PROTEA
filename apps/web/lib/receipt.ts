@@ -22,8 +22,19 @@ export type Receipt = {
     explains: boolean | null;
   } | null;
   search: {
-    /** The set's limit per entry: the neighbours a search read. A method's set records its own cap here. */
+    /** The set's limit per entry: the neighbours its search returned. A method's set records its own cap here. */
     neighbours: number | null;
+    /**
+     * What a scored set read of them, as its scoring recorded it: the first
+     * `max_k_position` neighbours or the first `max_sequence_rank` distinct
+     * sequences, and donors at most `max_distance` away. Null for a set that was
+     * not scored, which read what its search returned; absent on older receipts.
+     */
+    scoring_depth?: {
+      max_k_position?: number | null;
+      max_sequence_rank?: number | null;
+      max_distance?: number | null;
+    } | null;
     metric: string | null;
     backend: string | null;
     distance_threshold: number | null;

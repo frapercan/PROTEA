@@ -98,8 +98,12 @@ def world(factory: sessionmaker[Session]) -> dict[str, uuid.UUID]:
     return ids
 
 
+def _receipt(factory: sessionmaker[Session], set_id: uuid.UUID) -> dict[str, Any]:
+    return get_receipt(set_id, factory=factory, registry=build_operation_registry())
+
+
 def _run(factory: sessionmaker[Session], set_id: uuid.UUID) -> dict[str, Any]:
-    receipt = get_receipt(set_id, factory=factory, registry=build_operation_registry())
+    receipt = _receipt(factory, set_id)
     return {**receipt["run"], "job": receipt["job_id"]}
 
 
@@ -144,3 +148,17 @@ def test_a_set_with_no_job_is_unattributed_rather_than_unfinished(
     run = _run(factory, world["unattributed"])
     assert run["finished"] is None
     assert run["job"] is None
+
+
+def test_a_cut_set_says_the_depth_it_read_beside_the_depth_its_search_returned(
+    factory: sessionmaker[Session], world: dict[str, uuid.UUID]
+) -> None:
+    cut = _receipt(factory, world["scored_whole"])["search"]
+    assert cut["neighbours"] == 30
+    assert cut["scoring_depth"] == {
+        "max_k_position": 20,
+        "max_sequence_rank": None,
+        "max_distance": None,
+    }
+    search = _receipt(factory, world["remnant"])["search"]
+    assert (search["neighbours"], search["scoring_depth"]) == (30, None)

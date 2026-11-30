@@ -325,6 +325,28 @@ def _method(row: Any) -> dict[str, Any] | None:
     }
 
 
+#: The cuts a scoring records in ``scoring.depth``: a depth in neighbours or in
+#: distinct sequences (never both, ``_depth_unit_guard``) and a donor distance.
+_SCORING_CUTS: tuple[str, ...] = ("max_k_position", "max_sequence_rank", "max_distance")
+
+
+def _scoring_depth(receipt: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The depth a scored set read its candidates at, as its scoring recorded it.
+
+    A scored set keeps its candidates' ``limit_per_entry``, the depth the search
+    returned, so a set cut at 20 neighbours from a search to 30 said "K = 30":
+    the line the author read on the public window for Ankh base, vote_fraction,
+    k = 20 (2026-11-30). The cut is in ``scoring.depth``, which
+    ``score_prediction_set`` writes and nothing else does. None for a set that
+    was not scored, which read what its search returned.
+    """
+    scoring = receipt.get("scoring")
+    depth = scoring.get("depth") if isinstance(scoring, Mapping) else None
+    if not isinstance(depth, Mapping):
+        return None
+    return {cut: depth.get(cut) for cut in _SCORING_CUTS}
+
+
 def _payload(
     row: Any, receipt: dict[str, Any], campaign: dict[str, Any] | None, run: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -349,7 +371,10 @@ def _payload(
         },
         "method": _method(row),
         "search": {
+            # The depth the search returned. What a scored set read of it is
+            # ``scoring_depth``; a set that was not scored read all of it.
             "neighbours": row["k"],
+            "scoring_depth": _scoring_depth(receipt),
             "metric": receipt.get("metric"),
             "backend": receipt.get("search_backend"),
             "distance_threshold": row["distance_threshold"],

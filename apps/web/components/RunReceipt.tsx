@@ -107,6 +107,35 @@ function MethodFields({ method }: { method: NonNullable<Receipt["method"]> }) {
   );
 }
 
+/**
+ * The neighbours a set read. A scored set read the depth its scoring recorded,
+ * of the depth its search returned: a set cut at 20 from a search to 30 said
+ * "K = 30" (Ankh base, vote_fraction, k = 20 on the public window,
+ * 2026-11-30). A set that was not scored read what its search returned.
+ */
+function neighboursRead(r: Receipt, t: ReturnType<typeof useTranslations>): string | null {
+  const searched = r.search.neighbours;
+  const neighbours = r.search.scoring_depth?.max_k_position ?? null;
+  const sequences = r.search.scoring_depth?.max_sequence_rank ?? null;
+  if (neighbours != null) {
+    return searched != null ? t("depthOfSearch", { depth: neighbours, searched }) : `K = ${neighbours}`;
+  }
+  if (sequences != null) {
+    return searched != null
+      ? t("sequenceDepthOfSearch", { depth: sequences, searched })
+      : t("sequenceDepth", { depth: sequences });
+  }
+  return searched != null ? `K = ${searched}` : null;
+}
+
+/** The donor distance a set read: its scoring's cut beside its search's threshold, or the search's alone. */
+function thresholdRead(r: Receipt, t: ReturnType<typeof useTranslations>): React.ReactNode {
+  const searched = r.search.distance_threshold;
+  const cut = r.search.scoring_depth?.max_distance ?? null;
+  if (cut != null) return t("distanceCut", { distance: cut, searched: searched ?? t("none") });
+  return searched ?? (r.has_receipt ? t("none") : null);
+}
+
 /** The neighbour search a set read: its model, depth, metric, backend, space and threshold. */
 function SearchFields({ r }: { r: Receipt }) {
   const t = useTranslations("receipt");
@@ -114,7 +143,7 @@ function SearchFields({ r }: { r: Receipt }) {
   return (
     <>
       <Field label={t("fields.model")} value={r.model.display_name} />
-      <Field label={t("fields.neighbours")} value={r.search.neighbours != null ? `K = ${r.search.neighbours}` : null} />
+      <Field label={t("fields.neighbours")} value={neighboursRead(r, t)} />
       <Field label={t("fields.distance")} value={r.search.metric} />
       <Field label={t("fields.search")} value={r.search.backend} />
       <Field
@@ -132,7 +161,7 @@ function SearchFields({ r }: { r: Receipt }) {
           ) : null
         }
       />
-      <Field label={t("fields.threshold")} value={r.search.distance_threshold ?? (r.has_receipt ? t("none") : null)} />
+      <Field label={t("fields.threshold")} value={thresholdRead(r, t)} />
     </>
   );
 }

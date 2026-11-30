@@ -8,6 +8,7 @@ a donor needed. The data existed and was unreachable.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from protea.api.routers.receipts import (
     _derived_from,
     _donors,
     _finished,
+    _payload,
     _Run,
     _RunReader,
 )
@@ -270,6 +272,53 @@ class TestADerivedSetIsAsCompleteAsItsSources:
             "scored", "not-a-job", {"scored_from": "not-a-set"}
         )
         assert [r.finished for r in runs] == [None, None]
+
+
+class TestAScoredSetSaysTheDepthItRead:
+    """A set cut at 20 neighbours from a search to 30 said "K = 30".
+
+    The author's own example on the public window, 2026-11-30: Ankh base,
+    vote_fraction, k = 20. A scored set keeps its candidates' depth, the 30 the
+    search returned, and records the depth it read in ``scoring.depth``.
+    """
+
+    @staticmethod
+    def _search(receipt: dict[str, Any]) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "prediction_set_id": "set",
+            "k": 30,
+            "distance_threshold": None,
+            "created_at": datetime(2026, 11, 30, tzinfo=UTC),
+            "model_name": "ElnaggarLab/ankh-base",
+            "model_display_name": None,
+            "model_family": "ankh",
+            "pooling": "mean",
+            "max_length": 1022,
+            "method_id": None,
+            "bank_release": "211",
+            "bank_published_at": None,
+            "ontology_url": "file:///go.obo",
+        }
+        return _payload(row, receipt, None, None)["search"]
+
+    def test_a_scored_set_names_its_cut_beside_the_depth_the_search_returned(self) -> None:
+        depth = {"max_k_position": 20, "max_sequence_rank": None, "max_distance": None}
+        search = self._search({"scored_from": "c", "scoring": {"depth": depth}})
+        assert search["neighbours"] == 30
+        assert search["scoring_depth"] == depth
+
+    def test_a_cut_in_sequences_or_in_distance_is_named_as_recorded(self) -> None:
+        search = self._search({"scoring": {"depth": {"max_sequence_rank": 3, "max_distance": 0.3}}})
+        assert search["scoring_depth"] == {
+            "max_k_position": None,
+            "max_sequence_rank": 3,
+            "max_distance": 0.3,
+        }
+
+    def test_a_set_that_was_not_scored_read_what_its_search_returned(self) -> None:
+        assert self._search({"metric": "cosine"})["scoring_depth"] is None
+        assert self._search({"scoring": "not a record"})["scoring_depth"] is None
+        assert self._search({"metric": "cosine"})["neighbours"] == 30
 
 
 class _Store:
