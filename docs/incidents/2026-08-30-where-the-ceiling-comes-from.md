@@ -1,5 +1,13 @@
 # Where the retrieval ceiling comes from
 
+> **History, 2026-11-30.** A note of the campaign that sealed the board, kept as
+> it was written. It describes the store, the code and the measurements of that
+> campaign, on frames the current protocol does not use, and none of its figures
+> is a reading of the literature ladder, which replaced that campaign's protocol
+> and method (ADR-D67, accepted on 2026-11-29). The documentation's History page
+> (`docs/source/historical/index.rst`) lists it with the pages of the sealed
+> board.
+
 > **Corrected 2026-08-30.** The first version of this document put the ceiling
 > at 55.8 per cent. That number matched a predicted term against a true term as
 > strings. The evaluation does not do that: it propagates predictions up the
