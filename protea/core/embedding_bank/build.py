@@ -58,6 +58,7 @@ from protea.core import file_stage
 from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.marks import MARK_RELEASE
+from protea.core.model_licences import licence_record
 from protea.core.plugins import discover_plugins
 
 #: The photo inputs a full photo's bank reads; a truth-only photo has no TrEMBL file.
@@ -562,6 +563,16 @@ def _single(values: list[str]) -> str | None:
 _Extra = Callable[[list[dict[str, Any]], list[dict[str, Any]]], tuple[list[str], dict[str, Any]]]
 
 
+def _licence_keys(recipe: dict[str, Any]) -> dict[str, Any]:
+    """The licence a bank of this recipe's model carries, as manifest keys.
+
+    A bank computed from Ankh carries Ankh's licence and attribution
+    (:mod:`protea.core.model_licences`); any other bank, none.
+    """
+    licence = licence_record(recipe.get("model_name"))
+    return {"licence": licence} if licence is not None else {}
+
+
 def manifest_pass(bank: Path, config_id: str, revision: str) -> dict[str, Any]:
     """Write ``bank-<config>.json`` from the prepare record, the shard records and the runs."""
     return write_bank_manifest(bank, bank_recipe(bank, config_id), revision)
@@ -619,6 +630,7 @@ def write_bank_manifest(
         "token_budgets": sorted({r["token_budget"] for r in runs}),
         "runs": [r["run_id"] for r in runs],
         **own_keys,
+        **_licence_keys(recipe),
         "status": "refused" if problems else "complete",
         "refusals": problems,
         "revision": revision,

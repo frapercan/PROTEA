@@ -40,6 +40,12 @@ part of the platform's history, is :doc:`/operate/reproduce-the-sealed-board`.
    and key generation, day-to-day editing and decryption, CI integration,
    and recipient rotation.
 
+:doc:`licences`
+   The licence of every external input the platform and its packages read
+   or ship (ontology, annotations, sequences, taxonomy, language models,
+   evaluators), where it was read, what the platform does with the input,
+   the attribution it asks for, and the licence of each repository's code.
+
 .. toctree::
    :maxdepth: 2
    :hidden:
@@ -51,3 +57,4 @@ part of the platform's history, is :doc:`/operate/reproduce-the-sealed-board`.
    runbook
    monitoring
    secrets
+   licences
