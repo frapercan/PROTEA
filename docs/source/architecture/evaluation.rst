@@ -298,7 +298,11 @@ Evaluation flow in PROTEA
    8. View results in the Evaluation UI or download artifacts.zip.
 
 The ``cafaeval`` command equivalent, on the files ``artifacts.zip`` holds, with
-the pivot's OBO and the IA table the run was given:
+the pivot's OBO and the IA table the run was given. The zip is built when it is
+asked for: the window's inputs come from the one copy every result on the window
+shares, and the prediction file is rebuilt from the prediction set through the
+writer that staged it, refused when its sha256 is not the one the result
+recorded (:doc:`operations`, "What a result stores"):
 
 .. code-block:: bash
 

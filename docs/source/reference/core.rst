@@ -869,7 +869,10 @@ are documented below; the four ephemeral siblings
    set. Downloads the OBO file, writes ground-truth and prediction TSVs, calls
    ``cafa_eval()`` three times (NK and LK without ``-known``, PK with
    ``pk_known_terms.tsv`` as ``-known``), and persists an ``EvaluationResult``
-   row with per-namespace Fmax, precision, recall, τ, and coverage.
+   row with per-namespace Fmax, precision, recall, τ, and coverage. It stores
+   what the run produced under the result's prefix and each input of the
+   window once, under ``eval_inputs/<sha256>``; the prediction file is not
+   stored, and is rebuilt from the set when a reader asks for it.
 
 .. automodule:: protea.core.operations.run_cafa_evaluation
    :members:
@@ -1048,6 +1051,13 @@ not part of the public API.
   setup for a CAFA evaluation run.
 - ``protea.core.operations._run_cafa_summary``: summarises cafaeval
   results into ``EvaluationResult`` rows.
+- ``protea.core.operations._evaluation_inputs``: where each file an
+  evaluation staged is kept: the run's own outputs under the result's
+  prefix, the window's inputs once under ``eval_inputs/<sha256>``, and the
+  prediction file not at all; and the record that says which is which.
+- ``protea.core.operations._evaluation_input_rebuild``: rebuilds an input
+  the store does not hold through the writer that staged it, refused when
+  its sha256 differs from the one the result recorded.
 
 .. automodule:: protea.core.anc2vec_embeddings
    :members:
@@ -1303,6 +1313,16 @@ not part of the public API.
    :show-inheritance:
 
 .. automodule:: protea.core.operations._run_cafa_summary
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations._evaluation_inputs
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations._evaluation_input_rebuild
    :members:
    :undoc-members:
    :show-inheritance:

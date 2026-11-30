@@ -10,7 +10,6 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from protea.core._artifact_identity import sha256_of_file
 from protea.core._evaluation_leakage import refuse_uncertifiable_encoding
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.evaluation import load_evaluation_data_for_set
@@ -22,6 +21,10 @@ from protea.core.operations._band_guard import refuse_if_the_band_is_foreign
 from protea.core.operations._evaluation_artifacts import (
     resolve_ia_file,
     resolve_obo,
+)
+from protea.core.operations._evaluation_inputs import (
+    StoredEvaluationFiles,
+    store_evaluation_files,
 )
 from protea.core.operations._holdout_guard import Claim, refuse_if_it_reads_the_holdout
 from protea.core.operations._method_score_predictions import refuse_unless_scored
@@ -165,12 +168,17 @@ class RunCafaEvaluationOperation:
        file; if neither is set, cafaeval runs with uniform IC=1. IA weights
        make rare GO terms count more than common ones and are recommended
        for publishable evaluations.
-    5. Write temp files: ground-truth NK/LK, known-terms, and the method's
-       stored scores (CAFA format).
+    5. Write temp files: the ground truth of NK, LK and PK, PK's known
+       terms, the terms of interest, and the method's stored scores (CAFA
+       format).
     6. Call ``cafa_eval`` for each setting (NK, LK, PK).
     7. Parse per-namespace Fmax / precision / recall / coverage from
        results.
-    8. Persist an ``EvaluationResult`` row with all metrics.
+    8. Store what the run produced under the result's prefix, and each
+       window input once under its content's key; the prediction file is
+       not stored, and is rebuilt from the set when asked for
+       (:mod:`._evaluation_inputs`).
+    9. Persist an ``EvaluationResult`` row with all metrics.
     """
 
     name = "run_cafa_evaluation"
@@ -328,10 +336,10 @@ class RunCafaEvaluationOperation:
             # update job.status after execute().
             session.commit()
             results = evaluate_all_settings(ctx=run_data, emit=emit)
-            uploaded = self._upload_artifacts(
-                ctx.artifact_store, ctx.result_id, artifacts_root, emit
+            stored = self._upload_artifacts(ctx.artifact_store, ctx.result_id, artifacts_root, emit)
+            results["artifacts"] = artifacts_record(
+                stored.owned, stored.shared_inputs, stored.rebuilt_on_demand
             )
-            results["artifacts"] = artifacts_record(uploaded)
             results["terms_of_interest"] = terms_of_interest_record(
                 ctx.inputs.toi_rule, ctx.inputs.toi_go_ids, run_data.toi_path
             )
@@ -453,27 +461,29 @@ class RunCafaEvaluationOperation:
         result_id: uuid.UUID,
         artifacts_root: Path,
         emit: EmitFn,
-    ) -> dict[str, str]:
-        """Upload every file under ``artifacts_root`` to the result's prefix.
+    ) -> StoredEvaluationFiles:
+        """Store what the run staged, each kind of file where it belongs.
 
-        Returns each key with the sha256 of the file uploaded under it, read
-        from the file before the upload, so the record names the bytes written.
+        The run's own files go under the result's prefix, each window input once
+        under its content's key, and the prediction file nowhere: its digest is
+        recorded and a copy is rebuilt from the set when one is asked for
+        (:mod:`._evaluation_inputs`). Every digest is read from the file before
+        the upload, so the record names the bytes written.
         """
-        uploaded: dict[str, str] = {}
-        for path in sorted(artifacts_root.rglob("*")):
-            if not path.is_file():
-                continue
-            relpath = path.relative_to(artifacts_root).as_posix()
-            key = eval_artifact_key(result_id, relpath)
-            uploaded[key] = sha256_of_file(path)
-            artifact_store.put(key, path)
+        stored = store_evaluation_files(artifact_store, result_id, artifacts_root)
         emit(
             "run_cafa_evaluation.artifacts_uploaded",
             None,
-            {"count": len(uploaded), "prefix": f"eval_artifacts/{result_id}/"},
+            {
+                "count": len(stored.owned),
+                "prefix": f"eval_artifacts/{result_id}/",
+                "shared_inputs": len(stored.shared_inputs),
+                "shared_inputs_written": stored.shared_inputs_written,
+                "rebuilt_on_demand": sorted(stored.rebuilt_on_demand),
+            },
             "info",
         )
-        return uploaded
+        return stored
 
     # Backwards-compat shims: tests patch and call these names. The bodies
     # live in ``_run_cafa_artifacts``; these instance methods delegate so
