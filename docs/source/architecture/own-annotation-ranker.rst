@@ -124,7 +124,7 @@ a fit gives the trees:
 Over every protein's closed experimental state at t0, the proportion ``p`` of the
 ``n`` proteins holding a known term ``k`` that also hold ``t`` estimates P(t | k), read
 as the lower end of its 95 % Wilson interval,
-``(p + z²/2n - z sqrt(p(1 - p)/n + z²/4n²)) / (1 + z²/n)`` with ``z = 1.96``, so a term
+``(p + z^2/2n - z sqrt(p(1 - p)/n + z^2/4n^2)) / (1 + z^2/n)`` with ``z = 1.96``, so a term
 seen on one protein cannot make another certain. Only terms held by 1 to 1,000
 proteins anchor (the cap of ``build_go_cooccurrence``, which the laboratory read), and
 the bounds are kept at single precision, as the laboratory kept them.
