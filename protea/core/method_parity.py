@@ -6,7 +6,10 @@ the set stores its scores (a method's own ``go_prediction`` rows, as an ingested
 own-annotation set holds them, or the compact ``prediction_score`` rows of a native
 writer), with every term's GO id and aspect in the set's snapshot:
 
-- the method the set names (its code and id) and its instance release;
+- the method the set names (its code and id) and its instance release; a code renamed
+  by its content is read under its current name, as every reader reads it
+  (:mod:`protea.core.earlier_names`), and the side keeps the spelling the method row
+  stores, which the report states;
 - the facts both sides must state alike: the window (``meta.evaluation_set_id``), the
   corpus, the snapshot and the population (the query set, or the digest of the list the
   set was handed);
@@ -26,6 +29,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core import earlier_names
 from protea.core.method_runtime.parity import (
     RECEIPT_FACTS,
     ParityReport,
@@ -83,8 +87,9 @@ def side_of(session: Session, prediction_set_id: uuid.UUID | str) -> ParitySide:
         else (meta.get("query_population") or {}).get("sha256")
     )
     producer = meta.get("producer") or {}
+    current = earlier_names.method_code_successor(method.code)
     return ParitySide(
-        method_code=method.code,
+        method_code=current or method.code,
         method_id=str(method.id),
         rows=set_rows(session, pset.id),
         facts={
@@ -98,6 +103,7 @@ def side_of(session: Session, prediction_set_id: uuid.UUID | str) -> ParitySide:
             fact: producer.get(fact) if isinstance(producer, dict) else None
             for fact in RECEIPT_FACTS
         },
+        earlier_code=method.code if current else None,
     )
 
 

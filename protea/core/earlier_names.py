@@ -19,7 +19,11 @@ check constraints that close a vocabulary, so a row may hold either spelling.
 
 A method's code is part of its identity (``protea.core.contracts.method``), so a
 renamed code names a new method, and the rows under the old code stay as history.
-:func:`method_code_successor` tells a reader which current code replaces an old one.
+:func:`method_code_successor` tells a reader which current code replaces an old one, and
+the readers of a native set resolve it: the set serves its current code's image-run
+method (``protea.core.operations.export_bundle_inputs``), and the parity gate compares
+it under the current code and states the spelling it resolved
+(``protea.core.method_parity.side_of``).
 """
 
 from __future__ import annotations

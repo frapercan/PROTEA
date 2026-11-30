@@ -29,6 +29,7 @@ from protea.api.routers import jobs as jobs_router
 from protea.core import earlier_names, own_graph_frame
 from protea.core._binding_rule import BINDING_RULES, binding_rule_name, binding_step
 from protea.core._end_ontology import EndOntology
+from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.ia_regimes import (
     DEFAULT_REGIME,
     EVIDENCE_REGIMES,
@@ -38,8 +39,9 @@ from protea.core.ia_regimes import (
     resolve_regime,
 )
 from protea.core.ladder_declaration import LadderDeclaration
+from protea.core.method_runtime.parity import ParitySide, check_method_parity
 from protea.core.operation_catalog import build_operation_registry
-from protea.core.operations import run_term_frequency
+from protea.core.operations import export_bundle_inputs, run_term_frequency
 from protea.core.operations._evaluate_prediction_set_payload import (
     RESULT_FRAMES,
     EvaluatePredictionSetPayload,
@@ -339,6 +341,80 @@ def test_the_term_frequency_variant_reads_its_earlier_name() -> None:
 def test_an_earlier_method_code_names_its_successor(earlier: str, current: str) -> None:
     assert earlier_names.method_code_successor(earlier) == current
     assert earlier_names.method_code_successor(current) is None
+
+
+def _native_spec(code: str) -> MethodSpec:
+    return MethodSpec(
+        family=Family.EXPLAINABLE_UNITS,
+        code=code,
+        instance=InstanceCut(211, uuid.UUID("5c1a2b3c-0000-4000-8000-000000000211")),
+        recipe={"score": 1.0},
+        pins=(Pin("photo", "a" * 64),),
+        runtime="native",
+        explains=True,
+    )
+
+
+def test_the_export_rebuilds_a_set_under_the_code_its_method_row_stores() -> None:
+    """A set its native operation wrote before the rename is the method the operation
+    rebuilds today under the spelling the set's method row stores; any other stored code
+    leaves the rebuilt spec as it is, and the export refuses it as another method."""
+    rebuilt = _native_spec("own-annotations-recipe-channels-own-graph")
+    earlier = SimpleNamespace(code="own-annotations-recipe-channels-lafa")
+    stored = export_bundle_inputs.spec_as_stored(rebuilt, earlier)  # type: ignore[arg-type]
+    assert stored.code == earlier.code
+    assert (stored.recipe, stored.pins, stored.instance) == (
+        rebuilt.recipe,
+        rebuilt.pins,
+        rebuilt.instance,
+    )
+    assert stored.method_id == _native_spec(earlier.code).method_id != rebuilt.method_id
+    for other in ("own-annotations-recipe-channels-own-graph", "own-annotations-nonexp-lafa"):
+        unchanged = export_bundle_inputs.spec_as_stored(rebuilt, SimpleNamespace(code=other))  # type: ignore[arg-type]
+        assert unchanged is rebuilt
+
+
+def test_the_export_writes_a_stored_variant_under_its_current_name() -> None:
+    """The image-run method's recipe is the native operation's as it writes it today."""
+    stored = SimpleNamespace(recipe={"variant": "lafa_direct", "population": "reviewed"})
+    assert export_bundle_inputs.current_recipe(stored) == {  # type: ignore[arg-type]
+        "variant": "direct",
+        "population": "reviewed",
+    }
+    for recipe in ({"variant": "propagated"}, {"score": 1.0}):
+        assert export_bundle_inputs.current_recipe(SimpleNamespace(recipe=recipe)) == recipe  # type: ignore[arg-type]
+
+
+def test_parity_compares_a_set_under_its_current_code_and_states_the_spelling() -> None:
+    """A side read under its current code compares as that code; the report states the
+    resolution, which is not a difference."""
+    rows = (("P1", "GO:0000001", "P", 0.5),)
+    facts = {"instance_release": 211, "evaluation_set_id": "w", "annotation_set_id": "a"}
+    facts |= {"ontology_snapshot_id": "s", "population": "p"}
+    method_id = "0b4f2a6e-1c2d-5e3f-8a9b-0c1d2e3f4a5b"
+    native = ParitySide(
+        "term-frequency-direct-reviewed-experimental",
+        "9c7d8e1f-2a3b-5c4d-8e5f-6a7b8c9d0e1f",
+        rows,
+        facts,
+        earlier_code="term-frequency-lafa-direct",
+    )
+    receipt = {"image_digest": "sha256:" + "e" * 64, "bundle_sha256": "b" * 64}
+    image = ParitySide(
+        "term-frequency-direct-reviewed-experimental-container",
+        method_id,
+        rows,
+        facts,
+        {**receipt, "method_id": method_id},
+    )
+    report = check_method_parity(native, image)
+    assert report.equal, report.document()
+    assert report.document()["earlier_codes"] == {
+        "native": {
+            "earlier": "term-frequency-lafa-direct",
+            "current": "term-frequency-direct-reviewed-experimental",
+        }
+    }
 
 
 @pytest.mark.parametrize(

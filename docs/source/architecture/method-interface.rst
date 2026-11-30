@@ -334,6 +334,12 @@ way each stores its scores.
 - **Restricted to proteins**, both sides are read on those proteins only and the
   population and the window are not compared: a run on a subset of a window's targets is
   held equal to the native set restricted to them.
+- **An earlier spelling** of a code renamed by its content is read under its current
+  name, as every reader reads it (:mod:`protea.core.earlier_names`): ``side_of`` compares
+  a set its method row stores as ``term-frequency-lafa-direct`` as
+  ``term-frequency-direct-reviewed-experimental``, and the report's ``earlier_codes``
+  names each side it resolved, with its earlier and current spellings. A resolution is
+  stated, not counted as a difference.
 
 What this revision declares
 ---------------------------
@@ -412,8 +418,11 @@ A native set's bundle inputs are written by ``export_bundle_inputs``, which read
 the native operation read for the set through the same functions and returns the
 payload of ``build_method_bundle``; the image-run code is the one declared for the set's
 native code and its donors, read from its receipt and from the job that declared its
-donor set. A bundle for rung 0 at a window, from the native
-set's evidence artifact:
+donor set. A set whose method row stores an earlier spelling of its code serves its
+current code's image-run method: the export reads the code under its current name, holds
+the set to the method its operation rebuilds under the stored spelling, and writes the
+recipe as the native operation writes it today (a term frequency variant by its current
+name). A bundle for rung 0 at a window, from the native set's evidence artifact:
 
 .. code-block:: json
 

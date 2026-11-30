@@ -191,7 +191,10 @@ reads as ``binding_and_ancestors_t1``.
 (:mod:`protea.core.contracts.method`, ADR-D60, decision 3), so a renamed code names a new
 method: the methods registered under an earlier code stay as history, with their
 results. ``method_code_successor(code)`` tells a reader which current code replaces an
-earlier one: ``term-frequency-lafa-direct`` became
+earlier one, and the readers of a set's method resolve it: a native set stored under an
+earlier code serves its current code's image-run method (``export_bundle_inputs``), and
+the parity gate compares it under the current code and states the spelling it resolved
+(the author's decision of 2026-11-30). ``term-frequency-lafa-direct`` became
 ``term-frequency-direct-reviewed-experimental``, and the own-graph frame's marker in an
 own annotation channel set's code and in a count map's, ``-lafa``, became
 ``-own-graph``. The marker is five characters longer, so the author widened ADR-D58's
