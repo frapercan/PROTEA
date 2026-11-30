@@ -3645,7 +3645,7 @@
     },
     "/v1/annotations/evaluation-sets/{eval_id}/results": {
       "get": {
-        "description": "List every cafaeval result row attached to one evaluation set.\n\nEach row carries the prediction-set / scoring-config / reranker\ntriple used to produce it plus the cached metrics summary, so the UI\nbenchmark matrix can render without per-row drilldowns. Returns\n``404`` if the evaluation set itself is missing.",
+        "description": "List every cafaeval result row attached to one evaluation set.\n\nEach row carries the prediction-set / scoring-config / reranker\ntriple used to produce it plus the cached metrics summary, so the UI\nbenchmark matrix can render without per-row drilldowns. Returns\n``404`` if the evaluation set itself is missing.\n\nIts ``arm`` is the window summary's own, read by ``window_arms`` from the\nsame query: the model, the scoring and the method, and with them the depth,\nthe reading, who left with the query, which annotations could be donated and\nthrough which channels, and the space the search ran in. It carried only the\nfirst three until 2026-11-30, which named 26 arms of this window's 341 and\nleft the row's id as the only thing telling two of them apart.",
         "operationId": "list_evaluation_results_v1_annotations_evaluation_sets__eval_id__results_get",
         "parameters": [
           {

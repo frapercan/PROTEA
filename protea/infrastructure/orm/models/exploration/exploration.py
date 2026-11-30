@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     JSON,
@@ -47,6 +47,7 @@ class Exploration(Base):
     """
 
     __tablename__ = "exploration"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("exploration",)
     __table_args__ = (
         UniqueConstraint("number", name="uq_exploration_number"),
         CheckConstraint(check_in("kind", KINDS), name="ck_exploration_kind"),

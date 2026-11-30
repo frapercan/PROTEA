@@ -48,6 +48,39 @@ their digest, as before.
 
 It reads labels at t0 and nothing later and fits nothing, so it needs no
 training window; the same method over the same window again is a no-op.
+
+Reads a window's targets from their own non-experimental annotations at t0
+(democafa's ``goa_nonexp`` baseline, rung 1 of the literature ladder), a native method
+of the explainable-units family. A job on ``protea.training``.
+
+Each own row has its evidence channel at the cut, read with the photo's channel table
+and the target's review state there. ``evidence_channels`` admits the rows of the
+channels it lists among ``curated``, ``phylogenetic``, ``orthology_electronic``,
+``reviewed_field_electronic`` and ``signature_electronic``; unset (or every one of
+them) is the literal arm and every set written before the field, and the recipe arm
+lists the first four, leaving the mirror channel out. A channel set is a method of its
+own, whose code names its channels; a set whose short name (the code and the cut, on
+either frame, at the mark) would pass ADR-D58's 64 characters is refused with the
+payload, before anything runs: four sets of four channels. Whatever the filter, each
+written term's explanation records the channels of the direct rows that imply it
+(``channel_mask``, one bit per channel in the order of
+``protea.core.cut_photo.channels.CHANNELS``), and the (protein, term, mask) record of
+every row is the set's ``evidence_artifact``, so a set splits by channel without
+running again; which rows are written and their scores do not depend on it. A window
+that declares its target set is read on it and the set names it as its query set.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, opening on a loaded full photo.
+   * - ``evidence_channels``
+     - Optional: the own channels admitted.
 """
 
 from __future__ import annotations

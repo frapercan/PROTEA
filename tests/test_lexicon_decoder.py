@@ -24,17 +24,20 @@ from protea.core.lexicon.model import NEG, hit_costs_bits, lexicon_from_state
 K, M = 3, 6
 
 
-def _state(seed: int = 0, lengths: tuple[int, ...] = (6, 4, 5)) -> dict[str, torch.Tensor]:
+def _state(
+    seed: int = 0, lengths: tuple[int, ...] = (6, 4, 5), columns: int = M
+) -> dict[str, torch.Tensor]:
     g = torch.Generator().manual_seed(seed)
+    themes = len(lengths)
     return {
         "U": torch.randn(20, 2, generator=g),
-        "V": torch.randn(K, M, 2, generator=g),
+        "V": torch.randn(themes, columns, 2, generator=g),
         "b": torch.log(torch.full((20,), 0.05)),
-        "t_match": torch.randn(K, M, 4, generator=g),
-        "t_ins": torch.randn(K, M, 2, generator=g),
-        "t_del": torch.randn(K, M, 2, generator=g),
-        "entry": torch.randn(K, M, generator=g),
-        "name": torch.randn(K, generator=g),
+        "t_match": torch.randn(themes, columns, 4, generator=g),
+        "t_ins": torch.randn(themes, columns, 2, generator=g),
+        "t_del": torch.randn(themes, columns, 2, generator=g),
+        "entry": torch.randn(themes, columns, generator=g),
+        "name": torch.randn(themes, generator=g),
         "g": torch.tensor([3.0, -3.0]),
         "e": torch.tensor([-2.0, 2.0]),
         "logq": torch.log(torch.full((20,), 0.05)),
@@ -108,12 +111,21 @@ def test_the_states_are_the_candidates_columns_end_to_end() -> None:
     cmask = torch.tensor([[True, True], [True, False]])
     theme, colj, used, cms = cs.ragged_index(lex, cand, cmask)
     assert cms.tolist() == [9, 6]
+    # the widest protein's 9 states, padded to the chunk's width 16 + 2
+    assert theme.shape == colj.shape == used.shape == (2, 18)
     assert theme[0, :9].tolist() == [1] * 4 + [2] * 5
     assert colj[0, :9].tolist() == [0, 1, 2, 3, 0, 1, 2, 3, 4]
-    assert used[1].tolist() == [True] * 6 + [False] * 3
+    assert used[0].tolist() == [True] * 9 + [False] * 9
+    assert used[1].tolist() == [True] * 6 + [False] * 12
     f = cs.flags(colj, lex.length[theme], used)
     assert f[0, :9].tolist() == [1, 0, 0, 2, 1, 0, 0, 0, 2]
-    assert f[1, 6:].tolist() == [3, 3, 3]
+    assert f[1, 6:].tolist() == [3] * 12
+
+
+def test_every_chunk_width_is_16_k_plus_2() -> None:
+    states = (0, 1, 2, 3, 17, 18, 19, 111, 156, 192)
+    widths = (2, 2, 2, 18, 18, 18, 34, 114, 162, 194)
+    assert tuple(cs.chunk_width(s) for s in states) == widths
 
 
 def test_segments_are_runs_of_one_theme_and_a_new_hit_starts_a_new_one() -> None:
@@ -203,3 +215,103 @@ def test_the_cut_covers_every_residue_and_the_mass_is_a_share() -> None:
     for themes, shares in mass:
         assert np.all(shares >= 0) and float(shares.astype(np.float32).sum()) <= 1.0 + 1e-2
         assert np.all(np.diff(themes) > 0)
+
+
+#: Four themes of 36 to 64 columns: delete chains long enough for the order of the scan's
+#: sums to show in the last bit of the alphas.
+LONG = (64, 47, 45, 36)
+LONG_ARGS = {"themes": 4, "columns": 64, "emission": "neural", "rank": 2, "per_column": True}
+
+
+def _long_lexicon():
+    """Four long themes whose emissions are sharp enough for copies of them to pass the filter."""
+    state = _state(11, LONG, 64)
+    state["U"], state["V"] = 3 * state["U"], 3 * state["V"]
+    return lexicon_from_state({k: v.cuda() for k, v in state.items()}, LONG_ARGS)
+
+
+def _planted_sequences(lex, seed: int, count: int) -> list[str]:
+    """Random letters around one to three copies of a theme's likeliest letters, each copy with
+    about a third of its columns left out, so that best paths run through delete chains."""
+    rng = np.random.default_rng(seed)
+    letters = list(cs.ALPHABET)
+    likeliest = lex.log_emissions.argmax(-1).cpu().numpy()
+
+    def spacer() -> str:
+        return "".join(rng.choice(letters, int(rng.integers(5, 60))))
+
+    out = []
+    for _ in range(count):
+        parts = [spacer()]
+        for _ in range(int(rng.integers(1, 4))):
+            t = int(rng.integers(0, len(LONG)))
+            kept = [j for j in range(LONG[t]) if rng.random() >= 0.3]
+            parts += ["".join(letters[likeliest[t, j]] for j in kept), spacer()]
+        out.append("".join(parts))
+    return sorted(out, key=len)
+
+
+@needs_card
+def test_a_proteins_alphas_do_not_depend_on_the_width_of_its_chunk() -> None:
+    """A chunk is as wide as its widest protein, and that width enters every stride of the
+    forward. Beside proteins of 156 or 192 states, a protein of 111 states keeps its alphas
+    and its best score bit for bit."""
+    from protea.core.lexicon.kernels_dp import launch_forward
+
+    lex = _long_lexicon()
+    x, lens = cs.batch_of(_planted_sequences(lex, 3, 2), "cuda")
+    X = x.clamp(max=19).to(torch.int32).contiguous()
+    L32 = lens.to(torch.int32).contiguous()
+    n, own = int(lens[0]), LONG[0] + LONG[1]
+
+    def forward(rows: list[list[int]]) -> tuple[torch.Tensor, ...]:
+        width = max(len(r) for r in rows)
+        cand = torch.tensor([r + [0] * (width - len(r)) for r in rows], device="cuda")
+        cmask = torch.tensor([[j < len(r) for j in range(width)] for r in rows], device="cuda")
+        B = len(rows)
+        Z, AM, AI, AD, _, _ = launch_forward(cs.prepare(lex, cand, cmask), X[:B], L32[:B], True)
+        return Z[:1], AM[0, :n, :own], AI[0, :n, :own], AD[0, :n, :own]
+
+    alone = forward([[0, 1]])
+    for companion in ([0, 1, 2], [0, 1, 2, 3]):
+        beside = forward([[0, 1], companion])
+        for a, b in zip(alone, beside, strict=True):
+            assert torch.equal(a.view(torch.int32), b.view(torch.int32))
+
+
+def _table_bytes(lex, sequences: list[str], budget, pass_name: str) -> bytes:
+    """The table the bank would write for these sequences in one pass, as one Arrow IPC stream."""
+    import pyarrow as pa
+
+    from protea.core.lexicon.decode import cut, theme_mass
+    from protea.core.lexicon_bank.build import cut_table, mass_table
+
+    md5s = [f"{i:032x}" for i in range(len(sequences))]
+    if pass_name == "cut":
+        table = cut_table(md5s, cut(lex, sequences, "cuda", budget))
+    else:
+        table = mass_table(md5s, theme_mass(lex, sequences, "cuda", budget))
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table.combine_chunks())
+    return sink.getvalue().to_pybytes()
+
+
+@needs_card
+@pytest.mark.parametrize(("pass_name", "states_per_residue"), [("cut", 1e6), ("mass", 4.0)])
+def test_both_passes_write_the_same_bytes_under_every_budget(
+    pass_name: str, states_per_residue: float
+) -> None:
+    """One protein per chunk, every protein in one chunk, or batches of eight in small chunks:
+    the same cut table, and the same theme mass table, byte for byte."""
+    from protea.core.lexicon.decode import Budget
+
+    lex = _long_lexicon()
+    seqs = _planted_sequences(lex, 5, 64)
+
+    def table(**budget: float) -> bytes:
+        return _table_bytes(lex, seqs, Budget(states_per_residue, **budget), pass_name)
+
+    one_by_one = table(max_batch=1, chunk_gb=1e-12)
+    assert table(chunk_gb=100.0) == one_by_one
+    assert table(max_batch=8, chunk_gb=0.002) == one_by_one

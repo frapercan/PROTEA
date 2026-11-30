@@ -280,8 +280,8 @@ digits, and refuses a row for a protein no query names, an aspect other than ``P
 Running a method: ``run_method``
 --------------------------------
 
-``run_method`` (:doc:`operations`) is the platform's job that runs a method through the
-image. Its payload names the method (``method_id``) and what it is asked about: a window
+``run_method`` (its page is generated from its code, :doc:`/reference/components/index`)
+is the platform's job that runs a method through the image. Its payload names the method (``method_id``) and what it is asked about: a window
 (``evaluation_set_id``) or a query set (``query_set_id``).
 
 - **Identity from the spec.** The method must be of runtime ``container`` with one pin

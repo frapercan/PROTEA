@@ -1,4 +1,11 @@
 # protea/core/operations/ping.py
+"""The smoke test: a job that proves a job consumer answers.
+
+Smoke-test operation. Accepts no required payload fields, emits a single
+``ping.pong`` event, and returns immediately. Used to verify end-to-end
+connectivity of the job queue without touching the protein data tables.
+"""
+
 from __future__ import annotations
 
 from typing import Any

@@ -66,7 +66,34 @@ count every ``run_method`` job as holding the card.
 It trains nothing, and mounts nothing a payload names: the bundle's folder is derived
 from its sha256 inside the node's ``operation.method_bundle_root``, and no run starts on
 a node that sets no root. The scratch folder is the node's
-``operation.method_scratch_dir``.
+``operation.method_scratch_dir``. The contract is :doc:`/architecture/method-interface`.
+Events: ``run_method.syncing`` and ``run_method.storing`` every ten minutes while those
+last, ``run_method.bundle``, ``run_method.queries``, ``run_method.running``,
+``run_method.container_log``, ``run_method.stored`` and ``run_method.done``.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``method_id``
+     - The method to run: of runtime ``container``, with one ``bundle`` pin.
+   * - ``evaluation_set_id`` or ``query_set_id``
+     - Exactly one: the window whose targets are the queries, or the query set whose
+       entries are.
+   * - ``timeout_hours``
+     - Wall-clock limit of the container (default 12, at most 72).
+
+.. rubric:: Result fields
+
+The run's facts (``job_id``, ``node``, ``image``, ``image_id``, ``image_digest``,
+``bundle_sha256``, ``bundle_fetched``, ``resources``, ``queries``,
+``queries_without_sequence``, ``queries_uri``, ``provenance_key``,
+``container_log_key``, ``seconds``), and ``predictions_uri``, ``predictions_sha256``,
+``method_id`` and ``ingest_job_id``.
 """
 
 from __future__ import annotations

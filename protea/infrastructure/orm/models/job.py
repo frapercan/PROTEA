@@ -31,6 +31,20 @@ ACTIVE_STATUSES: tuple[str, ...] = (
 
 
 class Job(Base):
+    """Central entity of the job queue. ``parent_job_id`` links child batch jobs to their
+    coordinator parent (used in distributed pipelines). ``progress_current`` /
+    ``progress_total`` track batch completion for progress bars.
+
+    The three narrative columns (``description``, ``findings``, ``tags``)
+    were added in T3.9 / D11 to give every run a place for human context:
+    ``description`` carries the pre-execution intent supplied at
+    ``POST /jobs`` time, ``findings`` is a free-form post-completion note
+    the operator (or a downstream tool) can write back via the existing
+    PATCH path, and ``tags`` is a free-form ``Text[]`` (default ``[]``)
+    for ad-hoc grouping. None of the three are interpreted by
+    ``BaseWorker``; they are operator metadata only.
+    """
+
     __tablename__ = "job"
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -118,6 +132,10 @@ class Job(Base):
 
 
 class JobEvent(Base):
+    """Append-only audit log. Written by the ``emit`` callback during execution. The frontend
+    renders these as a chronological timeline. Events are never updated or deleted.
+    """
+
     __tablename__ = "job_event"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -168,6 +186,16 @@ class JobComment(Base):
     ``JobComment`` carries an opinionated curator/operator note plus its
     author tag. Cascades on parent delete; sorted chronologically by
     ``created_at`` via the supporting index.
+
+    Human-authored note thread attached to a ``Job`` (T3.10 / D11).
+    One-to-many: ``job_id`` UUID FK to ``job(id)`` with ``ON DELETE
+    CASCADE``, ``author`` Text nullable, ``body`` Text required,
+    ``created_at`` Timestamptz default ``now()``. Indexed by
+    ``(job_id, created_at)`` for the natural read pattern. Comments
+    are written through ``POST /jobs/{job_id}/comments`` and read
+    chronologically through ``GET /jobs/{job_id}/comments``; they
+    complement ``JobEvent`` (which is machine-emitted) by giving
+    curators / operators a place for free-form annotations.
     """
 
     __tablename__ = "job_comment"

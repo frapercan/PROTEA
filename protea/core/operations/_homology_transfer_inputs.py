@@ -35,9 +35,9 @@ from protea.core._lafa_frame_data import load_end_ontology
 from protea.core.evaluation import _EXP_CODES
 from protea.core.homology.transfer import DonorRows
 from protea.core.operations._donor_admission import (
-    ChannelSource,
     _restrict_annotations,
     admit_donor_set,
+    channels_at_the_photo,
 )
 from protea.core.source_guards import SourceGuardError
 from protea.core.term_frequency import ROOTS
@@ -111,7 +111,8 @@ def donor_rows(
     """The donors' rows the policy admits, and their NOT rows by the window's ``not_codes``.
 
     The admitted rows are the predict path's (``_restrict_annotations``): positive,
-    then the codes, the reference prefixes and the channels at the photo's cut.
+    then the codes, the reference prefixes and the channels at the photo's cut, read
+    on the stored column once the photo's set carries them all.
     """
     donors = sorted(set(accessions))
     rows = (
@@ -122,7 +123,7 @@ def donor_rows(
             ProteinGOAnnotation.protein_accession == _any_of("donors", donors),
         )
     )
-    at_the_cut = ChannelSource(photo.id, photo.channel_table_sha256)
+    at_the_cut = channels_at_the_photo(photo)
     positives = _terms_by_accession(_restrict_annotations(rows, policy, at_the_cut))
     negations = _terms_by_accession(
         session.execute(

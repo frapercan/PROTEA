@@ -27,7 +27,28 @@ which the bundle's leakage guard dates at its cut; a homology input also names i
 table and its self scores, as the native method's pins do.
 
 It reads labels at t0 and nothing later, and writes no prediction set. A job on
-``protea.training``, working in the node's ``operation.method_scratch_dir``.
+``protea.training``, working in the node's ``operation.method_scratch_dir``. The files
+are stored under ``bundle-inputs/<native method>/<window>/<sha256>/<file>``; the
+contract is :doc:`/architecture/method-interface`. Event:
+``export_bundle_inputs.done``.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``prediction_set_id``
+     - A set written by a native method of rungs 0, 1, 2a or 2b whose image-run code the
+       runtime of this revision declares.
+
+.. rubric:: Result fields
+
+``native_method`` (the native method's short name), ``prediction_set_id``, and
+``payload``: ``method_code``, ``evaluation_set_id``, ``recipe`` and ``inputs``, the
+payload of ``build_method_bundle``.
 """
 
 from __future__ import annotations

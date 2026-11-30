@@ -1,7 +1,8 @@
 """The operation descriptor: what every registered operation declares (ADR-D60, decision 6).
 
-``OperationSpec(domain, kind, queue, purity, resource, family, publishes_to, status)``
-says where an operation runs and what it needs. Four things derive from it:
+``OperationSpec(domain, kind, queue, purity, resource, family, publishes_to, status,
+implements)`` says where an operation runs, what it needs and what it is. Four things
+derive from it:
 
 - the queue ``POST /jobs`` accepts for an operation (:func:`refuse_job_request`);
 - the consumer a worker runs on a queue (:func:`message_queues`, read by
@@ -32,6 +33,13 @@ The fields, in the order the record writes them:
 - ``publishes_to``: the queues it sends work to.
 - ``status``: ``active``; ``review``, kept until the author decides (plan section C);
   or ``mirror``, which measures what a source the recipe does not use would add.
+- ``implements``: the concepts of the semantic model the operation implements, by
+  their identifiers (WP-S2, option B: the code declares, the model holds concepts
+  only). Nothing at run time reads it. A spec refuses an identifier that is not
+  snake_case or one named twice; that every identifier is a concept of the vendored
+  model, and that every operation declares one, is checked by
+  :mod:`protea.core.semantic_model.declarations` in the tests and in the docs build,
+  which list the operations whose concept is still a proposal.
 
 A spec states what the code does today, not what a later phase will make it do:
 ``compute_embeddings_batch`` reads its configuration from the database, so its purity
@@ -42,6 +50,7 @@ The module imports nothing from the database stack, so a node without it can rea
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -93,6 +102,7 @@ class OperationSpec:
     family: Family | None = None
     publishes_to: tuple[str, ...] = ()
     status: Status = "active"
+    implements: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         problems = spec_problems(self)
@@ -154,9 +164,31 @@ def _coherence(spec: OperationSpec) -> list[str]:
     return problems
 
 
+#: A concept's identifier, as the semantic model's schema spells it (snake_case English).
+CONCEPT_ID = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+
+
+def _concepts(spec: OperationSpec) -> list[str]:
+    """``implements`` is a tuple of concept identifiers, each named once.
+
+    Only the spelling is checked here: whether the model holds each concept is a
+    question for the vendored model, which nothing at run time reads.
+    """
+    if not isinstance(spec.implements, tuple):
+        return ["implements must be a tuple of concept identifiers"]
+    problems = [
+        f"implements names {concept!r}, which is not a concept identifier"
+        for concept in spec.implements
+        if not (isinstance(concept, str) and CONCEPT_ID.fullmatch(concept))
+    ]
+    if len(set(spec.implements)) != len(spec.implements):
+        problems.append("implements names a concept twice")
+    return problems
+
+
 def spec_problems(spec: OperationSpec) -> list[str]:
     """Everything inconsistent in one spec, empty when it holds together."""
-    return [*_enumerated(spec), *_routing(spec), *_coherence(spec)]
+    return [*_enumerated(spec), *_routing(spec), *_coherence(spec), *_concepts(spec)]
 
 
 def message_queues(specs: Iterable[OperationSpec]) -> frozenset[str]:

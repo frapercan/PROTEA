@@ -11,6 +11,14 @@ can be added without the other. A spec states what the code does today. Where
 no code path routes an operation to a queue, its queue is the one the phase 1
 plan's section C table gives it, and
 ``tests/test_every_operation_declares_its_spec.py`` names those operations.
+
+Each spec also declares the concepts of the semantic model its operation
+implements (``implements``, WP-S2), by their identifiers in the model. An
+operation without one is either an operation whose concept is still a proposal
+to the author, listed with that proposal in
+:data:`protea.core.semantic_model.declarations.AWAITING_A_CONCEPT`, or a missing
+declaration, which ``tests/test_every_piece_declares_its_concept.py`` and the
+documentation's build refuse.
 """
 
 from __future__ import annotations
@@ -176,6 +184,7 @@ from protea.core.operations.seal_evaluation_frames import (
 from protea.core.operations.seal_evaluation_groundtruth import (
     SealEvaluationGroundtruthOperation,
 )
+from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsOperation
 from protea.core.operations.store_residue_codes import StoreResidueCodesOperation
 from protea.core.operations.stratify_evaluation import StratifyEvaluationOperation
 from protea.core.operations.summarize_prediction_sets import SummarizePredictionSetsOperation
@@ -217,44 +226,72 @@ _EVALUATED = OperationSpec(
 
 #: The universe: what one cut is built from, read by every family (ADR-D60, decision 1).
 _UNIVERSE: tuple[_Row, ...] = (
-    (InsertProteinsOperation, _FETCHED),
+    (InsertProteinsOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
     (FetchUniProtMetadataOperation, _FETCHED),
-    (LoadOntologySnapshotOperation, _FETCHED),
-    (ArchiveOntologySnapshotOperation, _FETCHED),
-    (LoadOntologyAliasesOperation, _DERIVED),
-    (LoadQuickGOAnnotationsOperation, replace(_FETCHED, status="review")),
-    (ExtractGoaUniverseOperation, _FETCHED),
-    (ResolveProteinSequencesOperation, _FETCHED),
+    (LoadOntologySnapshotOperation, replace(_FETCHED, implements=("ontology_snapshot",))),
+    (ArchiveOntologySnapshotOperation, replace(_FETCHED, implements=("ontology_snapshot",))),
+    (LoadOntologyAliasesOperation, replace(_DERIVED, implements=("ontology_snapshot",))),
+    (
+        LoadQuickGOAnnotationsOperation,
+        replace(_FETCHED, status="review", implements=("annotation_set",)),
+    ),
+    (ExtractGoaUniverseOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
+    (ResolveProteinSequencesOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
     # Today's entries, for display only: nothing on a cut reads what it writes.
     (ResolveProteinMetadataOperation, _FETCHED),
     # The photos' sequences, linked without asking UniProt (the author, 2026-11-24).
-    (LinkProteinSequencesOperation, _DERIVED),
+    (LinkProteinSequencesOperation, replace(_DERIVED, implements=("universe_of_a_cut",))),
     # Its auto-frame child is a generate_evaluation_set job on protea.jobs.
-    (LoadGOAAnnotationsOperation, replace(_FETCHED, publishes_to=(queues.JOBS,))),
-    (LoadSwissProtReleaseOperation, _FETCHED),
-    (LoadCutPhotoOperation, _DERIVED),
+    (
+        LoadGOAAnnotationsOperation,
+        replace(_FETCHED, publishes_to=(queues.JOBS,), implements=("annotation_set",)),
+    ),
+    (LoadSwissProtReleaseOperation, replace(_FETCHED, implements=("target_population",))),
+    (LoadCutPhotoOperation, replace(_DERIVED, implements=("cut_photo",))),
     (LoadHomologyTableOperation, _DERIVED),
     # The self scores of a table's queries, computed on the cluster: a twin's bit score.
-    (LoadHomologySelfScoresOperation, _DERIVED),
-    (DeclareMemberTaxaOperation, _DERIVED),
-    (RefreshGoaReleaseDatesOperation, _FETCHED),
-    (LoadInterProGoMappingOperation, replace(_FETCHED, status="mirror")),
-    (RunInterProScanBatchOperation, replace(_DERIVED, status="mirror")),
-    (AnalyzeAnnotationEvolutionOperation, _DERIVED),
-    (DeclareCorpusPopulationOperation, _DERIVED),
+    (LoadHomologySelfScoresOperation, replace(_DERIVED, implements=("homology_vote",))),
+    (DeclareMemberTaxaOperation, replace(_DERIVED, implements=("cut_photo",))),
+    # The channels of the rows of the photos loaded before the column, in committed
+    # batches, then the check validated and the index built concurrently. On the general
+    # queue, whose one consumer runs it apart from every load that writes the same table.
+    (StoreEvidenceChannelsOperation, replace(_DERIVED, implements=("evidence_channel",))),
+    (RefreshGoaReleaseDatesOperation, replace(_FETCHED, implements=("knowledge_cut",))),
+    (
+        LoadInterProGoMappingOperation,
+        replace(_FETCHED, status="mirror", implements=("mirror_channel",)),
+    ),
+    (
+        RunInterProScanBatchOperation,
+        replace(_DERIVED, status="mirror", implements=("mirror_channel",)),
+    ),
+    (AnalyzeAnnotationEvolutionOperation, replace(_DERIVED, implements=("knowledge_transition",))),
+    (DeclareCorpusPopulationOperation, replace(_DERIVED, implements=("universe_of_a_cut",))),
     # A photo's members by admission flag (a donor pool's breadth, a head's members), and
     # a stratified sample of a window's targets: declared query sets the ladder reads.
-    (DeclarePhotoMemberSetOperation, _DERIVED),
-    (DeclareWindowSampleOperation, _DERIVED),
-    (ComputeInformationAccretionOperation, _DERIVED),
-    (GenerateEvaluationSetOperation, _DERIVED),
-    (ExportEvaluationTargetsOperation, _DERIVED),
+    (DeclarePhotoMemberSetOperation, replace(_DERIVED, implements=("donor_pool_breadth",))),
+    (DeclareWindowSampleOperation, replace(_DERIVED, implements=("window_sample",))),
+    (
+        ComputeInformationAccretionOperation,
+        replace(_DERIVED, implements=("information_accretion_table",)),
+    ),
+    (
+        GenerateEvaluationSetOperation,
+        replace(_DERIVED, implements=("evaluation_window", "window_truth")),
+    ),
+    (ExportEvaluationTargetsOperation, replace(_DERIVED, implements=("target_population",))),
     # Marks the windows a frame left behind, deleting nothing (closure, step 3).
-    (SupersedeEvaluationSetsOperation, _DERIVED),
+    (SupersedeEvaluationSetsOperation, replace(_DERIVED, implements=("frame",))),
     # The three repairs of production rows, kept for review (plan section C).
-    (DeclareQuerySetProvenanceOperation, replace(_DERIVED, status="review")),
-    (RetireEvaluationSetsOperation, replace(_DERIVED, status="review")),
-    (SealEvaluationGroundtruthOperation, replace(_DERIVED, status="review")),
+    (
+        DeclareQuerySetProvenanceOperation,
+        replace(_DERIVED, status="review", implements=("target_population",)),
+    ),
+    (RetireEvaluationSetsOperation, replace(_DERIVED, status="review", implements=("frame",))),
+    (
+        SealEvaluationGroundtruthOperation,
+        replace(_DERIVED, status="review", implements=("window_truth",)),
+    ),
 )
 
 #: The embeddings coordinator's spec; the residue coordinators differ only in family.
@@ -342,20 +379,28 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (ApplyLearnedEncoderOperation, replace(_REPRESENTATION_JOB, status="review")),
     (CountBackendParametersOperation, _REPRESENTATION_JOB),
     # The bank computed on the cluster (ADR-D62), loaded where the database is.
-    (LoadEmbeddingBankOperation, _REPRESENTATION_JOB),
+    (LoadEmbeddingBankOperation, replace(_REPRESENTATION_JOB, implements=("embedding_bank",))),
     # The label-free statistics of a bank's space at a cut, read from its shards on the
     # node that holds them; one at a time, like the other long reads of protea.training.
     (
         ComputeEmbeddingSpaceStatisticsOperation,
-        replace(_REPRESENTATION_JOB, queue=queues.TRAINING),
+        replace(_REPRESENTATION_JOB, queue=queues.TRAINING, implements=("space_statistics",)),
     ),
     # The lexicon bank decoded on the cluster (ADR-D63), for the explainable-units family.
-    (LoadLexiconBankOperation, replace(_REPRESENTATION_JOB, family="explainable-units")),
+    (
+        LoadLexiconBankOperation,
+        replace(_REPRESENTATION_JOB, family="explainable-units", implements=("lexicon_bank",)),
+    ),
     # The segment families built on the cluster (ADR-D65), units of the count map.
-    (LoadSegmentFamiliesOperation, replace(_REPRESENTATION_JOB, family="explainable-units")),
+    (
+        LoadSegmentFamiliesOperation,
+        replace(_REPRESENTATION_JOB, family="explainable-units", implements=("segment_family",)),
+    ),
     (
         ExportGateBundleOperation,
-        replace(_REPRESENTATION_JOB, family="world-model", status="review"),
+        replace(
+            _REPRESENTATION_JOB, family="world-model", status="review", implements=("world_model",)
+        ),
     ),
     (DeclareExamPopulationOperation, replace(_REPRESENTATION_JOB, family="world-model")),
 )
@@ -397,7 +442,7 @@ _EXPORT_STAGE = OperationSpec(
 #: features and exports, the world model's dataset, and the doors any family's
 #: method enters through (ADR-D53).
 _METHOD: tuple[_Row, ...] = (
-    (PredictGOTermsOperation, _KNN_COORDINATOR),
+    (PredictGOTermsOperation, replace(_KNN_COORDINATOR, implements=("nearest_neighbour",))),
     (
         PredictGOTermsBatchOperation,
         replace(
@@ -405,57 +450,108 @@ _METHOD: tuple[_Row, ...] = (
             kind="message_stage",
             queue=queues.PREDICTIONS_BATCH,
             publishes_to=(queues.PREDICTIONS_WRITE,),
+            implements=("nearest_neighbour",),
         ),
     ),
     (
         StorePredictionsOperation,
-        replace(_KNN_COORDINATOR, kind="write", queue=queues.PREDICTIONS_WRITE, publishes_to=()),
+        replace(
+            _KNN_COORDINATOR,
+            kind="write",
+            queue=queues.PREDICTIONS_WRITE,
+            publishes_to=(),
+            implements=("nearest_neighbour",),
+        ),
     ),
-    (PredictGOTermsFromInterProOperation, replace(_METHOD_JOB, status="mirror")),
+    (
+        PredictGOTermsFromInterProOperation,
+        replace(_METHOD_JOB, status="mirror", implements=("mirror_channel",)),
+    ),
     # A transfer method's candidates become predictions here, with a record: the
     # evaluator scores what a method stored and nothing else (closure, step 4).
-    (ScorePredictionSetOperation, _METHOD_JOB),
+    (ScorePredictionSetOperation, replace(_METHOD_JOB, implements=("neighbourhood_vote",))),
     (SummarizePredictionSetsOperation, _METHOD_JOB),
     # The offline half of the association feature the prediction path reads.
-    (BuildGoCooccurrenceOperation, replace(_METHOD_JOB, family="embedding-reranker")),
+    (
+        BuildGoCooccurrenceOperation,
+        replace(_METHOD_JOB, family="embedding-reranker", implements=("reranker_over_sources",)),
+    ),
     # TrainRerankerOperation / TrainRerankerAutoOperation are no longer publicly
     # registered: all re-ranker training moves to protea-reranker-lab. They remain
     # importable as internal helpers: ExportResearchDatasetOperation still uses
     # TrainRerankerAutoOperation in-process to run the dump-only pipeline.
-    (ExportResearchDatasetOperation, _EXPORT),
-    (ExportTransitionsDatasetOperation, replace(_EXPORT, family="world-model")),
+    (ExportResearchDatasetOperation, replace(_EXPORT, implements=("reranker_over_sources",))),
+    (
+        ExportTransitionsDatasetOperation,
+        replace(_EXPORT, family="world-model", implements=("knowledge_transition",)),
+    ),
     # The explainable-units family's count map, fitted at a window's start and read on its
     # targets inside the platform (ADR-D64, ADR-D65).
-    (RunCountMapOperation, replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units")),
+    (
+        RunCountMapOperation,
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("count_map",),
+        ),
+    ),
     # democafa's goa_nonexp baseline: a target's own non-experimental annotations at t0.
     (
         RunOwnAnnotationsOperation,
-        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("own_annotations",),
+        ),
     ),
     # The literature ladder's native rungs: term frequency (rung 0) and homology transfer
     # (rungs 2a and 2b), each at a window's start.
     (
         RunTermFrequencyOperation,
-        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("term_frequency",),
+        ),
     ),
     (
         RunHomologyTransferOperation,
-        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("top_hit_identity", "homology_vote"),
+        ),
     ),
     # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows
     # out of fold and applied to a window's declared targets, and the recipe's last step.
-    (FitRegimeCalibrationOperation, _CALIBRATION),
-    (ApplyRegimeCalibrationOperation, _CALIBRATION),
-    (FitCalibratedMaximumOperation, _CALIBRATION),
-    (ApplyCalibratedMaximumOperation, _CALIBRATION),
-    (ApplyCoverageGuaranteeOperation, _CALIBRATION),
-    (RegisterIngestedMethodOperation, _METHOD_JOB),
+    (
+        FitRegimeCalibrationOperation,
+        replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm")),
+    ),
+    (
+        ApplyRegimeCalibrationOperation,
+        replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm")),
+    ),
+    (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
+    (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
+    (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
+    (RegisterIngestedMethodOperation, replace(_METHOD_JOB, implements=("arm",))),
     # A method's bundle for the runtime image, packaged from registered inputs and stored
     # in its compartment (ADR-D70); one at a time, like the other long reads of the queue.
-    (BuildMethodBundleOperation, replace(_METHOD_JOB, queue=queues.TRAINING)),
+    (
+        BuildMethodBundleOperation,
+        replace(_METHOD_JOB, queue=queues.TRAINING, implements=("method",)),
+    ),
     # A native set's inputs for its image-run method's bundle, read at the window's t0 by
     # the native operation's own functions (rungs 0, 1, 2a and 2b).
-    (ExportBundleInputsOperation, replace(_METHOD_JOB, queue=queues.TRAINING)),
+    (
+        ExportBundleInputsOperation,
+        replace(_METHOD_JOB, queue=queues.TRAINING, implements=("method",)),
+    ),
     (
         RunMethodOperation,
         replace(
@@ -463,9 +559,13 @@ _METHOD: tuple[_Row, ...] = (
             queue=queues.METHODS,
             resource="gpu",
             publishes_to=(queues.METHODS_WRITE,),
+            implements=("method",),
         ),
     ),
-    (IngestMethodPredictionsOperation, replace(_METHOD_JOB, queue=queues.METHODS_WRITE)),
+    (
+        IngestMethodPredictionsOperation,
+        replace(_METHOD_JOB, queue=queues.METHODS_WRITE, implements=("method",)),
+    ),
     # Export minijob pipeline (env-gated: PROTEA_EXPORT_MINIJOBS=1). export_coordinator
     # runs on protea.training, like the monolithic export_research_dataset (only one of
     # the two is dispatched per job); the three stages run on their own sub-queues.
@@ -476,11 +576,16 @@ _METHOD: tuple[_Row, ...] = (
             kind="coordinator",
             publishes_to=(queues.TRAINING_KNN_BATCH,),
             status="review",
+            implements=("reranker_over_sources",),
         ),
     ),
     (
         ExportKnnBatchOperation,
-        replace(_EXPORT_STAGE, publishes_to=(queues.TRAINING_FEATURES,)),
+        replace(
+            _EXPORT_STAGE,
+            publishes_to=(queues.TRAINING_FEATURES,),
+            implements=("reranker_over_sources",),
+        ),
     ),
     (
         ExportFeaturesBatchOperation,
@@ -488,25 +593,51 @@ _METHOD: tuple[_Row, ...] = (
             _EXPORT_STAGE,
             queue=queues.TRAINING_FEATURES,
             publishes_to=(queues.TRAINING_WRITE,),
+            implements=("reranker_over_sources",),
         ),
     ),
-    (ExportWriteOperation, replace(_EXPORT_STAGE, kind="write", queue=queues.TRAINING_WRITE)),
+    (
+        ExportWriteOperation,
+        replace(
+            _EXPORT_STAGE,
+            kind="write",
+            queue=queues.TRAINING_WRITE,
+            implements=("reranker_over_sources",),
+        ),
+    ),
 )
 
 #: Evaluation: one evaluator for every family (ADR-D60, decision 5).
 _EVALUATION: tuple[_Row, ...] = (
-    (RunCafaEvaluationOperation, _EVALUATED),
-    (PlaceWindowTargetsOperation, _EVALUATED),
-    (StratifyEvaluationOperation, _EVALUATED),
-    (ComparePairedPanelsOperation, _EVALUATED),
-    (DeclareOperatingThresholdOperation, _EVALUATED),
-    (ReadOperatingPointOperation, _EVALUATED),
+    (
+        RunCafaEvaluationOperation,
+        replace(_EVALUATED, implements=("weighted_micro_f_measure", "weighted_maximum_f_measure")),
+    ),
+    (PlaceWindowTargetsOperation, replace(_EVALUATED, implements=("closest_identity",))),
+    (StratifyEvaluationOperation, replace(_EVALUATED, implements=("stratum",))),
+    (
+        ComparePairedPanelsOperation,
+        replace(_EVALUATED, implements=("simultaneous_intervals", "adoption_rule")),
+    ),
+    (
+        DeclareOperatingThresholdOperation,
+        replace(_EVALUATED, implements=("declared_threshold", "transport_diagnostic")),
+    ),
+    (ReadOperatingPointOperation, replace(_EVALUATED, implements=("operating_point_reading",))),
     # A choice's pick on the fitting windows: it reads weights documents, so the general queue.
-    (PickOnFittingWindowsOperation, replace(_EVALUATED, queue=queues.JOBS)),
-    (SealEvaluationFramesOperation, _EVALUATED),
-    (AuditEvaluationFramesOperation, replace(_EVALUATED, status="review")),
-    (AuditPerProteinArtifactsOperation, replace(_EVALUATED, status="review")),
-    (VerifyWindowAgainstReferenceOperation, _EVALUATED),
+    (
+        PickOnFittingWindowsOperation,
+        replace(
+            _EVALUATED, queue=queues.JOBS, implements=("fitting_window_image_of_the_adoption_rule",)
+        ),
+    ),
+    (SealEvaluationFramesOperation, replace(_EVALUATED, implements=("frame_digest",))),
+    (AuditEvaluationFramesOperation, replace(_EVALUATED, status="review", implements=("frame",))),
+    (
+        AuditPerProteinArtifactsOperation,
+        replace(_EVALUATED, status="review", implements=("weighted_micro_f_measure",)),
+    ),
+    (VerifyWindowAgainstReferenceOperation, replace(_EVALUATED, implements=("window_truth",))),
 )
 
 #: Infrastructure: the smoke test.

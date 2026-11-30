@@ -34,6 +34,67 @@ retrieval's receipt spells them, so a native arm and a predicted arm with the
 same donors agree on them; the rule and its variants are the method's recipe. It
 reads labels at t0 and nothing later and fits nothing; the same method over the
 same window, donors and exclusion again is a no-op.
+
+Scores the targets of a window of LAFA's frame from the donors their sequences hit in
+the cut's homology table: rungs 2a and 2b of the literature ladder, a native method of
+the explainable-units family. A job on ``protea.training``.
+
+Each target sequence's hits are streamed from the store and verified against the
+table's sha256; its twins (the members sharing its sequence under another accession,
+which the table cannot hold) vote at identity 1 with the target's self-alignment bit
+score (``homology_self_scores``), and a twin without one is left out of a vote and
+counted. The donors behind a hit are the photo's members with that sequence, admitted
+by the donor policy of the predict payloads: ``donor_set_id`` (a ``photo_members`` set
+of this photo), ``evidence_channels`` (each row's channel at the cut, read with the
+photo's channel table and the member's review state), ``evidence_codes`` and
+``exclude_reference_prefixes``; ``reviewed_only`` and ``admitted_by_release`` are
+refused, since neither says membership at the cut. The target's own accession leaves
+(``self_exclusion`` ``accession``), and its twins with it under ``sequence``. A donor's
+terms are its admitted rows as LAFA's frame states t0, its NOT terms of t0 and their
+descendants out first, roots out, so the scores are consistent with the ontology.
+
+The rules (:mod:`protea.core.homology.transfer`): ``top_hit_identity``, the largest
+identity among the voters carrying a term (CAFA's and LAFA's BLAST baseline);
+``bitscore_vote`` (S1), ``sum bits x I(t) / sum bits``; ``bitscore_identity_vote``
+(S2), ``sum bits x ID x I(t) / sum bits x ID``. Identity is ``local`` (``fident``) or
+``global`` (``nident / max(qlen, slen)``, ``nident = round(fident x alnlen)``, held to
+the shorter sequence's length); a vote's
+denominator sums every voter carrying an admitted term (``any_aspect``) or those
+carrying one in the term's aspect (``same_aspect``); ``multiplicity`` counts every
+donor accession or every donor sequence once; ``hit_cap`` reads the first hits by bit
+score. The rule and its variants are the method's recipe; the donor policy and the
+exclusion are written in the set's meta as a retrieval's receipt spells them. The rows
+are compact and their term ids checked; the evidence of every row (the best voter, its
+identity, alignment and bit score, the vote's numerator and denominator, the voters
+and the target's total weight) is the set's ``evidence_artifact``, and what was read,
+voted and left out its ``written_counts``. The same method over the same window, donors
+and exclusion again is a no-op.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``evaluation_set_id``
+     - The window read, of LAFA's frame, opening on a loaded full photo with a homology
+       table (and, for a vote, its self scores).
+   * - ``rule``
+     - ``top_hit_identity``, ``bitscore_vote`` or ``bitscore_identity_vote``.
+   * - ``identity``
+     - ``local`` or ``global``, for the rules that read one.
+   * - ``denominator``
+     - ``any_aspect`` or ``same_aspect``, for the votes.
+   * - ``multiplicity``
+     - ``accession`` (the default) or ``sequence``, for the votes.
+   * - ``hit_cap``
+     - Optional, from 1 to 299: the table's search kept at most 300 hits a query.
+   * - ``donor_policy``
+     - The predict payloads' donor policy.
+   * - ``self_exclusion``
+     - ``accession`` (the default) or ``sequence``.
 """
 
 from __future__ import annotations

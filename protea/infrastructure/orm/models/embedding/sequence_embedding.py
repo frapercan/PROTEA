@@ -30,6 +30,23 @@ class SequenceEmbedding(Base):
     Full traceability: ``embedding_config`` records the exact model,
     transformer layers, aggregation strategy, pooling, normalisation, and
     chunking parameters used.
+
+    Stores a pgvector VECTOR for one (sequence, config, chunk) triple.
+    When chunking is disabled: ``chunk_index_s=0``, ``chunk_index_e=NULL``.
+    When chunking is enabled: each chunk is a separate row with its own start/end indices.
+
+    ``chunk_index_s`` and ``chunk_index_e`` are **amino-acid positions** on
+    every backend. The embedding operation strips all special tokens
+    (CLS/BOS/EOS and ProstT5's ``<AA2fold>`` prefix) from the residue tensor
+    before chunking, so ``chunk_index_s=0`` always refers to the first amino
+    acid and ``chunk_index_e`` equals the amino-acid length for the final
+    chunk of a full-length sequence. This convention was unified on
+    2026-04-10; embeddings computed before that date used backend-specific
+    slicing and must be recomputed to be directly comparable.
+
+    .. note::
+       KNN search is **never** performed at the DB layer. Embeddings are loaded into
+       numpy arrays and searched via ``protea.core.knn_search`` using numpy or FAISS.
     """
 
     __tablename__ = "sequence_embedding"

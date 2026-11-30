@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import DateTime, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -258,9 +258,13 @@ class ScoringConfig(Base):
     optional ``evidence_weights`` JSONB maps GO evidence codes to per-code
     quality multipliers in [0, 1] and falls back to
     :data:`DEFAULT_EVIDENCE_WEIGHTS` for absent codes.
+
+    Defines a named scoring recipe: a set of feature weights and parameters
+    that can be applied to any prediction set. Immutable once created.
     """
 
     __tablename__ = "scoring_config"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("neighbourhood_vote",)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)

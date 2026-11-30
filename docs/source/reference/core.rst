@@ -765,15 +765,16 @@ count).
 The catalog splits into job-backed entries (reachable through
 ``POST /jobs``) and ephemeral consumers (dispatched internally by the
 ``compute_embeddings`` and ``predict_go_terms`` coordinators; see
-:doc:`/architecture/operations` for that taxonomy). Each operation is a
+:doc:`/architecture/operations` for that taxonomy, and
+:doc:`/reference/components/index` for one generated page per operation). Each operation is a
 class that implements the ``Operation`` protocol: a ``name`` string and
 an ``execute`` method. Operations are stateless with respect to
 infrastructure: they receive a session and emit structured events, but
 do not open connections or manage transactions. The job-backed entries
 are documented below; the four ephemeral siblings
 (``compute_embeddings_batch``, ``store_embeddings``,
-``predict_go_terms_batch``, ``store_predictions``) live in
-:doc:`/architecture/operations`.
+``predict_go_terms_batch``, ``store_predictions``) have their generated pages in
+:doc:`/reference/components/index`.
 
 **ping**
    Smoke-test operation. Returns immediately with a success result.
@@ -1389,8 +1390,10 @@ not part of the public API.
 
 .. seealso::
 
-   - :doc:`/architecture/operations`: narrative documentation for every
-     operation listed above, with payload examples and execution flow.
+   - :doc:`/reference/components/index`: one generated page per operation,
+     with its spec, the concept it implements, its payload fields and its
+     execution flow, from its module docstring.
+   - :doc:`/architecture/operations`: what every operation shares.
    - :doc:`infrastructure`: the ORM models that ``protea.core`` reads and
      writes.
    - :doc:`/appendix/howto_guides`: task-oriented recipes that exercise
