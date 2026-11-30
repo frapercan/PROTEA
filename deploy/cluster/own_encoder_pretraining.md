@@ -345,3 +345,68 @@ Then run `load_embedding_bank` with `bank_dir` `SERVER_BANK`, `embedding_config_
 `CONFIG` and `manifest_sha256` the sha256 of `$SERVER_BANK/bank-$CONFIG.json`. It
 verifies the manifest, the configuration's recipe, the photos, every shard and the
 population before it writes, then loads shard by shard and can be rerun.
+
+## 12. The 20 % lexicon comparison (two encoders on the nested sample)
+
+Whether lexico-final also gets a full cut (about 63 B200 hours) is decided by two
+encoders trained on the nested 20 % sample, one per lexicon, and read downstream: each
+writes its vectors over the photos' bank (section 10; the photos' bank holds both
+lexicons' cuts, and the vectors pass refuses an encoder of another lexicon's themes) and
+the two are read on the toy windows as the literature ladder reads `jepa-segments`
+(rung 12b). Their held-out losses are not compared: each encoder predicts its own
+lexicon's themes, so the two losses are not on one scale.
+
+The nested sample `$NESTED` (job 3873533, `prepare.json` sha256 `df34aa53...`) holds the
+same 2,000 held-out representatives as `$SAMPLE` and 10,724,771 of its training ones:
+10,726,771 sequences in 362 shards. lexico-final has cut it (manifest sha256
+`7362ec58...`); lexico-93k has cut only `$SAMPLE` (manifest sha256 `23c556c5...`), and
+its 20 % training reads that cut, given as `PARENT_BANK_DIR`, the last argument of
+`sample` and `train` (after `none`: no pretrained start). The training first checks that
+`$NESTED`'s sample is nested in `$SAMPLE`'s: the same release, lines, rule and seed, the
+same held-out file, and every training accession in the full training list, streamed
+(refused with exit 2, before the encoder's folder is touched, otherwise). It then reads
+from the full cut only the nested population's sequences, in the nested population's
+own order, and refuses a sequence without a row there: its corpus is the one a lexico-93k
+cut of the nested population would give, except that each row comes from the cut of the
+full population. The decoder's bytes depend on how sequences are batched (job 3872903),
+so a row may differ at rounding level from a cut of the nested population alone; that
+asymmetry is part of the comparison. The record names the cut it read in
+`lexicon.bank_manifest_sha256` and `uniref50.parent_cut` (the cut's folder and manifest
+sha256, `$SAMPLE`'s `prepare.json` sha256 and its sequences), beside the nested sample's
+own declaration (`uniref50.training`, `uniref50.prepare_sha256`); the photos' bank its
+vectors make copies that block.
+
+```bash
+NESTED=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/uniref50-2022_03-seed0-nested-10724771
+sha256sum $SAMPLE/lexicon/lexico-93k/lexicon-bank.json $NESTED/lexicon/lexico-final/lexicon-bank.json
+```
+
+The pilots, one per lexicon, as in section 7. Every lexico-93k job start reads the whole
+full cut (1,808 shards, about 5 GB) and hashes and streams the full training list (1 GB),
+so its pilot's `load_seconds` and `host_peak_gb` are its own:
+
+```bash
+sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-93k $OWN/pretrained-nested-10724771-lexico-93k $REV sample uniref50 PILOT_STEPS 10 none $SAMPLE
+sbatch $GPU -c 16 --mem=64G -t 00:45:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-final $OWN/pretrained-nested-10724771-lexico-final $REV sample uniref50 PILOT_STEPS 10
+```
+
+Then one `PLAN_STEPS` for both, from the slower pilot's `progress.steps_per_minute` (the
+line of section 8), with the same seed and tokens per step: the two encoders take the
+same number of steps, each of 8,192 segment tokens, over the same population and the
+same held-out sample. A step holds as many proteins as its tokens reach, so how often a
+protein is drawn follows its lexicon's segments per protein, and the proteins with a
+single segment (which never train) are each lexicon's own; the line of section 8 gives
+each corpus's passes. `WALL_MINUTES` and `MEM` come from each encoder's own pilot.
+
+```bash
+sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-93k $OWN/pretrained-nested-10724771-lexico-93k $REV train uniref50 PLAN_STEPS WALL_MINUTES none $SAMPLE
+sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $NESTED \
+  lexico-final $OWN/pretrained-nested-10724771-lexico-final $REV train uniref50 PLAN_STEPS WALL_MINUTES
+```
+
+Each is submitted again after it stops, as in section 8. Then each encoder's vectors
+over the photos' bank (section 10, with its own lexicon's name and `ENC` its folder) and
+their registration and load (section 11).
