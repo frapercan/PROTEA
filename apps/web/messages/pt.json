@@ -1318,6 +1318,104 @@
       "selfExclusion": "autoexclusão"
     }
   },
+  "resultProvenance": {
+    "harness": {
+      "parity": {
+        "label": "enquadramento de paridade",
+        "title": "Pontuado no enquadramento bloqueado por paridade: o número é comparável com a classificação do benchmark externo."
+      },
+      "internal": {
+        "label": "enquadramento interno",
+        "title": "Pontuado no enquadramento interno sobre toda a verdade de referência: não é diretamente comparável com a classificação do benchmark externo."
+      },
+      "other": {
+        "label": "enquadramento {frame}",
+        "title": "O enquadramento de pontuação que este resultado registou."
+      }
+    },
+    "frame": {
+      "label": "enquadramento: {reading}, {population}",
+      "title": "O que o selo deste resultado representa: {reading}; {population}; {terms}; {weighting}; passo da grelha de limiares {step}; {caps}; pivô ontológico {pivot}. Dois resultados só podem ser lidos lado a lado quando os seus selos coincidem.",
+      "reading": {
+        "raw": "em bruto",
+        "percentileRank": "por percentil"
+      },
+      "population": {
+        "all": "todos os alvos",
+        "predicted": "apenas os alvos com previsão"
+      },
+      "terms": {
+        "liveInBothEnds": "termos vigentes em ambos os extremos da janela",
+        "pivotTerms": "os termos do pivô ontológico",
+        "file": "termos de um ficheiro fornecido",
+        "rule": "termos segundo a regra {rule}"
+      },
+      "weighting": {
+        "weighted": "ponderado pelo conjunto de acreção de informação {id}",
+        "unweighted": "sem ponderação"
+      },
+      "caps": {
+        "none": "sem limite de termos nem de distância dos dadores",
+        "terms": "no máximo {terms} termos por proteína",
+        "distance": "dadores a uma distância de no máximo {distance}",
+        "both": "no máximo {terms} termos por proteína, dadores a uma distância de no máximo {distance}"
+      },
+      "notRecorded": "não registado"
+    },
+    "seal": {
+      "sealed": {
+        "title": "Selo do enquadramento {digest}. Dois resultados só podem ser lidos lado a lado quando os seus selos coincidem; o selo é um resumo da janela, do pivô ontológico, do conjunto de acreção e das definições da avaliação."
+      },
+      "unsealed": {
+        "label": "sem selo",
+        "title": "Sem selo de enquadramento: não é possível mostrar que este resultado partilha o enquadramento com qualquer outro, por isso não se fez nenhuma comparação com ele."
+      }
+    },
+    "window": {
+      "measured": {
+        "label": "janela: {name}",
+        "title": "A janela de avaliação em que este resultado foi medido ({id})."
+      },
+      "selection": {
+        "title": "Uma janela de seleção: aqui podem escolher-se campeões."
+      },
+      "test": {
+        "title": "Uma janela de teste reportada uma só vez: reservada, e pontuada só depois de a seleção ser congelada."
+      },
+      "other": {
+        "title": "Uma janela de avaliação fora do protocolo de origem móvel."
+      }
+    },
+    "role": {
+      "select": {
+        "label": "seleção",
+        "title": "Usado para selecionar modelo ou limiar; pertence a uma janela de seleção."
+      },
+      "test": {
+        "label": "teste",
+        "title": "Uma medição reportada uma só vez na janela reservada: o número a publicar."
+      },
+      "probe": {
+        "label": "sondagem",
+        "title": "Uma leitura exploratória, que não deve alimentar a seleção."
+      },
+      "other": {
+        "label": "papel {role}",
+        "title": "O papel de higiene contra fugas que este resultado registou."
+      }
+    },
+    "arms": {
+      "group": "Braços do método",
+      "enabled": "{arm}: ativado nesta avaliação",
+      "disabled": "{arm}: desativado nesta avaliação",
+      "names": {
+        "knn": "vizinhos mais próximos",
+        "reranker": "reordenador",
+        "mlp_tower": "torre de perceptrões",
+        "interpro": "InterPro"
+      }
+    }
+  },
   "strataPanel": {
     "loading": "A ler os estratos...",
     "notStratified": "Ainda não estratificado.",
