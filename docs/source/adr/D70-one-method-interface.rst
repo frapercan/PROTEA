@@ -2,8 +2,8 @@ ADR-D70: One method interface: a runtime image per revision, three verbs, bundle
 =================================================================================================
 
 :Status: Proposed (2026-11-30). The author accepted its four decisions on
-         2026-11-30 (route step B1's card, questions Q10 to Q13, "accepted, with
-         the renumbering"); the text waits for his reading. When it is accepted,
+         2026-11-30 (route step B1's card, questions Q10 to Q13), with the
+         records renumbered; the text waits for his reading. When it is accepted,
          ADR-D53's status line names the amendment.
 :Date: 2026-11-30
 :Author: Francisco Miguel Perez Canales
