@@ -75,7 +75,7 @@ from protea.core.method_runtime.bundle import (
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import MethodDeclaration, declaration
 from protea.core.method_write import artifact_store, ensure_method
-from protea.core.operations.run_lab_method import HEARTBEAT_SECONDS, beating, scratch_root
+from protea.core.operations.run_method import HEARTBEAT_SECONDS, beating, scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet

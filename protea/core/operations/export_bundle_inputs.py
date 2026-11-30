@@ -1,0 +1,250 @@
+"""Write the inputs of a native set's image-run method, ready for ``build_method_bundle``.
+
+A method of rungs 0, 1, 2a or 2b applied through the runtime image reads a bundle of
+what its native operation read at the cut (ADR-D70; the files are declared in
+:mod:`protea.core.method_runtime.methods`). This operation writes those files for one
+native set. From the set, its method, its window and its receipt it reads, at the
+window's t0, what the native operation read when it wrote the set, through the same
+functions; writes the files the image-run method's bundle holds; puts each in the store
+under its sha256; and returns the payload ``build_method_bundle`` takes: the image-run
+code (the native code plus ``-container``), the window, the native method's recipe, and
+each input by its path, key, sha256 and references.
+
+- **Term frequency (rung 0)**: the set's evidence artifact, the count table, is the
+  bundle's one input, and nothing is written.
+- **Own annotations (rung 1)**: each target's kept terms (``own-annotations.parquet``),
+  read as ``run_own_annotations`` reads them.
+- **Homology transfer (rungs 2a and 2b)**: what ``run_homology_transfer`` gathers at the
+  cut (the rule, the hits, the donors' states, the sequences' lengths and self scores),
+  with the donor policy and the self exclusion the set records.
+
+Two checks keep the files the set's own: the method the native operation would write
+from the set's recipe and receipt must be the set's method (so its photo, tables and
+self scores are the ones it pinned), and the population read must be the set's (a
+window whose declared targets changed since is refused, since the bundle would answer
+other proteins). Every input names the photo the window opens on (``cut_photo:<uuid>``),
+which the bundle's leakage guard dates at its cut; a homology input also names its
+table and its self scores, as the native method's pins do.
+
+It reads labels at t0 and nothing later, and writes no prediction set. A job on
+``protea.training``, working in the node's ``operation.method_scratch_dir``.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import uuid
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from pydantic import field_validator
+from sqlalchemy.orm import Session
+
+from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.file_stage import file_sha256
+from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
+from protea.core.method_runtime.contract import BundleRefused
+from protea.core.method_runtime.methods import MethodDeclaration, declaration
+from protea.core.method_runtime.parity import IMAGE_CODE_SUFFIX
+from protea.core.method_write import (
+    DeclaredTargets,
+    artifact_store,
+    population_spelling,
+    window_targets,
+)
+from protea.core.operations import run_homology_transfer as homology
+from protea.core.operations import run_own_annotations as own
+from protea.core.operations.run_method import scratch_root
+from protea.core.utils import contract_payload
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import Method
+
+
+class ExportBundleInputsPayload(ProteaPayload, frozen=True):
+    """The native set whose image-run method's bundle inputs are written."""
+
+    prediction_set_id: str
+
+    @field_validator("prediction_set_id", mode="before")
+    @classmethod
+    def must_be_a_uuid(cls, v: Any) -> str:
+        return str(uuid.UUID(str(v)))
+
+
+def native_set(
+    session: Session, prediction_set_id: str
+) -> tuple[PredictionSet, Method, EvaluationSet, MethodDeclaration]:
+    """The native set, its method, its window and the image-run method's declaration."""
+    pset = session.get(PredictionSet, uuid.UUID(prediction_set_id))
+    if pset is None:
+        raise BundleRefused(f"prediction set {prediction_set_id} not found")
+    method = pset.method
+    if method is None or method.runtime != "native":
+        raise BundleRefused(
+            f"prediction set {pset.id} was not written by a native method, so no native "
+            "operation's inputs stand behind it"
+        )
+    window_id = (pset.meta or {}).get("evaluation_set_id")
+    window = session.get(EvaluationSet, uuid.UUID(str(window_id))) if window_id else None
+    if window is None:
+        raise BundleRefused(f"prediction set {pset.id} names no window it was read on")
+    return pset, method, window, declaration(f"{method.code}{IMAGE_CODE_SUFFIX}")
+
+
+def refuse_another_method(pset: PredictionSet, rebuilt: Method | uuid.UUID) -> None:
+    """Refuse when the method rebuilt from the set's recipe and receipt is not the set's."""
+    rebuilt_id = rebuilt if isinstance(rebuilt, uuid.UUID) else rebuilt.id
+    if rebuilt_id != pset.method_id:
+        raise BundleRefused(
+            f"the set's recipe and receipt rebuild method {rebuilt_id}, not the set's "
+            f"{pset.method_id}: its photo, tables or self scores are not the ones it pinned"
+        )
+
+
+def refuse_another_population(
+    pset: PredictionSet, targets: Sequence[str], declared: DeclaredTargets | None
+) -> None:
+    """Refuse when the proteins read now are not the ones the set was asked about."""
+    spelled = population_spelling(targets, declared)
+    now = (spelled["query_set_id"], (spelled["population"] or {}).get("sha256"))
+    then = (pset.query_set_id, ((pset.meta or {}).get("query_population") or {}).get("sha256"))
+    if now != then:
+        raise BundleRefused(
+            f"the window's targets are now {now}, and the set was asked about {then}: a bundle "
+            "written now would answer other proteins"
+        )
+
+
+def stored(
+    store: Any, pset: PredictionSet, window: EvaluationSet, path: Path, refs: Sequence[str]
+) -> dict[str, Any]:
+    """Put one written file in the store under its sha256; its input as the bundle lists it."""
+    sha256 = file_sha256(path)
+    key = f"bundle-inputs/{pset.method.short_name}/{window.id}/{sha256}/{path.name}"
+    return {"path": path.name, "uri": str(store.put(key, path)), "sha256": sha256, "refs": refs}
+
+
+def term_frequency_inputs(
+    pset: PredictionSet, window: EvaluationSet, photo: CutPhoto
+) -> list[dict[str, Any]]:
+    """Rung 0: the set's count table, as it stands in the store."""
+    evidence = (pset.meta or {}).get("evidence_artifact") or {}
+    if not evidence.get("uri") or not evidence.get("sha256"):
+        raise BundleRefused(f"prediction set {pset.id} records no count table")
+    return [
+        {
+            "path": term_frequency.COUNT_TABLE,
+            "uri": evidence["uri"],
+            "sha256": evidence["sha256"],
+            "refs": [f"cut_photo:{photo.id}"],
+        }
+    ]
+
+
+def own_annotation_inputs(
+    session: Session, store: Any, pset: PredictionSet, window: EvaluationSet, work: Path
+) -> list[dict[str, Any]]:
+    """Rung 1: each target's kept terms, read as run_own_annotations reads them."""
+    eset, photo = own.resolve(session, str(window.id))
+    channels = pset.method.recipe.get("evidence_channels")
+    refuse_another_method(pset, own.method_spec(photo, eset.truth_profile, channels).method_id)
+    read = own.read_own(session, eset, photo, channels)
+    refuse_another_population(pset, read.targets, read.declared)
+    path = work / own_annotations.OWN_TERMS_TABLE
+    own_annotations.write_own_terms(path, read.terms)
+    return [stored(store, pset, window, path, [f"cut_photo:{photo.id}"])]
+
+
+def transfer_payload(
+    pset: PredictionSet, window: EvaluationSet
+) -> homology.RunHomologyTransferPayload:
+    """The native operation's payload, rebuilt from the set's recipe and receipt."""
+    recipe: Mapping[str, Any] = pset.method.recipe
+    meta: Mapping[str, Any] = pset.meta or {}
+    return homology.RunHomologyTransferPayload.model_validate(
+        {
+            "evaluation_set_id": str(window.id),
+            "rule": recipe["rule"],
+            "identity": recipe.get("identity"),
+            "denominator": recipe.get("denominator"),
+            "multiplicity": recipe.get("multiplicity", "accession"),
+            "hit_cap": recipe.get("hit_cap"),
+            "donor_policy": meta.get("donor_policy") or {},
+            "self_exclusion": meta.get("self_exclusion", "accession"),
+        }
+    )
+
+
+def homology_inputs(
+    session: Session, store: Any, pset: PredictionSet, window: EvaluationSet, work: Path
+) -> list[dict[str, Any]]:
+    """Rungs 2a and 2b: what run_homology_transfer gathers at the cut for the set's targets."""
+    p = transfer_payload(pset, window)
+    src = homology.resolve(session, p)
+    refuse_another_method(pset, homology.method_spec(src, p).method_id)
+    targets, declared = window_targets(session, src.eset)
+    refuse_another_population(pset, targets, declared)
+    data = homology.gather(session, src, p, targets)
+    written = homology_transfer.write_transfer_inputs(
+        work, data, p.rule_of(), p.self_exclusion, p.donor_policy.model_dump()
+    )
+    refs = [f"cut_photo:{src.photo.id}", f"homology_table:{src.table.id}"]
+    if src.scores is not None:
+        refs.append(f"homology_self_scores:{src.scores.id}")
+    return [stored(store, pset, window, written[name], refs) for name in homology_transfer.FILES]
+
+
+class ExportBundleInputsOperation:
+    """Write a native set's image-run bundle inputs and return build_method_bundle's payload."""
+
+    name = "export_bundle_inputs"
+    description = (
+        "Write the inputs of a native set's image-run method (ADR-D70): what the native "
+        "operation of rungs 0, 1, 2a or 2b read at the window's t0 for the set, by the same "
+        "functions, as the files the method's bundle holds, each in the store by its sha256; "
+        "returns the payload build_method_bundle takes."
+    )
+
+    def summarize_payload(self, payload: dict[str, Any]) -> str:
+        return f"bundle inputs of set {str(payload.get('prediction_set_id', ''))[:8]}"
+
+    def execute(
+        self, session: Session, payload: dict[str, Any], *, emit: EmitFn
+    ) -> OperationResult:
+        p = ExportBundleInputsPayload.model_validate(contract_payload(payload))
+        pset, method, window, declared = native_set(session, p.prediction_set_id)
+        paths = [i.path for i in declared.inputs]
+        store = artifact_store()
+        with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
+            work = Path(scratch)
+            if paths == [term_frequency.COUNT_TABLE]:
+                photo = own.resolve(session, str(window.id))[1]
+                inputs = term_frequency_inputs(pset, window, photo)
+            elif paths == [own_annotations.OWN_TERMS_TABLE]:
+                inputs = own_annotation_inputs(session, store, pset, window, work)
+            elif tuple(paths) == homology_transfer.FILES:
+                inputs = homology_inputs(session, store, pset, window, work)
+            else:
+                raise BundleRefused(f"{declared.code} reads {paths}, which no export writes")
+        result = {
+            "native_method": method.short_name,
+            "prediction_set_id": str(pset.id),
+            "payload": {
+                "method_code": declared.code,
+                "evaluation_set_id": str(window.id),
+                "recipe": dict(method.recipe),
+                "inputs": inputs,
+            },
+        }
+        emit("export_bundle_inputs.done", declared.code, result, "info")
+        return OperationResult(result=result)
+
+
+__all__ = [
+    "ExportBundleInputsOperation",
+    "ExportBundleInputsPayload",
+    "native_set",
+]

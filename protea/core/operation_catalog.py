@@ -82,6 +82,7 @@ from protea.core.operations.encode_residue_vocabulary import (
     EncodeResidueVocabularyBatchOperation,
     EncodeResidueVocabularyOperation,
 )
+from protea.core.operations.export_bundle_inputs import ExportBundleInputsOperation
 from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsOperation,
 )
@@ -164,7 +165,8 @@ from protea.core.operations.run_cafa_evaluation import RunCafaEvaluationOperatio
 from protea.core.operations.run_count_map import RunCountMapOperation
 from protea.core.operations.run_homology_transfer import RunHomologyTransferOperation
 from protea.core.operations.run_interproscan_batch import RunInterProScanBatchOperation
-from protea.core.operations.run_lab_method import RunLabMethodOperation
+from protea.core.operations.run_method import ALIASES as RUN_METHOD_ALIASES
+from protea.core.operations.run_method import RunMethodOperation
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsOperation
 from protea.core.operations.run_term_frequency import RunTermFrequencyOperation
 from protea.core.operations.score_prediction_set import ScorePredictionSetOperation
@@ -451,8 +453,11 @@ _METHOD: tuple[_Row, ...] = (
     # A method's bundle for the runtime image, packaged from registered inputs and stored
     # in its compartment (ADR-D70); one at a time, like the other long reads of the queue.
     (BuildMethodBundleOperation, replace(_METHOD_JOB, queue=queues.TRAINING)),
+    # A native set's inputs for its image-run method's bundle, read at the window's t0 by
+    # the native operation's own functions (rungs 0, 1, 2a and 2b).
+    (ExportBundleInputsOperation, replace(_METHOD_JOB, queue=queues.TRAINING)),
     (
-        RunLabMethodOperation,
+        RunMethodOperation,
         replace(
             _METHOD_JOB,
             queue=queues.METHODS,
@@ -528,9 +533,16 @@ CATALOG: tuple[_Row, ...] = (
 )
 
 
+#: The old names of renamed operations, each with the operation it is now, so a job
+#: stored under an old name still resolves (``run_lab_method``, ADR-D70).
+ALIASES: dict[str, str] = {**RUN_METHOD_ALIASES}
+
+
 def build_operation_registry() -> OperationRegistry:
-    """A registry holding every operation of :data:`CATALOG` with its spec."""
+    """A registry holding every operation of :data:`CATALOG` with its spec, and the aliases."""
     registry = OperationRegistry()
     for build, spec in CATALOG:
         registry.register(build(), spec)
+    for alias, name in ALIASES.items():
+        registry.alias(alias, name)
     return registry

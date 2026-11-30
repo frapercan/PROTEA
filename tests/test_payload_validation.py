@@ -63,6 +63,7 @@ from protea.core.operations.audit_per_protein_artifacts import (
 )
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrencePayload
 from protea.core.operations.build_method_bundle import BuildMethodBundlePayload
+from protea.core.operations.export_bundle_inputs import ExportBundleInputsPayload
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsPayload,
@@ -189,7 +190,7 @@ from protea.core.operations.run_homology_transfer import RunHomologyTransferPayl
 from protea.core.operations.run_interproscan_batch import (
     RunInterProScanBatchPayload,
 )
-from protea.core.operations.run_lab_method import RunLabMethodPayload
+from protea.core.operations.run_method import RunMethodPayload
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsPayload
 from protea.core.operations.run_term_frequency import RunTermFrequencyPayload
 from protea.core.operations._calibration_payload import (
@@ -1352,24 +1353,21 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         ("contract_path",),
     ),
     (
-        # A tag is a name anyone can move; the run is pinned by the image's content id,
-        # so a payload that pins a tag pins nothing.
-        "run_lab_method",
-        RunLabMethodPayload,
+        # A method is named by its id, which derives from its spec: a name derives nothing.
+        "run_method",
+        RunMethodPayload,
         {
-            "method_name": "lab-reader-cut211",
-            "image": "localhost/lab:dev",
-            "image_id": "localhost/lab:dev",
-            "bundle_path": "/srv/bundle",
-            "bundle_mount": "/srv/bundle",
-            "cut": 211,
-            "queries_fasta_uri": "evaluation-targets/q.fasta",
-            "queries_fasta_sha256": "0" * 64,
-            "embedding_config_id": "cfg",
-            "annotation_set_id": "ann",
-            "ontology_snapshot_id": "snap",
+            "method_id": "lab-reader-cut211",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
         },
-        ("image_id",),
+        ("method_id",),
+    ),
+    (
+        # The inputs are read for one native set, named by its id.
+        "export_bundle_inputs",
+        ExportBundleInputsPayload,
+        {"prediction_set_id": "the native set"},
+        ("prediction_set_id",),
     ),
     # A bundle's input path is relative and plain: it cannot leave the bundle.
     (

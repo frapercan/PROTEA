@@ -367,7 +367,7 @@ class OperationTuning(BaseModel):
     method_scratch_dir: str | None = Field(
         default=None,
         description=(
-            "Folder where run_lab_method writes the query file, the container's output and "
+            "Folder where run_method writes the query file, the container's output and "
             "its log while a run lasts. A method's TSV can be several GB, so on a node whose "
             "temporary folder is a tmpfs this must be a folder on disk. None uses the system's "
             "temporary folder. Override: PROTEA_TUNING__operation__method_scratch_dir."
@@ -396,10 +396,10 @@ class OperationTuning(BaseModel):
     method_bundle_root: str | None = Field(
         default=None,
         description=(
-            "Folder that holds the data bundles run_lab_method may mount into a method's "
-            "container. A payload's bundle_path must lie inside it once its symlinks are "
-            "resolved, and the resolved path is what is mounted. While it is None no run "
-            "starts, because the payload could otherwise name any folder of the node. "
+            "Folder on disk into which run_method syncs a method's bundle from its "
+            "compartment, as <bundle sha256>/ (verified against its record, then mounted "
+            "read only into the runtime image). A folder present under a bundle's sha256 is "
+            "verified and never repaired. While it is None no run starts. "
             "Override: PROTEA_TUNING__operation__method_bundle_root."
         ),
     )
