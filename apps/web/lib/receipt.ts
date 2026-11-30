@@ -46,7 +46,7 @@ export type Receipt = {
     /** The evidence channels a donation could come through; absent on older receipts. */
     evidence_channels?: string[] | null;
   };
-  /** What a campaign of September declared on the job (its step, window and scorer); null without one. */
+  /** What the nearest-neighbour arm sweep declared on the job (its step, window and scorer); null without one. */
   campaign: { rung: string | null; window: string | null; scorer: string | null } | null;
   run: {
     /** Null when no job is linked: unattributed, which is not unfinished. */
