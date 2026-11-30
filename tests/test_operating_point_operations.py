@@ -565,12 +565,17 @@ def _arm(
 
 
 def _result(
-    pg: Session, window: EvaluationSet, pset: PredictionSet, reading: str = "raw"
+    pg: Session,
+    window: EvaluationSet,
+    pset: PredictionSet,
+    reading: str = "raw",
+    leakage_role: str | None = None,
 ) -> EvaluationResult:
     result = EvaluationResult(
         evaluation_set_id=window.id,
         prediction_set_id=pset.id,
         results={"reading": {"score_reading": reading, "th_step": TH_STEP}},
+        leakage_role=leakage_role,
     )
     pg.add(result)
     pg.flush()
@@ -587,7 +592,13 @@ def _fitting_results(
     for number, (start, end, scale) in enumerate(FITTING):
         window = _window(pg, start, end, changes.get("roles", {}).get(number, "training"))
         pset = _arm(pg, window, start, changes.get("recipes", {}).get(number, "propagated"))
-        result = _result(pg, window, pset, changes.get("readings", {}).get(number, "raw"))
+        result = _result(
+            pg,
+            window,
+            pset,
+            changes.get("readings", {}).get(number, "raw"),
+            changes.get("leakage_roles", {}).get(number),
+        )
         _grids(store, result.id, window.id, scale, tmp)
         out.append(result)
     pg.commit()
@@ -662,6 +673,7 @@ def test_a_threshold_is_the_argmax_of_the_pooled_fitting_windows(
     [
         ({"readings": {1: "percentile_rank"}}, reads.OperatingPointRefused, "percentile_rank"),
         ({"roles": {2: "validation"}}, reads.OperatingPointRefused, "fitting windows"),
+        ({"leakage_roles": {1: "test"}}, reads.OperatingPointRefused, "leakage role 'test'"),
         ({"recipes": {0: "lafa_direct"}}, WindowArmsDiffer, "method_id"),
     ],
 )

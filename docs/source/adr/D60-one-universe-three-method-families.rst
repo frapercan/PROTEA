@@ -30,6 +30,10 @@ ADR-D60: One universe, three method families, four contracts
              protocol), ADR-D53 (a laboratory method runs as a platform job),
              ADR-D56 (tables keyed by what they depend on), ADR-D58
              (descriptors)
+:Note: 2026-11-30, the window role ``test_spent`` is renamed ``held_out_test``,
+       and 227->230 is the held-out test, on which only the final frozen
+       method is evaluated, once, by the author's word (PROTEA #1333); this
+       record keeps its original wording.
 
 Context: three lines of method, three universes, and a method the schema can only name as an embedding
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

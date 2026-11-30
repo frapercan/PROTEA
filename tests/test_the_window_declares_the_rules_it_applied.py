@@ -62,7 +62,10 @@ class TestThePayloadTakesTheRoles:
     def test_the_payload_accepts_every_role(self, role: str) -> None:
         assert GenerateEvaluationSetPayload(**_ids(), window_role=role).window_role == role
 
-    @pytest.mark.parametrize("role", ["train", "holdout", "test-spent", "VALIDATION", "", 3])
+    # ``test_spent`` is the retired spelling of ``held_out_test``.
+    @pytest.mark.parametrize(
+        "role", ["train", "holdout", "test_spent", "held-out-test", "VALIDATION", "", 3]
+    )
     def test_the_payload_refuses_anything_else(self, role: object) -> None:
         with pytest.raises(ValueError):
             GenerateEvaluationSetPayload(**_ids(), window_role=role)

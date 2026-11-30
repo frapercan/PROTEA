@@ -19,29 +19,49 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
+import numpy as np
 import pytest
+from protea_contracts import PredictGOTermsBatchPayload
 from protea_contracts.payloads import DonorPolicy
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, aliased
 
+from protea.core import disk_cache
 from protea.core.cut_photo.channels import (
+    ANY_REFERENCE,
     CHANNELS,
     CURATED_CODES,
     ELECTRONIC_REFERENCES,
     PHYLOGENETIC_CODES,
+    channel_rows,
 )
 from protea.core.cut_photo.formats import TRUTH_CODES
+from protea.core.operations import _donor_admission as admission
 from protea.core.operations import declare_photo_member_set as member_set_operation
-from protea.core.operations._donor_admission import ChannelSource, admit_channels, channel_source
+from protea.core.operations._donor_admission import (
+    WHOLE_SET_WORK_MEM,
+    ChannelSource,
+    admit_channels,
+    channel_source,
+    read_channels_by_reference,
+)
 from protea.core.operations._homology_transfer_inputs import donor_rows, donors_by_md5
 from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
+from protea.core.operations.predict_go_terms import _aspect_rows as aspect_rows
+from protea.core.operations.predict_go_terms import _batch_op_reference as refmod
 from protea.core.operations.predict_go_terms._batch_op import PredictGOTermsBatchOperation
 from protea.core.operations.predict_go_terms._batch_op_reference import (
     _PoolRequest,
     _ReferenceMixin,
 )
-from protea.core.operations.predict_go_terms._common import PredictGOTermsPayload
+from protea.core.operations.predict_go_terms._common import (
+    _UNIFIED_REF_KEY,
+    AspectSeparatedKnnContext,
+    PredictGOTermsPayload,
+    _UnifiedPredictContext,
+)
 from protea.core.operations.predict_go_terms._coordinator import (
     _refuse_donors_the_cut_does_not_declare,
 )
@@ -452,23 +472,67 @@ def _row_by_row(
     return {row_id for (row_id,) in rows.filter(channel.in_(channels))}
 
 
+@pytest.mark.parametrize("way", ["keys inline", "keys only if a reference reaches", "keys written"])
 @pytest.mark.parametrize(
     "channels",
     [
         *([channel] for channel in CHANNELS),
+        ["truth", "curated", "phylogenetic"],
         RECIPE,
         [*RECIPE, "signature_electronic"],
         list(CHANNELS),
     ],
-    ids=[*CHANNELS, "recipe", "recipe and mirror", "every channel"],
+    ids=[*CHANNELS, "truth curated phylogenetic", "recipe", "recipe and mirror", "every channel"],
 )
-def test_the_channel_predicate_is_the_row_by_row_function(pg: Session, channels: list[str]) -> None:
+def test_the_channel_predicate_is_the_row_by_row_function(
+    pg: Session, channels: list[str], way: str
+) -> None:
+    """Whichever way it is built: the source read as the cut reads it skips the keys a
+    list cannot reach, and a whole set writes them in a table; each admits the rows the
+    function admits row by row."""
     photo, source = _every_key_on_both_entries(pg)
+    if way != "keys inline":
+        source = source._replace(
+            channels_by_reference=read_channels_by_reference(pg, source.table_sha256)
+        )
 
-    admitted = {row_id for (row_id,) in admit_channels(_rows_of(pg, photo), channels, source)}
+    admitted_rows = admit_channels(
+        _rows_of(pg, photo), channels, source, whole_set=way == "keys written"
+    )
+    admitted = {row_id for (row_id,) in admitted_rows}
 
     assert admitted, "every channel holds a key of the rows"
     assert admitted == _row_by_row(pg, photo, source, channels)
+    built = "electronic_keys" in str(admitted_rows.statement)
+    if way == "keys inline" or set(channels) & {
+        "orthology_electronic",
+        "reviewed_field_electronic",
+        "signature_electronic",
+    }:
+        assert built, "a reference can reach a listed channel, or the source cannot say"
+    else:
+        assert not built, "no reference reaches a listed channel: no keys are built"
+
+
+def test_the_table_reads_three_channels_by_reference_as_the_code_declares_them(
+    pg: Session,
+) -> None:
+    _photo_row, source = _every_key_on_both_entries(pg)
+    declared = {
+        row.channel
+        for row in channel_rows()
+        if row.evidence_code == "IEA" and row.reference_class != ANY_REFERENCE
+    }
+
+    by_reference = read_channels_by_reference(pg, source.table_sha256)
+
+    assert by_reference == declared
+    assert by_reference == {
+        "orthology_electronic",
+        "reviewed_field_electronic",
+        "signature_electronic",
+    }
+    assert read_channels_by_reference(pg, "0" * 64) == frozenset(), "a table it does not hold"
 
 
 def test_a_missing_reference_or_with_from_reads_as_an_empty_one(pg: Session) -> None:
@@ -517,9 +581,12 @@ def test_the_pool_read_through_its_written_donors_is_the_pool(
 
     pg.commit()
     tables = pg.execute(
-        text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_donors_%'")
+        text(
+            "SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_donors_%' "
+            "OR relname LIKE 'admitted_electronic_keys_%'"
+        )
     ).scalar_one()
-    assert tables == 0, "the written donors live as long as the job's transaction"
+    assert tables == 0, "the written donors and keys live as long as the job's transaction"
 
 
 # The self prior reads the run's channels ----------------------------------------------
@@ -569,3 +636,331 @@ def test_the_self_prior_reads_the_querys_own_rows_through_the_runs_channels(
     )
 
     assert {c["protein_accession"] for c in candidates if c["self_prior_score"] == 1.0} == marked
+
+
+# A whole set's admission raises work_mem for its transaction ------------------------
+
+
+def _work_mem(session: Session) -> str:
+    return str(session.execute(text("SELECT current_setting('work_mem')")).scalar_one())
+
+
+def test_a_whole_set_raises_work_mem_for_its_transaction_alone(pg: Session) -> None:
+    photo, config = _photo(pg)
+    pg.commit()
+    before = _work_mem(pg)
+    request = _PoolRequest(config, photo.annotation_set_id, DonorPolicy(evidence_channels=RECIPE))
+
+    PredictGOTermsBatchOperation()._reference_pool_query(pg, request, materialise=True)
+
+    assert _work_mem(pg) == WHOLE_SET_WORK_MEM
+    written = pg.execute(
+        text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_electronic_keys_%'")
+    ).scalar_one()
+    assert written == 1, "the admitted electronic keys are written once"
+    pg.commit()
+    assert _work_mem(pg) == before, "SET LOCAL: the next transaction has the store's own"
+
+
+def test_a_whole_set_never_lowers_work_mem(pg: Session) -> None:
+    photo, config = _photo(pg)
+    pg.execute(text("SET work_mem = '512MB'"))
+    request = _PoolRequest(config, photo.annotation_set_id, DonorPolicy(evidence_channels=RECIPE))
+
+    PredictGOTermsBatchOperation()._reference_pool_query(pg, request, materialise=True)
+
+    assert _work_mem(pg) == "512MB"
+    pg.execute(text("RESET work_mem"))
+
+
+def test_a_list_no_reference_reaches_writes_no_keys(pg: Session) -> None:
+    photo, config = _photo(pg)
+    policy = DonorPolicy(evidence_channels=["truth", "curated", "phylogenetic"])
+    request = _PoolRequest(config, photo.annotation_set_id, policy)
+
+    PredictGOTermsBatchOperation()._reference_pool_query(pg, request, materialise=True)
+
+    written = pg.execute(
+        text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_electronic_keys_%'")
+    ).scalar_one()
+    assert written == 0
+
+
+# The build as it was and as it is: the same pools, aspects and predictions ------------
+
+
+#: The edge members, and a reviewed and an unreviewed member carrying a row of every
+#: kind of key (``_KEYS``) each, on terms of all three aspects.
+_EVERY_KEY_MEMBERS = {**EDGE_MEMBERS, "R1": ("s", []), "U1": ("n", [])}
+_ASPECTS = ("P", "F", "C")
+#: The cold pools of a cut (stage S5), by their donor policy; the codes are FANTASIA's.
+_COLD_POOLS: dict[str, dict[str, Any]] = {
+    "every member": {},
+    "truth": {"evidence_channels": ["truth"]},
+    "curated": {"evidence_channels": ["curated"]},
+    "phylogenetic": {"evidence_channels": ["phylogenetic"]},
+    "orthology": {"evidence_channels": ["orthology_electronic"]},
+    "reviewed field": {"evidence_channels": ["reviewed_field_electronic"]},
+    "recipe": {"evidence_channels": RECIPE},
+    "mirror": {"evidence_channels": [*RECIPE, "signature_electronic"]},
+    "level one, truth": {"donor_set_id": "level-one", "evidence_channels": ["truth"]},
+    "level one, recipe": {"donor_set_id": "level-one", "evidence_channels": RECIPE},
+    "codes": {"evidence_codes": ["EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"]},
+    "codes and channels": {
+        "evidence_codes": ["EXP", "IEA"],
+        "evidence_channels": ["truth", "orthology_electronic"],
+    },
+    "a prefix and channels": {
+        "exclude_reference_prefixes": ["GO_REF"],
+        "evidence_channels": RECIPE,
+    },
+}
+
+
+def _photo_with_every_key(session: Session) -> tuple[CutPhoto, uuid.UUID]:
+    photo, config = _photo(session, members_and_rows=_EVERY_KEY_MEMBERS)
+    terms = [
+        GOTerm(
+            go_id=f"GO:8{i:06d}",
+            aspect=_ASPECTS[i % 3],
+            ontology_snapshot_id=photo.ontology_snapshot_id,
+        )
+        for i in range(len(_KEYS))
+    ]
+    session.add_all(terms)
+    session.flush()
+    session.add_all(
+        ProteinGOAnnotation(
+            annotation_set_id=photo.annotation_set_id,
+            protein_accession=accession,
+            go_term_id=term.id,
+            evidence_code=code,
+            db_reference=reference,
+            with_from=with_from,
+        )
+        for accession in ("R1", "U1")
+        for term, (code, reference, with_from) in zip(terms, _KEYS, strict=True)
+    )
+    session.flush()
+    return photo, config
+
+
+def _policy(
+    session: Session, photo: CutPhoto, monkeypatch: pytest.MonkeyPatch, named: dict[str, Any]
+) -> DonorPolicy:
+    if named.get("donor_set_id") == "level-one":
+        named = {**named, "donor_set_id": _declare(session, photo, monkeypatch)}
+    return DonorPolicy(**named)
+
+
+def _as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The build before this revision: every list builds its keys inline, the aspects are
+    read alone after the pool, and ``work_mem`` is the store's."""
+    monkeypatch.setattr(refmod, "aspects_absent_on_disk", lambda _request: [])
+    monkeypatch.setattr(admission, "_a_reference_can_admit", lambda _listed, _source: True)
+    monkeypatch.setattr(
+        admission,
+        "_written_electronic_keys",
+        lambda rows, listed, table: admission._admitted_electronic_keys(
+            rows, listed, table
+        ).subquery("admitted_electronic_keys"),
+    )
+    monkeypatch.setattr(admission, "_raise_work_mem", lambda _session: None)
+
+
+def _admissions(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count the row admissions: each reads ``positive_rows`` once."""
+    count = [0]
+    real = admission.positive_rows
+
+    def counted() -> Any:
+        count[0] += 1
+        return real()
+
+    monkeypatch.setattr(admission, "positive_rows", counted)
+    return count
+
+
+def _aspect_build(
+    session: Session, request: _PoolRequest, cache: Any, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Any]:
+    monkeypatch.setattr(disk_cache, "_DISK_CACHE_DIR", cache)
+    op = PredictGOTermsBatchOperation()
+    return op._load_reference_data_per_aspect(session, request, lambda *_a, **_k: None)
+
+
+def _views(ref_data: dict[str, Any]) -> dict[str, Any]:
+    """Everything a search reads from the reference data, as comparable values."""
+    unified = ref_data[_UNIFIED_REF_KEY]
+    out: dict[str, Any] = {
+        "pool": list(unified["accessions"]),
+        "vectors": np.asarray(unified["embeddings"]).tobytes(),
+    }
+    for aspect in _ASPECTS:
+        view = ref_data[aspect]
+        out[aspect] = (
+            list(view["accessions"]),
+            *(
+                [str(x) for x in view[key]]
+                for key in ("anno_gtids", "anno_quals", "anno_ecodes", "anno_offsets")
+            ),
+            view["acc_to_anno_idx"],
+        )
+    return out
+
+
+def _queries(session: Session, config: uuid.UUID) -> tuple[list[str], np.ndarray]:
+    queries = ["T1", "K2", "R1", "U1"]
+    vectors = np.array([[1.0, 0.2, 0.5], [1.0, 7.0, 0.5], [0.3, 1.0, 0.9], [1.0, 11.0, 0.1]])
+    unit = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+    return queries, unit.astype(np.float32)
+
+
+def _batch(photo: CutPhoto, config: uuid.UUID, policy: DonorPolicy, **over: Any) -> Any:
+    return PredictGOTermsBatchPayload.model_validate(
+        {
+            "embedding_config_id": str(config),
+            "annotation_set_id": str(photo.annotation_set_id),
+            "ontology_snapshot_id": str(photo.ontology_snapshot_id),
+            "prediction_set_id": str(uuid.UUID(int=1)),
+            "parent_job_id": str(uuid.UUID(int=2)),
+            "query_accessions": ["T1", "K2", "R1", "U1"],
+            "search_backend": "numpy",
+            "metric": "cosine",
+            "compute_alignments": False,
+            "compute_taxonomy": False,
+            "limit_per_entry": 3,
+            "donor_policy": policy.model_dump(),
+            **over,
+        }
+    )
+
+
+def _identities(accessions: list[str]) -> Any:
+    return patch(
+        "protea.core.operations.predict_go_terms._aspect_helpers.load_sequence_identities",
+        return_value={a: a for a in accessions},
+    )
+
+
+def _aspect_predictions(
+    session: Session, photo: CutPhoto, config: uuid.UUID, policy: DonorPolicy, ref: dict[str, Any]
+) -> list[dict[str, Any]]:
+    queries, vectors = _queries(session, config)
+    ctx = AspectSeparatedKnnContext(
+        valid_accessions=queries,
+        query_embeddings=vectors,
+        ref_data_by_aspect=ref,
+        annotation_set_id=photo.annotation_set_id,
+        prediction_set_id=uuid.UUID(int=1),
+        payload=_batch(photo, config, policy, aspect_separated_knn=True),
+    )
+    with _identities([*_EVERY_KEY_MEMBERS, *queries]):
+        predictions, _n, _g, _f = PredictGOTermsBatchOperation()._run_aspect_separated_knn(
+            session, ctx
+        )
+    return sorted(predictions, key=lambda row: sorted((k, str(v)) for k, v in row.items()))
+
+
+@pytest.mark.parametrize("named", list(_COLD_POOLS.values()), ids=list(_COLD_POOLS))
+def test_the_aspect_separated_build_is_the_build_as_it_was(
+    pg: Session, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, named: dict[str, Any]
+) -> None:
+    """One admission instead of two, and the same pool, aspects and predictions.
+
+    The build as it was (``_as_it_was``) admitted the set's rows for the pool, then
+    again for the aspects, building every list's keys inline. The build as it is
+    admits them once, with the aspects, skips the keys no reference reaches and writes
+    the rest once. Every array a search reads, and the predictions, are equal.
+    """
+    photo, config = _photo_with_every_key(pg)
+    policy = _policy(pg, photo, monkeypatch, named)
+    request = _PoolRequest(config, photo.annotation_set_id, policy)
+
+    with monkeypatch.context() as was:
+        _as_it_was(was)
+        before_admissions = _admissions(was)
+        before = _aspect_build(pg, request, tmp_path / "before", was)
+        before_predictions = _aspect_predictions(pg, photo, config, policy, before)
+    after_admissions = _admissions(monkeypatch)
+    after = _aspect_build(pg, request, tmp_path / "after", monkeypatch)
+    after_predictions = _aspect_predictions(pg, photo, config, policy, after)
+
+    assert before[_UNIFIED_REF_KEY]["accessions"] and before_predictions, "the comparison is empty"
+    assert _views(after) == _views(before)
+    assert after_predictions == before_predictions
+    assert before_admissions[0] == 2, "the pool's admission, then the aspects'"
+    assert after_admissions[0] == 1, "one admission feeds the pool and the aspects"
+
+
+def test_an_aspect_already_on_disk_is_not_read_with_the_pool(
+    pg: Session, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A warm build reads only what it lacks: the pool admits its donors as before."""
+    photo, config = _photo_with_every_key(pg)
+    request = _PoolRequest(config, photo.annotation_set_id, DonorPolicy(evidence_channels=RECIPE))
+    first = _aspect_build(pg, request, tmp_path, monkeypatch)
+    admissions = _admissions(monkeypatch)
+    pooled: list[str] = []
+    monkeypatch.setattr(
+        aspect_rows.AspectsWithThePool,
+        "write_donors",
+        lambda *_a, **_k: pooled.append("read") or None,
+    )
+    disk_cache._disk_cache_paths(*request.cache_key)[0].unlink()
+
+    second = _aspect_build(pg, request, tmp_path, monkeypatch)
+
+    assert pooled == [], "every aspect's index is on disk"
+    assert admissions[0] == 1, "the pool's own admission, and no aspect read"
+    assert _views(second) == _views(first)
+
+
+@pytest.mark.parametrize("named", list(_COLD_POOLS.values()), ids=list(_COLD_POOLS))
+def test_the_unified_build_and_its_donations_are_as_they_were(
+    pg: Session, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, named: dict[str, Any]
+) -> None:
+    """The unified pool, the donation loader, the homology transfer and the predictions."""
+    photo, config = _photo_with_every_key(pg)
+    policy = _policy(pg, photo, monkeypatch, named)
+    request = _PoolRequest(config, photo.annotation_set_id, policy)
+    op = PredictGOTermsBatchOperation()
+    queries, vectors = _queries(pg, config)
+
+    def build(cache: Any, patcher: pytest.MonkeyPatch) -> tuple[Any, ...]:
+        patcher.setattr(disk_cache, "_DISK_CACHE_DIR", cache)
+        pool = op._load_reference_data(pg, request, lambda *_a, **_k: None)
+        loader = op._fetch_annotation_chunk(
+            pg, photo.annotation_set_id, sorted(_EVERY_KEY_MEMBERS), None, policy
+        )
+        positives, _negations = donor_rows(
+            pg, photo, set(_EVERY_KEY_MEMBERS), policy, experimental_not_only=False
+        )
+        ctx = _UnifiedPredictContext(
+            p=_batch(photo, config, policy, aspect_separated_knn=False),
+            annotation_set_id=photo.annotation_set_id,
+            prediction_set_id=uuid.UUID(int=1),
+            valid_accessions=queries,
+            query_embeddings=vectors,
+            ref_data=pool,
+        )
+        with patch(
+            "protea.core.operations.predict_go_terms._unified_path.load_sequence_identities",
+            return_value={a: a for a in [*_EVERY_KEY_MEMBERS, *queries]},
+        ):
+            predictions = op._unified_predict_via_pipeline(pg, ctx).predictions
+        return (
+            list(pool["accessions"]),
+            np.asarray(pool["embeddings"]).tobytes(),
+            sorted(loader, key=str),
+            positives,
+            sorted(predictions, key=lambda row: sorted((k, str(v)) for k, v in row.items())),
+        )
+
+    with monkeypatch.context() as was:
+        _as_it_was(was)
+        before = build(tmp_path / "before", was)
+    after = build(tmp_path / "after", monkeypatch)
+
+    assert before[0] and before[4], "the comparison is empty"
+    assert after == before
