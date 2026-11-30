@@ -27,7 +27,7 @@ its own snapshot or IA. Adding a new band (a later GOA window, CAFA7, ...) is a 
 
 | Band | GOA t0 (EBI FTP) | Canonical snapshot (`obo_version`) | Canonical IA token | Source |
 | - | - | - | - | - |
-| v226 | goa 226, 2025-05-03 | `releases/2025-03-16` | `IA_cafa6.tsv` | historical benchmark cut; snapshot `35c3ad67` `ia_url` |
+| v226 | goa 226, 2025-05-03 | `releases/2025-03-16` | `IA_cafa6.tsv` (supplied by the operator, pinned by sha256) | historical benchmark cut; snapshot `35c3ad67` `ia_url` |
 | v227 | goa 227, 2025-09-04 | `releases/2025-07-22` | `IA.tsv`, `IA-swissprot-exp-v227.txt` | deployed LAFA window (Sep_2025 t0) |
 
 ### Congruence rule (how each OBO was determined)
@@ -52,7 +52,16 @@ goa 226 = 2025-05-03, goa 227 = 2025-09-04, goa 229 = 2025-12-04, goa 230 =
   (`release.geneontology.org/<date>/ontology/go.obo`): there is no GO release
   in April 2025, so the March 2025-03-16 release is the one current on
   2025-05-03. Its `data-version` is `releases/2025-03-16`, confirmed against
-  the published OBO. The IA is `IA_cafa6.tsv`, the historical benchmark IA.
+  the published OBO. The IA is `IA_cafa6.tsv`, the historical benchmark IA:
+  the CAFA 6 challenge's table, from the challenge's files on Kaggle, which
+  need a sign-in. The repository no longer ships it (its history keeps the
+  copy, `git show b7b36a14:data/benchmarks/IA_cafa6.tsv`) and no public URL
+  serves it, so the operator points the snapshot's `ia_url` (or a run's
+  `ia_file`) at a local path or `s3://` URI of their own copy. The readers
+  check that copy against the sha256 pinned in
+  `protea.core.supplied_ia_tables`
+  (`e5421386844b537dc400840d467ada7ec21215d79cc2c9d47af67d83ed15535d`) and
+  refuse any other bytes under that name.
 
 ### Why the previous values were wrong
 
