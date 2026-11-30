@@ -10,11 +10,12 @@ New capabilities and data model extensions are expected continuously. Architectu
 
 ## Branch and release model
 
-Two branches map to two environments (full runbook: `docs/source/runbooks/release-process.rst`).
+Two branches: `develop`, which the public instance follows, and `main`, which carries the archived releases (full runbook: `docs/source/runbooks/release-process.rst`).
 
-- **`develop` = trunk + development environment.** Every change lands here via a PR gated by the test/lint/docs/integration checks. The dev box tracks `develop` HEAD and redeploys from source. A push to `develop` runs the cheap gates only: it never builds a container and never publishes a package.
-- **`main` = production line.** A clean sequence of single-commit snapshots of `develop`'s tree, versioned by release-please. Production runs a tagged release, not `main` HEAD.
-- **Promote with `scripts/promote.sh [--auto]`.** It snapshots `develop`'s tree onto `main` as one commit (O(1), conflict-free regardless of divergence; never a `git merge`). Merging the promotion PR then lets release-please open the release PR; merging THAT cuts the tag, which is the only event that builds containers and publishes packages (`docker.yml` and the `*-container.yml` workflows are gated to `release: published`).
+- **`develop` = trunk, development environment and public instance.** Every change lands here via a PR gated by the test/lint/docs/integration checks. The dev box tracks `develop` HEAD and redeploys from source. A push to `develop` runs the cheap gates only: it never builds a container and never publishes a package.
+- **The public instance follows `develop` after every merge, migrations included** (the author's decision of 2026-11-30). agent-farm's develop follower on the laptop (`scripts/services/protea-follow-develop.sh` there) deploys a merge once every pull request of the hop is green on the required checks, nothing is in flight and 50 GB are free, and takes a catalog dump before a hop that migrates. It stops for the author on a migration that touches a table over 1 GiB or carries a data statement, on a package that does not come from git moving in a lock, and on any change under `docker-compose*`, `docker/` or `deploy/systemd`. So a merge into `develop` reaches the public site within minutes unless one of those stops holds it.
+- **`main` = archived releases.** A clean sequence of single-commit snapshots of `develop`'s tree, versioned by release-please. A release tagged from `main` is an archived version (Zenodo, PyPI, containers); the public instance does not run it.
+- **Release with `scripts/promote.sh [--auto]`.** It snapshots `develop`'s tree onto `main` as one commit (O(1), conflict-free regardless of divergence; never a `git merge`). Merging the promotion PR then lets release-please open the release PR; merging THAT cuts the tag, which is the only event that builds containers and publishes packages (`docker.yml` and the `*-container.yml` workflows are gated to `release: published`).
 
 PRs base `develop`. Never commit to `main` directly; reach it only through `promote.sh`.
 
