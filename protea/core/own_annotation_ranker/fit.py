@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import lightgbm as lgb
 import numpy as np
@@ -262,7 +262,7 @@ class RankerProblem:
         if isinstance(model, _InnerModel):
             curve = self.curves[model.candidate.point][model.fold]
             return float(curve[model.candidate.rounds - 1])
-        return log_loss(self.data.labels[rows], model.predict(self.data.matrix[rows]))
+        return log_loss(self.data.labels[rows], np.asarray(model.predict(self.data.matrix[rows])))
 
     @staticmethod
     def rescale(candidate: Candidate, factor: float) -> Candidate:
@@ -350,7 +350,19 @@ def fit_ranker(
         GridProblem(fit=problem.fit, loss=problem.loss, rescale=problem.rescale),
         count=count,
     )
-    return RankerFit(nested=nested, grid=tuple(grid), curves=problem.curves)
+    return RankerFit(nested=_trained(nested), grid=tuple(grid), curves=problem.curves)
+
+
+def _trained(nested: NestedFit[lgb.Booster | _InnerModel]) -> NestedFit[lgb.Booster]:
+    """The selection's kept models, each a trained booster.
+
+    Only an outer fold's inner rows give a curve's value instead of a model; every model
+    the selection keeps (a fold model, the full model) is trained on other rows.
+    """
+    kept = [fit.model for fit in nested.fold_fits] + [nested.full_model]
+    if not all(isinstance(model, lgb.Booster) for model in kept):
+        raise TypeError("a fold model or the full model is not a trained booster")
+    return cast("NestedFit[lgb.Booster]", nested)
 
 
 def feature_importance(booster: lgb.Booster) -> dict[str, float]:
