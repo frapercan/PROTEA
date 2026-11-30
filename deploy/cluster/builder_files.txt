@@ -48,6 +48,7 @@ protea/core/marks.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
 protea/core/own_encoder/model.py
+protea/core/own_encoder/steps.py
 protea/core/own_encoder/train.py
 protea/core/own_encoder/uniref50.py
 protea/core/own_encoder/vectors.py
