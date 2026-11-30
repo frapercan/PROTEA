@@ -302,12 +302,15 @@ ESM C 600M
    ``Biohub/esm`` ``LICENSE.md`` (MIT, "Copyright 2026 Chan Zuckerberg
    Biohub, Inc.") and adds Biohub's Acceptable Use Policy. Before May 2026 the
    card read "This repository is under a custom non-commercial license" (the
-   EvolutionaryScale Cambrian Non-Commercial License Agreement). The platform
-   first downloaded the weights in October 2026, under the MIT card. The ``esm`` package that PROTEA's lock file pins
-   (3.2.1.post1) still ships the earlier conditions in its ``LICENSE.md``: its code
-   under the Cambrian Open License Agreement and "ESM C 600M (incl weights)"
-   under the Cambrian Non-Commercial License Agreement. Both agreements require "Built with ESM" to be displayed on any
-   interface that incorporates the model, a copy of the agreement for every
+   EvolutionaryScale Cambrian Non-Commercial License Agreement). The weights
+   of the stage-one configuration were fetched in October 2026, under the MIT
+   card; an ESM C embedding computed before May 2026 was computed under the
+   non-commercial card. The ``esm`` package that PROTEA's lock file pins
+   (3.2.1.post1) still ships the earlier conditions in its ``LICENSE.md``: its
+   code under the Cambrian Open License Agreement and "ESM C 600M (incl
+   weights)" under the Cambrian Non-Commercial License Agreement. Both
+   agreements require "Built with ESM" to be displayed on any interface that
+   incorporates the model, a copy of the agreement for every
    recipient, and "ESM" at the beginning of the name of any model trained on
    the model or its outputs.
 :Read at: https://huggingface.co/EvolutionaryScale/esmc-600m-2024-12 (current
