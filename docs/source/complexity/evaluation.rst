@@ -2,12 +2,14 @@ Evaluation and strata
 =====================
 
 Every prediction set is read with one instrument: ``run_cafa_evaluation`` with
-``cafaeval-protea`` pinned at ``203af0a`` and LAFA's options, three settings
-(no, limited and partial knowledge), 99 thresholds and a per-protein sink whose
-curves become the per-protein grid. ``stratify_evaluation`` then pools the grid
-by the window's strata. The numbers here come from the toy ladder's stage S4 (76
-evaluations at revision ``7c228678``) and from full-window evaluations of
-211->227 on 2026-11-22.
+``cafaeval-protea`` pinned at ``8eaff9bf`` (cafaeval-protea #29: the ontology
+parsed once and each prediction file read once) and LAFA's options, three
+settings (no, limited and partial knowledge), 99 thresholds and a per-protein
+sink whose curves become the per-protein grid. ``stratify_evaluation`` then
+pools the grid by the window's strata. The numbers here come from the toy
+ladder's stage S4 (76 evaluations at revision ``7c228678``) and from full-window
+evaluations of 211->227 on 2026-11-22, both read with the pin before it,
+``203af0a``, under which every call parsed the ontology itself.
 
 .. contents:: On this page
    :local:
@@ -41,17 +43,20 @@ vectorised renderer for four decimals.
 cafaeval, setting by setting
 ----------------------------
 
-**Approach.** One ``cafa_eval`` call per setting. Each call parses the ontology
-into one graph per aspect, parses the truth into dense boolean protein-by-term
-matrices, reads the prediction file, propagates it under ``fill`` through a
-dense float64 protein-by-term matrix per aspect, and runs a sparse confusion
-kernel: each score goes to its highest active threshold bin, and a reverse
-cumulative sum gives each protein's curve. It runs on one core
-(``n_cpu`` 1), because the per-protein sink needs the sparse kernels.
+**Approach.** One ``cafa_eval`` call per setting, on one parse of the ontology
+and one read of the prediction file that the three settings share (#1348). The
+parse, one graph per aspect with the information accretion, is made once per
+evaluation and copied for each call's terms of interest. Each call parses the
+truth into dense boolean protein-by-term matrices, propagates the predictions
+under ``fill`` through a dense float64 protein-by-term matrix per aspect, and
+runs a sparse confusion kernel: each score goes to its highest active threshold
+bin, and a reverse cumulative sum gives each protein's curve. It runs on one
+core (``n_cpu`` 1), because the per-protein sink needs the sparse kernels.
 
 **Cost model.** Per setting and aspect, with ``E`` targets and ``T`` terms:
 
-- the ontology parse, ``O(terms + edges)``, three times per evaluation;
+- the ontology parse, ``O(terms + edges)``, once per evaluation (three times
+  before #1348);
 - the truth, ``O(E x T)`` booleans;
 - the ``fill`` propagation, ``O(E x T)`` float64 values of memory, and time in
   the predicted rows times their ancestors;
@@ -62,9 +67,9 @@ Memory scales with targets times terms, not with the number of predictions.
 **Measured.**
 
 - Toy (S4, the evaluations journal): the 228 calls of the 76 evaluations parsed
-  the ontology in 0.65 to 1.01 s each, so about 2.1 s of an evaluation's 6.5 s is
-  three parses of the same file; truth 0.15 to 0.38 s; reading and propagating
-  the predictions 0.13 to 0.83 s.
+  the ontology in 0.65 to 1.01 s each, so about 2.1 s of an evaluation's 6.5 s
+  was three parses of the same file; truth 0.15 to 0.38 s; reading and
+  propagating the predictions 0.13 to 0.83 s.
 - Full window (job events and journal, 2026-11-22): the partial-knowledge
   setting took 25.8 s at 1.0 M rows and 38.1 s at 11.3 M; propagating its
   biological-process aspect over 22,719 targets took 6.3 to 10.6 s; a whole
@@ -78,9 +83,11 @@ times 28,000 to 30,000 terms times 8 bytes, roughly 5 GB, plus boolean masks of
 the same shape. CAFA-sized windows would pass 16 GB.
 
 **Levers.** Propagate in blocks of about 2,000 proteins: rows are independent,
-so the output is identical and the memory becomes ``O(block x T)``. Parse the
-ontology once per evaluation and read the prediction file once for the three
-settings.
+so the output is identical and the memory becomes ``O(block x T)``. Parsing the
+ontology once per evaluation and reading the prediction file once for the three
+settings is done (#1348): on a stored toy evaluation's inputs (the 211->227
+window's bank check, a prediction file of 2,000 targets) the three settings took
+2.29 s instead of 3.95 s.
 
 The per-protein grid and the evaluation artifacts
 -------------------------------------------------

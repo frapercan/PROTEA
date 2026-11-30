@@ -908,6 +908,9 @@ def _mock_artifact_store(request):
 
     Only applied to TestExecuteHappyPath and TestExecuteErrors — the other
     classes in this file test pure helpers that don't touch the store.
+    The evaluator's parse of the window's ontology is stubbed beside it: the
+    call parses it before ``cafa_eval``, which these tests patch, and the OBO
+    file is never written (``download_obo`` is patched too).
     """
     if not request.cls or not request.cls.__name__.startswith("TestExecute"):
         yield
@@ -921,6 +924,7 @@ def _mock_artifact_store(request):
             "protea.core.operations.run_cafa_evaluation.load_settings",
             return_value=MagicMock(),
         ),
+        patch("cafaeval.parser.parse_ontology", return_value=_PARSED_ONTOLOGY),
     ):
         yield
 
@@ -1499,6 +1503,22 @@ class TestSmellBudgetGuard:
 # LAFA parity: the cafaeval invocation must use LAFA-compatible flags
 # ---------------------------------------------------------------------------
 
+#: What the fake evaluator's ``parse_ontology`` returns, so a test can see it reach the call.
+_PARSED_ONTOLOGY = object()
+
+
+def _fake_evaluator(cafa_eval: Any) -> dict[str, Any]:
+    """The evaluator's two modules as ``sys.modules`` entries: ``cafa_eval`` and a parse.
+
+    The call parses the window's ontology before it calls ``cafa_eval``
+    (``EvaluatorInputs.ontology``), so a test that fakes the call with paths that
+    do not exist fakes the parse too.
+    """
+    return {
+        "cafaeval.evaluation": MagicMock(cafa_eval=cafa_eval),
+        "cafaeval.parser": MagicMock(parse_ontology=lambda *_a, **_k: _PARSED_ONTOLOGY),
+    }
+
 
 class TestCafaevalInvocationLafaParity:
     """The signal-safe cafa_eval call must forward the parity knobs.
@@ -1542,10 +1562,7 @@ class TestCafaevalInvocationLafaParity:
             captured.update(kwargs)
             return ("df", "dfs_best")
 
-        with patch.dict(
-            "sys.modules",
-            {"cafaeval.evaluation": MagicMock(cafa_eval=fake_cafa_eval)},
-        ):
+        with patch.dict("sys.modules", _fake_evaluator(fake_cafa_eval)):
             driver._invoke_cafaeval_signal_safe(
                 ctx=ctx, pred_dir="/tmp/preds", gt_file="/tmp/nk.tsv", known_file=None
             )
@@ -1556,6 +1573,9 @@ class TestCafaevalInvocationLafaParity:
         assert captured["prop"] == "fill"
         assert captured["norm"] == "cafa"
         assert captured["no_orphans"] is True
+        # The window's ontology, parsed before the call, and no shared read for a lone call.
+        assert captured["ontology"] is _PARSED_ONTOLOGY
+        assert captured["prediction_columns"] is None
 
     def test_invoke_uses_custom_knobs_when_overridden(self):
         from protea.core.operations import _run_cafa_eval_driver as driver
@@ -1567,10 +1587,7 @@ class TestCafaevalInvocationLafaParity:
             captured.update(kwargs)
             return ("df", "dfs_best")
 
-        with patch.dict(
-            "sys.modules",
-            {"cafaeval.evaluation": MagicMock(cafa_eval=fake_cafa_eval)},
-        ):
+        with patch.dict("sys.modules", _fake_evaluator(fake_cafa_eval)):
             driver._invoke_cafaeval_signal_safe(
                 ctx=ctx, pred_dir="/tmp/preds", gt_file="/tmp/nk.tsv", known_file=None
             )
@@ -1608,10 +1625,7 @@ class TestCafaevalOffTheMainThread:
 
         def run():
             try:
-                with patch.dict(
-                    "sys.modules",
-                    {"cafaeval.evaluation": MagicMock(cafa_eval=cafa_eval)},
-                ):
+                with patch.dict("sys.modules", _fake_evaluator(cafa_eval)):
                     box["out"] = driver._invoke_cafaeval_signal_safe(
                         ctx=self._ctx(),
                         pred_dir="/tmp/preds",
@@ -1660,10 +1674,7 @@ class TestCafaevalOffTheMainThread:
 
         with (
             patch.object(signal_module, "signal", return_value=None) as spy,
-            patch.dict(
-                "sys.modules",
-                {"cafaeval.evaluation": MagicMock(cafa_eval=lambda *a, **k: ("df", "b"))},
-            ),
+            patch.dict("sys.modules", _fake_evaluator(lambda *a, **k: ("df", "b"))),
         ):
             driver._invoke_cafaeval_signal_safe(
                 ctx=self._ctx(), pred_dir="/tmp/p", gt_file="/tmp/nk.tsv", known_file=None
