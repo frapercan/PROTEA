@@ -109,8 +109,8 @@ Alternatives considered
 The October models as containers (ADR-D53), set aside by the author; the
 transitions export (ADR-D56), one pivot per bundle and three tables missing; the
 history arm, whose releases the platform lacks (its date-rebuilt analogue is
-research); the lab's calibration blocks, unequal across cuts; vocabulary v1 as
-is, whose population was chosen with labels at 211; a fixed cap on the ensemble,
+research); the lab's calibration blocks, unequal across cuts; the first residue
+vocabulary as it is, whose population was chosen with labels at 211; a fixed cap on the ensemble,
 replaced by a stopping rule with a budget pause. For decision 6: containers for
 the fits too, rejected on 2026-11-30, since the protocol's guards live in
 operations and the ladder's driver; and no container at all, decision 6 as first
