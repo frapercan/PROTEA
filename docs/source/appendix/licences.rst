@@ -15,10 +15,17 @@ bundle mixes inputs, the most restrictive condition among them governs the
 bundle.
 
 An entry marked **Flag** carries a condition that restricts redistribution or
-commercial use, an obligation that a published artifact does not meet yet, or a
-licence that could not be read. Nothing built from a flagged input is published
-before the author decides. This page records what the sources say; it is not
+commercial use, an obligation that a published artifact did not meet, or a
+licence that could not be read; where the author decided what to do, the entry
+says so under **Decision**. This page records what the sources say; it is not
 legal advice.
+
+.. important::
+
+   Results derived from Ankh are for non-commercial research. Ankh base and Ankh
+   large are licensed CC BY-NC-SA 4.0, so their embeddings, the per-residue
+   vocabulary codes of ADR-D51, the sparse search encoder and its bank, and every
+   prediction computed from them carry that licence and its attribution.
 
 Summary
 -------
@@ -29,7 +36,7 @@ Summary
 
    * - Input
      - Licence, as its source states it
-     - Restriction or open question
+     - Restriction, open question or decision
    * - Gene Ontology (GO), the ontology files
      - Creative Commons Attribution 4.0 (CC BY 4.0)
      - attribution only
@@ -52,7 +59,7 @@ Summary
    * - ESM C 600M
      - MIT on the model card since May 2026; the pinned ``esm`` package still
        names the earlier non-commercial agreement
-     - **Flag** (the pinned package)
+     - **Flag** (the pinned package); the move to an MIT release waits
    * - ProtT5-XL-UniRef50
      - Academic Free License 3.0, stated in the ProtTrans repository, not on
        the model card
@@ -62,7 +69,8 @@ Summary
      - none
    * - Ankh base, Ankh large
      - Creative Commons Attribution-NonCommercial-ShareAlike 4.0
-     - **Flag**
+     - **Flag**; decided: no image carries the weights, results derived from
+       Ankh are for non-commercial research
    * - ProtST-ESM-1b (retired configuration)
      - not stated for the weights; the code is Apache 2.0
      - **Flag**
@@ -77,7 +85,7 @@ Summary
      - **Flag**
    * - CAFA-evaluator and its forks, through cafaeval-protea
      - GNU General Public License 3.0 or later
-     - **Flag** (copyleft obligations of the platform's image)
+     - **Flag** (copyleft); decided: the platform's image declares it
    * - CAFA_forever, the workflow of LAFA (the Longitudinal Assessment of
        Function Annotation)
      - GNU General Public License 3.0
@@ -87,7 +95,7 @@ Summary
      - **Flag**
    * - CAFA 6 information accretion table
      - not read (the competition's rules need a sign-in)
-     - **Flag**
+     - **Flag**; decided: it leaves the repository, pinned by sha256
 
 The repositories' own code
 --------------------------
@@ -103,19 +111,19 @@ The repositories' own code
      - Unlicense (``LICENSE``)
      - **Flag**: the image labels of ``apps/lafa_knn_v1``,
        ``apps/lafa_knn_8plm``, ``apps/lafa_v18`` and ``apps/method_runtime``
-       declare ``MIT``, which is not the repository's licence. An image also
-       carries the licences of the third-party code and weights it contains
-       (see ESM C 600M, Ankh and cafaeval-protea below).
+       declared ``MIT``, which is not the repository's licence. **Decision**:
+       every image declares the licences of what it contains, the Unlicense
+       for the code and the third-party licences it carries
+       (frapercan/PROTEA#1364).
    * - `protea-contracts <https://github.com/frapercan/protea-contracts>`_
      - Unlicense
      -
    * - `protea-method <https://github.com/frapercan/protea-method>`_,
        `protea-sources <https://github.com/frapercan/protea-sources>`_,
        `protea-backends <https://github.com/frapercan/protea-backends>`_
-     - Unlicense, on ``develop``
-     - The default branch ``main`` has no ``LICENSE`` file, so GitHub shows
-       no licence for these repositories until ``develop`` is the default
-       branch.
+     - Unlicense
+     - ``develop``, the default branch, carries the ``LICENSE``; ``main``,
+       which holds the releases, does not yet.
    * - `protea-runners <https://github.com/frapercan/protea-runners>`_
      - Unlicense, on ``develop``
      - Being retired; nothing new is published from it.
@@ -133,9 +141,9 @@ The repositories' own code
      - Unlicense
      -
    * - `thesis <https://github.com/frapercan/thesis>`_
-     - none
-     - **Flag**: no licence file, so default copyright applies to the
-       manuscript until the author chooses its licence.
+     - Creative Commons Attribution 4.0 (CC BY 4.0)
+     - The manuscript had no licence; the author chose CC BY 4.0
+       (frapercan/thesis#90).
 
 Biological data
 ---------------
@@ -328,10 +336,16 @@ ESM C 600M
 :Flag: the platform's image redistributes the pinned ``esm`` package, whose
    ``LICENSE.md`` still applies the Cambrian agreements: a copy of the
    agreement for every recipient and "Built with ESM" on any interface that
-   incorporates the model. Moving the pin to a release under MIT (the
-   package's latest release on PyPI, 3.5.0, ships the MIT licence) removes
-   those conditions from the image; recording the revision of the weights in each
-   embedding configuration records which card applied.
+   incorporates the model. The image's label and ``NOTICE`` declare it.
+:Decision pending: the author chose esm 3.5.0 (MIT). Measured on the
+   seventeen stage-one fingerprint sequences, on the processor with torch
+   2.12.0, its ESM C 600M embeddings equal those of 3.2.1.post1 byte for byte
+   (largest absolute difference 0.0), although 3.5.0 loads the weights from
+   ``biohub/ESMC-600M`` through a new implementation. The move waits because
+   every MIT release of ``esm`` (3.4.0 onward) requires a newer transformers
+   (3.5.0 requires 5.16 or later; the lock holds 4.48.1) and so moves the
+   library the ESM-2, ProtT5, ProstT5 and Ankh backends share, whose forward
+   passes under transformers 5 are not measured yet.
 
 ProtT5-XL-UniRef50
 ~~~~~~~~~~~~~~~~~~
@@ -381,20 +395,24 @@ Ankh base and Ankh large
 :What PROTEA does: computes and stores embeddings with both models; fits the
    per-residue vocabulary codes on five Ankh base layers (ADR-D51) and the
    learned sparse search encoder and its bank on Ankh base embeddings;
-   **redistributes the Ankh base weights** inside the image built from
-   ``apps/lafa_sparse_knn``, whose label declares ``Unlicense``, and publishes
-   that method's bundle on the Hugging Face Hub.
+   redistributed the Ankh base weights inside the image built from
+   ``apps/lafa_sparse_knn`` under an ``Unlicense`` label; publishes that
+   method's bundle (``XaxiPiruli/protea-sparse-knn``) and the October SF-JEPA
+   dataset (``XaxiPiruli/protea-sfjepa``, which holds Ankh base vectors) on the
+   Hugging Face Hub.
 :Attribution: name the model and the licence
    (https://creativecommons.org/licenses/by-nc-sa/4.0/) and cite Elnaggar et
    al., Ankh: Optimized Protein Language Model Unlocks General-Purpose
    Modelling, arXiv:2301.06568, 2023.
 :Flag: non-commercial use only, and adaptations shared under the same licence.
-   The image of ``apps/lafa_sparse_knn`` carries a copy of the weights under a
-   label that does not say so; mounting the cache at run time, as the other
-   images do, keeps the weights out of the image. Whether the stored
-   embeddings, the vocabulary codes and the encoders fitted on them are
-   adaptations of the model is the author's call, and it decides the conditions
-   of every bundle built from them.
+:Decision: results derived from Ankh are for non-commercial research. No
+   image carries Ankh's weights: the sparse search image fetches them at run
+   time from the official repository and checks every file against a pinned
+   sha256, and the images that run Ankh label its licence and attribution.
+   Everything derived from Ankh carries CC BY-NC-SA 4.0 with the attribution
+   above: an embedding bank's manifest and every shard of per-residue
+   vocabulary codes record it (frapercan/PROTEA#1364), and the two Hub cards
+   change from ``unlicense`` and ``unreviewed`` to ``cc-by-nc-sa-4.0``.
 
 ProtST-ESM-1b (retired configuration)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -483,8 +501,10 @@ CAFA-evaluator and its forks
    2024 (doi:10.1093/bioadv/vbae043).
 :Flag: copyleft. The platform's image contains cafaeval-protea, so that part
    of the image is distributed under the GNU General Public License, with its
-   licence text and its corresponding source available; the image's labels
-   and documentation do not say so yet.
+   licence text and its corresponding source available.
+:Decision: the platform's image declares it, in its licence label and in a
+   ``NOTICE`` that says where its source and licence text are
+   (frapercan/PROTEA#1364).
 
 CAFA_forever, the LAFA workflow
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -523,12 +543,15 @@ The CAFA 6 information accretion table
    page, which needs a sign-in to read.
 :Read at: https://www.kaggle.com/competitions/cafa-6-protein-function-prediction/rules
    (not readable without a sign-in)
-:What PROTEA does: **redistributes** the table in this repository
+:What PROTEA does: redistributed the table in this repository
    (``data/benchmarks/IA_cafa6.tsv``) as the information accretion of band
    v226. No other file of the CAFA 5 or CAFA 6 competitions is read: the truth
    of every window is rebuilt from the GO, GOA and Swiss-Prot releases.
-:Flag: the author reads the competition's rules for its data and decides whether the
-   table may stay in a public repository.
+:Flag: its licence could not be read, and the repository redistributed it.
+:Decision: the table leaves the repository. Where it is used, the operator
+   supplies its own copy (by address or local path), and the platform checks
+   it against a pinned sha256 and refuses any other bytes
+   (frapercan/PROTEA#1362); the git history keeps the old copy.
 
 What a bundle or an export carries
 ----------------------------------
