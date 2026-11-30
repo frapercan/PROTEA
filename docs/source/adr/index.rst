@@ -8,8 +8,10 @@ The register has three parts:
 
 - **In force**: the records a reader follows today, grouped by theme.
   :doc:`/architecture/decisions-in-force` states each of them in one sentence.
-- **Proposed**: three records that the work in progress already follows. They
-  stay proposed until the experimentation route reads them on the toy windows.
+- **Proposed**: records waiting for the author's word: three that the work in
+  progress already follows, proposed until the experimentation route reads them on
+  the toy windows, and the method interface, whose decisions he accepted and
+  whose text waits for his reading.
 - **History**: every record that no longer binds (superseded, obsolete or
   deferred) and the process records of phases that have closed, each with
   what replaced it or why it stopped applying.
@@ -23,13 +25,15 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D68`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D70`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
-Three numbers have no record here: ``D32`` and ``D33`` were never written, and
+Four numbers have no record here: ``D32`` and ``D33`` were never written,
 ``D66`` is a draft, `pull request #1294
-<https://github.com/frapercan/PROTEA/pull/1294>`_.
+<https://github.com/frapercan/PROTEA/pull/1294>`_, and ``D69`` (two learned
+combiners and the world model) is a draft of the experimentation route, merged
+once the author reads it.
 
 .. list-table:: Statuses
    :header-rows: 1
@@ -417,8 +421,9 @@ The repositories, the thesis and its review.
 Proposed
 --------
 
-The work in progress follows these three records, and the author keeps them
-proposed until the experimentation route reads them on the toy windows.
+The work in progress follows the first three records, and the author keeps them
+proposed until the experimentation route reads them on the toy windows. He accepted
+the decisions of the fourth on 2026-11-30; its text waits for his reading.
 
 .. list-table::
    :header-rows: 1
@@ -442,6 +447,11 @@ proposed until the experimentation route reads them on the toy windows.
        <D65-the-explainable-sources-of-a-cut>`
      - Methods and method families
      - 2026-11-17
+   * - D70
+     - :doc:`One method interface: a runtime image per revision, three verbs,
+       bundles in compartments <D70-one-method-interface>`
+     - Methods and method families
+     - 2026-11-30
 
 History
 -------
@@ -715,3 +725,4 @@ Process records of a closed phase
    D65-the-explainable-sources-of-a-cut
    D67-the-literature-ladder
    D68-the-public-instance-follows-develop
+   D70-one-method-interface

@@ -43,6 +43,11 @@ concern and links to the others where they intersect.
    How a transfer method's candidates become scores: the scoring step, what a
    scored set records, and the check that it is the evaluator's reading.
 
+:doc:`method-interface`
+   How a method fitted on the platform is applied: one runtime image per revision
+   with three verbs (``describe``, ``build``, ``predict``), and each method's bundle
+   built by ``build_method_bundle`` into a compartment named by its sha256.
+
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite
    repositories, the optional ``agent-farm`` orchestration system, and
@@ -115,6 +120,7 @@ The full ADR index lives at :doc:`/adr/index`.
    lafa-frame
    benchmark
    scoring
+   method-interface
    orchestration
    auth
    export-coordinator
