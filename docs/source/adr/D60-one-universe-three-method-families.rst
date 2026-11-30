@@ -1,7 +1,12 @@
 ADR-D60: One universe, three method families, four contracts
 ==============================================================
 
-:Status: Proposed. The requirement is the author's, stated on 2026-11-15:
+:Status: Accepted (2026-11-30), except one rule of decision 7: since
+         2026-11-30 the public instance follows ``develop`` after every
+         merge (the author), so production no longer waits for a
+         promotion milestone. The integration branch merged into
+         ``develop`` on 2026-11-23 (pull request #1295). It was Proposed.
+         The requirement is the author's, stated on 2026-11-15:
          "una gran refactorizacion [...] mecanismos esenciales lo mas limpios
          posibles, pero queremos 3 brazos. PLM + Feature engineering +
          reranker, JEPA con representaciones aprendidas, Y este procedimiento

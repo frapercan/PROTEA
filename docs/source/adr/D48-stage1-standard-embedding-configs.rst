@@ -1,7 +1,11 @@
 ADR-D48: Stage-1 standard embedding configs replace the rung-1 seeds
 =====================================================================
 
-:Status: Accepted
+:Status: Accepted; amended by ADR-D67 (2026-11-30): the eight configurations
+         and their recipe stand, and ADR-D62 computes them for every photo
+         member; the model that drives the experiments is set by ADR-D67
+         (Ankh base, with all eight read at rung 6b), not by a stage-1
+         choice of two models.
 :Date: 2026-10-05
 :Author: Francisco Miguel Pérez Canales
 :Phase: thesis campaign, stage 1 (transversal PLM ablation)

@@ -1,7 +1,11 @@
 ADR-D56: The transitions dataset is tables keyed by what they depend on
 =======================================================================
 
-:Status: Proposed
+:Status: Deferred (2026-11-30). It was Proposed. The single world model it
+         served is parked (the author, 2026-11-28), with three of its ten
+         tables never written; the world-model family of the
+         experimentation route is planned to read a training set built at
+         each opening cut.
 :Date: 2026-11-07
 :Author: Francisco Miguel Pérez Canales
 :Phase: single world model of a protein's knowledge (D29)

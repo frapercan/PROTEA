@@ -1,7 +1,8 @@
 ADR-D13: Early UI track parallel to F2
 ========================================
 
-:Status: Accepted
+:Status: Obsolete (2026-11-30). It was Accepted; the two interface tracks it
+         scheduled in plan revision 3 have closed.
 :Date: 2026-05-05
 :Phase: F8a (parallel to F2 final), F8b (parallel to F-EXP)
 

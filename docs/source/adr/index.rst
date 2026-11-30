@@ -1,86 +1,57 @@
 Architecture Decision Records
 =============================
 
-Design decisions that are not obvious from reading the code. Each ADR
-documents **why** a decision was made, not just what. The code already
-shows the what.
+Design decisions that are not obvious from reading the code. Each record says
+**why** a decision was taken; the code shows what it is.
 
-ADRs come in two layers:
+The register has three parts:
 
-- **Implementation decisions** (numbered ``001``-``009``): runtime,
-  data model and operational choices discovered while building
-  PROTEA. They explain trade-offs of concrete code paths (KNN
-  algorithm choice, queue topology, deduplication strategy, retries,
-  etc.).
-- **Strategic decisions** (``D1``-``D67``): plan-level decisions. The
-  ``D1``-``D31`` block was taken in the master plan revision 3 (2026-05-05)
-  and drives the structure of the project, the deployment story, and the
-  thesis writing cadence. Later records (``D34`` onward) were added as the
-  work progressed and carry their own dates and phases in the table below.
-  This ``D``-series is a PROTEA-local ledger (see the cross-repo note under
-  Strategic decisions).
+- **In force**: the records a reader follows today, grouped by theme.
+  :doc:`/architecture/decisions-in-force` states each of them in one sentence.
+- **Proposed**: three records that the work in progress already follows. They
+  stay proposed until the experimentation route reads them on the toy windows.
+- **History**: every record that no longer binds (superseded, obsolete or
+  deferred) and the process records of phases that have closed, each with
+  what replaced it or why it stopped applying.
 
-Implementation decisions
-------------------------
+A record is never rewritten. When its decision changes, only its ``:Status:``
+line changes, with a date, and a ``:Superseded-by:`` line under it names what
+replaced it.
 
-All implementation ADRs (001-009) follow the MADR template (Status / Context /
-Decision / Consequences sections). They are numbered in discovery order, not
-superseded by the D-series, and remain the authoritative record for the
-runtime, data model, and operational choices described.
+Two series share the register. The **implementation records** ``001`` to
+``009`` are runtime, data model and operational choices found while building
+PROTEA, numbered in the order they were found and written in the MADR template
+(Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
+``D67`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+plan revision 3 (2026-05-05), and the later ones were added as the work
+progressed, each with its own date.
 
-.. list-table::
+Three numbers have no record here: ``D32`` and ``D33`` were never written, and
+``D66`` is a draft, `pull request #1294
+<https://github.com/frapercan/PROTEA/pull/1294>`_.
+
+.. list-table:: Statuses
    :header-rows: 1
-   :widths: 6 10 46 38
+   :widths: 30 70
 
-   * - ADR
-     - Status
-     - Decision
-     - Problem it solves
-   * - 001
-     - Accepted
-     - :doc:`KNN on CPU, not pgvector or GPU <001-knn-without-pgvector>`
-     - pgvector does not scale to 500K+ vectors; GPU must be reserved for inference
-   * - 002
-     - Accepted
-     - :doc:`Two-session worker pattern <002-two-session-worker-pattern>`
-     - A mid-operation crash left the job invisible to monitoring
-   * - 003
-     - Accepted
-     - :doc:`Two types of consumer <003-queue-consumer-vs-operation-consumer>`
-     - Thousands of batch jobs per pipeline flooded the jobs table
-   * - 004
-     - Accepted
-     - :doc:`Dead letter queue and retries <004-dead-letter-queue-and-retry-strategy>`
-     - Failed messages were lost; retries without backoff amplified failures
-   * - 005
-     - Accepted
-     - :doc:`Reusable RabbitMQ connections <005-thread-local-rabbitmq-connections>`
-     - A coordinator dispatching 500 batches opened 500 TCP connections
-   * - 006
-     - Accepted
-     - :doc:`Sequence deduplication by MD5 <006-sequence-deduplication-by-md5>`
-     - 30K duplicate sequences in Swiss-Prot waste hours of GPU time
-   * - 007
-     - Accepted
-     - :doc:`Contract-first integration with protea-reranker-lab <007-contract-first-lab-integration>`
-     - Re-ranker iteration cadence would contaminate the production dependency tree
-   * - 008
-     - Accepted
-     - :doc:`PK coverage fix in cafaeval fork <008-cafaeval-pk-coverage-fix>`
-     - Upstream cafaeval reports coverage > 1 in PK; precision is under-divided
-   * - 009
-     - Accepted
-     - :doc:`Pre-dispatch cancellation nack in QueueConsumer <009-cancellation-nack-before-dispatch>`
-     - Cancelled messages held a prefetch slot and could deadlock the predictions queue
-
-Strategic decisions
--------------------
-
-Decisions taken in the master plan revision 3 (2026-05-05), plus later
-records added as the work progressed. Statuses:
-*Accepted*, *Pending* (gate opens at the indicated phase), *Deferred*
-(scheduled later in the timeline), *Obsolete* (superseded by a
-later revision) or *Superseded* (a named later decision replaces it).
+   * - Status
+     - Meaning
+   * - Accepted
+     - In force.
+   * - Accepted; amended by ADR-Dxx
+     - In force, except the part a later record replaced, which the status
+       line names.
+   * - Proposed
+     - Written, and waiting for the author's word.
+   * - Superseded by ADR-Dxx
+     - A later record replaced it.
+   * - Obsolete
+     - It no longer applies, and no record replaced it. For a process record,
+       the phase it organised has closed.
+   * - Deferred
+     - Postponed; it can come back on the author's word.
+   * - Rejected
+     - The author decided against it. No record has this status today.
 
 .. admonition:: Cross-repo D-number scope (disambiguation)
    :class: important
@@ -99,270 +70,565 @@ later revision) or *Superseded* (a named later decision replaces it).
    ``D41`` as the PROTEA decision; qualify it as ``lab-D39`` and so on when
    the intended record lives in ``protea-reranker-lab``.
 
+In force
+--------
+
+Platform runtime
+~~~~~~~~~~~~~~~~
+
+Workers, queues and jobs, their configuration and their guards.
+
 .. list-table::
    :header-rows: 1
-   :widths: 6 38 12 44
+   :widths: 8 56 22 14
 
-   * - ID
+   * - Record
      - Decision
      - Status
-     - Phase / Gate
-   * - D1
-     - :doc:`Project structure (7 code repos) <D01-project-structure>`
+     - Date
+   * - 001
+     - :doc:`Nearest-neighbour search on the processor, not in pgvector or on
+       the graphics card <001-knn-without-pgvector>`
      - Accepted
-     - F0 (closed); enacted F0-F2
-   * - D2
-     - :doc:`export_research_dataset in protea-core <D02-export-research-dataset-location>`
+     - 2025-12-15
+   * - 002
+     - :doc:`Two database sessions per job: the claim, then the run
+       <002-two-session-worker-pattern>`
      - Accepted
-     - F1
-   * - D3
-     - :doc:`GOPrediction.features as JSONB <D03-goprediction-features-jsonb>`
+     - 2025-12-20
+   * - 003
+     - :doc:`Two consumer kinds: jobs with a lifecycle, and ephemeral batches
+       <003-queue-consumer-vs-operation-consumer>`
      - Accepted
-     - F3
-   * - D4
-     - :doc:`API versioning <D04-api-versioning>`
-     - Pending
-     - gate at F4
-   * - D5
-     - :doc:`Front-end in protea-core <D05-frontend-in-core>`
+     - 2026-01-10
+   * - 004
+     - :doc:`A dead-letter queue, and retries with backoff
+       <004-dead-letter-queue-and-retry-strategy>`
      - Accepted
-     - F1
-   * - D6
-     - :doc:`Authentication strategy <D06-authentication>`
-     - Pending
-     - gate at F5
-   * - D7
-     - :doc:`Observability stack <D07-observability-stack>`
-     - Pending
-     - gate at F-OPS
-   * - D8
-     - :doc:`UI component library <D08-ui-components>`
+     - 2026-03-18
+   * - 005
+     - :doc:`One reusable broker connection per thread
+       <005-thread-local-rabbitmq-connections>`
      - Accepted
-     - F8a
-   * - D9
-     - :doc:`OBSOLETE: lab as runtime dependency <D09-obsolete-lab-runtime-dep>`
-     - Obsolete
-     - superseded by D1
-   * - D10
-     - :doc:`schema_sha_v2 migration <D10-schema-sha-parallel-migration>`
-     - Pending
-     - T1.6 (requires_human)
+     - 2026-03-18
+   * - 009
+     - :doc:`The message of a cancelled job is discarded before dispatch
+       <009-cancellation-nack-before-dispatch>`
+     - Accepted
+     - 2026-05-16
    * - D11
-     - :doc:`Job narrative model <D11-job-narrative-model>`
+     - :doc:`The narrative of a job <D11-job-narrative-model>`
      - Accepted
-     - F3
-   * - D12
-     - :doc:`F-EXP as QA reproduction <D12-fexp-qa-reproduction>`
-     - Accepted
-     - F-EXP
-   * - D13
-     - :doc:`Early UI track parallel to F2 <D13-early-ui-track>`
-     - Accepted
-     - F8a / F8b
-   * - D14
-     - :doc:`Plugin granularity (deferred) <D14-plugin-granularity>`
-     - Deferred
-     - F9 post-defense
-   * - D15
-     - :doc:`protea-method shipping channels <D15-protea-method-shipping>`
-     - Accepted
-     - F-OPS
-   * - D16
-     - :doc:`Thesis repository location <D16-thesis-location>`
-     - Accepted
-     - F0
-   * - D17
-     - :doc:`OBSOLETE: thesis template choice <D17-obsolete-thesis-template>`
-     - Obsolete
-     - n/a
-   * - D18
-     - :doc:`Thesis writing model <D18-thesis-writing-model>`
-     - Accepted
-     - F-THESIS
-   * - D19
-     - :doc:`F-RESEARCH targets <D19-fresearch-targets>`
-     - Accepted
-     - F-RESEARCH
-   * - D20
-     - :doc:`Co-supervisor review cadence <D20-supervisors-cadence>`
-     - Accepted
-     - F-THESIS
-   * - D21
-     - :doc:`Thesis writing parallel from F0 <D21-thesis-track-parallel>`
-     - Accepted
-     - F-THESIS
-   * - D22
-     - :doc:`Thesis as research diary <D22-thesis-research-diary>`
-     - Accepted
-     - F-THESIS
-   * - D23
-     - :doc:`LAFA submission strategy <D23-lafa-submission>`
-     - Accepted
-     - F-LAFA
+     - 2026-05-05
    * - D24
-     - :doc:`Hardcoded params externalisation (T-CONF) <D24-hardcoded-params>`
+     - :doc:`Tuning parameters move from the code into settings
+       <D24-hardcoded-params>`
      - Accepted
-     - F0 (closed)
-   * - D25
-     - :doc:`HPC operation mode <D25-hpc-mode>`
-     - Superseded by D60
-     - gate at F-OPS
-   * - D26
-     - :doc:`Container runtime: OCI plus Apptainer <D26-container-runtime>`
-     - Accepted
-     - F-OPS
-   * - D27
-     - :doc:`Image registry <D27-image-registry>`
-     - Pending
-     - gate at F-OPS
-   * - D28
-     - :doc:`Secrets management <D28-secrets-management>`
-     - Pending
-     - gate at F-OPS
-   * - D29
-     - :doc:`Release pipeline <D29-release-pipeline>`
-     - Pending
-     - gate at F-OPS
-   * - D30
-     - :doc:`Insights appendix <D30-insights-appendix>`
-     - Accepted
-     - F7
-   * - D31
-     - :doc:`T2B.5 Method Object reframe (sub-cluster granularity) <D31-t2b5-method-object-reframe>`
-     - Accepted
-     - F2C / §24
-   * - D34
-     - :doc:`Selective rerank resurrection, recompute not archaeology <D34-selective-rerank-resurrection>`
-     - Accepted
-     - F-EXP-RESET
-   * - D35
-     - :doc:`Canonical 8-PLM embedding config IDs <D35-canonical-8plm-embedding-configs>`
-     - Accepted
-     - F-EXP-RESET
-   * - D36
-     - :doc:`PLM axis explicit in dataset naming <D36-plm-axis-explicit-in-dataset-naming>`
-     - Accepted
-     - F-EXP-RESET
-   * - D37
-     - :doc:`Single auth system, manual approvals, multi-instance (FEAT-AUTH) <D37-feat-auth-users-roles-multi-instance>`
-     - Accepted
-     - F-AUTH (complete, FARM-AUTH.1-11)
-   * - D38
-     - :doc:`Defer neural-head champion; pivot to curated dataset packaging (F-DATA-PACK) <D38-neural-head-deferred-dataset-pack-pivot>`
-     - Superseded
-     - F-DATA-PACK (champion designation superseded; see :doc:`/results`)
+     - 2026-05-05
    * - D39
-     - :doc:`Defense-in-depth guards on destructive database operations <D39-destructive-op-guards>`
+     - :doc:`Guards on destructive database operations
+       <D39-destructive-op-guards>`
      - Accepted
-     - F-SEC
-   * - D40
-     - :doc:`Leakage-free temporal evaluation protocol (rolling-origin TRAIN/VALID/TEST) <D40-leakage-free-temporal-eval-protocol>`
-     - Accepted
-     - F-EVAL
+     - 2026-06-03
    * - D41
-     - :doc:`Lean f32 reference pool for high-dimensional PLMs <D41-lean-f32-refpool-highdim-plm>`
+     - :doc:`A lean float32 reference pool for the widest models
+       <D41-lean-f32-refpool-highdim-plm>`
      - Accepted
-     - fix/refpool-lean-f32-highdim-plm
-   * - D42
-     - :doc:`Export decouple via a content-addressed stable-feature cache <D42-export-stable-feature-cache>`
+     - 2026-06-11
+
+Interfaces and delivery
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The API, the web application, access, observability, images, secrets and
+releases.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - D4
+     - :doc:`Every API route under /v1/ <D04-api-versioning>`
      - Accepted
-     - feat/export-stable-feature-cache
-   * - D43
-     - :doc:`Stacked meta-reranker (evidence scorers plus a shallow per-category combiner) <D43-stacked-meta-reranker>`
+     - 2026-05-05
+   * - D5
+     - :doc:`The web application lives beside the API <D05-frontend-in-core>`
      - Accepted
-     - feat/mr-foundation
-   * - D44
-     - :doc:`Continuous local deployment of the LAFA container at the current best <D44-continuous-lafa-container>`
-     - Proposed
-     - T-PRODUCTO
-   * - D45
-     - :doc:`The producer seam in the reranker feature export <D45-jsonb-blob-feature-governance>`
+     - 2026-05-05
+   * - D7
+     - :doc:`The observability stack <D07-observability-stack>`
      - Accepted
-     - T-GOBERNANZA
-   * - D46
-     - :doc:`Information Accretion is a corpus artifact, not an ontology attribute <D46-information-accretion-as-tracked-artifact>`
+     - 2026-05-05
+   * - D15
+     - :doc:`The distribution channels of protea-method
+       <D15-protea-method-shipping>`
      - Accepted
-     - F-EVAL
+     - 2026-05-05
+   * - D26
+     - :doc:`Container images from Dockerfiles, Apptainer images derived from
+       them <D26-container-runtime>`
+     - Accepted
+     - 2026-05-05
+   * - D27
+     - :doc:`The image registry <D27-image-registry>`
+     - Accepted
+     - 2026-05-05
+   * - D28
+     - :doc:`Secrets under sops and age <D28-secrets-management>`
+     - Accepted
+     - 2026-05-05
+   * - D29
+     - :doc:`The release pipeline <D29-release-pipeline>`
+     - Accepted
+     - 2026-05-05
+   * - D37
+     - :doc:`One authentication system per instance, four roles, manual
+       approvals <D37-feat-auth-users-roles-multi-instance>`
+     - Accepted
+     - 2026-05-25
+
+Data model and corpus
+~~~~~~~~~~~~~~~~~~~~~
+
+Sequences, annotations, GO terms and the corpus of a cut.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - 006
+     - :doc:`A sequence is stored once, by its MD5
+       <006-sequence-deduplication-by-md5>`
+     - Accepted
+     - 2025-12-10
+   * - D3
+     - :doc:`The reranker features of a prediction as JSONB
+       <D03-goprediction-features-jsonb>`
+     - Accepted
+     - 2026-05-05
    * - D47
-     - :doc:`Archive the OBO behind every snapshot <D47-archive-the-obo-behind-every-snapshot>`
+     - :doc:`Every ontology snapshot archives its OBO file
+       <D47-archive-the-obo-behind-every-snapshot>`
      - Accepted
-     - F-EVAL
-   * - D48
-     - :doc:`Stage-1 standard embedding configs replace the rung-1 seeds <D48-stage1-standard-embedding-configs>`
-     - Accepted
-     - T-CAMPANA
+     - 2026-07-30
    * - D49
-     - :doc:`The corpus is four tiers of the GAF series, built in two operations <D49-corpus-is-four-tiers-of-the-gaf-series>`
-     - Accepted
-     - T-CAMPANA
+     - :doc:`The corpus is named tiers of the GOA series
+       <D49-corpus-is-four-tiers-of-the-gaf-series>`
+     - Accepted; amended by ADR-D59
+     - 2026-10-06
    * - D50
-     - :doc:`GO term identity has to survive the series, so alt_id becomes data <D50-term-identity-across-the-series>`
-     - Proposed
-     - T-CAMPANA
-   * - D51
-     - :doc:`The sparse code of every residue, from a frozen vocabulary, stored as shards <D51-per-residue-vocabulary-codes>`
-     - Proposed
-     - T-PLATFORM
-   * - D52
-     - :doc:`Representations by granularity in one registry, sparse first <D52-representations-by-granularity-sparse-first>`
+     - :doc:`GO term identity survives the series, so alt_id becomes data
+       <D50-term-identity-across-the-series>`
      - Accepted
-     - T-PLATFORM
-   * - D53
-     - :doc:`A laboratory method runs as a platform job, from an image pinned by id <D53-lab-method-runs-as-a-platform-job>`
-     - Proposed
-     - T-PLATFORM
-   * - D54
-     - :doc:`Model weights in one registry, uploaded or registered, and used from the instrument <D54-model-weights-registry>`
-     - Accepted
-     - T-PLATFORM
-   * - D55
-     - :doc:`Evaluated explorations, one unit for a hypothesis, its rules, its arms, its report and its review <D55-evaluated-explorations>`
-     - Accepted in principle
-     - T-PLATFORM
-   * - D56
-     - :doc:`The transitions dataset is tables keyed by what they depend on <D56-transitions-dataset-is-tables-keyed-by-what-they-depend-on>`
-     - Proposed
-     - T-WORLD-MODEL
-   * - D57
-     - :doc:`The vocabulary exams run inside the platform, on the codes it stores <D57-vocabulary-exams-inside-the-platform>`
-     - Proposed
-     - T-PLATFORM
+     - 2026-10-06
    * - D58
-     - :doc:`Every cited entity carries a short descriptor and a long one <D58-every-entity-carries-a-short-and-a-long-descriptor>`
-     - Proposed
-     - T-PLATFORM
+     - :doc:`A short and a long descriptor for every cited entity
+       <D58-every-entity-carries-a-short-and-a-long-descriptor>`
+     - Accepted
+     - 2026-11-10
    * - D59
-     - :doc:`The corpus at a cut is a photo: its Swiss-Prot, its live tiers and their annotated UniRef50 neighbours <D59-the-corpus-at-a-cut-is-a-photo>`
+     - :doc:`The corpus at a cut is a cut photo
+       <D59-the-corpus-at-a-cut-is-a-photo>`
      - Accepted
-     - T-PLATFORM
-   * - D60
-     - :doc:`One universe, three method families, four contracts <D60-one-universe-three-method-families>`
-     - Proposed
-     - T-PLATFORM
+     - 2026-11-15
+
+Representations
+~~~~~~~~~~~~~~~
+
+The protein language models and how each one is read.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - D35
+     - :doc:`The eight protein language models
+       <D35-canonical-8plm-embedding-configs>`
+     - Accepted; its configuration ids superseded by ADR-D48
+     - 2026-05-18
+   * - D48
+     - :doc:`One standard configuration for each of the eight models
+       <D48-stage1-standard-embedding-configs>`
+     - Accepted; amended by ADR-D67
+     - 2026-10-05
+
+Cluster file stages
+~~~~~~~~~~~~~~~~~~~
+
+What the cluster computes on files, with no database, for the platform to load.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
    * - D61
-     - :doc:`The homology table of a cut: its superset searched against its photo with a pinned MMseqs2 <D61-the-homology-table-of-a-cut>`
+     - :doc:`The homology table of a cut <D61-the-homology-table-of-a-cut>`
      - Accepted
-     - T-PLATFORM
+     - 2026-11-16
    * - D62
-     - :doc:`The embedding bank of the photos: every member sequence, eight models, padded batches on the cluster <D62-the-embedding-bank-of-the-photos>`
+     - :doc:`The embedding bank of the photos
+       <D62-the-embedding-bank-of-the-photos>`
      - Accepted
-     - T-PLATFORM
-   * - D63
-     - :doc:`The lexicon bank of the photos: the explainable-units family reads every member sequence through our own lexicon, decoded in the platform <D63-the-lexicon-bank-of-the-photos>`
-     - Proposed
-     - T-PLATFORM
-   * - D64
-     - :doc:`Methods are fitted inside the platform, selected on 211->227 and decided once on 227->230 <D64-methods-are-fitted-inside-the-platform>`
-     - Proposed
-     - T-PLATFORM
-   * - D65
-     - :doc:`The explainable sources of a cut: segment families and count maps, built from what the cut knows <D65-the-explainable-sources-of-a-cut>`
-     - Proposed
-     - T-PLATFORM
+     - 2026-11-17
+
+Methods and method families
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The three method families, their contracts, their weights and the feature
+export.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - D2
+     - :doc:`The research dataset export lives in PROTEA
+       <D02-export-research-dataset-location>`
+     - Accepted
+     - 2026-05-05
+   * - D42
+     - :doc:`The export caches its stable features by content
+       <D42-export-stable-feature-cache>`
+     - Accepted
+     - 2026-06-16
+   * - D45
+     - :doc:`The producer seam in the reranker feature export
+       <D45-jsonb-blob-feature-governance>`
+     - Accepted
+     - 2026-07-10
+   * - D53
+     - :doc:`A method in a container runs as a platform job, from an image
+       pinned by id <D53-lab-method-runs-as-a-platform-job>`
+     - Accepted
+     - 2026-11-03
+   * - D54
+     - :doc:`One registry of model weights <D54-model-weights-registry>`
+     - Accepted
+     - 2026-11-03
+   * - D60
+     - :doc:`One universe, three method families, four contracts
+       <D60-one-universe-three-method-families>`
+     - Accepted, except one rule of its decision 7
+     - 2026-11-15
+
+Evaluation and protocol
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The evaluator, its weights and the record of each evaluated hypothesis.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - 008
+     - :doc:`The partial-knowledge coverage fix in the cafaeval fork
+       <008-cafaeval-pk-coverage-fix>`
+     - Accepted
+     - 2026-04-23
+   * - D46
+     - :doc:`Information accretion is a corpus artifact
+       <D46-information-accretion-as-tracked-artifact>`
+     - Accepted
+     - 2026-07-30
+   * - D55
+     - :doc:`Evaluated explorations <D55-evaluated-explorations>`
+     - Accepted
+     - 2026-11-04
+
+The literature ladder
+~~~~~~~~~~~~~~~~~~~~~
+
+How methods from the literature are reproduced, fitted, compared and adopted.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
    * - D67
-     - :doc:`The literature ladder: one instrument, two instances, a toy before the corpus <D67-the-literature-ladder>`
+     - :doc:`The literature ladder: one instrument, two instances, a toy before
+       the corpus <D67-the-literature-ladder>`
      - Accepted
-     - experimentation restart
+     - 2026-11-27
+
+Project structure and thesis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The repositories, the thesis and its review.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 56 22 14
+
+   * - Record
+     - Decision
+     - Status
+     - Date
+   * - D1
+     - :doc:`Seven code repositories and the thesis <D01-project-structure>`
+     - Accepted; amended 2026-11-30
+     - 2026-05-05
+   * - D16
+     - :doc:`The thesis repository <D16-thesis-location>`
+     - Accepted; amended 2026-11-30
+     - 2026-05-05
+   * - D20
+     - :doc:`The two co-supervisors and their review
+       <D20-supervisors-cadence>`
+     - Accepted
+     - 2026-05-05
+   * - D30
+     - :doc:`The insights appendix <D30-insights-appendix>`
+     - Accepted
+     - 2026-05-05
+
+Proposed
+--------
+
+The work in progress follows these three records, and the author keeps them
+proposed until the experimentation route reads them on the toy windows.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 50 28 14
+
+   * - Record
+     - Decision
+     - Theme
+     - Date
+   * - D63
+     - :doc:`The lexicon bank of the photos <D63-the-lexicon-bank-of-the-photos>`
+     - Cluster file stages
+     - 2026-11-17
+   * - D64
+     - :doc:`Methods are fitted inside the platform, selected on 211->227 and
+       decided once on 227->230 <D64-methods-are-fitted-inside-the-platform>`
+     - The literature ladder
+     - 2026-11-17
+   * - D65
+     - :doc:`The explainable sources of a cut: segment families and count maps
+       <D65-the-explainable-sources-of-a-cut>`
+     - Methods and method families
+     - 2026-11-17
+
+History
+-------
+
+Records that no longer bind. Each keeps its text as it was written; its status
+line says what happened to it.
+
+Superseded
+~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 34 20 38
+
+   * - Record
+     - Decision
+     - Status
+     - Why
+   * - 007
+     - :doc:`Contract-first integration with protea-reranker-lab
+       <007-contract-first-lab-integration>`
+     - Superseded by ADR-D60
+     - Weights fitted on GO labels are refit inside the platform, so boosters
+       no longer arrive from the laboratory.
+   * - D6
+     - :doc:`Authentication through API keys and an external identity provider
+       <D06-authentication>`
+     - Superseded by ADR-D37
+     - One authentication system per instance, with no external identity
+       provider.
+   * - D10
+     - :doc:`A parallel schema_sha_v2 column
+       <D10-schema-sha-parallel-migration>`
+     - Superseded by ADR-D60
+     - A fitted method is identified by its recipe, its code revisions and its
+       weights pinned by sha256; the inference path never moved to the new
+       column.
+   * - D25
+     - :doc:`The cluster operation mode <D25-hpc-mode>`
+     - Superseded by ADR-D60
+     - The cluster runs file stages only, and the platform ingests their
+       files.
+   * - D34
+     - :doc:`Selective reranking, recompute not archaeology
+       <D34-selective-rerank-resurrection>`
+     - Superseded by ADR-D67
+     - Its boosters were fitted on labels after the 211 cut; a policy per cell
+       enters the recipe only by the adoption rule.
+   * - D38
+     - :doc:`Defer the neural-head champion, package curated datasets
+       <D38-neural-head-deferred-dataset-pack-pivot>`
+     - Superseded
+     - Its champion designation was retired; its dataset packaging shipped.
+   * - D40
+     - :doc:`The leakage-free temporal evaluation protocol
+       <D40-leakage-free-temporal-eval-protocol>`
+     - Superseded by ADR-D67
+     - The protocol of two instances: thresholds and choices come from the
+       fitting windows, 211->227 confirms them, and 227->230 is the held-out
+       test window.
+   * - D43
+     - :doc:`The stacked meta-reranker <D43-stacked-meta-reranker>`
+     - Superseded by ADR-D67
+     - Sources are combined by rungs 7, 8 and 11, fitted out of fold on the
+       fitting windows.
+
+Obsolete
+~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 34 20 38
+
+   * - Record
+     - Decision
+     - Status
+     - Why
+   * - D8
+     - :doc:`The interface component library <D08-ui-components>`
+     - Obsolete
+     - shadcn/ui was never adopted; the web application keeps its own
+       components on Tailwind 4.
+   * - D9
+     - :doc:`The laboratory as a runtime dependency
+       <D09-obsolete-lab-runtime-dep>`
+     - Obsolete
+     - Replaced in plan revision 3 by the repository structure of ADR-D1.
+   * - D17
+     - :doc:`The thesis LaTeX template choice <D17-obsolete-thesis-template>`
+     - Obsolete
+     - The existing template stayed.
+   * - D22
+     - :doc:`The thesis as a concise research diary
+       <D22-thesis-research-diary>`
+     - Obsolete
+     - The author asked on 2026-11-20 for a thesis that need not be long, with
+       history out of the main paths.
+   * - D23
+     - :doc:`The LAFA submission strategy <D23-lafa-submission>`
+     - Obsolete
+     - Its containers wrap methods from before the literature ladder; one
+       method runtime image with a LAFA form is planned.
+   * - D36
+     - :doc:`The protein language model in reranker dataset names
+       <D36-plm-axis-explicit-in-dataset-naming>`
+     - Obsolete
+     - It names the laboratory's bench-v1 datasets, whose boosters were fitted
+       on labels after the 211 cut.
+   * - D44
+     - :doc:`Continuous local deployment of the LAFA container
+       <D44-continuous-lafa-container>`
+     - Obsolete
+     - Never accepted; since 2026-11-30 the public instance follows
+       ``develop`` after every merge.
+
+Deferred
+~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 34 20 38
+
+   * - Record
+     - Decision
+     - Status
+     - Why
+   * - D14
+     - :doc:`Per-plugin repositories <D14-plugin-granularity>`
+     - Deferred
+     - Until after the defence, if third parties publish plugins.
+   * - D51
+     - :doc:`The code of every residue, from a frozen vocabulary
+       <D51-per-residue-vocabulary-codes>`
+     - Deferred
+     - Vocabulary v1 is parked: its population was chosen with labels at 211.
+   * - D52
+     - :doc:`Representations by granularity, sparse first
+       <D52-representations-by-granularity-sparse-first>`
+     - Deferred
+     - It waits on ADR-D51, and none of its tables was built.
+   * - D56
+     - :doc:`The transitions dataset
+       <D56-transitions-dataset-is-tables-keyed-by-what-they-depend-on>`
+     - Deferred
+     - It is parked with the single world model it served.
+   * - D57
+     - :doc:`The vocabulary exams inside the platform
+       <D57-vocabulary-exams-inside-the-platform>`
+     - Deferred
+     - It waits on ADR-D51, and nothing of it was built.
+
+Process records of a closed phase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 34 20 38
+
+   * - Record
+     - Decision
+     - Status
+     - Why
+   * - D12
+     - :doc:`The experimental phase as a reproduction of the pipeline
+       <D12-fexp-qa-reproduction>`
+     - Superseded by ADR-D67
+     - The literature ladder is the campaign whose numbers the thesis
+       reports.
+   * - D13
+     - :doc:`An early interface track <D13-early-ui-track>`
+     - Obsolete
+     - The two interface tracks of plan revision 3 it scheduled have closed.
+   * - D18
+     - :doc:`The thesis writing model <D18-thesis-writing-model>`
+     - Obsolete
+     - It tied thesis drafts to the phases of plan revision 3, which have
+       closed.
+   * - D19
+     - :doc:`The targets of the research phase <D19-fresearch-targets>`
+     - Superseded by ADR-D67
+     - A research question enters as a rung or a variant of the literature
+       ladder.
+   * - D21
+     - :doc:`Thesis writing from the first phase <D21-thesis-track-parallel>`
+     - Obsolete
+     - Its schedule maps thesis material to the phases of plan revision 3,
+       which have closed.
+   * - D31
+     - :doc:`The method-object refactor, reframed
+       <D31-t2b5-method-object-reframe>`
+     - Obsolete
+     - Its refactor slice closed with pull request #267; the 60-line method
+       budget lives in the smell gate.
 
 .. toctree::
    :maxdepth: 1

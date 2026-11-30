@@ -1,7 +1,10 @@
 ADR-D6: Authentication strategy
 ================================
 
-:Status: Accepted
+:Status: Superseded by ADR-D37 (2026-11-30). It was Accepted.
+:Superseded-by: ADR-D37 (2026-05-25), which records the supersession itself:
+                one authentication system per instance, with password
+                sessions and API keys and no external identity provider.
 :Date: 2026-05-05
 :Decided: 2026-05-06 (user confirmation)
 :Phase: F5

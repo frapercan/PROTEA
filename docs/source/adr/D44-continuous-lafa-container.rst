@@ -1,7 +1,12 @@
 ADR-D44: Continuous local deployment of the LAFA container at the current best
 ===============================================================================
 
-:Status: Proposed
+:Status: Obsolete (2026-11-30). It was Proposed and never accepted. Its loop
+         promoted boosters trained in the laboratory, which the weights
+         rule of ADR-D60 keeps out of the methods; since 2026-11-30 the
+         public instance follows ``develop`` after every merge (the
+         author), with no redeploy gate; and the experimentation route
+         plans one method runtime image with a LAFA form.
 :Date: 2026-06-22
 :Author: Francisco Miguel Pérez Canales
 :Phase: T-PRODUCTO
