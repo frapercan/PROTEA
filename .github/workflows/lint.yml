@@ -90,6 +90,11 @@ jobs:
       - name: every piece declares its concept
         run: poetry run python scripts/check_concept_declarations.py
 
+      # Q29: the web's model namespace, apps/web/messages/model/<locale>.json, is what the
+      # pinned model gives (scripts/build_model_labels.py writes it).
+      - name: the web's labels of the model are current
+        run: poetry run python scripts/build_model_labels.py --check
+
       # Q30: components.json, every component keyed by concept id, is what the code and
       # the pin give (scripts/build_components.py writes it; GET /components serves it).
       - name: components.json is current

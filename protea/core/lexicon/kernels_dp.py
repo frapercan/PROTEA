@@ -21,6 +21,12 @@ gradient with respect to the emissions). It skips the transition, entry and
 background counts the laboratory's training needs. The kernels are split into
 jitted pieces that Triton inlines; the arithmetic and its order are the
 laboratory's.
+
+Each pass is compiled once for every chunk: the chunk's width, which every stride
+follows, is always 16 k + 2 (``candidates.chunk_width``), and the length of its
+longest protein (``x_b``) is never specialised. A variant per chunk shape would lay
+the tiles out differently, and the delete chain's scan, like the sums of the sum
+semiring, adds in the order of that layout.
 """
 
 from __future__ import annotations
@@ -31,6 +37,8 @@ import triton.language as tl
 
 TILE_STATES = 2048
 _NEG = tl.constexpr(-1.0e9)
+#: The chunk's longest protein sets this stride; Triton does not specialise it (see above).
+_LONGEST = ("x_b",)
 
 
 # The kernels' argument lists stay compact: one name per line would push them past the
@@ -163,7 +171,7 @@ def _end_of(emx, esum, MAXMODE: tl.constexpr):
     return gmx + tl.log(tl.sum(esum * tl.exp(emx - gmx), 0))
 
 
-@triton.jit
+@triton.jit(do_not_specialize=_LONGEST)
 def seg_fwd_t(
     X, LENS, E, TR, ENTW, COLF, CMS, GE, LQ, ST, Z, AM, AI, AD, AGE, x_b, e_b, e_r, t_b, t_r, w_b,
     c_b, s_b, SMAX, ROWS, TILE: tl.constexpr, MAXMODE: tl.constexpr, STORE: tl.constexpr,
@@ -282,7 +290,7 @@ def _bwd_tile(
     tl.debug_barrier()
 
 
-@triton.jit
+@triton.jit(do_not_specialize=_LONGEST)
 def seg_bwd_match_t(
     X, LENS, E, TR, ENTW, COLF, CMS, GE, LQ, Z, AM, BT, DE, x_b, e_b, e_r, t_b, t_r, w_b, c_b, s_b,
     de_b, SMAX, ROWS, TILE: tl.constexpr,

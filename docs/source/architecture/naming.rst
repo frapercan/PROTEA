@@ -93,6 +93,16 @@ empty today: the six concepts proposed for its first 27 pieces are cards of the 
 from version 0.2.10, and the job system's probe ``ping`` stays outside the model with
 the job tables (``OPERATIONS_OUTSIDE_THE_MODEL``).
 
+**The labels the web shows.** A concept that public pages show carries a label in each of the
+five locales of the user interface (``label_en``, ``label_es``, ``label_de``, ``label_pt`` and
+``label_zh``; route question Q29). ``scripts/build_model_labels.py`` writes them from the pinned
+copy into ``apps/web/messages/model/<locale>.json``, one file per locale with the same keys,
+the concept ids; the web merges each into its locale's messages as the ``model`` namespace
+(``apps/web/i18n/request.ts``), so a component asks ``useTranslations("model")`` for a
+concept's label by its id, as the front page's ladder and the comparison's chip do. The files
+are committed, and the lint job's ``--check`` refuses a stale one; a new label enters through
+a model release and the pin bump, like a name.
+
 **The component key.** The concept id is the one key a component is found by (route
 question Q30). ``scripts/build_components.py`` joins the pinned copy with the declarations
 and writes ``protea/core/semantic_model/components.json``: every operation and every table
