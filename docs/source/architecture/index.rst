@@ -28,8 +28,9 @@ concern and links to the others where they intersect.
 
 :doc:`evaluation`
    The CAFA temporal-holdout protocol, the NK/LK/PK classification, and the
-   end-to-end evaluation workflow used to produce the figures in
-   :doc:`/results`.
+   end-to-end evaluation workflow by which every rung of the literature ladder
+   is read; the sealed board an earlier form of it produced
+   (:doc:`/results`) is part of the platform's history.
 
 :doc:`lafa-frame`
    The benchmark's ground truth, built the way LAFA builds its own windows:
