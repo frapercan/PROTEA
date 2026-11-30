@@ -785,7 +785,7 @@ predict_go_terms
 (coordinator; fans out KNN batch workers on ``protea.predictions.batch``)
 
 | **How to invoke this:** see *Predict GO terms* in :doc:`/appendix/howto_guides`.
-| **Tables touched:** ``PredictionSet``, ``GOPrediction`` (see *Predictions* in :doc:`/architecture/data_model`).
+| **Tables touched:** ``PredictionSet``, ``GOPrediction``, ``PredictionNeighbourhood`` (see *Predictions* in :doc:`/architecture/data_model`).
 | **Lifecycle pattern:** parent-child coordinator with deferred completion (see :doc:`/architecture/job_lifecycle`).
 | **KNN backend rationale:** see :doc:`/adr/001-knn-without-pgvector`.
 
@@ -2132,7 +2132,20 @@ unified path returns.
    ``parasail``) and taxonomic features (``ete3`` NCBITaxa) are
    computed on top, plus the ``v6_features`` shim
    (``enrich_v6_features``) when ``compute_v6_features=true``.
-5. Publishes a ``StorePredictions`` message to ``protea.predictions.write``.
+5. Records every neighbour the search returned for each query, per ranked list
+   (an aspect, or ``*`` for the one list of a unified search), in
+   ``prediction_neighbourhood``: the lists the vote tally walked, nearest first,
+   with each neighbour's accession, distance and rank in distinct sequences,
+   written before any candidate is dropped and in one ``INSERT ... ON CONFLICT
+   DO NOTHING`` per batch (``_neighbourhood_record``). The batch's transaction
+   commits before its store messages are published, so the record of every
+   query is stored before the last chunk can close the job. The receipt says
+   ``neighbourhoods_recorded``; the event ``predict_go_terms_batch.neighbourhoods``
+   and the batch's result (``neighbourhoods_recorded``) count the records written.
+6. Drops what the bank denies about each query (:mod:`protea.core.denials`).
+   A neighbour all of whose candidates are denied stays in the record, which the
+   similarity-weighted vote divides by (:doc:`/architecture/scoring`).
+7. Publishes a ``StorePredictions`` message to ``protea.predictions.write``.
 
 GPU is not required: KNN search runs on CPU unless a FAISS GPU index is
 configured at process startup. The re-ranker (``booster``) is applied

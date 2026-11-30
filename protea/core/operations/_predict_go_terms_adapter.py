@@ -57,6 +57,7 @@ from protea_method.pipeline import predict as pipeline_predict
 from protea.core import alignment_cache
 from protea.core.feature_engineering import compute_alignment, compute_taxonomy
 from protea.core.knn_search import search_knn
+from protea.core.operations._neighbourhood_record import neighbourhood_rows
 
 _LOG = logging.getLogger(__name__)
 
@@ -117,6 +118,10 @@ class AdapterResult(NamedTuple):
     #: value is not damage, the rows are repaired before they are returned, but
     #: it says the two searches disagreed and by how much.
     repaired_pair_features: int = 0
+    #: Every neighbour the vote tally walked, per query and list, as rows of
+    #: ``prediction_neighbourhood`` (``_neighbourhood_record.neighbourhood_rows``):
+    #: what the batch records before any candidate is dropped.
+    neighbourhoods: tuple[dict[str, Any], ...] = ()
 
 
 def _build_predict_config(
@@ -423,6 +428,22 @@ def _diagnostics_to_neighbors(
     return diagnostics.neighbors_by_aspect
 
 
+def _neighbourhoods(
+    inputs: AdapterInputs, diagnostics: PredictDiagnostics
+) -> tuple[dict[str, Any], ...]:
+    """Every neighbour of every query, from the lists the method's tally walked.
+
+    Numbered in sequences over the map the method was handed
+    (``PredictConfig.sequence_keys``), by its own rule, so a record's ranks are
+    the ranks its candidates' ledgers carry.
+    """
+    return neighbourhood_rows(
+        inputs.valid_accessions,
+        diagnostics.neighbors_by_aspect,
+        inputs.ref_sequence_identities,
+    )
+
+
 def call_pipeline_predict(inputs: AdapterInputs) -> AdapterResult:
     """Run ``protea_method.pipeline.predict`` for the unified-pool path.
 
@@ -460,6 +481,7 @@ def call_pipeline_predict(inputs: AdapterInputs) -> AdapterResult:
         neighbors_by_aspect=_diagnostics_to_neighbors(diagnostics),
         go_map_by_aspect=diagnostics.go_map_by_aspect,
         repaired_pair_features=repaired,
+        neighbourhoods=_neighbourhoods(inputs, diagnostics),
     )
 
 
@@ -514,4 +536,5 @@ def call_pipeline_predict_aspect_separated(
         neighbors_by_aspect=_diagnostics_to_neighbors(diagnostics),
         go_map_by_aspect=diagnostics.go_map_by_aspect,
         repaired_pair_features=repaired,
+        neighbourhoods=_neighbourhoods(inputs, diagnostics),
     )

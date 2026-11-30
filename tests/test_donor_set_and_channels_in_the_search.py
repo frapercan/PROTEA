@@ -772,7 +772,7 @@ def _aspect_run(
             return_value={a: a for a in ["N1", "R1", "R2", "R3", "Q1", "Q9"]},
         ),
     ):
-        predictions, _n, _g, _f = op._run_aspect_separated_knn(MagicMock(), ctx)
+        predictions, _n, _g, _f, _h = op._run_aspect_separated_knn(MagicMock(), ctx)
     return predictions, ref_data
 
 

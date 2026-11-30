@@ -38,14 +38,22 @@ each donor by how close it is, both fractions in [0, 1]:
   reliability index over k neighbours, with its bandwidth ``h = 0.5``).
 
 The kernel fraction needs the row alone. The similarity vote's denominator is
-the neighbourhood, which no row stores: a ledger names only the donors of its
-own term. It is rebuilt as the union of the ledgers of one protein's
-candidates, in one aspect when the search ranked each aspect's neighbours on
-their own (every neighbour of such a search donates at least one term of its
-aspect), and across aspects when it ranked one list for all of them. The union
-is that neighbourhood only if every neighbour left a candidate, so it is
-asserted (:func:`similarity_votes`), and a protein whose ledgers skip a
-position stops the computation instead of scoring over a smaller neighbourhood.
+the neighbourhood, which no candidate row stores: a ledger names only the
+donors of its own term, so a neighbour every one of whose candidates was
+dropped (each term it donated a denial of the query, say) is in no ledger.
+
+WHERE THE NEIGHBOURHOOD COMES FROM. A set whose receipt says
+``neighbourhoods_recorded`` holds, beside its candidates, every neighbour its
+search returned for each query, in one aspect when the search ranked each
+aspect's neighbours on their own and in one list when it ranked one list for
+all of them (``prediction_neighbourhood``, written by the batch that wrote the
+candidates). The vote divides by that record, whatever survived of the
+candidates, and each ledger is checked against it (:class:`RecordedNeighbourhood`).
+A set written before the record existed has only its ledgers: the
+neighbourhood is rebuilt as their union, which is the neighbourhood only if
+every neighbour left a candidate, so it is asserted (:func:`similarity_votes`),
+and a protein whose ledgers skip a position stops the computation instead of
+scoring over a smaller neighbourhood, as it always did.
 """
 
 from __future__ import annotations
@@ -58,11 +66,14 @@ from typing import Any
 __all__ = (
     "KERNEL_BANDWIDTH",
     "KERNEL_FRACTION",
+    "NEIGHBOURHOODS_RECORDED",
     "NEIGHBOURHOOD_SIGNALS",
     "SIMILARITY_VOTE",
     "DepthCut",
     "NeighbourhoodIncomplete",
     "NeighbourhoodRequest",
+    "RecordedNeighbourhood",
+    "RecordedNeighbourhoodMismatch",
     "RecountedAggregates",
     "kernel_fraction",
     "neighbourhood_request",
@@ -75,6 +86,18 @@ __all__ = (
 SIMILARITY_VOTE = "neighbor_similarity_vote"
 KERNEL_FRACTION = "neighbor_kernel_fraction"
 NEIGHBOURHOOD_SIGNALS: tuple[str, ...] = (SIMILARITY_VOTE, KERNEL_FRACTION)
+
+#: The receipt key of a set that records every neighbour its search returned
+#: (``predict_go_terms._receipt.run_receipt``). Absent on every set written
+#: before the record existed.
+NEIGHBOURHOODS_RECORDED = "neighbourhoods_recorded"
+
+#: How far a ledger's distance may sit from the record's at the same position.
+#: The two are the same number when depth is counted in proteins. Counted in
+#: sequences, a position keeps the smallest distance of its donors, and a
+#: ledger may hold only some of them: one sequence's copies are one point of the
+#: space, so their distances differ by the float32 search's rounding at most.
+_SAME_DISTANCE = 1e-6
 
 #: goPredSim's bandwidth (Littmann et al. 2021): a donor at distance d weighs
 #: h / (h + d). The published 0.5 is the only value the scoring uses.
@@ -223,7 +246,54 @@ def recount_at_depth(row: dict[str, Any], cut: DepthCut) -> RecountedAggregates 
 
 
 class NeighbourhoodIncomplete(ValueError):
-    """A protein's candidates do not name every neighbour within the depth."""
+    """A protein's candidates do not name every neighbour within the depth.
+
+    Raised over a set written before every neighbour was recorded, whose
+    neighbourhood is the union of its candidates' ledgers.
+    """
+
+
+class RecordedNeighbourhoodMismatch(ValueError):
+    """A set's recorded neighbourhoods and its candidates do not describe one search.
+
+    A set whose receipt says ``neighbourhoods_recorded`` has a record for every
+    query and ranked list its candidates come from, and every donor a ledger
+    names sits in that record at its position and distance. Either missing is a
+    defect of the write, not a state a scoring may read past.
+    """
+
+
+@dataclass(frozen=True)
+class RecordedNeighbourhood:
+    """Every neighbour one query's search returned in one ranked list, nearest first.
+
+    The n-th entry sat at ``k_position`` n. ``sequence_ranks`` numbers the same
+    list in distinct sequences, as the ledgers do, and is None when the run
+    counted nothing in sequences.
+    """
+
+    accessions: tuple[str, ...]
+    distances: tuple[float, ...]
+    sequence_ranks: tuple[int, ...] | None
+
+    def positions(self, cut: DepthCut) -> dict[int, float] | None:
+        """Every neighbour by its position in the cut's unit, with its distance.
+
+        A position holds one neighbour in proteins, and every neighbour of one
+        sequence in sequences, at the smallest of their distances, as
+        :func:`_positions` reads a ledger. None when the cut counts in
+        sequences and the run did not.
+        """
+        if cut.max_sequence_rank is None:
+            return {k: float(d) for k, d in enumerate(self.distances, start=1)}
+        if self.sequence_ranks is None:
+            return None
+        out: dict[int, float] = {}
+        for rank, distance in zip(self.sequence_ranks, self.distances, strict=True):
+            position, d = int(rank), float(distance)
+            if d < out.get(position, math.inf):
+                out[position] = d
+        return out
 
 
 @dataclass(frozen=True)
@@ -234,11 +304,15 @@ class NeighbourhoodRequest:
     (``aspect_separated_knn``): True ranks each aspect's neighbours on their
     own, so a neighbourhood is one protein's in one aspect; False ranks one
     list for every aspect, so it is the protein's. None when the set does not
-    say, which only the kernel fraction can do without.
+    say, which only the kernel fraction can do without. ``recorded`` is True
+    when the set records every neighbour its search returned
+    (:data:`NEIGHBOURHOODS_RECORDED`), so the similarity vote reads that record
+    instead of rebuilding the neighbourhood from the candidates.
     """
 
     signals: frozenset[str]
     by_aspect: bool | None
+    recorded: bool = False
 
 
 def neighbourhood_request(
@@ -249,7 +323,7 @@ def neighbourhood_request(
     Args:
         weights: The configuration's signal weights.
         meta: The candidate set's record, which says how its neighbours were
-            ranked.
+            ranked and whether every one of them was recorded.
         cut: The depth the scoring reads, or None when it names none.
 
     Raises:
@@ -275,7 +349,11 @@ def neighbourhood_request(
             "not record how its neighbours were ranked (aspect_separated_knn), so it "
             "cannot be rebuilt as one aspect's or the protein's"
         )
-    return NeighbourhoodRequest(signals=wanted, by_aspect=mode if isinstance(mode, bool) else None)
+    return NeighbourhoodRequest(
+        signals=wanted,
+        by_aspect=mode if isinstance(mode, bool) else None,
+        recorded=(meta or {}).get(NEIGHBOURHOODS_RECORDED) is True,
+    )
 
 
 def _positions(row: Mapping[str, Any], cut: DepthCut) -> dict[int, float] | None:
@@ -317,7 +395,10 @@ def kernel_fraction(
 
 
 def similarity_votes(
-    rows: Sequence[Mapping[str, Any]], cut: DepthCut, where: str
+    rows: Sequence[Mapping[str, Any]],
+    cut: DepthCut,
+    where: str,
+    recorded: RecordedNeighbourhood | None = None,
 ) -> list[float | None]:
     """The similarity-weighted vote of each row of one neighbourhood, in their order.
 
@@ -327,6 +408,8 @@ def similarity_votes(
             ranked in one list.
         cut: The depth, in proteins or in sequences.
         where: The protein, and the aspect when there is one, for the message.
+        recorded: Every neighbour the search returned for that protein and
+            list, when the set records them; None for a set written before.
 
     Returns:
         For each row, the summed similarity ``1 - d/2`` of its donors within
@@ -335,24 +418,50 @@ def similarity_votes(
         neighbour carries scores exactly 1. None for a row without a ledger.
 
     Raises:
-        NeighbourhoodIncomplete: When the neighbourhood is not whole. Its
-            members are the union of the rows' ledgers, and within the depth
-            they must be the positions 1 to ``min(depth, n)``, where ``n`` is
-            the deepest position any of the ledgers reaches: the stored rows
-            record no count of the neighbours a search returned, so that is the
-            deepest one known. A neighbour leaves no candidate when every term
-            it donated was dropped, for instance as a denial of the query, and
-            its similarity would then be missing from the denominator.
+        RecordedNeighbourhoodMismatch: When a ledger names a donor the record
+            does not hold at its position and distance.
+        NeighbourhoodIncomplete: With no record, when the neighbourhood is not
+            whole. Its members are then the union of the rows' ledgers, and
+            within the depth they must be the positions 1 to ``min(depth, n)``,
+            where ``n`` is the deepest position any of the ledgers reaches: the
+            rows record no count of the neighbours a search returned, so that is
+            the deepest one known. A neighbour leaves no candidate when every
+            term it donated was dropped, for instance as a denial of the query,
+            and its similarity would then be missing from the denominator.
     """
     per_row = [_positions(row, cut) for row in rows]
     depth = _depth(cut)
+    if recorded is None:
+        within = _union_within(per_row, depth, where)
+    else:
+        within = _recorded_within(recorded, per_row, cut, where)
+    if within is None:
+        return [None] * len(rows)
+    total = math.fsum(1.0 - d / 2.0 for d in within.values())
+    if total <= 0.0:
+        return [None] * len(rows)
+    return [
+        None
+        if positions is None
+        else math.fsum(1.0 - within[p] / 2.0 for p in positions if p <= depth) / total
+        for positions in per_row
+    ]
+
+
+def _union_within(
+    per_row: list[dict[int, float] | None], depth: int, where: str
+) -> dict[int, float] | None:
+    """The neighbourhood within the depth as the union of the ledgers, asserted whole.
+
+    None when no row carries a ledger, so there is no neighbourhood to check.
+    """
     union: dict[int, float] = {}
     for positions in per_row:
         for position, d in (positions or {}).items():
             if d < union.get(position, math.inf):
                 union[position] = d
     if not union:
-        return [None] * len(rows)
+        return None
     within = {p: d for p, d in union.items() if p <= depth}
     expected = set(range(1, min(depth, max(union)) + 1))
     if set(within) != expected:
@@ -363,14 +472,40 @@ def similarity_votes(
             f"{where}: within a depth of {depth} the neighbourhood is the positions 1 to "
             f"{len(expected)}, the deepest a donor ledger reaches being {max(union)}, and "
             f"{' and '.join(found)}, so {SIMILARITY_VOTE} has no whole neighbourhood to "
-            "divide by"
+            "divide by. The set was predicted before every neighbour a search returned "
+            f"was recorded beside its candidates ({NEIGHBOURHOODS_RECORDED}); predicting "
+            "it again records them"
         )
-    total = math.fsum(1.0 - d / 2.0 for d in within.values())
-    if total <= 0.0:
-        return [None] * len(rows)
-    return [
-        None
-        if positions is None
-        else math.fsum(1.0 - within[p] / 2.0 for p in positions if p <= depth) / total
-        for positions in per_row
-    ]
+    return within
+
+
+def _recorded_within(
+    recorded: RecordedNeighbourhood,
+    per_row: list[dict[int, float] | None],
+    cut: DepthCut,
+    where: str,
+) -> dict[int, float] | None:
+    """The recorded neighbourhood within the depth, after every ledger is checked against it.
+
+    None when the cut counts in sequences and the record does not, which a set's
+    ledgers then cannot either: every row's vote is None, as without a ledger.
+    """
+    depth = _depth(cut)
+    positions = recorded.positions(cut)
+    if positions is None:
+        return None
+    within = {p: d for p, d in positions.items() if p <= depth}
+    for ledger in per_row:
+        for p, d in (ledger or {}).items():
+            if p > depth:
+                continue
+            held = within.get(p)
+            if held is None or abs(held - d) > _SAME_DISTANCE:
+                raise RecordedNeighbourhoodMismatch(
+                    f"{where}: a donor ledger names the neighbour at position {p} at "
+                    f"distance {d!r}, and the recorded neighbourhood holds "
+                    + ("no neighbour there" if held is None else f"one at {held!r}")
+                    + f", so {SIMILARITY_VOTE} cannot divide by it: the record and the "
+                    "candidates do not come from one search"
+                )
+    return within
