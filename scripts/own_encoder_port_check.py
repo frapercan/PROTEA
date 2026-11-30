@@ -10,7 +10,10 @@ cluster trains it, this builds both models from the same seed, on the CPU, and c
   ``pos`` became ``length``, ``order`` and ``position``);
 - **one step's draw**: the micro-batches a seeded generator draws from a synthetic
   corpus (proteins of 1 to 80 segments, so the run of 64 is exercised), the same
-  tokens and the same hidden marks;
+  tokens and the same hidden marks; and the step the trainer takes
+  (``protea.core.own_encoder.steps``: drawn ahead and padded on the host, its tokens
+  and hidden tokens counted there), the laboratory's collated micro-batches and the
+  counts it read back from them;
 - **the loss** on one synthetic batch, item by item through each side's own
   item builder and collate.
 
@@ -41,6 +44,7 @@ import numpy as np
 import torch
 
 from protea.core.own_encoder import model as stage
+from protea.core.own_encoder import steps
 
 #: The laboratory's module names that the stage renamed, as prefixes of a parameter's name.
 RENAMED = (("len.", "length."), ("ord.", "order."), ("pos.", "position."))
@@ -128,18 +132,35 @@ def _same_batches(lab_groups: list[list[dict]], stage_groups: list[list[dict]]) 
     return True
 
 
+def _same_step(lab_batches: list[dict[str, torch.Tensor]], drawn: steps.DrawnStep) -> bool:
+    """The trainer's step against the laboratory's collated micro-batches and their counts."""
+    if len(lab_batches) != len(drawn.batches):
+        return False
+    for lab_batch, arrays in zip(lab_batches, drawn.batches, strict=True):
+        moved = steps.on_card(arrays, "cpu")
+        if set(moved) != set(BATCH_KEYS.values()) or not all(
+            torch.equal(value, moved[BATCH_KEYS[key]]) for key, value in lab_batch.items()
+        ):
+            return False
+    hidden = tuple(int((b["m"] & ~b["pad"]).sum()) for b in lab_batches)
+    tokens = tuple(int((~b["pad"]).sum()) for b in lab_batches)
+    return drawn.hidden == hidden and drawn.tokens == tokens
+
+
 def compare_draws(lab: ModuleType, corpus: list[stage.Segments], seed: int) -> dict[str, Any]:
-    """One step's draw on each side from the same seeded generator."""
+    """One step's draw on each side from the same seeded generator, and the trainer's step."""
     pool = np.flatnonzero([len(theme) >= 2 for _, _, theme in corpus])
     budget = 65_536 // 8
     lab_groups = lab.draw(
         _LabCorpus(corpus), "tramos", pool, np.random.default_rng([seed, 0]), budget
     )
     stage_groups = stage.draw(corpus.__getitem__, pool, np.random.default_rng([seed, 0]), budget)
+    drawn = steps.StepDraws(_LabCorpus(corpus), pool, seed, budget)[0]  # type: ignore[arg-type]
     return {
         "micro_batches": len(stage_groups),
         "proteins": sum(len(g) for g in stage_groups),
         "identical": _same_batches(lab_groups, stage_groups),
+        "trainer_step_identical": _same_step([lab.collate(g, "cpu") for g in lab_groups], drawn),
     }
 
 
@@ -192,6 +213,7 @@ def verdict(record: dict[str, Any], tolerance: float) -> bool:
     return bool(
         parameters_agree
         and record["draw"]["identical"]
+        and record["draw"]["trainer_step_identical"]
         and record["batch"]["identical"]
         and record["loss"]["abs_difference"] <= tolerance
     )

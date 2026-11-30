@@ -19,9 +19,10 @@ like any language model's bank:
   from one of two declared corpus sources (``CORPUS_SOURCES``): ``uniref50``, a
   declared UniRef50 sample, where it is pretrained, or ``photo-members``, the cut of
   a declared list of member sequences, where it is trained from scratch or, from a
-  pretrained encoder, fine-tuned. Each run writes ``encoder.npz`` (the target
-  encoder's weights, the same bytes for the same weights) with its record,
-  ``own-encoder.json``;
+  pretrained encoder, fine-tuned, for a plan of steps (``protea.core.own_encoder.steps``:
+  the schedule a function of the step, the steps drawn ahead by worker processes).
+  Each run writes ``encoder.npz`` (the target encoder's weights, the same bytes for
+  the same weights) with its record, ``own-encoder.json``;
 - ``protea.core.own_encoder.vectors`` writes every bank sequence's vector (the
   target encoder's mean over the protein's segments) as the shards and the
   manifest ``load_embedding_bank`` checks.
@@ -138,7 +139,7 @@ def configuration(encoder_sha256: str, training: dict[str, Any]) -> dict[str, An
         "description": (
             f"The own segment encoder {NAME} (method family {FAMILY}), label-free and free of "
             f"protein language models: {training_phrase(training)} for a "
-            f"{training['plan']['plan_minutes']:g}-minute plan, weights sha256 "
+            f"{training['plan']['plan_steps']:,}-step plan, weights sha256 "
             f"{encoder_sha256}. A vector is the target encoder's mean over a protein's first "
             f"{training['plan']['max_segments']} segments, not normalised."
         ),
