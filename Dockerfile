@@ -38,6 +38,14 @@ COPY protea/ ./protea/
 COPY scripts/ ./scripts/
 COPY alembic/ ./alembic/
 COPY alembic.ini ./
+COPY LICENSE NOTICE ./
+
+# What the image contains, by licence: PROTEA's code (Unlicense), cafaeval-protea
+# (GPL-3.0-or-later) and esm under the Cambrian Open License Agreement; NOTICE says
+# where each one's source and licence text are. .github/workflows/docker.yml sets the same
+# value, because its metadata step would otherwise label the repository's alone.
+LABEL org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
+      org.opencontainers.image.licenses="Unlicense AND GPL-3.0-or-later AND LicenseRef-Cambrian-Open-License-Agreement"
 
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000

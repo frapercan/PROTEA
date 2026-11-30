@@ -67,4 +67,9 @@ COPY apps/lafa_container/__init__.py /app/__init__.py
 RUN useradd --create-home --uid 1000 protea
 USER protea
 
+# The code in the image is PROTEA's and protea-method's, both under the Unlicense;
+# its ProtT5 weights are read from a mounted cache, not shipped.
+LABEL org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
+      org.opencontainers.image.licenses="Unlicense"
+
 ENTRYPOINT ["python", "/app/protea_main.py"]

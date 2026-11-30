@@ -1,0 +1,23 @@
+PROTEA
+
+PROTEA (PROtein functional Embedding-based Annotation),
+https://github.com/frapercan/PROTEA, is released into the public domain under the
+Unlicense (LICENSE). The platform's image also contains third-party Python packages,
+each under its own licence, recorded in its installed metadata. Two of them carry
+conditions the Unlicense does not:
+
+- cafaeval-protea, the evaluator (https://github.com/frapercan/cafaeval-protea), is
+  distributed under the GNU General Public License, version 3 or later. Its source is
+  at that address, at the commit pyproject.toml pins; its licence text and its
+  attribution chain (LICENCE.md, NOTICE) are installed with it. Its upstream is
+  CAFA-evaluator: Piovesan et al., CAFA-evaluator: A Python Tool for Benchmarking
+  Ontological Classification Methods, Bioinformatics Advances, 2024,
+  doi:10.1093/bioadv/vbae043.
+- esm 3.2.1.post1, the package that runs ESM C, is distributed by EvolutionaryScale
+  under the Cambrian Open License Agreement
+  (https://www.evolutionaryscale.ai/policies/cambrian-open-license-agreement), as the
+  LICENSE.md installed with it states. Its releases from 3.4.0 on are under MIT.
+
+The image contains no model weights: the embedding workers fetch them into their own
+cache. The licences of the data and models the platform reads, and the attribution
+each asks for, are listed in docs/source/appendix/licences.rst.
