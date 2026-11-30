@@ -95,6 +95,11 @@ jobs:
       - name: the web's labels of the model are current
         run: poetry run python scripts/build_model_labels.py --check
 
+      # Q30: components.json, every component keyed by concept id, is what the code and
+      # the pin give (scripts/build_components.py writes it; GET /components serves it).
+      - name: components.json is current
+        run: poetry run python scripts/build_components.py --check
+
       # Cada conjunto declarado, descrito y verificable. EN MODO INFORME: los
       # seis fallan al menos un criterio hoy, asi que bloquear ahora pararia
       # todo cambio no relacionado hasta que aterrice una docena de
