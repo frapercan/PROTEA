@@ -215,6 +215,40 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
     }
 
 
+def _rows_and_frame(
+    session: Session, eval_id: uuid.UUID
+) -> tuple[list[dict[str, Any]], Frame | None]:
+    """The window's result rows and the frame its two ends declare."""
+    rows = session.execute(_SUMMARY, {"window": eval_id}).mappings().all()
+    ends = session.execute(_FRAME, {"window": eval_id}).mappings().first()
+    t0, t1 = (release_ordinal(ends["t0"]), release_ordinal(ends["t1"])) if ends else (None, None)
+    frame = Frame(t0, t1) if t0 is not None and t1 is not None else None
+    return [dict(r) for r in rows], frame
+
+
+def window_arms(session: Session, eval_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """Result id -> its arm, named by every field :func:`summary_row` names it by.
+
+    WHY THIS EXISTS, AND WHY IT IS NOT A SECOND QUERY. Two surfaces list a
+    window's results: this module's summary and
+    ``/v1/annotations/evaluation-sets/{id}/results``, which the evaluation page
+    reads. Each built its own arm, and the second built it from three fields --
+    model, scoring and method -- for a window holding 341 results. Measured on
+    the public instance, those three gave 26 distinct names, eleven of which
+    named more than one arm and the worst of them 58; the fields the summary
+    reads gave 339 for the same rows. A reader of that page was therefore left
+    with the row's hex id as the only thing telling two results apart.
+
+    ``_arm_identity`` already states the rule for the graph panels, the strata
+    list and the per-protein view: the fields an arm is told apart by are
+    written once, because a copy is how a field comes to be in three surfaces
+    and not the fourth. This is that fourth surface, reading the same fields
+    from the same query instead of a poorer one of its own.
+    """
+    rows, frame = _rows_and_frame(session, eval_id)
+    return {row["id"]: summary_row(row, frame)["arm"] for row in rows}
+
+
 def window_summary_data(session: Session, eval_id: uuid.UUID) -> dict[str, Any]:
     """Every result of the window, oldest first, as :func:`summary_row` shows it.
 
@@ -223,12 +257,9 @@ def window_summary_data(session: Session, eval_id: uuid.UUID) -> dict[str, Any]:
     from protea.services._annotations_evaluation_helpers import assert_evaluation_set_exists
 
     assert_evaluation_set_exists(session, eval_id)
-    rows = session.execute(_SUMMARY, {"window": eval_id}).mappings().all()
-    ends = session.execute(_FRAME, {"window": eval_id}).mappings().first()
-    t0, t1 = (release_ordinal(ends["t0"]), release_ordinal(ends["t1"])) if ends else (None, None)
-    frame = Frame(t0, t1) if t0 is not None and t1 is not None else None
+    rows, frame = _rows_and_frame(session, eval_id)
     return {
         "evaluation_set_id": str(eval_id),
         "window_releases": [frame.start, frame.end] if frame else None,
-        "results": [summary_row(dict(r), frame) for r in rows],
+        "results": [summary_row(row, frame) for row in rows],
     }

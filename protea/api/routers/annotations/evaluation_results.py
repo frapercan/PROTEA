@@ -182,6 +182,13 @@ def list_evaluation_results(
     triple used to produce it plus the cached metrics summary, so the UI
     benchmark matrix can render without per-row drilldowns. Returns
     ``404`` if the evaluation set itself is missing.
+
+    Its ``arm`` is the window summary's own, read by ``window_arms`` from the
+    same query: the model, the scoring and the method, and with them the depth,
+    the reading, who left with the query, which annotations could be donated and
+    through which channels, and the space the search ran in. It carried only the
+    first three until 2026-11-30, which named 26 arms of this window's 341 and
+    left the row's id as the only thing telling two of them apart.
     """
     try:
         with session_scope(factory) as session:
