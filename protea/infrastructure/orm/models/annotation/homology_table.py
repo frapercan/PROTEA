@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -53,6 +53,7 @@ class HomologyTable(Base):
     """One cut's homology table, as its verified manifest declared it."""
 
     __tablename__ = "homology_table"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("homology_table",)
     __table_args__ = (
         CheckConstraint("cut_release > 0", name="ck_homology_table_cut_release"),
         CheckConstraint(SHORT_NAME_CHECK, name="ck_homology_table_short_name"),

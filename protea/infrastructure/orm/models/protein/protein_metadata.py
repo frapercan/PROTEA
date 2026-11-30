@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -32,6 +32,7 @@ class ProteinUniProtMetadata(Base):
     """
 
     __tablename__ = "protein_uniprot_metadata"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("current_uniprot_entry",)
 
     canonical_accession: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
 

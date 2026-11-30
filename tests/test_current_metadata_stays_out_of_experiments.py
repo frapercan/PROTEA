@@ -21,8 +21,7 @@ ROOT = Path(protea.__file__).resolve().parent
 NAMES = ("ProteinUniProtMetadata", "protein_uniprot_metadata")
 
 #: Where the current entries may be named: their model, the operations that fetch
-#: them, the protein routes and services that show them, and the list of the pieces
-#: whose concept is a proposal to the author, which names the table and reads nothing.
+#: them, and the protein routes and services that show them.
 ALLOWED = {
     "infrastructure/orm/models/protein/protein_metadata.py",
     "infrastructure/orm/models/protein/protein.py",
@@ -30,7 +29,6 @@ ALLOWED = {
     "core/operations/fetch_uniprot_metadata.py",
     "core/operations/resolve_protein_metadata.py",
     "api/routers/proteins.py",
-    "core/semantic_model/declarations.py",
 }
 
 

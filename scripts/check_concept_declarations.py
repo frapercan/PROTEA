@@ -43,6 +43,8 @@ def main() -> int:
     print(f"semantic model {pin.tag} ({pin.commit[:8]}), {len(model.concepts)} concepts")
     for kind, (declared, total) in covered.items():
         print(f"  {kind}s declaring a concept: {declared} of {total}")
+    outside = sorted(declarations.OPERATIONS_OUTSIDE_THE_MODEL)
+    print(f"  operations outside the model: {', '.join(outside) or 'none'}")
     waiting: dict[str, list[str]] = defaultdict(list)
     for key, proposal in declarations.AWAITING_A_CONCEPT.items():
         waiting[proposal].append(key)

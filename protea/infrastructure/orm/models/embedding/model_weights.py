@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -81,6 +81,7 @@ class ModelWeights(Base):
     """
 
     __tablename__ = "model_weights"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("model_weights",)
     __table_args__ = (UniqueConstraint("uri", name="uq_model_weights_uri"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, Float, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -48,6 +48,7 @@ class GOPrediction(Base):
     """
 
     __tablename__ = "go_prediction"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
     __table_args__ = (
         UniqueConstraint(
             "prediction_set_id",
