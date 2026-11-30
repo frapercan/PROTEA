@@ -1,12 +1,13 @@
 KNN Search Complexity
 ======================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
-   This page described the July search backends (NumPy with ``argpartition``,
-   FAISS, PyTorch) on the v226 corpus. The literature ladder's prediction runs use
-   ``protea-method``'s exact search in two passes; see :doc:`/complexity/retrieval`.
+   This page described the v226 platform's search backends (NumPy with
+   ``argpartition``, FAISS, PyTorch) on the v226 corpus. The literature ladder's
+   prediction runs use ``protea-method``'s exact search in two passes; see
+   :doc:`/complexity/retrieval`.
 
 .. note::
 

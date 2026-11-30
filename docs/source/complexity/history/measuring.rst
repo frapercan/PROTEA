@@ -1,13 +1,13 @@
 Measuring Performance
 ======================
 
-.. admonition:: History: the July 2026 chapter, moved here on 2026-11-30
+.. admonition:: History: the chapter of the v226 platform, moved here on 2026-11-30
    :class: danger
 
-   This was the July guide to measuring. Its SQL names a table and columns that
-   do not exist (the table is ``job_event``, with ``ts`` and ``fields``), and its
-   cost breakdown belonged to the FARM-EXP.13 export. The current guide is
-   :doc:`/complexity/measuring`.
+   This was the v226 platform's guide to measuring. Its SQL names a table and
+   columns that do not exist (the table is ``job_event``, with ``ts`` and
+   ``fields``), and its cost breakdown belonged to the FARM-EXP.13 export. The
+   current guide is :doc:`/complexity/measuring`.
 
 This page describes how to profile PROTEA operations. It covers two
 lightweight tools (scalene, pyinstrument) and the structured event log

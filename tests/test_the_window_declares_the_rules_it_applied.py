@@ -4,12 +4,12 @@ The other half of ADR-D60's frame windows (the vocabularies and the frame
 helper are pinned in ``test_window_roles_and_truth_rules.py``):
 
 * THE PAYLOAD takes the five roles and refuses anything else, and it can name
-  ``october-headline-frame`` instead of spelling the rules out, refusing a
+  ``t0-graph-frame`` instead of spelling the rules out, refusing a
   field that contradicts the set.
 * THE ROW stores what the build applied. On the same-snapshot path the three
   rule columns keep the request, as they always did, while ``truth_rules``
   holds the defaults that path actually applies, and the build says so.
-* THE OCTOBER RULES close both sides and the pivot under the graph of t0, and a
+* THE T0-GRAPH RULES close both sides and the pivot under the graph of t0, and a
   build that cannot apply them is refused before anything is computed.
 * THE REUSE says under which rules the row it serves was built, and still
   serves it.
@@ -31,8 +31,8 @@ from protea.core.operations.generate_evaluation_set import (
 )
 from protea.core.window_declarations import (
     LAFA_FRAME,
-    OCTOBER_HEADLINE_FRAME,
     SAME_SNAPSHOT_RULES,
+    T0_GRAPH_FRAME,
     WINDOW_ROLES,
 )
 
@@ -73,7 +73,7 @@ class TestThePayloadTakesTheRoles:
 
 class TestThePayloadNamesARuleSet:
     def test_naming_it_fills_the_three_rule_fields(self) -> None:
-        p = GenerateEvaluationSetPayload(**_ids(), truth_rule_set="october-headline-frame")
+        p = GenerateEvaluationSetPayload(**_ids(), truth_rule_set="t0-graph-frame")
         assert (p.truth_profile, p.toi_rule, p.not_codes) == (
             "projected",
             "live_in_both_ends",
@@ -82,7 +82,7 @@ class TestThePayloadNamesARuleSet:
 
     def test_a_field_that_agrees_with_it_is_accepted(self) -> None:
         p = GenerateEvaluationSetPayload(
-            **_ids(), truth_rule_set="october-headline-frame", not_codes="experimental"
+            **_ids(), truth_rule_set="t0-graph-frame", not_codes="experimental"
         )
         assert p.not_codes == "experimental"
 
@@ -94,10 +94,10 @@ class TestThePayloadNamesARuleSet:
         # Even the default spelled out: it asks for two truths at once.
         with pytest.raises(ValueError, match=f"fixes {field}"):
             GenerateEvaluationSetPayload(
-                **_ids(), truth_rule_set="october-headline-frame", **{field: value}
+                **_ids(), truth_rule_set="t0-graph-frame", **{field: value}
             )
 
-    @pytest.mark.parametrize("name", ["october", "", "OCTOBER-HEADLINE-FRAME", 1])
+    @pytest.mark.parametrize("name", ["t0-graph", "", "T0-GRAPH-FRAME", 1])
     def test_an_unknown_name_is_refused(self, name: object) -> None:
         with pytest.raises(ValueError, match="unknown truth_rule_set"):
             GenerateEvaluationSetPayload(**_ids(), truth_rule_set=name)
@@ -243,12 +243,12 @@ class TestTheRowStoresWhatWasApplied:
         assert added[0].window_role == "training"
 
 
-class TestTheOctoberRulesBuildTheOctoberWindow:
+class TestTheT0GraphRulesBuildTheT0GraphWindow:
     def test_both_sides_and_the_pivot_close_under_the_graph_of_t0(self) -> None:
         t0, t1 = uuid.uuid4(), uuid.uuid4()
         session, added = _session(_corpus(t0), _corpus(t1))
 
-        rec, same, _ = _run(session, {**_ids(), "truth_rule_set": "october-headline-frame"})
+        rec, same, _ = _run(session, {**_ids(), "truth_rule_set": "t0-graph-frame"})
 
         assert not same.called
         window = rec.call_args.args[1]
@@ -260,7 +260,7 @@ class TestTheOctoberRulesBuildTheOctoberWindow:
             "experimental",
         )
         row = added[0]
-        assert row.truth_rules == OCTOBER_HEADLINE_FRAME.as_json()
+        assert row.truth_rules == T0_GRAPH_FRAME.as_json()
         assert (row.old_native_snapshot_id, row.new_native_snapshot_id) == (t0, t0)
 
     def test_the_lafa_frame_builds_each_side_under_its_own_graph_and_scores_at_t0(self) -> None:
@@ -293,11 +293,11 @@ class TestTheOctoberRulesBuildTheOctoberWindow:
         session, added = _session(_corpus(t0), _corpus(t1), MagicMock())
         payload = {
             **_ids(),
-            "truth_rule_set": "october-headline-frame",
+            "truth_rule_set": "t0-graph-frame",
             "new_native_snapshot_id": str(t1),
         }
 
-        with pytest.raises(ValueError, match="october-headline-frame"):
+        with pytest.raises(ValueError, match="t0-graph-frame"):
             _run(session, payload)
         assert added == []
 
@@ -307,7 +307,7 @@ class TestTheOctoberRulesBuildTheOctoberWindow:
         session, added = _session(_corpus(snap), _corpus(snap))
 
         with pytest.raises(ValueError, match="closure=direct_terms"):
-            _run(session, {**_ids(), "truth_rule_set": "october-headline-frame"})
+            _run(session, {**_ids(), "truth_rule_set": "t0-graph-frame"})
         assert added == []
 
 
@@ -333,17 +333,15 @@ class TestTheReuseSaysUnderWhichRules:
 
     def test_matching_rules_leave_the_revision_verdict_alone(self) -> None:
         event = self._reuse(
-            self._served(OCTOBER_HEADLINE_FRAME.as_json()),
-            {**_ids(), "truth_rule_set": "october-headline-frame"},
+            self._served(T0_GRAPH_FRAME.as_json()),
+            {**_ids(), "truth_rule_set": "t0-graph-frame"},
         )
         assert event[3] == "info"
-        assert event[2]["served_truth_rules"] == OCTOBER_HEADLINE_FRAME.as_json()
-        assert event[2]["truth_rules_applied_now"] == OCTOBER_HEADLINE_FRAME.as_json()
+        assert event[2]["served_truth_rules"] == T0_GRAPH_FRAME.as_json()
+        assert event[2]["truth_rules_applied_now"] == T0_GRAPH_FRAME.as_json()
 
     def test_a_legacy_row_served_for_a_named_set_is_a_warning(self) -> None:
-        event = self._reuse(
-            self._served(None), {**_ids(), "truth_rule_set": "october-headline-frame"}
-        )
+        event = self._reuse(self._served(None), {**_ids(), "truth_rule_set": "t0-graph-frame"})
         assert event[3] == "warning"
         assert "predates declared truth rules" in event[2]["note"]
 

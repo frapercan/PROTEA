@@ -1,7 +1,7 @@
 // Critical user flow: the front page tells the thesis's story now (the author,
 // 2026-11-30): the question, the literature ladder and its protocol, where each
 // rung stands, what has been read and with what provenance, the five seeds, and
-// the researcher's ways in. The July to November story is on the History page,
+// the researcher's ways in. The story before the literature ladder is on the History page,
 // and the old addresses of the pillar pages and of the showcase redirect there.
 //
 // We keep the mock-api fixture so the Playwright webServer (the mock API)
@@ -81,12 +81,22 @@ test.describe("History page", () => {
     await expect(page.getByText("storage/feature_necessity/gain_report.json")).toBeVisible();
   });
 
-  test("keeps the sealed board, the showcase and the plans of 24 November", async ({ page }) => {
+  test("keeps the sealed board, the showcase and the annotation-first front page", async ({ page }) => {
     await page.goto("/en/history/");
-    for (const title of [/The sealed board/i, /The live showcase/i, /The front page of 24 November 2026/i]) {
+    for (const title of [/The sealed board/i, /The live showcase/i, /The annotation-first front page/i]) {
       await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
     }
     await expect(page.getByText(/superseded on 28 November 2026 by the literature ladder/i)).toBeVisible();
+  });
+
+  test("the annotation-first front page's earlier anchor still lands on it", async ({ page }) => {
+    // The old anchor is an element inside the renamed section, so a link to it
+    // lands where a link to the section does. Checked in the document rather
+    // than through the browser's scroll, which no other anchor here relies on.
+    await page.goto("/en/history/#november");
+    const section = page.locator("section#annotation-first-front-page");
+    await expect(section.locator("#november")).toHaveCount(1);
+    await expect(section.getByRole("heading", { level: 2, name: /The annotation-first front page/i })).toBeVisible();
   });
 
   test("a chapter's old address opens it on the History page", async ({ page }) => {
