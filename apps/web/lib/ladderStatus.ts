@@ -30,8 +30,11 @@ export type RungStatus = {
   family: MethodFamily | null;
   /** Pull requests on develop that built the rung's method; empty while it is not built. */
   builtBy: number[];
-  /** Its reading on the toy windows, with the stage of the toy driver that reads it. */
-  toy: { state: StageState; stage?: string; note?: string };
+  /**
+   * Its reading on the toy windows, with the stage of the toy driver that reads it, or
+   * the stages, in the order they read it, when more than one did.
+   */
+  toy: { state: StageState; stage?: string | string[]; note?: string };
   /** Its reading on the full corpus, in the public store. */
   corpus: { state: StageState };
 };
@@ -101,9 +104,16 @@ export function isBuilt(rung: RungStatus): boolean {
   return rung.builtBy.length > 0;
 }
 
+/** The stages of the toy driver a rung names, in the order they read it. */
+export function toyStages(rung: RungStatus): string[] {
+  const { stage } = rung.toy;
+  if (stage === undefined) return [];
+  return typeof stage === "string" ? [stage] : stage;
+}
+
 /** The rungs the table says a stage of the toy read, in ladder order. */
 export function rungsReadIn(rungs: readonly RungStatus[], stage: string): RungStatus[] {
-  return rungs.filter((r) => r.toy.state === "read" && r.toy.stage === stage);
+  return rungs.filter((r) => r.toy.state === "read" && toyStages(r).includes(stage));
 }
 
 /** How many rungs have reached each milestone, for the block's summary line. */

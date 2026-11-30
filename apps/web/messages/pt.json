@@ -2842,7 +2842,7 @@
     },
     "nextTitle": "O que vem a seguir",
     "next": {
-      "toy": "Terminar a amostra: a etapa S5b volta a ler o voto ponderado pela semelhança do degrau 4, com todos os vizinhos devolvidos pela pesquisa; depois, a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324. Os degraus 9, 10 e 11a ainda não estão construídos.",
+      "toy": "Terminar a amostra: a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324. Os degraus 9, 10 e 11a ainda não estão construídos.",
       "build": "Construir os degraus 9 a 11: o ordenador de anotações próprias, duas cabeças supervisionadas e o reordenador sobre as fontes.",
       "corpus": "Ler cada degrau no corpus completo de 211->227, no armazém público.",
       "release": "Depois, a instância 227 e o seu único teste reservado, e os métodos escolhidos servidos aqui, sobre as suas sequências, com a sua documentação no PyPI."
@@ -2884,9 +2884,7 @@
       "running": "em curso ({stage})",
       "notStarted": "ainda não"
     },
-    "notes": {
-      "similarityVoteOverEveryNeighbour": "O voto ponderado pela semelhança nas profundidades 2, 5 e 30 aguarda a etapa S5b, que o lê com todos os vizinhos devolvidos pela pesquisa."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "unidades explicáveis",
       "embedding-reranker": "embeddings e reordenador",

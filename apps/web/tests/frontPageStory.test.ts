@@ -19,7 +19,7 @@ import modelEn from "@/messages/model/en.json";
 import modelEs from "@/messages/model/es.json";
 import modelPt from "@/messages/model/pt.json";
 import modelZh from "@/messages/model/zh.json";
-import { LADDER_STATUS, ladderCounts, rungsReadIn } from "@/lib/ladderStatus";
+import { LADDER_STATUS, ladderCounts, rungsReadIn, toyStages } from "@/lib/ladderStatus";
 import { SURFACES, publicSurfaces, visibleSurfaces } from "@/lib/navigation";
 
 const CATALOGUES: ReadonlyArray<[string, unknown]> = [
@@ -86,7 +86,10 @@ describe("the rung manifest", () => {
       for (const n of rung.builtBy) expect(Number.isInteger(n) && n > 0, `${rung.concept} #${n}`).toBe(true);
       if (rung.toy.state !== "not_started") {
         expect(rung.builtBy.length, `${rung.concept} is read before it is built`).toBeGreaterThan(0);
-        expect(rung.toy.stage, `${rung.concept} names no stage`).toBeTruthy();
+        const stages = toyStages(rung);
+        expect(stages.length, `${rung.concept} names no stage`).toBeGreaterThan(0);
+        expect(stages.every((s) => s.trim().length > 0), `${rung.concept} names an empty stage`).toBe(true);
+        expect(new Set(stages).size, `${rung.concept} names a stage twice`).toBe(stages.length);
       }
       if (rung.corpus.state !== "not_started") expect(rung.toy.state, rung.concept).toBe("read");
     }
@@ -103,7 +106,7 @@ describe("the rung manifest", () => {
     const last = positions.indexOf(toyReading.lastRung);
     expect(first, toyReading.firstRung).toBeGreaterThanOrEqual(0);
     expect(last, toyReading.lastRung).toBeGreaterThanOrEqual(first);
-    const readInItsStage = rungs.filter((r) => r.toy.state === "read" && r.toy.stage === toyReading.stage);
+    const readInItsStage = rungsReadIn(rungs, toyReading.stage);
     expect(readInItsStage.map((r) => r.position)).toEqual(positions.slice(first, last + 1));
     expect(toyReading.revision).toMatch(/^[0-9a-f]{40}$/);
     expect(toyReading.reproducedFrom).toMatch(/^[0-9a-f]{40}$/);
@@ -121,7 +124,7 @@ describe("the rung manifest", () => {
     }
     const range = positions.slice(positions.indexOf(running.firstRung), positions.indexOf(running.lastRung) + 1);
     expect(runningRungs.map((r) => r.position)).toEqual(range);
-    expect(runningRungs.every((r) => r.toy.stage === running.stage)).toBe(true);
+    expect(runningRungs.every((r) => toyStages(r).includes(running.stage))).toBe(true);
   });
 
   it("names a last stage read that came after the reported one and read some rung", () => {
@@ -185,7 +188,7 @@ describe("the front page's words", () => {
       });
       for (const part of ["S9b", "12b", "segment", "[5878972]"]) expect(latest, `${name}: ${part}`).toContain(part);
       const next = t("landing.next.toy");
-      for (const part of ["S5b", "S6", "#1324", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
+      for (const part of ["S6", "#1324", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
     }
     const english = translatorOf("en", en);
     expect(english("ladder.summary", { ...counts, running: 0 })).toBe(

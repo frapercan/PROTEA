@@ -2842,7 +2842,7 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: Stufe S5b liest die ähnlichkeitsgewichtete Abstimmung von Sprosse 4 erneut, mit allen von der Suche gelieferten Nachbarn; danach liest Stufe S6 die Kalibrierungssprossen 7 und 8, gebaut von #1324. Die Sprossen 9, 10 und 11a sind noch nicht gebaut.",
+      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324. Die Sprossen 9, 10 und 11a sind noch nicht gebaut.",
       "build": "Die Sprossen 9 bis 11 bauen: den Ranker der eigenen Annotationen, zwei überwachte Köpfe und den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
@@ -2884,9 +2884,7 @@
       "running": "läuft ({stage})",
       "notStarted": "noch nicht"
     },
-    "notes": {
-      "similarityVoteOverEveryNeighbour": "Die ähnlichkeitsgewichtete Abstimmung bei den Tiefen 2, 5 und 30 wartet auf Stufe S5b, die sie mit allen von der Suche gelieferten Nachbarn liest."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "erklärbare Einheiten",
       "embedding-reranker": "Embeddings und Reranker",

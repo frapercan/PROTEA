@@ -2841,7 +2841,7 @@
     },
     "nextTitle": "Qué viene",
     "next": {
-      "toy": "Terminar la muestra: la etapa S5b vuelve a leer el voto ponderado por similitud del peldaño 4, con todos los vecinos que devolvió la búsqueda; después, la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324. Los peldaños 9, 10 y 11a todavía no están construidos.",
+      "toy": "Terminar la muestra: la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324. Los peldaños 9, 10 y 11a todavía no están construidos.",
       "build": "Construir los peldaños 9 a 11: el ordenador de anotaciones propias, dos cabezas supervisadas y el reordenador sobre las fuentes.",
       "corpus": "Leer cada peldaño sobre el corpus completo de 211->227, en el almacén público.",
       "release": "Después, la instancia 227 y su única prueba reservada, y los métodos elegidos servidos aquí, sobre tus secuencias, con su documentación en PyPI."
@@ -2883,9 +2883,7 @@
       "running": "en marcha ({stage})",
       "notStarted": "todavía no"
     },
-    "notes": {
-      "similarityVoteOverEveryNeighbour": "El voto ponderado por similitud con profundidades 2, 5 y 30 espera a la etapa S5b, que lo lee con todos los vecinos que devolvió la búsqueda."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "unidades explicables",
       "embedding-reranker": "embeddings y reordenador",
