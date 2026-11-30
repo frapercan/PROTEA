@@ -67,9 +67,12 @@ RUN touch /app/apps/__init__.py \
 LABEL org.opencontainers.image.title="protea-knn-8plm" \
       org.opencontainers.image.description="PROTEA F-LAFA v2 submission: 8-PLM ensemble (esm2 150M/650M/3B, ProtT5, ProstT5, Ankh-base/large, ESM-C 600M), aspect-separated KNN, score-level mean fusion." \
       org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Unlicense" \
       net.functionbench.lafa.method="protea-knn-8plm" \
-      net.functionbench.lafa.adr="D23"
+      net.functionbench.lafa.adr="D23" \
+      io.github.frapercan.protea.backbone="ElnaggarLab/ankh-base, ElnaggarLab/ankh-large (two of the eight models, read from the mounted cache, not shipped)" \
+      io.github.frapercan.protea.backbone.licenses="CC-BY-NC-SA-4.0" \
+      io.github.frapercan.protea.backbone.attribution="Ankh base and Ankh large, ElnaggarLab (Elnaggar et al., arXiv:2301.06568), CC BY-NC-SA 4.0; predictions derived from them are for non-commercial research."
 
 ENV HF_CACHE=/hf-cache \
     PROTEA_KNN_8PLM_BUNDLE=/bundle \

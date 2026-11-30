@@ -1,0 +1,29 @@
+protea-sparse-knn
+
+The code in this image is PROTEA's (https://github.com/frapercan/PROTEA), with
+protea-backends and protea-method, all released into the public domain under the
+Unlicense. Third-party Python packages keep their own licences, recorded in their
+installed metadata.
+
+The backbone
+------------
+
+The image does not contain the weights of its backbone. Ankh base
+(ElnaggarLab/ankh-base, commit d99cb6b966530dfc2ae96bc69d9255c2a07308b0) is fetched at
+run time from its official repository, https://huggingface.co/ElnaggarLab/ankh-base,
+and every file is checked against its pinned sha256 before it is loaded.
+
+Ankh is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International licence (https://creativecommons.org/licenses/by-nc-sa/4.0/).
+Attribution: Elnaggar et al., Ankh: Optimized Protein Language Model Unlocks
+General-Purpose Modelling, arXiv:2301.06568, 2023.
+
+What is derived from it
+-----------------------
+
+The sparse encoder and the frozen bank of the bundle this image reads were computed
+from Ankh base embeddings, and the predictions it writes are derived from them. They
+carry the same licence: they are for non-commercial research, and anything adapted
+from them is shared under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International licence with the attribution
+above.

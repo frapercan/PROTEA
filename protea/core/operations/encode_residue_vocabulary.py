@@ -101,6 +101,7 @@ from protea.core.contracts.operation import (
     ProteaPayload,
 )
 from protea.core.contracts.parent_progress import update_parent_progress
+from protea.core.model_licences import licence_record
 from protea.core.operations._card_guard import refuse_if_card_busy
 from protea.core.operations._encoder_artifact import (
     resolve_encoder_artifact,
@@ -564,9 +565,15 @@ def shard_header(
     source_id: str,
     target_id: uuid.UUID,
     parent_job_id: str,
+    source_model_name: str | None = None,
 ) -> dict[str, Any]:
-    """What a shard declares about its writer: the vocabulary, its hash, the configs and the job."""
-    return {
+    """What a shard declares about its writer: the vocabulary, its hash, the configs and the job.
+
+    The codes are computed from the source configuration's model, so a shard of an
+    Ankh source also declares Ankh's licence and attribution
+    (:mod:`protea.core.model_licences`).
+    """
+    header = {
         "vocabulary": vocabulary.meta.get("name"),
         "vocabulary_sha256": file_sha256(local),
         "hidden_state_indices": vocabulary.meta["hidden_state_indices"],
@@ -575,6 +582,10 @@ def shard_header(
         "target_embedding_config_id": str(target_id),
         "parent_job_id": parent_job_id,
     }
+    licence = licence_record(source_model_name)
+    if licence is not None:
+        header["licence"] = licence
+    return header
 
 
 def spool_shard(
@@ -706,7 +717,9 @@ class EncodeResidueVocabularyBatchOperation(Operation):
             emit=emit,
             residues_per_call=p.residues_per_call,
         )
-        header = shard_header(vocabulary, local, str(source.id), target_id, p.parent_job_id)
+        header = shard_header(
+            vocabulary, local, str(source.id), target_id, p.parent_job_id, source.model_name
+        )
         key, sha, nbytes, message = hand_off(root, target_id, codes, header, p.parent_job_id)
         residues = sum(c.residues for _i, c in codes)
         entries = sum(c.entries for _i, c in codes)

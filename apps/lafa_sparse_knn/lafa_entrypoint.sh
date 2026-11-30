@@ -11,8 +11,9 @@
 #   /input/queries.fasta  FASTA of query proteins (read-only)
 #   /input/go-basic.obo   the ontology snapshot at the training cutoff
 #   /output/              writable dir for predictions.tsv
-#   /hf-cache             backbone weights, baked in unless built with
-#                         BAKE_BACKBONE=0
+#   /hf-cache             the backbone's cache: Ankh base is not in the image,
+#                         so the driver fetches it there on the first run and
+#                         checks every file against its pinned sha256
 #
 # A default is only injected, and only checked, when the corresponding
 # argument is absent. Checking a default the caller has already overridden
@@ -135,18 +136,11 @@ if [ "${has_output}" -eq 0 ]; then
     set -- "$@" --output "${OUTPUT}"
 fi
 
-# The backbone is NOT in the image unless it was built with BAKE_BACKBONE=1,
-# and the published image is not, so for a caller this is not an edge case: the
-# cache mount is mandatory and this is the check that says so. The comment here
-# used to claim the backbone was baked, which is the kind of false statement
-# that survives because nobody runs the path it describes.
-HF_DIR="${HF_HOME:-/hf-cache}"
-if [ ! -d "${HF_DIR}/hub" ]; then
-    echo "[protea-sparse-knn] no HuggingFace cache at ${HF_DIR}." >&2
-    echo "[protea-sparse-knn] Seed it once on a machine with network:" >&2
-    echo "[protea-sparse-knn]   hf download ElnaggarLab/ankh-base" >&2
-    echo "[protea-sparse-knn] then mount that cache read-only at ${HF_DIR}." >&2
-    exit 70
-fi
+# The backbone is not in the image: its licence (CC BY-NC-SA 4.0) is not ours to
+# redistribute. The driver fetches Ankh base from its official repository into
+# the cache on the first run, checks every file against its pinned sha256 and
+# exits 70 when the files are absent and cannot be fetched, 71 when one does
+# not hash to its pin (apps/lafa_sparse_knn/backbone.py). A cache mounted at
+# HF_HOME keeps the files between runs; nothing is checked here.
 
 exec python -m "${DRIVER}" "$@"

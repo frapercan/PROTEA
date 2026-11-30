@@ -1,0 +1,33 @@
+PROTEA
+
+PROTEA (PROtein functional Embedding-based Annotation),
+https://github.com/frapercan/PROTEA, is released into the public domain under the
+Unlicense (LICENSE). The platform's image also contains third-party Python packages,
+each under its own licence, recorded in its installed metadata. Two of them carry
+conditions the Unlicense does not:
+
+- cafaeval-protea, the evaluator (https://github.com/frapercan/cafaeval-protea), is
+  distributed under the GNU General Public License, version 3 or later. Its source is
+  at that address, at the commit pyproject.toml pins; its licence text and its
+  attribution chain (LICENCE.md, NOTICE) are installed with it. Its upstream is
+  CAFA-evaluator: Piovesan et al., CAFA-evaluator: A Python Tool for Benchmarking
+  Ontological Classification Methods, Bioinformatics Advances, 2024,
+  doi:10.1093/bioadv/vbae043.
+- esm 3.2.1.post1, the package that runs ESM C, is distributed by EvolutionaryScale
+  under the Cambrian Open License Agreement, as the LICENSE.md installed with it
+  states. That file is a table of licences with links, not the agreement, so this
+  image carries both:
+  - licences/esm-3.2.1.post1-LICENSE.md, the package's LICENSE.md byte for byte
+    (sha256 be40c7729e32ec4ed3d7a5bf2f8c2251d6eebfffc9bf0e320c7b8dae1001d497);
+  - licences/cambrian-open-license-agreement.txt, the agreement's full text, word for
+    word as published at
+    https://www.evolutionaryscale.ai/policies/cambrian-open-license-agreement (read on
+    2026-11-30; its numbering is the one the page's ordered lists give; sha256
+    2c7027f03b1cbdf17a348c8ad85aa75b036d2db7ddba050872ab72531e7b8ed2).
+  The platform keeps this release: its use is non-commercial research, and the
+  releases under MIT (3.4.0 onward) need a newer transformers (3.5.0 needs 5.16 or
+  later), which would move every embedding bank.
+
+The image contains no model weights: the embedding workers fetch them into their own
+cache. The licences of the data and models the platform reads, and the attribution
+each asks for, are listed in docs/source/appendix/licences.rst.
