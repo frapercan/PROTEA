@@ -1,33 +1,32 @@
 # syntax=docker/dockerfile:1.7
 #
-# protea-method-runtime base image.
+# protea-method-runtime: the method runtime image of one PROTEA revision (ADR-D70).
 #
-# Tier 3 distribution channel from ADR-D15. Ships the pure inference path
-# (``protea-method``) plus the ProtT5 query encoder and a thin FASTA-in /
-# TSV-out CLI (``protea-predict``). The frozen reference bundle is bind
-# mounted at runtime via ``--frozen_data_dir``; weights for ProtT5 are
-# loaded from a HuggingFace cache (``HF_CACHE`` env var or
-# ``--model_dir``).
+# One image per revision, built from PROTEA's database-free modules: its entry point
+# is ``python -m protea.core.method_runtime`` with three verbs.
 #
-# Role in F-LAFA v2 (ADR-D23): three LAFA submission containers
-# (``protea-knn-v1``, ``protea-knn-8plm``, ``protea-v18``) extend this
-# image with their own bind-mount layout and frozen artefacts. Keeping
-# the runtime separate from the LAFA wrapper means a single rebuild of
-# the heavy layers (torch + transformers + protea-method) services all
-# three submissions.
+#   describe [--method CODE] [--bundle /bundle]
+#       what the runtime declares for a method, and a bundle's identity once verified;
+#   build --method CODE --inputs /inputs/manifest.json --out /bundle
+#       packages the inputs a manifest lists into a bundle with its MANIFEST.json,
+#       its SHA256SUMS and its root sha256 (never fits);
+#   predict --bundle /bundle --query_file /app/data/queries.fasta \
+#           --output /app/output/predictions.tsv [--method_id UUID]
+#       runs a method from its verified bundle and writes the platform form: a TSV
+#       and the record of the run beside it.
 #
-# Run example::
+# No verb opens a network connection; bundles and queries are bind mounted. The
+# contract is documented once, in docs/source/architecture/method-interface.rst.
 #
-#     docker run --rm \
-#         -v /path/to/protea-frozen-v226-2025-05-03:/bundle \
-#         -v $HOME/.cache/huggingface:/hf-cache \
-#         -e HF_CACHE=/hf-cache \
-#         -v $PWD/queries.fasta:/queries.fasta \
-#         -v $PWD/predictions.tsv:/predictions.tsv \
-#         ghcr.io/frapercan/protea/method-runtime:latest \
-#             --query_file /queries.fasta \
-#             --frozen_data_dir /bundle \
-#             --output /predictions.tsv
+# A revision's image is built locally with podman by
+# ``deploy/method_runtime/build_image.sh <revision>``, which tags it
+# ``protea-method-runtime:<revision>`` and records its digest. A release publishes
+# the same Dockerfile as ``ghcr.io/frapercan/protea/method-runtime``
+# (.github/workflows/method-runtime-container.yml).
+#
+# The image still carries the earlier FASTA-in, TSV-out CLI of ADR-D15 tier 3,
+# ``/app/protea_predict.py`` with the ProtT5 query encoder, which the LAFA
+# submission images under apps/lafa_* call by path; route step B4 retires them.
 
 FROM python:3.12-slim AS runtime
 
@@ -46,17 +45,27 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python deps. protea-method pulls numpy, pandas, lightgbm,
-# faiss-cpu, protea-contracts. The remaining packages cover the ProtT5
-# query encoder and the parquet bundle reader. The version pins match
-# the LAFA v1 container so downstream LAFA v2 images can rebase here
-# without re-vetting the dependency graph.
+# The CUDA build of torch, pinned: the version poetry.lock pins for PROTEA
+# (tests/test_method_runtime_image.py holds the two together) and the CUDA build
+# the node with the card runs (deploy/dev/install-cuda-torch.sh). The wheel carries
+# the CUDA runtime; the node's driver reaches the container through its device
+# (``podman run --device nvidia.com/gpu=all``). A node with an older driver passes
+# an older TORCH_CUDA.
+ARG TORCH_VERSION=2.12.0
+ARG TORCH_CUDA=cu130
+RUN pip install --timeout 120 --retries 10 \
+    --index-url "https://download.pytorch.org/whl/${TORCH_CUDA}" \
+    --extra-index-url https://pypi.org/simple \
+    "torch==${TORCH_VERSION}+${TORCH_CUDA}"
+
+# protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts; the
+# rest covers the ProtT5 query encoder and the parquet bundle reader of the earlier
+# CLI. build_image.sh passes the commit the revision's pyproject.toml pins.
 ARG PROTEA_METHOD_REF=main
 RUN pip install \
     "protea-method @ git+https://github.com/frapercan/protea-method.git@${PROTEA_METHOD_REF}" \
     "pyarrow>=14" \
     "transformers>=4.40,<4.50" \
-    "torch>=2.0" \
     "sentencepiece>=0.2.1,<0.3"
 
 WORKDIR /app
@@ -66,11 +75,27 @@ COPY apps/method_runtime/self_prior.py /app/self_prior.py
 COPY apps/method_runtime/universal_scorer.py /app/universal_scorer.py
 COPY apps/method_runtime/__init__.py /app/__init__.py
 
+# The import closure of the entry point inside protea/, and nothing else: no module
+# that needs a database. tests/test_method_runtime_image.py fails when these lines
+# and the closure disagree.
+COPY protea/__init__.py /app/protea/__init__.py
+COPY protea/core/__init__.py /app/protea/core/__init__.py
+COPY protea/core/code_revision.py /app/protea/core/code_revision.py
+COPY protea/core/file_stage.py /app/protea/core/file_stage.py
+COPY protea/core/method_runtime/ /app/protea/core/method_runtime/
+
+# The image holds no .git, so it declares the revision it was built from: what
+# protea.core.code_revision reports and every record of the verbs carries.
+ARG PROTEA_REVISION=
+ENV PYTHONPATH=/app \
+    PROTEA_CODE_REVISION=${PROTEA_REVISION}
+
 # Image-level metadata: callers introspect ``LABEL`` keys via
 # ``docker inspect`` when assembling a LAFA submission manifest.
 LABEL org.opencontainers.image.title="protea-method-runtime" \
-      org.opencontainers.image.description="Base runtime for PROTEA inference (KNN + features + reranker, ProtT5 query encoder)." \
+      org.opencontainers.image.description="The method runtime of one PROTEA revision: describe, build and predict over bundles registered by sha256." \
       org.opencontainers.image.source="https://github.com/frapercan/PROTEA" \
+      org.opencontainers.image.revision="${PROTEA_REVISION}" \
       org.opencontainers.image.licenses="MIT"
 
 # Drop privileges. /bundle and /hf-cache are bind-mount points the
@@ -78,4 +103,4 @@ LABEL org.opencontainers.image.title="protea-method-runtime" \
 RUN useradd --create-home --uid 1000 protea
 USER protea
 
-ENTRYPOINT ["python", "/app/protea_predict.py"]
+ENTRYPOINT ["python", "-m", "protea.core.method_runtime"]

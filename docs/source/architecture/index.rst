@@ -28,8 +28,9 @@ concern and links to the others where they intersect.
 
 :doc:`evaluation`
    The CAFA temporal-holdout protocol, the NK/LK/PK classification, and the
-   end-to-end evaluation workflow used to produce the figures in
-   :doc:`/results`.
+   end-to-end evaluation workflow by which every rung of the literature ladder
+   is read; the sealed board an earlier form of it produced
+   (:doc:`/results`) is part of the platform's history.
 
 :doc:`lafa-frame`
    The benchmark's ground truth, built the way LAFA builds its own windows:
@@ -42,6 +43,11 @@ concern and links to the others where they intersect.
 :doc:`scoring`
    How a transfer method's candidates become scores: the scoring step, what a
    scored set records, and the check that it is the evaluator's reading.
+
+:doc:`method-interface`
+   How a method fitted on the platform is applied: one runtime image per revision
+   with three verbs (``describe``, ``build``, ``predict``), and each method's bundle
+   built by ``build_method_bundle`` into a compartment named by its sha256.
 
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite
@@ -115,6 +121,7 @@ The full ADR index lives at :doc:`/adr/index`.
    lafa-frame
    benchmark
    scoring
+   method-interface
    orchestration
    auth
    export-coordinator

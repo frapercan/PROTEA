@@ -409,18 +409,16 @@ See :doc:`../reference/infrastructure` for the full ORM schema.
 Benchmark: PROTEA vs external tools
 -------------------------------------
 
-PROTEA's headline result lives in one place. The sealed board (``f_micro_w``
-= 0.40765 on the leakage-free v227 to v230 frame, first in seven of the nine
-NK/LK/PK by BPO/MFO/CCO cells) is stated once in :doc:`/results`. This page is
-the home of the *protocol* that produces the board, not of the numbers
-themselves.
-
-The earlier Fmax board on the superseded GOA 220 to 229 window (ESM-C 300M
-embeddings plus a three-generation LightGBM re-ranker), together with its
-external-tool comparison and the quantified data-leakage analysis, is retained
-verbatim under a superseded banner in :doc:`/historical/pre-v227`. Those
-figures were never the sealed board and must not be quoted as a current
-result.
+This page is the home of the *protocol*, not of any result. The boards the
+platform reported before the literature ladder are part of its history and are
+not restated here: the sealed board (:doc:`/results`) was measured on a frame
+the current protocol does not use, and the earlier Fmax board on the GOA 220 to
+229 window (ESM-C 300M embeddings plus a three-generation LightGBM re-ranker),
+together with its external-tool comparison and the quantified data-leakage
+analysis, is kept verbatim under a superseded banner in
+:doc:`/historical/pre-v227`. Neither is a current result. The literature
+ladder's readings follow the protocol of this page, at a threshold declared in
+advance, per cell and stratum (:doc:`ADR-D67 </adr/D67-the-literature-ladder>`).
 
 **Why an external-tool comparison needs a temporal caveat.** Any tool scored
 against its *current* reference database has access to functional knowledge
@@ -917,12 +915,13 @@ Implementation reference
 
 .. seealso::
 
-   - :doc:`/results`: the sealed board (``f_micro_w`` = 0.40765 on the
-     v227 to v230 frame) produced by following this protocol.
+   - :doc:`/results`: the sealed board, which an earlier form of this
+     protocol produced on a frame the current protocol does not use; it is
+     part of the platform's history.
    - :doc:`/historical/pre-v227`: the superseded GOA 220 to 229 Fmax figures,
      retained for provenance only.
-   - :doc:`/operate/reproduce-the-sealed-board`: the ordered path that reproduces the
-     sealed board.
+   - :doc:`/operate/reproduce-the-sealed-board`: the path that reproduced the
+     sealed board, kept with it.
    - :doc:`operations`: the ``generate_evaluation_set`` and
      ``run_cafa_evaluation`` operations that implement the protocol live.
      Booster training has moved out-of-tree to ``protea-reranker-lab``

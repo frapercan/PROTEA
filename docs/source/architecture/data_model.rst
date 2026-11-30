@@ -250,6 +250,19 @@ Predictions
    20 bytes per pair, about 29 times less than the average ``GOPrediction``
    row (:doc:`/architecture/scoring`).
 
+**PredictionNeighbourhood**
+   Every neighbour a ``predict_go_terms`` search returned for one query, per
+   ranked list: one row per prediction set, query and aspect (``*`` for the one
+   list of a unified search), holding the neighbours nearest first as three
+   aligned arrays, their accessions, their distances (double precision, as the
+   donor ledgers') and their ranks in distinct sequences
+   (``ck_prediction_neighbourhood_aligned``; an empty list has no row). Written
+   by the batch before any candidate is dropped, so a neighbour all of whose
+   candidates were denied is still in its query's neighbourhood, which the
+   similarity-weighted vote divides by (:doc:`/architecture/scoring`). About
+   36 bytes per neighbour with its index entry: 3.3 kB per query at depth 30
+   in three aspects. Deleted with its set.
+
 **GOPrediction**
    One row per (query protein, GO term, reference protein) triple. The alignment and
    taxonomy columns are ``NULL`` unless ``compute_alignments=true`` and/or
