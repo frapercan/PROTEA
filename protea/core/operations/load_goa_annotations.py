@@ -85,7 +85,8 @@ from protea.core.contracts.operation import (
     ProteaPayload,
     RetryLaterError,
 )
-from protea.core.operations._donor_admission import channel_source, store_channels
+from protea.core.operations._donor_admission import channel_source
+from protea.core.operations._evidence_channel_store import store_channels
 from protea.core.operations._gaf_header import (
     HeaderUnreadableError,
     assert_not_newer_than_declared,

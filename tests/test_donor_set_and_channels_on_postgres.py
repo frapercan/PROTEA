@@ -6,9 +6,11 @@ carry rows of one channel: a NOT-only donor, a donor whose only row is ``ND``,
 and the two field translations a code and a reference cannot tell apart, the
 keyword mapping on a reviewed entry (``reviewed_field_electronic``) and on an
 unreviewed one (``signature_electronic``). The channel of a row is stored when
-its photo loads (``_donor_admission.store_channels``, which these photos call as
-the load does), and every stored channel is held to ``evidence_channel_of``
+its photo loads (``_evidence_channel_store.store_channels``, which these photos
+call as the load does), and every stored channel is held to ``evidence_channel_of``
 evaluated with the photo's own table and the member's review status at the cut.
+A set whose rows do not all carry theirs yet (half of them, here) computes them as
+it reads them, and admits the same rows.
 
 The parity the mirror arm relies on is pinned here: a pool admitted through
 every channel but ``no_data`` is the pool admitted through every evidence code
@@ -31,10 +33,12 @@ from sqlalchemy.orm import Session, aliased
 
 from protea.core import disk_cache
 from protea.core.cut_photo.channels import (
+    ANY_REFERENCE,
     CHANNELS,
     CURATED_CODES,
     ELECTRONIC_REFERENCES,
     PHYLOGENETIC_CODES,
+    channel_rows,
 )
 from protea.core.cut_photo.formats import TRUTH_CODES
 from protea.core.operations import _donor_admission as admission
@@ -44,8 +48,9 @@ from protea.core.operations._donor_admission import (
     ChannelSource,
     admit_channels,
     channel_source,
-    store_channels,
+    read_channels_by_reference,
 )
+from protea.core.operations._evidence_channel_store import store_channels
 from protea.core.operations._homology_transfer_inputs import donor_rows, donors_by_md5
 from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
 from protea.core.operations.predict_go_terms import _aspect_rows as aspect_rows
@@ -473,7 +478,12 @@ def _row_by_row(
     return {row_id for (row_id,) in rows.filter(channel.in_(channels))}
 
 
-@pytest.mark.parametrize("whole_set", [False, True], ids=["a few rows", "a whole set"])
+#: The ways a source reads its channels: stored, or computed as read with the keys
+#: inline, skipped where no reference reaches the list, or written for a whole set.
+_WAYS = ["stored", "keys inline", "keys only if a reference reaches", "keys written"]
+
+
+@pytest.mark.parametrize("way", _WAYS)
 @pytest.mark.parametrize(
     "channels",
     [
@@ -486,20 +496,63 @@ def _row_by_row(
     ids=[*CHANNELS, "truth curated phylogenetic", "recipe", "recipe and mirror", "every channel"],
 )
 def test_the_channel_predicate_is_the_row_by_row_function(
-    pg: Session, channels: list[str], whole_set: bool
+    pg: Session, channels: list[str], way: str
 ) -> None:
-    """The stored channel admits the rows the function admits row by row at the cut.
+    """Stored or computed, the rows admitted are the ones the function admits row by row.
 
     The function with the member's review state is the admission as it was read
-    before the column existed, and the one the computed predicates were held to.
+    before the column existed. A set whose rows all carry their channel reads it;
+    one that does not computes it, with the keys skipped where no reference reaches
+    the list and written once for a whole set.
     """
-    photo, source = _every_key_on_both_entries(pg)
+    photo, stored = _every_key_on_both_entries(pg)
+    assert stored.channels_stored, "the photo's load stores its channels"
+    source = ChannelSource(stored.photo_id, stored.table_sha256)
+    if way == "stored":
+        source = stored
+    elif way != "keys inline":
+        by_reference = read_channels_by_reference(pg, source.table_sha256)
+        source = source._replace(channels_by_reference=by_reference)
 
-    admitted_rows = admit_channels(_rows_of(pg, photo), channels, source, whole_set=whole_set)
+    admitted_rows = admit_channels(
+        _rows_of(pg, photo), channels, source, whole_set=way in ("stored", "keys written")
+    )
     admitted = {row_id for (row_id,) in admitted_rows}
 
     assert admitted, "every channel holds a key of the rows"
     assert admitted == _row_by_row(pg, photo, source, channels)
+    compiled = str(admitted_rows.statement)
+    if way == "stored":
+        assert "electronic_keys" not in compiled and "evidence_channel_of" not in compiled
+    elif way == "keys inline" or set(channels) & {
+        "orthology_electronic",
+        "reviewed_field_electronic",
+        "signature_electronic",
+    }:
+        assert "electronic_keys" in compiled, "a reference can reach a listed channel"
+    else:
+        assert "electronic_keys" not in compiled, "no reference reaches a listed channel"
+
+
+def test_the_table_reads_three_channels_by_reference_as_the_code_declares_them(
+    pg: Session,
+) -> None:
+    _photo_row, source = _every_key_on_both_entries(pg)
+    declared = {
+        row.channel
+        for row in channel_rows()
+        if row.evidence_code == "IEA" and row.reference_class != ANY_REFERENCE
+    }
+
+    by_reference = read_channels_by_reference(pg, source.table_sha256)
+
+    assert by_reference == declared
+    assert by_reference == {
+        "orthology_electronic",
+        "reviewed_field_electronic",
+        "signature_electronic",
+    }
+    assert read_channels_by_reference(pg, "0" * 64) == frozenset(), "a table it does not hold"
 
 
 def _stored_and_computed(session: Session, photo: CutPhoto) -> list[tuple[Any, ...]]:
@@ -694,6 +747,23 @@ def test_a_whole_set_raises_work_mem_for_its_transaction_alone(pg: Session) -> N
     assert _work_mem(pg) == before, "SET LOCAL: the next transaction has the store's own"
 
 
+def test_a_set_not_yet_stored_writes_its_electronic_keys_once(pg: Session) -> None:
+    """Computed as read until the set carries every channel: the keys of #1342, once."""
+    photo, config = _photo(pg)
+    pg.execute(
+        text("UPDATE cut_photo SET evidence_channels_stored_at = NULL WHERE id = :photo"),
+        {"photo": photo.id},
+    )
+    request = _PoolRequest(config, photo.annotation_set_id, DonorPolicy(evidence_channels=RECIPE))
+
+    PredictGOTermsBatchOperation()._reference_pool_query(pg, request, materialise=True)
+
+    written = pg.execute(
+        text("SELECT count(*) FROM pg_class WHERE relname LIKE 'admitted_electronic_keys_%'")
+    ).scalar_one()
+    assert written == 1, "the admitted electronic keys are written once"
+
+
 def test_a_whole_set_never_lowers_work_mem(pg: Session) -> None:
     photo, config = _photo(pg)
     pg.execute(text("SET work_mem = '512MB'"))
@@ -736,8 +806,8 @@ _COLD_POOLS: dict[str, dict[str, Any]] = {
 }
 
 
-def _photo_with_every_key(session: Session) -> tuple[CutPhoto, uuid.UUID]:
-    photo, config = _photo(session, members_and_rows=_EVERY_KEY_MEMBERS)
+def _photo_with_every_key(session: Session, cut: int = 211) -> tuple[CutPhoto, uuid.UUID]:
+    photo, config = _photo(session, cut=cut, members_and_rows=_EVERY_KEY_MEMBERS)
     terms = [
         GOTerm(
             go_id=f"GO:8{i:06d}",
@@ -801,7 +871,46 @@ def _as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
     as the rows are read, the aspects read alone after the pool, the store's work_mem."""
     monkeypatch.setattr(refmod, "aspects_absent_on_disk", lambda _request: [])
     monkeypatch.setattr(admission, "admit_channels", _computed_as_read)
-    monkeypatch.setattr(admission, "_raise_work_mem", lambda _session: None)
+    monkeypatch.setattr(admission, "raise_work_mem", lambda _session: None)
+
+
+def _half_stored(session: Session, photo: CutPhoto) -> None:
+    """The set as a backfill stopped half way leaves it: the upper half without channels.
+
+    The cursor at the middle key and no completion marker, so every reader computes
+    the channels as it reads the rows, the half that carries them included.
+    """
+    session.flush()
+    middle = session.execute(
+        text(
+            "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY id) FROM protein_go_annotation "
+            "WHERE annotation_set_id = :set"
+        ),
+        {"set": photo.annotation_set_id},
+    ).scalar_one()
+    session.execute(
+        text(
+            "UPDATE protein_go_annotation SET evidence_channel = NULL "
+            "WHERE annotation_set_id = :set AND id > :middle"
+        ),
+        {"set": photo.annotation_set_id, "middle": middle},
+    )
+    session.execute(
+        text(
+            "UPDATE cut_photo SET evidence_channels_stored_through = :middle, "
+            "evidence_channels_stored_at = NULL WHERE id = :photo"
+        ),
+        {"middle": middle, "photo": photo.id},
+    )
+    left = session.execute(
+        text(
+            "SELECT count(*) FILTER (WHERE evidence_channel IS NULL), count(*) "
+            "FROM protein_go_annotation WHERE annotation_set_id = :set"
+        ),
+        {"set": photo.annotation_set_id},
+    ).one()
+    assert 0 < left[0] < left[1], "half of the set without its channels"
+    assert channel_source(session, photo.annotation_set_id).channels_stored is False
 
 
 def _admissions(monkeypatch: pytest.MonkeyPatch) -> list[int]:
@@ -906,8 +1015,9 @@ def test_the_aspect_separated_build_is_the_build_as_it_was(
 
     The build as it was (``_as_it_was``) admitted the set's rows for the pool, then
     again for the aspects, computing every row's channel as it read it. The build as
-    it is admits them once, with the aspects, and reads each row's stored channel.
-    Every array a search reads, and the predictions, are equal.
+    it is admits them once, with the aspects, and reads each row's stored channel on
+    a set that carries them all, or computes them on a set filled to the half. Every
+    array a search reads, and the predictions, are equal in the three.
     """
     photo, config = _photo_with_every_key(pg)
     policy = _policy(pg, photo, monkeypatch, named)
@@ -918,13 +1028,17 @@ def test_the_aspect_separated_build_is_the_build_as_it_was(
         before_admissions = _admissions(was)
         before = _aspect_build(pg, request, tmp_path / "before", was)
         before_predictions = _aspect_predictions(pg, photo, config, policy, before)
-    after_admissions = _admissions(monkeypatch)
-    after = _aspect_build(pg, request, tmp_path / "after", monkeypatch)
-    after_predictions = _aspect_predictions(pg, photo, config, policy, after)
+    with monkeypatch.context() as stored_way:
+        after_admissions = _admissions(stored_way)
+        after = _aspect_build(pg, request, tmp_path / "after", stored_way)
+        after_predictions = _aspect_predictions(pg, photo, config, policy, after)
+    _half_stored(pg, photo)
+    half = _aspect_build(pg, request, tmp_path / "half", monkeypatch)
+    half_predictions = _aspect_predictions(pg, photo, config, policy, half)
 
     assert before[_UNIFIED_REF_KEY]["accessions"] and before_predictions, "the comparison is empty"
-    assert _views(after) == _views(before)
-    assert after_predictions == before_predictions
+    assert _views(after) == _views(before) == _views(half)
+    assert after_predictions == before_predictions == half_predictions
     assert before_admissions[0] == 2, "the pool's admission, then the aspects'"
     assert after_admissions[0] == 1, "one admission feeds the pool and the aspects"
 
@@ -956,7 +1070,10 @@ def test_an_aspect_already_on_disk_is_not_read_with_the_pool(
 def test_the_unified_build_and_its_donations_are_as_they_were(
     pg: Session, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, named: dict[str, Any]
 ) -> None:
-    """The unified pool, the donation loader, the homology transfer and the predictions."""
+    """The unified pool, the donation loader, the homology transfer and the predictions.
+
+    As it was, on a set that carries every channel, and on a set filled to the half.
+    """
     photo, config = _photo_with_every_key(pg)
     policy = _policy(pg, photo, monkeypatch, named)
     request = _PoolRequest(config, photo.annotation_set_id, policy)
@@ -996,7 +1113,11 @@ def test_the_unified_build_and_its_donations_are_as_they_were(
     with monkeypatch.context() as was:
         _as_it_was(was)
         before = build(tmp_path / "before", was)
-    after = build(tmp_path / "after", monkeypatch)
+    with monkeypatch.context() as stored_way:
+        after = build(tmp_path / "after", stored_way)
+    _half_stored(pg, photo)
+    pg.expire_all()
+    half = build(tmp_path / "half", monkeypatch)
 
     assert before[0] and before[4], "the comparison is empty"
-    assert after == before
+    assert after == before == half

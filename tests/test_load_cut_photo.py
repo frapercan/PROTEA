@@ -110,6 +110,7 @@ _MIGRATION = _VERSIONS / "d4a7c2e9f310_cut_photo_tables.py"
 _MEMBERS_MIGRATION = _VERSIONS / "384568a09847_cut_photo_members.py"
 _KIND_MIGRATION = _VERSIONS / "a6e1e05d3c8b_cut_photo_kind.py"
 _TAXON_MIGRATION = _VERSIONS / "c3a9e7d1f5b2_every_member_names_its_own_taxon.py"
+_CHANNELS_MIGRATION = _VERSIONS / "d45e334696f4_each_annotation_row_carries_its_evidence_channel.py"
 
 
 def _flat(entries: list[tuple[str, str]]) -> bytes:
@@ -476,7 +477,8 @@ class TestTheSchema:
     def test_the_migrations_create_the_columns_the_models_declare(self) -> None:
         sources = {
             CutPhoto: _MIGRATION.read_text(encoding="utf-8")
-            + _KIND_MIGRATION.read_text(encoding="utf-8"),
+            + _KIND_MIGRATION.read_text(encoding="utf-8")
+            + _CHANNELS_MIGRATION.read_text(encoding="utf-8"),
             CutPhotoMember: _MEMBERS_MIGRATION.read_text(encoding="utf-8")
             + _TAXON_MIGRATION.read_text(encoding="utf-8"),
         }
@@ -670,6 +672,14 @@ def test_the_load_stores_every_row_with_the_channel_the_builder_gave_it(
     )
     assert stored == expected
     assert result["rows_given_a_channel"] == len(stored) > 0
+    photo = pg_session.execute(select(CutPhoto)).scalar_one()
+    last = pg_session.execute(
+        select(func.max(ProteinGOAnnotation.id)).where(
+            ProteinGOAnnotation.annotation_set_id == photo.annotation_set_id
+        )
+    ).scalar_one()
+    assert photo.evidence_channels_stored_at is not None, "its set carries every channel"
+    assert photo.evidence_channels_stored_through == last
 
 
 @pytest.mark.integration

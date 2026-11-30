@@ -28,6 +28,7 @@ from datetime import date, datetime
 from typing import Any, ClassVar
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -121,6 +122,16 @@ class CutPhoto(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    #: How far the rows of the photo's annotation set carry their evidence channel
+    #: (``protein_go_annotation.evidence_channel``): every row with an id at or below
+    #: this one does. The cursor of ``store_evidence_channels``; NULL before it starts.
+    evidence_channels_stored_through: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: When every row of the set came to carry its channel: by its load, or when
+    #: ``store_evidence_channels`` passed its last row. A donor policy's channels read
+    #: the stored column only once this is set, and compute them as they read until then.
+    evidence_channels_stored_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
 
