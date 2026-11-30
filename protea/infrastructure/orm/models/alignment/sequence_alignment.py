@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import DateTime, Float, String, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,6 +26,7 @@ class SequenceAlignment(Base):
     """
 
     __tablename__ = "sequence_alignment"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("nearest_neighbour",)
 
     # Both are Sequence.sequence_hash (MD5, 32 chars). Not foreign keys: the
     # cache must survive a sequence row being pruned, and an orphan entry is

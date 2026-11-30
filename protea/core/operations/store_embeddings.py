@@ -10,6 +10,16 @@ by history.
 
 ``compute_embeddings`` re-imports the three names, so every caller that reads
 them from there keeps working and nothing in the registry moves.
+
+Bulk-inserts ``SequenceEmbedding`` rows (one per chunk) into the pgvector
+``VECTOR`` column, using PostgreSQL ``INSERT ... ON CONFLICT DO NOTHING`` to
+tolerate re-runs. After each successful insert it atomically increments
+``Job.progress_current`` on the parent ``compute_embeddings`` job and closes
+the job when ``progress_current == progress_total``.
+
+This stage is deliberately decoupled from GPU inference so that slow disk
+writes never block the GPU, and so the write worker can be scaled
+independently.
 """
 
 from __future__ import annotations

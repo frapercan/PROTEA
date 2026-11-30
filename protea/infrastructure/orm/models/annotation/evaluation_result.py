@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -83,9 +83,28 @@ class EvaluationResult(Base):
       report-once measurement on the held-out window, ``"probe"`` = an
       exploratory read that must not feed selection. ``None`` for rows
       that predate the protocol marker.
+
+    Stores the output of running ``cafaeval`` against a prediction set for
+    a given evaluation set. The ``results`` JSONB column contains per-category
+    (NK/LK/PK) per-namespace (BPO/MFO/CCO) Fmax, precision, recall, τ, and
+    coverage. The evaluator scores the prediction set's stored scores as they
+    are; when the set was scored by ``score_prediction_set``, the result row
+    copies the ``ScoringConfig`` and the depth cut from the set's record, so a
+    result names how its scores were made. Rows written before 2026-11-20 keep
+    the ``ScoringConfig``, ``RerankerModel`` and cut the evaluator applied
+    itself. Beside the categories, ``results`` holds ``artifacts`` (the keys of
+    the files the run stored) and, since 2026-11-20, ``terms_of_interest``: the
+    rule the window named, the number of terms and the sha256 of the file
+    cafaeval read. Since 2026-11-21 it also holds ``population``: the rule
+    (``all_targets``) and how many targets each category held. The frame seal
+    reads both rules.
     """
 
     __tablename__ = "evaluation_result"
+    implements_concepts: ClassVar[tuple[str, ...]] = (
+        "weighted_micro_f_measure",
+        "weighted_maximum_f_measure",
+    )
     __table_args__ = (
         # T3.5: ``list_evaluation_results`` filters by
         # ``evaluation_set_id`` and orders by ``created_at DESC``;

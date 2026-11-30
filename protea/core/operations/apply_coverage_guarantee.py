@@ -20,6 +20,26 @@ It stays the last step: the thresholds are the final arm's (``calibrated_maximum
 weights only), the completed set must have been applied from those weights (its
 method pins them as the weights it applied), and neither input may be a set the
 guarantee wrote or computed from one, which every apply refuses as well.
+
+The recipe's last step, rule ``raise_best_unknown_term_to_declared_threshold``
+(:mod:`protea.core.calibration.guarantee`). A job on ``protea.training``, of the
+embedding-reranker family. On a window's declared targets, read through its t0 side only,
+each target's best term in each aspect (not a root, not in the protein's closed t0
+experimental state, alive in the t0 graph) whose score, written with four decimals as the
+evaluator reads it, is below its cell's declared threshold is raised to the smallest
+four-decimal value the evaluator counts at that threshold and flagged ``forced``, its
+ancestors raised with it; a target with no such term gets the reserve set's best eligible
+term, flagged ``reserve``. Never to 1. A pair whose cell declares no threshold is counted
+and left as it is. The delivered set holds every input row, the flags as its evidence
+artifact and the counts overall and per cell; every adoption comparison reads arms
+without it (nor any set computed from it), and its cost is its own comparison (role
+``coverage_guarantee_cost``). It stays the last step: the thresholds are the final arm's
+(``calibrated_maximum`` weights only, fitted on labels that end by the window's start),
+the completed set must have been applied from them, and no apply reads a set it wrote.
+
+Payload fields: ``prediction_set_id`` (the combined set), ``evaluation_set_id``,
+``declared_threshold_id`` (the combined arm's weights), ``reserve_prediction_set_id`` (the
+term frequency set) and ``rule``.
 """
 
 from __future__ import annotations

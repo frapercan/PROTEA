@@ -6,8 +6,8 @@ Receives a per-pair features payload that includes the temp KNN URI from
 ``ExportKnnBatchOperation``, loads the pre-computed KNN results from the
 artifact store, then runs the full feature pipeline (anc2vec, lineage,
 reranker features, pair features, PCA) using the existing helpers from
-``_KnnTransferRunner``.  Writes the per-pair feature parquet shard to:
-  ``temp/coordinator/<coordinator_job_id>/features/<pair_id>.parquet``
+``_KnnTransferRunner``.  Writes the per-pair feature parquet shard to
+``temp/coordinator/<coordinator_job_id>/features/<pair_id>.parquet``,
 then publishes a follow-on message to ``protea.training.write``.
 """
 
@@ -88,6 +88,7 @@ class ExportFeaturesBatchOperation:
     """Compute CPU features for one snapshot pair and write a temp parquet shard.
 
     Pipeline:
+
     1. Load the pre-computed KNN npz from the artifact store.
     2. Reload embeddings + per-aspect reference data for this annotation set.
     3. Load GO maps + parent map + optional PCA state.

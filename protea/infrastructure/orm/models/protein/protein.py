@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,9 +20,13 @@ class Protein(Base):
     the same ``Sequence`` row — ``sequence_id`` is deliberately non-unique.
     The ``uniprot_metadata`` relationship is view-only, joined by
     ``canonical_accession``.
+
+    Isoforms are told apart by ``is_canonical`` and ``isoform_index``, and the view-only
+    relationship to ``ProteinUniProtMetadata`` has no foreign key.
     """
 
     __tablename__ = "protein"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("universe_of_a_cut",)
 
     # UniProt Entry (accession). Isoforms: "<canonical>-<n>".
     accession: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)

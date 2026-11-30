@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -34,9 +34,16 @@ class ProteinGOAnnotation(Base):
       loaded, on a row of a protein that is no member of the photo, and on a row
       not yet reached (``cut_photo.evidence_channels_stored_at`` says when a set's
       rows all carry theirs)
+
+    One row per (protein, GO term, annotation set) triple. A donor policy's
+    ``evidence_channels`` read the stored channel once the photo's set carries every
+    channel (``cut_photo.evidence_channels_stored_at``; ``evidence_channels_stored_through``
+    is how far the job has gone), and compute the channels as they read the rows until
+    then.
     """
 
     __tablename__ = "protein_go_annotation"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("annotation_set",)
 
     #: Identidad de una anotacion, y por que es un INDICE sobre ``coalesce`` y no
     #: una ``UniqueConstraint``.

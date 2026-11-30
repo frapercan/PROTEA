@@ -5,7 +5,7 @@ This section documents every public module in PROTEA at the symbol level.
 It is generated from source docstrings via Sphinx autodoc and is always
 in sync with the installed codebase.
 
-The reference is organised into seven pages:
+The reference is organised into nine pages:
 
 :doc:`core`
    The domain layer: the ``Operation`` protocol and ``OperationRegistry``,
@@ -39,6 +39,17 @@ The reference is organised into seven pages:
    whether that producer runs in the default export. Generated at build time
    from the shared ``protea-contracts`` feature registry.
 
+:doc:`concepts/index`
+   The semantic model in PROTEA: one page per concept of the vendored model,
+   with the operations and tables that implement or store it, the literature
+   ladder's rungs in order and the three method families. Generated at build
+   time from the model's pinned copy and the code's declarations.
+
+:doc:`components/index`
+   One page per registered operation and per table: what it is, the concept it
+   implements, where it runs or what it holds, and its own documentation.
+   Generated at build time from the operation catalog and the ORM models.
+
 .. toctree::
    :maxdepth: 2
    :hidden:
@@ -50,3 +61,5 @@ The reference is organised into seven pages:
    services
    config
    feature_reference
+   concepts/index
+   components/index

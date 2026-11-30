@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -47,6 +47,7 @@ class LexiconBank(Base):
     """One lexicon's bank over a set of photos, as its verified manifest declared it."""
 
     __tablename__ = "lexicon_bank"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("lexicon_bank",)
     __table_args__ = (
         UniqueConstraint(
             "model_weights_id", "manifest_sha256", name="uq_lexicon_bank_weights_manifest"

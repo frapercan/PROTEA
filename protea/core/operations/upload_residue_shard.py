@@ -21,6 +21,37 @@ Every step keeps an order the inline put guaranteed:
 
 The message to the server travels inside this one, exactly as the batch built it, and is
 checked against the server's own payload model before anything is put.
+
+The upload stage of a node that spools its residue-code shards (ADR-D51, amended on
+2026-11-03). A second worker of the node with the card, on ``protea.embeddings.upload``
+and with no card, reads a shard that ``encode_residue_vocabulary_batch`` wrote to the
+node's ``operation.residue_shard_spool_dir``, checks its sha256, puts it in the artifact
+store, removes the file, and only then publishes the message to ``store_residue_codes``
+that the batch built and carried inside its own. The server therefore never indexes a shard
+the store does not hold, as with the inline put.
+
+A delivery that finds no file belongs to an earlier one that put the shard and died before
+its acknowledgement: when the store holds bytes with the shard's sha256 under its key, the
+message to the server is published again; otherwise the shard is lost, the delivery fails,
+and the batch's sequences stay pending for the next run of the pass. A key that could name
+a file outside the spool is refused, and the message to the server must name the same shard
+and validate against ``store_residue_codes``'s own payload model before anything is put.
+
+Both workers of the node must see the same spool folder. A node whose upload worker does
+not set it refuses every upload.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``shard_key`` and ``shard_sha256``
+     - The shard's key in the store (under ``residue-codes/``) and the sha256 of its bytes.
+   * - ``store``
+     - The ``store_residue_codes`` payload, published unchanged once the shard is in the store.
 """
 
 from __future__ import annotations

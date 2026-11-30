@@ -9,6 +9,15 @@ from the homology source's evidence, for the comparators that read them), recali
 by the cell's map, restored under the window's ancestry and written as one compact set
 named by the fitted method, recording every input. The coverage guarantee is applied
 afterwards, to this set, as the recipe's last step.
+
+Applies ``calibrated_maximum`` weights to a window. A job on ``protea.training``, of the
+embedding-reranker family. Its inputs are the sub-sources' calibrated sets on the window,
+each applied from the calibration the fit read for it (its method pins those weights) under
+the label the fit read; any other set, and a set the coverage guarantee wrote, is
+refused. Every (target, term) a sub-source proposes is combined by the fit's rule,
+recalibrated by the cell's map, restored and written as one compact set recording every
+input. Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and
+``fitting_window_check``, as ``apply_regime_calibration``'s.
 """
 
 from __future__ import annotations

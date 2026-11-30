@@ -35,7 +35,16 @@ NOT_EMPTY_CHECK = "cardinality(go_term_ids) > 0"
 
 
 class PredictionScore(Base):
-    """One protein of a scored set: its terms, ascending, and their scores."""
+    """One protein of a scored set: its terms, ascending, and their scores.
+
+    The scores of a scored set (``score_prediction_set``): one row per protein,
+    with its GO term ids, ascending, and their scores as two aligned arrays
+    (``ck_prediction_score_aligned``; a protein with nothing scored has no row).
+    A scored set holds no ``GOPrediction`` rows: the candidates and their
+    evidence stay in the candidate set it was scored from, and the scores take
+    20 bytes per pair, about 29 times less than the average ``GOPrediction``
+    row (:doc:`/architecture/scoring`).
+    """
 
     __tablename__ = "prediction_score"
     __table_args__ = (
