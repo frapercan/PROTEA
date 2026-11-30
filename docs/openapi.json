@@ -211,6 +211,7 @@
             "type": "object"
           },
           "components": {
+            "description": "Every operation and every table, with its concept ids.",
             "items": {
               "$ref": "#/components/schemas/ComponentOut"
             },
@@ -221,14 +222,17 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/FamilySlugOut"
             },
+            "description": "Each slug of the family registry, mapped to its concept.",
             "title": "Family Slugs",
             "type": "object"
           },
           "model": {
-            "$ref": "#/components/schemas/ModelPin"
+            "$ref": "#/components/schemas/ModelPin",
+            "description": "The release of the model the platform pins."
           },
           "outside_the_model": {
-            "$ref": "#/components/schemas/OutsideTheModelOut"
+            "$ref": "#/components/schemas/OutsideTheModelOut",
+            "description": "What stays outside the model: its operations and its tables."
           }
         },
         "required": [
@@ -1583,9 +1587,11 @@
         "description": "The literature ladder: the model's rung cards in ladder order.",
         "properties": {
           "model": {
-            "$ref": "#/components/schemas/ModelPin"
+            "$ref": "#/components/schemas/ModelPin",
+            "description": "The release of the model the platform pins."
           },
           "rungs": {
+            "description": "The rung cards, in ladder order.",
             "items": {
               "$ref": "#/components/schemas/RungOut"
             },
@@ -1653,6 +1659,7 @@
         "description": "Where an operation runs and what it needs (its ``OperationSpec``).",
         "properties": {
           "domain": {
+            "description": "What it is part of: ``universe``, ``method``, ...",
             "title": "Domain",
             "type": "string"
           },
@@ -1665,13 +1672,16 @@
                 "type": "null"
               }
             ],
+            "description": "The one family it serves; none when shared.",
             "title": "Family"
           },
           "kind": {
+            "description": "How it reaches a worker: ``job``, ``coordinator``, ...",
             "title": "Kind",
             "type": "string"
           },
           "publishes_to": {
+            "description": "The queues it sends work to.",
             "items": {
               "type": "string"
             },
@@ -1679,18 +1689,22 @@
             "type": "array"
           },
           "purity": {
+            "description": "What it reads besides its message.",
             "title": "Purity",
             "type": "string"
           },
           "queue": {
+            "description": "The queue it runs on.",
             "title": "Queue",
             "type": "string"
           },
           "resource": {
+            "description": "What bounds it: ``cpu``, ``gpu`` or ``network``.",
             "title": "Resource",
             "type": "string"
           },
           "status": {
+            "description": "``active``, ``review`` or ``mirror``.",
             "title": "Status",
             "type": "string"
           }
@@ -1710,6 +1724,7 @@
         "description": "The components the author left out of the model.",
         "properties": {
           "operations": {
+            "description": "The operations outside the model.",
             "items": {
               "type": "string"
             },
@@ -1717,6 +1732,7 @@
             "type": "array"
           },
           "tables": {
+            "description": "The tables outside the model.",
             "items": {
               "type": "string"
             },
@@ -2432,6 +2448,7 @@
             "type": "string"
           },
           "definition": {
+            "description": "Its definition, as the model gives it.",
             "title": "Definition",
             "type": "string"
           },

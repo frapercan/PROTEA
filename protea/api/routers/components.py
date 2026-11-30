@@ -38,14 +38,16 @@ class ModelPin(BaseModel):
 class OperationSpecOut(BaseModel):
     """Where an operation runs and what it needs (its ``OperationSpec``)."""
 
-    domain: str
-    kind: str
-    queue: str
-    purity: str
-    resource: str
-    family: str | None = None
-    publishes_to: list[str] = Field(default_factory=list)
-    status: str
+    domain: str = Field(..., description="What it is part of: ``universe``, ``method``, ...")
+    kind: str = Field(..., description="How it reaches a worker: ``job``, ``coordinator``, ...")
+    queue: str = Field(..., description="The queue it runs on.")
+    purity: str = Field(..., description="What it reads besides its message.")
+    resource: str = Field(..., description="What bounds it: ``cpu``, ``gpu`` or ``network``.")
+    family: str | None = Field(None, description="The one family it serves; none when shared.")
+    publishes_to: list[str] = Field(
+        default_factory=list, description="The queues it sends work to."
+    )
+    status: str = Field(..., description="``active``, ``review`` or ``mirror``.")
 
 
 class ComponentOut(BaseModel):
@@ -72,20 +74,26 @@ class FamilySlugOut(BaseModel):
 class OutsideTheModelOut(BaseModel):
     """The components the author left out of the model."""
 
-    operations: list[str]
-    tables: list[str]
+    operations: list[str] = Field(..., description="The operations outside the model.")
+    tables: list[str] = Field(..., description="The tables outside the model.")
 
 
 class ComponentsOut(BaseModel):
     """Every component the platform declares, keyed by concept id."""
 
-    model: ModelPin
-    components: list[ComponentOut]
+    model: ModelPin = Field(..., description="The release of the model the platform pins.")
+    components: list[ComponentOut] = Field(
+        ..., description="Every operation and every table, with its concept ids."
+    )
     by_concept: dict[str, list[str]] = Field(
         ..., description="For each concept id, the components (``<kind>:<name>``) that declare it."
     )
-    outside_the_model: OutsideTheModelOut
-    family_slugs: dict[str, FamilySlugOut]
+    outside_the_model: OutsideTheModelOut = Field(
+        ..., description="What stays outside the model: its operations and its tables."
+    )
+    family_slugs: dict[str, FamilySlugOut] = Field(
+        ..., description="Each slug of the family registry, mapped to its concept."
+    )
 
 
 class RungOut(BaseModel):
@@ -98,15 +106,15 @@ class RungOut(BaseModel):
     labels: dict[str, str] = Field(
         ..., description="Its label in each locale the model gives it (``en``, ``es``, ...)."
     )
-    definition: str
+    definition: str = Field(..., description="Its definition, as the model gives it.")
     operations: list[str] = Field(..., description="The operations that implement it.")
 
 
 class LadderOut(BaseModel):
     """The literature ladder: the model's rung cards in ladder order."""
 
-    model: ModelPin
-    rungs: list[RungOut]
+    model: ModelPin = Field(..., description="The release of the model the platform pins.")
+    rungs: list[RungOut] = Field(..., description="The rung cards, in ladder order.")
 
 
 def _document() -> dict[str, Any]:
