@@ -139,8 +139,9 @@ def write_transfer_inputs(
     return {name: folder / name for name in FILES}
 
 
-def read_rule(bundle: Path) -> tuple[TransferRule, str]:
-    """The rule and the self exclusion a bundle holds, refused unless its code names that rule."""
+def read_rule(bundle: Path, native_code: str) -> tuple[TransferRule, str]:
+    """The rule and the self exclusion a bundle holds, refused unless it is the rule of the
+    native method its image-run method reproduces (``native_code``)."""
     document = read_record(bundle / RULE_FILE)
     rule = TransferRule(
         document["rule"],
@@ -149,11 +150,11 @@ def read_rule(bundle: Path) -> tuple[TransferRule, str]:
         document.get("multiplicity", "accession"),
         document.get("hit_cap"),
     )
-    code = str(read_record(bundle / INPUTS_FILE)["method"])
-    if code != f"{rule_code(rule)}-container":
+    if rule_code(rule) != native_code:
+        code = str(read_record(bundle / INPUTS_FILE)["method"])
         raise BundleRefused(
-            f"the bundle of {code} holds the rule of {rule_code(rule)}-container; a bundle "
-            "applies the rule its method's code names"
+            f"the bundle of {code} holds the rule of {rule_code(rule)}, and {code} reproduces "
+            f"{native_code}: a bundle applies the rule of the native method its code reproduces"
         )
     exclusion = str(document["self_exclusion"])
     if exclusion not in ("accession", "sequence"):
@@ -224,10 +225,10 @@ def _sequences(bundle: Path) -> tuple[dict[str, int], dict[str, float]]:
 
 
 def read_transfer_inputs(
-    bundle: Path, queries: Mapping[str, str]
+    bundle: Path, queries: Mapping[str, str], native_code: str
 ) -> tuple[Gathered, TransferRule, str]:
     """What the native operation would gather for these queries, read from the bundle."""
-    rule, exclusion = read_rule(bundle)
+    rule, exclusion = read_rule(bundle, native_code)
     md5_of = {
         accession: hashlib.md5(sequence.encode(), usedforsecurity=False).hexdigest()
         for accession, sequence in queries.items()
@@ -260,9 +261,13 @@ def transfer_rows(data: Gathered, rule: TransferRule, self_exclusion: str) -> It
             yield accession, go_ids[term.term], aspects[term.term], term.score
 
 
-def predict(bundle: Path, queries: Mapping[str, str]) -> Iterator[Row]:
-    """Rungs 2a and 2b's predict path: the apply on what the bundle holds for these queries."""
-    data, rule, exclusion = read_transfer_inputs(bundle, queries)
+def predict(bundle: Path, queries: Mapping[str, str], *, native_code: str) -> Iterator[Row]:
+    """Rungs 2a and 2b's predict path: the apply on what the bundle holds for these queries.
+
+    ``native_code`` is the native method the image-run method reproduces, which its
+    declaration binds: the bundle must hold that method's rule.
+    """
+    data, rule, exclusion = read_transfer_inputs(bundle, queries, native_code)
     return transfer_rows(data, rule, exclusion)
 
 

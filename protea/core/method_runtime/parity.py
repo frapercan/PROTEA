@@ -15,8 +15,10 @@ a pair twice cannot be written that way and is named for it.
 
 THE PROVENANCE. Both sides must state the same instance release, window, corpus,
 ontology snapshot and population (:data:`PARITY_FACTS`); the image side's code must be
-the native code plus ``-container``; and the image side's receipt must name the image
-digest, the bundle root sha256 and the method id the set names
+one this revision declares for the native side's code (the native code plus
+``-container``, or an arm's name when the code names its donors,
+:mod:`protea.core.method_runtime.methods`); and the image side's receipt must name the
+image digest, the bundle root sha256 and the method id the set names
 (:data:`RECEIPT_FACTS`).
 
 A RESTRICTION. Given ``proteins``, both sides are read on those proteins only, and the
@@ -39,6 +41,7 @@ from types import MappingProxyType
 from typing import Any
 
 from protea.core.method_runtime.contract import score_text
+from protea.core.method_runtime.methods import DECLARED
 
 #: One row of a set: the protein, the GO id, its aspect and the score.
 Row = tuple[str, str, str, float]
@@ -169,9 +172,15 @@ def _text(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _reproduces(image_code: str) -> str | None:
+    """The native code an image-run code reproduces, as this revision declares it."""
+    declared = DECLARED.get(image_code)
+    return None if declared is None else declared.reproduces
+
+
 def _provenance(native: ParitySide, image: ParitySide, restricted: bool) -> list[ParityDifference]:
     found: list[ParityDifference] = []
-    if image.method_code != native.method_code + IMAGE_CODE_SUFFIX:
+    if _reproduces(image.method_code) != native.method_code:
         found.append(
             ParityDifference(
                 "code", "the image-run method's code", native.method_code, image.method_code

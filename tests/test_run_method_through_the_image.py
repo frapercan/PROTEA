@@ -26,6 +26,7 @@ import hashlib
 import sys
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from protea.core.method_runtime.verbs import describe_document
 from protea.core.operation_catalog import build_operation_registry
 from protea.core.operations import _method_node as node
 from protea.core.operations import build_method_bundle, export_bundle_inputs
+from protea.core.operations import declare_photo_member_set as members
 from protea.core.operations import ingest_method_predictions as ingest
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_method as rm
@@ -48,7 +50,7 @@ from protea.core.operations import run_own_annotations as own
 from protea.core.operations import run_term_frequency as frequency
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.job import Job
+from protea.infrastructure.orm.models.job import Job, JobEvent
 from protea.infrastructure.orm.models.method.method import Method
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
@@ -59,28 +61,63 @@ _TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
 DIGEST = "sha256:" + "e" * 64
 IMAGE_ID = "f" * 64
 
-#: One native arm per rung, as the ladder's toy windows read them: the operation and its
-#: payload but the window, and the code of its image-run method.
-ARMS: dict[str, tuple[Any, dict[str, Any], str]] = {
-    "rung-0": (
+#: The five recipe channels the ladder's homology arms admit.
+RECIPE_CHANNELS = [
+    "truth",
+    "curated",
+    "phylogenetic",
+    "orthology_electronic",
+    "reviewed_field_electronic",
+]
+
+
+@dataclass(frozen=True)
+class Arm:
+    """A native arm as the ladder's toy windows read it, and its image-run method's code.
+
+    ``donor_rule`` is the flag rule of the arm's donor set, declared on the photo before
+    the arm runs; its id goes into the arm's donor policy.
+    """
+
+    operation: Any
+    payload: dict[str, Any]
+    image_code: str
+    donor_rule: dict[str, list[str]] | None = None
+
+
+#: One native arm per rung, and the second arm of rung 2a, which shares its native code.
+ARMS: dict[str, Arm] = {
+    "rung-0": Arm(
         frequency.RunTermFrequencyOperation,
         {"population": "reviewed_experimental", "variant": "lafa_direct"},
         "term-frequency-lafa-direct-container",
     ),
-    "rung-1": (
+    "rung-1": Arm(
         own.RunOwnAnnotationsOperation,
         {"evidence_channels": list(own.RECIPE_OWN_CHANNELS)},
         "own-annotations-recipe-channels-lafa-container",
     ),
-    "rung-2a": (
+    "rung-2a": Arm(
         homology.RunHomologyTransferOperation,
         {"rule": "top_hit_identity", "identity": "local"},
-        "homology-top-hit-container",
+        "top-hit-identity-lafa-donors-container",
+        {"all_of": ["truth", "superset"]},
     ),
-    "rung-2b": (
+    "rung-2a-cafa5": Arm(
         homology.RunHomologyTransferOperation,
-        {"rule": "bitscore_identity_vote", "identity": "global", "denominator": "any_aspect"},
-        "homology-bits-identity-container",
+        {"rule": "top_hit_identity", "identity": "local"},
+        "top-hit-identity-cafa5-donors-container",
+        {"any_of": ["truth"]},
+    ),
+    "rung-2b": Arm(
+        homology.RunHomologyTransferOperation,
+        {
+            "rule": "bitscore_identity_vote",
+            "identity": "global",
+            "denominator": "any_aspect",
+            "donor_policy": {"evidence_channels": RECIPE_CHANNELS},
+        },
+        "homology-s2-level-4-recipe-channels-container",
     ),
 }
 
@@ -116,6 +153,7 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World
     monkeypatch.setattr(_TRUTH_STORE, lambda: store)
     for module in (frequency, own, homology, export_bundle_inputs, build_method_bundle, rm):
         monkeypatch.setattr(module, "artifact_store", lambda: store)
+    monkeypatch.setattr(members, "publish", lambda key, blob: str(store.put(key, blob)))
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
     (tmp_path / "scratch").mkdir()
@@ -143,11 +181,28 @@ def _quiet(*_: Any, **__: Any) -> None:
     return None
 
 
+def _donor_set(pg: Session, world: World, rule: dict[str, list[str]]) -> str:
+    """A donor set declared on the photo by its flag rule, its job's result recorded as the
+    worker records it (the job.succeeded event), where the export reads the rule."""
+    job = make_job(pg, "declare_photo_member_set")
+    name = "donors-" + "-".join(f"{k}-{'-'.join(v)}" for k, v in sorted(rule.items()))
+    payload = {"cut_photo_id": str(world.photo.id), "output_name": name, **rule}
+    result = members.DeclarePhotoMemberSetOperation().execute(
+        pg, {**payload, "_job_id": str(job)}, emit=_quiet
+    )
+    pg.add(JobEvent(job_id=job, event="job.succeeded", fields={"result": result.result}))
+    pg.commit()
+    return str(result.result["query_set_id"])
+
+
 def _native(pg: Session, world: World, arm: str) -> uuid.UUID:
-    operation, payload, _ = ARMS[arm]
-    payload = {**payload, "evaluation_set_id": str(world.window.id)}
-    payload["_job_id"] = str(make_job(pg, operation.name))
-    result = operation().execute(pg, payload, emit=_quiet).result
+    chosen = ARMS[arm]
+    payload = {**chosen.payload, "evaluation_set_id": str(world.window.id)}
+    if chosen.donor_rule is not None:
+        donor_set = _donor_set(pg, world, chosen.donor_rule)
+        payload["donor_policy"] = {"donor_set_id": donor_set, "evidence_channels": ["truth"]}
+    payload["_job_id"] = str(make_job(pg, chosen.operation.name))
+    result = chosen.operation().execute(pg, payload, emit=_quiet).result
     pg.commit()
     return uuid.UUID(result["prediction_set_id"])
 
@@ -187,7 +242,7 @@ def test_a_rung_through_the_image_equals_its_native_set(
     native = _native(pg, world, arm)
     method_id = _image_method(pg, native)
     method = pg.get(Method, method_id)
-    assert (method.code, method.runtime) == (ARMS[arm][2], "container")
+    assert (method.code, method.runtime) == (ARMS[arm].image_code, "container")
     run, image_set = _run_and_ingest(pg, method_id, evaluation_set_id=str(world.window.id))
     report = compare_sets(pg, native, image_set)
     assert report.equal, report.document()
@@ -250,6 +305,40 @@ def test_a_subset_of_the_targets_equals_the_native_set_restricted_to_it(
     assert report.equal and report.restricted_to == 2, report.document()
     restricted = {r for r in side_of(pg, full).rows if r[0] in subset}
     assert set(side_of(pg, part).rows) == restricted
+
+
+@pytest.mark.integration
+def test_two_arms_of_one_native_code_are_two_methods_at_one_cut(pg: Session, world: World) -> None:
+    """The two rung-2a arms share the native method and differ in their donors: through the
+    image each is a method of its own, with its code, its bundle and its parity (ADR-D58)."""
+    natives = {arm: _native(pg, world, arm) for arm in ("rung-2a", "rung-2a-cafa5")}
+    native_methods = {pg.get(PredictionSet, n).method_id for n in natives.values()}
+    assert len(native_methods) == 1, "one native method, two sets told apart by their donors"
+    methods = {arm: pg.get(Method, _image_method(pg, n)) for arm, n in natives.items()}
+    assert {m.short_name for m in methods.values()} == {
+        "top-hit-identity-lafa-donors-container-211",
+        "top-hit-identity-cafa5-donors-container-211",
+    }
+    assert len({m.pins[0].sha256 for m in methods.values()}) == 2, "two bundles"
+    for arm, method in methods.items():
+        _, image_set = _run_and_ingest(pg, method.id, evaluation_set_id=str(world.window.id))
+        report = compare_sets(pg, natives[arm], image_set)
+        assert report.equal, report.document()
+
+
+@pytest.mark.integration
+def test_donors_no_declared_code_names_are_refused_at_export(pg: Session, world: World) -> None:
+    """A top-hit set over every channel of every member names donors no image code names."""
+    payload = {"rule": "top_hit_identity", "identity": "local"}
+    payload |= {"evaluation_set_id": str(world.window.id)}
+    result = homology.RunHomologyTransferOperation().execute(
+        pg, {**payload, "_job_id": str(make_job(pg, "run_homology_transfer"))}, emit=_quiet
+    )
+    pg.commit()
+    with pytest.raises(ValueError, match="none of them names the donors"):
+        export_bundle_inputs.ExportBundleInputsOperation().execute(
+            pg, {"prediction_set_id": result.result["prediction_set_id"]}, emit=_quiet
+        )
 
 
 @pytest.mark.integration

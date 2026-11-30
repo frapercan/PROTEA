@@ -365,10 +365,14 @@ it was built for, so it answers those proteins.
      - :mod:`protea.core.method_runtime.own_annotations`: a query receives its own
        terms, each scored 1, through ``own_annotation_rows``; a query the table does
        not name, none.
-   * - ``homology-top-hit-container`` (rung 2a); ``homology-bits-container``,
-       ``homology-bits-identity-container``,
-       ``homology-bits-identity-same-aspect-container``,
-       ``homology-bits-identity-top-100-container`` (rung 2b)
+   * - ``top-hit-identity-lafa-donors-container``,
+       ``top-hit-identity-cafa5-donors-container`` (rung 2a);
+       ``homology-bits-container``, ``homology-bits-identity-same-aspect-container``,
+       ``homology-bits-identity-top-100-container``, and the S2 arms named by their
+       donors: ``homology-s2-level-1-truth-container``,
+       ``homology-s2-level-<1, 2, 3 or 4>-recipe-channels-container``,
+       ``homology-s2-channel-<truth, curated, phylogenetic, orthology-electronic or
+       reviewed-field-electronic>-container`` (rung 2b)
      - ``transfer-rule.json`` (the rule, its variants, the self exclusion, the donor
        policy as a record), ``hits.parquet``, ``donors.parquet`` (each donor's state
        by the sequence it donates through), ``sequences.parquet`` (lengths and self
@@ -378,9 +382,23 @@ it was built for, so it answers those proteins.
        (:mod:`protea.core.homology.transfer`); a query whose sequence the bundle does
        not hold receives no row.
 
+**The donors go in the code.** A native homology transfer keeps its donors in its set's
+receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
+share one native code, and one native method, at one cut. Through the image the donors
+are in each arm's bundle, so each arm is a method of its own, and a method's short name
+is its code and its cut, unique among methods (ADR-D58): every arm that shares a native
+code with another arm takes its name in the ladder, which names its donors, plus
+``-container``, and its declaration states those donors (the flag rule of its donor set,
+or every member, and the evidence channels its policy admits). The ladder's
+``homology-s2-toy-recipe`` arm, whose name says where it ran, is named by its donors as
+its siblings are: ``homology-s2-level-4-recipe-channels-container``. An arm whose native
+code no other arm shares keeps the native code plus ``-container``.
+
 A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
 the native operation read for the set through the same functions and returns the
-payload of ``build_method_bundle``. A bundle for rung 0 at a window, from the native
+payload of ``build_method_bundle``; the image-run code is the one declared for the set's
+native code and its donors, read from its receipt and from the job that declared its
+donor set. A bundle for rung 0 at a window, from the native
 set's evidence artifact:
 
 .. code-block:: json

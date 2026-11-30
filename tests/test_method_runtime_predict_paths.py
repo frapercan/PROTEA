@@ -196,23 +196,30 @@ def _gathered() -> Gathered:
     )
 
 
-RULES = {
-    "homology-top-hit-container": TransferRule("top_hit_identity", "local"),
-    "homology-bits-container": TransferRule("bitscore_vote", None, "any_aspect"),
-    "homology-bits-identity-container": TransferRule(
-        "bitscore_identity_vote", "global", "any_aspect"
-    ),
-    "homology-bits-identity-same-aspect-container": TransferRule(
+#: The rule of each native homology code the runtime's methods reproduce.
+RULE_OF = {
+    "homology-top-hit": TransferRule("top_hit_identity", "local"),
+    "homology-bits": TransferRule("bitscore_vote", None, "any_aspect"),
+    "homology-bits-identity": TransferRule("bitscore_identity_vote", "global", "any_aspect"),
+    "homology-bits-identity-same-aspect": TransferRule(
         "bitscore_identity_vote", "global", "same_aspect"
     ),
-    "homology-bits-identity-top-100-container": TransferRule(
+    "homology-bits-identity-top-100": TransferRule(
         "bitscore_identity_vote", "global", "any_aspect", hit_cap=100
     ),
+}
+#: Every declared image-run code of a homology transfer, with the rule it reproduces: the
+#: arms named by their donors share the rule of their native code.
+RULES = {
+    code: RULE_OF[declared.reproduces]
+    for code, declared in DECLARED.items()
+    if declared.reproduces.startswith("homology-")
 }
 
 
 def test_every_declared_homology_method_has_its_rule() -> None:
-    assert sorted(RULES) == sorted(c for c in DECLARED if c.startswith("homology-"))
+    assert set(RULE_OF) == {d.reproduces for c, d in DECLARED.items() if c in RULES}
+    assert len(RULES) == 15
 
 
 @pytest.mark.parametrize("code", sorted(RULES))
@@ -237,8 +244,8 @@ def test_a_bundle_whose_rule_is_not_its_codes_is_refused(tmp_path: Path) -> None
     files = homology_transfer.write_transfer_inputs(
         tmp_path / "files", data, RULES["homology-bits-container"], "accession", {}
     )
-    bundle = _bundle(tmp_path / "b", "homology-top-hit-container", files)
-    with pytest.raises(BundleRefused, match="holds the rule of homology-bits-container"):
+    bundle = _bundle(tmp_path / "b", "top-hit-identity-lafa-donors-container", files)
+    with pytest.raises(BundleRefused, match="holds the rule of homology-bits, and"):
         _predict(bundle, tmp_path / "run", {"Q000": SEQUENCES["Q000"]})
 
 

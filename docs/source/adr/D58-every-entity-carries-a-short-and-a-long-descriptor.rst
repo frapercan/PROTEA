@@ -320,3 +320,26 @@ What this record does not decide
 * Whether the frontend shows the short descriptor instead of the uuid
   everywhere it shows a row today. It should, but that is a surface change with
   its own review.
+
+Note (2026-11-30): how an arm run through the image names its donors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The record's rule stands: a method's short name is its code and its instance release,
+and one code at one cut is one method. Route step B2 met a case of it (ADR-D70, PROTEA
+#1367). A native homology transfer keeps its donors in its prediction set's receipt, so
+the literature ladder's arms that differ only in their donors share one native code, and
+one native method, at one cut: the two arms of rung 2a (LAFA's donors and CAFA5's) and
+ten arms of S2. Through the runtime image each arm's donors are in its bundle, so each is
+a method of its own and needs a code of its own.
+
+On 2026-11-30 the author decided that the donors go in the code. Every arm that shares a
+native code with another arm and differs only in its donors gets its own image-run code,
+the arm's name in the ladder, which names its donors, plus ``-container``:
+``top-hit-identity-lafa-donors-container``, ``top-hit-identity-cafa5-donors-container``,
+``homology-s2-level-1-truth-container``, the S2 recipe-channel arms by their breadth
+level (``homology-s2-level-<1 to 4>-recipe-channels-container``; level 4 is every member,
+the ladder's ``homology-s2-toy-recipe`` arm, whose name says where it ran rather than who
+donates) and the S2 single-channel arms (``homology-s2-channel-<channel>-container``).
+Each is its own method, with its own bundle and its own parity with the native set it
+reproduces. An arm whose native code no other arm shares keeps the native code plus
+``-container``.

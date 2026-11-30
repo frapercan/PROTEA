@@ -18,6 +18,13 @@ each input by its path, key, sha256 and references.
   cut (the rule, the hits, the donors' states, the sequences' lengths and self scores),
   with the donor policy and the self exclusion the set records.
 
+THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
+donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
+of the top hit and of S2 differ only in their donors, so their image-run codes name them.
+The donors are read from the set's receipt: the evidence channels its donor policy
+admits, and the flag rule of its donor set, as the job that declared the set recorded it
+(none for every member). A set whose donors no declared code names is refused.
+
 Two checks keep the files the set's own: the method the native operation would write
 from the set's recipe and receipt must be the set's method (so its photo, tables and
 self scores are the ones it pinned), and the population read must be the set's (a
@@ -59,15 +66,20 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from protea_contracts.payloads import DonorPolicy
 from pydantic import field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.file_stage import file_sha256
 from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
 from protea.core.method_runtime.contract import BundleRefused
-from protea.core.method_runtime.methods import MethodDeclaration, declaration
-from protea.core.method_runtime.parity import IMAGE_CODE_SUFFIX
+from protea.core.method_runtime.methods import (
+    DeclaredDonors,
+    MethodDeclaration,
+    image_declaration,
+)
 from protea.core.method_write import (
     DeclaredTargets,
     artifact_store,
@@ -81,7 +93,9 @@ from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.job import JobEvent
 from protea.infrastructure.orm.models.method.method import Method
+from protea.infrastructure.orm.models.query.query_set import QuerySet
 
 
 class ExportBundleInputsPayload(ProteaPayload, frozen=True):
@@ -112,7 +126,53 @@ def native_set(
     window = session.get(EvaluationSet, uuid.UUID(str(window_id))) if window_id else None
     if window is None:
         raise BundleRefused(f"prediction set {pset.id} names no window it was read on")
-    return pset, method, window, declaration(f"{method.code}{IMAGE_CODE_SUFFIX}")
+    return pset, method, window, image_declaration(method.code, donors_of(session, pset))
+
+
+def donor_set_rule(
+    session: Session, donor_set_id: str
+) -> tuple[frozenset[str], frozenset[str]] | None:
+    """The flag rule a declared donor set chose its members by, as its declaring job recorded
+    it (``any_of``, ``all_of``); None for a set no plain rule names (not a set of photo
+    members, a sample, or a rule that excludes)."""
+    row = session.get(QuerySet, uuid.UUID(donor_set_id))
+    if row is None or row.source_kind != "photo_members" or row.job_id is None:
+        return None
+    fields = session.execute(
+        select(JobEvent.fields)
+        .where(JobEvent.job_id == row.job_id, JobEvent.event == "job.succeeded")
+        .order_by(JobEvent.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    result = (fields or {}).get("result") or {}
+    rule = result.get("rule") or {}
+    if result.get("sample") or rule.get("none_of"):
+        return None
+    any_of, all_of = frozenset(rule.get("any_of") or ()), frozenset(rule.get("all_of") or ())
+    return (any_of, all_of) if any_of or all_of else None
+
+
+def donors_of(session: Session, pset: PredictionSet) -> DeclaredDonors | None:
+    """The donors a native set read, as an image-run code names them; None for a set whose
+    receipt names no donors, or donors no declared code could name."""
+    meta = pset.meta or {}
+    if "donor_policy" not in meta:
+        return None
+    policy = DonorPolicy.model_validate(meta["donor_policy"])
+    if (
+        policy.reviewed_only
+        or policy.evidence_codes
+        or policy.exclude_reference_prefixes
+        or policy.admitted_by_release is not None
+        or not policy.evidence_channels
+    ):
+        return None
+    rule: tuple[frozenset[str], frozenset[str]] | None = (frozenset(), frozenset())
+    if policy.donor_set_id is not None:
+        rule = donor_set_rule(session, str(policy.donor_set_id))
+    if rule is None:
+        return None
+    return DeclaredDonors(rule[0], rule[1], frozenset(policy.evidence_channels))
 
 
 def refuse_another_method(pset: PredictionSet, rebuilt: Method | uuid.UUID) -> None:
@@ -267,5 +327,7 @@ class ExportBundleInputsOperation:
 __all__ = [
     "ExportBundleInputsOperation",
     "ExportBundleInputsPayload",
+    "donor_set_rule",
+    "donors_of",
     "native_set",
 ]
