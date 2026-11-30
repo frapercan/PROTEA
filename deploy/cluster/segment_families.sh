@@ -9,7 +9,11 @@
 # MMSEQS is the static MMseqs2 binary the homology table pins (18-8cc5c); it must hash to
 # MMSEQS_SHA256 before it runs. MODE runs one pass (prepare, search, strict, permissive,
 # manifest) or all of them in order (all); a pass already done is not repeated by "all".
-# The manifest exits 3 when refused; a pass that refuses its inputs exits 2.
+# The manifest says complete or refused, and the log names which. The job logs
+# SEGMENT_FAMILIES_DONE only when every pass it ran exited 0 and, when the manifest ran, it
+# reads complete; otherwise it exits with the first failing pass's code (3 when the
+# manifest is refused, 2 when a pass refuses its inputs, 1 when the manifest cannot be
+# read; an unknown MODE is refused with 2 before any pass runs).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -25,6 +29,10 @@ NAME=${5:?lexicon name}; OUT=${6:?out}; REV=${7:?revision}; MMSEQS=${8:?mmseqs b
 MMSEQS_SHA=${9:?mmseqs sha256}; MODE=${10:-all}
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
+case "$MODE" in
+  all|prepare|search|strict|permissive|manifest) ;;
+  *) log "REFUSED: unknown mode $MODE"; exit 2 ;;
+esac
 [ -s "$PHOTO/photo.json" ] || { log "MISSING $PHOTO/photo.json"; exit 1; }
 [ -s "$BANK/lexicon/$NAME/lexicon-bank.json" ] || { log "MISSING the lexicon bank of $NAME"; exit 1; }
 [ -x "$MMSEQS" ] || { log "MISSING $MMSEQS"; exit 1; }
@@ -34,6 +42,9 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 threads=${SLURM_CPUS_PER_TASK:-8}
 build() { "$PY" -m protea.core.segment_families.build "$@"; }
+# manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
+# measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
+source "$CODE/deploy/cluster/manifest_status.sh"
 tool=(--mmseqs "$MMSEQS" --mmseqs-sha256 "$MMSEQS_SHA" --threads "$threads" --tmp "$TMP")
 log "start segment families ($MODE), photo $PHOTO, lexicon $NAME, code $REV on $(hostname), $threads threads"
 step() {  # NAME DONE_FILE COMMAND...
@@ -45,9 +56,14 @@ case "$MODE" in all|prepare) step prepare prepare.json build prepare --photo "$P
 case "$MODE" in all|search) step search search.json build search --out "$OUT" "${tool[@]}" ;; esac
 case "$MODE" in all|strict) step strict families-strict.json build families --out "$OUT" --scope strict "${tool[@]}" ;; esac
 case "$MODE" in all|permissive) step permissive families-permissive.json build families --out "$OUT" --scope permissive "${tool[@]}" ;; esac
+rc=0 status=""
 case "$MODE" in all|manifest)
   set +e; build manifest --out "$OUT" --revision "$REV"; rc=$?; set -e
-  log "manifest exit $rc (0 complete, 3 refused); sha256 $(sha256sum "$OUT/segment-families.json" | cut -d' ' -f1)" ;;
+  status=$(manifest_status "$rc" "$OUT/segment-families.json")
+  log "manifest exit $rc ($status); sha256 $(sha256sum "$OUT/segment-families.json" | cut -d' ' -f1)" ;;
 esac
 log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
+[ "$rc" -eq 0 ] || exit "$rc"
+# An exit 0 is a success only when the manifest says so: refused exits 3, no readable status 1.
+case $status in refused) exit 3 ;; failed) exit 1 ;; esac
 log "SEGMENT_FAMILIES_DONE $OUT"

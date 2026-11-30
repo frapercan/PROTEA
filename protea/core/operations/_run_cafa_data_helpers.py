@@ -17,6 +17,7 @@ from typing import Any
 
 from protea.core.contracts.operation import EmitFn
 from protea.core.evaluation import EvaluationData
+from protea.core.operations._evaluation_inputs import STAGED_TRUTH_FILES
 
 
 def write_terms_of_interest(
@@ -46,29 +47,25 @@ def write_ground_truth_files(
     artifacts_root: Any,
     data: EvaluationData,
 ) -> dict[str, str]:
-    """Write the five ``gt_*.tsv`` / ``known_terms.tsv`` files used by cafaeval.
+    """Write the four truth files cafaeval reads: the three categories and PK's known terms.
 
-    Returns a dict ``{label → path}`` so the caller can pass each path
+    Returns a dict ``{bucket: path}`` so the caller can pass each path
     to the per-setting cafaeval driver. ``artifacts_root`` is a
     :class:`pathlib.Path` (or anything convertible via ``str``); kept
     typed as :data:`Any` so the helper does not import ``pathlib``
     just for one signature.
+
+    ``known_terms.tsv`` is no longer written (2026-11-30): cafaeval reads the
+    known terms of the PK setting from ``pk_known_terms.tsv``, and the other file
+    was uploaded with every result and read by nothing. The window serves its
+    known terms from its truth (``/annotations/evaluation-sets/{id}/known-terms.tsv``).
     """
     import os
 
     from protea.core.operations._run_cafa_artifacts import write_gt
 
     gt_dir = str(artifacts_root)
-    paths = {
-        "nk": os.path.join(gt_dir, "gt_NK.tsv"),
-        "lk": os.path.join(gt_dir, "gt_LK.tsv"),
-        "pk": os.path.join(gt_dir, "gt_PK.tsv"),
-        "known": os.path.join(gt_dir, "known_terms.tsv"),
-        "pk_known": os.path.join(gt_dir, "pk_known_terms.tsv"),
-    }
-    write_gt(data.nk, paths["nk"])
-    write_gt(data.lk, paths["lk"])
-    write_gt(data.pk, paths["pk"])
-    write_gt(data.known, paths["known"])
-    write_gt(data.pk_known, paths["pk_known"])
+    paths = {bucket: os.path.join(gt_dir, name) for bucket, name in STAGED_TRUTH_FILES.items()}
+    for bucket, path in paths.items():
+        write_gt(getattr(data, bucket), path)
     return paths

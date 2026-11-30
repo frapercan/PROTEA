@@ -274,8 +274,12 @@ def test_the_stage_writes_a_cut_alone_manifest_and_says_so_in_one_line(
     assert done.returncode == 0, done.stdout + done.stderr
     manifest = lexicon_dir(bank, "lexico-test") / "lexicon-bank.json"
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
-    assert f"LEXICON_BANK_COMPLETE lexico-test sha256 {digest}" in done.stdout
+    # The success line comes last, after the job's exit line; a refused bank ends with its 3.
+    success = f" LEXICON_BANK_COMPLETE lexico-test sha256 {digest}"
+    assert done.stdout.splitlines()[-1].endswith(success), done.stdout
     refused = _stage(*common)
     assert refused.returncode == 3 and "LEXICON_BANK_COMPLETE" not in refused.stdout
+    assert "s (refused)" in refused.stdout
+    assert refused.stdout.splitlines()[-1].endswith(" LEXICON_MANIFEST_EXIT 3")
     wrong = _stage(*common, "mass")
     assert wrong.returncode == 2 and "REFUSED: a bank holds both passes" in wrong.stdout
