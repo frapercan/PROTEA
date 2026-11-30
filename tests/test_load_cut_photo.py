@@ -643,6 +643,35 @@ def test_sql_gives_every_stored_row_the_channel_the_builder_gave_it(
     assert ("P1", "GO:0000002", "IEA", "reviewed_field_electronic") in stored
 
 
+#: Every stored row of a photo with the channel it carries.
+_STORED_CHANNELS = text(
+    """
+    SELECT a.protein_accession, t.go_id, a.evidence_code, a.evidence_channel
+    FROM protein_go_annotation a
+    JOIN go_term t ON t.id = a.go_term_id
+    JOIN cut_photo p ON p.annotation_set_id = a.annotation_set_id
+    """
+)
+
+
+@pytest.mark.integration
+def test_the_load_stores_every_row_with_the_channel_the_builder_gave_it(
+    pg_session: Session, tmp_path: Path
+) -> None:
+    """The column a donor policy's channels read, written in the load's transaction."""
+    out, sha = build_photo(tmp_path)
+    result = _load(pg_session, out, sha)
+    stored = sorted(tuple(row) for row in pg_session.execute(_STORED_CHANNELS).all())
+    built = pq.read_table(out / "rows.parquet", columns=["accession", "go_id", "code", "channel"])
+    expected = sorted(
+        (r["accession"], r["go_id"], r["code"], r["channel"])
+        for r in built.to_pylist()
+        if r["go_id"] in KNOWN_TERMS
+    )
+    assert stored == expected
+    assert result["rows_given_a_channel"] == len(stored) > 0
+
+
 @pytest.mark.integration
 def test_a_stored_channel_table_other_than_the_codes_refuses_before_writing(
     pg_session: Session, tmp_path: Path

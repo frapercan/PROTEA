@@ -12,11 +12,14 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
  * Two-phase flow:
  *
  * 1. Form phase: caller picks a label, a role (viewer/operator/admin)
- *    and an optional expiry timestamp. Submit dispatches the request.
+ *    and an optional expiry timestamp. Submit sends the label and the
+ *    role; the expiry is not sent yet (the server has no column for
+ *    it, and the field says so).
  * 2. Reveal phase: the dialog swaps to a one-shot view of the raw key
  *    in a copyable monospace block with a red warning that the value
- *    cannot be retrieved again. Closing the dialog here is final;
- *    the form cannot be re-entered without minting another key.
+ *    cannot be retrieved again, and the role the server gave the key.
+ *    Closing the dialog here is final; the form cannot be re-entered
+ *    without minting another key.
  *
  * The two-phase split mirrors how secrets dashboards on common SaaS
  * platforms behave (GitHub PAT, Linear, etc.): hard separation makes
@@ -32,7 +35,7 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 type Props = {
   open: boolean;
   onClose: () => void;
-  onMinted?: (summary: { id: string; name: string; role: ApiKeyRole | null }) => void;
+  onMinted?: (summary: { id: string; name: string; role: ApiKeyRole }) => void;
 };
 
 const ROLE_OPTIONS: { value: ApiKeyRole; labelKey: string; helpKey: string }[] = [
@@ -85,7 +88,7 @@ export function NewApiKeyDialog({ open, onClose, onMinted }: Props) {
         expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
       });
       setMinted(res);
-      onMinted?.({ id: res.id, name: res.name, role: (res.role ?? role) as ApiKeyRole });
+      onMinted?.({ id: res.id, name: res.name, role: res.role });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : errorText(err);
       setError(msg);
@@ -281,7 +284,7 @@ export function NewApiKeyDialog({ open, onClose, onMinted }: Props) {
               <dt className="text-slate-500">{t("prefixLabel")}</dt>
               <dd className="font-mono text-slate-800">{minted.prefix}</dd>
               <dt className="text-slate-500">{t("roleLabel")}</dt>
-              <dd className="text-slate-800">{minted.role ?? role}</dd>
+              <dd className="text-slate-800">{minted.role}</dd>
             </dl>
 
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">

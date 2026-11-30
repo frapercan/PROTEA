@@ -1,5 +1,13 @@
 # Prediction set a789582e, frozen 2026-08-29
 
+> **History, 2026-11-30.** A note of the campaign that sealed the board, kept as
+> it was written. It describes the store, the code and the measurements of that
+> campaign, on frames the current protocol does not use, and none of its figures
+> is a reading of the literature ladder, which replaced that campaign's protocol
+> and method (ADR-D67, accepted on 2026-11-29). The documentation's History page
+> (`docs/source/historical/index.rst`) lists it with the pages of the sealed
+> board.
+
 `a789582e-fa6d-4d91-9fd3-0a6c4b649427`, 2,801,404 rows, 0 evaluation results.
 
 ## Why this set is kept

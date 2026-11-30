@@ -204,9 +204,19 @@ def cell_reading(
     return out
 
 
-def _subset(arrays: PanelArrays, keep: set[str]) -> PanelArrays:
-    order = np.array([i for i, acc in enumerate(arrays.accessions) if acc in keep], dtype=np.int64)
-    return arrays.take(order)
+def _stratum_rows(
+    arrays: PanelArrays, stratum_of: dict[str, tuple[str, ...]]
+) -> dict[tuple[str, ...], np.ndarray]:
+    """Each stratum's row positions in ``arrays``, ascending, in one pass over its accessions.
+
+    A row whose protein ``stratum_of`` does not name is in no stratum.
+    """
+    rows: dict[tuple[str, ...], list[int]] = {}
+    for i, accession in enumerate(arrays.accessions):
+        bands = stratum_of.get(accession)
+        if bands is not None:
+            rows.setdefault(bands, []).append(i)
+    return {bands: np.array(found, dtype=np.int64) for bands, found in rows.items()}
 
 
 def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[str, ...]:
@@ -232,22 +242,28 @@ def strata_rows(
 
     A row carries every number its cell's block carries (:data:`STRATUM_METRICS`,
     with the cell's ``at_grid_edge``), read on the stratum's proteins, and
-    whether the stratum is under ``min_population``.
+    whether the stratum is under ``min_population``. A cell's strata are its
+    unweighted proteins' bands; each weighting's rows are sorted into them in
+    one pass (:func:`_stratum_rows`), in the order the rows hold.
     """
     axes = [axis for axis in STRATUM_AXES if axis in p.axes]
     weighted, unweighted = read.cells("weighted"), read.cells("unweighted")
     meta = read.tau_grid()
+    no_rows = np.array([], dtype=np.int64)
     for cell in sorted(set(weighted) & set(unweighted)):
         if cell not in declared.taus:
             continue
         index = meta.tau_index(declared.tau(cell))
-        groups: dict[tuple[str, ...], set[str]] = {}
-        for accession in unweighted[cell].accessions:
-            groups.setdefault(_bands(placement, accession, axes), set()).add(accession)
-        for bands, members in sorted(groups.items()):
+        stratum_of = {
+            accession: _bands(placement, accession, axes)
+            for accession in unweighted[cell].accessions
+        }
+        unweighted_rows = _stratum_rows(unweighted[cell], stratum_of)
+        weighted_rows = _stratum_rows(weighted[cell], stratum_of)
+        for bands in sorted(unweighted_rows):
             reading = cell_reading(
-                _subset(weighted[cell], members),
-                _subset(unweighted[cell], members),
+                weighted[cell].take(weighted_rows.get(bands, no_rows)),
+                unweighted[cell].take(unweighted_rows[bands]),
                 index,
                 meta.tau_grid,
             )

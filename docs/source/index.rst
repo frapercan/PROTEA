@@ -3,11 +3,15 @@ PROTEA
 
 **PROtein functional Embedding-based Annotation**
 
-PROTEA is the target platform for the progressive consolidation of the
-`Protein Information System (PIS) <https://github.com/CBBIO/protein-information-system>`_
-and `FANTASIA <https://github.com/CBBIO/FANTASIA>`_ codebases.
-It provides a clean, decoupled architecture for large-scale protein data ingestion,
-metadata enrichment, and job orchestration.
+PROTEA is the instrument of a doctoral thesis on protein function prediction.
+It rebuilds the published ways of transferring Gene Ontology terms to a protein
+as an ordered ladder, the literature ladder, from how often each term occurs to
+supervised models and the project's own representations. Every rung runs as a
+method of the platform, is measured with one evaluator on the same time
+windows, and is compared with the rung below it, cell by cell. PROTEA succeeds
+the `Protein Information System (PIS)
+<https://github.com/CBBIO/protein-information-system>`_ and `FANTASIA
+<https://github.com/CBBIO/FANTASIA>`_, whose code it consolidates.
 
 .. raw:: html
 
@@ -16,6 +20,26 @@ metadata enrichment, and job orchestration.
 .. grid:: 1 2 2 2
    :gutter: 3
    :margin: 2 0 2 0
+
+   .. grid-item-card:: The literature ladder
+      :link: adr/D67-the-literature-ladder
+      :link-type: doc
+      :shadow: md
+      :text-align: left
+
+      :bdg-success:`Protocol` The published methods reproduced as rungs, in
+      order: the windows, the two instances, what is fitted where, and the rule
+      by which a rung replaces its reference in the recipe.
+
+   .. grid-item-card:: The evaluator
+      :link: architecture/lafa-frame
+      :link-type: doc
+      :shadow: md
+      :text-align: left
+
+      :bdg-dark:`Evaluation` Each window's truth built the way LAFA builds its
+      own, the windows every method is compared on, and how a result is read by
+      stratum at a declared threshold.
 
    .. grid-item-card:: Quickstart
       :link: appendix/installation_and_quickstart
@@ -55,46 +79,56 @@ metadata enrichment, and job orchestration.
       it uses, and how each component scales, with measured rates and the
       records they come from.
 
-   .. grid-item-card:: Results
-      :link: results
-      :link-type: doc
-      :shadow: md
-      :text-align: left
-
-      :bdg-danger:`Evidence` The sealed board on the leakage-free temporal
-      frame, with the metric definition, scoring recipe, and reproduction
-      path cross-referenced from one home.
-
 .. raw:: html
 
    <div style="margin: 1.5rem 0;"></div>
 
-.. admonition:: What is PROTEA?
+.. admonition:: The instrument
    :class: tip
 
-   A platform for protein functional annotation: from sequence ingestion through
-   GPU embedding computation (ESM-2, ESM-C, T5/ProstT5, Ankh), a learned k-WTA
-   retrieval encoder, KNN candidate generation, and a stacked per-category
-   re-ranker, to board-faithful CAFA evaluation, with clean separation of
-   infrastructure, execution flow, and domain logic.
+   - **A photo of the corpus at each cut.** The Swiss-Prot superset of the
+     paired release, the live tiers and their annotated UniRef50 neighbours,
+     each member with its donor admission route and each GOA row with its
+     evidence channel, under a sha256 manifest
+     (:doc:`ADR-D59 </adr/D59-the-corpus-at-a-cut-is-a-photo>`).
+   - **One evaluator that follows LAFA's rules.** Each window's truth is built
+     the way LAFA builds its own windows (:doc:`/architecture/lafa-frame`), and
+     every method is scored on the same windows (:doc:`/architecture/benchmark`)
+     by the CAFA evaluator with LAFA's options, in nine cells: three knowledge
+     categories by three GO aspects.
+   - **Results stratified and traceable.** A result is read per stratum, by
+     knowledge category, GO aspect, sequence identity to the closest annotated
+     protein and sequence length, and it records the digest of every file it
+     was read from (:doc:`/architecture/evaluation`).
 
-   New here? Start with the :doc:`quickstart <appendix/installation_and_quickstart>`,
-   then read the sealed board and its evidence in :doc:`results`.
+.. admonition:: The five seeds
+   :class: note
+
+   Every change is judged against them.
+
+   #. A complete product, which explains and shows its validation and works as
+      a tool for other annotation groups.
+   #. Its documentation on PyPI, package by package.
+   #. The thesis, written from the records the platform keeps.
+   #. An ontology: the project's semantics aligned across code, documentation
+      and thesis, held by the `semantic model
+      <https://github.com/frapercan/protein-function-prediction-semantic-model>`_.
+   #. Abstraction quality: the best patterns, one interface for every method.
+
+New here? Start with the :doc:`quickstart </appendix/installation_and_quickstart>`,
+then read the protocol in :doc:`ADR-D67 </adr/D67-the-literature-ladder>` and
+the :doc:`decisions in force </architecture/decisions-in-force>`. The pages of
+the sealed board and of the earlier frames are kept, dated, under
+:doc:`History </historical/index>`.
 
 .. toctree::
    :caption: Documentation
    :maxdepth: 2
 
-   overview
-   abstract
-   introduction
    related_work
    architecture/index
    complexity/index
    guides/plugin-authoring/index
-   results
-   ablation
-   operate/reproduce-the-sealed-board
    operate/join-a-compute-node
    appendix/index
    runbooks/index
@@ -111,7 +145,7 @@ metadata enrichment, and job orchestration.
    reference/index
 
 .. toctree::
-   :caption: Historical (superseded)
+   :caption: History
    :maxdepth: 1
    :hidden:
 

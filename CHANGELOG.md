@@ -8,6 +8,10 @@
 * **predict, homology transfer:** every reader of a donor policy admits its rows through one definition (`protea.core.operations._donor_admission`). An empty `evidence_codes` list admits every code, as the predict path and the pool's cache key read it (the homology transfer admitted none), and an excluded reference prefix is read literally (the predict path read `_` and `%` in it as `LIKE` wildcards).
 * **predict:** on a photo's run with a query set, the query side's taxa come from the photo's members at the cut (`cut_photo_member.taxon_id`), as the donors' already did, not from `protein.taxonomy_id` (today's entry, empty for a protein a photo inserted). **Runs with `compute_taxonomy` made before this change are not reproduced by it.**
 
+### Schema
+
+* **annotations:** `protein_go_annotation.evidence_channel` stores each row's evidence channel at the cut of the photo that loaded its set, written by `load_cut_photo` (and by `load_goa_annotations` when it writes into a photo's set), and a donor policy's `evidence_channels` read it as an equality on `ix_pga_set_evidence_channel` instead of computing the channel of every row. The migration (`d45e334696f4`) **carries data statements**: it writes the channel of every row of every loaded photo's set, rewriting those rows once. The admitted rows, donors and predictions are the ones the computed channel gave.
+
 ## [0.8.0](https://github.com/frapercan/PROTEA/compare/v0.7.2...v0.8.0) (2026-05-07)
 
 

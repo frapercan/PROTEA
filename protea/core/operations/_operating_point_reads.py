@@ -21,9 +21,21 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from protea.core.operating_point import cell_key
-from protea.core.operations._paired_panels_artifact import GRID_FILENAME, SETTINGS
+from protea.core.operations._paired_panels_artifact import (
+    GRID_FILENAME,
+    SETTINGS,
+    GridMeta,
+    SettingGrid,
+    assert_settings_agree,
+    grid_columns,
+    grid_columns_checked,
+    read_grid_metadata,
+    require_variant,
+    resolve_setting_file,
+    setting_grid_from_table,
+)
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.operations._paired_panels_panel import Side, _fetch_from_store, load_side
+from protea.core.operations._paired_panels_panel import Side, _fetch_from_store
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 
@@ -107,6 +119,73 @@ def fetch_result_grids(store: Any, result_id: str, root: Path) -> list[str]:
     return found
 
 
+class _GridFiles:
+    """One result's grid files, each read once for every weighting read from it.
+
+    The footer, the column names and the table of a file are read on first use
+    and kept. The table holds the columns of every weighting asked for that the
+    file carries; each weighting takes its own columns from it, through the
+    gates ``load_setting_grid`` passes them through.
+    """
+
+    def __init__(self, result_id: str, variants: tuple[str, ...]) -> None:
+        self._result_id = result_id
+        self._variants = variants
+        self._metas: dict[Path, GridMeta] = {}
+        self._names: dict[Path, set[str]] = {}
+        self._tables: dict[Path, Any] = {}
+
+    def meta(self, path: Path, setting: str) -> GridMeta:
+        if path not in self._metas:
+            self._metas[path] = read_grid_metadata(path, setting, result_id=self._result_id)
+        return self._metas[path]
+
+    def grid(self, path: Path, meta: GridMeta, variant: str) -> SettingGrid:
+        """The weighting's grid, gated as ``load_setting_grid`` gates it, from the file read once."""
+        import pyarrow.parquet as pq
+
+        if path not in self._names:
+            self._names[path] = set(pq.read_schema(path).names)
+        present = self._names[path]
+        wanted = grid_columns_checked(path, meta, variant, present, result_id=self._result_id)
+        if path not in self._tables:
+            every = [name for v in self._variants for name in grid_columns(v) if name in present]
+            self._tables[path] = pq.read_table(path, columns=list(dict.fromkeys(every)))
+        table = self._tables[path].select(wanted)
+        return setting_grid_from_table(table, meta, variant, result_id=self._result_id)
+
+
+def load_sides(
+    result_id: str,
+    root: Path,
+    provenance: dict[str, Any],
+    settings: tuple[str, ...],
+    variants: tuple[str, ...],
+) -> dict[str, Side]:
+    """Each weighting's side of one result fetched under ``root``, each grid file read once.
+
+    ``load_side``'s gates in ``load_side``'s order, weighting by weighting and
+    setting by setting, so a file is refused for the reason one ``load_side`` per
+    weighting gives it; only the reads are shared (:class:`_GridFiles`).
+    """
+    files = _GridFiles(result_id, variants)
+    sides: dict[str, Side] = {}
+    for variant in variants:
+        grids: dict[str, SettingGrid] = {}
+        for setting in settings:
+            path = resolve_setting_file(root, setting, result_id=result_id)
+            if path is None:
+                continue
+            meta = files.meta(path, setting)
+            require_variant(meta, variant, result_id=result_id)
+            grids[setting] = files.grid(path, meta, variant)
+        if not grids:  # pragma: no cover - fetch_result_grids refuses a result without one
+            raise OperatingPointRefused(f"evaluation result {result_id} has no grid to read")
+        assert_settings_agree(result_id, {name: grid.meta for name, grid in grids.items()})
+        sides[variant] = Side(result_id, root, provenance, grids)
+    return sides
+
+
 def read_result(
     session: Session,
     store: Any,
@@ -119,10 +198,7 @@ def read_result(
     root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="protea_operating_")))
     settings = tuple(fetch_result_grids(store, str(result.id), root))
     provenance = {"id": str(result.id), "results": result.results or {}}
-    sides = {
-        variant: load_side(str(result.id), str(root), provenance, stack, (settings, variant))
-        for variant in variants
-    }
+    sides = load_sides(str(result.id), root, provenance, settings, variants)
     return ResultRead(result, window, sides)
 
 
@@ -137,6 +213,7 @@ __all__ = [
     "ResultRead",
     "fetch_result_grids",
     "load_result",
+    "load_sides",
     "operating_point_store",
     "read_result",
     "score_reading_of",

@@ -17,11 +17,13 @@ Measure first
 **Pilots before every large run.** A cluster stage measures a small, spread
 sample of its population before the full pass is planned.
 
-- The lexicon bank's pilot cuts eight slices of about 2 M residues each, spread
-  over the population's shards, and projects the whole cut from them. For the
-  UniRef50 sample it took 244 s and projected 59.9 B200-hours in 75 jobs of
-  50 minutes (pilot record ``pilot-3871296.json``, job 3871296). Where the pilot
-  was wrong, and why, is on :doc:`lexicon_bank`.
+- The lexicon bank's pilot cuts slices of about 2 M residues each from shards
+  placed by mean length, sixteen in the runbook, and projects the whole cut from
+  them. Its first run on the UniRef50 sample spread eight slices over the shard
+  numbers instead: it took 244 s and projected 59.9 B200-hours in 75 jobs of
+  50 minutes (pilot record ``pilot-3871296.json``, job 3871296), and missed the
+  long-sequence band. Where it was wrong, why, and how the slices are placed now
+  is on :doc:`lexicon_bank`.
 - The embedding banks were preceded by one pilot per model on 2,000 sequences,
   run both one by one and in padded batches, recording both speeds and the gap
   between the two vectors (the eight ``compare-*.json`` records on the

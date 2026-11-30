@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { AnnotateForm } from "@/components/AnnotateForm";
+import { WhatTheToolRuns } from "@/components/WhatTheToolRuns";
 import { QuietLink } from "@/components/AwaitingData";
 
 /**
@@ -10,7 +11,9 @@ import { QuietLink } from "@/components/AwaitingData";
  *
  * The live showcase this page used to carry (the best stored result, a maximum
  * over every evaluation whatever its window) is retired, and recorded on the
- * History page.
+ * History page. In its place the page says what the tool runs (its model, its
+ * depth, its donors and their release) and that no score is shown for it until
+ * one of its runs is read under the literature ladder's protocol.
  */
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -30,6 +33,8 @@ export default async function AnnotatePage() {
         </h1>
         <p className="mt-5 font-serif text-[17px] leading-relaxed text-[var(--foreground)]">{t("annotatePageLede")}</p>
       </header>
+
+      <WhatTheToolRuns />
 
       <section id="annotate-form" className="mt-10 scroll-mt-24">
         <AnnotateForm />

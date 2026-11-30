@@ -21,6 +21,7 @@
 import { formatCount } from "@/lib/format";
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
 import { baseUrl } from "@/lib/api";
 import StrataChart from "@/components/StrataChart";
@@ -213,6 +214,7 @@ export default function StrataPanel({
   evaluationSetId,
   locale,
 }: Props) {
+  const t = useTranslations("strataPanel");
   const [data, setData] = useState<StrataResponse | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "absent" | "error">(
     "loading",
@@ -246,24 +248,16 @@ export default function StrataPanel({
   }, [evaluationResultId]);
 
   if (state === "loading") {
-    return <p className="text-[12px] text-slate-500">Loading strata…</p>;
+    return <p className="text-[12px] text-slate-500">{t("loading")}</p>;
   }
   if (state === "absent") {
     // Named rather than blank: never stratified and empty would otherwise look
-    // the same, and only one of them is worth acting on.
-    return (
-      <p className="text-[12px] text-slate-500">
-        Not stratified yet. Run the <code>stratify_evaluation</code> operation
-        for this result.
-      </p>
-    );
+    // the same. A visitor is told what is missing, not which operation to run:
+    // the readings of the literature ladder carry no strata yet.
+    return <p className="text-[12px] text-slate-500">{t("notStratified")}</p>;
   }
   if (state === "error" || !data) {
-    return (
-      <p className="text-[12px] text-rose-700">
-        Could not load the strata for this result.
-      </p>
-    );
+    return <p className="text-[12px] text-rose-700">{t("failed")}</p>;
   }
 
   const axis = primaryAxis(data.axes);

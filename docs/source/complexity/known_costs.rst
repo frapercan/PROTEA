@@ -39,7 +39,8 @@ the efficiency review that produced most of these measurements.
      - :doc:`segment_encoder`
    * - The cut pilot projects straight through the long-sequence band
      - 28 % under overall so far; up to 4.51 times on one shard
-     - Lever documented
+     - Fixed: slices placed by mean length (replayed: within 1 %), and a
+       replan from the shard records
      - :doc:`lexicon_bank`
    * - The cut's bytes depend on the batch budget, although the decoder's
        docstring says they do not
@@ -104,8 +105,8 @@ the efficiency review that produced most of these measurements.
      - Lever documented
      - :doc:`lexicon_decoder`
    * - ``lexicon_bank.sh``'s example submission asks for 96G of host memory
-     - The cut peaked at 2.0 GB
-     - Lever documented
+     - The cut peaked at 2.6 GiB
+     - Fixed: 16G
      - :doc:`lexicon_bank`
 
 Nothing in this list trades correctness for speed: each lever keeps the bytes,
