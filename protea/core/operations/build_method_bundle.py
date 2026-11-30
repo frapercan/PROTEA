@@ -134,7 +134,7 @@ from protea.core.method_runtime.bundle import (
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import MethodDeclaration, declaration
 from protea.core.method_write import artifact_store, ensure_method
-from protea.core.operations.run_lab_method import HEARTBEAT_SECONDS, beating, scratch_root
+from protea.core.operations.run_method import HEARTBEAT_SECONDS, beating, scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -449,6 +449,11 @@ class BuildMethodBundleOperation:
         p = BuildMethodBundlePayload.model_validate(contract_payload(payload))
         declared = declaration(p.method_code)
         photo, frame = resolve_window(session, p.evaluation_set_id)
+        if declared.donors is not None and declared.donors.cut_release != photo.cut_release:
+            raise BundleRefused(
+                f"{declared.code} names donors taken at cut {declared.donors.cut_release}, and "
+                f"the window opens at cut {photo.cut_release}"
+            )
         inputs = with_registered_weights(session, p.inputs)
         fitted_on = latest_corpus(date_inputs(session, inputs, frame))
         store = artifact_store()

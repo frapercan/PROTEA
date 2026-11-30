@@ -1,8 +1,8 @@
 {
  "id": "protein_function_prediction_semantic_model",
  "title": "Semantic model of protein function prediction",
- "version": "0.2.12",
- "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day.",
+ "version": "0.2.13",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages.",
  "concepts": [
   {
    "id": "go_term",
@@ -92,6 +92,12 @@
      "where": "PROTEA, the operation defined in protea/core/operations/refresh_goa_release_dates.py",
      "names": [
       "refresh_goa_release_dates"
+     ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), existing name reused with this card's meaning: the knowledge cut an image-run arm's donors are taken at, a field of DeclaredDonors spelled as the cut photo's column",
+     "names": [
+      "cut_release"
      ]
     }
    ],
@@ -2527,6 +2533,29 @@
       "memory_gb",
       "min_free_card_mib"
      ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted rule of the code of an image-run arm that shares its native code with other arms and differs from them only in its donors: the native rule, the knowledge cut the donors are taken at, who donates and the evidence they donate through",
+     "names": [
+      "<rule>-<cut>-<who donates>-<evidence>-container"
+     ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted code names of the donors an image-run code names and of the native code it reproduces (protea.core.method_runtime.methods)",
+     "names": [
+      "DeclaredDonors",
+      "image_declaration",
+      "native_code",
+      "donors",
+      "reproduces"
+     ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted code names of the operation export_bundle_inputs that read the donors of a native set",
+     "names": [
+      "donors_of",
+      "donor_set_rule"
+     ]
     }
    ],
    "naming_conflict": "The panel uses its own ids; recipe names parameters and the October method."
@@ -2654,6 +2683,88 @@
       "load_components",
       "COMPONENTS_FILE",
       "READ_ROUTES"
+     ]
+    },
+    {
+     "where": "PROTEA #1363, the semantic model in the platform, merged on the author's word on 2026-11-30, the declarations: the concepts an operation implements (its spec's implements) and a table stores (its ORM class's implements_concepts), the module that checks them with what stays outside the model and what waits for a concept, and the script that runs the check",
+     "names": [
+      "implements",
+      "implements_concepts",
+      "protea.core.semantic_model.declarations",
+      "TABLES_OUTSIDE_THE_MODEL",
+      "OUTSIDE_THE_MODEL",
+      "AWAITING_A_CONCEPT",
+      "PROPOSED_CONCEPTS",
+      "ProposedConcept",
+      "Piece",
+      "operation_pieces",
+      "table_pieces",
+      "declaration_problems",
+      "coverage",
+      "scripts/check_concept_declarations.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1363, the semantic model in the platform, merged on the author's word on 2026-11-30, the copy of the model pinned to a release tag: the package that holds and reads it, its files, the keys of pin.json, the reader's code names, and the script that writes and checks the copy, with its flags and its CI step",
+     "names": [
+      "protea.core.semantic_model",
+      "protea/core/semantic_model/concepts.json",
+      "protea/core/semantic_model/pin.json",
+      "model",
+      "repository",
+      "tag",
+      "commit",
+      "version",
+      "files",
+      "path",
+      "source",
+      "source_sha256",
+      "sha256",
+      "CONCEPTS_FILE",
+      "PIN_FILE",
+      "CONCEPT_ID",
+      "Concept",
+      "NameUse",
+      "Pin",
+      "SemanticModel",
+      "VendoredFile",
+      "parse_concepts",
+      "read_pin",
+      "load",
+      "copy_problems",
+      "scripts/sync_semantic_model.py",
+      "--tag",
+      "--commit",
+      "--check",
+      "--remote",
+      "--repository",
+      "--folder",
+      "semantic model copy matches its pin"
+     ]
+    },
+    {
+     "where": "PROTEA #1363, the semantic model in the platform, merged on the author's word on 2026-11-30, the names gate: its workflow, the workflow's name, its check, and the report it runs with its flags",
+     "names": [
+      ".github/workflows/names-gate.yml",
+      "Names gate",
+      "new names absent from the model",
+      "scripts/new_names_absent_from_the_model.py",
+      "--model",
+      "--protea",
+      "--base",
+      "--head",
+      "--summary",
+      "--strict"
+     ]
+    },
+    {
+     "where": "PROTEA #1363, the semantic model in the platform, merged on the author's word on 2026-11-30, the documentation: the extension that generates a page per concept and per component, the pages' paths, and the page on naming",
+     "names": [
+      "docs/source/_ext/semantic_model_pages.py",
+      "reference/concepts/<id>",
+      "reference/components/operation/<name>",
+      "reference/components/table/<name>",
+      "architecture/naming"
      ]
     }
    ]
@@ -5460,9 +5571,14 @@
     {
      "where": "PROTEA #1356, the method interface (ADR-D70), accepted method codes of rung 0 run through the runtime image, the native codes plus -container",
      "names": [
-      "term-frequency-lafa-direct-container",
       "term-frequency-propagated-reviewed-experimental-container",
       "term-frequency-propagated-experimental-container"
+     ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method code of rung 0 run through the runtime image, named by its content as the author chose on 2026-11-30: GO term frequency over the direct rows of the reviewed experimental members. Its declaration names the native code it reproduces, whose spelling this version keeps; it replaces the code the method interface gave that arm, now retired",
+     "names": [
+      "term-frequency-direct-reviewed-experimental-container"
      ]
     },
     {
@@ -5482,6 +5598,9 @@
       "predict"
      ]
     }
+   ],
+   "deprecated_names": [
+    "term-frequency-lafa-direct-container"
    ],
    "ladder_order": 10,
    "ladder_position": "0",
@@ -5531,10 +5650,10 @@
      ]
     },
     {
-     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 1 run through the runtime image, the native codes plus -container",
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 1 run through the runtime image, named by their content as the author chose on 2026-11-30: a target's own annotations stated as the own_graph truth profile states an end, named and closed under the cut's own graph. Each declaration names the native code it reproduces, whose spelling this version keeps; they replace the two codes version 0.2.12 recorded for these arms, now retired",
      "names": [
-      "own-annotations-nonexp-lafa-container",
-      "own-annotations-recipe-channels-lafa-container"
+      "own-annotations-nonexp-own-graph-container",
+      "own-annotations-recipe-channels-own-graph-container"
      ]
     },
     {
@@ -5558,6 +5677,10 @@
       "OwnRead.terms"
      ]
     }
+   ],
+   "deprecated_names": [
+    "own-annotations-nonexp-lafa-container",
+    "own-annotations-recipe-channels-lafa-container"
    ],
    "ladder_order": 20,
    "ladder_position": "1",
@@ -5733,10 +5856,18 @@
       "evalue",
       "bits"
      ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 2a run through the runtime image, named by their donors at cut 211 as the author chose on 2026-11-30: the members both reviewed and experimental, and the experimental members, each donating through the experimental evidence codes",
+     "names": [
+      "top-hit-211-reviewed-experimental-truth-container",
+      "top-hit-211-experimental-truth-container"
+     ]
     }
    ],
    "deprecated_names": [
-    "search-parity"
+    "search-parity",
+    "homology-top-hit-container"
    ],
    "ladder_order": 30,
    "ladder_position": "2a",
@@ -5910,6 +6041,21 @@
       "donors_for",
       "score_all"
      ]
+    },
+    {
+     "where": "PROTEA #1367, run_method, the parity gate and the predict paths (ADR-D70), accepted method codes of rung 2b's vote by bit score and identity run through the runtime image, named by their donors at cut 211 as the author chose on 2026-11-30: the donor pool's breadths through the experimental evidence codes or the five recipe channels, and every member through each channel",
+     "names": [
+      "bits-identity-211-experimental-truth-container",
+      "bits-identity-211-experimental-recipe-container",
+      "bits-identity-211-experimental-or-reviewed-recipe-container",
+      "bits-identity-211-plus-curated-inference-recipe-container",
+      "bits-identity-211-every-member-recipe-container",
+      "bits-identity-211-every-member-truth-container",
+      "bits-identity-211-every-member-curated-container",
+      "bits-identity-211-every-member-phylogenetic-container",
+      "bits-identity-211-every-member-orthology-container",
+      "bits-identity-211-every-member-reviewed-field-container"
+     ]
     }
    ],
    "deprecated_names": [
@@ -5919,7 +6065,8 @@
     "target_sequences_without_a_self_score",
     "unscored",
     "unscored_examples",
-    "HOMOLOGY_KIND"
+    "HOMOLOGY_KIND",
+    "homology-bits-identity-container"
    ],
    "ladder_order": 40,
    "ladder_position": "2b",

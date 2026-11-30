@@ -2,8 +2,8 @@
 
 The image is built from PROTEA's database-free modules, so its Dockerfile copies the
 import closure of the entry point inside ``protea/`` and nothing else, and that closure
-needs only the standard library (and torch, which the shared environment helper asks
-about the card when it is installed). The Dockerfile pins the torch poetry.lock pins,
+needs only the standard library, pyarrow (the bundles' parquet files) and torch (which
+the shared environment helper asks about the card when it is installed). The Dockerfile pins the torch poetry.lock pins,
 runs the verbs, and declares the revision it was built from; the release workflow
 passes it. ``deploy/method_runtime/build_image.sh`` is checked offline: its syntax and
 the calls it refuses before podman is reached.
@@ -43,10 +43,21 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
     assert _copied_protea_files() == files
 
 
+#: What the closure may need outside the standard library: torch, which the shared
+#: environment helper asks about the card when it is installed, and pyarrow, which reads
+#: the bundles' parquet files. The Dockerfile installs both.
+INSTALLED: frozenset[str] = frozenset({"__future__", "torch", "pyarrow"})
+
+
 def test_the_closure_needs_no_database() -> None:
     _, outside = closure((ENTRY_POINT,))
-    unexpected = outside - set(sys.stdlib_module_names) - {"__future__", "torch"}
+    unexpected = outside - set(sys.stdlib_module_names) - INSTALLED
     assert not unexpected, f"the image would need {sorted(unexpected)}"
+
+
+def test_the_image_installs_what_the_closure_needs() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    assert '"pyarrow>=14"' in text and '"torch==${TORCH_VERSION}+${TORCH_CUDA}"' in text
 
 
 def test_the_image_runs_the_verbs_and_declares_its_revision() -> None:

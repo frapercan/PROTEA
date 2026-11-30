@@ -23,6 +23,20 @@ CONTRACT_VERSION = 1
 #: line: what ``ingest_method_predictions`` reads.
 PREDICTION_COLUMNS: tuple[str, ...] = ("protein", "go_id", "aspect", "score")
 
+#: How many significant digits a score keeps in the prediction file of the platform form.
+SCORE_SIGNIFICANT_DIGITS = 9
+
+
+def score_text(value: float) -> str:
+    """A score as the prediction file writes it: nine significant digits, ``'%.9g'``.
+
+    ``predict`` writes every score this way, and ``check_method_parity`` compares two
+    sets in this spelling: written and read back, a score keeps it, since a double holds
+    fifteen significant digits.
+    """
+    return f"{float(value):.{SCORE_SIGNIFICANT_DIGITS}g}"
+
+
 #: The packages whose versions a bundle's ``MANIFEST.json`` records, when installed.
 RUNTIME_PACKAGES: tuple[str, ...] = (
     "protea-method",
@@ -53,6 +67,8 @@ __all__ = [
     "CONTRACT_VERSION",
     "PREDICTION_COLUMNS",
     "RUNTIME_PACKAGES",
+    "SCORE_SIGNIFICANT_DIGITS",
     "BundleRefused",
     "revision_seal",
+    "score_text",
 ]

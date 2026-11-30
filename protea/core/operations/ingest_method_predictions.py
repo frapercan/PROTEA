@@ -46,21 +46,30 @@ the operation:
 NULL is the only truthful value; the scorer drops the signal out of the
 average rather than reading a zero into it.
 
-WHAT IT DOES NOT CLOSE. ``prediction_set`` has no column naming the method,
-so two sets ingested here over the same window, population and ontology are
-indistinguishable to ``protea.core.method_seal``: ``assert_one_axis``
-computes ``differ`` over ``METHOD_IDENTITY_FIELDS``, none of which says
-method, and with nothing differing and no axis declared it returns ``()`` and
-lets the comparison pass as "the method stayed still". The provenance block
-this writes into ``meta`` is a record, not a gate -- ``_CLASSIFIED_META``
-rejects unknown meta keys by name, which is why it lands under one key the
-seal already tolerates rather than as eleven new ones. Naming the method in
-the seal is a separate, reviewed change.
+A METHOD RUN THROUGH THE RUNTIME IMAGE names its method instead of a
+configuration (``method_id``, ADR-D70): ``run_method`` enqueues this operation
+with the method whose bundle the image read, and the set it writes names it
+(``prediction_set.method_id``, no configuration), as a native writer's set does.
+Its receipt is the producer's record, which the seal reads as identity: the
+record the image wrote (naming the bundle's root, ``bundle_sha256``, and the
+``method_id``) with the digest of the image that ran it (``image_digest``),
+which ``run_method`` read on the node. The window the queries came from is the
+set's ``evaluation_set_id``, and how the platform ran the image (the job, the
+node, the image's tag and id, the stored files, the seconds) is ``method_run``
+in the set's ``source``. Only a method of runtime ``container`` is ingested this
+way: a native method writes its own sets.
+
+WHAT IT DOES NOT CLOSE. A set ingested under a configuration names no method,
+so two such sets over the same window, population and ontology are told apart
+by the seal only through their producer's record and their bytes
+(``producer``, ``predictions_sha256``). Naming the method is what a set ingested
+under a method does.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -89,6 +98,7 @@ from protea.infrastructure.orm.models.embedding.embedding_config import (
 )
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import Method
 
 #: The columns the file must declare, in order: the prediction file of the method
 #: runtime's platform form, which its ``predict`` verb writes. The fourth is redundant
@@ -131,13 +141,19 @@ class IngestMethodPredictionsPayload(ProteaPayload, frozen=True):
     #: ingested. A content-addressed key is verified anyway by the resolver.
     predictions_sha256: str | None = None
 
-    #: The three axes ``prediction_set`` pins, all NOT NULL with FK RESTRICT.
-    #: For a method they are traceability and not a recipe: the embedding
-    #: config names the model, the annotation set the corpus it saw at t0, and
-    #: the snapshot the ontology its terms are read in.
-    embedding_config_id: str
+    #: What produced the set, exactly one of the two: an ``ingested-method``
+    #: configuration (an external reference) or a method of runtime
+    #: ``container`` (``run_method``). Then the corpus it saw at t0 and the
+    #: snapshot its terms are read in, both NOT NULL with FK RESTRICT.
+    embedding_config_id: str | None = None
+    method_id: str | None = None
     annotation_set_id: str
     ontology_snapshot_id: str
+    #: The window the proteins asked about came from (a method's run on a window).
+    evaluation_set_id: str | None = None
+    #: How the platform ran the runtime image, given with ``method_id``
+    #: (``run_method``'s facts), kept in the set's ``source``.
+    method_run: dict[str, Any] | None = None
     query_set_id: str | None = None
     #: The proteins the producer was asked about, when they are a list rather
     #: than a query set (a window's targets): the set records their count and
@@ -167,12 +183,42 @@ class IngestMethodPredictionsPayload(ProteaPayload, frozen=True):
                 "give exactly one of predictions_uri (a store key) and "
                 "predictions_path (a local file)"
             )
+        if bool(self.embedding_config_id) == bool(self.method_id):
+            raise ValueError(
+                "name what produced the set once: an ingested-method configuration "
+                "(embedding_config_id) or a method run through the runtime image (method_id)"
+            )
+        if self.method_id:
+            self._refuse_an_incomplete_receipt()
+        elif self.method_run is not None:
+            raise ValueError(
+                "method_run is how the platform ran a method through the runtime image; a "
+                "configuration's set has none"
+            )
         if self.query_set_id and self.query_accessions:
             raise ValueError(
                 "give the population once: a query set or the list of accessions, "
                 "not both, or the set would declare two populations"
             )
         return self
+
+    def _refuse_an_incomplete_receipt(self) -> None:
+        """A method run through the image comes with its receipt, naming this method."""
+        record = self.method
+        missing = [k for k in ("image_digest", "bundle_sha256", "method_id") if not record.get(k)]
+        if missing or self.method_run is None:
+            raise ValueError(
+                "a method run through the runtime image is ingested with its receipt: the "
+                "record names image_digest, bundle_sha256 and method_id, and method_run says "
+                f"how it ran (missing {missing or ['method_run']})"
+            )
+        if not re.fullmatch(r"[0-9a-f]{64}", str(record["bundle_sha256"])):
+            raise ValueError(f"bundle_sha256 {record['bundle_sha256']!r} is not a sha256")
+        if str(record["method_id"]) != str(self.method_id):
+            raise ValueError(
+                f"the record names method {record['method_id']}, and the set is ingested "
+                f"under {self.method_id}"
+            )
 
     @field_validator("method")
     @classmethod
@@ -296,18 +342,35 @@ def _read_rows(
 
 
 def _set_description(
-    method: dict[str, Any], digest: str, corpus_id: uuid.UUID, snapshot_id: uuid.UUID
+    method: dict[str, Any],
+    digest: str,
+    corpus_id: uuid.UUID,
+    snapshot_id: uuid.UUID,
+    p: IngestMethodPredictionsPayload | None = None,
 ) -> str:
     """What the set's page shows people: the method by its name.
 
     Never the producer's record printed as a dict; that record stays in ``meta``,
-    where the seal reads it as identity.
+    where the seal reads it as identity. A method run through the runtime image is
+    named with the bundle and the image it ran.
     """
     named = f"method {method['name']}" if method.get("name") else "an unnamed method"
+    ran = ""
+    if p is not None and p.method_id:
+        root, image = str(method["bundle_sha256"]), method["image_digest"]
+        ran = f" run from its bundle {root[:12]} by the image {image},"
     return (
-        f"The predictions of {named}, ingested from a file hashing to {digest[:12]}, "
+        f"The predictions of {named},{ran} ingested from a file hashing to {digest[:12]}, "
         f"against annotation set {corpus_id} on ontology snapshot {snapshot_id}."
     )
+
+
+def _under_a_method(p: IngestMethodPredictionsPayload, method: Method | None) -> dict[str, Any]:
+    """The meta keys of a set ingested under a method: its short name and its window."""
+    if method is None:
+        return {}
+    window = {"evaluation_set_id": p.evaluation_set_id} if p.evaluation_set_id else {}
+    return {"method": method.short_name, **window}
 
 
 class IngestMethodPredictionsOperation:
@@ -327,7 +390,7 @@ class IngestMethodPredictionsOperation:
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = IngestMethodPredictionsPayload.model_validate(contract_payload(payload))
-        config, corpus, snapshot = self._resolve(session, p)
+        config, method, corpus, snapshot = self._resolve(session, p)
         path = resolve_encoder_artifact(p.predictions_path, p.predictions_uri)
         digest = self._verify(path, p.predictions_sha256, emit)
 
@@ -339,12 +402,13 @@ class IngestMethodPredictionsOperation:
         session.add(
             PredictionSet(
                 id=set_id,
-                embedding_config_id=config.id,
+                embedding_config_id=config.id if config is not None else None,
+                method_id=method.id if method is not None else None,
                 annotation_set_id=corpus.id,
                 ontology_snapshot_id=snapshot.id,
                 query_set_id=uuid.UUID(p.query_set_id) if p.query_set_id else None,
                 limit_per_entry=p.limit_per_entry or counters.max_terms_per_protein,
-                description=_set_description(p.method, digest, corpus.id, snapshot.id),
+                description=_set_description(p.method, digest, corpus.id, snapshot.id, p),
                 job_id=job_id_from_payload(payload),
                 producer_git_sha=code_revision(),
                 meta={
@@ -369,32 +433,48 @@ class IngestMethodPredictionsOperation:
                         "rows": counters.rows,
                         "unknown_terms": counters.unknown_terms,
                         "aspect_disagreements": counters.aspect_disagreements,
+                        **({"method_run": p.method_run} if p.method_run else {}),
                     },
+                    **_under_a_method(p, method),
                 },
             )
         )
         # Flushed before the rows: go_prediction.prediction_set_id is a
         # foreign key, so the parent has to exist for the first chunk.
         session.flush()
-        rows = _read_rows(path, terms, set_id, str(p.method["name"]).strip())
+        name = method.short_name if method is not None else str(p.method["name"]).strip()
+        rows = _read_rows(path, terms, set_id, name)
         inserted = self._insert(session, rows, p.chunk_size)
         return self._report(p, counters, inserted, set_id, digest, emit)
 
     @staticmethod
     def _resolve(
         session: Session, p: IngestMethodPredictionsPayload
-    ) -> tuple[EmbeddingConfig, AnnotationSet, OntologySnapshot]:
-        """The three rows the set points at, or a refusal naming the missing one."""
+    ) -> tuple[EmbeddingConfig | None, Method | None, AnnotationSet, OntologySnapshot]:
+        """The rows the set points at, or a refusal naming the missing one."""
         found = []
+        producer = (
+            (Method, p.method_id) if p.method_id else (EmbeddingConfig, p.embedding_config_id)
+        )
         for model, raw in (
-            (EmbeddingConfig, p.embedding_config_id),
+            producer,
             (AnnotationSet, p.annotation_set_id),
             (OntologySnapshot, p.ontology_snapshot_id),
         ):
-            row = session.get(model, uuid.UUID(raw))
+            row = session.get(model, uuid.UUID(str(raw)))
             if row is None:
                 raise ValueError(f"{model.__name__} {raw} not found")
             found.append(row)
+        if p.method_id:
+            method = found[0]
+            # A native method writes its own sets; only a method the runtime image
+            # applies enters through a file, with the receipt of the image that ran it.
+            if method.runtime != "container":
+                raise ValueError(
+                    f"method {method.short_name} runs {method.runtime}: its sets are written by "
+                    "its own operation, and only a method of runtime container is ingested here"
+                )
+            return None, method, found[1], found[2]
         config = found[0]
         # The backend tag has to be the one this operation writes under, and
         # the refusal is what makes it mean anything: ``_evaluation_leakage``
@@ -409,7 +489,7 @@ class IngestMethodPredictionsOperation:
                 "which is what tells the leakage guard this arm was fitted and "
                 "owes a cut"
             )
-        return config, found[1], found[2]
+        return config, None, found[1], found[2]
 
     @staticmethod
     def _verify(path: str, expected: str | None, emit: EmitFn) -> str:

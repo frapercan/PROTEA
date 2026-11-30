@@ -45,7 +45,7 @@ from tests.helpers.cut_photos import make_job
 from tests.helpers.native_methods import World, make_world
 
 _TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
-CODE = "term-frequency-lafa-direct-container"
+CODE = "term-frequency-direct-reviewed-experimental-container"
 TABLE = "term-frequency.parquet"
 
 
