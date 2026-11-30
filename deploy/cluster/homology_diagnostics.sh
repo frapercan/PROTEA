@@ -4,9 +4,10 @@
 # the photos already on the cluster (each window's targets, by the sequence md5s TARGETS
 # lists, and the level-1 pool of the photo of the cut that opens the window, as the
 # platform's level-1 declaration chooses it), two MMseqs2 searches per cut at the homology
-# tables' scoring (MMseqs2's defaults, and -e 10 --max-seqs 500), and the report,
-# diagnostics.json. Nothing is downloaded and nothing is loaded: the report is kept in the
-# ladder's verification record. The only data sent are the targets' md5 lists.
+# tables' scoring (mmseqs2-defaults, MMseqs2's defaults as the tables ran, and
+# blast-like-breadth, -e 10 --max-seqs 500), and the report, diagnostics.json. Nothing is
+# downloaded and nothing is loaded: the report is kept in the ladder's verification record.
+# The only data sent are the targets' md5 lists.
 #
 # MMSEQS is the static MMseqs2 binary the tables ran, and it must hash to MMSEQS_SHA256
 # before it runs. TARGETS holds <cut>.md5 for the cut of each photo, one sequence md5 per

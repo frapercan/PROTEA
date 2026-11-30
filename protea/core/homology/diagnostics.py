@@ -2,12 +2,12 @@
 
 Each toy window's targets are searched against the level-1 pool of the photo of the cut
 that opens the window, twice, at the homology tables' scoring: with MMseqs2's defaults, as
-the tables ran (``defaults``: an e-value of 1e-3 and at most 300 prefilter candidates per
-query, which over a whole photo can crowd a narrow pool's donors out), and with ``-e 10
---max-seqs 500``, the BLAST-like settings of a literal baseline (``search-parity``).
-Nothing is loaded: the report is kept in the ladder's verification record. Three passes
-over photos already on the cluster, with no database and nothing sent but the targets'
-md5 lists:
+the tables ran (``mmseqs2-defaults``: an e-value of 1e-3 and at most 300 prefilter
+candidates per query, which over a whole photo can crowd a narrow pool's donors out), and
+with ``-e 10 --max-seqs 500``, the BLAST-like breadth of a literal baseline
+(``blast-like-breadth``). Nothing is loaded: the report is kept in the ladder's
+verification record. Three passes over photos already on the cluster, with no database
+and nothing sent but the targets' md5 lists:
 
 ``prepare`` reads each photo, checked against its manifest
 (:func:`protea.core.homology.build.checked_photo`), and its window's targets: the
@@ -82,8 +82,8 @@ REPORT = "diagnostics.json"
 OUTPUTS: tuple[str, ...] = ("hits.parquet",)
 #: The two settings, by the options each adds to the homology tables' search.
 SETTINGS: dict[str, tuple[str, ...]] = {
-    "defaults": (),
-    "search-parity": ("-e", "10", "--max-seqs", "500"),
+    "mmseqs2-defaults": (),
+    "blast-like-breadth": ("-e", "10", "--max-seqs", "500"),
 }
 #: The breadth level whose members are the pool (``BREADTH_LEVELS``, the ladder's level 1).
 POOL_BREADTH = "experimental"

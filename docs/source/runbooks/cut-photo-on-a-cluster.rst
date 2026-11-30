@@ -205,10 +205,10 @@ The literature ladder's toy (ADR-D67) asks whether a pool-restricted search find
 the homology tables hold: each toy window's targets are searched against the level-1 pool
 of the photo of the cut that opens the window (the members entered by truth, as the
 platform's level-1 declaration chooses them), with MMseqs2's defaults as the tables ran
-(``defaults``) and with ``-e 10 --max-seqs 500``, BLAST-like settings
-(``search-parity``): eight searches for the four toy windows, in one CPU job. The photos
-are already on the cluster; the only data sent are the targets' md5 lists, and nothing is
-loaded.
+(``mmseqs2-defaults``) and with ``-e 10 --max-seqs 500``, a BLAST-like breadth
+(``blast-like-breadth``): eight searches for the four toy windows, in one CPU job. The
+photos are already on the cluster; the only data sent are the targets' md5 lists, and
+nothing is loaded.
 
 1. **Send the targets' md5 lists** into one folder on the cluster, one file per window
    named by the cut that opens it (``<cut>.md5``), one sequence md5 per line, each send

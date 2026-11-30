@@ -103,7 +103,7 @@ MEMBERS = (
     ("N40001", "MKTAYIAKQRS", False, False, False, True),
 )
 #: The window's targets, by accession: P10001 is itself a level-1 member, P20001 hits nothing,
-#: P20003 hits only under search-parity, and N40001's closest pool sequence is P10001's.
+#: P20003 hits only under blast-like-breadth, and N40001's closest pool sequence is P10001's.
 TARGETS = ("P10001", "P20001", "P20002", "P20003", "N40001")
 
 
@@ -330,22 +330,23 @@ def _searched(tmp_path: Path, photos: list[Path], mmseqs: Path) -> Path:
     return out
 
 
-def test_the_defaults_search_is_the_homology_tables_search(tmp_path: Path) -> None:
+def test_the_mmseqs2_defaults_search_is_the_homology_tables_search(tmp_path: Path) -> None:
     run = {"threads": 16, "split_memory_limit": "22937M"}
     folder, tmp = tmp_path / "160", tmp_path / "tmp"
     table = build.mmseqs_command(Path("mmseqs"), folder, tmp, 16, "22937M")
-    defaults = diagnostics.search_command(Path("mmseqs"), folder, "defaults", tmp, run)
-    parity = diagnostics.search_command(Path("mmseqs"), folder, "search-parity", tmp, run)
+    defaults = diagnostics.search_command(Path("mmseqs"), folder, "mmseqs2-defaults", tmp, run)
+    breadth = diagnostics.search_command(Path("mmseqs"), folder, "blast-like-breadth", tmp, run)
     # The same call, options and resources; only the files and the added nident column differ.
     assert defaults[:2] == table[:2] == ["mmseqs", "easy-search"]
     assert defaults[6:] == [*table[6:9], f"{table[9]},nident", *table[10:]]
-    # Each setting writes into its own folder; search-parity adds its two options, nothing else.
-    assert [Path(command[4]).parent.name for command in (defaults, parity)] == [
-        "defaults",
-        "search-parity",
+    # Each setting writes into its own folder; blast-like-breadth adds its two options, nothing
+    # else.
+    assert [Path(command[4]).parent.name for command in (defaults, breadth)] == [
+        "mmseqs2-defaults",
+        "blast-like-breadth",
     ]
-    assert parity[:4] == defaults[:4] and parity[5:10] == defaults[5:10]
-    assert parity[10:] == ["-e", "10", "--max-seqs", "500", *defaults[10:]]
+    assert breadth[:4] == defaults[:4] and breadth[5:10] == defaults[5:10]
+    assert breadth[10:] == ["-e", "10", "--max-seqs", "500", *defaults[10:]]
 
 
 def test_each_search_writes_its_hits_in_the_homology_tables_spelling(
@@ -467,8 +468,8 @@ def test_the_report_holds_what_the_specification_asks_for(
     assert report["status"] == "complete" and report["revision"] == "code-revision"
     assert report["mmseqs"] == {"version": "18.8cc5c", "binary_sha256": _sha256(mmseqs)}
     assert report["settings"] == {
-        "defaults": [],
-        "search-parity": ["-e", "10", "--max-seqs", "500"],
+        "mmseqs2-defaults": [],
+        "blast-like-breadth": ["-e", "10", "--max-seqs", "500"],
     }
     assert report["refusals"] == {"missing_outputs": [], "search_ran": True}
     names = {f"{c}/{s}/hits.parquet" for c in ("160", "177") for s in diagnostics.SETTINGS}
@@ -494,7 +495,7 @@ def test_the_report_holds_what_the_specification_asks_for(
         "md5_list_sha256",
         "fasta_sha256",
     }
-    defaults, parity = cut["searches"]["defaults"], cut["searches"]["search-parity"]
+    defaults, breadth = cut["searches"]["mmseqs2-defaults"], cut["searches"]["blast-like-breadth"]
     assert set(defaults) == {
         "command",
         "seconds",
@@ -507,7 +508,7 @@ def test_the_report_holds_what_the_specification_asks_for(
     assert defaults["command"][:2] == ["mmseqs", "easy-search"]
     # Of five targets, three hit the pool at 1e-3 (2, 3 and 3 hits) and a fourth at 10.
     assert (defaults["targets_with_hits"], defaults["hits"]) == (3, 8)
-    assert (parity["targets_with_hits"], parity["hits"]) == (4, 11)
+    assert (breadth["targets_with_hits"], breadth["hits"]) == (4, 11)
     assert defaults["hits_per_target"] == {
         "min": 0,
         "p10": 0,
@@ -533,14 +534,14 @@ def test_the_report_holds_what_the_specification_asks_for(
 def test_a_crowded_prefilter_shows_as_a_top_hit_that_differs(
     tmp_path: Path, photos: list[Path], mmseqs: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # With one prefilter candidate at the defaults, N40001 sees P10003's sequence, while
-    # search-parity also sees P10001's, its own but for one residue.
+    # With one prefilter candidate at mmseqs2-defaults, N40001 sees P10003's sequence, while
+    # blast-like-breadth also sees P10001's, its own but for one residue.
     monkeypatch.setenv("FAKE_DEFAULT_MAX_SEQS", "1")
     out = _searched(tmp_path, photos, mmseqs)
     cut = diagnostics.report_pass(out, "code-revision")["cuts"]["160"]
     assert cut["targets_with_hits_in_both_settings"] == 3
     assert cut["targets_whose_top_hit_differs"] == 1
-    assert cut["searches"]["defaults"]["self_hits_dropped"] == 0
+    assert cut["searches"]["mmseqs2-defaults"]["self_hits_dropped"] == 0
 
 
 def test_a_report_without_its_searches_is_refused(tmp_path: Path, photos: list[Path]) -> None:
