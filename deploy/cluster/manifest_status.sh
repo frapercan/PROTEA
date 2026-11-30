@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Sourced, never run: the outcome of a pass that writes a manifest, in one word. The jobs that
 # read a manifest's status (cut_photo_build.sh, cut_photo_truth.sh, homology_build.sh,
-# homology_self_scores.sh, segment_families.sh, embedding_bank.sh, lexicon_bank.sh and
-# own_encoder_bank.sh) source this file from their CODE_DIR before their first pass, as
+# homology_diagnostics.sh, homology_self_scores.sh, segment_families.sh, embedding_bank.sh,
+# lexicon_bank.sh and own_encoder_bank.sh) source this file from their CODE_DIR before their first pass, as
 # send_builder_code.sh ships it beside them; it runs their PY.
 #
 #   manifest_status EXIT MANIFEST

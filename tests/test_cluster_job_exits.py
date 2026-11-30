@@ -708,6 +708,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "cut_photo_truth.sh",
         "embedding_bank.sh",
         "homology_build.sh",
+        "homology_diagnostics.sh",
         "homology_self_scores.sh",
         "lexicon_bank.sh",
         "own_encoder_bank.sh",
