@@ -138,9 +138,13 @@ def canonical_line(row: Row) -> str:
     return f"{protein}\t{go_id}\t{aspect}\t{score_text(score)}\n"
 
 
-def _keyed(rows: Iterable[Row], proteins: Collection[str] | None) -> tuple[dict, list[str]]:
+#: A side's rows by (protein, GO id).
+Keyed = dict[tuple[str, str], Row]
+
+
+def _keyed(rows: Iterable[Row], proteins: Collection[str] | None) -> tuple[Keyed, list[str]]:
     """The rows by (protein, GO id), and the pairs given more than once."""
-    keyed: dict[tuple[str, str], Row] = {}
+    keyed: Keyed = {}
     repeated: list[str] = []
     for row in rows:
         if proteins is not None and row[0] not in proteins:
@@ -201,16 +205,16 @@ def _receipt(image: ParitySide) -> list[ParityDifference]:
     return found
 
 
-def _rows(native: dict, image: dict) -> list[ParityDifference]:
+def _rows(native: Keyed, image: Keyed) -> list[ParityDifference]:
     found: list[ParityDifference] = []
     for key in sorted(native.keys() | image.keys()):
         about = f"{key[0]} {key[1]}"
         mine, theirs = native.get(key), image.get(key)
-        if theirs is None:
-            found.append(ParityDifference("only_in_native", about, canonical_line(mine), None))
-        elif mine is None:
+        if mine is None and theirs is not None:
             found.append(ParityDifference("only_in_image", about, None, canonical_line(theirs)))
-        else:
+        elif theirs is None and mine is not None:
+            found.append(ParityDifference("only_in_native", about, canonical_line(mine), None))
+        elif mine is not None and theirs is not None:
             if mine[2] != theirs[2]:
                 found.append(ParityDifference("aspect", about, mine[2], theirs[2]))
             if score_text(mine[3]) != score_text(theirs[3]):
