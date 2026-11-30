@@ -234,11 +234,14 @@ def test_a_missing_ontology_is_refused(layout: Layout) -> None:
     assert layout.run().returncode == 67
 
 
-def test_a_missing_backbone_cache_is_refused(layout: Layout) -> None:
-    """Guide style, because the cache guard sits after the output block."""
+def test_an_empty_backbone_cache_still_reaches_the_driver(layout: Layout) -> None:
+    """The image does not carry the backbone; the driver fetches it into the cache and
+    checks it by sha256 (exit codes 70 and 71, tests/test_lafa_sparse_knn_backbone.py),
+    so the entrypoint no longer refuses an empty cache itself."""
     (layout.hf / "hub").rmdir()
     result = layout.run("--output_file", layout.mounted_arg())
-    assert result.returncode == 70, (result.returncode, result.stderr)
+    assert result.returncode == 0, (result.returncode, result.stderr)
+    assert "apps.lafa_sparse_knn.sparse_driver" in layout.handoff()
 
 
 def test_help_answers_with_nothing_mounted(layout: Layout) -> None:

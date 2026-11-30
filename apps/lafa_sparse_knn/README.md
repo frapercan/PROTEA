@@ -40,10 +40,17 @@ docker run --rm \
     -v /path/to/bundle:/bundle:ro \
     -v $PWD/queries.fasta:/input/queries.fasta:ro \
     -v $PWD/go-basic.obo:/input/go-basic.obo:ro \
-    -v $HOME/.cache/huggingface:/hf-cache \
+    -v $HOME/.cache/protea-sparse-knn:/hf-cache \
     -v $PWD/out:/output \
     protea-sparse-knn:latest
 ```
+
+The image does not carry the backbone's weights: Ankh base is licensed
+CC BY-NC-SA 4.0. The first run fetches it from its official repository at
+a pinned commit into the mounted cache and every run checks each file
+against its pinned sha256, so keep the cache mounted between runs. Results
+derived from Ankh are for non-commercial research (`METHOD_CARD.md`,
+section Licence).
 
 Arguments are forwarded to the driver, so `--k`, `--max_bpo`, `--max_mfo`,
 `--max_cco`, `--score`, `--blend`, `--batch_size` and `--device` can be
