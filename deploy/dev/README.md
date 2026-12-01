@@ -75,8 +75,10 @@ production uses, told the dev ports through `PROTEA_WAIT_ENDPOINTS`.
   drop-in): the first pass of the exact neighbour search runs on the card,
   takes it only when it needs less than half of the free memory, releases it
   before returning, and otherwise runs on the CPU with the same neighbours. Do
-  not enable `protea.embeddings.batch`, `protea.methods` or the
-  residue-encoding queues for dev until the author decides who owns the card. Hidden is not refused: with no card in sight
+  not enable `protea.embeddings.batch` or the residue-encoding queues for dev
+  until the author decides who owns the card. `protea.methods` is enabled on
+  dev on the processors only (the author, 2026-12-01): its unit hides the card,
+  and every method the image declares today runs on the processor. Hidden is not refused: with no card in sight
   `compute_embeddings` runs on the processors with only a warning event.
   And `protea.methods` launches containers that request the device
   directly, so the empty variable does not cover it.
