@@ -22,6 +22,11 @@ answers now differ precisely when something is wrong.
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
+import pytest
+
 import protea.core.code_revision as cr
 
 
@@ -90,15 +95,69 @@ def test_the_startup_line_carries_the_revision() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parents[1] / "scripts/worker.py"
-    text_ = src.read_text()
-    at = text_.index('"Worker started.')
-    line = text_[at - 400 : at + 400]
-    assert "revision=%s" in line
-    # And it must say so when the tree has moved away from what it loaded,
-    # because that is the only moment the difference matters.
-    assert "TREE_HAS_MOVED_TO" in line
-    assert "code_revision()" in line and "tree_revision_now()" in line
+    import scripts.worker as worker_script
+
+    assert worker_script._revision_words() == f"revision={cr.code_revision()}"
+    src = (Path(__file__).resolve().parents[1] / "scripts/worker.py").read_text()
+    at = src.index('"Worker started.')
+    assert "_revision_words()" in src[at : at + 120]
+
+
+def test_the_words_say_when_the_tree_has_moved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """And it must say so when the tree has moved away from what it loaded,
+    because that is the only moment the difference matters."""
+    import scripts.worker as worker_script
+
+    monkeypatch.setattr(cr, "resolve_protea_git_sha", lambda: "f" * 40)
+    assert worker_script._revision_words() == (
+        f"revision={cr.code_revision()} TREE_HAS_MOVED_TO={cr.tree_revision_now()}"
+    )
+
+
+class _StoppedReaper:
+    """A reaper that returns at once, so the startup line is all that runs."""
+
+    def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+        pass
+
+    def run(self, interval_seconds: int = 60) -> None:
+        return None
+
+
+def test_the_reapers_startup_line_names_its_revision(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The reaper is no consumer, and its line names what it loaded all the same.
+
+    The deploy checks waited for a revision on every worker's line, and the
+    reaper's named none, so a check had to take its bare start line on trust.
+    """
+    import sys
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    import scripts.worker as worker_script
+    from protea.infrastructure.settings import Settings
+
+    monkeypatch.setattr("protea.infrastructure.logging.configure_logging", lambda **_kw: None)
+    monkeypatch.setattr("protea.infrastructure.telemetry.configure_telemetry", lambda **_kw: None)
+    settings = Settings(
+        db_url="postgresql+psycopg://protea:pw@127.0.0.1:1/protea",
+        amqp_url="amqp://protea:pw@127.0.0.1:1/",
+        artifacts_dir=Path("unused"),
+    )
+    monkeypatch.setattr(worker_script, "load_settings", lambda _root: settings)
+    monkeypatch.setattr(worker_script, "build_session_factory", lambda _url: MagicMock())
+    monkeypatch.setattr(worker_script, "build_operation_registry", MagicMock)
+    monkeypatch.setattr(worker_script, "StaleJobReaper", _StoppedReaper)
+    monkeypatch.setattr(sys, "argv", ["worker.py", "--queue", "reaper"])
+    with caplog.at_level(logging.INFO):
+        worker_script.main()
+    started = [r.getMessage() for r in caplog.records if "reaper started" in r.getMessage()]
+    assert len(started) == 1
+    assert started[0].startswith(
+        f"Stale job reaper started. revision={cr.code_revision()} timeout="
+    )
 
 
 def test_the_startup_line_comes_before_the_taxonomy_warmup() -> None:
