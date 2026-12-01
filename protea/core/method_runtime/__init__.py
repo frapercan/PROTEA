@@ -12,8 +12,8 @@ and applied by the runtime image of the revision the platform runs,
 - ``predict``: runs a method from its verified bundle on a query FASTA and writes the
   platform form, a TSV and the record of the run (:mod:`.verbs`). Each declared
   method's predict path reads its bundle and calls the one apply its native operation
-  calls: :mod:`.term_frequency` (rung 0), :mod:`.own_annotations` (rung 1) and
-  :mod:`.homology_transfer` (rungs 2a and 2b).
+  calls: :mod:`.term_frequency` (rung 0), :mod:`.own_annotations` (rung 1),
+  :mod:`.homology_transfer` (rungs 2a and 2b) and :mod:`.count_map` (rung 12a).
 
 ``check_method_parity`` (:mod:`.parity`) holds a method's image-run set equal to the
 native set it reproduces, row by row in the contract's spelling, before any reading
@@ -28,11 +28,13 @@ method with the role ``bundle``.
 This package imports nothing from the platform's database side, so the image holds it
 and nothing that needs a database: the closure of ``python -m
 protea.core.method_runtime`` is the standard library, pyarrow (which the image installs,
-for the bundles' parquet files), the two helpers it shares with the cluster's file
-stages (``protea.core.file_stage``, ``protea.core.code_revision``), the homology
-transfer's pure core (``protea.core.homology.transfer``) and the joins that refuse a
-repeated key (``protea.core.row_alignment``). The documentation of the
-contract is ``docs/source/architecture/method-interface.rst``.
+for the bundles' parquet files), numpy and scipy (for the count map's reading), the two
+helpers it shares with the cluster's file stages (``protea.core.file_stage``,
+``protea.core.code_revision``), the homology transfer's pure core
+(``protea.core.homology.transfer``), the count map's reading
+(``protea.core.count_map.reading``) and the joins that refuse a repeated key
+(``protea.core.row_alignment``). The documentation of the contract is
+``docs/source/architecture/method-interface.rst``.
 """
 
 from protea.core.method_runtime.bundle import (

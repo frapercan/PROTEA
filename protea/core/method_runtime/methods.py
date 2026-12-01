@@ -29,6 +29,16 @@ shares keeps the native code plus ``-container``: every native code says what it
 is (the author, 2026-11-30; the codes it replaced are in :mod:`protea.core.earlier_names`).
 :func:`image_declaration` finds the image-run method of a native code and its donors.
 
+A COUNT MAP KEEPS ITS UNITS, ITS LEXICON AND ITS FRAME IN THE CODE. A native count map's
+code names its units, its lexicon, the frame its window states t0 in, what a reading
+leaves out and the depth (``count-map-<units>-<lexicon>-<frame>-accession-grid``), and
+with ``-container`` the longest of them would not fit the 64 characters a compartment's
+key gives a code. Its image-run code keeps what tells one map from another at a cut,
+``count-map-<units>-<lexicon>-own-graph-container``, and its declaration names the
+native code it reproduces, whose reading (the exclusion and the depth) the bundle's
+``reading.json`` states and the predict path checks. A second reading of one map at one
+cut through the image would need a code of its own.
+
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
@@ -36,14 +46,15 @@ aspect and the score. Each query's rows depend on that query alone. Each method'
 predict path reads its bundle's files and calls the one apply its native operation
 calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
 annotations (:mod:`.own_annotations`), and the homology transfer's votes
-(:mod:`.homology_transfer`).
+(:mod:`.homology_transfer`); and the reading of a count map
+(:mod:`.count_map`, route step B3).
 
 THE RESOURCES a method declares are what ``run_method`` gives its container: the
 device, the memory ceiling, and on the card the free memory it waits for. They are
 ceilings set per method, to be replaced by the peaks a run measures.
 
 Standard library only, but for the predict paths' parquet files (pyarrow, which the
-image installs).
+image installs) and the count map's reading (numpy and scipy, which it installs too).
 """
 
 from __future__ import annotations
@@ -55,7 +66,12 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
-from protea.core.method_runtime import homology_transfer, own_annotations, term_frequency
+from protea.core.method_runtime import (
+    count_map,
+    homology_transfer,
+    own_annotations,
+    term_frequency,
+)
 from protea.core.method_runtime.contract import BundleRefused
 
 #: One row of a prediction: the protein, the GO id, its aspect and the score.
@@ -196,6 +212,52 @@ _TRANSFER_INPUTS = (
 )
 
 
+#: Rung 12a's bundle: what the native count map reads at the cut, for the photo's members.
+_COUNT_MAP_INPUTS = (
+    DeclaredInput(
+        path=count_map.MAP_FILE,
+        about=(
+            "The count map the native run fitted on the donors alone and registered as "
+            "count_map weights, unchanged: per aspect its columns, K (units x terms), N per "
+            "unit, the base rates and the strength m."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.READING_FILE,
+        about=(
+            "How the map is read: its units (themes, or the families of one scope), what a "
+            "query's reading leaves out (the donors of its accession, or of its sequence), the "
+            "depth (top, or null at the grid floor), and the native method code it reproduces."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.UNITS_FILE,
+        about=(
+            "Every sequence the bundle holds, by md5, with its units, sorted: the lexicon's "
+            "themes of its segments or the families of its cores in the scope, as the photo's "
+            "lexicon bank or segment families give them. The sequences of the photo's truth and "
+            "superset members and of the targets of the window the bundle was built for; a "
+            "query whose sequence is not here receives no row."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.DONORS_FILE,
+        about=(
+            "Every donor (a truth member with a sequence) with its state at t0, one row per "
+            "term that is a column of the map: md5, accession, GO id and aspect. What a query's "
+            "reading leaves out when the query is a donor, or shares a donor's sequence."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.DENIALS_FILE,
+        about=(
+            "Every protein's denied terms at t0 (its NOT terms and their descendants) that are "
+            "columns of the map: accession, GO id and aspect."
+        ),
+    ),
+)
+
+
 def _term_frequency(native_code: str) -> MethodDeclaration:
     """Rung 0 through the image: the native variant's count table, the same vector per query."""
     return MethodDeclaration(
@@ -242,6 +304,25 @@ def _homology_transfer(
         memory_gb=8,
         native_code=native_code,
         donors=donors,
+    )
+
+
+def _count_map(native_code: str, named: str) -> MethodDeclaration:
+    """Rung 12a through the image: the native run's map, read for the photo's members.
+
+    ``named`` keeps the units, the lexicon and the frame of the native code (the module
+    docstring); the declaration names the native code, whose exclusion and depth the
+    bundle's reading states.
+    """
+    return MethodDeclaration(
+        code=f"{named}-container",
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=_COUNT_MAP_INPUTS,
+        predict=partial(count_map.predict, native_code=native_code),
+        memory_gb=16,
+        native_code=native_code,
     )
 
 
@@ -293,8 +374,9 @@ _TOP_HIT = "homology-top-hit"
 _S2 = "homology-bits-identity"
 
 #: Every method this revision's runtime declares, by code: the native arms of rungs 0,
-#: 1, 2a and 2b that the toy windows of the ladder read, each through the image. The arms
-#: of the top hit and of S2 differ in their donors, so each is named by what they are.
+#: 1, 2a and 2b and the count maps of rung 12a that the toy windows of the ladder read,
+#: each through the image. The arms of the top hit and of S2 differ in their donors, so
+#: each is named by what they are.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -320,6 +402,16 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
+            # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
+            # at the grid floor on windows of the own-graph frame.
+            _count_map(
+                "count-map-themes-lexico-93k-own-graph-accession-grid",
+                "count-map-themes-lexico-93k-own-graph",
+            ),
+            _count_map(
+                "count-map-families-permissive-lexico-93k-own-graph-accession-grid",
+                "count-map-families-permissive-lexico-93k-own-graph",
+            ),
         )
     }
 )

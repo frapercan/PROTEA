@@ -344,11 +344,13 @@ way each stores its scores.
 What this revision declares
 ---------------------------
 
-The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b that the
-ladder's toy windows read, each through the image, with a predict path that reads its
-bundle and calls the one apply its native operation calls. The bundle of an unfitted
-transfer holds what its native operation read at the cut for the targets of the window
-it was built for, so it answers those proteins.
+The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b and the
+count maps of rung 12a that the ladder's toy windows read, each through the image, with a
+predict path that reads its bundle and calls the one apply its native operation calls.
+The bundle of an unfitted transfer holds what its native operation read at the cut for
+the targets of the window it was built for, so it answers those proteins; a count map's
+bundle holds what its native operation reads at the cut for the photo's truth and
+superset members besides, so it answers any of them, whichever window it was built for.
 
 .. list-table::
    :header-rows: 1
@@ -388,6 +390,20 @@ it was built for, so it answers those proteins.
        its residues and the transfer scored by ``score_all``
        (:mod:`protea.core.homology.transfer`); a query whose sequence the bundle does
        not hold receives no row.
+   * - ``count-map-themes-lexico-93k-own-graph-container``,
+       ``count-map-families-permissive-lexico-93k-own-graph-container`` (rung 12a)
+     - ``count-map.npz`` (the map the native run fitted and registered as ``count_map``
+       weights, unchanged), ``reading.json`` (the units, what a reading leaves out, the
+       depth, and the native code it reproduces), ``units.parquet`` (each held sequence's
+       units: the lexicon's themes, or the families of the scope), ``donors.parquet``
+       (each donor's state at t0 within the map's columns) and ``denials.parquet`` (each
+       protein's denied terms at t0 within them).
+     - :mod:`protea.core.method_runtime.count_map`: a query's units are its sequence's (the
+       md5 of its residues), its exclusion and its denials its accession's, read by
+       :func:`~protea.core.count_map.reading.read` over the targets
+       :func:`~protea.core.count_map.reading.target_view` builds, as ``run_count_map``
+       reads them; a query with no residues is read from the prior alone, and one whose
+       sequence the bundle does not hold receives no row.
 
 **The donors go in the code.** A native homology transfer keeps its donors in its set's
 receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
@@ -413,6 +429,16 @@ rows of the reviewed experimental members), ``own-annotations-nonexp-own-graph-c
 and ``own-annotations-recipe-channels-own-graph-container`` (a target's own annotations
 stated as the ``own_graph`` truth profile states an end: named and closed under the cut's
 own ontology, each NOT term and everything under it removed first).
+
+**A count map keeps its units, its lexicon and its frame in the code.** A native count
+map's code names its units, its lexicon, the frame its window states t0 in, what a
+reading leaves out and the depth (``count-map-<units>-<lexicon>-<frame>-accession-grid``),
+and with ``-container`` the longest of them would not fit the 64 characters a
+compartment's key gives a code. Its image-run code keeps what tells one map from another
+at a cut, ``count-map-<units>-<lexicon>-own-graph-container``, and its declaration names
+the native code it reproduces, whose exclusion and depth the bundle's ``reading.json``
+states and the predict path checks. A second reading of one map at one cut (another
+exclusion or depth) through the image would need a code of its own.
 
 A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
 the native operation read for the set through the same functions and returns the
@@ -441,7 +467,7 @@ name). A bundle for rung 0 at a window, from the native set's evidence artifact:
    }
 
 The runtime image's closure needs, outside the standard library, pyarrow for these
-parquet files, which the image installs.
+parquet files, and numpy and scipy for the count map's reading, which the image installs.
 
 The interface's schemas live in PROTEA for now; they move into protea-contracts
 2.0.0 within the chain of its feature contract (work package WP-20).

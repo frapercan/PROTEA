@@ -44,9 +44,10 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
 
 
 #: What the closure may need outside the standard library: torch, which the shared
-#: environment helper asks about the card when it is installed, and pyarrow, which reads
-#: the bundles' parquet files. The Dockerfile installs both.
-INSTALLED: frozenset[str] = frozenset({"__future__", "torch", "pyarrow"})
+#: environment helper asks about the card when it is installed, pyarrow, which reads the
+#: bundles' parquet files, and numpy and scipy, which the count map's reading computes
+#: with. The Dockerfile installs them (numpy through protea-method).
+INSTALLED: frozenset[str] = frozenset({"__future__", "torch", "pyarrow", "numpy", "scipy"})
 
 
 def test_the_closure_needs_no_database() -> None:
@@ -58,6 +59,7 @@ def test_the_closure_needs_no_database() -> None:
 def test_the_image_installs_what_the_closure_needs() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert '"pyarrow>=14"' in text and '"torch==${TORCH_VERSION}+${TORCH_CUDA}"' in text
+    assert '"scipy>=1.11"' in text and '"protea-method @ git+' in text
 
 
 def test_the_image_runs_the_verbs_and_declares_its_revision() -> None:

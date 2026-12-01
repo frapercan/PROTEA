@@ -221,9 +221,21 @@ def test_no_image_code_carries_an_evaluations_name() -> None:
 def test_a_code_not_named_by_its_donors_is_its_native_code_through_the_image() -> None:
     """Every native code says what its method is, so no image-run code needs a content name
     of its own: one not named by its donors is the native code it reproduces plus
-    ``-container``."""
+    ``-container``, but a count map's, which keeps its units, its lexicon and its frame and
+    leaves its exclusion and depth to its declaration and its bundle's reading (the native
+    code with ``-container`` would not fit a compartment's key)."""
     plain = {code: d for code, d in DECLARED.items() if d.donors is None}
-    assert plain and all(code == f"{d.reproduces}-container" for code, d in plain.items())
+    maps = {code: d.reproduces for code, d in plain.items() if code.startswith("count-map-")}
+    others = {code: d for code, d in plain.items() if code not in maps}
+    assert others and all(code == f"{d.reproduces}-container" for code, d in others.items())
+    assert maps == {
+        "count-map-themes-lexico-93k-own-graph-container": (
+            "count-map-themes-lexico-93k-own-graph-accession-grid"
+        ),
+        "count-map-families-permissive-lexico-93k-own-graph-container": (
+            "count-map-families-permissive-lexico-93k-own-graph-accession-grid"
+        ),
+    }
 
 
 def test_the_same_donors_at_another_cut_find_no_code() -> None:
