@@ -61,6 +61,119 @@ class TestTheVerdict:
         assert report.verdict([], _comparison(**panels), None) == "underpowered"
 
 
+def _cell(
+    verdict: str = "not_resolved",
+    delta: float = 0.0,
+    mde: float | None = 0.005,
+    **over: Any,
+) -> dict[str, Any]:
+    """One panel as ``receipt.comparisons`` keeps it from a simultaneous comparison."""
+    resolved = verdict != "not_resolved"
+    return {
+        "status": "ok" if resolved else "null_with_power",
+        "verdict": verdict,
+        "delta": delta,
+        "n_paired": 400,
+        "ci_low": delta - 0.004,
+        "ci_high": delta + 0.004,
+        "excludes_zero": resolved,
+        "minimum_detectable_effect": mde,
+        "effect_of_interest": 0.01,
+        "reportable": True,
+        "interval_method": "percentile",
+        **over,
+    }
+
+
+NINE = ["NK:MFO", "NK:BPO", "NK:CCO", "LK:MFO", "LK:BPO", "LK:CCO", "PK:MFO", "PK:BPO", "PK:CCO"]
+
+
+def _nine(**cells: dict[str, Any]) -> list[dict[str, Any]]:
+    """The nine cells of one comparison: nulls with power unless named."""
+    panels = {key: cells.get(key.replace(":", "_"), _cell()) for key in NINE}
+    return [{"job_id": "j", "interval_family": "simultaneous", "panels": panels}]
+
+
+RULE = "one_cell_at_effect_none_against"
+
+
+class TestTheAdoptionRule:
+    """Ladder design 2.10: one cell for at the effect, none against; only ``for`` adopts."""
+
+    def _read(self, compared: list[dict[str, Any]]) -> str | None:
+        return report.verdict([], compared, NINE, adoption_rule=RULE)
+
+    def test_one_cell_at_the_effect_and_none_against_is_for(self) -> None:
+        assert self._read(_nine(PK_BPO=_cell("a_greater", 0.02))) == "for"
+
+    def test_the_effect_is_reached_at_exactly_one_hundredth(self) -> None:
+        assert self._read(_nine(PK_BPO=_cell("a_greater", 0.01))) == "for"
+
+    def test_any_cell_against_the_arm_is_against_whatever_else_resolves(self) -> None:
+        compared = _nine(PK_BPO=_cell("a_greater", 0.05), NK_MFO=_cell("b_greater", -0.002))
+        assert self._read(compared) == "against"
+
+    def test_cells_for_the_arm_below_the_effect_are_below_effect(self) -> None:
+        compared = _nine(PK_BPO=_cell("a_greater", 0.006), LK_CCO=_cell("a_greater", 0.009))
+        assert self._read(compared) == "below_effect"
+
+    def test_nine_nulls_with_power_are_equal(self) -> None:
+        assert self._read(_nine()) == "equal"
+
+    def test_one_null_without_power_to_find_the_effect_is_underpowered(self) -> None:
+        assert self._read(_nine(NK_CCO=_cell(mde=0.02))) == "underpowered"
+
+    def test_a_null_is_read_against_the_rules_effect_not_the_comparisons(self) -> None:
+        # The comparison declared 0.05 and stamped the cell a null with power; the
+        # rule reads 0.01, which a detectable effect of 0.03 cannot find.
+        lenient = _cell(mde=0.03, effect_of_interest=0.05)
+        assert lenient["status"] == "null_with_power"
+        assert self._read(_nine(NK_CCO=lenient)) == "underpowered"
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            _cell(interval_method="degenerate"),
+            _cell(reportable=False),
+            _cell(mde=None),
+            {**_cell(), "status": "refused", "verdict": "not_computed", "interval_method": None},
+        ],
+        ids=["degenerate", "below_the_floor", "no_detectable_effect", "refused"],
+    )
+    def test_a_cell_the_comparison_could_not_read_is_never_a_null_with_power(
+        self, cell: dict[str, Any]
+    ) -> None:
+        assert self._read(_nine(LK_MFO=cell)) == "underpowered"
+
+    def test_without_the_rule_the_first_versions_rule_reads_the_same_panels(self) -> None:
+        compared = _nine(PK_BPO=_cell("a_greater", 0.02), NK_CCO=_cell(mde=0.02))
+        assert report.verdict([], compared, NINE) == "underpowered"
+        assert self._read(compared) == "for"
+
+    def test_anything_that_blocks_still_blocks(self) -> None:
+        compared = _nine(PK_BPO=_cell("a_greater", 0.02))
+        assert report.verdict(["a check failed"], compared, NINE, adoption_rule=RULE) == "blocked"
+
+
+class TestWhatTheAdoptionRuleReads:
+    def test_one_simultaneous_comparison_is_read(self) -> None:
+        assert report.adoption_blocks(_nine()) == []
+        assert report.adoption_blocks([]) == []
+
+    def test_two_comparisons_are_not_one_family(self) -> None:
+        compared = _nine() + [{**_nine()[0], "job_id": "k"}]
+        assert report.adoption_blocks(compared) == [
+            "the adoption rule reads one comparison's nine cells, and j, k are linked"
+        ]
+
+    def test_cells_resampled_one_at_a_time_hold_no_simultaneous_interval(self) -> None:
+        compared = [{**_nine()[0], "interval_family": None}]
+        assert report.adoption_blocks(compared) == [
+            "comparison j read each cell alone, and the adoption rule reads the nine cells' "
+            "simultaneous intervals"
+        ]
+
+
 class TestARefusedPanelIsNotAnUncomputedOne:
     """Three states, because either pair of them alone gets a real case wrong.
 
@@ -96,9 +209,7 @@ class TestARefusedPanelIsNotAnUncomputedOne:
         assert blockers == []
 
     def test_a_refusal_carries_the_producers_own_code_and_does_not_block(self) -> None:
-        coverage, blockers = self._coverage(
-            {"PK:BPO": EMPTY_PANEL}, refusals=(self.PK_BPO,)
-        )
+        coverage, blockers = self._coverage({"PK:BPO": EMPTY_PANEL}, refusals=(self.PK_BPO,))
         assert coverage["panels"]["PK:BPO"] == {
             "state": "refused",
             "code": "variant_populations_differ",
@@ -223,7 +334,14 @@ def _exploration(**over: Any) -> Any:
 
 class TestTheGrade:
     @pytest.mark.parametrize(
-        ("role", "expected"), [("test", "thesis"), ("valid", "development"), (None, "exploratory")]
+        ("role", "expected"),
+        [
+            ("test", "thesis"),
+            ("valid", "development"),
+            ("validation", "development"),
+            ("training", "exploratory"),
+            (None, "exploratory"),
+        ],
     )
     def test_the_window_decides_where_the_figure_may_be_used(
         self, role: str | None, expected: str

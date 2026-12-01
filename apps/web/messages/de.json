@@ -2668,6 +2668,14 @@
       "full_method": "vollständige Methode",
       "instrument": "Instrument"
     },
+    "verdicts": {
+      "for": "für den Arm",
+      "against": "gegen den Arm",
+      "equal": "gleich, mit Teststärke",
+      "below_effect": "für den Arm, unter dem Effekt",
+      "underpowered": "zu wenig Teststärke für ein Urteil",
+      "blocked": "blockiert: eine Prüfung verbietet die Lesart"
+    },
     "states": {
       "draft": "Entwurf",
       "running": "läuft",
