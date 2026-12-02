@@ -12,6 +12,11 @@ of its own population or from the cut of a parent population it is nested in
 (:func:`uniref50_sample`). Every population is sorted the same way (by length, then
 md5), so the parent's cut, read in its order and kept to the sample's md5s, gives the
 sample's sequences in the order a cut of the sample's own population would.
+
+A variant that reads the residues inside each segment (``protea.core.own_encoder.variants``)
+also reads every kept sequence's residues, from the ``sequences.parquet`` of the population
+the cut was made over (:func:`checked_sequences`: refused unless it hashes to the cut
+manifest's declaration), row group by row group, each one's md5s those of its cut shard.
 """
 
 from __future__ import annotations
@@ -22,18 +27,21 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from protea.core.file_stage import file_sha256, read_record
 from protea.core.own_encoder.model import THEMES, Segments
 from protea.core.own_encoder.uniref50 import NESTED_KEYS, missing_accessions
+from protea.core.own_encoder.variants import RESIDUE_ALPHABET, RESIDUE_KINDS
 
 __all__ = [
     "Corpus",
     "CorpusRefused",
     "LexiconCut",
     "checked_lexicon_cut",
+    "checked_sequences",
     "population_md5s",
     "read_corpus",
     "shard_segments",
@@ -104,13 +112,20 @@ def shard_segments(cut: LexiconCut, shard: int) -> tuple[list[str], np.ndarray, 
 
 @dataclass(frozen=True)
 class Corpus:
-    """Proteins 0..P-1 in the bank's order: md5s, and their segments by offset."""
+    """Proteins 0..P-1 in the bank's order: md5s, their segments by offset and, read, their residues.
+
+    ``residues`` holds every protein's residue codes end to end (one byte each:
+    ``protea.core.own_encoder.residues.RESIDUE_CODES``) and ``residue_offsets`` where each
+    protein's begin; both are None when the residues were not read.
+    """
 
     md5: list[str]
     offsets: np.ndarray
     start: np.ndarray
     end: np.ndarray
     theme: np.ndarray
+    residues: np.ndarray | None = None
+    residue_offsets: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.md5)
@@ -118,6 +133,13 @@ class Corpus:
     def segments(self, protein: int) -> Segments:
         lo, hi = int(self.offsets[protein]), int(self.offsets[protein + 1])
         return self.start[lo:hi], self.end[lo:hi], self.theme[lo:hi]
+
+    def residues_of(self, protein: int) -> np.ndarray:
+        """The protein's residue codes; refused when the residues were not read."""
+        if self.residues is None or self.residue_offsets is None:
+            raise CorpusRefused("this corpus was read without its residues")
+        lo, hi = int(self.residue_offsets[protein]), int(self.residue_offsets[protein + 1])
+        return self.residues[lo:hi]
 
     def counts(self) -> np.ndarray:
         """The number of segments of every protein."""
@@ -154,8 +176,16 @@ def read_corpus(
     shards: list[int],
     wanted: set[str] | None = None,
     say: Callable[[str], None] = lambda _: None,
+    sequences: Path | None = None,
 ) -> Corpus:
-    """The proteins of ``shards`` (all of them, or the md5s ``wanted``), in the bank's order."""
+    """The proteins of ``shards`` (all of them, or the md5s ``wanted``), in the bank's order.
+
+    Given ``sequences`` (the population's ``sequences.parquet``, checked by
+    :func:`checked_sequences`), every kept protein's residues too, refused when a row
+    group's md5s are not its cut shard's or a segment ends past its sequence.
+    """
+    if sequences is not None:
+        return _read_with_residues(cut, shards, wanted, say, sequences)
     md5: list[str] = []
     counts, starts, ends, themes = [], [], [], []
     for shard_md5, shard_counts, (start, end, theme) in _pieces(cut, shards, wanted):
@@ -174,6 +204,91 @@ def read_corpus(
         return np.concatenate(parts) if parts else np.zeros(0, np.int64)
 
     return Corpus(md5, offsets, joined(starts), joined(ends), joined(themes))
+
+
+# The residues of a cut's population ------------------------------------------------
+
+#: Every byte's residue code (``protea.core.own_encoder.residues.RESIDUE_CODES``, built here
+#: too so that reading a corpus needs no torch).
+_CODES = np.full(256, RESIDUE_KINDS - 1, dtype=np.uint8)
+for _code, _letter in enumerate(RESIDUE_ALPHABET, start=1):
+    _CODES[ord(_letter)] = _CODES[ord(_letter.lower())] = _code
+
+
+def checked_sequences(cut: LexiconCut) -> Path:
+    """The ``sequences.parquet`` of the population ``cut`` was made over, checked.
+
+    The population is the folder that holds the lexicon bank; the file must hash to the
+    ``sequences_parquet_sha256`` the cut's manifest declares.
+    """
+    path = cut.folder.parent.parent / "sequences.parquet"
+    declared = read_record(cut.folder / "lexicon-bank.json").get("sequences_parquet_sha256")
+    if not path.is_file() or file_sha256(path) != declared:
+        raise CorpusRefused(f"{path} does not hash to the lexicon bank {cut.name}'s population")
+    return path
+
+
+def _sequence_codes(table: pa.Table) -> tuple[np.ndarray, np.ndarray]:
+    """A row group's residue codes end to end and each row's offset into them."""
+    column = table.column("sequence").combine_chunks().cast(pa.large_binary())
+    bounds = np.frombuffer(column.buffers()[1], dtype=np.int64)
+    bounds = bounds[column.offset : column.offset + len(column) + 1]
+    data = np.frombuffer(column.buffers()[2], dtype=np.uint8)
+    return _CODES[data[bounds[0] : bounds[-1]]], bounds - bounds[0]
+
+
+def _read_with_residues(
+    cut: LexiconCut,
+    shards: list[int],
+    wanted: set[str] | None,
+    say: Callable[[str], None],
+    sequences: Path,
+) -> Corpus:
+    """``read_corpus`` with each kept protein's residues, written once into one buffer.
+
+    The buffer is sized by the population's residues (its ``prepare.json``) and only the
+    kept proteins' are written, so its untouched pages are never resident.
+    """
+    population = read_record(sequences.parent / "prepare.json")
+    buffer = np.empty(int(population["residues"]), dtype=np.uint8)
+    reader = pq.ParquetFile(sequences)
+    md5: list[str] = []
+    counts, starts, ends, themes, lengths = [], [], [], [], []
+    filled = 0
+    for shard in shards:
+        shard_md5, offsets, (start, end, theme) = shard_segments(cut, shard)
+        table = reader.read_row_group(shard, columns=["md5", "sequence"])
+        if table.column("md5").to_pylist() != shard_md5:
+            raise CorpusRefused(f"row group {shard} of {sequences} is not cut shard {shard}'s md5s")
+        codes, bounds = _sequence_codes(table)
+        rows = _kept_rows(shard_md5, wanted)
+        shard_counts = np.diff(offsets)[rows]
+        take = _ranges(offsets[rows], shard_counts)
+        sizes = np.diff(bounds)[rows]
+        if len(take) and (end[take] > np.repeat(sizes, shard_counts)).any():
+            raise CorpusRefused(f"cut shard {shard} has a segment past its sequence's end")
+        kept = codes[_ranges(bounds[rows], sizes)]
+        buffer[filled : filled + len(kept)] = kept
+        filled += len(kept)
+        md5 += [shard_md5[r] for r in rows]
+        counts.append(shard_counts)
+        lengths.append(sizes)
+        starts.append(start[take])
+        ends.append(end[take])
+        themes.append(theme[take])
+        if len(counts) % 16 == 0 or len(counts) == len(shards):
+            say(f"cut shards and residues read: {len(counts)}/{len(shards)}, proteins {len(md5):,}")
+
+    def joined(parts: list[np.ndarray]) -> np.ndarray:
+        return np.concatenate(parts) if parts else np.zeros(0, np.int64)
+
+    offsets_all = np.zeros(len(md5) + 1, dtype=np.int64)
+    residue_offsets = np.zeros(len(md5) + 1, dtype=np.int64)
+    if counts:
+        np.cumsum(np.concatenate(counts), out=offsets_all[1:])
+        np.cumsum(np.concatenate(lengths), out=residue_offsets[1:])
+    segments = (joined(starts), joined(ends), joined(themes))
+    return Corpus(md5, offsets_all, *segments, buffer[:filled], residue_offsets)
 
 
 # The UniRef50 sample a corpus is ---------------------------------------------------

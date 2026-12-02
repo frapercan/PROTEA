@@ -40,6 +40,12 @@ UniRef50 sample) is declared by digest in its record instead, and a fine-tune's
 record names the encoder it started from. The configuration is registered through the API's configuration
 create endpoint with :func:`configuration` before ``load_embedding_bank`` runs.
 
+VARIANTS. A training names a declared variant (``protea.core.own_encoder.variants``): the
+laboratory's arm, or one that reads the residues inside each segment, hides residue spans
+so every protein trains, may weigh spread terms and reads every segment for a bank. The
+weights' sha256 names the configuration either way; its display name and description
+name the variant and how a vector is read.
+
 THE FAMILY. The segment encoder belongs to the ``world-model`` method family
 (the author's decision of 2026-11-28): a learned representation of our own, not
 a protein language model's and not an explainable unit. Its records say so.
@@ -131,19 +137,38 @@ def configuration(encoder_sha256: str, training: dict[str, Any]) -> dict[str, An
     ``training`` is the encoder's record (``own-encoder.json``); the description
     names its training population by digest, its lexicon and its plan. The
     encoder is not fitted on annotations, so the body declares no training
-    release and the kind ``pretrained``.
+    release and the kind ``pretrained``. A variant's (``training['plan']['variant']``)
+    display name and description name it, its residue summary and how it reads a vector.
     """
+    plan = training["plan"]
+    variant = plan.get("variant")
+    if variant is None:
+        display = f"{NAME} {encoder_sha256[:12]}"
+        read = (
+            f"A vector is the target encoder's mean over a protein's first "
+            f"{plan['max_segments']} segments, not normalised."
+        )
+    else:
+        display = f"{NAME} {variant['name']} {encoder_sha256[:12]}"
+        segments = (
+            f"all of a protein's segments, read in consecutive runs of {plan['max_segments']}"
+            if variant.get("all_segments")
+            else f"a protein's first {plan['max_segments']} segments"
+        )
+        read = (
+            f"Variant {variant['name']}: each segment's token adds a summary of the segment's "
+            f"own residues (no protein language model, no structure, no label), and a vector "
+            f"is the target encoder's mean over {segments}, neither centred nor normalised."
+        )
     return {
         **configuration_recipe(encoder_sha256),
         "kind": "pretrained",
         "family": LINEAGE,
-        "display_name": f"{NAME} {encoder_sha256[:12]}",
+        "display_name": display,
         "description": (
             f"The own segment encoder {NAME} (method family {FAMILY}), label-free and free of "
             f"protein language models: {training_phrase(training)} for a "
-            f"{training['plan']['plan_steps']:,}-step plan, weights sha256 "
-            f"{encoder_sha256}. A vector is the target encoder's mean over a protein's first "
-            f"{training['plan']['max_segments']} segments, not normalised."
+            f"{plan['plan_steps']:,}-step plan, weights sha256 {encoder_sha256}. {read}"
         ),
     }
 

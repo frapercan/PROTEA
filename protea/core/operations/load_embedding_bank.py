@@ -228,18 +228,25 @@ def _model_slug(model: str) -> str:
 
 
 def _own_encoder_description(manifest: dict[str, Any], cuts: list[int]) -> str:
-    """The long descriptor of the own segment encoder's bank (``protea.core.own_encoder``)."""
+    """The long descriptor of the own segment encoder's bank (``protea.core.own_encoder``).
+
+    A bank whose block says how its vectors were read (``reading``) and that they were not
+    centred (``centred``) is described in those words; an earlier bank by its first
+    ``max_segments`` segments.
+    """
     own = manifest["own_encoder"]
     lexicon = own["lexicon"]
+    first = f"the target encoder's mean over a protein's first {own['max_segments']} segments"
+    reading = own.get("reading", first)
+    stored = "neither centred nor normalised" if own.get("centred") is False else "not normalised"
     return (
         f"The embedding bank of the own segment encoder {own['name']} (method family "
         f"{own['family']}, label-free, weights sha256 {str(manifest['model_revision'])[:12]}) "
         f"over the {manifest['sequences']:,} unique member sequences of the photos of cuts "
-        f"{', '.join(map(str, cuts))} (ADR-D62): the target encoder's mean over a protein's "
-        f"first {own['max_segments']} segments of the lexicon {lexicon['name']}'s cut (bank "
-        f"manifest {str(lexicon['bank_manifest_sha256'])[:12]}), {manifest['dim']} dimensions "
-        f"stored as halfvec, not normalised. The encoder was {own_encoder.training_phrase(own)}; "
-        f"computed on {manifest['card']}."
+        f"{', '.join(map(str, cuts))} (ADR-D62): {reading} of the lexicon {lexicon['name']}'s "
+        f"cut (bank manifest {str(lexicon['bank_manifest_sha256'])[:12]}), {manifest['dim']} "
+        f"dimensions stored as halfvec, {stored}. The encoder was "
+        f"{own_encoder.training_phrase(own)}; computed on {manifest['card']}."
     )
 
 

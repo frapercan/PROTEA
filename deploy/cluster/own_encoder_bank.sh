@@ -10,13 +10,18 @@
 # every sequence of the sample BANK_DIR holds, its held-out sample the curve's proteins.
 # INITIAL_ENCODER_DIR, when given, is a complete pretrained encoder's folder: the run starts
 # from its last state and is a fine-tune, whose weights get a configuration of their own; the
-# word none stands for no such folder when a PARENT_BANK_DIR follows. PARENT_BANK_DIR, with
+# word none stands for no such folder when a PARENT_BANK_DIR or a VARIANT follows. PARENT_BANK_DIR
+# (none when a VARIANT follows without one), with
 # the corpus uniref50, is the folder of a UniRef50 sample that BANK_DIR's sample is nested in
 # (the same release, lines, rule and seed, the same held-out file, every training accession in
 # its list): its LEXICON cut is read for BANK_DIR's sequences alone, in their own order, and
-# BANK_DIR needs no cut of its own.
+# BANK_DIR needs no cut of its own. VARIANT names a declared variant of the encoder
+# (protea.core.own_encoder.variants: segments, the laboratory's arm and the default;
+# segments-with-residues; segments-with-residues-and-spread); a variant that reads the
+# residues inside each segment reads them from the sequences.parquet of the population the
+# cut was made over, and a bank's vectors from BANK_DIR's.
 #
-#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
+#   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT]]]
 #           trains the encoder in ENCODER_DIR: a plan of PLAN_STEPS steps (the learning
 #           rate and the target's momentum are functions of the step), declared by the
 #           first job and kept by every job that resumes it, this job stopping after
@@ -26,7 +31,7 @@
 #           files ends it with 143: submit it again too. It writes encoder.npz and
 #           own-encoder.json, each whole. One job at a time: a second one on ENCODER_DIR is
 #           refused (exit 2) while the first holds ENCODER_DIR/training.lock.
-#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
+#   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT]]]
 #           the measured first job: the first MINUTES of a PLAN_STEPS plan on the same
 #           data in ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate
 #           (progress.steps_per_minute, from which the training's PLAN_STEPS is chosen),
@@ -69,7 +74,7 @@ export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
 # The folder whose LEXICON cut is read: BANK_DIR, or a training's PARENT_BANK_DIR.
 CUT=$BANK
-case "$MODE" in train|sample) CUT=${5:-$BANK} ;; esac
+case "$MODE" in train|sample) CUT=${5:-none}; [ "$CUT" != none ] || CUT=$BANK ;; esac
 [ -s "$BANK/prepare.json" ] || { log "MISSING $BANK/prepare.json"; exit 1; }
 [ -s "$CUT/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX in $CUT"; exit 1; }
 RUN=${SLURM_JOB_ID:-$$}
@@ -81,7 +86,7 @@ vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
 # measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
 source "$CODE/deploy/cluster/manifest_status.sh"
 # The corpus and the start of a training mode, as the training's arguments.
-corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
+corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT]]]
   if [ "$1" = uniref50 ]; then
     FROM=(--corpus uniref50)
   else
@@ -92,8 +97,11 @@ corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR]]
     [ -s "$2/own-encoder.json" ] || { log "MISSING the pretrained encoder $2/own-encoder.json"; exit 1; }
     FROM+=(--initial-encoder "$2")
   fi
-  if [ -n "${3:-}" ]; then
+  if [ -n "${3:-}" ] && [ "$3" != none ]; then
     FROM+=(--parent-bank "$3")
+  fi
+  if [ -n "${4:-}" ]; then
+    FROM+=(--variant "$4")
   fi
 }
 # The training saves its state and stops at a SIGTERM; the script waits for it and logs.
@@ -103,7 +111,7 @@ log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
 case "$MODE" in
-  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" ;;
+  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" "${6:-}" ;;
 esac
 set +e
 case "$MODE" in
