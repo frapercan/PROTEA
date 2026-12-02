@@ -78,6 +78,9 @@ case "$MODE" in train|sample) CUT=${5:-none}; [ "$CUT" != none ] || CUT=$BANK ;;
 [ -s "$BANK/prepare.json" ] || { log "MISSING $BANK/prepare.json"; exit 1; }
 [ -s "$CUT/lexicon/$LEX/lexicon-bank.json" ] || { log "MISSING the lexicon bank $LEX in $CUT"; exit 1; }
 RUN=${SLURM_JOB_ID:-$$}
+# The training's draw workers: half the job's CPUs (a residue variant's draws cost about twice
+# the laboratory arm's); they change how fast a job goes, never its weights.
+DRAW_WORKERS=$(( ${SLURM_CPUS_PER_TASK:-8} / 2 ))
 # The vectors pass stops starting shards past this many seconds, leaving the tail for the records.
 STOP_AFTER=${STOP_AFTER:-3300}
 train() { "$PY" -m protea.core.own_encoder.train "$@"; }
@@ -118,11 +121,12 @@ case "$MODE" in
   train)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC" \
       --plan-steps "${2:?plan steps}" --wall-minutes "${3:?wall minutes}" \
-      --revision "$REV" --run-id "$RUN"; rc=$? ;;
+      --draw-workers "$DRAW_WORKERS" --revision "$REV" --run-id "$RUN"; rc=$? ;;
   sample)
     train --bank "$BANK" --lexicon "$LEX" "${FROM[@]}" --out "$ENC/sample-$RUN" \
       --plan-steps "${2:?plan steps}" --wall-minutes "${3:?minutes}" --eval-minutes 1 \
-      --profile-steps 20 --measurement --revision "$REV" --run-id "$RUN"; rc=$? ;;
+      --profile-steps 20 --measurement --draw-workers "$DRAW_WORKERS" --revision "$REV" \
+      --run-id "$RUN"; rc=$? ;;
   vectors)
     vectors --bank "$BANK" --lexicon "$LEX" --encoder "$ENC" --encoder-sha256 "${1:?encoder sha256}" \
       --first "${2:?first}" --last "${3:?last}" --stop-after "$STOP_AFTER" \
