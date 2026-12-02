@@ -15,9 +15,10 @@ hide residue spans so that every protein trains. This module holds what they add
   ``RESIDUE_GAP`` empty positions, with the token that owns each one: one long row the
   convolutions read once, where no segment reaches another's residues.
 - **The summary.** A residue embedding, three dilated convolutions (kernel 5,
-  dilations 1, 2 and 4, each added to its input), every position the side does not see
-  zeroed before and after each one, then the mean and the maximum over the segment's
-  seen residues, layer-normed and projected to the width.
+  dilations 1, 2 and 4, each added to its input, computed as one product per tap over
+  the residues read as rows), every position the side does not see zeroed before and
+  after each one, then the mean and the maximum over the segment's seen residues,
+  layer-normed and projected to the width.
 - **The loss.** The squared error between the predicted and the layer-normed target
   representation of every hidden segment and every segment with a hidden span (the
   target side reads every residue of every segment); with the spread terms, a variance
@@ -33,6 +34,7 @@ hide residue spans so that every protein trains. This module holds what they add
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -68,6 +70,7 @@ from protea.core.own_encoder.variants import (
 __all__ = [
     "RESIDUE_CODES",
     "TOKEN_KEYS",
+    "DilatedConvolution",
     "ResidueSegmentEncoder",
     "ResidueSummary",
     "build_variant",
@@ -219,6 +222,32 @@ def collate_residues(items: Sequence[Item], device: str | torch.device) -> Batch
 # The model ----------------------------------------------------------------------
 
 
+class DilatedConvolution(nn.Module):
+    """A dilated convolution along the residues, read as rows (residues by channels).
+
+    Each of the kernel's taps is a product with the rows ``dilation`` apart, summed, so
+    the residues stay one row each in the autocast precision (no layout or precision
+    copies around a 1-D convolution's kernel); the reach is ``dilation * (kernel - 1) / 2``
+    rows on each side, with zero rows past the ends. Initialised as ``nn.Conv1d`` is.
+    """
+
+    def __init__(self, width: int, kernel: int, dilation: int) -> None:
+        super().__init__()
+        self.kernel, self.dilation = kernel, dilation
+        bound = 1 / math.sqrt(width * kernel)
+        self.weight = nn.Parameter(torch.empty(kernel, width, width).uniform_(-bound, bound))
+        self.bias = nn.Parameter(torch.empty(width).uniform_(-bound, bound))
+
+    def forward(self, rows: torch.Tensor) -> torch.Tensor:
+        reach = self.dilation * (self.kernel - 1) // 2
+        padded = F.pad(rows, (0, 0, reach, reach))
+        out = F.linear(padded[: rows.shape[0]], self.weight[0], self.bias)
+        for tap in range(1, self.kernel):
+            at = tap * self.dilation
+            out = out + F.linear(padded[at : at + rows.shape[0]], self.weight[tap])
+        return out
+
+
 class ResidueSummary(nn.Module):
     """A segment's residues to one vector of the width, never reading another segment's."""
 
@@ -226,13 +255,7 @@ class ResidueSummary(nn.Module):
         super().__init__()
         self.embedding = nn.Embedding(RESIDUE_KINDS, RESIDUE_WIDTH)
         self.convolutions = nn.ModuleList(
-            nn.Conv1d(
-                RESIDUE_WIDTH,
-                RESIDUE_WIDTH,
-                RESIDUE_KERNEL,
-                dilation=dilation,
-                padding=dilation * (RESIDUE_KERNEL - 1) // 2,
-            )
+            DilatedConvolution(RESIDUE_WIDTH, RESIDUE_KERNEL, dilation)
             for dilation in RESIDUE_DILATIONS
         )
         self.norm = nn.LayerNorm(2 * RESIDUE_WIDTH)
@@ -241,12 +264,18 @@ class ResidueSummary(nn.Module):
     def forward(
         self, codes: torch.Tensor, owner: torch.Tensor, seen: torch.Tensor, tokens: int
     ) -> torch.Tensor:
-        """``tokens`` summaries (rows times padded width), zero input for a token with no residue seen."""
-        mask = seen.to(torch.float32).view(1, 1, -1)
-        x = self.embedding(codes.long()).transpose(0, 1).unsqueeze(0) * mask
+        """``tokens`` summaries (rows times padded width), zero input for a token with no residue seen.
+
+        The residues run in the autocast precision on a card (full precision elsewhere);
+        the pooling sums in full precision.
+        """
+        kind = codes.device.type
+        dtype = torch.get_autocast_dtype(kind) if torch.is_autocast_enabled(kind) else None
+        keep = seen.unsqueeze(1).to(dtype or torch.float32)
+        rows = self.embedding(codes.long()).to(keep.dtype) * keep
         for convolution in self.convolutions:
-            x = (x + F.gelu(convolution(x))) * mask
-        values = x.squeeze(0).transpose(0, 1).float()
+            rows = (rows + F.gelu(convolution(rows))) * keep
+        values = rows.float()
         total = values.new_zeros(tokens, RESIDUE_WIDTH).index_add_(0, owner, values)
         count = values.new_zeros(tokens).index_add_(0, owner, seen.to(values.dtype))
         mean = total / count.clamp(min=1).unsqueeze(1)

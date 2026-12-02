@@ -329,3 +329,13 @@ def test_a_residue_variants_bank_reads_every_segment(tmp_path: Path) -> None:
     first = vectors.encode(encoder, long, "cpu", variant=SEGMENTS_WITH_RESIDUES)[0]
     assert np.allclose(first, (sums / 70).numpy(), atol=1e-5)
     assert read_record(run.out / "own-encoder.json")["plan"]["variant"]["all_segments"] is True
+
+
+def test_a_dilated_convolution_is_the_one_dimensional_convolution_of_its_taps() -> None:
+    torch.manual_seed(0)
+    layer = residues.DilatedConvolution(6, 5, 2)
+    rows = torch.randn(40, 6)
+    reference = torch.nn.functional.conv1d(
+        rows.T.unsqueeze(0), layer.weight.permute(1, 2, 0), layer.bias, padding=4, dilation=2
+    )
+    assert torch.allclose(layer(rows), reference.squeeze(0).T, atol=1e-5)
