@@ -102,15 +102,16 @@ def test_the_layout_keeps_a_gap_between_two_segments_residues() -> None:
     width = arrays["padding"].shape[1]
     present = arrays["residues"] > 0
     assert int(present.sum()) == sum(int(item["residue_lengths"].sum()) for item in items)
-    owners = arrays["residue_owner"][present]
-    assert np.all(np.diff(owners) >= 0)  # in token order
     starts = np.flatnonzero(np.diff(np.concatenate([[False], present]).astype(int)) == 1)
     gaps = starts[1:] - np.flatnonzero(np.diff(present.astype(int)) == -1)[:-1] - 1
     assert gaps.min() >= RESIDUE_GAP
-    rows, places = np.divmod(np.unique(owners), width)
-    assert all(
-        places[rows == r].tolist() == list(range(len(it["order"]))) for r, it in enumerate(items)
-    )
+    runs = arrays["residue_runs"].reshape(len(items), width)
+    assert runs.sum() == len(present) and runs[arrays["padding"]].sum() == 0
+    for row, item in enumerate(items):  # each slot's run: its residues, then the gap
+        assert (
+            runs[row, : len(item["order"])].tolist()
+            == (item["residue_lengths"] + RESIDUE_GAP).tolist()
+        )
 
 
 # ---------------------------------------------------------------- the summary
@@ -137,10 +138,9 @@ def test_the_context_never_reads_a_hidden_residue_nor_another_segments_residues(
         after = model.encoder(changed, hidden, batch["residue_seen"])
     assert torch.equal(before, after)
     # Each token's summary, read in the batch, is the summary of its residues alone.
-    tokens = batch["padding"].numel()
     with torch.no_grad():
         together = model.encoder.residues(
-            batch["residues"], batch["residue_owner"], batch["residues"] > 0, tokens
+            batch["residues"], batch["residue_runs"], batch["residues"] > 0
         )
         for row, item in enumerate(items):
             for place in range(len(item["order"])):
@@ -154,7 +154,7 @@ def test_the_context_never_reads_a_hidden_residue_nor_another_segments_residues(
                 )
                 single = residues.collate_residues([lone], "cpu")
                 alone = model.encoder.residues(
-                    single["residues"], single["residue_owner"], single["residues"] > 0, 1
+                    single["residues"], single["residue_runs"], single["residues"] > 0
                 )
                 token = row * batch["padding"].shape[1] + place
                 assert torch.allclose(together[token], alone[0], atol=1e-5)

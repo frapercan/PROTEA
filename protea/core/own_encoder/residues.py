@@ -12,8 +12,10 @@ hide residue spans so that every protein trains. This module holds what they add
   and, in a segment with a hidden span, all but one contiguous span. A one-segment
   protein's segment always gets a span, so it trains.
 - **The layout.** A micro-batch's residues lie end to end, each segment's followed by
-  ``RESIDUE_GAP`` empty positions, with the token that owns each one: one long row the
-  convolutions read once, where no segment reaches another's residues.
+  ``RESIDUE_GAP`` empty positions, in the order of the padded tokens (row by row): one long
+  row the convolutions read once, where no segment reaches another's residues, and each
+  token slot owns a contiguous run of it (none for a padding slot), which the pooling
+  reduces run by run.
 - **The summary.** A residue embedding, three dilated convolutions (kernel 5,
   dilations 1, 2 and 4, each added to its input, computed as one product per tap over
   the residues read as rows), every position the side does not see zeroed before and
@@ -190,14 +192,14 @@ def collate_residue_arrays(items: Sequence[Item]) -> dict[str, np.ndarray]:
     """Items as host arrays: the tokens padded as the laboratory's arm pads them, the residues laid end to end.
 
     ``residues`` holds every token's residue codes followed by ``RESIDUE_GAP`` empty
-    positions (code 0), ``residue_owner`` the token that owns each position (row times
-    the padded width plus the token's place; 0 for an empty one) and ``residue_seen``
-    whether the context side sees it.
+    positions (code 0), row by row and token by token; ``residue_runs`` how many positions
+    each token slot of the padded tokens owns (its residues and the gap after them, 0 for
+    a padding slot) and ``residue_seen`` whether the context side sees a position.
     """
     out = collate_arrays([{key: item[key] for key in TOKEN_KEYS} for item in items])
     width = out["padding"].shape[1]
     lengths = np.concatenate([item["residue_lengths"] for item in items]).astype(np.int64)
-    owners = np.concatenate(
+    slots = np.concatenate(
         [row * width + np.arange(len(item["order"])) for row, item in enumerate(items)]
     ).astype(np.int64)
     first = np.zeros(len(lengths), dtype=np.int64)
@@ -208,9 +210,9 @@ def collate_residue_arrays(items: Sequence[Item]) -> dict[str, np.ndarray]:
     residues[at] = np.concatenate([item["residues"] for item in items])
     seen = np.zeros(total, dtype=bool)
     seen[at] = np.concatenate([item["residue_seen"] for item in items])
-    owner = np.zeros(total, dtype=np.int64)
-    owner[at] = np.repeat(owners, lengths)
-    out.update(residues=residues, residue_owner=owner, residue_seen=seen)
+    runs = np.zeros(out["padding"].size, dtype=np.int64)
+    runs[slots] = lengths + RESIDUE_GAP
+    out.update(residues=residues, residue_runs=runs, residue_seen=seen)
     return out
 
 
@@ -261,13 +263,13 @@ class ResidueSummary(nn.Module):
         self.norm = nn.LayerNorm(2 * RESIDUE_WIDTH)
         self.out = nn.Linear(2 * RESIDUE_WIDTH, WIDTH)
 
-    def forward(
-        self, codes: torch.Tensor, owner: torch.Tensor, seen: torch.Tensor, tokens: int
-    ) -> torch.Tensor:
-        """``tokens`` summaries (rows times padded width), zero input for a token with no residue seen.
+    def forward(self, codes: torch.Tensor, runs: torch.Tensor, seen: torch.Tensor) -> torch.Tensor:
+        """One summary per token slot (``runs``: the positions each owns, in order).
 
         The residues run in the autocast precision on a card (full precision elsewhere);
-        the pooling sums in full precision.
+        the pooling reduces each slot's run in full precision (``torch.segment_reduce``:
+        no atomic operations, so the same sums every time), and a slot with no residue
+        seen pools zeros.
         """
         kind = codes.device.type
         dtype = torch.get_autocast_dtype(kind) if torch.is_autocast_enabled(kind) else None
@@ -276,15 +278,11 @@ class ResidueSummary(nn.Module):
         for convolution in self.convolutions:
             rows = (rows + F.gelu(convolution(rows))) * keep
         values = rows.float()
-        total = values.new_zeros(tokens, RESIDUE_WIDTH).index_add_(0, owner, values)
-        count = values.new_zeros(tokens).index_add_(0, owner, seen.to(values.dtype))
+        total = torch.segment_reduce(values, "sum", lengths=runs, unsafe=True)
+        count = torch.segment_reduce(seen.to(values.dtype), "sum", lengths=runs, unsafe=True)
         mean = total / count.clamp(min=1).unsqueeze(1)
-        peak = values.new_full((tokens, RESIDUE_WIDTH), float("-inf")).scatter_reduce(
-            0,
-            owner.unsqueeze(1).expand(-1, RESIDUE_WIDTH),
-            values.masked_fill(~seen.unsqueeze(1), float("-inf")),
-            "amax",
-        )
+        hidden_out = values.masked_fill(~seen.unsqueeze(1), float("-inf"))
+        peak = torch.segment_reduce(hidden_out, "max", lengths=runs, unsafe=True)
         peak = torch.where(count.unsqueeze(1) > 0, peak, torch.zeros_like(peak))
         return self.out(self.norm(torch.cat([mean, peak], dim=1)))
 
@@ -306,7 +304,7 @@ class ResidueSegmentEncoder(SegmentEncoder):
         if seen is None:
             seen = batch["residues"] > 0
         rows, width = batch["padding"].shape
-        summary = self.residues(batch["residues"], batch["residue_owner"], seen, rows * width)
+        summary = self.residues(batch["residues"], batch["residue_runs"], seen)
         tokens = tokens + summary.view(rows, width, WIDTH)
         return self.norm(self.body(tokens, src_key_padding_mask=keys_out))
 
