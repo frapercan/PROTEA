@@ -1,8 +1,8 @@
 {
  "id": "protein_function_prediction_semantic_model",
  "title": "Semantic model of protein function prediction",
- "version": "0.2.14",
- "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on.",
+ "version": "0.2.15",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on. Version 0.2.15 records the names of PROTEA #1379 to #1388, which the author accepted with their merges on 2026-12-01 and 2026-12-03, each on the card of the concept it implements and each entry saying what kind of name it is: on the code revision, the stale job reaper's startup line; on the adoption rule and the exploration, the names of an exploration that reads the ladder (the rules it may name, the verdict below the effect with its migration and web words, the receipt's and the report's keys and code); on the count map, the segment encoder and the own-annotation ranker, their image-run method codes, bundle files and predict paths through the method runtime image (route step B3 and rung 9); on the own-annotation ranker, its feature table, its nested fit on the fitting windows, its laboratory parity script and the two private modules export_bundle_inputs was split into when rung 9 joined route step B3; on the segment encoder, the declared variants behind --variant (residues inside each segment, the spread terms, the learned summary, the homologous pairs and the pairs at full weight), the retrieval over a protein's several segment vectors, the pairs' sources, flags, arguments, record keys and code; on the hierarchy restoration, its module; and on the method, the test of a rootless container. A name the model already records keeps its card and is not repeated.",
  "concepts": [
   {
    "id": "go_term",
@@ -2873,6 +2873,12 @@
       "earlier",
       "current"
      ]
+    },
+    {
+     "where": "PROTEA #1386, a method's container writes its output under rootless podman, merged as df789105, accepted test name: a rootless worker's container runs as the worker's own user (podman --userns keep-id), a root worker's gets no such option",
+     "names": [
+      "test_a_rootless_container_runs_as_the_workers_own_user"
+     ]
     }
    ],
    "naming_conflict": "The panel uses its own ids; recipe names parameters and the October method."
@@ -3633,6 +3639,46 @@
      "names": [
       "count-map-<units>-<lexicon>-own-graph[-accession][-grid]"
      ]
+    },
+    {
+     "where": "PROTEA #1380, the count map through the image, read for the photo's members (rung 12a, route step B3), merged as 4ab2d1d5, accepted image-run method codes, by the rule count-map-<units>-<lexicon>-own-graph-container",
+     "names": [
+      "count-map-themes-lexico-93k-own-graph-container",
+      "count-map-families-permissive-lexico-93k-own-graph-container"
+     ]
+    },
+    {
+     "where": "PROTEA #1380, the count map through the image, read for the photo's members (rung 12a, route step B3), merged as 4ab2d1d5, accepted bundle files and the column of units.parquet; donors.parquet and its columns keep the meaning rungs 2a and 2b give them",
+     "names": [
+      "count-map.npz",
+      "reading.json",
+      "units.parquet",
+      "denials.parquet",
+      "units"
+     ]
+    },
+    {
+     "where": "PROTEA #1380, the count map through the image, read for the photo's members (rung 12a, route step B3), merged as 4ab2d1d5, accepted module and code names: the runtime's predict path (protea.core.method_runtime.count_map), the reading's target view (the private _target_view made public), the photo's truth and superset members the inputs read, and the count map's export in export_bundle_inputs",
+     "names": [
+      "protea.core.method_runtime.count_map",
+      "MAP_FILE",
+      "READING_FILE",
+      "UNITS_FILE",
+      "DENIALS_FILE",
+      "UNITS",
+      "Reading",
+      "AspectMap",
+      "write_count_map_inputs",
+      "read_reading",
+      "read_map",
+      "read_units",
+      "target_view",
+      "truth_and_superset_md5s",
+      "count_map_payload",
+      "pinned_map",
+      "count_map_rows",
+      "count_map_inputs"
+     ]
     }
    ],
    "deprecated_names": [
@@ -4152,6 +4198,67 @@
      "names": [
       "external_reference"
      ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted code names of the exploration's receipt (protea/services/exploration_receipt.py): its comparisons (the report's _comparisons, moved and made public) and an edge's declaration, with its private helpers",
+     "names": [
+      "declared_at_edge",
+      "_PANEL_KEYS",
+      "_side",
+      "_flat_settings",
+      "_scale_blocks",
+      "_arm_sides",
+      "_declared_gate"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted code names of the exploration's report (protea/services/exploration_report.py) and of the explorations service, with their private helpers",
+     "names": [
+      "adoption_verdict",
+      "adoption_blocks",
+      "_null_with_power",
+      "_late_fit",
+      "_pinned_photo_cuts",
+      "_membership",
+      "_row",
+      "_refuse_unreadable_rules"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted key of the rules the scale layer reads, with its two values as compare_paired_panels names them",
+     "names": [
+      "operating_point",
+      "fixed",
+      "reselected_per_resample"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted keys of the report and the receipt: the method layer's gate; the scale layer's declared_at_edge and each result's flat_grid; the no-leak item's declared_by and its three values (a policy key and two tables, by their names); and, per comparison and per panel, the comparison's own names",
+     "names": [
+      "declared_by",
+      "admitted_by_release",
+      "tau_grid",
+      "systems",
+      "ci_low",
+      "ci_high",
+      "excludes_zero",
+      "minimum_detectable_effect",
+      "effect_of_interest",
+      "reportable",
+      "interval_method",
+      "a",
+      "b",
+      "tau",
+      "tau_index"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted test modules and branch",
+     "names": [
+      "tests/test_an_exploration_reads_the_ladder.py",
+      "tests/test_exploration_verdict_migration.py",
+      "feat/exploration-reads-the-ladder"
+     ]
     }
    ],
    "naming_conflict": "Four names; the cards do not link explorations."
@@ -4250,6 +4357,15 @@
      "where": "PROTEA #1356, the method interface (ADR-D70), accepted key of the runtime's documents and code name: the revision seal of ADR-D60 decision 4, the revision the process loaded with the commit of every sibling",
      "names": [
       "revision_seal"
+     ]
+    },
+    {
+     "where": "PROTEA #1379, the reaper's startup line names the revision it loaded, merged as 08f473f9, accepted startup line of the stale job reaper, the private helper that words the revision it loaded and whether the tree has moved since, and the line's two tests",
+     "names": [
+      "Stale job reaper started. revision=<sha>[ TREE_HAS_MOVED_TO=<sha>] timeout=<s>s stall=<s>s interval=60s",
+      "_revision_words",
+      "test_the_words_say_when_the_tree_has_moved",
+      "test_the_reapers_startup_line_names_its_revision"
      ]
     }
    ],
@@ -5050,6 +5166,41 @@
      "where": "PROTEA, the operation defined in protea/core/operations/compare_paired_panels.py",
      "names": [
       "compare_paired_panels"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted code names of protea/core/explorations.py (the rules an exploration may name, the effect each reads, and the problems of a rule) and of the paired panels' method layer (the two sides of its gate)",
+     "names": [
+      "ADOPTION_RULES",
+      "ADOPTION_EFFECT",
+      "rule_problems",
+      "gate_sides"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted migration, an exploration's verdict can be below_effect, and its code names",
+     "names": [
+      "c92e6c7507f4_an_exploration_verdict_can_be_below_effect.py",
+      "VERDICT_CHECK",
+      "PREVIOUS_VERDICT_CHECK",
+      "_VERDICTS_BELOW_EFFECT"
+     ]
+    },
+    {
+     "where": "PROTEA #1381, explorations read the ladder (the adoption rule, below_effect, membership by photo, one gate), merged as 02e2d9c7, accepted web message keys of an exploration's six verdicts and the visitor's words in English; the Spanish, Portuguese, German and Chinese words sit beside them in the web",
+     "names": [
+      "explorations.verdicts.for",
+      "explorations.verdicts.against",
+      "explorations.verdicts.equal",
+      "explorations.verdicts.below_effect",
+      "explorations.verdicts.underpowered",
+      "explorations.verdicts.blocked",
+      "for the arm",
+      "against the arm",
+      "equal, with power",
+      "for the arm, below the effect",
+      "not enough power to tell",
+      "blocked: a check forbids a reading"
      ]
     }
    ],
@@ -5988,6 +6139,12 @@
       "rows_out",
       "raised",
       "added"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted module: the restoration a ranked set's scores go through, shared by the fit's out-of-fold scores and the image's apply",
+     "names": [
+      "protea.core.hierarchy_restoration"
      ]
     }
    ],
@@ -7087,6 +7244,303 @@
      "names": [
       "ordena_propias.py"
      ]
+    },
+    {
+     "where": "PROTEA #1383, rung 9's feature table, one row per own term, every column documented, merged as f9b052d1, accepted package, modules, page and test modules",
+     "names": [
+      "protea.core.own_annotation_ranker",
+      "protea.core.own_annotation_ranker.features",
+      "protea.core.own_annotation_ranker.coannotation",
+      "protea.core.own_annotation_ranker.facts",
+      "docs/source/architecture/own-annotation-ranker.rst",
+      "tests/test_own_annotation_ranker_features.py",
+      "tests/test_own_annotation_ranker_facts.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1383, rung 9's feature table, one row per own term, every column documented, merged as f9b052d1, accepted features of the feature table, after its keys accession, go_id and aspect (aspect is also a feature)",
+     "names": [
+      "t0_category",
+      "organism",
+      "code_IEA",
+      "code_IBA",
+      "code_ISS",
+      "code_ISO",
+      "code_ISA",
+      "code_ISM",
+      "code_IGC",
+      "code_RCA",
+      "code_NAS",
+      "code_IKR",
+      "code_IRD",
+      "code_IBD",
+      "code_other",
+      "distinct_codes",
+      "stated_directly",
+      "supporting_rows",
+      "experimental_frequency",
+      "direct_frequency",
+      "ancestors",
+      "own_terms_in_aspect",
+      "direct_own_terms_in_aspect",
+      "known_terms_in_aspect",
+      "known_terms",
+      "coannotation_bound",
+      "channel_curated",
+      "channel_phylogenetic",
+      "channel_orthology_electronic",
+      "channel_reviewed_field_electronic",
+      "channel_signature_electronic"
+     ]
+    },
+    {
+     "where": "PROTEA #1383, rung 9's feature table, one row per own term, every column documented, merged as f9b052d1, accepted kinds of a feature (FeatureKind), beside count",
+     "names": [
+      "categorical",
+      "indicator",
+      "logarithm",
+      "bound"
+     ]
+    },
+    {
+     "where": "PROTEA #1383, rung 9's feature table, one row per own term, every column documented, merged as f9b052d1, accepted keys of the feature reader's record",
+     "names": [
+      "photo_id",
+      "corpus_proteins",
+      "anchors"
+     ]
+    },
+    {
+     "where": "PROTEA #1383, rung 9's feature table, one row per own term, every column documented, merged as f9b052d1, accepted code names",
+     "names": [
+      "Feature",
+      "FeatureKind",
+      "FEATURES",
+      "FEATURE_NAMES",
+      "CATEGORICAL",
+      "KEY_COLUMNS",
+      "OWN_EVIDENCE_CODES",
+      "OWN_CHANNEL_ORDER",
+      "CHANNEL_BIT",
+      "SCHEMA",
+      "OwnRowCount",
+      "TargetState",
+      "CutStatistics",
+      "feature_table",
+      "admitted_channels",
+      "every_channel",
+      "CoannotationBound",
+      "wilson_lower_bound",
+      "ANCHOR_CAP",
+      "Z",
+      "FeaturesRefused",
+      "WindowFeatures",
+      "window_features",
+      "candidate_terms",
+      "own_row_counts",
+      "direct_holders",
+      "experimental_corpus",
+      "organisms",
+      "target_states",
+      "cut_statistics",
+      "opening_photo",
+      "refuse_unless_candidates",
+      "set_channels",
+      "OWN_ANNOTATIONS_CODE"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted payload field of fit_own_annotation_ranker; its other fields are spelled as the calibration fits spell them",
+     "names": [
+      "candidate_sets"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted store key of a fitted booster and events of the fit",
+     "names": [
+      "model-weights/own_annotation_ranker/booster-<sha256>.txt",
+      "fit_own_annotation_ranker.window",
+      "fit_own_annotation_ranker.fitted",
+      "fit_own_annotation_ranker.done"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted keys of the fit's result",
+     "names": [
+      "full_choice",
+      "scoring"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted keys of the weights document, beside the calibration fits' keys: how the model reads the table, the nested choice, the importance of each feature and the boosters; the recipe's keys; and a window's keys",
+     "names": [
+      "model_inputs",
+      "features",
+      "feature",
+      "column",
+      "categories",
+      "grid",
+      "patience",
+      "maximum_rounds",
+      "parameters",
+      "inner_curves",
+      "pooled_curves",
+      "leaves",
+      "minimum_leaf",
+      "rounds",
+      "feature_importance",
+      "boosters",
+      "ranker",
+      "learning_rate",
+      "scoring_rows"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted modules and test modules",
+     "names": [
+      "protea.core.own_annotation_ranker.fit",
+      "protea.core.own_annotation_ranker.apply",
+      "protea.core.operations.fit_own_annotation_ranker",
+      "tests/test_own_annotation_ranker_fit.py",
+      "tests/test_fit_own_annotation_ranker.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1384, the nested fit of rung 9 on the fitting windows, its choices nested in the shared folds, merged as 50679651, accepted code names",
+     "names": [
+      "GridPoint",
+      "GRID",
+      "Candidate",
+      "TrainingRows",
+      "RankerProblem",
+      "RankerFit",
+      "fit_ranker",
+      "train_booster",
+      "log_loss",
+      "raw_log_loss",
+      "BASE_PARAMETERS",
+      "LEARNING_RATE",
+      "PATIENCE",
+      "MAXIMUM_ROUNDS",
+      "ModelInputs",
+      "booster_scores",
+      "ranked_scores",
+      "ranked_rows",
+      "restored_within_candidates",
+      "candidate_ancestry",
+      "KEYS",
+      "FitOwnAnnotationRankerPayload",
+      "FitOwnAnnotationRankerOperation",
+      "RankerSlice",
+      "window_slice",
+      "out_of_fold_scores",
+      "certify_candidates",
+      "stored_booster",
+      "booster_entries",
+      "window_entry",
+      "FIXED_CATEGORIES",
+      "write_obo"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted image-run method code, ending in -container as every image-run code does (route step B1's rule), and its short name at a cut",
+     "names": [
+      "own-annotation-ranker-container",
+      "own-annotation-ranker-container-<cut>"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted pin role of the fit an image-run method applies, the declaration's field that names the weights kind it applies, and export_bundle_inputs' payload field (and result key) naming that fit",
+     "names": [
+      "own-annotation-ranker",
+      "applies_weights"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted bundle files, keys of model-inputs.json, columns of term-ancestors.parquet, the store key of a bundle input, and the image's build argument that pins LightGBM to the version poetry.lock pins",
+     "names": [
+      "booster.txt",
+      "model-inputs.json",
+      "candidates.parquet",
+      "term-ancestors.parquet",
+      "model_weights_sha256",
+      "booster_sha256",
+      "bundle-inputs/own-annotation-ranker-container/<window>/<sha256>/<file>",
+      "LIGHTGBM_VERSION"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted module, script and test modules",
+     "names": [
+      "protea.core.method_runtime.own_annotation_ranker",
+      "scripts/own_annotation_ranker_lab_parity.py",
+      "tests/test_method_runtime_own_annotation_ranker.py",
+      "tests/test_own_annotation_ranker_bundle.py",
+      "tests/test_own_annotation_ranker_lab_parity.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted code names of the runtime's predict path, the declarations and the export",
+     "names": [
+      "CODE",
+      "APPLIED_KIND",
+      "BOOSTER_FILE",
+      "MODEL_INPUTS_FILE",
+      "CANDIDATES_FILE",
+      "TERM_ANCESTORS_FILE",
+      "read_model",
+      "write_model_inputs",
+      "write_term_ancestors",
+      "read_ancestry",
+      "query_rows",
+      "applied_pins",
+      "ranker_inputs",
+      "ranked_input"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, private modules of export_bundle_inputs named when the pull request was replayed on develop beside route step B3, so the operation stays under the size check's 800 lines: what every export of a native set's bundle inputs shares, and rung 9's export; export_bundle_inputs re-exports their names unchanged",
+     "names": [
+      "protea.core.operations._bundle_inputs_common",
+      "protea.core.operations._own_annotation_ranker_inputs"
+     ]
+    },
+    {
+     "where": "PROTEA #1385, rung 9's apply through the method runtime image, its bundle and its parity, accepted code names of the laboratory parity script and keys of its record",
+     "names": [
+      "LAB_COLUMNS",
+      "LAB_BOOSTER",
+      "LAB_CATEGORIES",
+      "LAB_FILES",
+      "laboratory_state_table",
+      "lab_table_as_inputs",
+      "window_tables",
+      "feature_parity",
+      "booster_parity",
+      "reference_record",
+      "reference_scores",
+      "lab_files",
+      "lab_rows_of",
+      "lab_as_platform",
+      "fitted_rows",
+      "compare_columns",
+      "compare_scores",
+      "lab_run",
+      "feature_tables",
+      "booster",
+      "platform_state",
+      "laboratory_state",
+      "laboratory_table",
+      "columns_that_differ",
+      "largest_difference",
+      "only_lab",
+      "only_platform",
+      "only_reference",
+      "scores_differing_at_six_decimals",
+      "scores_differing_at_four_decimals",
+      "rendered_as_the_reference",
+      "at_full_precision"
+     ]
     }
    ],
    "ladder_order": 120,
@@ -7594,6 +8048,300 @@
       "against_reference",
       "lexicon_comparison",
       "data_scale_comparison"
+     ]
+    },
+    {
+     "where": "PROTEA #1382, the segment encoder's nearest donor through the image (rung 12b, route step B3), merged as 108a9106, accepted image-run method code, by the rule <model>-<sha256, twelve characters>-<cut>-<who donates>-<evidence>-container, and the native code an arm without a method row is read under",
+     "names": [
+      "jepa-segments-6ef9e94010ae-211-every-member-recipe-container",
+      "jepa-segments-6ef9e94010ae-211-every-member-recipe"
+     ]
+    },
+    {
+     "where": "PROTEA #1382, the segment encoder's nearest donor through the image (rung 12b, route step B3), merged as 108a9106, accepted bundle files, the two columns donors.parquet gains (a donor row's evidence and qualifier, as go_prediction spells them) and the keys of retrieval.json",
+     "names": [
+      "vectors.parquet",
+      "retrieval.json",
+      "evidence_code",
+      "qualifier",
+      "configuration",
+      "aspect_separated",
+      "depth_read",
+      "scoring"
+     ]
+    },
+    {
+     "where": "PROTEA #1382, the segment encoder's nearest donor through the image (rung 12b, route step B3), merged as 108a9106, accepted module and code names: the runtime's predict path (protea.core.method_runtime.segment_encoder), the image-run code of an embedding configuration, the parity gate's side of an arm without a method row, and the export of such an arm in export_bundle_inputs",
+     "names": [
+      "protea.core.method_runtime.segment_encoder",
+      "VECTORS_FILE",
+      "RETRIEVAL_FILE",
+      "NORM_EPSILON",
+      "WIDTH",
+      "Retrieval",
+      "normalised",
+      "depth_one_score",
+      "write_segment_encoder_inputs",
+      "read_retrieval",
+      "read_vectors",
+      "configuration_code",
+      "configuration_side",
+      "configuration_window",
+      "configuration_set",
+      "retrieval_of",
+      "embedded",
+      "held_targets",
+      "admitted_donor_rows",
+      "held_denials",
+      "segment_encoder_inputs"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted variants of the segment encoder, declared behind --variant (protea/core/own_encoder/variants.py) beside segments, the laboratory's arm, the default and unchanged, a word the model already records: residues inside each segment, with one span of a visible segment's residues hidden from the context side; and the same with the spread terms (a variance hinge and a covariance penalty on each step's protein vectors)",
+     "names": [
+      "segments-with-residues",
+      "segments-with-residues-and-spread"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted modules, test module, training flag, and argument of own_encoder_bank.sh's train and sample modes (none stands for no start or parent folder before it)",
+     "names": [
+      "protea.core.own_encoder.variants",
+      "protea.core.own_encoder.residues",
+      "protea.core.own_encoder.held_out",
+      "tests/test_own_encoder_residues.py",
+      "--variant",
+      "VARIANT"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted keys of a residue variant's token (TOKEN_KEYS) and item: whether a segment is hidden from the context side, whether one span of its residues is, and its residues",
+     "names": [
+      "hidden",
+      "spanned",
+      "residue_lengths",
+      "residue_seen"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted keys of a variant's block in the training plan and its record, with the residue summary's shape",
+     "names": [
+      "variant",
+      "span_share",
+      "span_probability",
+      "variance_weight",
+      "covariance_weight",
+      "all_segments",
+      "residue_summary",
+      "alphabet",
+      "kinds",
+      "kernel",
+      "dilations",
+      "gap"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted keys of the probe's statistics (at every held-out point, in metrics.jsonl and the record), of the spread terms and of the held-out point",
+     "names": [
+      "vector_spread",
+      "participation_ratio",
+      "mean_unit_vector_norm",
+      "duplicate_share",
+      "largest_duplicate_group",
+      "variance_term",
+      "covariance_term",
+      "target_spread"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted keys of a bank's own_encoder block: how a bank vector is read from the segments, and that it is not centred",
+     "names": [
+      "centred"
+     ]
+    },
+    {
+     "where": "PROTEA #1387, residues inside each segment, hidden residue spans, spread terms and a probe (rung 12b, phase 0), accepted code names",
+     "names": [
+      "Variant",
+      "VariantRefused",
+      "VARIANTS",
+      "SEGMENTS",
+      "SEGMENTS_WITH_RESIDUES",
+      "SEGMENTS_WITH_RESIDUES_AND_SPREAD",
+      "variant_named",
+      "variant_of_record",
+      "Variant.least_segments",
+      "Variant.spread_terms",
+      "Variant.arm",
+      "Variant.declared",
+      "LABORATORY_MOMENTUM",
+      "RESIDUE_ALPHABET",
+      "RESIDUE_KINDS",
+      "RESIDUE_WIDTH",
+      "RESIDUE_KERNEL",
+      "RESIDUE_DILATIONS",
+      "RESIDUE_GAP",
+      "RESIDUE_CODES",
+      "TOKEN_KEYS",
+      "READING_RESIDUES",
+      "residue_codes",
+      "residue_item",
+      "draw_with_residues",
+      "collate_residue_arrays",
+      "collate_residues",
+      "DilatedConvolution",
+      "ResidueSummary",
+      "ResidueSegmentEncoder",
+      "encoder_for",
+      "build_variant",
+      "residue_loss",
+      "spread_terms",
+      "update_with_residues",
+      "runs_of",
+      "encode_with_residues",
+      "vector_statistics",
+      "_reading_batches",
+      "Corpus.residues",
+      "Corpus.residue_offsets",
+      "Corpus.residues_of",
+      "checked_sequences",
+      "_read_with_residues",
+      "_sequence_codes",
+      "_CODES",
+      "_held_out_residues",
+      "StepDraws._with_residues",
+      "TrainRun.variant",
+      "TrainRun.declared_variant",
+      "vectors._reading"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted variants of the segment encoder: the learned summary (attention queries over a protein's segments) with a protein-level predictive loss; the same with a contrastive loss on homologous pairs drawn evenly over identity bands; and the same with the pairs at full weight, which continues a summary-and-pairs encoder with every weight loaded",
+     "names": [
+      "segments-with-residues-learned-summary",
+      "segments-with-residues-learned-summary-and-homologous-pairs",
+      "segments-with-residues-learned-summary-and-homologous-pairs-full-weight"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted retrieval methods over a protein's several segment vectors, beside mean, the reference, and their module",
+     "names": [
+      "best-segment-match-sum",
+      "symmetric-best-segment-match",
+      "mean",
+      "protea.core.own_encoder.multi_vector_retrieval"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted modules of the learned summary, the homologous pairs and the pretrained start, and the test modules",
+     "names": [
+      "protea.core.own_encoder.summary",
+      "protea.core.own_encoder.homologous_pairs",
+      "protea.core.own_encoder.pretrained",
+      "tests/test_own_encoder_summary.py",
+      "tests/test_own_encoder_multi_vector_retrieval.py"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted sources of the homologous pairs (the cut-211 members' homology table and a remote search over UniRef50), the pilot's pairs file, the first column of a pairs search (COLUMNS) and the pairs' block in a training record",
+     "names": [
+      "photo-211-members",
+      "uniref50-remote",
+      "pairs-photo-211-members-and-uniref50-10000",
+      "query",
+      "homologous_pairs"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted training flags and arguments of own_encoder_bank.sh's train and sample modes, after VARIANT",
+     "names": [
+      "--pairs",
+      "--pair-bank",
+      "PAIRS",
+      "PAIR_BANK",
+      "PAIRS_FILE",
+      "PAIR_BANK_DIR"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted flags of the pairs builder (homologous_pairs) and of the multi-vector retrieval",
+     "names": [
+      "--max-evalue",
+      "--min-length",
+      "--min-coverage",
+      "--per-band",
+      "--encoder-sha256",
+      "--hits",
+      "--top",
+      "--token-budget"
+     ]
+    },
+    {
+     "where": "PROTEA #1388, learned summary, homologous pairs and segment retrieval (rung 12b), accepted code names",
+     "names": [
+      "LearnedSummary",
+      "HomologousPairs",
+      "IDENTITY_BAND_EDGES",
+      "Variant.summary",
+      "Variant.pairs",
+      "Variant.starts_from",
+      "starts_from",
+      "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY",
+      "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS",
+      "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT",
+      "LearnedSummary.queries",
+      "LearnedSummary.weight",
+      "LearnedSummary.segment_weight",
+      "LearnedSummary.variance_weight",
+      "LearnedSummary.covariance_weight",
+      "LearnedSummary.predictor_width",
+      "HomologousPairs.per_step",
+      "HomologousPairs.weight",
+      "HomologousPairs.temperature",
+      "HomologousPairs.band_edges",
+      "AttentionPooling",
+      "SummarizingSegmentEncoder",
+      "SummarizingSegmentEncoder.summarize",
+      "SummaryPredictor",
+      "NEW_PARTS",
+      "QUERY_SCALE",
+      "build_summary_variant",
+      "draw_pairs",
+      "encode_summaries",
+      "held_out_summary_loss",
+      "load_started_from",
+      "pair_loss",
+      "summary_losses",
+      "update_with_summary",
+      "_follow",
+      "_parts",
+      "PairSet",
+      "PairSet.bands",
+      "PairSet.corpora",
+      "PairSet.draw",
+      "PairSet.first",
+      "PairSet.second",
+      "read_pair_set",
+      "homologous_pairs.identity",
+      "_md5s",
+      "_source_pairs",
+      "_tables",
+      "SYMMETRIC_BEST_SEGMENT_MATCH",
+      "best_match_scores",
+      "segment_outputs",
+      "multi_vector_retrieval.run",
+      "_hits_of",
+      "_md5_list",
+      "_rank_rows",
+      "_retrieve",
+      "_sequences_of",
+      "_top",
+      "load_modules",
+      "pretrained_start",
+      "DrawnStep.pairs",
+      "TrainRun.pairs",
+      "TrainRun.pair_bank",
+      "_held_out_summary"
      ]
     }
    ],
