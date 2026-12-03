@@ -38,6 +38,7 @@ from protea.core.method_runtime.methods import (
     DECLARED,
     DeclaredDonors,
     MethodDeclaration,
+    configuration_code,
     image_declaration,
 )
 from protea.core.operations import run_homology_transfer as homology
@@ -127,6 +128,16 @@ ARMS: tuple[Arm, ...] = (
     ),
     _homology("bits-identity, every member, recipe channels", S2, EVERY_MEMBER, RECIPE),
     *(_homology(f"bits-identity, every member, {c}", S2, EVERY_MEMBER, (c,)) for c in RECIPE),
+    # Rung 12b: the segment encoder pretrained on the full UniRef50 sample, read as its
+    # configuration and donors name it (its sets carry no method row).
+    Arm(
+        "segment encoder, every member, recipe channels",
+        configuration_code(
+            "jepa-segments/6ef9e94010ae" + "0" * 52,
+            DeclaredDonors(211, frozenset(), frozenset(), frozenset(RECIPE)),
+        ),
+        DeclaredDonors(211, frozenset(), frozenset(), frozenset(RECIPE)),
+    ),
 )
 
 #: What each arm's image-run method is called: the native code plus -container, or, for an
@@ -167,6 +178,9 @@ EXPECTED: dict[str, str] = {
     "bits-identity, every member, reviewed_field_electronic": (
         "bits-identity-211-every-member-reviewed-field-container"
     ),
+    "segment encoder, every member, recipe channels": (
+        "jepa-segments-6ef9e94010ae-211-every-member-recipe-container"
+    ),
 }
 
 
@@ -182,9 +196,10 @@ def _sharing() -> dict[str, list[Arm]]:
     return {code: arms for code, arms in by_code.items() if len(arms) > 1}
 
 
-def test_the_ladder_has_its_nineteen_arms_and_two_native_codes_shared() -> None:
-    assert len(ARMS) == 19 and set(EXPECTED) == {a.key for a in ARMS}
-    assert len({a.key for a in ARMS}) == 19
+def test_the_ladder_has_its_twenty_arms_and_two_native_codes_shared() -> None:
+    """Rungs 0 to 2b's nineteen arms and rung 12b's segment encoder."""
+    assert len(ARMS) == 20 and set(EXPECTED) == {a.key for a in ARMS}
+    assert len({a.key for a in ARMS}) == 20
     assert {code: len(arms) for code, arms in _sharing().items()} == {
         "homology-top-hit": 2,
         "homology-bits-identity": 10,

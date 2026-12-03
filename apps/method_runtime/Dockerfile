@@ -58,7 +58,8 @@ RUN pip install --timeout 120 --retries 10 \
     --extra-index-url https://pypi.org/simple \
     "torch==${TORCH_VERSION}+${TORCH_CUDA}"
 
-# protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts; the
+# protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts, and
+# carries the segment encoder's search and transfer (its knn_search and pipeline); the
 # rest covers the ProtT5 query encoder and the parquet bundle reader of the earlier
 # CLI, and scipy the count map's reading (it reaches the image through LightGBM too,
 # named here because the verbs' closure needs it). build_image.sh passes the commit

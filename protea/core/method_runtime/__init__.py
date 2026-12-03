@@ -13,7 +13,8 @@ and applied by the runtime image of the revision the platform runs,
   platform form, a TSV and the record of the run (:mod:`.verbs`). Each declared
   method's predict path reads its bundle and calls the one apply its native operation
   calls: :mod:`.term_frequency` (rung 0), :mod:`.own_annotations` (rung 1),
-  :mod:`.homology_transfer` (rungs 2a and 2b) and :mod:`.count_map` (rung 12a).
+  :mod:`.homology_transfer` (rungs 2a and 2b), :mod:`.count_map` (rung 12a) and
+  :mod:`.segment_encoder` (rung 12b, whose search and transfer are protea-method's).
 
 ``check_method_parity`` (:mod:`.parity`) holds a method's image-run set equal to the
 native set it reproduces, row by row in the contract's spelling, before any reading
