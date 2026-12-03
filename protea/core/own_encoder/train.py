@@ -89,9 +89,11 @@ from protea.core.own_encoder import (
     PHOTO_MEMBERS,
     UNIREF50,
     configuration_id,
+    homologous_pairs,
     model_name,
     residues,
     steps,
+    summary,
 )
 from protea.core.own_encoder.corpus import (
     Corpus,
@@ -117,13 +119,13 @@ from protea.core.own_encoder.model import (
     build,
     encoder_bytes,
 )
+from protea.core.own_encoder.pretrained import load_modules, pretrained_start
 from protea.core.own_encoder.variants import (
     SEGMENTS,
     VARIANTS,
     Variant,
     VariantRefused,
     variant_named,
-    variant_of_record,
 )
 
 __all__ = [
@@ -177,6 +179,8 @@ class TrainRun:
     profile_steps: int = 0
     parent_bank: Path | None = None
     variant: str = SEGMENTS.name
+    pairs: Path | None = None
+    pair_bank: Path | None = None
 
     @property
     def budget(self) -> int:
@@ -234,9 +238,8 @@ def _step(
     )
     terms: dict[str, Any] = {}
     if variant.residues:
-        loss, terms = residues.update_with_residues(
-            model, optimizer, drawn, (rate, momentum), run.device, variant
-        )
+        update = summary.update_with_summary if variant.summary else residues.update_with_residues
+        loss, terms = update(model, optimizer, drawn, (rate, momentum), run.device, variant)
     else:
         loss = steps.update(model, optimizer, drawn, (rate, momentum), run.device)
     progress.step += 1
@@ -289,12 +292,6 @@ def _same_run(state: dict[str, Any], identity: dict[str, Any]) -> None:
         )
 
 
-def _load_modules(model: Model, state: dict[str, Any]) -> None:
-    model.encoder.load_state_dict(state["encoder"])
-    model.predictor.load_state_dict(state["predictor"])
-    model.target.load_state_dict(state["target"])
-
-
 def resume_or_start(
     run: TrainRun, model: Model, optimizer: torch.optim.Optimizer, identity: dict[str, Any]
 ) -> Progress:
@@ -311,53 +308,9 @@ def resume_or_start(
         return Progress()
     state = torch.load(path, map_location=run.device, weights_only=False)
     _same_run(state, identity)
-    _load_modules(model, state)
+    load_modules(model, state)
     optimizer.load_state_dict(state["optimizer"])
     return Progress(**state["progress"])
-
-
-def _pretrained(run: TrainRun, model: Model, lexicon_sha256: str) -> dict[str, Any] | None:
-    """A fine-tune's start: the pretrained encoder's last state, loaded into ``model``.
-
-    The folder must hold a complete training that read the themes of the run's own
-    lexicon (``lexicon_sha256``: a theme id means nothing under another lexicon)
-    and whose ``state.pt`` is the state that wrote its ``encoder.npz``. What the
-    record says of that encoder is returned: its weights, its name and its record,
-    and the corpus it was trained on with that corpus's declaration (its UniRef50
-    sample or its member list), so the fine-tune's record names both corpora.
-    """
-    if run.initial_encoder is None:
-        return None
-    folder = run.initial_encoder
-    record = read_record(folder / "own-encoder.json")
-    if record.get("status") != "complete":
-        raise CorpusRefused(
-            f"the encoder in {folder} is {record.get('status')!r}: only a complete training "
-            "is fine-tuned"
-        )
-    started_as = variant_of_record(record)
-    if started_as != run.declared_variant:
-        raise CorpusRefused(
-            f"the encoder in {folder} is of the variant {started_as.name}, not {run.variant}"
-        )
-    if record["lexicon"]["lexicon_sha256"] != lexicon_sha256:
-        raise CorpusRefused(
-            f"the encoder in {folder} was trained on another lexicon's themes than {run.lexicon}'s"
-        )
-    sha = file_sha256(folder / "encoder.npz")
-    state = torch.load(folder / "state.pt", map_location=run.device, weights_only=False)
-    _load_modules(model, state)
-    if sha != record["encoder"]["sha256"] or (
-        hashlib.sha256(encoder_bytes(model.target)).hexdigest() != sha
-    ):
-        raise CorpusRefused(f"{folder}'s state.pt is not the state that wrote its encoder.npz")
-    return {
-        "sha256": sha,
-        "model_name": record["model_name"],
-        "training_record_sha256": file_sha256(folder / "own-encoder.json"),
-        "corpus": record["corpus"],
-        **{k: record[k] for k in ("uniref50", "members") if k in record},
-    }
 
 
 def _log(handle: TextIO, record: dict[str, Any]) -> None:
@@ -429,7 +382,7 @@ def _log_step(log: TextIO, run: TrainRun, progress: Progress, record: dict[str, 
 
 def _loop(
     model: Model,
-    data: tuple[Corpus, np.ndarray, np.ndarray, np.ndarray],
+    data: tuple[Corpus, np.ndarray, np.ndarray, np.ndarray, Any],
     run: TrainRun,
     log: TextIO,
     identity: dict[str, Any],
@@ -440,7 +393,7 @@ def _loop(
     The steps come drawn ahead (``draw_workers``); each step's seconds include its wait
     for its draw. ``profile`` gets a measured job's profile when it has one.
     """
-    corpus, pool, held, probe = data
+    corpus, pool, held, probe, pair_set = data
     optimizer = steps.adamw(model, run.learning_rate)
     progress = resume_or_start(run, model, optimizer, identity)
     before = Progress(progress.step, progress.spent, progress.tokens)
@@ -455,6 +408,7 @@ def _loop(
         steps.profiled(run.profile_steps, run.out, card, progress.step, profile) as stepped,
     ):
         draws = steps.StepDraws(corpus, pool, run.seed, run.budget, run.declared_variant)
+        draws.pair_set = pair_set
         coming = steps.drawn_steps(draws, progress.step, last, run.draw_workers)
         while (ended_by := _ended_by(run, progress, started, stop)) is None:
             began = time.monotonic()
@@ -492,7 +446,9 @@ def _settings_refused(run: TrainRun) -> None:
         raise CorpusRefused("only a measured job (--measurement) profiles its steps")
     if run.parent_bank is not None and run.corpus != UNIREF50:
         raise CorpusRefused("only a uniref50 sample is read through a parent's cut")
-    variant_named(run.variant)  # a variant nobody declared is refused here
+    variant = variant_named(run.variant)  # a variant nobody declared is refused here
+    if (run.pairs is None) != (variant.pairs is None) or (run.pair_bank and not run.pairs):
+        raise CorpusRefused("homologous pairs (and their bank) are read by a variant with pairs")
 
 
 def _final(run: TrainRun, identity: dict[str, Any] | None = None) -> None:
@@ -601,6 +557,7 @@ def _identity(
         "lexicon_bank_manifest_sha256": cut.manifest_sha256,
         "lexicon_sha256": cut.lexicon_sha256,
         "initial_encoder_sha256": start["sha256"] if start else None,
+        **homologous_pairs.identity(population),
     }
 
 
@@ -728,10 +685,11 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     _final(run)
     cut = checked_lexicon_cut(run.parent_bank or run.bank, run.lexicon)
     population, held_md5s, members = _declared(run, cut)
+    population |= homologous_pairs.declared(run.pairs)
     variant = run.declared_variant
     model = residues.build_variant(run.seed, variant) if variant.residues else build(run.seed)
     model = model.to(run.device)
-    start = _pretrained(run, model, cut.lexicon_sha256)
+    start = pretrained_start(run, model, cut.lexicon_sha256)
     identity = _identity(run, cut, population, start)
     _final(run, identity)
     with one_job_at_a_time(run.out, LOCK_FILE, f"job {run.run_id}", CorpusRefused):
@@ -746,12 +704,18 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
         probe = select(corpus, held_md5s, 1)[1]
         record = _record(run, cut, population, corpus)
         record["corpus"].update(pool=len(pool), held_out=len(held), probe=len(probe))
+        pair_set = None
+        if run.pairs is not None:
+            excluded = {corpus.md5[int(p)] for p in held}
+            read = (run.pairs, cut, corpus, run.pair_bank, excluded, say)
+            pair_set, record["homologous_pairs"]["read"] = homologous_pairs.read_pair_set(*read)
         record["load_seconds"] = round(time.monotonic() - loaded, 1)
         with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
             begin = {"run_id": run.run_id, "plan_steps": run.plan_steps}
             _log(log, {"kind": "start", **begin, **record["corpus"]})
             profile: dict[str, Any] = {}
-            progress = _loop(model, (corpus, pool, held, probe), run, log, identity, profile)
+            data = (corpus, pool, held, probe, pair_set)
+            progress = _loop(model, data, run, log, identity, profile)
             manifest = _finish(run, model, progress, record, start, profile)
             _log(log, {"kind": "done", "step": progress.step, "status": manifest["status"]})
     say(json.dumps({k: manifest[k] for k in ("status", "model_name", "progress")}))
@@ -779,6 +743,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--eval-minutes", type=float, default=10.0)
     parser.add_argument("--variant", choices=sorted(VARIANTS), default=SEGMENTS.name)
+    parser.add_argument("--pairs", type=Path, default=None)
+    parser.add_argument("--pair-bank", type=Path, default=None)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--run-id", required=True)
     return parser

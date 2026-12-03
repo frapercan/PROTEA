@@ -26,7 +26,8 @@ record can replay. Here:
 - **A variant draws its own items** (``protea.core.own_encoder.variants``): one that reads
   the residues inside each segment draws them with their hidden spans
   (``protea.core.own_encoder.residues``), and its momentum runs between its own start and
-  end; the laboratory's arm draws and schedules as before.
+  end; one with homologous pairs draws a step's pairs after its proteins
+  (``protea.core.own_encoder.summary``); the laboratory's arm draws and schedules as before.
 
 The batches, the loss and the update are the laboratory's, in its order; only the
 schedule's clock departs from its run.
@@ -49,7 +50,7 @@ import torch.profiler
 from torch.autograd import DeviceType
 from torch.utils.data import DataLoader, Dataset
 
-from protea.core.own_encoder import residues
+from protea.core.own_encoder import residues, summary
 from protea.core.own_encoder.corpus import Corpus
 from protea.core.own_encoder.model import Model, collate_arrays, draw, masked_segment_loss
 from protea.core.own_encoder.variants import Variant
@@ -126,6 +127,7 @@ class DrawnStep:
     batches: tuple[dict[str, np.ndarray], ...]
     tokens: tuple[int, ...]
     hidden: tuple[int, ...]
+    pairs: tuple[dict[str, np.ndarray], ...] = ()
 
 
 class StepDraws(Dataset[DrawnStep]):
@@ -150,6 +152,8 @@ class StepDraws(Dataset[DrawnStep]):
         self.segments, self.pool, self.seed, self.budget = corpus.segments, pool, seed, budget
         self.variant = variant if variant is not None and variant.residues else None
         self.corpus = corpus if self.variant is not None else None
+        #: The homologous pairs a variant with pairs draws after its proteins (set by its run).
+        self.pair_set: Any = None
 
     def __getitem__(self, step: int) -> DrawnStep:
         rng = np.random.default_rng([self.seed, step])
@@ -166,6 +170,9 @@ class StepDraws(Dataset[DrawnStep]):
     def _with_residues(self, step: int, rng: np.random.Generator) -> DrawnStep:
         assert self.variant is not None
         groups = residues.draw_with_residues(self.corpus, self.pool, rng, self.budget, self.variant)
+        pairs = ()
+        if self.pair_set is not None:
+            pairs = summary.draw_pairs(self.pair_set, rng, self.variant, self.budget)
         return DrawnStep(
             step,
             tuple(residues.collate_residue_arrays(group) for group in groups),
@@ -174,6 +181,7 @@ class StepDraws(Dataset[DrawnStep]):
                 sum(int((item["hidden"] | item["spanned"]).sum()) for item in group)
                 for group in groups
             ),
+            pairs,
         )
 
 

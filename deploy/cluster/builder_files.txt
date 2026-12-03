@@ -50,9 +50,12 @@ protea/core/model_licences.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
 protea/core/own_encoder/held_out.py
+protea/core/own_encoder/homologous_pairs.py
 protea/core/own_encoder/model.py
+protea/core/own_encoder/pretrained.py
 protea/core/own_encoder/residues.py
 protea/core/own_encoder/steps.py
+protea/core/own_encoder/summary.py
 protea/core/own_encoder/train.py
 protea/core/own_encoder/uniref50.py
 protea/core/own_encoder/variants.py

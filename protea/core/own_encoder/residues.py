@@ -311,11 +311,19 @@ class ResidueSegmentEncoder(SegmentEncoder):
 
 def encoder_for(variant: Variant) -> SegmentEncoder:
     """A fresh encoder of the variant's shape."""
+    if variant.summary is not None:
+        from protea.core.own_encoder.summary import SummarizingSegmentEncoder
+
+        return SummarizingSegmentEncoder(variant.summary.queries)
     return ResidueSegmentEncoder() if variant.residues else SegmentEncoder()
 
 
 def build_variant(seed: int, variant: Variant) -> Model:
     """The three modules of a residue variant from one seed; the target a frozen copy."""
+    if variant.summary is not None:
+        from protea.core.own_encoder.summary import build_summary_variant
+
+        return build_summary_variant(seed, variant)
     torch.manual_seed(seed)
     encoder, predictor = ResidueSegmentEncoder(), SegmentPredictor()
     target = ResidueSegmentEncoder()
