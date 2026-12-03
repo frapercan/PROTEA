@@ -2,9 +2,10 @@
 
 The image is built from PROTEA's database-free modules, so its Dockerfile copies the
 import closure of the entry point inside ``protea/`` and nothing else, and that closure
-needs only the standard library, pyarrow (the bundles' parquet files) and torch (which
-the shared environment helper asks about the card when it is installed). The Dockerfile pins the torch poetry.lock pins,
-runs the verbs, and declares the revision it was built from; the release workflow
+needs only the standard library, pyarrow (the bundles' parquet files), torch (which the
+shared environment helper asks about the card when it is installed), and numpy and
+LightGBM (the own-annotation ranker's booster). The Dockerfile pins the torch and the
+LightGBM poetry.lock pins, runs the verbs, and declares the revision it was built from; the release workflow
 passes it. ``deploy/method_runtime/build_image.sh`` is checked offline: its syntax and
 the calls it refuses before podman is reached.
 """
@@ -44,10 +45,13 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
 
 
 #: What the closure may need outside the standard library: torch, which the shared
-#: environment helper asks about the card when it is installed, pyarrow, which reads the
-#: bundles' parquet files, and numpy and scipy, which the count map's reading computes
-#: with. The Dockerfile installs them (numpy through protea-method).
-INSTALLED: frozenset[str] = frozenset({"__future__", "torch", "pyarrow", "numpy", "scipy"})
+#: environment helper asks about the card when it is installed; pyarrow, which reads
+#: the bundles' parquet files; numpy and scipy, which the count map's reading computes
+#: with; and LightGBM, which the own-annotation ranker's predict path reads its booster
+#: with. The Dockerfile installs each (numpy through protea-method).
+INSTALLED: frozenset[str] = frozenset(
+    {"__future__", "torch", "pyarrow", "numpy", "scipy", "lightgbm"}
+)
 
 
 def test_the_closure_needs_no_database() -> None:
@@ -60,6 +64,17 @@ def test_the_image_installs_what_the_closure_needs() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert '"pyarrow>=14"' in text and '"torch==${TORCH_VERSION}+${TORCH_CUDA}"' in text
     assert '"scipy>=1.11"' in text and '"protea-method @ git+' in text
+    # numpy comes with pyarrow and LightGBM; LightGBM is pinned (the next test).
+    assert '"lightgbm==${LIGHTGBM_VERSION}"' in text
+
+
+def test_the_image_pins_the_lightgbm_poetry_lock_pins() -> None:
+    """The ranker's booster is fitted on the platform and read in the image by one LightGBM."""
+    pinned = re.search(r"^ARG LIGHTGBM_VERSION=(\S+)$", DOCKERFILE.read_text(), re.MULTILINE)
+    assert pinned is not None
+    lock = (ROOT / "poetry.lock").read_text(encoding="utf-8")
+    locked = re.findall(r'^name = "lightgbm"\nversion = "([^"]+)"', lock, re.MULTILINE)
+    assert locked == [pinned.group(1)]
 
 
 def test_the_image_runs_the_verbs_and_declares_its_revision() -> None:

@@ -32,12 +32,14 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from protea.core.operating_point import ReadAt
 
 #: The pin roles by which a set's method names the weights it applied: a regime
-#: calibration's, the calibrated maximum's, and the threshold the guarantee completed
-#: a set at.
+#: calibration's, the calibrated maximum's, the threshold the guarantee completed
+#: a set at, and the own-annotation ranker's, whose model the image-run method's bundle
+#: holds (``build_method_bundle`` pins it).
 APPLIED_PIN_ROLES: tuple[str, ...] = (
     "regime-calibration",
     "calibrated-maximum",
     "declared-threshold",
+    "own-annotation-ranker",
 )
 
 

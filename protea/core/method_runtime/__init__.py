@@ -14,7 +14,9 @@ and applied by the runtime image of the revision the platform runs,
   method's predict path reads its bundle and calls the one apply its native operation
   calls: :mod:`.term_frequency` (rung 0), :mod:`.own_annotations` (rung 1),
   :mod:`.homology_transfer` (rungs 2a and 2b), :mod:`.count_map` (rung 12a) and
-  :mod:`.segment_encoder` (rung 12b, whose search and transfer are protea-method's).
+  :mod:`.segment_encoder` (rung 12b, whose search and transfer are protea-method's); and
+  :mod:`.own_annotation_ranker` (rung 9) the apply its native fit calls for its
+  out-of-fold scores.
 
 ``check_method_parity`` (:mod:`.parity`) holds a method's image-run set equal to the
 native set it reproduces, row by row in the contract's spelling, before any reading
@@ -29,12 +31,14 @@ method with the role ``bundle``.
 This package imports nothing from the platform's database side, so the image holds it
 and nothing that needs a database: the closure of ``python -m
 protea.core.method_runtime`` is the standard library, pyarrow (which the image installs,
-for the bundles' parquet files), numpy and scipy (for the count map's reading), the two
-helpers it shares with the cluster's file stages (``protea.core.file_stage``,
-``protea.core.code_revision``), the homology transfer's pure core
-(``protea.core.homology.transfer``), the count map's reading
-(``protea.core.count_map.reading``) and the joins that refuse a repeated key
-(``protea.core.row_alignment``). The documentation of the contract is
+for the bundles' parquet files), numpy and scipy (for the count map's reading), LightGBM
+(for rung 9's booster), the two helpers it shares with the cluster's file stages
+(``protea.core.file_stage``, ``protea.core.code_revision``), the homology transfer's pure
+core (``protea.core.homology.transfer``), the count map's reading
+(``protea.core.count_map.reading``), the joins that refuse a repeated key
+(``protea.core.row_alignment``), and the own-annotation ranker's apply with the
+hierarchy restoration it calls (``protea.core.own_annotation_ranker.apply``,
+``protea.core.hierarchy_restoration``). The documentation of the contract is
 ``docs/source/architecture/method-interface.rst``.
 """
 

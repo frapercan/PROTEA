@@ -51,8 +51,8 @@ concern and links to the others where they intersect.
 
 :doc:`own-annotation-ranker`
    Rung 9 of the literature ladder: gradient-boosted trees that rank a protein's own
-   annotations at a window's start, their feature table column by column and their
-   nested fit on the fitting windows.
+   annotations at a window's start, their feature table column by column, their nested
+   fit on the fitting windows and their apply through the method runtime image.
 
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite

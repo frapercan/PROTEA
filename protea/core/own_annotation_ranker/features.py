@@ -26,7 +26,8 @@ documentation page of rung 9 lists the same columns
 (``docs/source/architecture/own-annotation-ranker.rst``), and a test holds the two
 together.
 
-Ported from the laboratory's ``ordena_propias.py`` (``tabla``).
+Ported from the laboratory's ``ordena_propias.py`` (``tabla``), whose columns the lab
+parity check names beside these (``scripts/own_annotation_ranker_lab_parity.py``).
 Pure: pyarrow and the standard library.
 """
 
