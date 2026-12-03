@@ -17,23 +17,35 @@ after the exclusion. Ported from the laboratory's ``mapa_cuentas.py``.
 With ``top`` None there is no hand-fixed depth: the reading keeps every row the
 evaluator can count, every term whose score, rendered with four decimals as the
 evaluator reads it, is at or above the first threshold of its grid
-(``GRID_FLOOR``, stated once in :mod:`protea.core.term_frequency`); the prior's
-candidates are then every term whose base rate passes that floor. A lower score
-never counts at any threshold, so the floor changes no metric of the raw reading.
+(``GRID_FLOOR``, stated in :mod:`protea.core.term_frequency` and restated here); the
+prior's candidates are then every term whose base rate passes that floor. A lower
+score never counts at any threshold, so the floor changes no metric of the raw reading.
+
+THE TARGETS' MATRICES. :func:`target_view` builds what a reading reads of its targets
+(their units, what their exclusion takes out, their denied terms) from plain mappings,
+and :func:`unit_matrix` and :func:`state_matrix` the binary matrices it is made of. The
+platform's operation (``protea.core.operations.run_count_map``) and the method runtime
+image (``protea.core.method_runtime.count_map``) both call them and :func:`read`, so the
+two read a target the same way. This module needs numpy and scipy and nothing of the
+platform's database side, which is why the floor is restated rather than imported: the
+image holds this module and not the platform's term frequency, and a test holds the two
+equal.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
 import numpy as np
 import scipy.sparse as sp
 
-from protea.core.term_frequency import GRID_FLOOR
-
+#: The evaluator grid's first threshold, :data:`protea.core.term_frequency.GRID_FLOOR`,
+#: restated so the image need not hold the platform's term frequency (see the module
+#: docstring); ``tests/test_method_runtime_count_map.py`` holds the two equal.
+GRID_FLOOR = 0.01
 #: The best terms kept per target and aspect, and the prior's candidates.
 TOP = 100
 #: How many support entries one chunk of pairs may expand to.
@@ -203,6 +215,66 @@ def _finish(
     return rows.take(o[rank < top])
 
 
+def unit_matrix(md5s: list[str], units: Mapping[str, np.ndarray], n_units: int) -> sp.csr_matrix:
+    """Rows x units, binary: each row carries the units of its md5 (none when the bank has none)."""
+    rows = [np.full(len(units.get(m, ())), i, dtype=np.int64) for i, m in enumerate(md5s)]
+    cols = [np.asarray(units.get(m, ()), dtype=np.int64) for m in md5s]
+    r = np.concatenate(rows) if rows else np.zeros(0, np.int64)
+    c = np.concatenate(cols) if cols else np.zeros(0, np.int64)
+    return sp.csr_matrix((np.ones(len(r)), (r, c)), shape=(len(md5s), n_units))
+
+
+def state_matrix(
+    proteins: list[str], sets: Mapping[str, Iterable[str]], index: Mapping[str, int]
+) -> sp.csr_matrix:
+    """Proteins x columns, binary: each protein's terms that are columns of the aspect."""
+    r, c = [], []
+    for i, protein in enumerate(proteins):
+        cols = sorted({index[t] for t in sets.get(protein, ()) if t in index})
+        r.extend([i] * len(cols))
+        c.extend(cols)
+    return sp.csr_matrix(
+        (np.ones(len(r)), (np.asarray(r, np.int64), np.asarray(c, np.int64))),
+        shape=(len(proteins), len(index)),
+    )
+
+
+def target_view(
+    target_side: tuple[list[str], list[str]],
+    donor_side: tuple[list[str], sp.csr_matrix],
+    units: tuple[Mapping[str, np.ndarray], int],
+    denied_side: tuple[Mapping[str, Iterable[str]], Mapping[str, int]],
+    targets: list[str],
+) -> Targets:
+    """The targets' units, what their own exclusion takes out, and their denied terms.
+
+    ``target_side`` is (each target's md5, the key its exclusion matches) and
+    ``donor_side`` (each donor's key, the donors' states): the key is the md5 when
+    the exclusion is by sequence and the accession when it is by accession.
+    ``units`` is (md5 -> units, the number of units) and ``denied_side`` (each
+    protein's denied terms, the aspect's column of each term).
+    """
+    target_md5, target_key = target_side
+    donor_key, states = donor_side
+    by_key: dict[str, list[int]] = {}
+    for i, k in enumerate(donor_key):
+        by_key.setdefault(k, []).append(i)
+    pick_r, pick_c = [], []
+    for i, k in enumerate(target_key):
+        for d in by_key.get(k, ()):
+            pick_r.append(i)
+            pick_c.append(d)
+    pick = sp.csr_matrix(
+        (np.ones(len(pick_r)), (np.asarray(pick_r, np.int64), np.asarray(pick_c, np.int64))),
+        shape=(len(targets), len(donor_key)),
+    )
+    excluded = (pick @ states).tocsr()
+    excluded_n = np.asarray(pick.sum(1)).ravel()
+    negatives, index = denied_side
+    denied = state_matrix(targets, negatives, index)
+    return Targets(unit_matrix(target_md5, units[0], units[1]), excluded, excluded_n, denied)
+
+
 def read(cmap: CountMap, targets: Targets, top: int | None = TOP) -> Rows:
     """Every target's ``top`` best terms of the aspect (every one past the grid floor when None)."""
     units = targets.units.tocsr()
@@ -245,4 +317,7 @@ __all__ = [
     "first_score_rendered_at_or_above",
     "ranks",
     "read",
+    "state_matrix",
+    "target_view",
+    "unit_matrix",
 ]

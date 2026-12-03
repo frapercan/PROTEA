@@ -95,7 +95,8 @@ function ReportBlock({ event }: { event: ExplorationEvent | undefined }) {
     <section className="space-y-2">
       <h3 className="text-sm font-semibold">{t("blocks.report")}</h3>
       <p className="text-xs">
-        {t("report.verdict")}: <strong>{report.verdict ?? t("report.noVerdict")}</strong> · {t("report.grade")}:{" "}
+        {t("report.verdict")}: <strong>{report.verdict ? t(`verdicts.${report.verdict}`) : t("report.noVerdict")}</strong> ·{" "}
+        {t("report.grade")}:{" "}
         <strong>{report.grade ?? t("report.noVerdict")}</strong>
       </p>
       <p className="break-all font-mono text-[11px] text-slate-500">sha256 {String(event.body.sha256 ?? "")}</p>
@@ -321,7 +322,7 @@ export function ExplorationsPanel() {
                   </span>
                   <Chip className={STATE_STYLE[row.state] ?? ""}>{t(`states.${row.state}`)}</Chip>
                   <Chip className="bg-slate-50 text-slate-600">{t(`kinds.${row.kind}`)}</Chip>
-                  {row.verdict && <Chip className="bg-violet-100 text-violet-800">{row.verdict}</Chip>}
+                  {row.verdict && <Chip className="bg-violet-100 text-violet-800">{t(`verdicts.${row.verdict}`)}</Chip>}
                   {row.grade && <Chip className="bg-slate-100 text-slate-700">{row.grade}</Chip>}
                   {row.post_hoc && <Chip className="bg-amber-50 text-amber-800">post hoc</Chip>}
                   {row.archived_reason && <Chip className="bg-slate-200 text-slate-600">{row.archived_reason}</Chip>}

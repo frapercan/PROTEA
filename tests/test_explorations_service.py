@@ -124,6 +124,59 @@ class TestLaunching:
             svc.edit_rules(session, row, {}, LAB)
 
 
+NINE = ["NK:MFO", "NK:BPO", "NK:CCO", "LK:MFO", "LK:BPO", "LK:CCO", "PK:MFO", "PK:BPO", "PK:CCO"]
+ADOPTION = {
+    "axis": ["method_id"],
+    "method_gate": "direct",
+    "adoption_rule": "one_cell_at_effect_none_against",
+    "deciding_panels": NINE,
+    "operating_point": "fixed",
+}
+
+
+class TestTheRulesAreReadableWhenTheyFreeze:
+    """Ladder design 2.13, change 1: ``method_gate`` and ``adoption_rule`` checked at launch."""
+
+    def test_rules_under_the_adoption_rule_launch(self, session: Session) -> None:
+        row = _draft(session, kind="one_axis", rules=ADOPTION)
+        svc.launch(session, row, SERVER)
+        assert row.state == "running"
+
+    @pytest.mark.parametrize(
+        ("over", "match"),
+        [
+            ({"method_gate": "sideways"}, "method_gate 'sideways' is not one of"),
+            ({"adoption_rule": "one_cell"}, "adoption_rule 'one_cell' is not one of"),
+            ({"deciding_panels": ["PK:BPO"]}, "the deciding panels are the nine cells"),
+            ({"deciding_panels": "PK:BPO"}, "the deciding panels are the nine cells"),
+        ],
+    )
+    def test_a_key_the_server_cannot_read_is_refused_at_launch(
+        self, session: Session, over: dict[str, Any], match: str
+    ) -> None:
+        row = _draft(session, kind="one_axis", rules={**ADOPTION, **over})
+        with pytest.raises(svc.ExplorationError, match=match):
+            svc.launch(session, row, SERVER)
+        assert row.state == "draft"
+
+    def test_an_instrument_reads_its_predicate_and_declares_no_rule(self, session: Session) -> None:
+        rules = {"adoption_rule": "one_cell_at_effect_none_against"}
+        with pytest.raises(svc.ExplorationError, match="an instrument reads its predicate"):
+            svc.launch(session, _draft(session, rules=rules), SERVER)
+
+    def test_a_draft_may_hold_them_until_it_launches(self, session: Session) -> None:
+        row = _draft(session, kind="one_axis", rules={"method_gate": "sideways"})
+        svc.edit_rules(session, row, {"method_gate": "through_reading"}, LAB)
+        svc.launch(session, row, SERVER)
+        assert row.rules == {"method_gate": "through_reading"}
+
+    def test_an_amendment_is_held_to_them_too(self, session: Session) -> None:
+        row = _draft(session, kind="one_axis", rules=ADOPTION)
+        svc.launch(session, row, SERVER)
+        with pytest.raises(svc.ExplorationError, match="adoption_rule"):
+            svc.amend(session, row, {**ADOPTION, "adoption_rule": "any"}, "why", LAB)
+
+
 class TestAmending:
     def test_an_amendment_carries_both_fingerprints_and_why(self, session: Session) -> None:
         row = _draft(session)
@@ -277,3 +330,13 @@ def test_an_actor_says_what_it_is() -> None:
         svc.Actor(name="x", type="robot")
     with pytest.raises(svc.ExplorationError):
         svc.Actor(name="", type="user")
+
+
+def test_the_answer_to_a_creation_carries_its_event_without_autoflush() -> None:
+    # PROTEA builds its sessions with autoflush=False; the create route answers
+    # with describe() in the same transaction, which must already see the event.
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine, tables=[Base.metadata.tables[t] for t in TABLES])
+    with Session(engine, autoflush=False) as s:
+        row = _draft(s)
+        assert [e["event"] for e in svc.describe(s, row)["events"]] == ["created"]

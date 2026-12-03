@@ -2668,6 +2668,14 @@
       "full_method": "método completo",
       "instrument": "instrumento"
     },
+    "verdicts": {
+      "for": "a favor do braço",
+      "against": "contra o braço",
+      "equal": "iguais, com poder",
+      "below_effect": "a favor do braço, abaixo do efeito",
+      "underpowered": "sem poder para saber",
+      "blocked": "bloqueado: uma verificação impede a leitura"
+    },
     "states": {
       "draft": "rascunho",
       "running": "em curso",

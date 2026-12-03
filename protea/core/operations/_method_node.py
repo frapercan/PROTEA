@@ -23,6 +23,7 @@ several GB in a tmpfs sits in memory beside the database.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -220,6 +221,12 @@ class ContainerRun:
 def container_command(run: ContainerRun, work: Path, name: str) -> list[str]:
     """The ``predict`` call in the image: no network, the bundle read only, the ceiling set."""
     command = ["podman", "run", "--rm", "--name", name, "--network", "none"]
+    if os.geteuid() != 0:
+        # Rootless podman maps the image's user (protea, uid 1000) to a subordinate uid on the
+        # host, which cannot write the run's output folder: the predictions file is refused with
+        # Permission denied. keep-id runs the container as the worker's own user, who owns that
+        # folder. Root podman refuses the option and needs no mapping.
+        command += ["--userns", "keep-id"]
     if run.resources.on_card:
         command += ["--device", "nvidia.com/gpu=all"]
     command += [

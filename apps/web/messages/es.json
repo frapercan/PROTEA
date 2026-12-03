@@ -2667,6 +2667,14 @@
       "full_method": "método completo",
       "instrument": "instrumento"
     },
+    "verdicts": {
+      "for": "a favor del brazo",
+      "against": "en contra del brazo",
+      "equal": "iguales, con potencia",
+      "below_effect": "a favor del brazo, por debajo del efecto",
+      "underpowered": "sin potencia para saberlo",
+      "blocked": "bloqueado: una comprobación impide leerlo"
+    },
     "states": {
       "draft": "borrador",
       "running": "en marcha",
