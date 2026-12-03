@@ -151,7 +151,11 @@ def test_the_receipt_reads_the_arms_for_real(pg: Session) -> None:
 
     row = _one_axis_with_arms(pg, crossed=False)
     layers = compute(pg, row)["layers"]
-    assert layers["method"] == {"status": "one axis", "axis": ["annotation_set_id"]}
+    assert layers["method"] == {
+        "status": "one axis",
+        "gate": "direct",
+        "axis": ["annotation_set_id"],
+    }
     assert layers["recipe"]["status"] == "reproduced"
     assert layers["recipe"]["differs_in"] == []
     assert layers["population"]["status"] == "not recorded"

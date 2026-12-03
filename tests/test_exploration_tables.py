@@ -49,6 +49,17 @@ assert _tspec and _tspec.loader
 truncate_migration = importlib.util.module_from_spec(_tspec)
 _tspec.loader.exec_module(truncate_migration)
 
+#: The CHECKs a later revision replaced, by table and name, at the text it installed:
+#: c92e6c7507f4 lets the verdict be ``below_effect``.
+_BELOW_EFFECT = _MIGRATION.parent / "c92e6c7507f4_an_exploration_verdict_can_be_below_effect.py"
+_bspec = importlib.util.spec_from_file_location("migration_below_effect", _BELOW_EFFECT)
+assert _bspec and _bspec.loader
+below_effect_migration = importlib.util.module_from_spec(_bspec)
+_bspec.loader.exec_module(below_effect_migration)
+_REPLACED: dict[str, dict[str, str]] = {
+    "exploration": {"ck_exploration_verdict": below_effect_migration.VERDICT_CHECK},
+}
+
 
 def _squash(sql: str) -> str:
     return re.sub(r"\s+", " ", sql).strip()
@@ -62,7 +73,8 @@ class TestTheMigrationCreatesWhatTheModelsDescribe:
             for c in Base.metadata.tables[table].constraints
             if isinstance(c, CheckConstraint)
         }
-        frozen = {name: _squash(sql) for name, sql in migration.CHECKS[table].items()}
+        installed = {**migration.CHECKS[table], **_REPLACED.get(table, {})}
+        frozen = {name: _squash(sql) for name, sql in installed.items()}
         assert model == frozen
 
     def test_the_trigger_is_the_same_text(self) -> None:

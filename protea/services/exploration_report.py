@@ -15,7 +15,15 @@ FIRST VERSIONS, written down so the review can change them on purpose:
   every compared panel when none are declared: ``blocked`` when the receipt or
   a blocking check forbids a verdict, ``against`` when the base wins any
   deciding panel, ``for`` when the candidate wins all of them, ``equal`` when
-  every one is a null with power, and ``underpowered`` otherwise. An
+  every one is a null with power, and ``underpowered`` otherwise. Rules that
+  name an ``adoption_rule`` are read under it instead (ADR-D67, decision 9;
+  ladder design 2.10), over one comparison's nine cells as one simultaneous
+  family: ``against`` when a cell resolves against the arm, ``for`` when one
+  resolves for it with an estimated gain of at least
+  :data:`~protea.core.explorations.ADOPTION_EFFECT` and none against,
+  ``below_effect`` when cells resolve for it and none by that much, ``equal``
+  when every cell is a null with power to find that effect, and
+  ``underpowered`` otherwise. Only ``for`` adopts. An
   instrument reads its predicate instead, because a repeatability test is an
   assertion of identity and power does not apply to it: ``for`` when its two
   runs hold the same rows, with zero tolerance, and every deciding panel's
@@ -26,14 +34,16 @@ FIRST VERSIONS, written down so the review can change them on purpose:
   pipelines.
 * The grade: ``exploratory`` when the rules were frozen post hoc or a blocking
   check fails; ``check`` for an instrument; ``thesis`` on a test window;
-  ``development`` on a validation window; ``exploratory`` otherwise. Whether a
-  test window was read only once is not recorded yet.
+  ``development`` on a validation window (the role ``valid``, or the frame's
+  ``validation``); ``exploratory`` otherwise, a fitting window (``training``)
+  included. Whether a test window was read only once is not recorded yet.
 * A check whose machinery does not exist yet answers ``not recorded``, and that
   does not block. Population, the machine and the coverage are such checks.
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import select, text
@@ -41,53 +51,33 @@ from sqlalchemy.orm import Session
 
 import protea.services.exploration_receipt as receipt
 from protea.core import earlier_names
+from protea.core._evaluation_leakage import LeakageRefusal, refuse_uncertifiable_encoding
 from protea.core.domain.aspect import Aspect
-from protea.core.explorations import rules_fingerprint
+from protea.core.explorations import ADOPTION_EFFECT, rules_fingerprint
+from protea.core.operations._paired_panels_verdict import verdict_for
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.exploration.exploration import Exploration
-from protea.infrastructure.orm.models.exploration.exploration_link import ExplorationLink
-from protea.infrastructure.orm.models.job import JobEvent
+from protea.infrastructure.orm.models.method.method import MethodPin
+from protea.infrastructure.orm.models.query.query_set import QuerySet
 
-__all__ = ["CHECKLIST_VERSION", "bank_load_problems", "build", "grade", "verdict"]
+__all__ = [
+    "CHECKLIST_VERSION",
+    "adoption_blocks",
+    "adoption_verdict",
+    "bank_load_problems",
+    "build",
+    "grade",
+    "verdict",
+]
 
 #: The version of the fixed checklist the report answers. A report reviewed
 #: against another version is another review.
 CHECKLIST_VERSION = "1"
 
 PASS, FAIL, NOT_RECORDED, NOT_APPLICABLE = "pass", "fail", "not recorded", "not applicable"
-
-
-def _comparisons(session: Session, exploration: Exploration) -> list[dict[str, Any]]:
-    """Each linked comparison job's stored result: its axis, its panels and its tally."""
-    jobs = session.execute(
-        select(ExplorationLink.job_id).where(
-            ExplorationLink.exploration_id == exploration.id,
-            ExplorationLink.role == "comparison",
-            ExplorationLink.job_id.is_not(None),
-        )
-    ).scalars()
-    out = []
-    for job_id in jobs:
-        fields = session.execute(
-            select(JobEvent.fields)
-            .where(JobEvent.job_id == job_id, JobEvent.event == "job.succeeded")
-            .order_by(JobEvent.id.desc())
-            .limit(1)
-        ).scalar()
-        result = (fields or {}).get("result") or {}
-        out.append(
-            {
-                "job_id": str(job_id),
-                "method_axis": result.get("method_axis"),
-                "panels": {
-                    key: {k: panel.get(k) for k in ("status", "verdict", "delta", "n_paired")}
-                    for key, panel in (result.get("panels") or {}).items()
-                },
-                "tally": result.get("verdict"),
-            }
-        )
-    return out
 
 
 #: The event that record is, under the evaluation's current name and its earlier one
@@ -198,29 +188,117 @@ def _release(session: Session, annotation_set_id: Any) -> int | None:
     return int(version) if version and str(version).isdigit() else None
 
 
+def _late_fit(session: Session, arm: str, row: dict[str, Any], window: EvaluationSet) -> list[str]:
+    """What the arm was fitted on after the window's start, by the evaluation's own guard.
+
+    The guard an evaluation applies before it scores a set
+    (:func:`~protea.core._evaluation_leakage.refuse_uncertifiable_encoding`): a fitted
+    configuration's training cut, everything a method declares (its instance cut, its
+    training windows and its dated pins), and the same for every set it read.
+    """
+    pset = session.get(PredictionSet, row["id"])
+    if pset is None:  # pragma: no cover - arm_rows read it a moment ago
+        return [f"{arm}: its prediction set is not in the record"]
+    try:
+        refuse_uncertifiable_encoding(session, pset, window)
+    except LeakageRefusal as exc:
+        return [f"{arm}: {exc}"]
+    return []
+
+
+def _row(session: Session, model: Any, ident: Any) -> Any:
+    """The row ``ident`` names, or None when it names none, a malformed id included."""
+    try:
+        return session.get(model, uuid.UUID(str(ident)))
+    except ValueError:
+        return None
+
+
+def _pinned_photo_cuts(session: Session, method_id: Any) -> list[tuple[str, int | None]]:
+    """Each photo the arm's method pins, ``(reference, cut)``; no cut when it is not stored."""
+    if method_id is None:
+        return []
+    found = []
+    for (refs,) in session.execute(select(MethodPin.refs).where(MethodPin.method_id == method_id)):
+        for ref in refs or ():
+            table, _, photo_id = str(ref).partition(":")
+            if table == "cut_photo":
+                photo = _row(session, CutPhoto, photo_id)
+                found.append((str(ref), None if photo is None else int(photo.cut_release)))
+    return found
+
+
+def _membership(
+    session: Session, arm: str, row: dict[str, Any], start: int
+) -> tuple[list[str], list[str]]:
+    """How the arm's corpus membership is declared, and what of it is after the start.
+
+    Three declarations, any of which declares it (ladder design 2.13, change 5): the
+    donor policy's ``admitted_by_release``; the photo that loaded the arm's
+    annotation set (``cut_photo``), with the arm's donor set, when it names one,
+    declared on that same photo; and a photo its method pins (``method_pin``).
+    Every declaration made must be dated at or before the window's start.
+    """
+    declared: list[str] = []
+    late: list[str] = []
+    policy = (row.get("meta") or {}).get("donor_policy") or {}
+    member_by = policy.get("admitted_by_release")
+    if member_by is not None:
+        declared.append("admitted_by_release")
+        if int(member_by) > start:
+            late.append(f"{arm}: donors admitted by {member_by}, after the start {start}")
+    photo = session.execute(
+        select(CutPhoto).where(CutPhoto.annotation_set_id == row.get("annotation_set_id"))
+    ).scalar_one_or_none()
+    if photo is not None:
+        declared.append("cut_photo")
+        if photo.cut_release > start:
+            late.append(
+                f"{arm}: its corpus is the photo of cut {photo.cut_release}, after the start {start}"
+            )
+        donor_set = policy.get("donor_set_id")
+        if donor_set is not None:
+            donors = _row(session, QuerySet, donor_set)
+            if donors is None or donors.cut_photo_id != photo.id:
+                late.append(
+                    f"{arm}: its donor set {donor_set} was not declared on the photo of cut "
+                    f"{photo.cut_release}, which loaded its corpus"
+                )
+    for ref, cut in _pinned_photo_cuts(session, row.get("method_id")):
+        declared.append("method_pin")
+        if cut is None or cut > start:
+            seen = "cannot be dated" if cut is None else f"is of cut {cut}"
+            late.append(f"{arm}: its method pins {ref}, which {seen}, after the start {start}")
+    if not declared:
+        late.append(f"{arm}: the bank's corpus membership is not declared")
+    return sorted(set(declared)), late
+
+
 def _no_leak(
     session: Session, exploration: Exploration, window: EvaluationSet | None
 ) -> dict[str, Any]:
-    """The weights' cut is not after the window's start, and corpus membership is declared."""
+    """Nothing an arm was fitted on is after the window's start, and corpus membership is declared.
+
+    ``declared_by`` names, per arm, how its membership was declared.
+    """
     if exploration.kind == "instrument":
         return {"answer": NOT_APPLICABLE, "blocking": True}
     start = _release(session, window.old_annotation_set_id) if window else None
     sets = receipt.arm_rows(session, exploration)
-    if start is None or not sets:
+    if window is None or start is None or not sets:
         return {"answer": NOT_RECORDED, "blocking": True}
-    problems = []
+    problems: list[str] = []
+    declared_by: dict[str, list[str]] = {}
     for arm, row in sets.items():
-        config = receipt.read_row(session, receipt.CONFIG_SQL, row["embedding_config_id"]) or {}
-        cut = _release(session, config.get("trained_on_annotation_set_id"))
-        if cut is not None and cut > start:
-            problems.append(f"{arm}: fitted on release {cut}, after the window's start {start}")
-        policy = (row.get("meta") or {}).get("donor_policy") or {}
-        member_by = policy.get("admitted_by_release")
-        if member_by is None:
-            problems.append(f"{arm}: the bank's corpus membership is not declared")
-        elif int(member_by) > start:
-            problems.append(f"{arm}: donors admitted by {member_by}, after the start {start}")
-    return {"answer": FAIL if problems else PASS, "blocking": True, "problems": problems}
+        problems += _late_fit(session, arm, row, window)
+        declared_by[arm], late = _membership(session, arm, row, start)
+        problems += late
+    return {
+        "answer": FAIL if problems else PASS,
+        "blocking": True,
+        "problems": problems,
+        "declared_by": declared_by,
+    }
 
 
 def _layer_answer(layer: dict[str, Any], passing: tuple[str, ...]) -> str:
@@ -278,17 +356,82 @@ def _instrument_verdict(
     return "for" if within else "against"
 
 
+def _null_with_power(panel: dict[str, Any]) -> bool:
+    """Whether the cell is a null the adoption rule can read: one with power to find its effect.
+
+    Read by the comparison's own reading of a panel (``verdict_for``), with the
+    rule's effect in place of the one the comparison declared: the interval covers
+    zero and the minimum detectable effect is at most :data:`ADOPTION_EFFECT`.
+    """
+    if panel.get("interval_method") is None or panel.get("minimum_detectable_effect") is None:
+        return False
+    status, _ = verdict_for(
+        {
+            **panel,
+            "effect_of_interest": ADOPTION_EFFECT,
+            "excludes_zero": bool(panel.get("excludes_zero")),
+        }
+    )
+    return status == "null_with_power"
+
+
+def adoption_verdict(panels: list[dict[str, Any]]) -> str:
+    """The adoption rule over one comparison's cells (ADR-D67, decision 9; ladder design 2.10).
+
+    ``against`` when some cell's simultaneous interval lies below zero; ``for`` when
+    some cell's lies above zero with an estimated gain of at least
+    :data:`ADOPTION_EFFECT` and none lies below; ``below_effect`` when some cell is
+    resolved for the arm, none by that much and none against it; ``equal`` when every
+    cell is a null with power (:func:`_null_with_power`); ``underpowered`` otherwise.
+    Only ``for`` adopts. A cell is resolved by the comparison's own reading of its
+    interval (``a_greater`` or ``b_greater``), the simultaneous one under the
+    simultaneous family.
+    """
+    if any(p.get("verdict") == "b_greater" for p in panels):
+        return "against"
+    resolved = [p for p in panels if p.get("verdict") == "a_greater"]
+    if any(float(p["delta"]) >= ADOPTION_EFFECT for p in resolved):
+        return "for"
+    if resolved:
+        return "below_effect"
+    if panels and all(_null_with_power(p) for p in panels):
+        return "equal"
+    return "underpowered"
+
+
+def adoption_blocks(compared: list[dict[str, Any]]) -> list[str]:
+    """What forbids reading the adoption rule over the linked comparisons.
+
+    The rule reads one comparison's nine cells as one family, so more than one
+    comparison is not one family, and a comparison whose cells were each resampled
+    alone holds no simultaneous interval to read.
+    """
+    if len(compared) > 1:
+        jobs = ", ".join(c["job_id"] for c in compared)
+        return [f"the adoption rule reads one comparison's nine cells, and {jobs} are linked"]
+    return [
+        f"comparison {c['job_id']} read each cell alone, and the adoption rule reads the nine "
+        "cells' simultaneous intervals"
+        for c in compared
+        if c.get("interval_family") != "simultaneous"
+    ]
+
+
 def verdict(
     blocks: list[str],
     comparisons: list[dict[str, Any]],
     deciding: list[str] | None,
     *,
     instrument: dict[str, Any] | None = None,
+    adoption_rule: str | None = None,
 ) -> str | None:
     """The reading of the deciding panels, or None when nothing was compared.
 
     ``instrument`` carries an instrument's row identity and its panel
     tolerance; its verdict reads them instead (see :func:`_instrument_verdict`).
+    ``adoption_rule`` reads the panels under the rules' adoption rule
+    (:func:`adoption_verdict`); without it the first version's rule applies, so no
+    stored exploration changes meaning.
     """
     if blocks:
         return "blocked"
@@ -302,6 +445,8 @@ def verdict(
         return _instrument_verdict(instrument["identity"], panels, instrument["panel_tolerance"])
     if not panels:
         return None
+    if adoption_rule is not None:
+        return adoption_verdict(panels)
     if any(p.get("verdict") == "b_greater" for p in panels):
         return "against"
     if all(p.get("verdict") == "a_greater" for p in panels):
@@ -469,7 +614,7 @@ def grade(exploration: Exploration, window_role: str | None, failed_blocking: bo
         return "check"
     if window_role == "test":
         return "thesis"
-    if window_role == "valid":
+    if window_role in ("valid", "validation"):
         return "development"
     return "exploratory"
 
@@ -477,20 +622,24 @@ def grade(exploration: Exploration, window_role: str | None, failed_blocking: bo
 def build(session: Session, exploration: Exploration) -> tuple[dict[str, Any], str]:
     """The report and its sha256, taken over the report itself and nothing else."""
     window = session.get(EvaluationSet, exploration.evaluation_set_id)
-    computed = receipt.compute(session, exploration)
+    rules = exploration.rules or {}
+    comparisons = receipt.comparisons(session, exploration)
+    computed = receipt.compute(session, exploration, comparisons)
     checks = checklist(session, exploration, computed["layers"], window)
     failed = [k for k, c in checks.items() if c["blocking"] and c["answer"] == FAIL]
-    comparisons = _comparisons(session, exploration)
-    deciding = (exploration.rules or {}).get("deciding_panels")
+    deciding = rules.get("deciding_panels")
     coverage, uncomputed = _panel_coverage(session, exploration, comparisons, deciding)
     blocks = list(computed["blocks_verdict"]) + [f"check failed: {k}" for k in failed] + uncomputed
+    adoption_rule = rules.get("adoption_rule")
+    if adoption_rule is not None:
+        blocks += adoption_blocks(comparisons)
     instrument = None
     if exploration.kind == "instrument":
         identity, load_problems = _instrument(session, exploration)
         blocks += load_problems
         instrument = {
             "identity": identity,
-            "panel_tolerance": float((exploration.rules or {}).get("panel_tolerance", 0.0)),
+            "panel_tolerance": float(rules.get("panel_tolerance", 0.0)),
         }
     report = {
         "exploration": {
@@ -512,7 +661,9 @@ def build(session: Session, exploration: Exploration) -> tuple[dict[str, Any], s
         "checklist": {"version": CHECKLIST_VERSION, "items": checks},
         "blocks_verdict": blocks,
         "identity": instrument["identity"] if instrument else None,
-        "verdict": verdict(blocks, comparisons, deciding, instrument=instrument),
+        "verdict": verdict(
+            blocks, comparisons, deciding, instrument=instrument, adoption_rule=adoption_rule
+        ),
         "grade": grade(exploration, window.window_role if window else None, bool(failed)),
     }
     return report, rules_fingerprint(report)

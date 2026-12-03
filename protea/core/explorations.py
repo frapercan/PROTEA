@@ -20,6 +20,8 @@ from typing import Any
 
 __all__ = [
     "ACTOR_TYPES",
+    "ADOPTION_EFFECT",
+    "ADOPTION_RULES",
     "ARCHIVE_REASONS",
     "DECISIONS",
     "EVENT_TYPES",
@@ -32,6 +34,7 @@ __all__ = [
     "TRANSITIONS",
     "VERDICTS",
     "check_in",
+    "rule_problems",
     "rules_fingerprint",
 ]
 
@@ -63,8 +66,23 @@ GRADES: tuple[str, ...] = ("thesis", "development", "check", "exploratory")
 #: The server's reading of the panels the rules declared as deciding, from the
 #: paired comparison's own states. ``blocked`` is a reading that may not be made:
 #: a blocking check failed, or a deciding panel's maximum sits at an edge. First
-#: version, published with the migration as ADR-D55 says.
-VERDICTS: tuple[str, ...] = ("for", "against", "equal", "underpowered", "blocked")
+#: version, published with the migration as ADR-D55 says. ``below_effect`` is the
+#: adoption rule's (:data:`ADOPTION_RULES`): some cell resolved for the arm, none
+#: by :data:`ADOPTION_EFFECT` or more, none against it.
+VERDICTS: tuple[str, ...] = ("for", "against", "equal", "below_effect", "underpowered", "blocked")
+
+#: The rules key ``adoption_rule`` names the rule a verdict is read under, and an
+#: exploration whose rules leave it out keeps the first version's rule, so no stored
+#: verdict changes meaning. ``one_cell_at_effect_none_against`` is the author's rule
+#: of 2026-11-27 (ADR-D67, decision 9; ladder design 2.10): an arm replaces its
+#: reference when some cell's simultaneous interval lies above zero with an
+#: estimated gain of at least :data:`ADOPTION_EFFECT`, and no cell's lies below zero.
+ADOPTION_RULES: tuple[str, ...] = ("one_cell_at_effect_none_against",)
+
+#: The effect the adoption rule reads, on ``f_micro_w``'s scale: an estimated gain
+#: of at least this adopts, and a null whose minimum detectable effect is at most
+#: this is a null with power.
+ADOPTION_EFFECT = 0.01
 
 #: What a link says about its target.
 LINK_ROLES: tuple[str, ...] = (
@@ -152,3 +170,42 @@ def rules_fingerprint(rules: Mapping[str, Any]) -> str:
     """
     canonical = json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def rule_problems(kind: str, rules: Mapping[str, Any]) -> list[str]:
+    """What the rules hold that the server cannot read, said before they are frozen.
+
+    Two keys are closed vocabularies. ``method_gate`` is how the method layer holds
+    the two arms to the declared axis, one of the gates ``compare_paired_panels``
+    uses (:data:`protea.core.method_seal.METHOD_GATES`), ``direct`` when left out;
+    and ``adoption_rule`` is one of :data:`ADOPTION_RULES`. A misspelling of either
+    would otherwise be frozen and read as its absence: the direct gate, or the first
+    version's verdict.
+
+    The adoption rule reads a comparison's nine cells as one family, so under it
+    ``deciding_panels``, when declared, names the nine; fewer would be another
+    criterion. And it reads a comparison, so an instrument, which reads its
+    predicate, does not declare it.
+    """
+    from protea.core.method_seal import METHOD_GATES
+    from protea.core.operating_point import CELLS
+
+    problems = []
+    gate = rules.get("method_gate", "direct")
+    if gate not in METHOD_GATES:
+        problems.append(f"method_gate {gate!r} is not one of {list(METHOD_GATES)}")
+    if "adoption_rule" not in rules:
+        return problems
+    rule = rules["adoption_rule"]
+    if rule not in ADOPTION_RULES:
+        problems.append(f"adoption_rule {rule!r} is not one of {list(ADOPTION_RULES)}")
+    if kind == "instrument":
+        problems.append("an instrument reads its predicate, so it declares no adoption_rule")
+    deciding = rules.get("deciding_panels")
+    nine = isinstance(deciding, list) and sorted(map(str, deciding)) == sorted(CELLS)
+    if deciding is not None and not nine:
+        problems.append(
+            f"under the adoption rule the deciding panels are the nine cells {list(CELLS)}, "
+            f"not {deciding!r}: the family is always the nine"
+        )
+    return problems
