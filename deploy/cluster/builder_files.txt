@@ -52,6 +52,7 @@ protea/core/own_encoder/corpus.py
 protea/core/own_encoder/held_out.py
 protea/core/own_encoder/homologous_pairs.py
 protea/core/own_encoder/model.py
+protea/core/own_encoder/multi_vector_retrieval.py
 protea/core/own_encoder/pretrained.py
 protea/core/own_encoder/residues.py
 protea/core/own_encoder/steps.py
