@@ -147,6 +147,17 @@ def test_the_container_runs_predict_with_no_network_and_the_bundle_read_only() -
     assert on_card[on_card.index("--device") + 1] == "nvidia.com/gpu=all"
 
 
+@pytest.mark.parametrize(("euid", "mapped"), [(1000, True), (0, False)])
+def test_a_rootless_container_runs_as_the_workers_own_user(
+    monkeypatch: pytest.MonkeyPatch, euid: int, mapped: bool
+) -> None:
+    monkeypatch.setattr(node.os, "geteuid", lambda: euid)
+    command = node.container_command(_run(), Path("/w"), "n")
+    assert ("--userns" in command) is mapped
+    if mapped:
+        assert command[command.index("--userns") + 1] == "keep-id"
+
+
 @pytest.mark.parametrize("revision", ["unknown", "c" * 40 + "+dirty"])
 def test_an_unnamed_revision_names_no_image(monkeypatch: pytest.MonkeyPatch, revision: str) -> None:
     monkeypatch.setattr(node, "code_revision", lambda: revision)

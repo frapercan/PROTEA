@@ -29,6 +29,24 @@ shares keeps the native code plus ``-container``: every native code says what it
 is (the author, 2026-11-30; the codes it replaced are in :mod:`protea.core.earlier_names`).
 :func:`image_declaration` finds the image-run method of a native code and its donors.
 
+A COUNT MAP KEEPS ITS UNITS, ITS LEXICON AND ITS FRAME IN THE CODE. A native count map's
+code names its units, its lexicon, the frame its window states t0 in, what a reading
+leaves out and the depth (``count-map-<units>-<lexicon>-<frame>-accession-grid``), and
+with ``-container`` the longest of them would not fit the 64 characters a compartment's
+key gives a code. Its image-run code keeps what tells one map from another at a cut,
+``count-map-<units>-<lexicon>-own-graph-container``, and its declaration names the
+native code it reproduces, whose reading (the exclusion and the depth) the bundle's
+``reading.json`` states and the predict path checks. A second reading of one map at one
+cut through the image would need a code of its own.
+
+THE SEGMENT ENCODER'S NEIGHBOURS NAME THEIR ENCODER. Rung 12b's native arm is a
+nearest-neighbour search over an embedding configuration, ``jepa-segments/<sha256 of the
+encoder's weights>``, whose sets carry no method row. Its image-run code names what the
+search reads, in the words of the codes named by their donors:
+``jepa-segments-<the sha256's first twelve characters>-<cut>-<who donates>-<evidence>-container``,
+and the bundle's ``retrieval.json`` states the search and its reading (30 neighbours per
+aspect, the target's own accession out, depth 1, ``embedding_only``).
+
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
@@ -36,14 +54,16 @@ aspect and the score. Each query's rows depend on that query alone. Each method'
 predict path reads its bundle's files and calls the one apply its native operation
 calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
 annotations (:mod:`.own_annotations`), and the homology transfer's votes
-(:mod:`.homology_transfer`).
+(:mod:`.homology_transfer`); the reading of a count map (:mod:`.count_map`) and the
+segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3.
 
 THE RESOURCES a method declares are what ``run_method`` gives its container: the
 device, the memory ceiling, and on the card the free memory it waits for. They are
 ceilings set per method, to be replaced by the peaks a run measures.
 
 Standard library only, but for the predict paths' parquet files (pyarrow, which the
-image installs).
+image installs), the count map's reading (numpy and scipy, which it installs too) and the
+segment encoder's search and transfer (protea-method, which it installs).
 """
 
 from __future__ import annotations
@@ -56,9 +76,11 @@ from types import MappingProxyType
 from typing import Literal
 
 from protea.core.method_runtime import (
+    count_map,
     homology_transfer,
     own_annotation_ranker,
     own_annotations,
+    segment_encoder,
     term_frequency,
 )
 from protea.core.method_runtime.contract import BundleRefused
@@ -206,6 +228,89 @@ _TRANSFER_INPUTS = (
 )
 
 
+#: Rung 12a's bundle: what the native count map reads at the cut, for the photo's members.
+_COUNT_MAP_INPUTS = (
+    DeclaredInput(
+        path=count_map.MAP_FILE,
+        about=(
+            "The count map the native run fitted on the donors alone and registered as "
+            "count_map weights, unchanged: per aspect its columns, K (units x terms), N per "
+            "unit, the base rates and the strength m."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.READING_FILE,
+        about=(
+            "How the map is read: its units (themes, or the families of one scope), what a "
+            "query's reading leaves out (the donors of its accession, or of its sequence), the "
+            "depth (top, or null at the grid floor), and the native method code it reproduces."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.UNITS_FILE,
+        about=(
+            "Every sequence the bundle holds, by md5, with its units, sorted: the lexicon's "
+            "themes of its segments or the families of its cores in the scope, as the photo's "
+            "lexicon bank or segment families give them. The sequences of the photo's truth and "
+            "superset members and of the targets of the window the bundle was built for; a "
+            "query whose sequence is not here receives no row."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.DONORS_FILE,
+        about=(
+            "Every donor (a truth member with a sequence) with its state at t0, one row per "
+            "term that is a column of the map: md5, accession, GO id and aspect. What a query's "
+            "reading leaves out when the query is a donor, or shares a donor's sequence."
+        ),
+    ),
+    DeclaredInput(
+        path=count_map.DENIALS_FILE,
+        about=(
+            "Every protein's denied terms at t0 (its NOT terms and their descendants) that are "
+            "columns of the map: accession, GO id and aspect."
+        ),
+    ),
+)
+
+
+#: Rung 12b's bundle: what the native nearest-donor arm reads at the cut, for its donors and
+#: its targets.
+_SEGMENT_ENCODER_INPUTS = (
+    DeclaredInput(
+        path=segment_encoder.VECTORS_FILE,
+        about=(
+            "The encoder's vector of every sequence the bundle reads, by md5, 256 values in half "
+            "precision as the photo's embedding bank gives them: each donor's and each held "
+            "target's. A query whose sequence has no vector here receives no row."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.DONORS_FILE,
+        about=(
+            "Every donor's admitted rows: the photo's members with a vector and at least one "
+            "positive row in the admitted evidence channels, each row (md5, accession, GO id, "
+            "aspect, evidence code, qualifier) as the photo loaded it, not propagated."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.DENIALS_FILE,
+        about=(
+            "Each held target's denied terms at t0: its NOT terms in the bank's annotation set "
+            "and everything under them (accession, GO id, aspect)."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.RETRIEVAL_FILE,
+        about=(
+            "The search and its reading: the encoder's embedding configuration, the neighbours "
+            "searched per aspect, the target's own accession out, the aspects apart, depth 1 "
+            "read with the embedding_only arithmetic."
+        ),
+    ),
+)
+
+
 def _term_frequency(native_code: str) -> MethodDeclaration:
     """Rung 0 through the image: the native variant's count table, the same vector per query."""
     return MethodDeclaration(
@@ -252,6 +357,25 @@ def _homology_transfer(
         memory_gb=8,
         native_code=native_code,
         donors=donors,
+    )
+
+
+def _count_map(native_code: str, named: str) -> MethodDeclaration:
+    """Rung 12a through the image: the native run's map, read for the photo's members.
+
+    ``named`` keeps the units, the lexicon and the frame of the native code (the module
+    docstring); the declaration names the native code, whose exclusion and depth the
+    bundle's reading states.
+    """
+    return MethodDeclaration(
+        code=f"{named}-container",
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=_COUNT_MAP_INPUTS,
+        predict=partial(count_map.predict, native_code=native_code),
+        memory_gb=16,
+        native_code=native_code,
     )
 
 
@@ -351,13 +475,58 @@ def _named_by_donors(native_code: str, who: str, channels: tuple[str, ...]) -> M
     return _homology_transfer(native_code, f"{rule}-{_DONOR_CUT}-{who}-{evidence}", donors)
 
 
+def configuration_code(model_name: str, donors: DeclaredDonors) -> str:
+    """The code a nearest-neighbour arm is read under: its configuration, cut, donors, evidence.
+
+    A nearest-neighbour arm's sets carry no method row: they name an embedding
+    configuration, and their receipt the donors. This is the code they are read under, in
+    the words of the codes named by their donors: the configuration's model name with its
+    weights' sha256 cut to its first twelve characters (``jepa-segments-6ef9e94010ae``),
+    the knowledge cut, who donates and the evidence they donate through. Refused for donors
+    those words do not name.
+    """
+    family, _, digest = model_name.partition("/")
+    slug = f"{family}-{digest[:12]}" if digest else family
+    rule = (donors.any_of, donors.all_of)
+    who = next((w for w, flags in _WHO_DONATES.items() if flags == rule), None)
+    channels = tuple(c for c in _RECIPE_CHANNELS if c in donors.channels)
+    whole = channels == _RECIPE_CHANNELS
+    if who is None or len(channels) != len(donors.channels) or (not whole and len(channels) != 1):
+        raise BundleRefused(f"no code names the donors {donors} of {model_name}")
+    evidence = "recipe" if whole else _CHANNEL_WORDS[channels[0]]
+    return f"{slug}-{donors.cut_release}-{who}-{evidence}"
+
+
+def _segment_encoder(configuration: str) -> MethodDeclaration:
+    """Rung 12b through the image: the nearest donor in the encoder's space, at depth 1.
+
+    ``configuration`` is the encoder's embedding configuration, ``jepa-segments/`` and the
+    first twelve characters of its weights' sha256 (the module docstring); every member of
+    the photo donates, through the five recipe channels.
+    """
+    donors = DeclaredDonors(_DONOR_CUT, channels=frozenset(_RECIPE_CHANNELS))
+    named = configuration_code(configuration, donors)
+    return MethodDeclaration(
+        code=f"{named}-container",
+        family="world-model",
+        explains=False,
+        device="cpu",
+        inputs=_SEGMENT_ENCODER_INPUTS,
+        predict=partial(segment_encoder.predict, configuration=configuration),
+        memory_gb=16,
+        native_code=named,
+        donors=donors,
+    )
+
+
 _TOP_HIT = "homology-top-hit"
 #: The S2 rule of the ladder (the bit score and global identity vote, any-aspect denominator).
 _S2 = "homology-bits-identity"
 
 #: Every method this revision's runtime declares, by code: the native arms of rungs 0,
-#: 1, 2a and 2b that the toy windows of the ladder read, each through the image. The arms
-#: of the top hit and of S2 differ in their donors, so each is named by what they are.
+#: 1, 2a and 2b and the count maps of rung 12a that the toy windows of the ladder read,
+#: each through the image. The arms of the top hit and of S2 differ in their donors, so
+#: each is named by what they are.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -384,6 +553,19 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
             _own_annotation_ranker(),
+            # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
+            # at the grid floor on windows of the own-graph frame.
+            _count_map(
+                "count-map-themes-lexico-93k-own-graph-accession-grid",
+                "count-map-themes-lexico-93k-own-graph",
+            ),
+            _count_map(
+                "count-map-families-permissive-lexico-93k-own-graph-accession-grid",
+                "count-map-families-permissive-lexico-93k-own-graph",
+            ),
+            # Rung 12b: the segment encoder pretrained on the full UniRef50 sample (route step
+            # A7, the ladder's stage S9b), every member donating through the recipe channels.
+            _segment_encoder("jepa-segments/6ef9e94010ae"),
         )
     }
 )
@@ -428,6 +610,7 @@ __all__ = [
     "MethodDeclaration",
     "PredictionRow",
     "Predictor",
+    "configuration_code",
     "declaration",
     "image_declaration",
 ]
