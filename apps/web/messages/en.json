@@ -2668,6 +2668,14 @@
       "full_method": "full method",
       "instrument": "instrument"
     },
+    "verdicts": {
+      "for": "for the arm",
+      "against": "against the arm",
+      "equal": "equal, with power",
+      "below_effect": "for the arm, below the effect",
+      "underpowered": "not enough power to tell",
+      "blocked": "blocked: a check forbids a reading"
+    },
     "states": {
       "draft": "draft",
       "running": "running",

@@ -46,6 +46,20 @@ def _build_reaper_config(worker_settings: WorkerTuning) -> StaleJobReaperConfig:
     )
 
 
+def _revision_words() -> str:
+    """The revision this process loaded, and the tree's when it has moved since.
+
+    ``revision=<sha>``, followed by ``TREE_HAS_MOVED_TO=<sha>`` when the working tree
+    no longer holds what was imported. Every startup line carries it, the consumers'
+    and the reaper's alike, so grep over the logs answers "what was this process
+    running" for each of them.
+    """
+    from protea.core.code_revision import code_revision, tree_revision_now
+
+    stamped, tree = code_revision(), tree_revision_now()
+    return f"revision={stamped}" + ("" if stamped == tree else f" TREE_HAS_MOVED_TO={tree}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="PROTEA queue worker")
     parser.add_argument("--queue", default=queues.JOBS, help="Queue name to consume")
@@ -109,8 +123,11 @@ def main() -> None:
             amqp_url=settings.amqp_url,
             config=_build_reaper_config(worker_settings),
         )
+        # The reaper is no consumer, and its line names the revision it loaded as
+        # theirs does (_revision_words), before its first cycle.
         logging.info(
-            "Stale job reaper started. timeout=%ds stall=%ds interval=60s",
+            "Stale job reaper started. %s timeout=%ds stall=%ds interval=60s",
+            _revision_words(),
             worker_settings.reaper_main_timeout_seconds,
             worker_settings.reaper_stall_seconds,
         )
@@ -158,15 +175,7 @@ def main() -> None:
     #
     # It does NOT claim the worker is consuming. The consumer starts below,
     # after the warm-up, and this line never said otherwise.
-    from protea.core.code_revision import code_revision, tree_revision_now
-
-    stamped, tree = code_revision(), tree_revision_now()
-    logging.info(
-        "Worker started. queue=%s revision=%s%s",
-        args.queue,
-        stamped,
-        "" if stamped == tree else f" TREE_HAS_MOVED_TO={tree}",
-    )
+    logging.info("Worker started. queue=%s %s", args.queue, _revision_words())
     # Pre-warm taxonomy DB for prediction workers that may need it.
     #
     # PROTEA_SKIP_TAXONOMY_WARMUP exists for the deploy smoke. The warm-up

@@ -2669,6 +2669,14 @@
       "full_method": "完整方法",
       "instrument": "仪器"
     },
+    "verdicts": {
+      "for": "支持该实验臂",
+      "against": "反对该实验臂",
+      "equal": "相同，具备检验效能",
+      "below_effect": "支持该实验臂，但低于效应",
+      "underpowered": "检验效能不足，无法判断",
+      "blocked": "已阻断：有检查禁止读取"
+    },
     "states": {
       "draft": "草稿",
       "running": "运行中",

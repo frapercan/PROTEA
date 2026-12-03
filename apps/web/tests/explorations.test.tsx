@@ -115,6 +115,14 @@ describe("the list", () => {
     const headings = await screen.findAllByRole("heading", { level: 2 });
     expect(headings.map((h) => h.textContent)).toEqual([REPEAT.question, BANK.question]);
   });
+
+  it("names a verdict by its label, the adoption rule's below_effect included", async () => {
+    mocks.listExplorations.mockResolvedValue([REPEAT, BANK, { ...BANK, id: "e3", number: 3, verdict: "below_effect" }]);
+    render(<ExplorationsPanel />);
+    expect(await screen.findByText("verdicts.for")).toBeTruthy();
+    expect(screen.getByText("verdicts.below_effect")).toBeTruthy();
+    expect(screen.queryByText("below_effect")).toBeNull();
+  });
 });
 
 describe("the decision", () => {
