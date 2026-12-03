@@ -155,10 +155,22 @@ def configuration(encoder_sha256: str, training: dict[str, Any]) -> dict[str, An
             if variant.get("all_segments")
             else f"a protein's first {plan['max_segments']} segments"
         )
+        vector = f"the target encoder's mean over {segments}"
+        if variant.get("summary"):
+            vector = (
+                f"the target encoder's learned summary ({variant['summary']['queries']} learned "
+                f"queries attending over the segment outputs) of {segments}, trained by a "
+                "protein-level predictive loss"
+                + (
+                    " and a contrastive loss on homologous pairs a sequence search found"
+                    if variant.get("pairs")
+                    else ""
+                )
+            )
         read = (
             f"Variant {variant['name']}: each segment's token adds a summary of the segment's "
             f"own residues (no protein language model, no structure, no label), and a vector "
-            f"is the target encoder's mean over {segments}, neither centred nor normalised."
+            f"is {vector}, neither centred nor normalised."
         )
     return {
         **configuration_recipe(encoder_sha256),

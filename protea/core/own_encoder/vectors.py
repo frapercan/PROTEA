@@ -50,7 +50,14 @@ import torch
 from protea.core import file_stage
 from protea.core.embedding_bank.build import write_bank_manifest, write_shard
 from protea.core.file_stage import file_sha256, read_record, write_record
-from protea.core.own_encoder import FAMILY, NAME, configuration_id, configuration_recipe, residues
+from protea.core.own_encoder import (
+    FAMILY,
+    NAME,
+    configuration_id,
+    configuration_recipe,
+    residues,
+    summary,
+)
 from protea.core.own_encoder.corpus import (
     Corpus,
     CorpusRefused,
@@ -141,6 +148,8 @@ def encode(
     number, which the shard's record counts and the manifest refuses. The encoder's mode
     is restored afterwards, so a training's target reads the probe and goes on as it was.
     """
+    if variant.summary is not None:
+        return summary.encode_summaries(encoder, corpus, device, budget, variant, proteins)  # type: ignore[arg-type]
     if variant.residues:
         return residues.encode_with_residues(encoder, corpus, device, budget, variant, proteins)
     rows = np.arange(len(corpus)) if proteins is None else np.asarray(proteins)
@@ -277,7 +286,7 @@ def _own_block(
         "family": FAMILY,
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
         "corpus": encoder["corpus"],
-        **{k: encoder[k] for k in ("members", "uniref50") if k in encoder},
+        **{k: encoder[k] for k in ("members", "uniref50", "homologous_pairs") if k in encoder},
         **{k: encoder[k] for k in ("initial_encoder", "plan", "jobs", "held_out_curve")},
         "lexicon": {
             "name": cut.name,
@@ -296,6 +305,13 @@ def _reading(variant: Variant) -> str:
     """How a vector of the bank was read, in the words its descriptions use."""
     if not variant.residues:
         return f"the target encoder's mean over a protein's first {MAX_SEGMENTS} segments"
+    if variant.summary is not None:
+        return (
+            f"the target encoder's learned summary ({variant.summary.queries} learned queries "
+            "attending over the segment outputs) of all of a protein's segments, read in "
+            f"consecutive runs of {MAX_SEGMENTS} joined before the summary, each segment's "
+            "token with the summary of its residues"
+        )
     return (
         "the target encoder's mean over "
         + (

@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from protea.core.own_encoder import residues
+from protea.core.own_encoder import residues, summary
 from protea.core.own_encoder.corpus import Corpus, CorpusRefused
 from protea.core.own_encoder.model import (
     Model,
@@ -99,6 +99,17 @@ def _held_out_residues(
     return total, tokens
 
 
+def _held_out_summary(model: Model, corpus: Corpus, held: np.ndarray, reading: Reading) -> float:
+    """A summary variant's protein-level held-out loss, its items drawn as the segment loss's."""
+    variant, budget, device = reading
+    rng = np.random.default_rng(HELD_OUT_DRAW_SEED)
+    items = [
+        residues.residue_item(corpus.segments(int(p)), corpus.residues_of(int(p)), rng, variant)
+        for p in held
+    ]
+    return summary.held_out_summary_loss(model, items, budget, device)
+
+
 def held_out_loss(
     model: Model,
     corpus: Corpus,
@@ -118,6 +129,7 @@ def held_out_loss(
     rng = np.random.default_rng(HELD_OUT_DRAW_SEED)
     total, tokens = 0.0, 0
     spread: list[float] = []
+    summary_loss: float | None = None
     with torch.no_grad():
         if variant.residues:
             total, tokens = _held_out_residues(model, corpus, held, reading, spread)
@@ -129,12 +141,16 @@ def held_out_loss(
                 if count:
                     total += float(masked_segment_loss(model, batch, spread)) * count
                     tokens += count
+        if variant.summary is not None:
+            summary_loss = _held_out_summary(model, corpus, held, reading)
     model.encoder.train()
     model.predictor.train()
     point: dict[str, Any] = {
         "loss": total / max(tokens, 1),
         "target_spread": float(np.mean(spread)) if spread else None,
     }
+    if summary_loss is not None:
+        point["summary_loss"] = summary_loss
     if probe is not None and len(probe):
         vectors = encode(model.target, corpus, device, variant=variant, proteins=probe)
         point["probe"] = residues.vector_statistics(vectors)
