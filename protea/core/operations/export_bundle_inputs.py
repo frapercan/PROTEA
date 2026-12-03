@@ -24,6 +24,26 @@ each input by its path, key, sha256 and references.
   method pins, every donor's state at t0 and every protein's denied terms at t0, each
   restricted to the map's columns. A bundle so built reads any of those members, not
   only the window's targets.
+- **The segment encoder's neighbours (rung 12b)**: a nearest-neighbour arm's scored set,
+  which names no method but an embedding configuration (``jepa-segments/<sha256>``). Its
+  window is the payload's ``evaluation_set_id``, or the one window that declares the
+  set's query set. From what ``predict_go_terms`` and ``score_prediction_set`` read: the
+  donors' admitted rows (``read_admitted_rows``, the batch's own read) with their
+  members' sequences, the encoder's vectors of the donors and of the held targets (the
+  set's queries, the window's targets and the photo's truth and superset members) from
+  ``sequence_embedding``, the held targets' denials (``protea.core.denials``), and the
+  search and its reading from the two sets' receipts. A set whose search or reading this
+  revision does not read (another depth, arithmetic or exclusion) is refused.
+- **The own-annotation ranker (rung 9)**, given its fit (``model_weights_id``): the set
+  is the own annotations set of the window the ranker is applied to, whose rows are the
+  candidates. The bundle holds the fit's full model (as the store holds it), how the
+  model reads the table (``model-inputs.json``), the window's feature table read at its
+  t0 under the channels the fit counted (``candidates.parquet``) and each candidate
+  term's ancestors under the window's ontology (``term-ancestors.parquet``); the
+  recipe is the fit's. The model names the fit's weights and its fitting windows, so
+  the method that applies the bundle pins the fit and names those windows as its
+  training windows, and a window that one of them reaches past is refused by the
+  bundle's leakage guard.
 
 THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
 donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
@@ -61,7 +81,11 @@ contract is :doc:`/architecture/method-interface`. Event:
      - Meaning
    * - ``prediction_set_id``
      - A set written by a native method of rungs 0, 1, 2a, 2b or 12a whose image-run code the
-       runtime of this revision declares.
+       runtime of this revision declares; with ``model_weights_id``, the own annotations
+       set of the window the fit is applied to.
+   * - ``model_weights_id``
+     - Optional: the native fit whose model the bundle applies (``own_annotation_ranker``
+       weights).
 
 .. rubric:: Result fields
 
@@ -74,63 +98,78 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from protea_contracts.payloads import DonorPolicy
 from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.core import earlier_names
+from protea.core import denials, earlier_names
 from protea.core._cut_state import window_state
-from protea.core.contracts.method import MethodSpec
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.count_map import inputs as units_of
-from protea.core.file_stage import file_sha256
 from protea.core.method_runtime import (
     count_map,
     homology_transfer,
     own_annotations,
+    segment_encoder,
     term_frequency,
 )
+from protea.core.method_runtime import own_annotation_ranker as ranker
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import (
-    DeclaredDonors,
     MethodDeclaration,
+    configuration_code,
     image_declaration,
 )
 from protea.core.method_write import (
-    DeclaredTargets,
     artifact_store,
-    population_spelling,
     window_targets,
 )
 from protea.core.operations import run_count_map as counted
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_own_annotations as own
+from protea.core.operations._bundle_inputs_common import (
+    current_recipe,
+    donor_set_rule,
+    donors_of,
+    refuse_another_method,
+    refuse_another_population,
+    spec_as_stored,
+    stored,
+)
+from protea.core.operations._own_annotation_ranker_inputs import ranker_inputs
+from protea.core.operations.predict_go_terms._aspect_rows import read_admitted_rows
 from protea.core.operations.run_method import scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.annotation.go_term import GOTerm
+from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.job import JobEvent
+from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.method.method import Method
-from protea.infrastructure.orm.models.query.query_set import QuerySet
+from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.orm.models.sequence.sequence import Sequence as SequenceRow
 
 
 class ExportBundleInputsPayload(ProteaPayload, frozen=True):
-    """The native set whose image-run method's bundle inputs are written."""
+    """The native set whose image-run method's bundle inputs are written, its window when the
+    set names none (a nearest-neighbour arm's), and a fit it applies."""
 
     prediction_set_id: str
+    evaluation_set_id: str | None = None
+    model_weights_id: str | None = None
 
-    @field_validator("prediction_set_id", mode="before")
+    @field_validator("prediction_set_id", "evaluation_set_id", "model_weights_id", mode="before")
     @classmethod
-    def must_be_a_uuid(cls, v: Any) -> str:
-        return str(uuid.UUID(str(v)))
+    def must_be_a_uuid(cls, v: Any) -> str | None:
+        return None if v is None else str(uuid.UUID(str(v)))
 
 
 def native_set(
@@ -152,115 +191,6 @@ def native_set(
         raise BundleRefused(f"prediction set {pset.id} names no window it was read on")
     code = earlier_names.method_code_successor(method.code) or method.code
     return pset, method, window, image_declaration(code, donors_of(session, pset, window))
-
-
-def donor_set_rule(
-    session: Session, donor_set_id: str
-) -> tuple[int, frozenset[str], frozenset[str]] | None:
-    """The cut a declared donor set is taken at (its photo's) and the flag rule it chose its
-    members by, as its declaring job recorded it (``any_of``, ``all_of``); None for a set no
-    plain rule names (not a set of photo members, a sample, or a rule that excludes)."""
-    row = session.get(QuerySet, uuid.UUID(donor_set_id))
-    if row is None or row.source_kind != "photo_members" or row.job_id is None:
-        return None
-    photo = session.get(CutPhoto, row.cut_photo_id)
-    if photo is None:
-        return None
-    fields = session.execute(
-        select(JobEvent.fields)
-        .where(JobEvent.job_id == row.job_id, JobEvent.event == "job.succeeded")
-        .order_by(JobEvent.id.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    result = (fields or {}).get("result") or {}
-    rule = result.get("rule") or {}
-    if result.get("sample") or rule.get("none_of"):
-        return None
-    any_of, all_of = frozenset(rule.get("any_of") or ()), frozenset(rule.get("all_of") or ())
-    return (int(photo.cut_release), any_of, all_of) if any_of or all_of else None
-
-
-def donors_of(
-    session: Session, pset: PredictionSet, window: EvaluationSet
-) -> DeclaredDonors | None:
-    """The donors a native set read, as an image-run code names them: the cut they are taken
-    at, the rule of their set and the channels; None for a set whose receipt names no
-    donors, or donors no declared code could name. Every member is the photo the window
-    opens on."""
-    meta = pset.meta or {}
-    if "donor_policy" not in meta:
-        return None
-    policy = DonorPolicy.model_validate(meta["donor_policy"])
-    if (
-        policy.reviewed_only
-        or policy.evidence_codes
-        or policy.exclude_reference_prefixes
-        or policy.admitted_by_release is not None
-        or not policy.evidence_channels
-    ):
-        return None
-    if policy.donor_set_id is not None:
-        rule = donor_set_rule(session, str(policy.donor_set_id))
-    else:
-        rule = (int(own.resolve(session, str(window.id))[1].cut_release), frozenset(), frozenset())
-    if rule is None:
-        return None
-    return DeclaredDonors(rule[0], rule[1], rule[2], frozenset(policy.evidence_channels))
-
-
-def refuse_another_method(pset: PredictionSet, rebuilt: Method | uuid.UUID) -> None:
-    """Refuse when the method rebuilt from the set's recipe and receipt is not the set's."""
-    rebuilt_id = rebuilt if isinstance(rebuilt, uuid.UUID) else rebuilt.id
-    if rebuilt_id != pset.method_id:
-        raise BundleRefused(
-            f"the set's recipe and receipt rebuild method {rebuilt_id}, not the set's "
-            f"{pset.method_id}: its photo, tables or self scores are not the ones it pinned"
-        )
-
-
-def spec_as_stored(spec: MethodSpec, method: Method) -> MethodSpec:
-    """The rebuilt spec under the code the set's method row stores, when that code is an
-    earlier spelling of the rebuilt one (:mod:`protea.core.earlier_names`): the method the
-    native operation wrote before its code was renamed by its content, everything else as
-    the rebuilt spec has it. Any other spec is returned as it is."""
-    if earlier_names.method_code_successor(method.code) == spec.code:
-        return replace(spec, code=method.code)
-    return spec
-
-
-def current_recipe(method: Method) -> dict[str, Any]:
-    """The native method's recipe as the native operation writes it today: a term frequency
-    variant stored under its earlier name reads as its current one
-    (:data:`protea.core.earlier_names.TERM_FREQUENCY_VARIANTS`). Nothing else a native
-    recipe of rungs 0, 1, 2a or 2b holds was renamed."""
-    recipe = dict(method.recipe)
-    variant = recipe.get("variant")
-    if isinstance(variant, str):
-        recipe["variant"] = earlier_names.current(earlier_names.TERM_FREQUENCY_VARIANTS, variant)
-    return recipe
-
-
-def refuse_another_population(
-    pset: PredictionSet, targets: Sequence[str], declared: DeclaredTargets | None
-) -> None:
-    """Refuse when the proteins read now are not the ones the set was asked about."""
-    spelled = population_spelling(targets, declared)
-    now = (spelled["query_set_id"], (spelled["population"] or {}).get("sha256"))
-    then = (pset.query_set_id, ((pset.meta or {}).get("query_population") or {}).get("sha256"))
-    if now != then:
-        raise BundleRefused(
-            f"the window's targets are now {now}, and the set was asked about {then}: a bundle "
-            "written now would answer other proteins"
-        )
-
-
-def stored(
-    store: Any, pset: PredictionSet, window: EvaluationSet, path: Path, refs: Sequence[str]
-) -> dict[str, Any]:
-    """Put one written file in the store under its sha256; its input as the bundle lists it."""
-    sha256 = file_sha256(path)
-    key = f"bundle-inputs/{pset.method.short_name}/{window.id}/{sha256}/{path.name}"
-    return {"path": path.name, "uri": str(store.put(key, path)), "sha256": sha256, "refs": refs}
 
 
 def term_frequency_inputs(
@@ -453,6 +383,222 @@ def count_map_inputs(
     ]
 
 
+#: The rows of ``sequence_embedding`` one statement reads for an export.
+_EMBEDDED_CHUNK = 20_000
+
+
+def configuration_window(session: Session, pset: PredictionSet, named: str | None) -> EvaluationSet:
+    """The window a nearest-neighbour arm's set was read on: the one named, or the one
+    window that declares the set's query set as its targets (its sample or its set)."""
+    if named is not None:
+        window = session.get(EvaluationSet, uuid.UUID(named))
+        if window is None:
+            raise BundleRefused(f"evaluation set {named} not found")
+        return window
+    found = set(
+        session.execute(
+            select(EvaluationSet.id).where(EvaluationSet.target_query_set_id == pset.query_set_id)
+        ).scalars()
+    ) | set(
+        session.execute(
+            select(QuerySet.evaluation_set_id).where(
+                QuerySet.id == pset.query_set_id, QuerySet.evaluation_set_id.is_not(None)
+            )
+        ).scalars()
+    )
+    if pset.query_set_id is None or len(found) != 1:
+        raise BundleRefused(
+            f"prediction set {pset.id} names no window, and its query set names {len(found)}: "
+            "name the window it was read on (evaluation_set_id)"
+        )
+    window = session.get(EvaluationSet, found.pop())
+    assert window is not None
+    return window
+
+
+def configuration_set(
+    session: Session, pset: PredictionSet, named: str | None
+) -> tuple[EvaluationSet, EmbeddingConfig, MethodDeclaration]:
+    """A nearest-neighbour arm's scored set: its window, its configuration and the image-run
+    method its configuration and donors name (:func:`configuration_code`)."""
+    meta = pset.meta or {}
+    config = (
+        session.get(EmbeddingConfig, pset.embedding_config_id)
+        if pset.embedding_config_id is not None
+        else None
+    )
+    if config is None or not meta.get("scored_from"):
+        raise BundleRefused(
+            f"prediction set {pset.id} names no method, and is not a scored nearest-neighbour "
+            "set of an embedding configuration"
+        )
+    window = configuration_window(session, pset, named)
+    donors = donors_of(session, pset, window)
+    if donors is None:
+        raise BundleRefused(f"no image-run code names the donors of prediction set {pset.id}")
+    return window, config, image_declaration(configuration_code(config.model_name, donors), donors)
+
+
+def retrieval_of(
+    pset: PredictionSet, candidates: PredictionSet, config: EmbeddingConfig
+) -> segment_encoder.Retrieval:
+    """The search and its reading the two sets' receipts state, refused unless the image reads
+    them: depth 1 with the embedding_only arithmetic over an exact cosine search, aspect by
+    aspect, the query's own accession out, nothing propagated, no threshold."""
+    meta, scoring = pset.meta or {}, (pset.meta or {}).get("scoring") or {}
+    weights = {k: float(v) for k, v in (scoring.get("weights") or {}).items() if v}
+    depth = scoring.get("depth") or {}
+    read = (
+        scoring.get("formula"),
+        weights,
+        bool(scoring.get("evidence_weights") or scoring.get("params")),
+        (depth.get("max_k_position"), depth.get("max_distance"), depth.get("max_sequence_rank")),
+    )
+    searched = (
+        meta.get("aspect_separated_knn"),
+        meta.get("exclude_self_neighbour"),
+        meta.get("self_exclusion"),
+        bool(meta.get("expand_votes_to_ancestors") or meta.get("embedding_transform")),
+        meta.get("metric", "cosine"),
+        meta.get("search_backend", "numpy"),
+        candidates.distance_threshold,
+    )
+    if read != ("linear", {"embedding_similarity": 1.0}, False, (1, None, None)) or searched != (
+        True,
+        True,
+        "accession",
+        False,
+        "cosine",
+        "numpy",
+        None,
+    ):
+        raise BundleRefused(
+            f"prediction set {pset.id} reads {read} over the search {searched}; this revision "
+            "reads a nearest-neighbour arm at depth 1 with embedding_only over an exact cosine "
+            "search, aspect by aspect, its own accession out"
+        )
+    return segment_encoder.Retrieval(config.model_name, int(candidates.limit_per_entry))
+
+
+def embedded(session: Session, config_id: uuid.UUID, md5s: set[str]) -> dict[str, Any]:
+    """The configuration's vector of each sequence that has one, by md5, in half precision."""
+    wanted, found = sorted(md5s), {}
+    for start in range(0, len(wanted), _EMBEDDED_CHUNK):
+        rows = session.execute(
+            select(SequenceRow.sequence_hash, SequenceEmbedding.embedding)
+            .join(SequenceEmbedding, SequenceEmbedding.sequence_id == SequenceRow.id)
+            .where(
+                SequenceEmbedding.embedding_config_id == config_id,
+                SequenceEmbedding.chunk_index_s == 0,
+                SequenceRow.sequence_hash.in_(wanted[start : start + _EMBEDDED_CHUNK]),
+            )
+        )
+        for md5, vector in rows:
+            found[str(md5)] = np.asarray(vector.to_list(), dtype=np.float16)
+    return found
+
+
+def held_targets(
+    session: Session, pset: PredictionSet, window: EvaluationSet, photo: CutPhoto
+) -> dict[str, str]:
+    """accession -> md5 of the targets a bundle holds: the set's queries, the window's
+    targets and the photo's truth and superset members, by their sequences at the cut."""
+    held = units_of.truth_and_superset_md5s(session, photo.id)
+    targets, _ = window_targets(session, window)
+    held |= units_of.member_md5s(session, photo.id, targets)
+    if pset.query_set_id is not None:
+        entries = session.execute(
+            select(QuerySetEntry.accession, SequenceRow.sequence_hash)
+            .join(SequenceRow, SequenceRow.id == QuerySetEntry.sequence_id)
+            .where(QuerySetEntry.query_set_id == pset.query_set_id)
+        )
+        held |= {str(a): str(m) for a, m in entries}
+    return held
+
+
+def admitted_donor_rows(
+    session: Session, pset: PredictionSet, photo: CutPhoto
+) -> tuple[dict[str, str], list[tuple[str, str, str, str, str, str]]]:
+    """Each donor's sequence at the photo, and the rows its policy admits, as the batch reads
+    them (``read_admitted_rows``): (md5, accession, GO id, aspect, evidence code, qualifier),
+    each term named by its own row, whatever snapshot it belongs to."""
+    policy = DonorPolicy.model_validate(pset.meta["donor_policy"])
+    donors: set[str] = set()
+    _, go_maps = read_admitted_rows(
+        session, pset.annotation_set_id, policy, segment_encoder.ASPECTS, donors=donors
+    )
+    md5_of = units_of.member_md5s(session, photo.id, donors)
+    ids = {int(n["go_term_id"]) for per in go_maps.values() for a in per.values() for n in a}
+    go_id = dict(session.execute(select(GOTerm.id, GOTerm.go_id).where(GOTerm.id.in_(ids))).all())
+    rows = [
+        (
+            md5_of[a],
+            a,
+            str(go_id[int(n["go_term_id"])]),
+            aspect,
+            n["evidence_code"] or "",
+            n["qualifier"] or "",
+        )
+        for aspect, per_donor in go_maps.items()
+        for a, annotations in per_donor.items()
+        if a in md5_of
+        for n in annotations
+    ]
+    return md5_of, rows
+
+
+def held_denials(
+    session: Session, pset: PredictionSet, held: Iterable[str]
+) -> list[tuple[str, str, str]]:
+    """The held targets' denied terms at t0, as both native steps drop them
+    (``protea.core.denials``), each with its aspect in the set's snapshot."""
+    denied = denials.denied_pairs(session, pset.annotation_set_id, pset.ontology_snapshot_id, held)
+    aspect_of = dict(
+        session.execute(
+            select(GOTerm.go_id, GOTerm.aspect).where(
+                GOTerm.ontology_snapshot_id == pset.ontology_snapshot_id,
+                GOTerm.go_id.in_(sorted({g for _, g in denied})),
+            )
+        ).all()
+    )
+    return [(a, g, str(aspect_of[g])) for a, g in denied if g in aspect_of]
+
+
+def segment_encoder_inputs(
+    session: Session,
+    store: Any,
+    pset: PredictionSet,
+    window: EvaluationSet,
+    arm: tuple[EmbeddingConfig, MethodDeclaration],
+    work: Path,
+) -> list[dict[str, Any]]:
+    """Rung 12b: the donors' admitted rows and vectors, the held targets' vectors and
+    denials, and the search and its reading, read as the native arm read them."""
+    config, declared = arm
+    candidates = session.get(PredictionSet, uuid.UUID(str(pset.meta["scored_from"])))
+    assert candidates is not None
+    retrieval = retrieval_of(pset, candidates, config)
+    photo = own.resolve(session, str(window.id))[1]
+    if photo.annotation_set_id != pset.annotation_set_id:
+        raise BundleRefused(
+            f"prediction set {pset.id} transfers from another corpus than the window's photo"
+        )
+    md5_of, rows = admitted_donor_rows(session, pset, photo)
+    held = held_targets(session, pset, window, photo)
+    vectors = embedded(session, config.id, set(md5_of.values()) | set(held.values()))
+    written = segment_encoder.write_segment_encoder_inputs(
+        work,
+        retrieval,
+        vectors,
+        [r for r in rows if r[0] in vectors],
+        held_denials(session, pset, held),
+    )
+    refs = [f"cut_photo:{photo.id}", f"annotation_set:{pset.annotation_set_id}"]
+    refs.append(f"embedding_config:{config.id}")
+    native = f"{declared.reproduces}-{photo.cut_release}"
+    return [stored(store, pset, window, written[n], refs, native) for n in segment_encoder.FILES]
+
+
 class ExportBundleInputsOperation:
     """Write a native set's image-run bundle inputs and return build_method_bundle's payload."""
 
@@ -471,6 +617,11 @@ class ExportBundleInputsOperation:
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = ExportBundleInputsPayload.model_validate(contract_payload(payload))
+        if p.model_weights_id is not None:
+            return self._ranker(session, p, emit)
+        found = session.get(PredictionSet, uuid.UUID(p.prediction_set_id))
+        if found is not None and found.method_id is None:
+            return self._configuration_arm(session, found, p.evaluation_set_id, emit)
         pset, method, window, declared = native_set(session, p.prediction_set_id)
         paths = [i.path for i in declared.inputs]
         store = artifact_store()
@@ -500,13 +651,69 @@ class ExportBundleInputsOperation:
         emit("export_bundle_inputs.done", declared.code, result, "info")
         return OperationResult(result=result)
 
+    @staticmethod
+    def _configuration_arm(
+        session: Session, pset: PredictionSet, named: str | None, emit: EmitFn
+    ) -> OperationResult:
+        """A nearest-neighbour arm's set, which names an embedding configuration and no method."""
+        window, config, declared = configuration_set(session, pset, named)
+        store = artifact_store()
+        with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
+            inputs = segment_encoder_inputs(
+                session, store, pset, window, (config, declared), Path(scratch)
+            )
+        photo = own.resolve(session, str(window.id))[1]
+        result = {
+            "native_method": f"{declared.reproduces}-{photo.cut_release}",
+            "prediction_set_id": str(pset.id),
+            "payload": {
+                "method_code": declared.code,
+                "evaluation_set_id": str(window.id),
+                "recipe": {
+                    "configuration": config.model_name,
+                    "embedding_config_id": str(config.id),
+                    "donor_policy": dict((pset.meta or {}).get("donor_policy") or {}),
+                    "scoring": dict((pset.meta or {}).get("scoring") or {}),
+                    "limit_per_entry": pset.limit_per_entry,
+                },
+                "inputs": inputs,
+            },
+        }
+        emit("export_bundle_inputs.done", declared.code, result, "info")
+        return OperationResult(result=result)
+
+    @staticmethod
+    def _ranker(session: Session, p: ExportBundleInputsPayload, emit: EmitFn) -> OperationResult:
+        """Rung 9's inputs: the fit's model and the window's candidates (:func:`ranker_inputs`)."""
+        store = artifact_store()
+        with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
+            window, recipe, inputs = ranker_inputs(
+                session, store, str(p.model_weights_id), p.prediction_set_id, Path(scratch)
+            )
+        result = {
+            "native_method": None,
+            "prediction_set_id": p.prediction_set_id,
+            "model_weights_id": p.model_weights_id,
+            "payload": {
+                "method_code": ranker.CODE,
+                "evaluation_set_id": str(window.id),
+                "recipe": recipe,
+                "inputs": inputs,
+            },
+        }
+        emit("export_bundle_inputs.done", ranker.CODE, result, "info")
+        return OperationResult(result=result)
+
 
 __all__ = [
     "ExportBundleInputsOperation",
     "ExportBundleInputsPayload",
+    "configuration_set",
+    "configuration_window",
     "current_recipe",
     "donor_set_rule",
     "donors_of",
     "native_set",
+    "ranker_inputs",
     "spec_as_stored",
 ]

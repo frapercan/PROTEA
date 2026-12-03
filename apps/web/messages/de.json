@@ -2652,7 +2652,8 @@
       "count_map": "Zählkarte",
       "operating_threshold": "Deklarierte Schwelle",
       "regime_calibration": "Kalibrierung nach Regime",
-      "calibrated_maximum": "Kalibriertes Maximum"
+      "calibrated_maximum": "Kalibriertes Maximum",
+      "own_annotation_ranker": "Ranker der eigenen Annotationen"
     }
   },
   "explorations": {

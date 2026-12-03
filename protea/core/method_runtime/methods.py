@@ -39,6 +39,14 @@ native code it reproduces, whose reading (the exclusion and the depth) the bundl
 ``reading.json`` states and the predict path checks. A second reading of one map at one
 cut through the image would need a code of its own.
 
+THE SEGMENT ENCODER'S NEIGHBOURS NAME THEIR ENCODER. Rung 12b's native arm is a
+nearest-neighbour search over an embedding configuration, ``jepa-segments/<sha256 of the
+encoder's weights>``, whose sets carry no method row. Its image-run code names what the
+search reads, in the words of the codes named by their donors:
+``jepa-segments-<the sha256's first twelve characters>-<cut>-<who donates>-<evidence>-container``,
+and the bundle's ``retrieval.json`` states the search and its reading (30 neighbours per
+aspect, the target's own accession out, depth 1, ``embedding_only``).
+
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
@@ -46,15 +54,16 @@ aspect and the score. Each query's rows depend on that query alone. Each method'
 predict path reads its bundle's files and calls the one apply its native operation
 calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
 annotations (:mod:`.own_annotations`), and the homology transfer's votes
-(:mod:`.homology_transfer`); and the reading of a count map
-(:mod:`.count_map`, route step B3).
+(:mod:`.homology_transfer`); the reading of a count map (:mod:`.count_map`) and the
+segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3.
 
 THE RESOURCES a method declares are what ``run_method`` gives its container: the
 device, the memory ceiling, and on the card the free memory it waits for. They are
 ceilings set per method, to be replaced by the peaks a run measures.
 
 Standard library only, but for the predict paths' parquet files (pyarrow, which the
-image installs) and the count map's reading (numpy and scipy, which it installs too).
+image installs), the count map's reading (numpy and scipy, which it installs too) and the
+segment encoder's search and transfer (protea-method, which it installs).
 """
 
 from __future__ import annotations
@@ -69,7 +78,9 @@ from typing import Literal
 from protea.core.method_runtime import (
     count_map,
     homology_transfer,
+    own_annotation_ranker,
     own_annotations,
+    segment_encoder,
     term_frequency,
 )
 from protea.core.method_runtime.contract import BundleRefused
@@ -128,6 +139,11 @@ class MethodDeclaration:
     native_code: str | None = None
     #: The donors its code names, for an arm that shares its native code with others.
     donors: DeclaredDonors | None = None
+    #: The weights kind of the native fit whose model the bundle holds, for a method the
+    #: image applies in place of a native apply: ``build_method_bundle`` pins the fit's
+    #: weights as the weights the method applied, so its sets are read at the fit's
+    #: declared thresholds.
+    applies_weights: str | None = None
 
     @property
     def reproduces(self) -> str:
@@ -258,6 +274,43 @@ _COUNT_MAP_INPUTS = (
 )
 
 
+#: Rung 12b's bundle: what the native nearest-donor arm reads at the cut, for its donors and
+#: its targets.
+_SEGMENT_ENCODER_INPUTS = (
+    DeclaredInput(
+        path=segment_encoder.VECTORS_FILE,
+        about=(
+            "The encoder's vector of every sequence the bundle reads, by md5, 256 values in half "
+            "precision as the photo's embedding bank gives them: each donor's and each held "
+            "target's. A query whose sequence has no vector here receives no row."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.DONORS_FILE,
+        about=(
+            "Every donor's admitted rows: the photo's members with a vector and at least one "
+            "positive row in the admitted evidence channels, each row (md5, accession, GO id, "
+            "aspect, evidence code, qualifier) as the photo loaded it, not propagated."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.DENIALS_FILE,
+        about=(
+            "Each held target's denied terms at t0: its NOT terms in the bank's annotation set "
+            "and everything under them (accession, GO id, aspect)."
+        ),
+    ),
+    DeclaredInput(
+        path=segment_encoder.RETRIEVAL_FILE,
+        about=(
+            "The search and its reading: the encoder's embedding configuration, the neighbours "
+            "searched per aspect, the target's own accession out, the aspects apart, depth 1 "
+            "read with the embedding_only arithmetic."
+        ),
+    ),
+)
+
+
 def _term_frequency(native_code: str) -> MethodDeclaration:
     """Rung 0 through the image: the native variant's count table, the same vector per query."""
     return MethodDeclaration(
@@ -326,6 +379,59 @@ def _count_map(native_code: str, named: str) -> MethodDeclaration:
     )
 
 
+#: Rung 9's bundle: the fit's full model, how it reads the table, the window's candidates
+#: with their features at t0, and each candidate term's ancestors.
+_RANKER_INPUTS = (
+    DeclaredInput(
+        path=own_annotation_ranker.BOOSTER_FILE,
+        about=(
+            "The full model of a fit_own_annotation_ranker, as LightGBM writes it: trees "
+            "fitted on the fitting windows only, their leaves, minimum leaf and rounds chosen "
+            "by nested selection in the shared folds."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.MODEL_INPUTS_FILE,
+        about=(
+            "Which column of the table feeds each of the booster's features, in its order, "
+            "and the categories of the categorical ones (the t0 category, the aspect, the "
+            "organisms the fitting rows hold); as a record, the fit's weights and the "
+            "channels its table counts."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.CANDIDATES_FILE,
+        about=(
+            "Per target of the window the bundle was built for, every own term "
+            "run_own_annotations writes for it, with the features of the term and of the "
+            "target at the window's t0 (protea.core.own_annotation_ranker.features). A "
+            "query receives its own terms, ranked; a query the table does not name, none."
+        ),
+    ),
+    DeclaredInput(
+        path=own_annotation_ranker.TERM_ANCESTORS_FILE,
+        about=(
+            "Each candidate term's ancestors under the window's ontology, itself included, "
+            "as the evaluator's parser reads them: the restoration's graph."
+        ),
+    ),
+)
+
+
+def _own_annotation_ranker() -> MethodDeclaration:
+    """Rung 9: the image applies the model its native fit wrote (the fit writes no set)."""
+    return MethodDeclaration(
+        code=own_annotation_ranker.CODE,
+        family="explainable-units",
+        explains=False,
+        device="cpu",
+        inputs=_RANKER_INPUTS,
+        predict=own_annotation_ranker.predict,
+        memory_gb=8,
+        applies_weights=own_annotation_ranker.APPLIED_KIND,
+    )
+
+
 #: The knowledge cut the ladder's toy windows open at, where each arm's donors are taken.
 _DONOR_CUT = 211
 #: The five recipe channels (design-final 4.2) in the order of
@@ -369,6 +475,50 @@ def _named_by_donors(native_code: str, who: str, channels: tuple[str, ...]) -> M
     return _homology_transfer(native_code, f"{rule}-{_DONOR_CUT}-{who}-{evidence}", donors)
 
 
+def configuration_code(model_name: str, donors: DeclaredDonors) -> str:
+    """The code a nearest-neighbour arm is read under: its configuration, cut, donors, evidence.
+
+    A nearest-neighbour arm's sets carry no method row: they name an embedding
+    configuration, and their receipt the donors. This is the code they are read under, in
+    the words of the codes named by their donors: the configuration's model name with its
+    weights' sha256 cut to its first twelve characters (``jepa-segments-6ef9e94010ae``),
+    the knowledge cut, who donates and the evidence they donate through. Refused for donors
+    those words do not name.
+    """
+    family, _, digest = model_name.partition("/")
+    slug = f"{family}-{digest[:12]}" if digest else family
+    rule = (donors.any_of, donors.all_of)
+    who = next((w for w, flags in _WHO_DONATES.items() if flags == rule), None)
+    channels = tuple(c for c in _RECIPE_CHANNELS if c in donors.channels)
+    whole = channels == _RECIPE_CHANNELS
+    if who is None or len(channels) != len(donors.channels) or (not whole and len(channels) != 1):
+        raise BundleRefused(f"no code names the donors {donors} of {model_name}")
+    evidence = "recipe" if whole else _CHANNEL_WORDS[channels[0]]
+    return f"{slug}-{donors.cut_release}-{who}-{evidence}"
+
+
+def _segment_encoder(configuration: str) -> MethodDeclaration:
+    """Rung 12b through the image: the nearest donor in the encoder's space, at depth 1.
+
+    ``configuration`` is the encoder's embedding configuration, ``jepa-segments/`` and the
+    first twelve characters of its weights' sha256 (the module docstring); every member of
+    the photo donates, through the five recipe channels.
+    """
+    donors = DeclaredDonors(_DONOR_CUT, channels=frozenset(_RECIPE_CHANNELS))
+    named = configuration_code(configuration, donors)
+    return MethodDeclaration(
+        code=f"{named}-container",
+        family="world-model",
+        explains=False,
+        device="cpu",
+        inputs=_SEGMENT_ENCODER_INPUTS,
+        predict=partial(segment_encoder.predict, configuration=configuration),
+        memory_gb=16,
+        native_code=named,
+        donors=donors,
+    )
+
+
 _TOP_HIT = "homology-top-hit"
 #: The S2 rule of the ladder (the bit score and global identity vote, any-aspect denominator).
 _S2 = "homology-bits-identity"
@@ -402,6 +552,7 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
+            _own_annotation_ranker(),
             # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
             # at the grid floor on windows of the own-graph frame.
             _count_map(
@@ -412,6 +563,9 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
                 "count-map-families-permissive-lexico-93k-own-graph-accession-grid",
                 "count-map-families-permissive-lexico-93k-own-graph",
             ),
+            # Rung 12b: the segment encoder pretrained on the full UniRef50 sample (route step
+            # A7, the ladder's stage S9b), every member donating through the recipe channels.
+            _segment_encoder("jepa-segments/6ef9e94010ae"),
         )
     }
 )
@@ -456,6 +610,7 @@ __all__ = [
     "MethodDeclaration",
     "PredictionRow",
     "Predictor",
+    "configuration_code",
     "declaration",
     "image_declaration",
 ]

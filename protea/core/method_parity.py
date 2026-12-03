@@ -16,6 +16,11 @@ writer), with every term's GO id and aspect in the set's snapshot:
 - the receipt of an image-run set: the image digest, the bundle root and the method id
   its producer's record names (the record the image wrote, with the image's digest).
 
+A nearest-neighbour arm's scored set names an embedding configuration and no method row
+(rung 12b's native arm). It is read under the code its configuration and its donors
+name (:func:`configuration_side`), at the cut of the photo whose corpus it transfers
+from; it names no window, so it is compared restricted to the window's targets.
+
 :func:`compare_sets` reads both sides and compares them; the ladder's driver calls it,
 or reads the sides itself and calls the pure function.
 """
@@ -26,10 +31,13 @@ import uuid
 from collections.abc import Collection
 from typing import Any
 
-from sqlalchemy import text
+from protea_contracts.payloads import DonorPolicy
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
+from protea.core.method_runtime.contract import BundleRefused
+from protea.core.method_runtime.methods import DeclaredDonors, configuration_code
 from protea.core.method_runtime.parity import (
     RECEIPT_FACTS,
     ParityReport,
@@ -37,6 +45,8 @@ from protea.core.method_runtime.parity import (
     Row,
     check_method_parity,
 )
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
 #: A set's rows in either form, each with its GO id and aspect in the set's snapshot.
@@ -77,15 +87,9 @@ def side_of(session: Session, prediction_set_id: uuid.UUID | str) -> ParitySide:
         raise ParitySideRefused(f"prediction set {prediction_set_id} not found")
     method = pset.method
     if method is None:
-        raise ParitySideRefused(
-            f"prediction set {pset.id} names no method: parity compares the sets of two methods"
-        )
+        return configuration_side(session, pset)
     meta: dict[str, Any] = pset.meta or {}
-    population = (
-        str(pset.query_set_id)
-        if pset.query_set_id is not None
-        else (meta.get("query_population") or {}).get("sha256")
-    )
+    population = _population(pset)
     producer = meta.get("producer") or {}
     current = earlier_names.method_code_successor(method.code)
     return ParitySide(
@@ -107,6 +111,66 @@ def side_of(session: Session, prediction_set_id: uuid.UUID | str) -> ParitySide:
     )
 
 
+def _population(pset: PredictionSet) -> str | None:
+    """Who a set was asked about: its query set, or the digest of the list it was handed."""
+    if pset.query_set_id is not None:
+        return str(pset.query_set_id)
+    return ((pset.meta or {}).get("query_population") or {}).get("sha256")
+
+
+def configuration_side(session: Session, pset: PredictionSet) -> ParitySide:
+    """A nearest-neighbour arm's scored set, which names an embedding configuration and no method.
+
+    Its code is the one its configuration and its donors name
+    (:func:`protea.core.method_runtime.methods.configuration_code`), at the cut of the photo
+    whose corpus it transfers from. It names no window, so it is compared restricted to the
+    window's targets (``proteins``), where the window and the population are not read.
+    """
+    from protea.core.operations.export_bundle_inputs import donor_set_rule
+
+    meta: dict[str, Any] = pset.meta or {}
+    config = (
+        session.get(EmbeddingConfig, pset.embedding_config_id)
+        if pset.embedding_config_id is not None
+        else None
+    )
+    photo = session.execute(
+        select(CutPhoto).where(
+            CutPhoto.annotation_set_id == pset.annotation_set_id, CutPhoto.kind == "full"
+        )
+    ).scalar_one_or_none()
+    if config is None or photo is None or "donor_policy" not in meta:
+        raise ParitySideRefused(
+            f"prediction set {pset.id} names no method, nor a configuration transferring from "
+            "a photo's corpus: parity compares the sets of two methods"
+        )
+    policy = DonorPolicy.model_validate(meta["donor_policy"])
+    rule = (
+        donor_set_rule(session, str(policy.donor_set_id))
+        if policy.donor_set_id is not None
+        else (int(photo.cut_release), frozenset(), frozenset())
+    )
+    if rule is None:
+        raise ParitySideRefused(f"no code names the donors of prediction set {pset.id}")
+    donors = DeclaredDonors(rule[0], rule[1], rule[2], frozenset(policy.evidence_channels or ()))
+    try:
+        code = configuration_code(config.model_name, donors)
+    except BundleRefused as refused:
+        raise ParitySideRefused(str(refused)) from refused
+    return ParitySide(
+        method_code=code,
+        method_id="",
+        rows=set_rows(session, pset.id),
+        facts={
+            "instance_release": int(photo.cut_release),
+            "evaluation_set_id": None,
+            "annotation_set_id": str(pset.annotation_set_id),
+            "ontology_snapshot_id": str(pset.ontology_snapshot_id),
+            "population": _population(pset),
+        },
+    )
+
+
 def compare_sets(
     session: Session,
     native_set_id: uuid.UUID | str,
@@ -120,4 +184,4 @@ def compare_sets(
     )
 
 
-__all__ = ["ParitySideRefused", "compare_sets", "set_rows", "side_of"]
+__all__ = ["ParitySideRefused", "compare_sets", "configuration_side", "set_rows", "side_of"]

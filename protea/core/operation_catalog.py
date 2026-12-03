@@ -112,6 +112,9 @@ from protea.core.operations.export_transitions_dataset import (
 from protea.core.operations.extract_goa_universe import ExtractGoaUniverseOperation
 from protea.core.operations.fetch_uniprot_metadata import FetchUniProtMetadataOperation
 from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
+from protea.core.operations.fit_own_annotation_ranker import (
+    FitOwnAnnotationRankerOperation,
+)
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
@@ -573,6 +576,17 @@ _METHOD: tuple[_Row, ...] = (
     (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
+    # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
+    # shared folds; applied by the method runtime image from its bundle (ADR-D70).
+    (
+        FitOwnAnnotationRankerOperation,
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("own_annotation_ranker",),
+        ),
+    ),
     (RegisterIngestedMethodOperation, replace(_METHOD_JOB, implements=("arm",))),
     # A method's bundle for the runtime image, packaged from registered inputs and stored
     # in its compartment (ADR-D70); one at a time, like the other long reads of the queue.

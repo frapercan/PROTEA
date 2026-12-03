@@ -2651,7 +2651,8 @@
       "count_map": "Count map",
       "operating_threshold": "Declared threshold",
       "regime_calibration": "Regime calibration",
-      "calibrated_maximum": "Calibrated maximum"
+      "calibrated_maximum": "Calibrated maximum",
+      "own_annotation_ranker": "Own-annotation ranker"
     }
   },
   "explorations": {

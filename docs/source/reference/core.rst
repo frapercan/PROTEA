@@ -127,8 +127,9 @@ seal; the methods the runtime declares, with the files each bundle holds; the
 bundle itself (its inputs manifest, ``MANIFEST.json``, ``SHA256SUMS``, the root
 sha256, the verification and the compartment); the verbs with their entry point;
 the predict paths of rungs 0, 1, 2a and 2b, each over the one apply its native
-operation calls; and the parity gate, ``check_method_parity``. Standard library and
-pyarrow only, so the image needs nothing of the database side;
+operation calls, and of rung 9, over the apply its native fit calls; and the parity
+gate, ``check_method_parity``. Standard library, pyarrow, and numpy and LightGBM for
+rung 9's booster, so the image needs nothing of the database side;
 ``protea.core.method_parity`` reads the gate's two sides from stored sets.
 
 .. automodule:: protea.core.method_runtime.contract
@@ -167,6 +168,16 @@ pyarrow only, so the image needs nothing of the database side;
    :show-inheritance:
 
 .. automodule:: protea.core.method_runtime.count_map
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.segment_encoder
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.own_annotation_ranker
    :members:
    :undoc-members:
    :show-inheritance:
@@ -627,7 +638,8 @@ and whether it is the grid's edge), and its verified loading.
 stored set and for a fit's in-memory scores, the metrics read off a grid at a threshold
 with the evaluator's formulas, and the threshold pooled over an arm's fitting windows.
 ``protea.core.operating_point.hierarchy`` restores hierarchy consistency with the
-evaluator's own ancestors. ``protea.core.operating_point.window_fields`` lists the fields
+evaluator's own ancestors, through ``protea.core.hierarchy_restoration``, the restoration
+itself, which needs no database so the method runtime image runs it too. ``protea.core.operating_point.window_fields`` lists the fields
 one arm's sets may differ in across windows and compares everything else, and reads a
 set's whole row. ``protea.core.operating_point.declared_for`` says whose threshold a set
 is read at: a calibration's weights its own method applied, or the transport threshold
@@ -644,6 +656,10 @@ t0 side alone.
    :show-inheritance:
 
 .. automodule:: protea.core.operating_point.hierarchy
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.hierarchy_restoration
    :members:
    :show-inheritance:
 
@@ -730,6 +746,38 @@ artifact (``artifacts``).
    :show-inheritance:
 
 .. automodule:: protea.core.calibration.artifacts
+   :members:
+   :show-inheritance:
+
+The own-annotation ranker
+-------------------------
+
+``protea.core.own_annotation_ranker`` holds rung 9 (:doc:`/architecture/own-annotation-ranker`):
+the feature table of a window's own terms, every column declared (``features``), the
+co-annotation bound (``coannotation``), what the table is read from at a window's t0
+(``facts``, the one module that reads the database), the nested LightGBM fit (``fit``) and
+the apply its fit and the method runtime image call (``apply``).
+
+.. automodule:: protea.core.own_annotation_ranker
+   :members:
+
+.. automodule:: protea.core.own_annotation_ranker.features
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.coannotation
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.facts
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.fit
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.apply
    :members:
    :show-inheritance:
 

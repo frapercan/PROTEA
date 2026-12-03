@@ -156,6 +156,9 @@
    "operation:read_operating_point",
    "table:evaluation_operating_point"
   ],
+  "own_annotation_ranker": [
+   "operation:fit_own_annotation_ranker"
+  ],
   "own_annotations": [
    "operation:run_own_annotations"
   ],
@@ -996,6 +999,24 @@
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "own_annotation_ranker"
+   ],
+   "defined_in": "protea.core.operations.fit_own_annotation_ranker",
+   "kind": "operation",
+   "name": "fit_own_annotation_ranker",
+   "spec": {
+    "domain": "method",
+    "family": "explainable-units",
     "kind": "job",
     "publishes_to": [],
     "purity": "database",
