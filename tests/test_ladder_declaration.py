@@ -446,12 +446,16 @@ def test_every_role_has_its_words_in_the_five_locales() -> None:
     A role of :data:`COMPARISON_ROLES` without its words would print its message key,
     and the catalogues are only checked against one another. Each of the five holds
     the words of every role, in display order, and the English ones are the visitor's
-    words the semantic model records on its adoption rule.
+    words the semantic model records on its adoption rule for the roles of a comparison
+    (the card also records other visitor's words, such as an exploration's verdicts).
     """
     messages = Path(__file__).resolve().parents[1] / "apps/web/messages"
     card = semantic_model.load().concepts["adoption_rule"]
     accepted = {
-        name for use in card.current_names if "visitor's words" in use.where for name in use.names
+        name
+        for use in card.current_names
+        if "visitor's words" in use.where and "roles of a comparison" in use.where
+        for name in use.names
     }
     for locale in ("en", "es", "de", "pt", "zh"):
         catalogue = json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))
