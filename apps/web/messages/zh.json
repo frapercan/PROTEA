@@ -2652,7 +2652,8 @@
       "count_map": "计数映射",
       "operating_threshold": "声明的阈值",
       "regime_calibration": "分区校准",
-      "calibrated_maximum": "校准最大值"
+      "calibrated_maximum": "校准最大值",
+      "own_annotation_ranker": "自身注释排序器"
     }
   },
   "explorations": {

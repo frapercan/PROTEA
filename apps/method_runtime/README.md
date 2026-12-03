@@ -28,8 +28,9 @@ predict  --bundle /bundle --query_file /app/data/queries.fasta \
 - `predict`: verifies the bundle, runs the method's predict path on the queries and
   writes the TSV (`protein`, `go_id`, `aspect`, `score`) and the record of the run
   beside it (`predictions.json`). This revision declares the native arms of rungs 0,
-  1, 2a and 2b and the count maps of rung 12a, each with a predict path over the apply
-  its native operation calls; the platform runs them with `run_method`.
+  1, 2a and 2b, the count maps of rung 12a and the segment encoder's nearest donor of
+  rung 12b, each with a predict path over the apply its native operation calls; the
+  platform runs them with `run_method`.
 
 Exit status: 0 done, 1 refused (the reason on standard error), 2 a call the command
 line does not take.

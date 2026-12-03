@@ -70,7 +70,6 @@ from protea.core.operations.audit_per_protein_artifacts import (
 )
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrencePayload
 from protea.core.operations.build_method_bundle import BuildMethodBundlePayload
-from protea.core.operations.export_bundle_inputs import ExportBundleInputsPayload
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsPayload,
@@ -112,6 +111,7 @@ from protea.core.operations.encode_residue_vocabulary import (
     EncodeResidueVocabularyPayload,
 )
 from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetPayload
+from protea.core.operations.export_bundle_inputs import ExportBundleInputsPayload
 from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsPayload,
 )
@@ -138,6 +138,7 @@ from protea.core.operations.extract_goa_universe import ExtractGoaUniversePayloa
 from protea.core.operations.fetch_uniprot_metadata import (
     FetchUniProtMetadataPayload,
 )
+from protea.core.operations.fit_own_annotation_ranker import FitOwnAnnotationRankerPayload
 from protea.core.operations.generate_evaluation_set import (
     GenerateEvaluationSetPayload,
 )
@@ -752,6 +753,24 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "inputs": {},
         },
         ("inputs",),
+    ),
+    # Rung 9's fit reads one own annotations set per fitting window, and own channels only.
+    (
+        "fit_own_annotation_ranker",
+        FitOwnAnnotationRankerPayload,
+        {
+            "name": "ladder-toy-ranker",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "candidate_sets": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"
+            },
+            "evidence_channels": ["truth"],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        ("evidence_channels",),
     ),
     # The guarantee's rule is the one the recipe names.
     (

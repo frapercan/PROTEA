@@ -60,6 +60,11 @@ WEIGHT_KINDS = (
     #: the rule, its per-cell recalibration, the declared threshold per cell and the
     #: out-of-fold artifact. Registered with the latest fitting window's t1 corpus.
     "calibrated_maximum",
+    #: The own-annotation ranker, rung 9 (``fit_own_annotation_ranker``): a JSON document
+    #: naming the full model and the five fold models (LightGBM text files stored by
+    #: sha256), the model's inputs, the nested record, the declared threshold per cell
+    #: and the out-of-fold artifact. Registered with the latest fitting window's t1 corpus.
+    "own_annotation_ranker",
 )
 
 

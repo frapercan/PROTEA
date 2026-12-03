@@ -58,14 +58,19 @@ RUN pip install --timeout 120 --retries 10 \
     --extra-index-url https://pypi.org/simple \
     "torch==${TORCH_VERSION}+${TORCH_CUDA}"
 
-# protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts; the
+# protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts, and
+# carries the segment encoder's search and transfer (its knn_search and pipeline); the
 # rest covers the ProtT5 query encoder and the parquet bundle reader of the earlier
 # CLI, and scipy the count map's reading (it reaches the image through LightGBM too,
 # named here because the verbs' closure needs it). build_image.sh passes the commit
-# the revision's pyproject.toml pins.
+# the revision's pyproject.toml pins. LightGBM is pinned to the version poetry.lock pins
+# for PROTEA (tests/test_method_runtime_image.py holds the two together): the
+# own-annotation ranker's booster is fitted on the platform and read here, by one LightGBM.
 ARG PROTEA_METHOD_REF=main
+ARG LIGHTGBM_VERSION=4.6.0
 RUN pip install \
     "protea-method @ git+https://github.com/frapercan/protea-method.git@${PROTEA_METHOD_REF}" \
+    "lightgbm==${LIGHTGBM_VERSION}" \
     "pyarrow>=14" \
     "scipy>=1.11" \
     "transformers>=4.40,<4.50" \
@@ -81,16 +86,20 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 # The import closure of the entry point inside protea/, and nothing else: no module
 # that needs a database. tests/test_method_runtime_image.py fails when these lines
 # and the closure disagree. Outside protea/ the closure needs pyarrow, installed above,
-# for the bundles' parquet files, and numpy and scipy for the count map's reading.
+# for the bundles' parquet files, numpy and scipy for the count map's reading, and
+# LightGBM for the own-annotation ranker.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
 COPY protea/core/code_revision.py /app/protea/core/code_revision.py
 COPY protea/core/count_map/__init__.py /app/protea/core/count_map/__init__.py
 COPY protea/core/count_map/reading.py /app/protea/core/count_map/reading.py
 COPY protea/core/file_stage.py /app/protea/core/file_stage.py
+COPY protea/core/hierarchy_restoration.py /app/protea/core/hierarchy_restoration.py
 COPY protea/core/homology/__init__.py /app/protea/core/homology/__init__.py
 COPY protea/core/homology/transfer.py /app/protea/core/homology/transfer.py
 COPY protea/core/method_runtime/ /app/protea/core/method_runtime/
+COPY protea/core/own_annotation_ranker/__init__.py /app/protea/core/own_annotation_ranker/__init__.py
+COPY protea/core/own_annotation_ranker/apply.py /app/protea/core/own_annotation_ranker/apply.py
 COPY protea/core/row_alignment.py /app/protea/core/row_alignment.py
 
 # The image holds no .git, so it declares the revision it was built from: what
