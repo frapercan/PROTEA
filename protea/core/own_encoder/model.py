@@ -311,9 +311,13 @@ def _arrays(blob: bytes) -> Mapping[str, Any]:
         return {name: data[name] for name in data.files}
 
 
-def encoder_from_bytes(blob: bytes) -> SegmentEncoder:
-    """A segment encoder holding the weights :func:`encoder_bytes` wrote, refused if any is missing."""
-    encoder = SegmentEncoder()
+def encoder_from_bytes(blob: bytes, encoder: SegmentEncoder | None = None) -> SegmentEncoder:
+    """A segment encoder holding the weights :func:`encoder_bytes` wrote, refused if any is missing.
+
+    ``encoder`` is the module to load them into (a variant's shape), the laboratory's
+    encoder when None; a weight it lacks or does not have is refused alike.
+    """
+    encoder = SegmentEncoder() if encoder is None else encoder
     arrays = _arrays(blob)
     state = {name: torch.from_numpy(np.array(array)) for name, array in arrays.items()}
     encoder.load_state_dict(state, strict=True)

@@ -8,9 +8,13 @@ encoder of a complete training record (``own-encoder.json``), whose ``encoder.np
 must hash to the sha256 the job names before anything is read.
 
 A sequence's vector is the target encoder's mean output over its segments (at most
-its first 64, as the laboratory read them), 256 values stored in half precision, the
-dtype of the platform's ``halfvec`` column. Every sequence has at least one segment in
-the lexicons decoded so far; one without any gets no vector and refuses the shard.
+its first 64, as the laboratory read them; all of them, in runs of 64, for a variant
+that reads every segment, ``protea.core.own_encoder.variants``), 256 values stored in
+half precision, the dtype of the platform's ``halfvec`` column, neither centred nor
+normalised. Every sequence has at least one segment in the lexicons decoded so far; one
+without any gets no vector and refuses the shard. A variant that reads the residues
+inside each segment reads them from the bank's ``sequences.parquet``, checked once
+against the cut manifest's declaration.
 
 ``vectors_pass`` writes ``vectors/<config>/shard-NNNNN.parquet`` (``md5`` and
 ``vector``, the embedding bank's format) with a record per shard, skips shards with a
@@ -46,12 +50,13 @@ import torch
 from protea.core import file_stage
 from protea.core.embedding_bank.build import write_bank_manifest, write_shard
 from protea.core.file_stage import file_sha256, read_record, write_record
-from protea.core.own_encoder import FAMILY, NAME, configuration_id, configuration_recipe
+from protea.core.own_encoder import FAMILY, NAME, configuration_id, configuration_recipe, residues
 from protea.core.own_encoder.corpus import (
     Corpus,
     CorpusRefused,
     LexiconCut,
     checked_lexicon_cut,
+    checked_sequences,
     read_corpus,
 )
 from protea.core.own_encoder.model import (
@@ -62,6 +67,7 @@ from protea.core.own_encoder.model import (
     encoder_from_bytes,
     segment_item,
 )
+from protea.core.own_encoder.variants import SEGMENTS, Variant, VariantRefused, variant_of_record
 
 __all__ = ["VectorsRun", "encode", "main", "manifest_pass", "vectors_pass"]
 
@@ -88,7 +94,10 @@ class VectorsRun:
 
 
 def checked_encoder(folder: Path, expected_sha256: str) -> tuple[SegmentEncoder, dict[str, Any]]:
-    """The trained target encoder and its record, refused unless complete and the named weights."""
+    """The trained target encoder and its record, refused unless complete and the named weights.
+
+    The encoder has the shape of the variant its record states.
+    """
     record = read_record(folder / "own-encoder.json")
     if record.get("status") != "complete":
         raise CorpusRefused(
@@ -98,8 +107,8 @@ def checked_encoder(folder: Path, expected_sha256: str) -> tuple[SegmentEncoder,
     got = file_sha256(folder / "encoder.npz")
     if got != expected_sha256 or record["encoder"]["sha256"] != got:
         raise CorpusRefused(f"encoder.npz hashes to {got}, not to {expected_sha256}")
-    encoder = encoder_from_bytes((folder / "encoder.npz").read_bytes())
-    return encoder, record
+    blob = (folder / "encoder.npz").read_bytes()
+    return encoder_from_bytes(blob, residues.encoder_for(variant_of_record(record))), record
 
 
 def _batches(counts: np.ndarray, budget: int) -> list[range]:
@@ -117,27 +126,40 @@ def _batches(counts: np.ndarray, budget: int) -> list[range]:
 
 
 def encode(
-    encoder: SegmentEncoder, corpus: Corpus, device: str, budget: int = DEFAULT_TOKEN_BUDGET
+    encoder: SegmentEncoder,
+    corpus: Corpus,
+    device: str,
+    budget: int = DEFAULT_TOKEN_BUDGET,
+    variant: Variant = SEGMENTS,
+    proteins: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Every protein's mean output over its first segments, float32, in the corpus's order.
+    """The proteins' mean outputs over their segments, float32, in their order (all when None).
 
-    A protein without a segment has nothing to average: its row is not a number,
-    which the shard's record counts and the manifest refuses.
+    The laboratory's arm reads a protein's first 64 segments; a residue variant reads
+    them with their residues (``residues.encode_with_residues``), every segment when it
+    says so. A protein without a segment has nothing to average: its row is not a
+    number, which the shard's record counts and the manifest refuses. The encoder's mode
+    is restored afterwards, so a training's target reads the probe and goes on as it was.
     """
-    counts = corpus.counts()
-    vectors = np.full((len(corpus), WIDTH), np.nan, dtype=np.float32)
+    if variant.residues:
+        return residues.encode_with_residues(encoder, corpus, device, budget, variant, proteins)
+    rows = np.arange(len(corpus)) if proteins is None else np.asarray(proteins)
+    counts = corpus.counts()[rows]
+    vectors = np.full((len(rows), WIDTH), np.nan, dtype=np.float32)
     present = np.flatnonzero(counts > 0)
     rng = np.random.default_rng(0)  # never read: nothing is hidden
+    training = encoder.training
     encoder = encoder.to(device).eval()
     with torch.no_grad():
-        for rows in _batches(counts[present], budget):
-            proteins = present[rows.start : rows.stop]
-            items = [segment_item(corpus.segments(int(p)), rng, hide=False) for p in proteins]
+        for batch_rows in _batches(counts[present], budget):
+            places = present[batch_rows.start : batch_rows.stop]
+            items = [segment_item(corpus.segments(int(rows[p])), rng, hide=False) for p in places]
             batch = collate(items, device)
             with torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda"):
                 out = encoder(batch).float()
             keep = (~batch["padding"]).unsqueeze(-1).float()
-            vectors[proteins] = ((out * keep).sum(1) / keep.sum(1)).cpu().numpy()
+            vectors[places] = ((out * keep).sum(1) / keep.sum(1)).cpu().numpy()
+    encoder.train(training)
     return vectors
 
 
@@ -147,17 +169,27 @@ def _bank_md5s(bank: Path, shard: int) -> list[str]:
 
 
 def _vectors_shard(
-    run: VectorsRun, cut: LexiconCut, encoder: SegmentEncoder, out: Path, shard: int
+    run: VectorsRun,
+    cut: LexiconCut,
+    reader: tuple[SegmentEncoder, Variant, Path | None],
+    out: Path,
+    shard: int,
 ) -> dict[str, Any]:
-    """One shard's vectors and record; refused when its cut is not the bank shard's sequences."""
+    """One shard's vectors and record; refused when its cut is not the bank shard's sequences.
+
+    ``reader`` is the encoder, its variant and, for a residue variant, the bank's checked
+    ``sequences.parquet``.
+    """
     started = time.monotonic()
-    corpus = read_corpus(cut, [shard])
+    encoder, variant, sequences = reader
+    corpus = read_corpus(cut, [shard], sequences=sequences)
     if corpus.md5 != _bank_md5s(run.bank, shard):
         raise CorpusRefused(
             f"cut shard {shard} does not hold bank shard {shard}'s sequences in order"
         )
     counts = corpus.counts()
-    half = encode(encoder, corpus, run.device, run.token_budget).astype(np.float16)
+    vectors = encode(encoder, corpus, run.device, run.token_budget, variant)
+    half = vectors.astype(np.float16)
     finite = np.isfinite(half.astype(np.float32)).all(axis=1) & (counts > 0)
     path = write_shard(out, shard, corpus.md5, half)
     record = {
@@ -186,8 +218,10 @@ def _todo(run: VectorsRun, out: Path) -> list[int]:
 def vectors_pass(run: VectorsRun) -> dict[str, Any]:
     """The shards ``first`` to ``last`` not done yet; stop before one there is no time for."""
     started = time.monotonic()
-    encoder, _ = checked_encoder(run.encoder, run.encoder_sha256)
+    encoder, trained = checked_encoder(run.encoder, run.encoder_sha256)
+    variant = variant_of_record(trained)
     cut = checked_lexicon_cut(run.bank, run.lexicon)
+    sequences = checked_sequences(cut) if variant.residues else None
     config = str(configuration_id(run.encoder_sha256))
     out = run.bank / "vectors" / config
     out.mkdir(parents=True, exist_ok=True)
@@ -198,7 +232,7 @@ def vectors_pass(run: VectorsRun) -> dict[str, Any]:
         if run.stop_after and done and time.monotonic() - started + 1.25 * slowest > run.stop_after:
             stopped = True
             break
-        done.append(_vectors_shard(run, cut, encoder, out, shard))
+        done.append(_vectors_shard(run, cut, (encoder, variant, sequences), out, shard))
         slowest = max(slowest, done[-1]["seconds"])
         print(
             f"{time.strftime('%H:%M:%S')} shard {shard} rows {done[-1]['rows']} {done[-1]['seconds']} s",
@@ -234,8 +268,10 @@ def _own_block(
     From the record: its corpus and that corpus's declaration, the encoder a
     fine-tune started from (with the start's own corpus), the plan, every job and
     the held-out curve, so the bank says how its weights came to be without the
-    record beside it.
+    record beside it. ``reading`` says how a vector was read and ``centred`` that it was
+    not centred (nor normalised); a variant's block names it.
     """
+    variant = variant_of_record(encoder)
     return {
         "name": NAME,
         "family": FAMILY,
@@ -250,7 +286,25 @@ def _own_block(
         },
         "max_segments": MAX_SEGMENTS,
         "over_max_segments": sum(int(r["over_max_segments"]) for r in records),
+        "reading": _reading(variant),
+        "centred": False,
+        **({} if variant == SEGMENTS else {"variant": variant.name}),
     }
+
+
+def _reading(variant: Variant) -> str:
+    """How a vector of the bank was read, in the words its descriptions use."""
+    if not variant.residues:
+        return f"the target encoder's mean over a protein's first {MAX_SEGMENTS} segments"
+    return (
+        "the target encoder's mean over "
+        + (
+            f"all of a protein's segments, read in consecutive runs of {MAX_SEGMENTS}"
+            if variant.all_segments
+            else f"a protein's first {MAX_SEGMENTS} segments"
+        )
+        + ", each segment's token with the summary of its residues"
+    )
 
 
 def manifest_pass(bank: Path, lexicon: str, encoder_folder: Path, revision: str) -> dict[str, Any]:
@@ -339,7 +393,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"the manifest waits for {missing} shards of the bank", flush=True)
             return 0
         manifest = manifest_pass(run.bank, run.lexicon, run.encoder, run.revision)
-    except CorpusRefused as refused:
+    except (CorpusRefused, VariantRefused) as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)
         return 2
     return 0 if manifest["status"] == "complete" else 3

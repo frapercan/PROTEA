@@ -23,6 +23,10 @@ record can replay. Here:
   ends its draw workers, which ignore the signal.
 - **A measured job can say where the time goes:** ``torch.profiler`` over a few of its
   steps, after the first ones settle.
+- **A variant draws its own items** (``protea.core.own_encoder.variants``): one that reads
+  the residues inside each segment draws them with their hidden spans
+  (``protea.core.own_encoder.residues``), and its momentum runs between its own start and
+  end; the laboratory's arm draws and schedules as before.
 
 The batches, the loss and the update are the laboratory's, in its order; only the
 schedule's clock departs from its run.
@@ -45,8 +49,10 @@ import torch.profiler
 from torch.autograd import DeviceType
 from torch.utils.data import DataLoader, Dataset
 
+from protea.core.own_encoder import residues
 from protea.core.own_encoder.corpus import Corpus
 from protea.core.own_encoder.model import Model, collate_arrays, draw, masked_segment_loss
+from protea.core.own_encoder.variants import Variant
 
 __all__ = [
     "BETAS",
@@ -81,24 +87,35 @@ PROFILE_AFTER = 10
 PROFILE_TABLE, PROFILE_TRACE = "profile-table.txt", "profile-trace.json.gz"
 
 
-def schedule(learning_rate: float, fraction: float) -> tuple[float, float]:
-    """The learning rate and the target's momentum at ``fraction`` of the plan."""
+def schedule(
+    learning_rate: float, fraction: float, momentum: tuple[float, float] = (MOMENTUM, 1.0)
+) -> tuple[float, float]:
+    """The learning rate and the target's momentum at ``fraction`` of the plan.
+
+    The momentum rises by a cosine from ``momentum[0]`` to ``momentum[1]`` (the
+    laboratory's 0.996 and 1, the same operations in the same order for them).
+    """
     if fraction < WARMUP_SHARE:
         rate = learning_rate * fraction / WARMUP_SHARE
     else:
         cosine = 0.5 * (1 + math.cos(math.pi * (fraction - WARMUP_SHARE) / (1 - WARMUP_SHARE)))
         rate = learning_rate * (FINAL_SHARE + (1 - FINAL_SHARE) * cosine)
-    momentum = 1 - (1 - MOMENTUM) * 0.5 * (1 + math.cos(math.pi * fraction))
-    return rate, momentum
+    first, last = momentum
+    return rate, last - (last - first) * 0.5 * (1 + math.cos(math.pi * fraction))
 
 
-def step_schedule(learning_rate: float, step: int, plan_steps: int) -> tuple[float, float]:
+def step_schedule(
+    learning_rate: float,
+    step: int,
+    plan_steps: int,
+    momentum: tuple[float, float] = (MOMENTUM, 1.0),
+) -> tuple[float, float]:
     """The learning rate and the target's momentum of step ``step`` (from 0) of the plan.
 
     The fraction of the plan is the steps taken before this one over ``plan_steps``, so
     the first step's rate is 0, as the laboratory's first step's was.
     """
-    return schedule(learning_rate, min(step / plan_steps, 1.0))
+    return schedule(learning_rate, min(step / plan_steps, 1.0), momentum)
 
 
 @dataclass(frozen=True)
@@ -117,20 +134,46 @@ class StepDraws(Dataset[DrawnStep]):
     A worker process draws a step as the training process would, and a resumed job's
     first step is the draw the stopped job would have taken next. A micro-batch's
     tokens are its items' lengths and its hidden tokens their hidden marks, which
-    padding never carries: the counts the laboratory read back from the card.
+    padding never carries: the counts the laboratory read back from the card. A
+    variant that reads residues draws its items with their residues, and its hidden
+    tokens are the tokens its loss reads: the hidden segments and those with a span.
     """
 
-    def __init__(self, corpus: Corpus, pool: np.ndarray, seed: int, budget: int) -> None:
+    def __init__(
+        self,
+        corpus: Corpus,
+        pool: np.ndarray,
+        seed: int,
+        budget: int,
+        variant: Variant | None = None,
+    ) -> None:
         self.segments, self.pool, self.seed, self.budget = corpus.segments, pool, seed, budget
+        self.variant = variant if variant is not None and variant.residues else None
+        self.corpus = corpus if self.variant is not None else None
 
     def __getitem__(self, step: int) -> DrawnStep:
         rng = np.random.default_rng([self.seed, step])
+        if self.variant is not None:
+            return self._with_residues(step, rng)
         groups = draw(self.segments, self.pool, rng, self.budget)
         return DrawnStep(
             step,
             tuple(collate_arrays(group) for group in groups),
             tuple(sum(len(item["order"]) for item in group) for group in groups),
             tuple(sum(int(item["hidden"].sum()) for item in group) for group in groups),
+        )
+
+    def _with_residues(self, step: int, rng: np.random.Generator) -> DrawnStep:
+        assert self.variant is not None
+        groups = residues.draw_with_residues(self.corpus, self.pool, rng, self.budget, self.variant)
+        return DrawnStep(
+            step,
+            tuple(residues.collate_residue_arrays(group) for group in groups),
+            tuple(sum(len(item["order"]) for item in group) for group in groups),
+            tuple(
+                sum(int((item["hidden"] | item["spanned"]).sum()) for item in group)
+                for group in groups
+            ),
         )
 
 

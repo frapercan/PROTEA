@@ -420,3 +420,27 @@ sbatch $GPU -c 16 --mem=MEM -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $NES
 Each is submitted again after it stops, as in section 8. Then each encoder's vectors
 over the photos' bank (section 10, with its own lexicon's name and `ENC` its folder) and
 their registration and load (section 11).
+
+## 13. The residue variants (one A100 per pilot)
+
+A training names a declared variant as the last argument of `train` or `sample`, after
+`INITIAL_ENCODER_DIR` and `PARENT_BANK_DIR` (each the word `none` when absent):
+
+- `segments`: the laboratory's arm (the default; its records state no variant);
+- `segments-with-residues`: each segment's token adds a summary of its own residues, one
+  contiguous span of a visible segment's residues is hidden from the context side (always
+  in a one-segment protein, so every protein trains), and a bank vector is the mean over
+  all of a protein's segments, read in runs of 64;
+- `segments-with-residues-and-spread`: the same, with a variance hinge (weight 0.1) and a
+  covariance penalty (weight 0.004) on each step's protein vectors and a target momentum
+  rising from 0.996 to 0.999.
+
+A residue variant reads every sequence's residues from the `sequences.parquet` of the
+population its cut was made over (about 15.2 GB of codes for the full UniRef50 sample, in
+one buffer the draw workers share), checked once against the cut manifest. The vectors
+pass reads them from the photos' bank. Each held-out point records the probe's spread,
+participation ratio, mean unit vector norm and repeated share in `metrics.jsonl`.
+
+    sbatch -p gpu_partition --gres=gpu:1 --constraint=a100 -c 16 --mem=64G -t 00:30:00 \
+      own_encoder_bank.sh PY CODE SAMPLE lexico-93k OUT REV sample uniref50 PLAN_STEPS 10 \
+      none none segments-with-residues
