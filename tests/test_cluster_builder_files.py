@@ -39,6 +39,9 @@ ENTRY_POINTS = {
     "protea.core.own_encoder.vectors": frozenset({"pyarrow", "numpy", "torch"}),
     # The UniRef50 sample it is pretrained on is declared on a CPU node of that environment.
     "protea.core.own_encoder.uniref50": frozenset({"pyarrow", "numpy", "torch"}),
+    # Its homologous pairs are prepared on a CPU node, its segment retrieval read on a card.
+    "protea.core.own_encoder.homologous_pairs": frozenset({"pyarrow", "numpy", "torch"}),
+    "protea.core.own_encoder.multi_vector_retrieval": frozenset({"pyarrow", "numpy", "torch"}),
 }
 
 
