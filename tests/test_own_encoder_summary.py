@@ -29,12 +29,14 @@ from protea.core.own_encoder.variants import (
     SEGMENTS_WITH_RESIDUES_AND_SPREAD,
     SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY,
     SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS,
+    SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT,
     variant_of_record,
 )
 from tests.test_own_encoder_bank import LEXICON, LONG, SEQUENCES, _bank, _md5, _quiet, _run
 
 SUMMARY = SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY
 PAIRS = SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS
+FULL_WEIGHT = SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT
 HITS = ("query_md5", "target_md5", "fident", "alnlen", "qcov", "tcov", "evalue", "bits")
 
 
@@ -86,7 +88,9 @@ def test_a_summary_variants_bank_joins_a_long_proteins_runs(tmp_path: Path) -> N
     outputs = []
     with torch.no_grad():
         for run in residues.runs_of(len(theme)):
-            item = residues.residue_item((start[run], end[run], theme[run]), codes, rng, SUMMARY, False)
+            item = residues.residue_item(
+                (start[run], end[run], theme[run]), codes, rng, SUMMARY, False
+            )
             outputs.append(model.target(residues.collate_residues([item], "cpu"))[0])
         joined = torch.cat(outputs)[None]
         expected = model.target.summarize(joined, torch.ones(joined.shape[:2], dtype=torch.bool))
@@ -110,7 +114,9 @@ def test_a_summary_variant_fine_tunes_from_the_residue_variant_and_no_other(tmp_
     for name in trained.files:
         assert np.array_equal(started[name], trained[name])
     vectors.vectors_pass(
-        vectors.VectorsRun(bank, LEXICON, run.out, record["encoder"]["sha256"], 0, 999, device="cpu")
+        vectors.VectorsRun(
+            bank, LEXICON, run.out, record["encoder"]["sha256"], 0, 999, device="cpu"
+        )
     )
     manifest = vectors.manifest_pass(bank, LEXICON, run.out, "rev")
     assert manifest["own_encoder"]["reading"].startswith("the target encoder's learned summary")
@@ -194,3 +200,38 @@ def test_the_pairs_variant_reads_its_pairs_and_names_them(tmp_path: Path) -> Non
     assert read["usable"] + read["sequences_not_found"] <= 11 and read["usable"] >= 9
     state = torch.load(run.out / "state.pt", weights_only=False)
     assert state["identity"]["pairs_sha256"] == record["homologous_pairs"]["sha256"]
+
+
+def _pairs(tmp_path: Path) -> Path:
+    md5s = [_md5(SEQUENCES[f"P{i:02d}"]) for i in range(12)]
+    rows = [
+        (md5s[i], md5s[i + 1], 0.2 + 0.07 * i, 100, 0.9, 0.9, 1e-20, 100.0 + i) for i in range(11)
+    ]
+    out = tmp_path / "pairs.parquet"
+    rule = {"max_evalue": 1e-5, "min_length": 50, "min_coverage": 0.5, "per_band": 100}
+    rule["band_edges"] = [0.3, 0.5, 0.7, 0.9]
+    homologous_pairs.prepare([("test", _hits(tmp_path / "h.parquet", rows), None)], out, rule, 0)
+    return out
+
+
+def test_the_full_weight_pairs_variant_continues_a_pairs_encoder_with_every_weight(
+    tmp_path: Path,
+) -> None:
+    bank = _bank(tmp_path)
+    pairs = _pairs(tmp_path)
+    train.train_pass(
+        _run(tmp_path, bank, "base", plan_steps=1, variant=SEGMENTS_WITH_RESIDUES.name), _quiet
+    )
+    paired = _run(tmp_path, bank, "paired", plan_steps=1, variant=PAIRS.name, pairs=pairs)
+    before = train.train_pass(replace_start(paired, tmp_path / "base"), _quiet)
+    run = _run(tmp_path, bank, "full", plan_steps=1, variant=FULL_WEIGHT.name, pairs=pairs)
+    record = train.train_pass(replace_start(run, tmp_path / "paired"), _quiet)
+    assert record["status"] == "complete" and variant_of_record(record) == FULL_WEIGHT
+    assert record["plan"]["variant"]["pairs"]["weight"] == 1.0
+    assert record["plan"]["variant"]["starts_from"] == [SEGMENTS_WITH_RESIDUES.name, PAIRS.name]
+    assert record["initial_encoder"]["model_name"] == before["model_name"]
+    started = np.load(tmp_path / "full" / "initial-encoder.npz")
+    trained = np.load(tmp_path / "paired" / "encoder.npz")
+    assert set(started.files) == set(trained.files)
+    for name in trained.files:
+        assert np.array_equal(started[name], trained[name])

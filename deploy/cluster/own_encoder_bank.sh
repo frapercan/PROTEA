@@ -20,7 +20,9 @@
 # segments-with-residues; segments-with-residues-and-spread; the summary variants
 # segments-with-residues-learned-summary and
 # segments-with-residues-learned-summary-and-homologous-pairs, fine-tuned from a
-# segments-with-residues encoder); a variant that reads the residues inside each segment
+# segments-with-residues encoder, and
+# segments-with-residues-learned-summary-and-homologous-pairs-full-weight, which may also
+# continue a summary-and-pairs encoder); a variant that reads the residues inside each segment
 # reads them from the sequences.parquet of the population the cut was made over, and a
 # bank's vectors from BANK_DIR's. PAIRS_FILE (the variant with homologous pairs only) is the
 # pairs parquet python -m protea.core.own_encoder.homologous_pairs prepared, and

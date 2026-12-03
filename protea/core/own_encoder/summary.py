@@ -23,7 +23,8 @@ learned summary instead of the mean of its segment outputs:
   segments, read in runs of at most 64 whose outputs are joined before the summary.
 - **The start.** A summary variant starts from a trained encoder of a variant it declares
   (``starts_from``): its encoder, predictor and target are loaded, and the summary, the
-  summary predictor and the target's summary start fresh.
+  summary predictor and the target's summary start fresh. A start from a summary variant
+  of the same shape loads those as well, so nothing starts fresh.
 """
 
 from __future__ import annotations

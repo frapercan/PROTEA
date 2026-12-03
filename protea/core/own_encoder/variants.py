@@ -39,7 +39,8 @@ variants that follow keep the lexicon as the segmentation scaffold and add:
   drawn evenly over bands of identity. Sequence similarity only: no label, nothing later
   than the corpus's cut;
 - **the variants a fine-tune may start from** (``starts_from``): a summary variant starts
-  from a trained ``segments-with-residues`` encoder, its new parts fresh.
+  from a trained ``segments-with-residues`` encoder, its new parts fresh, or from a trained
+  summary variant of its own shape that it names, every weight loaded.
 
 A training names its variant (``--variant``), the record's plan states it whole, and a
 resumed job must keep it. The laboratory's arm, the default, states nothing new, so its
@@ -236,6 +237,22 @@ SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS = Variant(
     pairs=HomologousPairs(),
     starts_from=(SEGMENTS_WITH_RESIDUES.name,),
 )
+#: The same, with the pairs at the summary's own weight (1.0 against 0.25); it may also
+#: continue a trained summary-and-pairs encoder, whose every weight it loads.
+SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT = Variant(
+    "segments-with-residues-learned-summary-and-homologous-pairs-full-weight",
+    residues=True,
+    span_share=(0.3, 0.5),
+    span_probability=0.5,
+    momentum=(0.996, 0.999),
+    all_segments=True,
+    summary=LearnedSummary(),
+    pairs=HomologousPairs(weight=1.0),
+    starts_from=(
+        SEGMENTS_WITH_RESIDUES.name,
+        SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS.name,
+    ),
+)
 VARIANTS = {
     v.name: v
     for v in (
@@ -244,6 +261,7 @@ VARIANTS = {
         SEGMENTS_WITH_RESIDUES_AND_SPREAD,
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY,
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS,
+        SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT,
     )
 }
 
