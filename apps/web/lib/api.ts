@@ -671,6 +671,7 @@ export const WEIGHT_KINDS = [
   "operating_threshold",
   "regime_calibration",
   "calibrated_maximum",
+  "own_annotation_ranker",
 ] as const;
 export type WeightKind = (typeof WEIGHT_KINDS)[number];
 

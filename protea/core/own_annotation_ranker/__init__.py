@@ -19,7 +19,12 @@ The pieces, pure unless said:
   95 % Wilson lower bound of P(term | known term) over t0's closed experimental corpus;
 - :mod:`~protea.core.own_annotation_ranker.facts`: what the feature table is computed
   from, read from the store at a window's t0 (the one module here that reads the
-  database).
+  database);
+- :mod:`~protea.core.own_annotation_ranker.fit`: the nested LightGBM fit on the fitting
+  windows' rows (``fit_own_annotation_ranker`` is its operation);
+- :mod:`~protea.core.own_annotation_ranker.apply`: the apply, the trees' scores restored
+  within a target's candidates, which the fit calls for its out-of-fold scores and the
+  method runtime image's predict path calls on its bundle.
 
 It is ported from the laboratory's ``ordena_propias.py`` (2026-11-19 and 2026-11-22),
 whose champion was ingested as a reference; the platform's version keys the target's

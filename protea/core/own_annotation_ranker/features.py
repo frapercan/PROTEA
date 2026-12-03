@@ -20,8 +20,8 @@ and the rows counted agree.
 THE COLUMNS (:data:`FEATURES`, in the order a fit gives the trees). The key columns
 are ``accession``, ``go_id`` and ``aspect`` (``P``, ``F`` or ``C``); ``aspect``,
 ``t0_category`` (``NK``, ``LK``, ``PK``) and ``organism`` (an NCBI taxon id) are
-categorical, and the model encodes them by the categories its fit declares; the
-others are numbers. The
+categorical, and the model encodes them by the categories its fit declares
+(:mod:`protea.core.own_annotation_ranker.apply`); the others are numbers. The
 documentation page of rung 9 lists the same columns
 (``docs/source/architecture/own-annotation-ranker.rst``), and a test holds the two
 together.

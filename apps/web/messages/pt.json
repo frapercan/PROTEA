@@ -2652,7 +2652,8 @@
       "count_map": "Mapa de contagens",
       "operating_threshold": "Limiar declarado",
       "regime_calibration": "Calibração por regime",
-      "calibrated_maximum": "Máximo calibrado"
+      "calibrated_maximum": "Máximo calibrado",
+      "own_annotation_ranker": "Ordenador de anotações próprias"
     }
   },
   "explorations": {

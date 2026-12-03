@@ -176,8 +176,10 @@ from protea.infrastructure.orm.models.embedding.prediction_set import Prediction
 #: The weights kind this operation registers.
 KIND = "regime_calibration"
 
-#: The kinds a lower level read through its out-of-fold artifact may be.
-LOWER_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum")
+#: The kinds a lower level read through its out-of-fold artifact may be: a calibration,
+#: the calibrated maximum, or the own-annotation ranker (a source of kind
+#: ``own_annotations_ranked``).
+LOWER_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum", "own_annotation_ranker")
 
 
 def certify_inputs(
