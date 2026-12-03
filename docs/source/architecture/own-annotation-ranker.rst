@@ -1,0 +1,130 @@
+The own-annotation ranker (rung 9)
+==================================
+
+.. contents:: On this page
+   :local:
+   :depth: 2
+
+The own annotations method (rung 1) scores every term a protein holds of its own at a
+window's start with 1. The own-annotation ranker scores each of those terms by the
+probability that it becomes an experimental gain by the window's end, from what the
+start says about the term and about the protein: the evidence codes and channels
+behind it, how many of the protein's rows imply it, how common it is, how specific it
+is, how much the protein already knows experimentally, its organism, and how strongly
+its known terms co-occur with it. Gradient-boosted trees (LightGBM) learn that
+probability on the fitting windows only. The code is
+:mod:`protea.core.own_annotation_ranker`; it is ported from the laboratory's
+``ordena_propias.py``.
+
+The feature table
+-----------------
+
+One row per own term of a target: the rows the own annotations method writes for the
+window's targets (the candidates), each with its explanation (the term's aspect, the
+evidence codes of the direct rows that imply it, their channels). Every feature is a
+fact of the window's start, about the term or about the target, read by
+:mod:`protea.core.own_annotation_ranker.facts` and computed by
+:func:`protea.core.own_annotation_ranker.features.feature_table`; a window's truth
+never enters it. A fit adds each row's label; the apply reads the table as it is.
+
+**The channel set.** The table is computed for a declared set of own channels, which
+the fit's weights record: every feature that counts annotation rows counts only the
+rows of the truth and of those channels. The recipe reads four (``curated``,
+``phylogenetic``, ``orthology_electronic``, ``reviewed_field_electronic``) and leaves
+the mirror, ``signature_electronic``, out; the laboratory read all five. The candidates
+must be written under the same channels, so the codes behind a term and the rows
+counted agree, and a set written under other channels is refused.
+
+**The state of t0.** A target's known terms, its t0 category, the experimental
+frequency and the co-annotation bound read the closed experimental state at t0 as the
+window's frame states its start (:func:`protea.core.own_graph_frame.end_state`: each
+identifier named under t0's ontology, the protein's ``NOT`` terms and everything under
+them out, the closure through ``is_a`` and ``part_of`` within one aspect), the state
+the t0 category is read from (:mod:`protea.core.t0_category`).
+
+The key columns are ``accession``, ``go_id`` and ``aspect``. The features, in the order
+a fit gives the trees:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 14 56
+
+   * - Column
+     - Kind
+     - What it says
+   * - ``t0_category``
+     - categorical
+     - The target's t0 category in the term's aspect: ``NK``, ``LK`` or ``PK``.
+   * - ``aspect``
+     - categorical
+     - The term's aspect: ``P``, ``F`` or ``C``.
+   * - ``organism``
+     - categorical
+     - The target's NCBI taxon as the photo of the window's opening cut records it
+       (``cut_photo_member.taxon_id``); empty when it records none.
+   * - ``code_IEA``, ``code_IBA``, ``code_ISS``, ``code_ISO``, ``code_ISA``,
+       ``code_ISM``, ``code_IGC``, ``code_RCA``, ``code_NAS``, ``code_IKR``,
+       ``code_IRD``, ``code_IBD``
+     - indicator
+     - 1 when a direct own row with that evidence code implies the term (its closure
+       holds it), in the admitted channels.
+   * - ``code_other``
+     - indicator
+     - 1 when a direct own row with a code outside those twelve implies the term.
+   * - ``distinct_codes``
+     - count
+     - How many distinct evidence codes imply the term.
+   * - ``stated_directly``
+     - indicator
+     - 1 when the term is itself one of the target's direct own terms, 0 when it is
+       only implied by one below it.
+   * - ``supporting_rows``
+     - count
+     - How many of the target's own rows imply the term: every direct row in the
+       admitted channels whose closure under the window's ontology holds it, one per
+       annotation statement (a reference and a qualifier).
+   * - ``experimental_frequency``
+     - logarithm
+     - ``log(1 + n)``, ``n`` the proteins whose closed experimental state at t0 holds
+       the term.
+   * - ``direct_frequency``
+     - logarithm
+     - ``log(1 + n)``, ``n`` the proteins with a direct row of the term at t0, any
+       evidence code but ``ND``, ``NOT`` rows out, in the truth and the admitted
+       channels (every row when every own channel is admitted).
+   * - ``ancestors``
+     - count
+     - How many terms the term's closure under the window's ontology holds, itself
+       included: how general it is.
+   * - ``own_terms_in_aspect``
+     - count
+     - How many own terms the target has in the term's aspect.
+   * - ``direct_own_terms_in_aspect``
+     - count
+     - How many distinct terms the target's direct own rows name in the term's aspect.
+   * - ``known_terms_in_aspect``
+     - count
+     - How many terms the target's closed experimental state at t0 holds in the
+       term's aspect.
+   * - ``known_terms``
+     - count
+     - How many terms that state holds in every aspect.
+   * - ``coannotation_bound``
+     - bound
+     - The best 95 % Wilson lower bound of P(term | known term) over the target's
+       known terms that anchor (below), 0 when none does.
+   * - ``channel_curated``, ``channel_phylogenetic``,
+       ``channel_orthology_electronic``, ``channel_reviewed_field_electronic``,
+       ``channel_signature_electronic``
+     - indicator
+     - 1 when a direct own row of that channel implies the term; always 0 for a channel
+       the channel set leaves out.
+
+**The co-annotation bound** (:mod:`protea.core.own_annotation_ranker.coannotation`).
+Over every protein's closed experimental state at t0, the proportion ``p`` of the
+``n`` proteins holding a known term ``k`` that also hold ``t`` estimates P(t | k), read
+as the lower end of its 95 % Wilson interval,
+``(p + z^2/2n - z sqrt(p(1 - p)/n + z^2/4n^2)) / (1 + z^2/n)`` with ``z = 1.96``, so a term
+seen on one protein cannot make another certain. Only terms held by 1 to 1,000
+proteins anchor (the cap of ``build_go_cooccurrence``, which the laboratory read), and
+the bounds are kept at single precision, as the laboratory kept them.

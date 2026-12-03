@@ -738,6 +738,29 @@ artifact (``artifacts``).
    :members:
    :show-inheritance:
 
+The own-annotation ranker
+-------------------------
+
+``protea.core.own_annotation_ranker`` holds rung 9 (:doc:`/architecture/own-annotation-ranker`):
+the feature table of a window's own terms, every column declared (``features``), the
+co-annotation bound (``coannotation``) and what the table is read from at a window's t0
+(``facts``, the one module that reads the database).
+
+.. automodule:: protea.core.own_annotation_ranker
+   :members:
+
+.. automodule:: protea.core.own_annotation_ranker.features
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.coannotation
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.own_annotation_ranker.facts
+   :members:
+   :show-inheritance:
+
 Declared samples
 ----------------
 
