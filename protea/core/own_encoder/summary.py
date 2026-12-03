@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -120,6 +120,17 @@ class SummaryPredictor(SegmentPredictor):
         )
 
 
+def _parts(
+    model: Model,
+) -> tuple[SummarizingSegmentEncoder, SummaryPredictor, SummarizingSegmentEncoder]:
+    """A summary variant's context encoder, predictor and target encoder, as their own types."""
+    return (
+        cast(SummarizingSegmentEncoder, model.encoder),
+        cast(SummaryPredictor, model.predictor),
+        cast(SummarizingSegmentEncoder, model.target),
+    )
+
+
 def build_summary_variant(seed: int, variant: Variant) -> Model:
     """The three modules of a summary variant from one seed; the target a frozen copy."""
     assert variant.summary is not None
@@ -168,15 +179,16 @@ def summary_losses(model: Model, batch: Batch) -> tuple[torch.Tensor, torch.Tens
     hidden = batch["hidden"] & ~padding
     predicted = (batch["hidden"] | batch["spanned"]) & ~padding
     device = padding.device.type
+    encoder, predictor, target_encoder = _parts(model)
     with torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda"):
-        context = model.encoder(batch, hidden, batch["residue_seen"])
+        context = encoder(batch, hidden, batch["residue_seen"])
         with torch.no_grad():
-            whole = model.target(batch)
+            whole = target_encoder(batch)
             target = F.layer_norm(whole.float(), (WIDTH,))
-            summary = F.layer_norm(model.target.summarize(whole, ~padding).float(), (WIDTH,))
-        guess = model.predictor(context, hidden, batch["order"], padding).float()
-        summaries = model.encoder.summarize(context, ~padding & ~hidden)
-        prediction = model.predictor.summary(summaries).float()
+            summary = F.layer_norm(target_encoder.summarize(whole, ~padding).float(), (WIDTH,))
+        guess = predictor(context, hidden, batch["order"], padding).float()
+        summaries = encoder.summarize(context, ~padding & ~hidden)
+        prediction = predictor.summary(summaries).float()
     error = ((guess - target) ** 2).mean(-1)
     return error[predicted].mean(), ((prediction - summary) ** 2).mean(-1), summaries.float()
 
@@ -196,9 +208,10 @@ def pair_loss(
         batch = on_card(arrays, device)
         padding = batch["padding"]
         hidden = batch["hidden"] & ~padding
+        encoder = _parts(model)[0]
         with torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda"):
-            context = model.encoder(batch, hidden, batch["residue_seen"])
-            summaries.append(model.encoder.summarize(context, ~padding & ~hidden).float())
+            context = encoder(batch, hidden, batch["residue_seen"])
+            summaries.append(encoder.summarize(context, ~padding & ~hidden).float())
         slots.append(batch["pair_slot"])
     ordered = torch.cat(summaries)[torch.argsort(torch.cat(slots))]
     count = ordered.shape[0] // 2
@@ -353,12 +366,12 @@ def encode_summaries(
     parts: dict[int, list[torch.Tensor]] = {}
     training = encoder.training
     encoder = encoder.to(device).eval()
-    half = {"device_type": device, "dtype": torch.bfloat16, "enabled": device == "cuda"}
+    card = device == "cuda"
     with torch.no_grad():
         for group in residues._reading_batches(pieces, budget):
             batch = residues.collate_residues([item for _, item in group], device)
             keep = ~batch["padding"]
-            with torch.autocast(**half):
+            with torch.autocast(device, dtype=torch.bfloat16, enabled=card):
                 out = encoder(batch)
                 whole = [row for row, (place, _) in enumerate(group) if runs[place] == 1]
                 if whole:
@@ -370,7 +383,7 @@ def encode_summaries(
         for place, chunks in parts.items():
             joined = torch.cat(chunks)[None]
             every = torch.ones(joined.shape[:2], dtype=torch.bool, device=joined.device)
-            with torch.autocast(**half):
+            with torch.autocast(device, dtype=torch.bfloat16, enabled=card):
                 vectors[place] = encoder.summarize(joined, every).float().cpu().numpy()[0]
     encoder.train(training)
     return vectors

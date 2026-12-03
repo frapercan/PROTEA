@@ -191,7 +191,8 @@ def prepare(
 ) -> dict[str, Any]:
     """The pairs of every source in one parquet at ``out``, and its record beside it."""
     rng = np.random.default_rng(seed)
-    tables, record = [], {"rule": rule, "seed": seed, "sources": {}}
+    tables = []
+    record: dict[str, Any] = {"rule": rule, "seed": seed, "sources": {}}
     for name, path, members in sources:
         table, counts = _source_pairs(name, path, members, rule, rng)
         tables.append(table)
@@ -216,7 +217,7 @@ def declared(path: Path | None) -> dict[str, Any]:
     if path is None:
         return {}
     beside = path.with_suffix(".json")
-    block = {"file": path.name, "sha256": file_sha256(path)}
+    block: dict[str, Any] = {"file": path.name, "sha256": file_sha256(path)}
     if beside.is_file():
         block["record"] = read_record(beside)
     return {"homologous_pairs": block}

@@ -170,7 +170,7 @@ class StepDraws(Dataset[DrawnStep]):
     def _with_residues(self, step: int, rng: np.random.Generator) -> DrawnStep:
         assert self.variant is not None
         groups = residues.draw_with_residues(self.corpus, self.pool, rng, self.budget, self.variant)
-        pairs = ()
+        pairs: tuple[dict[str, np.ndarray], ...] = ()
         if self.pair_set is not None:
             pairs = summary.draw_pairs(self.pair_set, rng, self.variant, self.budget)
         return DrawnStep(

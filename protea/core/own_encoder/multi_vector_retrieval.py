@@ -157,8 +157,8 @@ def _retrieve(
     unit = F.normalize(torch.from_numpy(out).to(device).float(), dim=-1).half()
     sums = torch.from_numpy(np.add.reduceat(out.astype(np.float32), offsets[:-1], axis=0))
     means = F.normalize(sums.to(device), dim=-1)
-    ranges = residues._ranges(offsets[pool_rows], counts[pool_rows])
-    pool_segments = unit[torch.from_numpy(ranges).to(device)]
+    pool_ranges = residues._ranges(offsets[pool_rows], counts[pool_rows])
+    pool_segments = unit[torch.from_numpy(pool_ranges).to(device)]
     pool_means = means[torch.from_numpy(pool_rows).to(device)]
     lengths = torch.from_numpy(counts[pool_rows]).to(device)
     position = {int(row): place for place, row in enumerate(pool_rows)}
