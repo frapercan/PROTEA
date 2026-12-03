@@ -50,9 +50,19 @@ from protea.core.own_encoder.model import WIDTH
 from protea.core.own_encoder.variants import Variant, variant_of_record
 from protea.core.own_encoder.vectors import checked_encoder
 
-__all__ = ["BEST_SEGMENT_MATCH_SUM", "MEAN", "best_match_scores", "main", "segment_outputs"]
+__all__ = [
+    "BEST_SEGMENT_MATCH_SUM",
+    "MEAN",
+    "SYMMETRIC_BEST_SEGMENT_MATCH",
+    "best_match_scores",
+    "main",
+    "segment_outputs",
+]
 
 MEAN, BEST_SEGMENT_MATCH_SUM = "mean", "best-segment-match-sum"
+#: Both ways, each the mean of its best matches: (query to pool / query segments + pool to
+#: query / pool segments) / 2, so a long pool protein gains nothing by its extra segments.
+SYMMETRIC_BEST_SEGMENT_MATCH = "symmetric-best-segment-match"
 #: Proteins read per chunk, targets per product with the pool, and the neighbours whose
 #: sequences are written.
 CHUNK, TARGETS_PER_PRODUCT, SEQUENCES_FOR = 50_000, 32, 10
@@ -91,17 +101,25 @@ def segment_outputs(
 
 def best_match_scores(
     queries: torch.Tensor, owners: torch.Tensor, pool: torch.Tensor, lengths: torch.Tensor
-) -> torch.Tensor:
-    """The sum of best segment matches of each target (rows) against each pool protein.
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The sum of best segment matches of each target (rows) against each pool protein, and
+    the symmetric mean of best matches.
 
     ``queries`` are the targets' unit segment vectors and ``owners`` the target (0 to T-1)
     of each; ``pool`` the pool's unit segment vectors, protein after protein, ``lengths``
     each pool protein's segments.
     """
     targets = int(owners.max()) + 1
-    best = torch.segment_reduce((pool @ queries.T).float(), "max", lengths=lengths, axis=0)
+    similarity = (pool @ queries.T).float()
+    best = torch.segment_reduce(similarity, "max", lengths=lengths, axis=0)
     gather = F.one_hot(owners, targets).to(best.dtype)
-    return (best @ gather).T
+    summed = (best @ gather).T
+    back = torch.stack(
+        [similarity[:, owners == t].max(dim=1).values for t in range(targets)], dim=1
+    )
+    returned = torch.segment_reduce(back, "sum", lengths=lengths, axis=0).T
+    symmetric = (summed / gather.sum(0)[:, None] + returned / lengths[None, :]) / 2
+    return summed, symmetric
 
 
 def _md5_list(path: Path) -> list[str]:
@@ -150,9 +168,11 @@ def _retrieve(
         rows = target_rows[first : first + TARGETS_PER_PRODUCT]
         ranges = torch.from_numpy(residues._ranges(offsets[rows], counts[rows])).to(device)
         owners = torch.from_numpy(np.repeat(np.arange(len(rows)), counts[rows])).to(device)
+        summed, symmetric = best_match_scores(unit[ranges], owners, pool_segments, lengths)
         scores = {
             MEAN: means[torch.from_numpy(rows).to(device)] @ pool_means.T,
-            BEST_SEGMENT_MATCH_SUM: best_match_scores(unit[ranges], owners, pool_segments, lengths),
+            BEST_SEGMENT_MATCH_SUM: summed,
+            SYMMETRIC_BEST_SEGMENT_MATCH: symmetric,
         }
         for method, score in scores.items():
             for k, row in enumerate(rows):

@@ -29,13 +29,16 @@ def test_the_sum_of_best_segment_matches_is_what_it_says() -> None:
     owners = torch.tensor([0, 0, 1, 1, 1])
     pool = F.normalize(torch.randn(7, 8), dim=-1)
     lengths = torch.tensor([2, 1, 4])
-    got = retrieval.best_match_scores(queries, owners, pool, lengths)
+    got, symmetric = retrieval.best_match_scores(queries, owners, pool, lengths)
     parts = torch.split(pool, lengths.tolist())
     for target in range(2):
         mine = queries[owners == target]
         for protein, segments in enumerate(parts):
             expected = (mine @ segments.T).max(dim=1).values.sum()
             assert torch.allclose(got[target, protein], expected, atol=1e-5)
+            back = (segments @ mine.T).max(dim=1).values.mean()
+            both = (expected / len(mine) + back) / 2
+            assert torch.allclose(symmetric[target, protein], both, atol=1e-5)
 
 
 def test_the_job_reads_segments_as_the_bank_and_leaves_each_target_out(tmp_path: Path) -> None:
@@ -54,7 +57,11 @@ def test_the_job_reads_segments_as_the_bank_and_leaves_each_target_out(tmp_path:
     rows = pq.read_table(tmp_path / "out" / "neighbours.parquet").to_pylist()
     assert {(r["method"], r["pool"]) for r in rows} == {
         (m, p)
-        for m in (retrieval.MEAN, retrieval.BEST_SEGMENT_MATCH_SUM)
+        for m in (
+            retrieval.MEAN,
+            retrieval.BEST_SEGMENT_MATCH_SUM,
+            retrieval.SYMMETRIC_BEST_SEGMENT_MATCH,
+        )
         for p in ("all", "members")
     }
     assert all(r["target"] != r["neighbour"] for r in rows)
