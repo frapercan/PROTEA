@@ -2964,8 +2964,8 @@
     },
     "nextTitle": "O que vem a seguir",
     "next": {
-      "toy": "Terminar a amostra: a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324. Os degraus 9, 10 e 11a ainda não estão construídos.",
-      "build": "Construir os degraus 9 a 11: o ordenador de anotações próprias, duas cabeças supervisionadas e o reordenador sobre as fontes.",
+      "toy": "Terminar a amostra: a etapa S6 lê os degraus de calibração 7 e 8, construídos pelo #1324, e a etapa S7 lê o degrau 9, construído pelos #1383 a #1385. Os degraus 10 e 11a ainda não estão construídos.",
+      "build": "Construir os degraus 10 e 11a: as duas cabeças supervisionadas e o reordenador sobre as fontes.",
       "corpus": "Ler cada degrau no corpus completo de 211->227, no armazém público.",
       "release": "Depois, a instância 227 e o seu único teste reservado, e os métodos escolhidos servidos aqui, sobre as suas sequências, com a sua documentação no PyPI."
     },
