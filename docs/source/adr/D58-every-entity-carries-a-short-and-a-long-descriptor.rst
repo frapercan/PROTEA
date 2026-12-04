@@ -378,3 +378,25 @@ platform makes, each family at its widest input, and fails when one does not fit
 that carries data can still pass the limit, and is handled where it is made: a count map
 whose lexicon's name is too long is refused before it runs, and a bank's loader cuts its
 name to the limit.
+
+Note (2026-12-04): a long descriptor found wrong is corrected through an audited route
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Decision 4 writes both descriptors at creation, "not by a later ``UPDATE``", and said nothing
+of a long descriptor that turns out to be wrong. Three configurations on the development
+instance, the own-annotation rankers of cut 194, describe an organism feature their fit never
+read, and nothing could correct that short of deleting the configuration, whose id derives from
+its recipe and whose embeddings and predictions are deleted with it.
+
+The author decided that **a long descriptor found wrong is corrected through
+``PATCH /embeddings/configs/{config_id}``, and every correction leaves a record**:
+
+* only ``description`` is corrected, to a non-empty sentence; it is never cleared;
+* the short descriptor is never rewritten, as decision 2 says: ``display_name`` is refused,
+  as is every recipe field (another recipe is another configuration) and every other field;
+* a correction writes one ``embedding_config_describe`` row to the audit log in its own
+  transaction, with the description before and after and the credential that made it, so
+  the two are committed together or not at all (ADR-D37, note of the same date).
+
+Decision 4 holds for every new row: the operation that creates a row writes both of its
+descriptors. The route corrects a description; it does not write one.

@@ -7018,7 +7018,7 @@
         ]
       },
       "patch": {
-        "description": "Correct the words that describe a configuration, never its recipe.\n\nThe body names ``description``, ``display_name`` or both, each a non-empty string or null to\nclear it. A recipe field is refused with 422: the id is derived from the recipe, so another\nrecipe is another configuration. A real change writes one ``embedding_config_describe`` row\nto the audit log, with the values before and after and the credential that made it; a body\nthat changes nothing writes none.",
+        "description": "Correct the sentence that says what a configuration's vectors are; never its name or recipe.\n\nThe body is ``{\"description\": \"<a sentence>\"}``, a non-empty string. The short descriptor\n``display_name`` is a name and is never rewritten; a recipe field is refused because the id\nis derived from the recipe, so another recipe is another configuration; every other field,\nand a null, is refused too (422). A real correction writes one ``embedding_config_describe``\nrow to the audit log in the same transaction, with the description before and after and the\ncredential that made it, so the correction and its record are committed together or not at\nall (ADR-D37 and ADR-D58, notes of 2026-12-04). A body that changes nothing writes none.",
         "operationId": "describe_embedding_config_route_v1_embeddings_configs__config_id__patch",
         "parameters": [
           {
@@ -7109,7 +7109,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Correct an embedding config's description or display name",
+        "summary": "Correct an embedding config's description",
         "tags": [
           "embeddings"
         ]

@@ -1,9 +1,15 @@
 """Audit-log helpers for FARM-AUTH.9.
 
-``audit_event`` is the single entry point for writing to ``auth_audit``.
-It is deliberately fire-and-forget: any exception is caught, logged at
-WARNING, and swallowed so that a transient DB error never surfaces as a
-500 on a login or signup request.
+Two entry points write to ``auth_audit``, and they differ in what a failure does.
+
+``audit_event`` is for the security events. It is deliberately fire-and-forget:
+any exception is caught, logged at WARNING, and swallowed so that a transient DB
+error never surfaces as a 500 on a login or signup request.
+
+``record_audit_event`` is for an action whose record is part of the action: an
+operator's correction of a configuration's description (ADR-D37 and ADR-D58,
+notes of 2026-12-04). It raises, so the caller's transaction fails as a whole and
+the change and its row are committed together or not at all.
 
 Usage
 -----
@@ -39,8 +45,9 @@ Event-type vocabulary (call-sites must use these exact strings):
 * ``api_key_mint``   -- new API key created.
 * ``api_key_revoke`` -- API key revoked.
 * ``embedding_config_describe`` -- an operator corrected an embedding configuration's
-  description or display name (``PATCH /embeddings/configs/{config_id}``); ``details``
-  holds the configuration's id, the values before and after, and the credential.
+  description (``PATCH /embeddings/configs/{config_id}``), written with
+  ``record_audit_event`` in the transaction of the correction; ``details`` holds the
+  configuration's id, the description before and after, and the credential that made it.
 """
 
 from __future__ import annotations
@@ -94,15 +101,14 @@ def audit_event(
         passing.
     """
     try:
-        row = AuthAudit(
-            event_type=event_type,
-            actor_user_id=UUID(str(actor_id)) if actor_id is not None else None,
-            target_user_id=UUID(str(target_id)) if target_id is not None else None,
+        record_audit_event(
+            session,
+            event_type,
+            actor_id=actor_id,
+            target_id=target_id,
             client_ip_hash=client_ip_hash,
-            details=dict(details) if details else None,
+            **details,
         )
-        session.add(row)
-        session.flush()
     except Exception as exc:  # pragma: no cover
         logger.warning(
             "audit_event failed (event_type=%r, actor=%r): %s",
@@ -112,4 +118,32 @@ def audit_event(
         )
 
 
-__all__ = ["audit_event"]
+def record_audit_event(
+    session: Session,
+    event_type: str,
+    *,
+    actor_id: str | UUID | None = None,
+    target_id: str | UUID | None = None,
+    client_ip_hash: str | None = None,
+    **details: Any,
+) -> None:
+    """Insert one row into ``auth_audit`` and flush it, raising on any failure.
+
+    The parameters are :func:`audit_event`'s. Nothing is caught: an actor that is
+    not a user's id, a details value that is not JSON or a failed flush propagates,
+    so the caller's transaction rolls back and the action it records is undone with
+    it. For an action whose record is part of the action, such as an operator's
+    correction of a configuration's description.
+    """
+    row = AuthAudit(
+        event_type=event_type,
+        actor_user_id=UUID(str(actor_id)) if actor_id is not None else None,
+        target_user_id=UUID(str(target_id)) if target_id is not None else None,
+        client_ip_hash=client_ip_hash,
+        details=dict(details) if details else None,
+    )
+    session.add(row)
+    session.flush()
+
+
+__all__ = ["audit_event", "record_audit_event"]
