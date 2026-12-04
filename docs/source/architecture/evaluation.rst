@@ -789,6 +789,29 @@ assignment's digest and refuses an input fitted under another.
 anything with that fold's labels, and a fold model that would be trained on no row is
 refused.
 
+**Feature coverage parity.** Before a fit reads an input, the input covers the read window as
+it covers the fitting windows (:mod:`protea.core.input_coverage`; ADR-D69, decision 5, in
+draft). An input's table holds, per window and per stratum (the t0 category by aspect, read
+from each window's t0 side alone), the share of its units holding each field, each
+category's share among them and each numeric field's values. The read window is checked
+against the fitting windows field by field and stratum by stratum. A share outside the
+fitting range by more than its binomial bound, below (partial coverage) or above (an input
+only the read window holds), is a flag; so is a numeric distribution whose
+Kolmogorov-Smirnov distance to the pooled fitting windows exceeds the largest distance of
+one fitting window to the others by more than the two-sample bound. The level is 5 % split
+by Bonferroni over the checks the table defines, and no other tolerance exists. Every flag
+carries its reason; fitting windows that differ among themselves are reported as unstable,
+a diagnostic that flags nothing. The GAF qualifier's relation, copy-token ages and any
+history input cannot exist alike at every window, so they are excluded on parity grounds:
+tabled, never checked, and read by no fit. An exclusion silences the checks and nothing else,
+so it is a declaration the fit must honour: the reranker reads the qualifier as one of its
+categorical features, and a fit that declares the qualifier excluded leaves that feature
+out. A flag pauses the ladder before the fit until a fix in the writer, a declared change of
+the input or the author's acceptance, recorded in the stage record, resolves it. The seal
+declares two execution keys for an apply: ``meta["input_coverage"]``, its window's t0-keyed
+table and the inputs flagged on it, and ``meta["input_artifacts"]``, the other files it
+read. No apply writes them yet.
+
 **Regime calibration (rungs 5 and 7).** ``fit_regime_calibration`` fits, per source, an
 isotonic map per calibration stratum (the t0 category by aspect, never the evaluator's
 category; the sub-source; its channel; the best donor's admission route; its identity

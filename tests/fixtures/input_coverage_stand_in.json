@@ -1,0 +1,3602 @@
+{
+ "about": "Derived from route step C1's stand-in of the coverage rule: tables built from C1's exports, beside the verdicts the stand-in recorded for them",
+ "fields": [
+  {
+   "field": "evidence_code",
+   "stand_in": {
+    "alpha": 4.7483380816714154e-05,
+    "checks": 1053,
+    "flags": {
+     "evidence_code|category=HDA|LK:CCO": {
+      "bound": 0.022444,
+      "gap": 0.03478,
+      "n_read": 4416,
+      "p_read": 0.087862,
+      "side": "above"
+     },
+     "evidence_code|category=HDA|NK:CCO": {
+      "bound": 0.02044,
+      "gap": 0.037315,
+      "n_read": 6121,
+      "p_read": 0.099984,
+      "side": "above"
+     },
+     "evidence_code|category=HDA|PK:CCO": {
+      "bound": 0.014254,
+      "gap": 0.032804,
+      "n_read": 9894,
+      "p_read": 0.081767,
+      "side": "above"
+     },
+     "evidence_code|category=IBA|NK:BPO": {
+      "bound": 0.016942,
+      "gap": 0.026457,
+      "n_read": 11807,
+      "p_read": 0.122046,
+      "side": "above"
+     },
+     "evidence_code|category=IBA|NK:CCO": {
+      "bound": 0.024847,
+      "gap": 0.042691,
+      "n_read": 6121,
+      "p_read": 0.147198,
+      "side": "above"
+     },
+     "evidence_code|category=IBA|NK:MFO": {
+      "bound": 0.0289,
+      "gap": 0.038023,
+      "n_read": 5800,
+      "p_read": 0.192414,
+      "side": "above"
+     },
+     "evidence_code|category=IBA|PK:CCO": {
+      "bound": 0.018275,
+      "gap": 0.02428,
+      "n_read": 9894,
+      "p_read": 0.125025,
+      "side": "above"
+     },
+     "evidence_code|category=IC|NK:BPO": {
+      "bound": 0.004708,
+      "gap": 0.005357,
+      "n_read": 11807,
+      "p_read": 0.010333,
+      "side": "above"
+     },
+     "evidence_code|category=IC|PK:BPO": {
+      "bound": 0.004076,
+      "gap": 0.013545,
+      "n_read": 20764,
+      "p_read": 0.017675,
+      "side": "above"
+     },
+     "evidence_code|category=IC|PK:CCO": {
+      "bound": 0.004622,
+      "gap": 0.006956,
+      "n_read": 9894,
+      "p_read": 0.010006,
+      "side": "above"
+     },
+     "evidence_code|category=IEA|NK:BPO": {
+      "bound": 0.027205,
+      "gap": 0.053717,
+      "n_read": 11807,
+      "p_read": 0.507665,
+      "side": "below"
+     },
+     "evidence_code|category=IEA|NK:CCO": {
+      "bound": 0.036971,
+      "gap": 0.085547,
+      "n_read": 6121,
+      "p_read": 0.540598,
+      "side": "below"
+     },
+     "evidence_code|category=IEA|PK:CCO": {
+      "bound": 0.028231,
+      "gap": 0.061225,
+      "n_read": 9894,
+      "p_read": 0.571356,
+      "side": "below"
+     },
+     "evidence_code|category=ISO|LK:BPO": {
+      "bound": 0.01244,
+      "gap": 0.025697,
+      "n_read": 9331,
+      "p_read": 0.054121,
+      "side": "above"
+     },
+     "evidence_code|category=ISO|NK:BPO": {
+      "bound": 0.011023,
+      "gap": 0.018819,
+      "n_read": 11807,
+      "p_read": 0.052596,
+      "side": "above"
+     },
+     "evidence_code|category=ISO|PK:BPO": {
+      "bound": 0.009272,
+      "gap": 0.009364,
+      "n_read": 20764,
+      "p_read": 0.061404,
+      "side": "above"
+     },
+     "evidence_code|category=ISS|LK:MFO": {
+      "bound": 0.014444,
+      "gap": 0.014461,
+      "n_read": 5298,
+      "p_read": 0.027558,
+      "side": "below"
+     },
+     "evidence_code|category=ISS|NK:BPO": {
+      "bound": 0.007465,
+      "gap": 0.008336,
+      "n_read": 11807,
+      "p_read": 0.018633,
+      "side": "below"
+     },
+     "evidence_code|category=ISS|PK:BPO": {
+      "bound": 0.005358,
+      "gap": 0.006553,
+      "n_read": 20764,
+      "p_read": 0.014882,
+      "side": "below"
+     },
+     "evidence_code|category=RCA|LK:BPO": {
+      "bound": 0.007091,
+      "gap": 0.018641,
+      "n_read": 9331,
+      "p_read": 0.023792,
+      "side": "above"
+     },
+     "evidence_code|category=RCA|NK:BPO": {
+      "bound": 0.005408,
+      "gap": 0.013248,
+      "n_read": 11807,
+      "p_read": 0.017617,
+      "side": "above"
+     },
+     "evidence_code|category=RCA|PK:BPO": {
+      "bound": 0.003628,
+      "gap": 0.010846,
+      "n_read": 20764,
+      "p_read": 0.014015,
+      "side": "above"
+     },
+     "evidence_code|category=TAS|LK:BPO": {
+      "bound": 0.010818,
+      "gap": 0.033506,
+      "n_read": 9331,
+      "p_read": 0.015861,
+      "side": "below"
+     },
+     "evidence_code|category=TAS|NK:BPO": {
+      "bound": 0.00829,
+      "gap": 0.021229,
+      "n_read": 11807,
+      "p_read": 0.018294,
+      "side": "below"
+     },
+     "evidence_code|category=TAS|PK:BPO": {
+      "bound": 0.00681,
+      "gap": 0.0229,
+      "n_read": 20764,
+      "p_read": 0.018301,
+      "side": "below"
+     }
+    },
+    "unstable": [
+     "evidence_code|category=HDA|LK:CCO",
+     "evidence_code|category=HDA|LK:MFO",
+     "evidence_code|category=HDA|NK:CCO",
+     "evidence_code|category=HDA|NK:MFO",
+     "evidence_code|category=HDA|PK:CCO",
+     "evidence_code|category=HDA|PK:MFO",
+     "evidence_code|category=HEP|PK:BPO",
+     "evidence_code|category=HMP|NK:BPO",
+     "evidence_code|category=HMP|PK:BPO",
+     "evidence_code|category=IBA|LK:BPO",
+     "evidence_code|category=IBA|LK:CCO",
+     "evidence_code|category=IBA|LK:MFO",
+     "evidence_code|category=IBA|NK:BPO",
+     "evidence_code|category=IBA|NK:CCO",
+     "evidence_code|category=IBA|NK:MFO",
+     "evidence_code|category=IBA|PK:BPO",
+     "evidence_code|category=IBA|PK:CCO",
+     "evidence_code|category=IBA|PK:MFO",
+     "evidence_code|category=IDA|LK:CCO",
+     "evidence_code|category=IDA|LK:MFO",
+     "evidence_code|category=IDA|NK:CCO",
+     "evidence_code|category=IDA|PK:BPO",
+     "evidence_code|category=IDA|PK:CCO",
+     "evidence_code|category=IDA|PK:MFO",
+     "evidence_code|category=IEA|LK:BPO",
+     "evidence_code|category=IEA|LK:CCO",
+     "evidence_code|category=IEA|LK:MFO",
+     "evidence_code|category=IEA|NK:BPO",
+     "evidence_code|category=IEA|NK:CCO",
+     "evidence_code|category=IEA|NK:MFO",
+     "evidence_code|category=IEA|PK:BPO",
+     "evidence_code|category=IEA|PK:CCO",
+     "evidence_code|category=IEA|PK:MFO",
+     "evidence_code|category=IEP|LK:BPO",
+     "evidence_code|category=IEP|NK:BPO",
+     "evidence_code|category=IEP|PK:BPO",
+     "evidence_code|category=IGC|NK:MFO",
+     "evidence_code|category=IGI|LK:BPO",
+     "evidence_code|category=IGI|NK:BPO",
+     "evidence_code|category=IGI|PK:BPO",
+     "evidence_code|category=IMP|NK:BPO",
+     "evidence_code|category=IMP|PK:BPO",
+     "evidence_code|category=ISA|PK:MFO",
+     "evidence_code|category=ISM|PK:MFO",
+     "evidence_code|category=ISO|LK:BPO",
+     "evidence_code|category=ISO|LK:CCO",
+     "evidence_code|category=ISO|LK:MFO",
+     "evidence_code|category=ISO|NK:BPO",
+     "evidence_code|category=ISO|NK:CCO",
+     "evidence_code|category=ISO|NK:MFO",
+     "evidence_code|category=ISO|PK:BPO",
+     "evidence_code|category=ISO|PK:CCO",
+     "evidence_code|category=ISO|PK:MFO",
+     "evidence_code|category=ISS|PK:BPO",
+     "evidence_code|category=RCA|LK:BPO",
+     "evidence_code|category=RCA|NK:BPO",
+     "evidence_code|category=RCA|PK:BPO",
+     "evidence_code|category=TAS|LK:BPO",
+     "evidence_code|category=TAS|PK:CCO",
+     "evidence_code|category=TAS|PK:MFO"
+    ]
+   },
+   "strata": null,
+   "table": {
+    "description": "the typed feature columns of predict_go_terms on the toy recipe arm",
+    "fields": {
+     "evidence_code": {
+      "excluded": null,
+      "presence": true,
+      "values": "categorical"
+     }
+    },
+    "input": "contract_features:toy-recipe-raw.evidence_code",
+    "keyed_by": "t0_category",
+    "unit": "candidate row",
+    "windows": {
+     "160-194": {
+      "LK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 2,
+         "IBA": 562,
+         "IC": 42,
+         "IDA": 460,
+         "IEA": 5337,
+         "IEP": 379,
+         "IGC": 4,
+         "IGI": 120,
+         "IMP": 1223,
+         "IPI": 4,
+         "ISA": 5,
+         "ISM": 8,
+         "ISO": 104,
+         "ISS": 310,
+         "NAS": 123,
+         "RCA": 48,
+         "TAS": 588
+        }
+       },
+       "present": {
+        "evidence_code": 9319
+       },
+       "units": 9319,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "IBA": 278,
+         "IC": 7,
+         "IDA": 768,
+         "IEA": 3126,
+         "IGC": 1,
+         "IGI": 1,
+         "IMP": 5,
+         "IPI": 10,
+         "ISA": 2,
+         "ISM": 4,
+         "ISO": 58,
+         "ISS": 91,
+         "NAS": 21,
+         "RCA": 25,
+         "TAS": 107
+        }
+       },
+       "present": {
+        "evidence_code": 4504
+       },
+       "units": 4504,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 8,
+         "IBA": 606,
+         "IC": 17,
+         "IDA": 529,
+         "IEA": 3205,
+         "IGI": 16,
+         "IMP": 78,
+         "IPI": 608,
+         "ISA": 12,
+         "ISM": 31,
+         "ISO": 74,
+         "ISS": 284,
+         "NAS": 68,
+         "RCA": 4,
+         "TAS": 137
+        }
+       },
+       "present": {
+        "evidence_code": 5677
+       },
+       "units": 5677,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 3,
+         "IBA": 803,
+         "IC": 39,
+         "IDA": 746,
+         "IEA": 8319,
+         "IEP": 602,
+         "IGC": 7,
+         "IGI": 342,
+         "IMP": 2166,
+         "IPI": 9,
+         "ISA": 13,
+         "ISM": 12,
+         "ISO": 138,
+         "ISS": 430,
+         "NAS": 160,
+         "RCA": 63,
+         "TAS": 570
+        }
+       },
+       "present": {
+        "evidence_code": 14422
+       },
+       "units": 14422,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 5,
+         "IBA": 444,
+         "IC": 20,
+         "IDA": 1094,
+         "IEA": 4612,
+         "IGI": 1,
+         "IMP": 5,
+         "IPI": 14,
+         "ISA": 11,
+         "ISM": 8,
+         "ISO": 91,
+         "ISS": 102,
+         "NAS": 36,
+         "RCA": 24,
+         "TAS": 165
+        }
+       },
+       "present": {
+        "evidence_code": 6632
+       },
+       "units": 6632,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 9,
+         "IBA": 699,
+         "IC": 12,
+         "IDA": 650,
+         "IEA": 4002,
+         "IGI": 15,
+         "IMP": 63,
+         "IPI": 648,
+         "ISA": 15,
+         "ISM": 45,
+         "ISO": 109,
+         "ISS": 319,
+         "NAS": 82,
+         "RCA": 6,
+         "TAS": 129
+        }
+       },
+       "present": {
+        "evidence_code": 6803
+       },
+       "units": 6803,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 9,
+         "IBA": 1089,
+         "IC": 77,
+         "IDA": 1152,
+         "IEA": 14579,
+         "IEP": 1004,
+         "IGC": 1,
+         "IGI": 588,
+         "IMP": 3335,
+         "IPI": 16,
+         "ISA": 17,
+         "ISM": 10,
+         "ISO": 248,
+         "ISS": 755,
+         "NAS": 247,
+         "RCA": 77,
+         "TAS": 1100
+        }
+       },
+       "present": {
+        "evidence_code": 24304
+       },
+       "units": 24304,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 1,
+         "IBA": 596,
+         "IC": 32,
+         "IDA": 1749,
+         "IEA": 7431,
+         "IGC": 1,
+         "IGI": 1,
+         "IMP": 11,
+         "IPI": 20,
+         "ISA": 2,
+         "ISM": 8,
+         "ISO": 121,
+         "ISS": 176,
+         "NAS": 33,
+         "RCA": 22,
+         "TAS": 288
+        }
+       },
+       "present": {
+        "evidence_code": 10492
+       },
+       "units": 10492,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 2,
+         "IBA": 679,
+         "IC": 17,
+         "IDA": 693,
+         "IEA": 5250,
+         "IGI": 19,
+         "IMP": 109,
+         "IPI": 872,
+         "ISA": 11,
+         "ISM": 15,
+         "ISO": 114,
+         "ISS": 348,
+         "NAS": 78,
+         "RCA": 6,
+         "TAS": 226
+        }
+       },
+       "present": {
+        "evidence_code": 8439
+       },
+       "units": 8439,
+       "values": {}
+      }
+     },
+     "177-205": {
+      "LK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 16,
+         "HDA": 2,
+         "HEP": 10,
+         "HMP": 11,
+         "IBA": 464,
+         "IC": 51,
+         "IDA": 335,
+         "IEA": 5335,
+         "IEP": 203,
+         "IGC": 3,
+         "IGI": 185,
+         "IMP": 1098,
+         "IPI": 2,
+         "ISA": 7,
+         "ISM": 14,
+         "ISO": 149,
+         "ISS": 264,
+         "NAS": 104,
+         "RCA": 8,
+         "TAS": 429
+        }
+       },
+       "present": {
+        "evidence_code": 8690
+       },
+       "units": 8690,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 7,
+         "HDA": 269,
+         "IBA": 324,
+         "IC": 9,
+         "IDA": 773,
+         "IEA": 3284,
+         "IGC": 1,
+         "IMP": 6,
+         "IPI": 12,
+         "ISA": 3,
+         "ISM": 9,
+         "ISO": 106,
+         "ISS": 91,
+         "NAS": 25,
+         "RCA": 15,
+         "TAS": 171
+        }
+       },
+       "present": {
+        "evidence_code": 5105
+       },
+       "units": 5105,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 9,
+         "HDA": 22,
+         "IBA": 491,
+         "IC": 19,
+         "IDA": 467,
+         "IEA": 3104,
+         "IGC": 3,
+         "IGI": 16,
+         "IMP": 70,
+         "IPI": 556,
+         "ISA": 28,
+         "ISM": 34,
+         "ISO": 118,
+         "ISS": 224,
+         "NAS": 52,
+         "RCA": 3,
+         "TAS": 115
+        }
+       },
+       "present": {
+        "evidence_code": 5331
+       },
+       "units": 5331,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 13,
+         "HDA": 5,
+         "HEP": 12,
+         "HMP": 13,
+         "IBA": 776,
+         "IC": 65,
+         "IDA": 773,
+         "IEA": 8711,
+         "IEP": 363,
+         "IGC": 4,
+         "IGI": 282,
+         "IMP": 1960,
+         "IPI": 12,
+         "ISA": 11,
+         "ISM": 21,
+         "ISO": 239,
+         "ISS": 389,
+         "NAS": 117,
+         "RCA": 9,
+         "TAS": 649
+        }
+       },
+       "present": {
+        "evidence_code": 14424
+       },
+       "units": 14424,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 7,
+         "HDA": 311,
+         "IBA": 490,
+         "IC": 25,
+         "IDA": 1005,
+         "IEA": 4846,
+         "IGC": 1,
+         "IGI": 2,
+         "IMP": 16,
+         "IPI": 13,
+         "ISA": 13,
+         "ISM": 16,
+         "ISO": 177,
+         "ISS": 124,
+         "NAS": 18,
+         "RCA": 25,
+         "TAS": 239
+        }
+       },
+       "present": {
+        "evidence_code": 7328
+       },
+       "units": 7328,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 14,
+         "HDA": 26,
+         "IBA": 696,
+         "IC": 24,
+         "IDA": 693,
+         "IEA": 4157,
+         "IGI": 14,
+         "IMP": 82,
+         "IPI": 654,
+         "ISA": 40,
+         "ISM": 56,
+         "ISO": 218,
+         "ISS": 296,
+         "NAS": 51,
+         "RCA": 1,
+         "TAS": 160
+        }
+       },
+       "present": {
+        "evidence_code": 7182
+       },
+       "units": 7182,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 29,
+         "HDA": 3,
+         "HEP": 15,
+         "HGI": 2,
+         "HMP": 20,
+         "IBA": 973,
+         "IC": 101,
+         "IDA": 1047,
+         "IEA": 15474,
+         "IEP": 829,
+         "IGC": 4,
+         "IGI": 413,
+         "IMP": 3047,
+         "IPI": 17,
+         "ISA": 17,
+         "ISM": 29,
+         "ISO": 490,
+         "ISS": 549,
+         "NAS": 210,
+         "RCA": 19,
+         "TAS": 1169
+        }
+       },
+       "present": {
+        "evidence_code": 24457
+       },
+       "units": 24457,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 12,
+         "HDA": 406,
+         "IBA": 491,
+         "IC": 16,
+         "IDA": 1403,
+         "IEA": 7331,
+         "IGC": 2,
+         "IGI": 1,
+         "IMP": 28,
+         "IPI": 23,
+         "ISA": 7,
+         "ISM": 13,
+         "ISO": 338,
+         "ISS": 180,
+         "NAS": 49,
+         "RCA": 15,
+         "TAS": 401
+        }
+       },
+       "present": {
+        "evidence_code": 10716
+       },
+       "units": 10716,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 19,
+         "HDA": 38,
+         "IBA": 596,
+         "IC": 20,
+         "IDA": 655,
+         "IEA": 5448,
+         "IGI": 16,
+         "IMP": 106,
+         "IPI": 945,
+         "ISA": 50,
+         "ISM": 59,
+         "ISO": 324,
+         "ISS": 312,
+         "NAS": 74,
+         "RCA": 9,
+         "TAS": 245
+        }
+       },
+       "present": {
+        "evidence_code": 8916
+       },
+       "units": 8916,
+       "values": {}
+      }
+     },
+     "194-211": {
+      "LK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 12,
+         "HDA": 5,
+         "HEP": 8,
+         "HGI": 2,
+         "HMP": 12,
+         "IBA": 816,
+         "IC": 45,
+         "IDA": 265,
+         "IEA": 3810,
+         "IEP": 222,
+         "IGC": 3,
+         "IGI": 97,
+         "IMP": 846,
+         "IPI": 6,
+         "ISA": 12,
+         "ISM": 16,
+         "ISO": 203,
+         "ISS": 184,
+         "NAS": 74,
+         "RCA": 10,
+         "TAS": 494
+        }
+       },
+       "present": {
+        "evidence_code": 7142
+       },
+       "units": 7142,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 5,
+         "HDA": 217,
+         "IBA": 512,
+         "IC": 6,
+         "IDA": 515,
+         "IEA": 2486,
+         "IGC": 2,
+         "IMP": 15,
+         "IPI": 9,
+         "ISA": 10,
+         "ISM": 8,
+         "ISO": 103,
+         "ISS": 62,
+         "NAS": 13,
+         "RCA": 6,
+         "TAS": 119
+        }
+       },
+       "present": {
+        "evidence_code": 4088
+       },
+       "units": 4088,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 5,
+         "HDA": 43,
+         "IBA": 813,
+         "IC": 10,
+         "IDA": 296,
+         "IEA": 2351,
+         "IGI": 6,
+         "IMP": 55,
+         "IPI": 512,
+         "ISA": 11,
+         "ISM": 20,
+         "ISO": 127,
+         "ISS": 216,
+         "NAS": 33,
+         "RCA": 10,
+         "TAS": 81
+        }
+       },
+       "present": {
+        "evidence_code": 4589
+       },
+       "units": 4589,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 10,
+         "HEP": 13,
+         "HMP": 17,
+         "IBA": 999,
+         "IC": 52,
+         "IDA": 579,
+         "IEA": 5867,
+         "IEP": 282,
+         "IGC": 19,
+         "IGI": 153,
+         "IMP": 1168,
+         "IPI": 11,
+         "ISA": 6,
+         "ISM": 15,
+         "ISO": 353,
+         "ISS": 343,
+         "NAS": 99,
+         "RCA": 13,
+         "TAS": 452
+        }
+       },
+       "present": {
+        "evidence_code": 10451
+       },
+       "units": 10451,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 4,
+         "HDA": 349,
+         "IBA": 582,
+         "IC": 10,
+         "IDA": 694,
+         "IEA": 3487,
+         "IGI": 1,
+         "IMP": 16,
+         "IPI": 10,
+         "ISA": 11,
+         "ISM": 6,
+         "ISO": 108,
+         "ISS": 79,
+         "NAS": 14,
+         "RCA": 12,
+         "TAS": 186
+        }
+       },
+       "present": {
+        "evidence_code": 5569
+       },
+       "units": 5569,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 2,
+         "HDA": 26,
+         "IBA": 851,
+         "IC": 13,
+         "IDA": 456,
+         "IEA": 3012,
+         "IGC": 27,
+         "IGI": 8,
+         "IMP": 56,
+         "IPI": 517,
+         "ISA": 13,
+         "ISM": 30,
+         "ISO": 161,
+         "ISS": 201,
+         "NAS": 42,
+         "RCA": 7,
+         "TAS": 90
+        }
+       },
+       "present": {
+        "evidence_code": 5512
+       },
+       "units": 5512,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 21,
+         "HDA": 2,
+         "HEP": 18,
+         "HGI": 3,
+         "HMP": 19,
+         "IBA": 1940,
+         "IC": 62,
+         "IDA": 768,
+         "IEA": 11895,
+         "IEP": 603,
+         "IGC": 2,
+         "IGI": 422,
+         "IMP": 2114,
+         "IPI": 5,
+         "ISA": 11,
+         "ISM": 8,
+         "ISO": 1061,
+         "ISS": 437,
+         "NAS": 148,
+         "RCA": 9,
+         "TAS": 840
+        }
+       },
+       "present": {
+        "evidence_code": 20388
+       },
+       "units": 20388,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 10,
+         "HDA": 486,
+         "IBA": 1000,
+         "IC": 18,
+         "IDA": 1171,
+         "IEA": 6279,
+         "IGC": 1,
+         "IMP": 14,
+         "IPI": 20,
+         "ISA": 10,
+         "ISM": 14,
+         "ISO": 419,
+         "ISS": 133,
+         "NAS": 45,
+         "RCA": 15,
+         "TAS": 291
+        }
+       },
+       "present": {
+        "evidence_code": 9926
+       },
+       "units": 9926,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 4,
+         "HDA": 40,
+         "IBA": 1213,
+         "IC": 19,
+         "IDA": 520,
+         "IEA": 4587,
+         "IGC": 2,
+         "IGI": 7,
+         "IMP": 60,
+         "IPI": 789,
+         "ISA": 28,
+         "ISM": 33,
+         "ISO": 324,
+         "ISS": 262,
+         "NAS": 36,
+         "RCA": 8,
+         "TAS": 133
+        }
+       },
+       "present": {
+        "evidence_code": 8065
+       },
+       "units": 8065,
+       "values": {}
+      }
+     },
+     "211-227": {
+      "LK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 11,
+         "HDA": 8,
+         "HEP": 10,
+         "HGI": 1,
+         "HMP": 27,
+         "IBA": 1128,
+         "IC": 104,
+         "IDA": 378,
+         "IEA": 4818,
+         "IEP": 301,
+         "IGC": 3,
+         "IGI": 148,
+         "IMP": 1242,
+         "IPI": 5,
+         "ISA": 6,
+         "ISM": 12,
+         "ISO": 505,
+         "ISS": 198,
+         "NAS": 56,
+         "RCA": 222,
+         "TAS": 148
+        }
+       },
+       "present": {
+        "evidence_code": 9331
+       },
+       "units": 9331,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 6,
+         "HDA": 388,
+         "IBA": 621,
+         "IC": 26,
+         "IDA": 540,
+         "IEA": 2505,
+         "IGC": 1,
+         "IGI": 2,
+         "IMP": 13,
+         "IPI": 17,
+         "ISA": 8,
+         "ISM": 3,
+         "ISO": 116,
+         "ISS": 47,
+         "NAS": 9,
+         "RCA": 11,
+         "TAS": 103
+        }
+       },
+       "present": {
+        "evidence_code": 4416
+       },
+       "units": 4416,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 19,
+         "HDA": 45,
+         "IBA": 1036,
+         "IC": 8,
+         "IDA": 437,
+         "IEA": 2580,
+         "IGC": 8,
+         "IGI": 11,
+         "IMP": 91,
+         "IPI": 533,
+         "ISA": 6,
+         "ISM": 43,
+         "ISO": 219,
+         "ISS": 146,
+         "NAS": 25,
+         "RCA": 22,
+         "TAS": 69
+        }
+       },
+       "present": {
+        "evidence_code": 5298
+       },
+       "units": 5298,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 16,
+         "HDA": 5,
+         "HEP": 24,
+         "HMP": 26,
+         "IBA": 1441,
+         "IC": 122,
+         "IDA": 550,
+         "IEA": 5994,
+         "IEP": 342,
+         "IGC": 5,
+         "IGI": 271,
+         "IMP": 1618,
+         "IPI": 6,
+         "ISA": 2,
+         "ISM": 24,
+         "ISO": 621,
+         "ISS": 220,
+         "NAS": 96,
+         "RCA": 208,
+         "TAS": 216
+        }
+       },
+       "present": {
+        "evidence_code": 11807
+       },
+       "units": 11807,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 16,
+         "HDA": 612,
+         "IBA": 901,
+         "IC": 30,
+         "IDA": 748,
+         "IEA": 3309,
+         "IGC": 1,
+         "IMP": 9,
+         "IPI": 20,
+         "ISA": 4,
+         "ISM": 6,
+         "ISO": 210,
+         "ISS": 84,
+         "NAS": 12,
+         "RCA": 7,
+         "TAS": 152
+        }
+       },
+       "present": {
+        "evidence_code": 6121
+       },
+       "units": 6121,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 21,
+         "HDA": 37,
+         "IBA": 1116,
+         "IC": 13,
+         "IDA": 413,
+         "IEA": 3019,
+         "IEP": 1,
+         "IGC": 1,
+         "IGI": 10,
+         "IMP": 54,
+         "IPI": 578,
+         "ISA": 5,
+         "ISM": 27,
+         "ISO": 232,
+         "ISS": 142,
+         "NAS": 25,
+         "RCA": 18,
+         "TAS": 88
+        }
+       },
+       "present": {
+        "evidence_code": 5800
+       },
+       "units": 5800,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 31,
+         "HDA": 6,
+         "HEP": 18,
+         "HGI": 1,
+         "HMP": 25,
+         "IBA": 1929,
+         "IC": 367,
+         "IDA": 948,
+         "IEA": 11748,
+         "IEP": 570,
+         "IGC": 6,
+         "IGI": 345,
+         "IMP": 2349,
+         "IPI": 8,
+         "ISA": 6,
+         "ISM": 13,
+         "ISO": 1275,
+         "ISS": 309,
+         "NAS": 139,
+         "RCA": 291,
+         "TAS": 380
+        }
+       },
+       "present": {
+        "evidence_code": 20764
+       },
+       "units": 20764,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 25,
+         "HDA": 809,
+         "IBA": 1237,
+         "IC": 99,
+         "IDA": 1208,
+         "IEA": 5653,
+         "IGC": 1,
+         "IMP": 16,
+         "IPI": 37,
+         "ISA": 2,
+         "ISM": 5,
+         "ISO": 431,
+         "ISS": 99,
+         "NAS": 29,
+         "RCA": 16,
+         "TAS": 227
+        }
+       },
+       "present": {
+        "evidence_code": 9894
+       },
+       "units": 9894,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {
+        "evidence_code": {
+         "EXP": 34,
+         "HDA": 62,
+         "IBA": 1419,
+         "IC": 18,
+         "IDA": 578,
+         "IEA": 5082,
+         "IGC": 1,
+         "IGI": 13,
+         "IMP": 75,
+         "IPI": 837,
+         "ISA": 6,
+         "ISM": 26,
+         "ISO": 375,
+         "ISS": 217,
+         "NAS": 52,
+         "RCA": 22,
+         "TAS": 116
+        }
+       },
+       "present": {
+        "evidence_code": 8933
+       },
+       "units": 8933,
+       "values": {}
+      }
+     }
+    }
+   }
+  },
+  {
+   "field": "ref_annotation_density",
+   "stand_in": {
+    "alpha": 4.7483380816714154e-05,
+    "checks": 1053,
+    "flags": {
+     "ref_annotation_density|numeric|NK:BPO": {
+      "bound": 0.024216,
+      "d_read": 0.043542,
+      "d_ref": 0.01839,
+      "excess": 0.025152,
+      "n_pool": 39297,
+      "n_read": 11807
+     },
+     "ref_annotation_density|numeric|NK:CCO": {
+      "bound": 0.0338,
+      "d_read": 0.078749,
+      "d_ref": 0.034097,
+      "excess": 0.044651,
+      "n_pool": 19529,
+      "n_read": 6121
+     }
+    },
+    "unstable": []
+   },
+   "strata": [
+    "NK:MFO",
+    "NK:BPO",
+    "NK:CCO"
+   ],
+   "table": {
+    "description": "the typed feature columns of predict_go_terms on the toy recipe arm",
+    "fields": {
+     "ref_annotation_density": {
+      "excluded": null,
+      "presence": true,
+      "values": "numeric"
+     }
+    },
+    "input": "contract_features:toy-recipe-raw.ref_annotation_density",
+    "keyed_by": "t0_category",
+    "unit": "candidate row",
+    "windows": {
+     "160-194": {
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 14422
+       },
+       "units": 14422,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 328],
+         [2.0, 379],
+         [3.0, 558],
+         [4.0, 658],
+         [5.0, 788],
+         [6.0, 735],
+         [7.0, 730],
+         [8.0, 730],
+         [9.0, 675],
+         [10.0, 639],
+         [11.0, 527],
+         [12.0, 469],
+         [13.0, 502],
+         [14.0, 422],
+         [15.0, 451],
+         [16.0, 434],
+         [17.0, 308],
+         [18.0, 239],
+         [19.0, 351],
+         [20.0, 285],
+         [21.0, 222],
+         [22.0, 112],
+         [23.0, 280],
+         [24.0, 100],
+         [25.0, 195],
+         [26.0, 149],
+         [27.0, 111],
+         [28.0, 85],
+         [29.0, 106],
+         [30.0, 125],
+         [31.0, 156],
+         [32.0, 75],
+         [33.0, 95],
+         [34.0, 74],
+         [35.0, 60],
+         [36.0, 106],
+         [37.0, 80],
+         [38.0, 19],
+         [39.0, 108],
+         [40.0, 14],
+         [41.0, 11],
+         [42.0, 111],
+         [43.0, 77],
+         [44.0, 43],
+         [45.0, 105],
+         [46.0, 86],
+         [47.0, 30],
+         [48.0, 22],
+         [49.0, 60],
+         [50.0, 7],
+         [51.0, 93],
+         [52.0, 100],
+         [53.0, 13],
+         [54.0, 47],
+         [55.0, 4],
+         [56.0, 36],
+         [57.0, 62],
+         [58.0, 20],
+         [59.0, 19],
+         [60.0, 8],
+         [61.0, 43],
+         [62.0, 33],
+         [63.0, 2],
+         [65.0, 11],
+         [66.0, 72],
+         [67.0, 33],
+         [70.0, 1],
+         [71.0, 10],
+         [73.0, 50],
+         [74.0, 16],
+         [76.0, 11],
+         [77.0, 54],
+         [78.0, 6],
+         [81.0, 1],
+         [83.0, 10],
+         [84.0, 17],
+         [86.0, 9],
+         [87.0, 22],
+         [93.0, 30],
+         [94.0, 53],
+         [99.0, 5],
+         [104.0, 13],
+         [105.0, 37],
+         [106.0, 5],
+         [113.0, 14],
+         [116.0, 6],
+         [117.0, 188],
+         [120.0, 63],
+         [123.0, 50],
+         [133.0, 8],
+         [134.0, 5],
+         [144.0, 30],
+         [147.0, 12],
+         [414.0, 68]
+        ]
+       }
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 6632
+       },
+       "units": 6632,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 198],
+         [2.0, 306],
+         [3.0, 391],
+         [4.0, 441],
+         [5.0, 420],
+         [6.0, 424],
+         [7.0, 450],
+         [8.0, 370],
+         [9.0, 329],
+         [10.0, 252],
+         [11.0, 279],
+         [12.0, 223],
+         [13.0, 270],
+         [14.0, 173],
+         [15.0, 204],
+         [16.0, 185],
+         [17.0, 112],
+         [18.0, 159],
+         [19.0, 117],
+         [20.0, 112],
+         [21.0, 73],
+         [22.0, 61],
+         [23.0, 87],
+         [24.0, 68],
+         [25.0, 103],
+         [26.0, 58],
+         [27.0, 50],
+         [28.0, 47],
+         [29.0, 37],
+         [30.0, 33],
+         [31.0, 53],
+         [32.0, 12],
+         [33.0, 36],
+         [34.0, 36],
+         [35.0, 9],
+         [36.0, 22],
+         [37.0, 10],
+         [38.0, 13],
+         [39.0, 33],
+         [40.0, 8],
+         [41.0, 5],
+         [42.0, 19],
+         [43.0, 23],
+         [44.0, 1],
+         [45.0, 12],
+         [46.0, 7],
+         [47.0, 7],
+         [48.0, 6],
+         [49.0, 30],
+         [50.0, 6],
+         [51.0, 2],
+         [52.0, 29],
+         [54.0, 5],
+         [55.0, 13],
+         [56.0, 2],
+         [57.0, 16],
+         [58.0, 4],
+         [59.0, 10],
+         [61.0, 9],
+         [62.0, 5],
+         [65.0, 1],
+         [66.0, 7],
+         [67.0, 5],
+         [69.0, 24],
+         [71.0, 1],
+         [74.0, 20],
+         [76.0, 1],
+         [77.0, 6],
+         [78.0, 1],
+         [83.0, 8],
+         [84.0, 10],
+         [87.0, 1],
+         [93.0, 12],
+         [94.0, 5],
+         [99.0, 5],
+         [104.0, 12],
+         [113.0, 2],
+         [116.0, 1],
+         [117.0, 9],
+         [120.0, 2],
+         [123.0, 10],
+         [133.0, 3],
+         [134.0, 2],
+         [144.0, 4],
+         [414.0, 5]
+        ]
+       }
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 6803
+       },
+       "units": 6803,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 152],
+         [2.0, 207],
+         [3.0, 347],
+         [4.0, 373],
+         [5.0, 397],
+         [6.0, 400],
+         [7.0, 445],
+         [8.0, 364],
+         [9.0, 346],
+         [10.0, 276],
+         [11.0, 283],
+         [12.0, 216],
+         [13.0, 300],
+         [14.0, 219],
+         [15.0, 209],
+         [16.0, 194],
+         [17.0, 93],
+         [18.0, 111],
+         [19.0, 174],
+         [20.0, 148],
+         [21.0, 84],
+         [22.0, 75],
+         [23.0, 106],
+         [24.0, 46],
+         [25.0, 75],
+         [26.0, 59],
+         [27.0, 59],
+         [28.0, 42],
+         [29.0, 67],
+         [30.0, 49],
+         [31.0, 61],
+         [32.0, 38],
+         [33.0, 38],
+         [34.0, 42],
+         [35.0, 6],
+         [36.0, 43],
+         [37.0, 15],
+         [38.0, 19],
+         [39.0, 26],
+         [40.0, 23],
+         [41.0, 5],
+         [42.0, 18],
+         [43.0, 50],
+         [44.0, 7],
+         [45.0, 24],
+         [46.0, 4],
+         [47.0, 21],
+         [48.0, 16],
+         [49.0, 46],
+         [50.0, 10],
+         [51.0, 20],
+         [52.0, 46],
+         [53.0, 4],
+         [54.0, 19],
+         [55.0, 7],
+         [56.0, 2],
+         [57.0, 14],
+         [58.0, 3],
+         [59.0, 9],
+         [60.0, 3],
+         [61.0, 6],
+         [62.0, 9],
+         [65.0, 1],
+         [66.0, 7],
+         [67.0, 10],
+         [69.0, 6],
+         [70.0, 4],
+         [71.0, 68],
+         [73.0, 8],
+         [74.0, 9],
+         [75.0, 1],
+         [76.0, 7],
+         [77.0, 3],
+         [78.0, 2],
+         [81.0, 2],
+         [82.0, 1],
+         [83.0, 2],
+         [84.0, 9],
+         [87.0, 5],
+         [93.0, 2],
+         [94.0, 8],
+         [99.0, 3],
+         [104.0, 7],
+         [105.0, 8],
+         [106.0, 2],
+         [116.0, 1],
+         [117.0, 17],
+         [123.0, 12],
+         [126.0, 1],
+         [133.0, 1],
+         [144.0, 5],
+         [147.0, 8],
+         [158.0, 12],
+         [414.0, 1]
+        ]
+       }
+      }
+     },
+     "177-205": {
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 14424
+       },
+       "units": 14424,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 276],
+         [2.0, 411],
+         [3.0, 580],
+         [4.0, 644],
+         [5.0, 727],
+         [6.0, 726],
+         [7.0, 637],
+         [8.0, 715],
+         [9.0, 686],
+         [10.0, 644],
+         [11.0, 637],
+         [12.0, 532],
+         [13.0, 446],
+         [14.0, 392],
+         [15.0, 423],
+         [16.0, 368],
+         [17.0, 327],
+         [18.0, 249],
+         [19.0, 365],
+         [20.0, 245],
+         [21.0, 207],
+         [22.0, 174],
+         [23.0, 131],
+         [24.0, 195],
+         [25.0, 124],
+         [26.0, 115],
+         [27.0, 180],
+         [28.0, 129],
+         [29.0, 80],
+         [30.0, 130],
+         [31.0, 106],
+         [32.0, 118],
+         [33.0, 109],
+         [34.0, 101],
+         [35.0, 107],
+         [36.0, 152],
+         [37.0, 80],
+         [38.0, 141],
+         [39.0, 22],
+         [40.0, 142],
+         [41.0, 10],
+         [42.0, 71],
+         [43.0, 52],
+         [44.0, 44],
+         [45.0, 18],
+         [46.0, 75],
+         [47.0, 17],
+         [48.0, 41],
+         [49.0, 10],
+         [50.0, 7],
+         [51.0, 1],
+         [52.0, 111],
+         [53.0, 44],
+         [54.0, 35],
+         [55.0, 3],
+         [56.0, 36],
+         [57.0, 85],
+         [58.0, 79],
+         [59.0, 59],
+         [61.0, 20],
+         [62.0, 25],
+         [63.0, 1],
+         [64.0, 92],
+         [65.0, 9],
+         [66.0, 157],
+         [67.0, 51],
+         [68.0, 20],
+         [70.0, 2],
+         [71.0, 12],
+         [72.0, 16],
+         [75.0, 52],
+         [77.0, 27],
+         [79.0, 2],
+         [81.0, 5],
+         [82.0, 60],
+         [84.0, 10],
+         [85.0, 12],
+         [86.0, 4],
+         [89.0, 66],
+         [90.0, 15],
+         [92.0, 32],
+         [96.0, 1],
+         [97.0, 3],
+         [98.0, 33],
+         [102.0, 9],
+         [103.0, 3],
+         [104.0, 30],
+         [105.0, 4],
+         [111.0, 2],
+         [112.0, 5],
+         [115.0, 1],
+         [116.0, 3],
+         [120.0, 38],
+         [121.0, 12],
+         [125.0, 9],
+         [128.0, 1],
+         [129.0, 44],
+         [139.0, 1],
+         [143.0, 24],
+         [148.0, 1],
+         [151.0, 34],
+         [154.0, 2],
+         [159.0, 41],
+         [168.0, 6],
+         [173.0, 10],
+         [224.0, 3],
+         [531.0, 43]
+        ]
+       }
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 7328
+       },
+       "units": 7328,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 207],
+         [2.0, 282],
+         [3.0, 462],
+         [4.0, 436],
+         [5.0, 456],
+         [6.0, 442],
+         [7.0, 437],
+         [8.0, 410],
+         [9.0, 391],
+         [10.0, 349],
+         [11.0, 290],
+         [12.0, 283],
+         [13.0, 241],
+         [14.0, 207],
+         [15.0, 211],
+         [16.0, 153],
+         [17.0, 211],
+         [18.0, 111],
+         [19.0, 187],
+         [20.0, 102],
+         [21.0, 129],
+         [22.0, 75],
+         [23.0, 65],
+         [24.0, 69],
+         [25.0, 60],
+         [26.0, 60],
+         [27.0, 63],
+         [28.0, 32],
+         [29.0, 31],
+         [30.0, 35],
+         [31.0, 24],
+         [32.0, 65],
+         [33.0, 31],
+         [34.0, 15],
+         [35.0, 27],
+         [36.0, 53],
+         [37.0, 39],
+         [38.0, 46],
+         [39.0, 9],
+         [40.0, 29],
+         [41.0, 9],
+         [42.0, 43],
+         [43.0, 28],
+         [44.0, 15],
+         [45.0, 8],
+         [46.0, 18],
+         [47.0, 9],
+         [48.0, 6],
+         [50.0, 2],
+         [52.0, 43],
+         [53.0, 23],
+         [54.0, 13],
+         [56.0, 3],
+         [57.0, 32],
+         [58.0, 7],
+         [59.0, 38],
+         [61.0, 3],
+         [62.0, 6],
+         [63.0, 5],
+         [64.0, 8],
+         [65.0, 8],
+         [66.0, 11],
+         [67.0, 1],
+         [68.0, 1],
+         [69.0, 8],
+         [70.0, 4],
+         [71.0, 1],
+         [72.0, 4],
+         [75.0, 5],
+         [77.0, 2],
+         [79.0, 1],
+         [81.0, 2],
+         [82.0, 7],
+         [84.0, 5],
+         [86.0, 1],
+         [89.0, 5],
+         [90.0, 11],
+         [93.0, 1],
+         [98.0, 14],
+         [100.0, 1],
+         [103.0, 2],
+         [111.0, 2],
+         [112.0, 2],
+         [115.0, 1],
+         [116.0, 3],
+         [120.0, 12],
+         [128.0, 2],
+         [129.0, 17],
+         [143.0, 4],
+         [151.0, 15],
+         [159.0, 14],
+         [164.0, 1],
+         [168.0, 6],
+         [531.0, 10]
+        ]
+       }
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 7182
+       },
+       "units": 7182,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 152],
+         [2.0, 265],
+         [3.0, 366],
+         [4.0, 442],
+         [5.0, 465],
+         [6.0, 422],
+         [7.0, 443],
+         [8.0, 401],
+         [9.0, 308],
+         [10.0, 331],
+         [11.0, 310],
+         [12.0, 252],
+         [13.0, 235],
+         [14.0, 239],
+         [15.0, 189],
+         [16.0, 187],
+         [17.0, 180],
+         [18.0, 117],
+         [19.0, 135],
+         [20.0, 154],
+         [21.0, 100],
+         [22.0, 80],
+         [23.0, 80],
+         [24.0, 70],
+         [25.0, 59],
+         [26.0, 54],
+         [27.0, 79],
+         [28.0, 52],
+         [29.0, 33],
+         [30.0, 61],
+         [31.0, 27],
+         [32.0, 70],
+         [33.0, 27],
+         [34.0, 26],
+         [35.0, 49],
+         [36.0, 58],
+         [37.0, 31],
+         [38.0, 46],
+         [39.0, 11],
+         [40.0, 31],
+         [41.0, 9],
+         [42.0, 26],
+         [43.0, 26],
+         [44.0, 26],
+         [45.0, 7],
+         [46.0, 22],
+         [47.0, 24],
+         [48.0, 3],
+         [49.0, 1],
+         [50.0, 1],
+         [52.0, 43],
+         [53.0, 19],
+         [54.0, 11],
+         [55.0, 7],
+         [56.0, 16],
+         [57.0, 17],
+         [58.0, 23],
+         [59.0, 14],
+         [60.0, 9],
+         [61.0, 9],
+         [62.0, 12],
+         [63.0, 1],
+         [64.0, 27],
+         [65.0, 5],
+         [66.0, 5],
+         [67.0, 9],
+         [71.0, 9],
+         [72.0, 6],
+         [74.0, 1],
+         [77.0, 12],
+         [79.0, 6],
+         [80.0, 2],
+         [82.0, 14],
+         [84.0, 3],
+         [85.0, 3],
+         [86.0, 2],
+         [87.0, 4],
+         [89.0, 9],
+         [90.0, 9],
+         [92.0, 2],
+         [93.0, 1],
+         [95.0, 1],
+         [97.0, 1],
+         [98.0, 6],
+         [100.0, 1],
+         [102.0, 3],
+         [105.0, 1],
+         [111.0, 1],
+         [114.0, 1],
+         [116.0, 1],
+         [120.0, 5],
+         [123.0, 2],
+         [129.0, 22],
+         [130.0, 1],
+         [138.0, 1],
+         [139.0, 2],
+         [151.0, 10],
+         [154.0, 2],
+         [159.0, 8],
+         [160.0, 8],
+         [164.0, 6],
+         [180.0, 4],
+         [224.0, 1],
+         [531.0, 1],
+         [584.0, 1]
+        ]
+       }
+      }
+     },
+     "194-211": {
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 10451
+       },
+       "units": 10451,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 179],
+         [2.0, 305],
+         [3.0, 353],
+         [4.0, 482],
+         [5.0, 585],
+         [6.0, 522],
+         [7.0, 566],
+         [8.0, 515],
+         [9.0, 478],
+         [10.0, 387],
+         [11.0, 386],
+         [12.0, 383],
+         [13.0, 331],
+         [14.0, 349],
+         [15.0, 304],
+         [16.0, 230],
+         [17.0, 284],
+         [18.0, 179],
+         [19.0, 160],
+         [20.0, 226],
+         [21.0, 147],
+         [22.0, 208],
+         [23.0, 140],
+         [24.0, 106],
+         [25.0, 112],
+         [26.0, 133],
+         [27.0, 149],
+         [28.0, 75],
+         [29.0, 56],
+         [30.0, 111],
+         [31.0, 57],
+         [32.0, 92],
+         [33.0, 102],
+         [34.0, 75],
+         [35.0, 80],
+         [36.0, 75],
+         [37.0, 66],
+         [38.0, 63],
+         [39.0, 24],
+         [40.0, 99],
+         [41.0, 72],
+         [42.0, 59],
+         [43.0, 1],
+         [44.0, 44],
+         [45.0, 58],
+         [46.0, 13],
+         [47.0, 11],
+         [48.0, 28],
+         [49.0, 45],
+         [50.0, 20],
+         [51.0, 73],
+         [52.0, 14],
+         [53.0, 73],
+         [54.0, 12],
+         [55.0, 7],
+         [56.0, 66],
+         [57.0, 52],
+         [58.0, 5],
+         [59.0, 22],
+         [60.0, 2],
+         [61.0, 52],
+         [62.0, 34],
+         [63.0, 1],
+         [64.0, 17],
+         [65.0, 17],
+         [66.0, 6],
+         [67.0, 10],
+         [69.0, 16],
+         [70.0, 9],
+         [71.0, 7],
+         [72.0, 5],
+         [74.0, 3],
+         [78.0, 23],
+         [81.0, 33],
+         [82.0, 50],
+         [84.0, 3],
+         [86.0, 4],
+         [88.0, 1],
+         [89.0, 57],
+         [91.0, 60],
+         [106.0, 5],
+         [108.0, 26],
+         [110.0, 38],
+         [122.0, 16],
+         [126.0, 7],
+         [132.0, 10],
+         [133.0, 20],
+         [141.0, 33],
+         [161.0, 2],
+         [186.0, 21],
+         [236.0, 14]
+        ]
+       }
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 5569
+       },
+       "units": 5569,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 151],
+         [2.0, 214],
+         [3.0, 306],
+         [4.0, 360],
+         [5.0, 338],
+         [6.0, 317],
+         [7.0, 359],
+         [8.0, 292],
+         [9.0, 258],
+         [10.0, 227],
+         [11.0, 197],
+         [12.0, 236],
+         [13.0, 161],
+         [14.0, 225],
+         [15.0, 243],
+         [16.0, 109],
+         [17.0, 110],
+         [18.0, 90],
+         [19.0, 112],
+         [20.0, 71],
+         [21.0, 87],
+         [22.0, 114],
+         [23.0, 72],
+         [24.0, 33],
+         [25.0, 63],
+         [26.0, 27],
+         [27.0, 41],
+         [28.0, 47],
+         [29.0, 29],
+         [30.0, 58],
+         [31.0, 36],
+         [32.0, 27],
+         [33.0, 44],
+         [34.0, 16],
+         [35.0, 31],
+         [36.0, 9],
+         [37.0, 22],
+         [38.0, 16],
+         [39.0, 4],
+         [40.0, 21],
+         [41.0, 21],
+         [42.0, 8],
+         [43.0, 2],
+         [44.0, 8],
+         [45.0, 19],
+         [46.0, 4],
+         [47.0, 8],
+         [48.0, 23],
+         [49.0, 18],
+         [50.0, 16],
+         [51.0, 25],
+         [52.0, 11],
+         [53.0, 12],
+         [54.0, 12],
+         [55.0, 1],
+         [56.0, 12],
+         [57.0, 14],
+         [59.0, 13],
+         [61.0, 2],
+         [62.0, 15],
+         [63.0, 1],
+         [64.0, 7],
+         [65.0, 4],
+         [66.0, 1],
+         [67.0, 4],
+         [68.0, 3],
+         [69.0, 9],
+         [70.0, 3],
+         [71.0, 3],
+         [72.0, 10],
+         [73.0, 1],
+         [74.0, 1],
+         [76.0, 6],
+         [82.0, 7],
+         [84.0, 2],
+         [86.0, 1],
+         [89.0, 17],
+         [91.0, 4],
+         [98.0, 7],
+         [106.0, 14],
+         [108.0, 4],
+         [122.0, 7],
+         [126.0, 9],
+         [132.0, 11],
+         [141.0, 7],
+         [161.0, 1],
+         [172.0, 2],
+         [236.0, 6]
+        ]
+       }
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 5512
+       },
+       "units": 5512,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 118],
+         [2.0, 205],
+         [3.0, 248],
+         [4.0, 305],
+         [5.0, 383],
+         [6.0, 327],
+         [7.0, 346],
+         [8.0, 301],
+         [9.0, 258],
+         [10.0, 222],
+         [11.0, 201],
+         [12.0, 215],
+         [13.0, 168],
+         [14.0, 175],
+         [15.0, 153],
+         [16.0, 109],
+         [17.0, 119],
+         [18.0, 117],
+         [19.0, 95],
+         [20.0, 86],
+         [21.0, 90],
+         [22.0, 86],
+         [23.0, 51],
+         [24.0, 48],
+         [25.0, 48],
+         [26.0, 47],
+         [27.0, 105],
+         [28.0, 38],
+         [29.0, 32],
+         [30.0, 35],
+         [31.0, 35],
+         [32.0, 43],
+         [33.0, 33],
+         [34.0, 23],
+         [35.0, 27],
+         [36.0, 29],
+         [37.0, 25],
+         [38.0, 21],
+         [39.0, 21],
+         [40.0, 40],
+         [41.0, 24],
+         [42.0, 25],
+         [43.0, 10],
+         [44.0, 5],
+         [45.0, 31],
+         [46.0, 3],
+         [47.0, 7],
+         [48.0, 7],
+         [49.0, 27],
+         [50.0, 3],
+         [51.0, 26],
+         [52.0, 16],
+         [53.0, 17],
+         [54.0, 24],
+         [55.0, 6],
+         [56.0, 10],
+         [57.0, 5],
+         [59.0, 14],
+         [60.0, 1],
+         [61.0, 18],
+         [62.0, 20],
+         [63.0, 5],
+         [64.0, 17],
+         [66.0, 23],
+         [67.0, 10],
+         [69.0, 1],
+         [70.0, 9],
+         [71.0, 4],
+         [72.0, 1],
+         [73.0, 1],
+         [74.0, 1],
+         [82.0, 19],
+         [84.0, 2],
+         [85.0, 1],
+         [86.0, 2],
+         [89.0, 15],
+         [91.0, 1],
+         [93.0, 1],
+         [94.0, 1],
+         [98.0, 12],
+         [104.0, 5],
+         [106.0, 3],
+         [108.0, 2],
+         [110.0, 14],
+         [112.0, 5],
+         [122.0, 9],
+         [126.0, 2],
+         [127.0, 1],
+         [129.0, 1],
+         [132.0, 2],
+         [141.0, 6],
+         [144.0, 1],
+         [161.0, 5],
+         [236.0, 3]
+        ]
+       }
+      }
+     },
+     "211-227": {
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 11807
+       },
+       "units": 11807,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 204],
+         [2.0, 325],
+         [3.0, 488],
+         [4.0, 550],
+         [5.0, 580],
+         [6.0, 589],
+         [7.0, 553],
+         [8.0, 600],
+         [9.0, 458],
+         [10.0, 428],
+         [11.0, 378],
+         [12.0, 368],
+         [13.0, 409],
+         [14.0, 353],
+         [15.0, 252],
+         [16.0, 276],
+         [17.0, 240],
+         [18.0, 277],
+         [19.0, 200],
+         [20.0, 203],
+         [21.0, 270],
+         [22.0, 204],
+         [23.0, 196],
+         [24.0, 302],
+         [25.0, 175],
+         [26.0, 130],
+         [27.0, 78],
+         [28.0, 33],
+         [29.0, 117],
+         [30.0, 96],
+         [31.0, 60],
+         [32.0, 66],
+         [33.0, 41],
+         [34.0, 111],
+         [35.0, 126],
+         [36.0, 103],
+         [37.0, 45],
+         [38.0, 71],
+         [39.0, 89],
+         [40.0, 86],
+         [41.0, 69],
+         [42.0, 3],
+         [43.0, 84],
+         [44.0, 40],
+         [45.0, 42],
+         [46.0, 57],
+         [47.0, 30],
+         [48.0, 64],
+         [49.0, 34],
+         [50.0, 16],
+         [51.0, 70],
+         [52.0, 44],
+         [53.0, 4],
+         [54.0, 2],
+         [55.0, 15],
+         [56.0, 4],
+         [57.0, 18],
+         [58.0, 24],
+         [59.0, 20],
+         [61.0, 93],
+         [62.0, 36],
+         [63.0, 25],
+         [64.0, 16],
+         [65.0, 14],
+         [67.0, 8],
+         [69.0, 17],
+         [70.0, 8],
+         [72.0, 47],
+         [74.0, 62],
+         [75.0, 12],
+         [76.0, 1],
+         [77.0, 44],
+         [78.0, 28],
+         [80.0, 2],
+         [83.0, 1],
+         [84.0, 1],
+         [86.0, 6],
+         [88.0, 4],
+         [89.0, 1],
+         [90.0, 7],
+         [91.0, 3],
+         [92.0, 1],
+         [93.0, 51],
+         [94.0, 16],
+         [95.0, 40],
+         [96.0, 1],
+         [101.0, 4],
+         [102.0, 5],
+         [104.0, 72],
+         [106.0, 12],
+         [111.0, 3],
+         [113.0, 24],
+         [116.0, 49],
+         [121.0, 45],
+         [123.0, 10],
+         [126.0, 2],
+         [128.0, 13],
+         [133.0, 58],
+         [146.0, 43],
+         [150.0, 4],
+         [164.0, 8],
+         [165.0, 3],
+         [191.0, 2],
+         [215.0, 13],
+         [230.0, 6],
+         [267.0, 54],
+         [275.0, 13],
+         [322.0, 49]
+        ]
+       }
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 6121
+       },
+       "units": 6121,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 148],
+         [2.0, 238],
+         [3.0, 356],
+         [4.0, 360],
+         [5.0, 329],
+         [6.0, 354],
+         [7.0, 321],
+         [8.0, 313],
+         [9.0, 230],
+         [10.0, 249],
+         [11.0, 235],
+         [12.0, 239],
+         [13.0, 181],
+         [14.0, 186],
+         [15.0, 153],
+         [16.0, 119],
+         [17.0, 119],
+         [18.0, 92],
+         [19.0, 122],
+         [20.0, 82],
+         [21.0, 138],
+         [22.0, 96],
+         [23.0, 99],
+         [24.0, 124],
+         [25.0, 73],
+         [26.0, 30],
+         [27.0, 42],
+         [28.0, 68],
+         [29.0, 55],
+         [30.0, 65],
+         [31.0, 42],
+         [32.0, 26],
+         [33.0, 23],
+         [34.0, 44],
+         [35.0, 51],
+         [36.0, 32],
+         [37.0, 21],
+         [38.0, 18],
+         [39.0, 22],
+         [40.0, 33],
+         [41.0, 33],
+         [42.0, 16],
+         [43.0, 31],
+         [44.0, 18],
+         [45.0, 8],
+         [46.0, 25],
+         [47.0, 9],
+         [48.0, 13],
+         [49.0, 16],
+         [50.0, 14],
+         [51.0, 22],
+         [52.0, 4],
+         [53.0, 5],
+         [54.0, 5],
+         [55.0, 9],
+         [57.0, 23],
+         [58.0, 12],
+         [59.0, 8],
+         [61.0, 8],
+         [62.0, 5],
+         [64.0, 3],
+         [65.0, 20],
+         [69.0, 1],
+         [70.0, 1],
+         [71.0, 3],
+         [72.0, 16],
+         [74.0, 2],
+         [75.0, 13],
+         [76.0, 1],
+         [77.0, 20],
+         [81.0, 1],
+         [82.0, 6],
+         [84.0, 5],
+         [85.0, 3],
+         [86.0, 2],
+         [88.0, 8],
+         [90.0, 7],
+         [91.0, 8],
+         [92.0, 1],
+         [93.0, 3],
+         [94.0, 7],
+         [95.0, 6],
+         [102.0, 5],
+         [104.0, 3],
+         [106.0, 14],
+         [111.0, 3],
+         [113.0, 15],
+         [116.0, 11],
+         [122.0, 7],
+         [123.0, 8],
+         [126.0, 3],
+         [133.0, 7],
+         [150.0, 1],
+         [164.0, 13],
+         [215.0, 5],
+         [228.0, 1],
+         [230.0, 9],
+         [267.0, 40],
+         [275.0, 17],
+         [322.0, 10]
+        ]
+       }
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "ref_annotation_density": 5800
+       },
+       "units": 5800,
+       "values": {
+        "ref_annotation_density": [
+         [1.0, 117],
+         [2.0, 170],
+         [3.0, 257],
+         [4.0, 318],
+         [5.0, 321],
+         [6.0, 306],
+         [7.0, 281],
+         [8.0, 338],
+         [9.0, 242],
+         [10.0, 259],
+         [11.0, 224],
+         [12.0, 252],
+         [13.0, 215],
+         [14.0, 198],
+         [15.0, 132],
+         [16.0, 132],
+         [17.0, 128],
+         [18.0, 123],
+         [19.0, 145],
+         [20.0, 102],
+         [21.0, 124],
+         [22.0, 121],
+         [23.0, 82],
+         [24.0, 118],
+         [25.0, 68],
+         [26.0, 29],
+         [27.0, 31],
+         [28.0, 38],
+         [29.0, 37],
+         [30.0, 56],
+         [31.0, 31],
+         [32.0, 32],
+         [33.0, 26],
+         [34.0, 39],
+         [35.0, 43],
+         [36.0, 50],
+         [37.0, 18],
+         [38.0, 16],
+         [39.0, 34],
+         [40.0, 19],
+         [41.0, 13],
+         [42.0, 19],
+         [43.0, 27],
+         [44.0, 10],
+         [45.0, 10],
+         [46.0, 28],
+         [47.0, 16],
+         [48.0, 20],
+         [49.0, 17],
+         [50.0, 11],
+         [51.0, 29],
+         [52.0, 12],
+         [53.0, 1],
+         [54.0, 1],
+         [55.0, 7],
+         [56.0, 2],
+         [57.0, 10],
+         [59.0, 8],
+         [60.0, 1],
+         [61.0, 13],
+         [62.0, 13],
+         [64.0, 4],
+         [65.0, 12],
+         [66.0, 1],
+         [68.0, 1],
+         [69.0, 2],
+         [70.0, 7],
+         [72.0, 11],
+         [74.0, 7],
+         [75.0, 1],
+         [76.0, 2],
+         [77.0, 11],
+         [78.0, 1],
+         [83.0, 1],
+         [88.0, 2],
+         [90.0, 1],
+         [91.0, 5],
+         [93.0, 18],
+         [94.0, 12],
+         [95.0, 8],
+         [96.0, 1],
+         [98.0, 1],
+         [102.0, 1],
+         [103.0, 3],
+         [104.0, 23],
+         [106.0, 4],
+         [110.0, 1],
+         [111.0, 1],
+         [113.0, 7],
+         [116.0, 1],
+         [117.0, 2],
+         [121.0, 6],
+         [123.0, 4],
+         [126.0, 3],
+         [133.0, 6],
+         [134.0, 25],
+         [146.0, 3],
+         [150.0, 1],
+         [164.0, 11],
+         [215.0, 3],
+         [229.0, 3],
+         [230.0, 10],
+         [267.0, 14],
+         [275.0, 6],
+         [322.0, 13]
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ ],
+ "fitting_windows": [
+  "160-194",
+  "177-205",
+  "194-211"
+ ],
+ "read_window": "211-227",
+ "sources": {
+  "exports_sha256": {
+   "feature_rows.csv": "b44ce223885fd370a3c737a6c9be00292ba0e230482a87d8fa39783bffceb5eb",
+   "onto_aliases.csv": "a09aae96aa1a8a91f52e2a8a5da3f690e6aa8c29677230bbfc10268240edfa16",
+   "onto_edges.csv": "a5ea047afe8ffafe71bf8cb974def9a2a883242aa8bddd191b1a5c3612181e3d",
+   "onto_terms.csv": "5c003589bfbf8b80674606861ebdf472f4ed1a32bea01264faac175695558af9",
+   "t0rows.csv": "c70841ad777e8a8c30df5d514a1f09464d274a1d869e0271bd85b7a737120c4f",
+   "targets.csv": "c8205e00d812a8e3468e64d634e711cf93abc0c04adce055823e51b5587717fe"
+  },
+  "generator_sha256": "61a66b1e29ca228865bb8498c7554f95b6816a28ccd1b4cba005a4b95fb50cdf",
+  "stand_in_script_sha256": "030c926b89c54681b6223106f11f97d64557d42e724142d2a79e3b7a191bc7d5",
+  "stand_in_tables_sha256": "fd7d31d8344239635935aadda3ff07ed22f608167b104ecbadffee64e5331aaa"
+ },
+ "tables": [
+  {
+   "stand_in": {
+    "alpha": 0.0007936507936507937,
+    "checks": 63,
+    "flags": {
+     "channel:phylogenetic|presence|NK:BPO": {
+      "bound": 0.090118,
+      "gap": 0.123519,
+      "n_read": 629,
+      "p_read": 0.410175,
+      "side": "above"
+     },
+     "channel:phylogenetic|presence|NK:CCO": {
+      "bound": 0.092705,
+      "gap": 0.123323,
+      "n_read": 629,
+      "p_read": 0.461049,
+      "side": "above"
+     },
+     "channel:phylogenetic|presence|PK:BPO": {
+      "bound": 0.073649,
+      "gap": 0.113035,
+      "n_read": 978,
+      "p_read": 0.661554,
+      "side": "above"
+     },
+     "channel:phylogenetic|presence|PK:CCO": {
+      "bound": 0.071822,
+      "gap": 0.092739,
+      "n_read": 996,
+      "p_read": 0.684739,
+      "side": "above"
+     },
+     "channel:phylogenetic|presence|PK:MFO": {
+      "bound": 0.076605,
+      "gap": 0.081748,
+      "n_read": 962,
+      "p_read": 0.614345,
+      "side": "above"
+     }
+    },
+    "unstable": [
+     "channel:curated|presence|NK:BPO",
+     "channel:curated|presence|NK:CCO",
+     "channel:curated|presence|PK:MFO",
+     "channel:no_data|presence|NK:BPO",
+     "channel:no_data|presence|NK:MFO",
+     "channel:phylogenetic|presence|LK:BPO",
+     "channel:phylogenetic|presence|LK:CCO",
+     "channel:phylogenetic|presence|LK:MFO",
+     "channel:phylogenetic|presence|NK:BPO",
+     "channel:phylogenetic|presence|NK:CCO",
+     "channel:phylogenetic|presence|NK:MFO",
+     "channel:phylogenetic|presence|PK:BPO",
+     "channel:phylogenetic|presence|PK:CCO",
+     "channel:phylogenetic|presence|PK:MFO",
+     "channel:reviewed_field_electronic|presence|PK:BPO"
+    ]
+   },
+   "table": {
+    "description": "the target's own positive non-experimental rows in the window's opening set",
+    "fields": {
+     "any_channel": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:curated": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:no_data": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:orthology_electronic": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:phylogenetic": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:reviewed_field_electronic": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     },
+     "channel:signature_electronic": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     }
+    },
+    "input": "own_nonexperimental_annotations",
+    "keyed_by": "t0_category",
+    "unit": "target x aspect",
+    "windows": {
+     "160-194": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 415,
+        "channel:curated": 120,
+        "channel:no_data": 45,
+        "channel:orthology_electronic": 69,
+        "channel:phylogenetic": 150,
+        "channel:reviewed_field_electronic": 254,
+        "channel:signature_electronic": 266
+       },
+       "units": 474,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 398,
+        "channel:curated": 115,
+        "channel:no_data": 25,
+        "channel:orthology_electronic": 69,
+        "channel:phylogenetic": 111,
+        "channel:reviewed_field_electronic": 343,
+        "channel:signature_electronic": 156
+       },
+       "units": 468,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 497,
+        "channel:curated": 163,
+        "channel:no_data": 87,
+        "channel:orthology_electronic": 45,
+        "channel:phylogenetic": 183,
+        "channel:reviewed_field_electronic": 302,
+        "channel:signature_electronic": 352
+       },
+       "units": 569,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 553,
+        "channel:curated": 89,
+        "channel:no_data": 91,
+        "channel:orthology_electronic": 67,
+        "channel:phylogenetic": 111,
+        "channel:reviewed_field_electronic": 358,
+        "channel:signature_electronic": 337
+       },
+       "units": 660,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 544,
+        "channel:curated": 105,
+        "channel:no_data": 45,
+        "channel:orthology_electronic": 75,
+        "channel:phylogenetic": 127,
+        "channel:reviewed_field_electronic": 472,
+        "channel:signature_electronic": 175
+       },
+       "units": 660,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 519,
+        "channel:curated": 104,
+        "channel:no_data": 83,
+        "channel:orthology_electronic": 54,
+        "channel:phylogenetic": 112,
+        "channel:reviewed_field_electronic": 359,
+        "channel:signature_electronic": 353
+       },
+       "units": 660,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 899,
+        "channel:curated": 287,
+        "channel:no_data": 7,
+        "channel:orthology_electronic": 236,
+        "channel:phylogenetic": 227,
+        "channel:reviewed_field_electronic": 721,
+        "channel:signature_electronic": 638
+       },
+       "units": 961,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 922,
+        "channel:curated": 278,
+        "channel:no_data": 9,
+        "channel:orthology_electronic": 221,
+        "channel:phylogenetic": 251,
+        "channel:reviewed_field_electronic": 882,
+        "channel:signature_electronic": 398
+       },
+       "units": 967,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 745,
+        "channel:curated": 220,
+        "channel:no_data": 22,
+        "channel:orthology_electronic": 179,
+        "channel:phylogenetic": 172,
+        "channel:reviewed_field_electronic": 582,
+        "channel:signature_electronic": 585
+       },
+       "units": 866,
+       "values": {}
+      }
+     },
+     "177-205": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 408,
+        "channel:curated": 137,
+        "channel:no_data": 42,
+        "channel:orthology_electronic": 77,
+        "channel:phylogenetic": 124,
+        "channel:reviewed_field_electronic": 261,
+        "channel:signature_electronic": 260
+       },
+       "units": 453,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 420,
+        "channel:curated": 117,
+        "channel:no_data": 21,
+        "channel:orthology_electronic": 59,
+        "channel:phylogenetic": 111,
+        "channel:reviewed_field_electronic": 374,
+        "channel:signature_electronic": 140
+       },
+       "units": 501,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 470,
+        "channel:curated": 177,
+        "channel:no_data": 83,
+        "channel:orthology_electronic": 57,
+        "channel:phylogenetic": 152,
+        "channel:reviewed_field_electronic": 310,
+        "channel:signature_electronic": 294
+       },
+       "units": 547,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 605,
+        "channel:curated": 120,
+        "channel:no_data": 128,
+        "channel:orthology_electronic": 74,
+        "channel:phylogenetic": 166,
+        "channel:reviewed_field_electronic": 350,
+        "channel:signature_electronic": 369
+       },
+       "units": 681,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 546,
+        "channel:curated": 116,
+        "channel:no_data": 51,
+        "channel:orthology_electronic": 72,
+        "channel:phylogenetic": 164,
+        "channel:reviewed_field_electronic": 464,
+        "channel:signature_electronic": 160
+       },
+       "units": 681,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 573,
+        "channel:curated": 138,
+        "channel:no_data": 129,
+        "channel:orthology_electronic": 60,
+        "channel:phylogenetic": 175,
+        "channel:reviewed_field_electronic": 388,
+        "channel:signature_electronic": 372
+       },
+       "units": 681,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 931,
+        "channel:curated": 290,
+        "channel:no_data": 3,
+        "channel:orthology_electronic": 218,
+        "channel:phylogenetic": 246,
+        "channel:reviewed_field_electronic": 746,
+        "channel:signature_electronic": 661
+       },
+       "units": 1019,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 915,
+        "channel:curated": 258,
+        "channel:no_data": 2,
+        "channel:orthology_electronic": 225,
+        "channel:phylogenetic": 211,
+        "channel:reviewed_field_electronic": 887,
+        "channel:signature_electronic": 359
+       },
+       "units": 971,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 805,
+        "channel:curated": 284,
+        "channel:no_data": 27,
+        "channel:orthology_electronic": 183,
+        "channel:phylogenetic": 187,
+        "channel:reviewed_field_electronic": 635,
+        "channel:signature_electronic": 625
+       },
+       "units": 925,
+       "values": {}
+      }
+     },
+     "194-211": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 435,
+        "channel:curated": 139,
+        "channel:no_data": 45,
+        "channel:orthology_electronic": 81,
+        "channel:phylogenetic": 201,
+        "channel:reviewed_field_electronic": 251,
+        "channel:signature_electronic": 309
+       },
+       "units": 481,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 400,
+        "channel:curated": 147,
+        "channel:no_data": 21,
+        "channel:orthology_electronic": 77,
+        "channel:phylogenetic": 214,
+        "channel:reviewed_field_electronic": 344,
+        "channel:signature_electronic": 149
+       },
+       "units": 460,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 470,
+        "channel:curated": 172,
+        "channel:no_data": 73,
+        "channel:orthology_electronic": 63,
+        "channel:phylogenetic": 239,
+        "channel:reviewed_field_electronic": 298,
+        "channel:signature_electronic": 329
+       },
+       "units": 555,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 519,
+        "channel:curated": 132,
+        "channel:no_data": 53,
+        "channel:orthology_electronic": 90,
+        "channel:phylogenetic": 174,
+        "channel:reviewed_field_electronic": 343,
+        "channel:signature_electronic": 359
+       },
+       "units": 607,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 490,
+        "channel:curated": 148,
+        "channel:no_data": 47,
+        "channel:orthology_electronic": 96,
+        "channel:phylogenetic": 205,
+        "channel:reviewed_field_electronic": 413,
+        "channel:signature_electronic": 185
+       },
+       "units": 607,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 505,
+        "channel:curated": 126,
+        "channel:no_data": 65,
+        "channel:orthology_electronic": 72,
+        "channel:phylogenetic": 189,
+        "channel:reviewed_field_electronic": 381,
+        "channel:signature_electronic": 355
+       },
+       "units": 607,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 911,
+        "channel:curated": 333,
+        "channel:no_data": 4,
+        "channel:orthology_electronic": 227,
+        "channel:phylogenetic": 537,
+        "channel:reviewed_field_electronic": 641,
+        "channel:signature_electronic": 644
+       },
+       "units": 979,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 952,
+        "channel:curated": 334,
+        "channel:no_data": 4,
+        "channel:orthology_electronic": 243,
+        "channel:phylogenetic": 592,
+        "channel:reviewed_field_electronic": 891,
+        "channel:signature_electronic": 432
+       },
+       "units": 1000,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 793,
+        "channel:curated": 307,
+        "channel:no_data": 16,
+        "channel:orthology_electronic": 185,
+        "channel:phylogenetic": 482,
+        "channel:reviewed_field_electronic": 579,
+        "channel:signature_electronic": 592
+       },
+       "units": 905,
+       "values": {}
+      }
+     },
+     "211-227": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 439,
+        "channel:curated": 149,
+        "channel:no_data": 40,
+        "channel:orthology_electronic": 72,
+        "channel:phylogenetic": 255,
+        "channel:reviewed_field_electronic": 230,
+        "channel:signature_electronic": 277
+       },
+       "units": 509,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 414,
+        "channel:curated": 128,
+        "channel:no_data": 30,
+        "channel:orthology_electronic": 73,
+        "channel:phylogenetic": 217,
+        "channel:reviewed_field_electronic": 352,
+        "channel:signature_electronic": 101
+       },
+       "units": 491,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 449,
+        "channel:curated": 179,
+        "channel:no_data": 81,
+        "channel:orthology_electronic": 54,
+        "channel:phylogenetic": 242,
+        "channel:reviewed_field_electronic": 269,
+        "channel:signature_electronic": 296
+       },
+       "units": 525,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 530,
+        "channel:curated": 141,
+        "channel:no_data": 61,
+        "channel:orthology_electronic": 80,
+        "channel:phylogenetic": 258,
+        "channel:reviewed_field_electronic": 297,
+        "channel:signature_electronic": 345
+       },
+       "units": 629,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 547,
+        "channel:curated": 144,
+        "channel:no_data": 58,
+        "channel:orthology_electronic": 77,
+        "channel:phylogenetic": 290,
+        "channel:reviewed_field_electronic": 475,
+        "channel:signature_electronic": 172
+       },
+       "units": 629,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 524,
+        "channel:curated": 107,
+        "channel:no_data": 89,
+        "channel:orthology_electronic": 61,
+        "channel:phylogenetic": 251,
+        "channel:reviewed_field_electronic": 342,
+        "channel:signature_electronic": 351
+       },
+       "units": 629,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "any_channel": 915,
+        "channel:curated": 343,
+        "channel:no_data": 1,
+        "channel:orthology_electronic": 246,
+        "channel:phylogenetic": 647,
+        "channel:reviewed_field_electronic": 629,
+        "channel:signature_electronic": 656
+       },
+       "units": 978,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "any_channel": 962,
+        "channel:curated": 339,
+        "channel:orthology_electronic": 234,
+        "channel:phylogenetic": 682,
+        "channel:reviewed_field_electronic": 906,
+        "channel:signature_electronic": 388
+       },
+       "units": 996,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "any_channel": 856,
+        "channel:curated": 305,
+        "channel:no_data": 17,
+        "channel:orthology_electronic": 199,
+        "channel:phylogenetic": 591,
+        "channel:reviewed_field_electronic": 656,
+        "channel:signature_electronic": 659
+       },
+       "units": 962,
+       "values": {}
+      }
+     }
+    }
+   }
+  },
+  {
+   "stand_in": {
+    "alpha": 0.005555555555555556,
+    "checks": 9,
+    "flags": {},
+    "unstable": []
+   },
+   "table": {
+    "description": "the target's sequence in the opening photo (cut_photo_member.sequence_md5)",
+    "fields": {
+     "present": {
+      "excluded": null,
+      "presence": true,
+      "values": null
+     }
+    },
+    "input": "sequence_at_cut",
+    "keyed_by": "t0_category",
+    "unit": "target x aspect",
+    "windows": {
+     "160-194": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 474
+       },
+       "units": 474,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 468
+       },
+       "units": 468,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 569
+       },
+       "units": 569,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 660
+       },
+       "units": 660,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 660
+       },
+       "units": 660,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 660
+       },
+       "units": 660,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 961
+       },
+       "units": 961,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 967
+       },
+       "units": 967,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 866
+       },
+       "units": 866,
+       "values": {}
+      }
+     },
+     "177-205": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 453
+       },
+       "units": 453,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 501
+       },
+       "units": 501,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 547
+       },
+       "units": 547,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 681
+       },
+       "units": 681,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 681
+       },
+       "units": 681,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 681
+       },
+       "units": 681,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 1019
+       },
+       "units": 1019,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 971
+       },
+       "units": 971,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 925
+       },
+       "units": 925,
+       "values": {}
+      }
+     },
+     "194-211": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 481
+       },
+       "units": 481,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 460
+       },
+       "units": 460,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 555
+       },
+       "units": 555,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 607
+       },
+       "units": 607,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 607
+       },
+       "units": 607,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 607
+       },
+       "units": 607,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 979
+       },
+       "units": 979,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 1000
+       },
+       "units": 1000,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 905
+       },
+       "units": 905,
+       "values": {}
+      }
+     },
+     "211-227": {
+      "LK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 509
+       },
+       "units": 509,
+       "values": {}
+      },
+      "LK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 491
+       },
+       "units": 491,
+       "values": {}
+      },
+      "LK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 525
+       },
+       "units": 525,
+       "values": {}
+      },
+      "NK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 629
+       },
+       "units": 629,
+       "values": {}
+      },
+      "NK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 629
+       },
+       "units": 629,
+       "values": {}
+      },
+      "NK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 629
+       },
+       "units": 629,
+       "values": {}
+      },
+      "PK:BPO": {
+       "categories": {},
+       "present": {
+        "present": 978
+       },
+       "units": 978,
+       "values": {}
+      },
+      "PK:CCO": {
+       "categories": {},
+       "present": {
+        "present": 996
+       },
+       "units": 996,
+       "values": {}
+      },
+      "PK:MFO": {
+       "categories": {},
+       "present": {
+        "present": 962
+       },
+       "units": 962,
+       "values": {}
+      }
+     }
+    }
+   }
+  }
+ ]
+}

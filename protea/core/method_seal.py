@@ -318,6 +318,17 @@ _EXECUTION_META: Mapping[str, str] = {
         "input is, its method identity, is input_identities, which is identity. The "
         "leakage guard follows these ids to certify every input on the frame"
     ),
+    # Written by both applies of ADR-D69, the world model's (rung 12c) and the reader's (rung 11b).
+    "input_artifacts": (
+        "the uri and sha256 of every file an apply read besides its input sets (the neighbour "
+        "lists' export, a token export). They follow from the pinned weights, the input sets and "
+        "the recipe, which are identity, and the same files exported again land on the same sha256"
+    ),
+    "input_coverage": (
+        "the uri and sha256 of the apply window's t0-keyed coverage table and the inputs the "
+        "parity rule flagged on it (protea.core.input_coverage). A consequence of the data, "
+        "like denied_removed: a flag pauses the ladder before a fit and changes no score"
+    ),
 }
 
 #: Columns that are method identity on a set no method row produced, and execution on

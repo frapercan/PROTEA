@@ -645,7 +645,9 @@ set's whole row. ``protea.core.operating_point.declared_for`` says whose thresho
 is read at: a calibration's weights its own method applied, or the transport threshold
 of its own arm, fitted on labels that end by the window's start.
 ``protea.core.t0_category`` reads the knowledge category a method may use from a window's
-t0 side alone.
+t0 side alone. ``protea.core.input_coverage`` is the feature coverage parity rule a fit's
+inputs pass first: per t0 category and aspect, an input's presence and value distribution at
+the read window against the fitting windows', each flag with its reason.
 
 .. automodule:: protea.core.operating_point
    :members:
@@ -672,6 +674,10 @@ t0 side alone.
    :show-inheritance:
 
 .. automodule:: protea.core.t0_category
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.input_coverage
    :members:
    :show-inheritance:
 
