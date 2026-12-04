@@ -51,7 +51,7 @@ scores of the check's members within 1e-5. A job on ``protea.jobs``. Events:
 
 ``model_weights_id``, ``name``, ``sha256``, ``kind`` (the head), ``cut_release``,
 ``check`` (the members checked, the largest difference by the fold models and by the full
-model, the tolerance) and ``skipped`` (true when the record was already loaded).
+model, the parity tolerance) and ``skipped`` (true when the record was already loaded).
 """
 
 from __future__ import annotations
@@ -198,7 +198,7 @@ def refuse_another_head(
         "count": int(training["folds"]["count"]),
         "training_set_sha256": record["training_set"]["manifest_sha256"],
         "terms_sha256": record["terms"]["sha256"],
-        "fold_digest": assignment.digest,
+        "fold_assignment_digest": assignment.digest,
         "embedding_config_id": training["embedding"]["embedding_config_id"],
         "cut_release": int(training["photo"]["cut_release"]),
     }

@@ -15,17 +15,28 @@ fold ``f``, with inner fold ``g(f) = (f + 1) mod count``:
 and the full model, trained on every fold with ``S*``, the candidate of least pooled loss
 (the sum over ``f`` of the inner losses).
 
-**10a** trains one model per grid point and outer fold (:class:`LogisticProblem`). The
-inner losses of the grid are grown first; when a pick (``S*`` or any ``S_f``) falls on an
-edge of the grid, the grid gains one decade on that side, once, the new points' inner
-losses are grown, and the selection runs on the extended grid (the record says which
-sides were extended and whether a pick still lies on an edge).
+A choice whose pick on its own curve lies at an edge of the grid ranges past it, once
+(the ``widen`` rule of the selection): ``S_f`` by its own inner curve, which reads no
+label of fold ``f``, and ``S*`` by the pooled curve. So the candidates of ``S_f`` move
+with no label of fold ``f``, and the record names, for every choice, the candidates it
+ranged over.
+
+**10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
+grown when the selection first reads its loss. A choice picked at an edge of the grid
+ranges over the grid extended by one decade on that side (:func:`widened_penalties`);
+the extension's inner fits are grown for that choice's fold, or for every fold when the
+pooled pick asks for it (the record says which sides each choice extended and whether a
+pick still lies on an edge).
 
 **10b** trains one model per outer fold to the epoch bound on the inner training folds,
 reading the loss of ``g(f)`` after every epoch: the inner curve
 (:class:`PerceptronProblem`). A candidate is a number of epochs, and its inner loss is
 the curve's value there, because a training of ``e`` epochs is the first ``e`` epochs of
-that run (the same seed, the same order of minibatches).
+that run (the same seed, the same order of minibatches). A choice whose argmin is the
+bound ranges up to twice the bound (:func:`widened_epochs`): its fold's curve, or every
+fold's for the pooled choice, is grown again by one run to twice the bound, whose first
+epochs must repeat the curve read, once (the record says which choices reached the
+bound and whether a pick lies at the doubled bound).
 
 Every model is trained from the same seed (:data:`~protea.core.heads.definitions.SEED`).
 Only the five fold models and the full model are kept; the inner models are read for
@@ -37,6 +48,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -211,6 +223,7 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         module.parameters(),
         lr=1.0,
         max_iter=d.MAXIMUM_ITERATIONS,
+        max_eval=d.MAXIMUM_EVALUATIONS,
         tolerance_grad=d.GRADIENT_TOLERANCE,
         tolerance_change=d.CHANGE_TOLERANCE,
         history_size=d.HISTORY_SIZE,
@@ -258,8 +271,15 @@ class _InnerFit:
     fold: int
 
 
+def widened_penalties(grid: Sequence[float], curve: np.ndarray) -> tuple[float, ...]:
+    """10a's ``widen`` rule: the penalties one choice ranges over, from its own curve over
+    the grid; the grid, extended by one decade on the side of an edge its pick lies on."""
+    pick = int(np.argmin(np.asarray(curve, dtype=np.float64)))
+    return d.extended_grid(grid, pick == 0, pick == len(grid) - 1)
+
+
 class LogisticProblem:
-    """What the selection calls for 10a: the inner losses grown once, the outer models trained."""
+    """What the selection calls for 10a: each inner loss grown once, the outer models trained."""
 
     def __init__(self, data: HeadData, layout: FoldLayout) -> None:
         self.data, self.layout = data, layout
@@ -269,23 +289,16 @@ class LogisticProblem:
         self.losses: dict[tuple[int, float], float] = {}
         self.inner_records: dict[tuple[int, float], dict[str, Any]] = {}
 
-    def grow(self, grid: Sequence[float]) -> None:
-        """Each grid point's inner loss on every outer fold not grown yet."""
-        for fold in self.layout.all:
+    def inner_loss(self, fold: int, penalty: float) -> float:
+        """A penalty's loss on ``fold``'s inner fold, from a model fitted on its inner
+        training folds; fitted the first time it is read."""
+        key = (fold, float(penalty))
+        if key not in self.losses:
             held = np.flatnonzero(self.data.folds == self.layout.inner(fold))
-            for penalty in grid:
-                if (fold, penalty) in self.losses:
-                    continue
-                fitted = fit_logistic(self.data, self.inner_rows[fold], penalty)
-                self.losses[(fold, penalty)] = selection_loss(
-                    fitted.module, self.data, held, torch.float64
-                )
-                self.inner_records[(fold, penalty)] = fitted.record()
-
-    def picks(self, grid: Sequence[float]) -> list[int]:
-        """The index of each fold's pick and of the pooled pick in ``grid``."""
-        curves = np.array([[self.losses[(f, c)] for c in grid] for f in self.layout.all])
-        return [int(np.argmin(curve)) for curve in curves] + [int(np.argmin(curves.sum(0)))]
+            fitted = fit_logistic(self.data, self.inner_rows[fold], key[1])
+            self.losses[key] = selection_loss(fitted.module, self.data, held, torch.float64)
+            self.inner_records[key] = fitted.record()
+        return self.losses[key]
 
     def _inner_fold(self, rows: np.ndarray) -> int | None:
         return next((f for f, r in self.inner_rows.items() if np.array_equal(r, rows)), None)
@@ -298,7 +311,7 @@ class LogisticProblem:
 
     def loss(self, model: LogisticModel | _InnerFit, rows: np.ndarray) -> float:
         if isinstance(model, _InnerFit):
-            return self.losses[(model.fold, float(model.choice))]
+            return self.inner_loss(model.fold, float(model.choice))
         return selection_loss(model.module, self.data, rows, torch.float64)
 
 
@@ -350,6 +363,14 @@ def train_perceptron(
     return PerceptronModel(module, epochs, time.monotonic() - started), curve
 
 
+def widened_epochs(epochs: Sequence[int], curve: np.ndarray) -> tuple[int, ...]:
+    """10b's ``widen`` rule: the epochs one choice ranges over, from its own curve up to the
+    bound; one to the bound, or one to twice the bound when its argmin is the bound."""
+    bound = int(epochs[-1])
+    reached = int(np.argmin(np.asarray(curve, dtype=np.float64))) == len(epochs) - 1
+    return tuple(range(1, 2 * bound + 1)) if reached else tuple(int(e) for e in epochs)
+
+
 class PerceptronProblem:
     """What the selection calls for 10b: each outer fold's inner curve, the outer models trained."""
 
@@ -361,13 +382,41 @@ class PerceptronProblem:
         self.curves: dict[int, list[float]] = {}
         self.inner_seconds: dict[int, float] = {}
 
-    def grow(self, folds: Sequence[int] | None = None) -> None:
-        """The inner curve of each outer fold, to the bound."""
+    def grow(self, folds: Sequence[int] | None = None, epochs: int | None = None) -> None:
+        """The inner curve of each outer fold, by one run of ``epochs`` (the bound when not
+        given). A curve grown again keeps the epochs already read and gains the rest; the
+        longer run must repeat the epochs read (the same seed, the same order of
+        minibatches) within the parity tolerance, or the fit is refused."""
+        to = self.bound if epochs is None else epochs
         for fold in self.layout.all if folds is None else folds:
             held = np.flatnonzero(self.data.folds == self.layout.inner(fold))
-            fitted, curve = train_perceptron(self.data, self.inner_rows[fold], self.bound, held)
-            self.curves[fold] = curve
-            self.inner_seconds[fold] = fitted.seconds
+            fitted, curve = train_perceptron(self.data, self.inner_rows[fold], to, held)
+            read = self.curves.get(fold, [])
+            repeated = np.asarray(curve[: len(read)], dtype=np.float64)
+            apart = np.abs(repeated - np.asarray(read[: repeated.size], dtype=np.float64))
+            if repeated.size < len(read) or bool((apart > d.PARITY_TOLERANCE).any()):
+                raise HeadFitRefused(
+                    f"the run of {to} epochs on fold {fold}'s inner folds does not repeat the "
+                    f"{len(read)} epochs read before (largest difference "
+                    f"{float(apart.max(initial=0.0)):.3g}): a training of e epochs must be the "
+                    "first e epochs of a longer one"
+                )
+            self.curves[fold] = [*read, *curve[len(read) :]]
+            self.inner_seconds[fold] = self.inner_seconds.get(fold, 0.0) + fitted.seconds
+
+    def inner_loss(self, fold: int, epochs: int) -> float:
+        """The inner curve of ``fold`` after ``epochs``: grown to the bound the first time it
+        is read, and again to twice the bound when a choice ranges past the bound."""
+        if fold not in self.curves:
+            self.grow([fold])
+        if epochs > len(self.curves[fold]):
+            if epochs > 2 * self.bound:
+                raise HeadFitRefused(
+                    f"{epochs} epochs lie past twice the bound of {self.bound}: a bound is "
+                    "doubled once"
+                )
+            self.grow([fold], 2 * self.bound)
+        return self.curves[fold][epochs - 1]
 
     def _inner_fold(self, rows: np.ndarray) -> int | None:
         return next((f for f, r in self.inner_rows.items() if np.array_equal(r, rows)), None)
@@ -380,7 +429,7 @@ class PerceptronProblem:
 
     def loss(self, model: PerceptronModel | _InnerFit, rows: np.ndarray) -> float:
         if isinstance(model, _InnerFit):
-            return self.curves[model.fold][int(model.choice) - 1]
+            return self.inner_loss(model.fold, int(model.choice))
         return selection_loss(model.module, self.data, rows, torch.float32)
 
 
@@ -406,11 +455,26 @@ def _refuse_empty_folds(data: HeadData, layout: FoldLayout) -> None:
         )
 
 
-def _nested_record(nested: NestedFit[Any], describe: Callable[[Any], Any]) -> dict[str, Any]:
+def _choices(nested: NestedFit[Any]) -> list[tuple[tuple[Any, ...], Any]]:
+    """Each choice's candidates and its pick: the fold choices in order, then the full one."""
+    grid = nested.candidates
+    folds = [(fit.candidates or grid, fit.choice) for fit in nested.fold_fits]
+    return [*folds, (nested.full_candidates or grid, nested.full_choice)]
+
+
+def _nested_record(
+    nested: NestedFit[Any],
+    describe: Callable[[Any], Any],
+    widening: Callable[[tuple[Any, ...]], dict[str, Any]],
+) -> dict[str, Any]:
+    """The selection's record, each fold's model named, and what widened each choice."""
     record = nested.record(describe)
+    *folds, (full, _) = _choices(nested)
     record["outer_folds"] = [
-        {**entry, "model": d.fold_model(entry["fold"])} for entry in record["outer_folds"]
+        {**entry, "model": d.fold_model(entry["fold"]), **widening(ranged)}
+        for entry, (ranged, _) in zip(record["outer_folds"], folds, strict=True)
     ]
+    record["full"] = {**record["full"], **widening(full)}
     return record
 
 
@@ -430,34 +494,44 @@ def _six_models[Model](nested: NestedFit[Model | _InnerFit]) -> list[tuple[str, 
 def fit_logistic_head(
     data: HeadData, count: int, grid: Sequence[float] = d.PENALTY_GRID
 ) -> HeadFit:
-    """10a, nested: the grid's inner losses, the extension at an edge, the six models."""
+    """10a, nested: each choice on its own curve, extended at an edge it reached, and the
+    six models."""
     layout = FoldLayout(count)
     _refuse_empty_folds(data, layout)
     problem = LogisticProblem(data, layout)
     base = tuple(float(c) for c in grid)
-    problem.grow(base)
-    picks = problem.picks(base)
-    low, high = 0 in picks, len(base) - 1 in picks
-    final = d.extended_grid(base, low, high)
-    problem.grow(final)
-    after = problem.picks(final)
     nested = nested_grid_selection(
-        data.folds, list(final), GridProblem(problem.fit, problem.loss), count=count
+        data.folds,
+        list(base),
+        GridProblem(problem.fit, problem.loss),
+        count=count,
+        widen=widened_penalties,
     )
     models: dict[str, nn.Module] = {}
     fits: dict[str, dict[str, Any]] = {}
     for name, fitted in _six_models(nested):
         models[name], fits[name] = fitted.module, fitted.record()
+
+    def sides(ranged: tuple[Any, ...]) -> dict[str, bool]:
+        return {"low": ranged[0] != base[0], "high": ranged[-1] != base[-1]}
+
+    choices = _choices(nested)
+    low = any(sides(ranged)["low"] for ranged, _ in choices)
+    high = any(sides(ranged)["high"] for ranged, _ in choices)
+    candidates = d.extended_grid(base, low, high)
     record = {
-        **_nested_record(nested, float),
+        **_nested_record(nested, float, lambda ranged: {"extended": sides(ranged)}),
         "grid": list(base),
         "extended": {"low": low, "high": high},
-        "candidates": list(final),
-        "at_an_edge_after_extension": 0 in after or len(final) - 1 in after,
+        "candidates": list(candidates),
+        "at_an_edge_after_extension": any(
+            pick in (ranged[0], ranged[-1]) for ranged, pick in choices
+        ),
         "inner_fits": [
             {"fold": f, **problem.inner_records[(f, c)], "inner_loss": problem.losses[(f, c)]}
             for f in layout.all
-            for c in final
+            for c in candidates
+            if (f, c) in problem.losses
         ],
         "models": fits,
     }
@@ -465,25 +539,32 @@ def fit_logistic_head(
 
 
 def fit_perceptron_head(data: HeadData, count: int, bound: int = d.EPOCH_BOUND) -> HeadFit:
-    """10b, nested: each outer fold's inner curve, the epochs chosen on it, the six models."""
+    """10b, nested: each outer fold's inner curve, the epochs each choice takes on its own
+    curve (up to twice the bound when its argmin is the bound), the six models."""
     layout = FoldLayout(count)
     _refuse_empty_folds(data, layout)
     problem = PerceptronProblem(data, layout, bound)
-    problem.grow()
     nested = nested_grid_selection(
-        data.folds, list(range(1, bound + 1)), GridProblem(problem.fit, problem.loss), count=count
+        data.folds,
+        list(range(1, bound + 1)),
+        GridProblem(problem.fit, problem.loss),
+        count=count,
+        widen=widened_epochs,
     )
     models: dict[str, nn.Module] = {}
     fits: dict[str, dict[str, Any]] = {}
     for name, fitted in _six_models(nested):
         models[name], fits[name] = fitted.module, fitted.record()
-    chosen = [int(entry.choice) for entry in nested.fold_fits] + [int(nested.full_choice)]
+    choices = _choices(nested)
     record = {
-        **_nested_record(nested, int),
+        **_nested_record(nested, int, lambda ranged: {"argmin_at_the_bound": len(ranged) > bound}),
         "epoch_bound": bound,
-        "argmin_at_the_bound": any(epochs >= bound for epochs in chosen),
-        "next_epoch_bound": d.next_epoch_bound(bound, chosen),
-        "inner_seconds": {str(f): round(s, 3) for f, s in problem.inner_seconds.items()},
+        "candidates": list(range(1, max(len(ranged) for ranged, _ in choices) + 1)),
+        "argmin_at_the_bound": any(len(ranged) > bound for ranged, _ in choices),
+        "at_the_bound_after_doubling": any(
+            len(ranged) > bound and int(pick) == ranged[-1] for ranged, pick in choices
+        ),
+        "inner_seconds": {str(f): round(s, 3) for f, s in sorted(problem.inner_seconds.items())},
         "models": fits,
     }
     return HeadFit("multilayer_perceptron", models, record, nested)
@@ -498,42 +579,51 @@ def fit_head(kind: str, data: HeadData, count: int, bound: int = d.EPOCH_BOUND) 
     raise HeadFitRefused(f"unknown head {kind!r}; the heads are {d.HEAD_KINDS}")
 
 
+def _sampled(
+    kind: str, data: HeadData, layout: FoldLayout, bound: int
+) -> tuple[LogisticProblem | PerceptronProblem, tuple[Any, ...], Callable[..., tuple[Any, ...]]]:
+    """What a sample of ``kind`` reads: its problem, its grid and its ``widen`` rule."""
+    if kind == "per_term_logistic":
+        return LogisticProblem(data, layout), tuple(map(float, d.PENALTY_GRID)), widened_penalties
+    if kind == "multilayer_perceptron":
+        return PerceptronProblem(data, layout, bound), tuple(range(1, bound + 1)), widened_epochs
+    raise HeadFitRefused(f"unknown head {kind!r}; the heads are {d.HEAD_KINDS}")
+
+
 def measure_head(
     kind: str, data: HeadData, count: int, outer_folds: int, bound: int = d.EPOCH_BOUND
 ) -> dict[str, Any]:
     """The first ``outer_folds`` outer folds only, timed: what a sample run measures.
 
-    For each of those folds, the inner fits (10a: every grid point; 10b: the curve) and the
-    fold model with that fold's choice; no full model. The record projects the full fit's
-    time from the folds measured. Nothing it trains is kept.
+    For each of those folds, its choice as the full fit makes it (10a: every grid point's
+    inner fit, and the extension its own pick asks for; 10b: the curve to the bound, and to
+    twice the bound when its argmin is the bound) and the fold model with that choice; no
+    full model. The record names the epoch bound (10b) and projects the full fit's time
+    from the folds measured. Nothing it trains is kept.
     """
     layout = FoldLayout(count)
     _refuse_empty_folds(data, layout)
     if not 1 <= outer_folds <= count:
         raise HeadFitRefused(f"a sample measures 1 to {count} outer folds, not {outer_folds}")
+    problem, grid, widen = _sampled(kind, data, layout, bound)
     folds: list[dict[str, Any]] = []
     for fold in range(outer_folds):
         started = time.monotonic()
+        loss = partial(problem.inner_loss, fold)
+        ranged = widen(grid, np.array([loss(c) for c in grid], dtype=np.float64))
+        curve = [float(loss(c)) for c in ranged]
+        choice = ranged[int(np.argmin(curve))]
         outer = np.flatnonzero(in_folds(data.folds, layout.outer_training(fold)))
-        held = np.flatnonzero(data.folds == layout.inner(fold))
-        inner = np.flatnonzero(in_folds(data.folds, layout.inner_training(fold)))
-        if kind == "per_term_logistic":
-            curve = []
-            for penalty in d.PENALTY_GRID:
-                fitted = fit_logistic(data, inner, penalty)
-                curve.append(selection_loss(fitted.module, data, held, torch.float64))
-            choice: Any = d.PENALTY_GRID[int(np.argmin(curve))]
-            model_record = fit_logistic(data, outer, float(choice)).record()
-        else:
-            _, curve = train_perceptron(data, inner, bound, held)
-            choice = int(np.argmin(curve)) + 1
-            model_record = train_perceptron(data, outer, int(choice))[0].record()
+        model = problem.fit(outer, choice)
+        if isinstance(model, _InnerFit):
+            raise HeadFitRefused("a fold model was read from the inner curves")
         folds.append(
             {
                 "fold": fold,
+                "candidates": list(ranged),
                 "inner_curve": curve,
                 "choice": choice,
-                "fold_model": model_record,
+                "fold_model": model.record(),
                 "seconds": round(time.monotonic() - started, 3),
             }
         )
@@ -541,12 +631,15 @@ def measure_head(
     per_model = float(np.mean([f["fold_model"]["seconds"] for f in folds]))
     return {
         "outer_folds_measured": outer_folds,
+        **({"epoch_bound": bound} if kind == "multilayer_perceptron" else {}),
         "folds": folds,
         "projected_seconds": round(per_fold * count + per_model * count / (count - 1), 1),
         "projection": (
-            "the mean measured fold (its inner fits and its fold model) times the fold count, "
-            "plus a fold model scaled to every fold's rows for the full model; a grid "
-            "extended at an edge adds one inner fit per fold for each side extended"
+            "the mean measured fold (its inner fits, with the extension its own choice asked "
+            "for, and its fold model) times the fold count, plus a fold model scaled to every "
+            "fold's rows for the full model; a full choice that reaches an edge adds one inner "
+            "fit per fold not extended on that side (10a) or one run to twice the bound per "
+            "fold not doubled (10b)"
         ),
     }
 
@@ -567,4 +660,6 @@ __all__ = [
     "measure_head",
     "selection_loss",
     "train_perceptron",
+    "widened_epochs",
+    "widened_penalties",
 ]

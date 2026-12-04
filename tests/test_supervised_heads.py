@@ -8,10 +8,13 @@ What is held here, on the processor and on a tiny synthetic training set
   that does not hold refused;
 - the nested selection of both heads on the shared folds: each outer fold ``f`` chooses on
   its inner fold ``g(f) = (f + 1) mod 5`` from models trained on the other three folds, its
-  fold model trains on every fold but ``f``, and the full model uses the pooled choice; 10a's
-  grid gains one decade at an edge its pick fell on, once; 10b's epochs are the argmin of
-  the inner curve, a training of ``e`` epochs is the first ``e`` epochs of the curve's run,
-  and a choice at the bound doubles the next bound;
+  fold model trains on every fold but ``f``, and the full model uses the pooled choice; a
+  choice whose own pick lies at an edge ranges past it, once (10a's grid gains one decade
+  on that side, 10b's bound doubles in the same run), so the labels of fold ``f`` move
+  neither ``S_f`` nor the candidates it ranged over; 10b's epochs are the argmin of the
+  inner curve, a training of ``e`` epochs is the first ``e`` epochs of the curve's run, and
+  a curve grown again repeats the epochs read; 10a's L-BFGS is capped by the declared
+  evaluations, so its iteration bound, not torch's default cap, ends it;
 - the cluster stage end to end (``python -m protea.core.heads.train``), its refusals of a
   bank or a training set that does not hold, and the apply, which reproduces the stage's
   own scores of its check within 1e-5 and scores a member by the fold model that excluded
@@ -54,12 +57,17 @@ from protea.core.heads.files import (
 from protea.core.heads.fit import (
     HeadData,
     HeadFitRefused,
+    PerceptronProblem,
+    fit_logistic,
     fit_logistic_head,
     fit_perceptron_head,
     measure_head,
     selection_loss,
     train_perceptron,
+    widened_epochs,
+    widened_penalties,
 )
+from protea.core.heads import fit as fitting
 from protea.core.heads.networks import from_arrays, scores
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
@@ -84,19 +92,29 @@ def test_a_grid_gains_one_decade_on_each_side_asked_and_no_other() -> None:
     assert d.extended_grid(grid, True, True) == (1e-7, *grid, 1e-1)
 
 
-def test_the_epoch_bound_doubles_only_when_a_choice_reaches_it() -> None:
-    assert d.next_epoch_bound(50, [12, 49, 3]) == 50
-    assert d.next_epoch_bound(50, [12, 50]) == 100
+def test_a_choice_ranges_past_an_edge_only_when_its_own_pick_lies_on_it() -> None:
+    grid = d.PENALTY_GRID
+    assert widened_penalties(grid, np.array([1.0, 0.5, 0.2, 0.4, 0.9])) == grid
+    assert widened_penalties(grid, np.array([0.1, 0.5, 0.2, 0.4, 0.9])) == (1e-7, *grid)
+    assert widened_penalties(grid, np.array([1.0, 0.5, 0.2, 0.4, 0.1])) == (*grid, 1e-1)
+    epochs = (1, 2, 3)
+    assert widened_epochs(epochs, np.array([0.9, 0.5, 0.7])) == epochs
+    assert widened_epochs(epochs, np.array([0.9, 0.5, 0.4])) == (1, 2, 3, 4, 5, 6)
+    # Ties go to the declared order: a flat curve picks its first point, at no edge but 10a's.
+    assert widened_epochs(epochs, np.array([0.5, 0.5, 0.5])) == epochs
 
 
 def test_the_record_names_every_constant_of_each_head() -> None:
     logistic = d.constants("per_term_logistic")
     assert logistic["penalty_grid"] == list(d.PENALTY_GRID)
     assert logistic["maximum_iterations"] == 500
+    assert logistic["maximum_evaluations"] == d.MAXIMUM_EVALUATIONS == 25 * 500
     assert logistic["gradient_tolerance"] == 1e-6
     assert "bias is not penalised" in logistic["penalty"]
     perceptron = d.constants("multilayer_perceptron")
     assert perceptron["epoch_bound"] == 50
+    # The record names the bound the fit grew its curves to, not the default.
+    assert d.constants("multilayer_perceptron", epoch_bound=100)["epoch_bound"] == 100
     assert (perceptron["hidden_width"], perceptron["dropout"]) == (1024, 0.1)
     for record in (logistic, perceptron):
         assert record["seed"] == d.SEED
@@ -246,16 +264,38 @@ def _data(folder: Path, noise: bool = False) -> HeadData:
 
 
 def _held_to_the_shared_folds(record: dict, count: int = world.COUNT) -> None:
+    """Each choice is the argmin of its own curve over the candidates it ranged over, and
+    the pooled curve sums the fold curves on every candidate they all ranged over."""
     layout = FoldLayout(count)
-    candidates = record["candidates"]
-    for entry in record["outer_folds"]:
+    entries = record["outer_folds"]
+    for entry in entries:
         fold = entry["fold"]
         assert entry["inner_fold"] == (fold + 1) % count == layout.inner(fold)
         assert entry["training_folds"] == [f for f in range(count) if f != fold]
-        assert entry["choice"] == candidates[int(np.argmin(entry["inner_curve"]))]
+        ranged = entry["candidates"]
+        assert set(ranged) <= set(record["candidates"])
+        assert len(entry["inner_curve"]) == len(ranged)
+        assert entry["choice"] == ranged[int(np.argmin(entry["inner_curve"]))]
         assert entry["model"] == f"fold-{fold}"
-    pooled = np.sum([e["inner_curve"] for e in record["outer_folds"]], axis=0)
-    assert record["full"]["choice"] == candidates[int(np.argmin(pooled))]
+    full = record["full"]
+    assert full["choice"] == full["candidates"][int(np.argmin(full["pooled_curve"]))]
+    for value, candidate in zip(full["pooled_curve"], full["candidates"], strict=True):
+        if all(candidate in e["candidates"] for e in entries):
+            summed = sum(e["inner_curve"][e["candidates"].index(candidate)] for e in entries)
+            assert value == pytest.approx(summed, rel=1e-12)
+
+
+def _other_labels(data: HeadData, fold: int) -> HeadData:
+    """``data`` with every labelled pair of ``fold``'s members flipped."""
+    rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
+    positives = data.positives.clone()
+    positives[rows] = positives[rows] ^ data.mask(rows)
+    return HeadData(**{**data.__dict__, "positives": positives})
+
+
+def _own_choice(record: dict, fold: int) -> tuple:
+    entry = record["outer_folds"][fold]
+    return entry["choice"], entry["candidates"], entry["inner_curve"]
 
 
 def test_the_logistic_head_chooses_its_penalty_nested_in_the_shared_folds(
@@ -264,14 +304,23 @@ def test_the_logistic_head_chooses_its_penalty_nested_in_the_shared_folds(
     fitted = fit_logistic_head(_data(tmp_path), world.COUNT)
     record = fitted.record
     _held_to_the_shared_folds(record)
+    assert record["grid"] == list(d.PENALTY_GRID)
     extended = record["extended"]
     assert record["candidates"] == list(
         d.extended_grid(d.PENALTY_GRID, extended["low"], extended["high"])
     )
+    for entry in [*record["outer_folds"], record["full"]]:
+        sides = entry["extended"]
+        assert entry["candidates"] == list(
+            d.extended_grid(d.PENALTY_GRID, sides["low"], sides["high"])
+        )
     assert sorted(fitted.models) == sorted(d.model_names(world.COUNT))
     assert all(model["converged"] for model in record["models"].values()), record["models"]
-    # Five inner fits per candidate, read on the inner fold, are recorded and dropped.
-    assert len(record["inner_fits"]) == world.COUNT * len(record["candidates"])
+    # The inner fits each fold's choice read, on its inner fold, are recorded and dropped.
+    fitted_on = {(fit["fold"], fit["penalty"]) for fit in record["inner_fits"]}
+    assert len(fitted_on) == len(record["inner_fits"])
+    for entry in record["outer_folds"]:
+        assert {(entry["fold"], c) for c in entry["candidates"]} <= fitted_on
 
 
 def test_a_penalty_picked_at_an_edge_extends_the_grid_once(tmp_path: Path) -> None:
@@ -279,6 +328,30 @@ def test_a_penalty_picked_at_an_edge_extends_the_grid_once(tmp_path: Path) -> No
     record = fit_logistic_head(_data(tmp_path, noise=True), world.COUNT).record
     assert record["extended"] == {"low": False, "high": True}
     assert record["candidates"] == [*d.PENALTY_GRID, 0.1]
+    for entry in [*record["outer_folds"], record["full"]]:
+        assert entry["extended"] == {"low": False, "high": True}
+        assert entry["candidates"] == [*d.PENALTY_GRID, 0.1]
+
+
+@pytest.mark.parametrize("kind", d.HEAD_KINDS)
+def test_the_labels_of_a_fold_move_neither_its_own_choice_nor_its_candidates(
+    kind: str, tmp_path: Path
+) -> None:
+    # The provenance test of the heads: S_f, its curve and the candidates it ranged over
+    # are read on the folds other than f, so flipping every label of fold f moves none of
+    # them, while the choices that read fold f move.
+    fold = 2
+    data = _data(tmp_path)
+
+    def fitted(on: HeadData) -> dict:
+        if kind == "per_term_logistic":
+            return fit_logistic_head(on, world.COUNT).record
+        return fit_perceptron_head(on, world.COUNT, bound=2).record
+
+    before, after = fitted(data), fitted(_other_labels(data, fold))
+    assert _own_choice(before, fold) == _own_choice(after, fold)
+    reading = [f for f in range(world.COUNT) if f != fold]
+    assert any(_own_choice(before, f) != _own_choice(after, f) for f in reading)
 
 
 def test_the_perceptron_chooses_its_epochs_on_the_inner_curve_and_doubles_a_bound_reached(
@@ -286,13 +359,70 @@ def test_the_perceptron_chooses_its_epochs_on_the_inner_curve_and_doubles_a_boun
 ) -> None:
     fitted = fit_perceptron_head(_data(tmp_path), world.COUNT, bound=2)
     record = fitted.record
-    assert record["candidates"] == [1, 2]
+    assert record["epoch_bound"] == 2
     _held_to_the_shared_folds(record)
-    assert all(len(e["inner_curve"]) == 2 for e in record["outer_folds"])
-    chosen = [e["choice"] for e in record["outer_folds"]] + [record["full"]["choice"]]
-    assert record["argmin_at_the_bound"] == (2 in chosen)
-    assert record["next_epoch_bound"] == (4 if 2 in chosen else 2)
+    choices = [*record["outer_folds"], record["full"]]
+    for entry in choices:
+        curve = entry.get("inner_curve") or entry["pooled_curve"]
+        # The bound doubles for this choice alone, when its own curve to the bound ends
+        # on its least loss.
+        reached = int(np.argmin(curve[:2])) == 1
+        assert entry["argmin_at_the_bound"] is reached
+        assert entry["candidates"] == ([1, 2, 3, 4] if reached else [1, 2])
+    assert record["argmin_at_the_bound"] == any(e["argmin_at_the_bound"] for e in choices)
+    assert record["candidates"] == ([1, 2, 3, 4] if record["argmin_at_the_bound"] else [1, 2])
+    assert record["at_the_bound_after_doubling"] == any(
+        e["argmin_at_the_bound"] and e["choice"] == 4 for e in choices
+    )
     assert sorted(fitted.models) == sorted(d.model_names(world.COUNT))
+    assert record["models"]["full"]["epochs"] == record["full"]["choice"]
+
+
+def test_a_curve_grown_again_repeats_the_epochs_read_and_refuses_otherwise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _data(tmp_path)
+    layout = FoldLayout(world.COUNT)
+    problem = PerceptronProblem(data, layout, bound=2)
+    first = [problem.inner_loss(0, epochs) for epochs in (1, 2)]
+    assert len(problem.curves[0]) == 2
+    # Past the bound the curve is grown again, by one run to twice the bound, in this run.
+    assert problem.inner_loss(0, 4) == problem.curves[0][3]
+    assert problem.curves[0][:2] == first and len(problem.curves[0]) == 4
+    inner = np.flatnonzero(np.isin(data.folds, layout.inner_training(0)))
+    held = np.flatnonzero(data.folds == layout.inner(0))
+    _, alone = train_perceptron(data, inner, 4, held)
+    assert problem.curves[0] == pytest.approx(alone, abs=1e-6)
+    with pytest.raises(HeadFitRefused, match="doubled once"):
+        problem.inner_loss(0, 5)
+    # A longer run that does not repeat the epochs read is refused.
+    other = PerceptronProblem(data, layout, bound=2)
+    other.inner_loss(1, 1)
+    real = fitting.train_perceptron
+
+    def drifted(*args, **kwargs):
+        model, curve = real(*args, **kwargs)
+        return model, [value + 1e-3 for value in curve]
+
+    monkeypatch.setattr(fitting, "train_perceptron", drifted)
+    with pytest.raises(HeadFitRefused, match="does not repeat"):
+        other.inner_loss(1, 3)
+
+
+def test_a_logistic_fit_is_capped_by_the_declared_evaluations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # torch's default cap, five evaluations for every four iterations, can end a fit whose
+    # strong Wolfe line searches take several evaluations before its iteration bound does;
+    # the fit passes the declared cap instead, twenty-five per iteration, so with no
+    # tolerance in reach the iteration bound ends it, and a smaller cap would end it first.
+    data = _data(tmp_path)
+    rows = np.flatnonzero(data.folds != 0)
+    monkeypatch.setattr(d, "MAXIMUM_ITERATIONS", 8)
+    monkeypatch.setattr(d, "GRADIENT_TOLERANCE", 0.0)
+    assert fit_logistic(data, rows, 1e-4).iterations == 8
+    monkeypatch.setattr(d, "MAXIMUM_EVALUATIONS", 3)
+    assert fit_logistic(data, rows, 1e-4).iterations < 8
 
 
 def test_a_training_of_e_epochs_is_the_first_e_epochs_of_the_curve(tmp_path: Path) -> None:
@@ -314,10 +444,23 @@ def test_a_fold_without_members_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_sample_measures_its_folds_and_projects_the_full_fit(tmp_path: Path) -> None:
-    record = measure_head("multilayer_perceptron", _data(tmp_path), world.COUNT, 1, bound=2)
-    assert record["outer_folds_measured"] == 1
-    assert [f["fold"] for f in record["folds"]] == [0]
+    data = _data(tmp_path)
+    record = measure_head("multilayer_perceptron", data, world.COUNT, 2, bound=2)
+    assert record["outer_folds_measured"] == 2 and record["epoch_bound"] == 2
+    assert [f["fold"] for f in record["folds"]] == [0, 1]
     assert record["projected_seconds"] >= 0
+    # Each fold is measured as the full fit chooses it: past the bound only when its own
+    # argmin is the bound, and with the same choice.
+    full = fit_perceptron_head(data, world.COUNT, bound=2).record
+    for measured, entry in zip(record["folds"], full["outer_folds"], strict=False):
+        assert measured["candidates"] == entry["candidates"]
+        assert measured["choice"] == entry["choice"]
+        assert measured["inner_curve"] == pytest.approx(entry["inner_curve"], abs=1e-6)
+    logistic = measure_head("per_term_logistic", data, world.COUNT, 1)
+    assert "epoch_bound" not in logistic
+    assert set(d.PENALTY_GRID) <= set(logistic["folds"][0]["candidates"])
+    with pytest.raises(HeadFitRefused, match="unknown head"):
+        measure_head("random_forest", data, world.COUNT, 1)
 
 
 # The cluster stage and the apply ----------------------------------------------------------
@@ -363,7 +506,8 @@ def test_the_stage_writes_six_models_and_the_apply_reproduces_its_check(
     assert _stage(bank, training, out, kind) == 0
     record = json.loads((out / HEAD_RECORD).read_text())
     assert record["status"] == "complete" and record["kind"] == kind
-    assert record["constants"] == d.constants(kind)
+    # The stage grows its curves to the bound it is given (2 here), and records that one.
+    assert record["constants"] == d.constants(kind, epoch_bound=2)
     for name in (MODELS_FILE, CHECK_FILE):
         digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
         assert record["outputs"][name]["sha256"] == digest

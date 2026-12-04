@@ -149,7 +149,7 @@ def reproduce_check(
         "members": len(check.accessions),
         "largest_difference_fold_models": fold_gap,
         "largest_difference_full_model": full_gap,
-        "tolerance": d.PARITY_TOLERANCE,
+        "parity_tolerance": d.PARITY_TOLERANCE,
         "within": max(fold_gap, full_gap) <= d.PARITY_TOLERANCE,
     }
 

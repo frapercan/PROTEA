@@ -164,7 +164,9 @@ def members_of(
     session: Session, members_set_id: str, photo: CutPhoto
 ) -> tuple[QuerySet, dict[str, str]]:
     """The set and its members' sequence md5s, refused unless every entry is a truth member
-    of the photo with a sequence at the cut."""
+    of the photo with a sequence at the cut. The members are read by joining the set's
+    entries, never through a list of their accessions, so a set of any size is read in
+    one statement of a few parameters."""
     found = session.get(QuerySet, uuid.UUID(members_set_id))
     if found is None or found.source_kind != "photo_members" or found.cut_photo_id != photo.id:
         raise HeadTrainingRefused(
@@ -178,9 +180,14 @@ def members_of(
     )
     rows = dict(
         session.execute(
-            select(CutPhotoMember.accession, CutPhotoMember.sequence_md5).where(
+            select(CutPhotoMember.accession, CutPhotoMember.sequence_md5)
+            .join(
+                QuerySetEntry,
+                (QuerySetEntry.accession == CutPhotoMember.accession)
+                & (QuerySetEntry.query_set_id == found.id),
+            )
+            .where(
                 CutPhotoMember.photo_id == photo.id,
-                CutPhotoMember.accession.in_(entries),
                 CutPhotoMember.truth.is_(True),
                 CutPhotoMember.sequence_md5.is_not(None),
             )

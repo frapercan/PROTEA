@@ -1,8 +1,8 @@
 """Rung 10 on Postgres: a head exported, fitted from the cluster's files, loaded and applied.
 
 On the cut of :mod:`tests.helpers.supervised_head_world` (one full photo at 211, its window
-211 to 227, twenty-four experimental members in the five folds, an embedding
-configuration and its loaded bank):
+211 to 227 with its declared targets, twenty-four experimental members in the five folds,
+an embedding configuration and its loaded bank):
 
 - the labels come from the cut only: the photo's own annotation set and ontology, an
   alternative id renamed, a ``NOT`` taking out a term and its children, the roots carrying
@@ -11,16 +11,18 @@ configuration and its loaded bank):
   shared assignment (``fold_assignment``) and whose labels are the cut's, the same bytes
   twice, and refuses an instance before the cut, a members' set that is not the photo's,
   an ontology that is not archived, an unknown configuration and a space without exactly
-  one loaded bank covering the photo;
+  one loaded bank covering the photo; it reads a members' set larger than the driver's
+  limit of bound parameters;
 - the cluster stage (``python -m protea.core.heads.train``) fits each head on the files the
   store holds and the bank's folder; ``load_head_weights`` reproduces its check from the
   platform's vectors and registers the six models once, and refuses a record that does not
   hash as named, a fit that is not complete, a training set the store lacks, a bank that is
   not loaded and vectors that do not reproduce the check, registering nothing;
-- ``apply_supervised_head`` scores the window's targets by the cross-fitting rule (T1, a
-  member, by the fold model that excluded it; T2 by the full model; T3, without a vector,
-  not at all), once, and refuses another space, weights of another kind and a second head
-  of one kind at the cut, whose method would take the first one's name;
+- ``apply_supervised_head`` scores the targets the window declares by the cross-fitting
+  rule (T1, a member, by the fold model that excluded it; T2 by the full model; T3,
+  without a vector, not at all), once, without reading the window's truth, and refuses a
+  window that declares no targets, another space, weights of another kind and a second
+  head of one kind at the cut, whose method would take the first one's name;
 - one head's bundle, exported from its set and built, runs through the image's predict
   verb in-process and writes the native set's rows.
 """
@@ -40,7 +42,7 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
-from sqlalchemy import create_engine, func, select, update
+from sqlalchemy import create_engine, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from protea.core import method_write
@@ -53,13 +55,17 @@ from protea.core.heads.files import HEAD_RECORD, MODELS_FILE, read_models, read_
 from protea.core.heads.labels import photo_labels
 from protea.core.method_runtime import supervised_head as image
 from protea.core.method_runtime import verbs
+from protea.core.method_runtime.contract import BundleRefused
 from protea.core.operations import apply_supervised_head as apply
 from protea.core.operations import build_method_bundle as build
 from protea.core.operations import declare_photo_member_set as member_sets
 from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import export_head_training_set as export
 from protea.core.operations import load_head_weights as load
-from protea.core.operations._supervised_head_records import SupervisedHeadRefused
+from protea.core.operations._supervised_head_records import (
+    SupervisedHeadRefused,
+    declared_window_targets,
+)
 from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
@@ -67,8 +73,10 @@ from protea.infrastructure.orm.models.annotation.ontology_snapshot import Ontolo
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.method.method import Method
+from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
 from tests.helpers import native_methods as native
 from tests.helpers.cut_photos import make_job
@@ -335,6 +343,37 @@ def test_the_export_refuses_what_it_cannot_write(
 
 
 @pytest.mark.integration
+def test_the_export_reads_a_members_set_past_the_drivers_parameter_limit(
+    pg: Session, world: HeadWorld
+) -> None:
+    # The driver binds at most 65,535 parameters in one statement, so a members' set read
+    # through a list of its accessions could not be read past that size. A set of 70,000
+    # entries, all but the photo's members strangers, is read whole, and refused for the
+    # strangers it holds.
+    members = _members(pg, world)
+    sequence_id = pg.execute(
+        select(QuerySetEntry.sequence_id)
+        .where(QuerySetEntry.query_set_id == uuid.UUID(members))
+        .limit(1)
+    ).scalar_one()
+    strangers = 70_000 - len(MEMBERS)
+    pg.execute(
+        insert(QuerySetEntry),
+        [
+            {
+                "query_set_id": uuid.UUID(members),
+                "accession": f"X{i:06d}",
+                "sequence_id": sequence_id,
+            }
+            for i in range(strangers)
+        ],
+    )
+    pg.commit()
+    with pytest.raises(export.HeadTrainingRefused, match=f"70000 entries, {strangers} of them"):
+        export.members_of(pg, members, world.photo)
+
+
+@pytest.mark.integration
 def test_a_bank_named_among_several_is_the_one_read(pg: Session, world: HeadWorld) -> None:
     members = _members(pg, world)
     _second_bank(pg, world)
@@ -463,6 +502,42 @@ def test_the_load_refuses_a_head_that_does_not_hold_and_registers_nothing(
     with pytest.raises(SupervisedHeadRefused, match=said):
         _load(pg, folder, digest)
     assert _registered(pg) == 0
+
+
+@pytest.mark.integration
+def test_an_apply_reads_the_targets_the_window_declares_and_never_its_truth(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+
+    def unreadable() -> None:
+        raise AssertionError("an apply read the window's truth")
+
+    monkeypatch.setattr(_TRUTH_STORE, unreadable)
+    applied = _apply(pg, world, weights)
+    assert (applied["targets"], applied["targets_without_a_vector"]) == (3, 1)
+    declared = declared_window_targets(pg, world.window, SupervisedHeadRefused)
+    pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    assert pset.query_set_id == declared.query_set_id
+
+
+@pytest.mark.integration
+def test_a_window_that_declares_no_targets_is_refused_and_nothing_is_written(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    # An apply never falls back to the window's truth for the proteins it scores, nor
+    # does a bundle for the proteins its set was asked about.
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+    pg.execute(delete(QuerySet).where(QuerySet.source_kind == "evaluation_targets"))
+    pg.commit()
+    with pytest.raises(SupervisedHeadRefused, match="declares no target set"):
+        _apply(pg, world, weights)
+    pg.rollback()
+    assert pg.execute(select(func.count()).select_from(PredictionSet)).scalar_one() == 0
+    with pytest.raises(BundleRefused, match="declares no target set"):
+        declared_window_targets(pg, world.window, BundleRefused)
 
 
 @pytest.mark.integration

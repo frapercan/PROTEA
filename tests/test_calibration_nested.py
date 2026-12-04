@@ -1,8 +1,10 @@
 """Nested selection: a choice never reads the labels of the fold its model scores.
 
 The layout (outer fold, its inner fold, the folds each step trains on), the grid
-selection (inner curves, the pooled curve, the full choice, the rescaled rounds) and
-the cross-validated selection, then the provenance test of the design: a synthetic
+selection (inner curves, the pooled curve, the full choice, the rescaled rounds, a grid
+widened past an edge by each choice's own curve alone, so the labels of fold ``f`` move
+neither ``S_f`` nor the candidates it ranges over) and the cross-validated selection,
+then the provenance test of the design: a synthetic
 three-level stack in which one protein's labels are flipped enough to change the full
 choice ``S*``. Its fold's choice ``S_f`` does not move, and neither does its own
 out-of-fold score at any level as far as its own labels reach it: the first level is
@@ -100,6 +102,90 @@ def test_a_cross_validated_choice_reads_only_the_other_folds() -> None:
     assert all(fit.model == (fit.choice, 12) for fit in nested.fold_fits)
     scored = nested.out_of_fold(folds, lambda model, rows: np.full(rows.size, float(model[1])))
     assert np.all(scored == 12.0)
+
+
+#: Each candidate's loss on a row of label 0 and on a row of label 1. ``near`` is the
+#: grid's last point and ``past`` the one a pick there widens the grid to: the best on a
+#: row of label 0, so a choice that ranged over it on such rows would take it.
+TABLE = {"low": (1.0, 3.0), "near": (2.0, 1.0), "past": (0.0, 5.0)}
+GRID = ("low", "near")
+
+
+def _table_problem(labels: np.ndarray, asked: list[tuple[tuple[int, ...], str]]) -> GridProblem:
+    """A candidate is its own model; its loss on rows is :data:`TABLE` summed over them."""
+
+    def fit(rows: np.ndarray, choice: str) -> str:
+        asked.append((tuple(int(r) for r in rows), choice))
+        return choice
+
+    def loss(model: str, rows: np.ndarray) -> float:
+        return float(sum(TABLE[model][int(label)] for label in labels[rows]))
+
+    return GridProblem(fit=fit, loss=loss)
+
+
+def _past_the_last(grid: tuple[str, ...], curve: np.ndarray) -> tuple[str, ...]:
+    """The grid, with ``past`` after it when the curve's pick is its last point."""
+    return (*grid, "past") if int(np.argmin(curve)) == len(grid) - 1 else tuple(grid)
+
+
+def _widened(labels: np.ndarray, folds: np.ndarray) -> tuple[object, list]:
+    asked: list[tuple[tuple[int, ...], str]] = []
+    problem = _table_problem(labels, asked)
+    return (
+        nested_grid_selection(folds, list(GRID), problem, count=5, widen=_past_the_last),
+        asked,
+    )
+
+
+def test_a_choice_ranges_past_the_grid_by_its_own_curve_alone() -> None:
+    folds = np.repeat(np.arange(5), 4)
+    labels = np.where(folds == 2, 1.0, 0.0)  # fold 2 is the inner fold of outer fold 1
+    nested, asked = _widened(labels, folds)
+    record = nested.record(str)
+    by_fold = {entry["fold"]: entry for entry in record["outer_folds"]}
+    # Outer fold 1 reads fold 2 (label 1): its pick is the grid's last point, so it alone
+    # ranges past it; the others read label-0 folds and pick the first point.
+    assert by_fold[1]["candidates"] == ["low", "near", "past"]
+    assert by_fold[1]["inner_curve"] == [12.0, 4.0, 20.0] and by_fold[1]["choice"] == "near"
+    for fold in (0, 2, 3, 4):
+        assert by_fold[fold]["candidates"] == ["low", "near"]
+        assert by_fold[fold]["inner_curve"] == [4.0, 8.0] and by_fold[fold]["choice"] == "low"
+    # The pooled curve, 28 against 36, picks the first point: the full choice is not widened.
+    assert record["full"]["candidates"] == ["low", "near"] and nested.full_choice == "low"
+    assert record["candidates"] == ["low", "near"]
+    # ``past`` was fitted once, on outer fold 1's inner training rows, and nowhere else.
+    inner_one = tuple(int(r) for r in np.flatnonzero(np.isin(folds, (0, 3, 4))))
+    assert [rows for rows, choice in asked if choice == "past"] == [inner_one]
+
+
+def test_the_labels_of_a_fold_never_widen_its_own_choice() -> None:
+    # Fold 2 is large, so flipping its labels moves the pooled pick to the grid's edge and
+    # widens the full choice; outer fold 2 reads neither fold 2 nor the pooled curve, so its
+    # choice and the candidates it ranged over do not move. A grid extended for every choice
+    # once any pick reached an edge would hand outer fold 2 ``past``, the best on its own
+    # label-0 inner fold, from fold 2's labels.
+    folds = np.concatenate([np.repeat(np.arange(5), 4), np.full(36, 2)])
+    labels = np.zeros(folds.size)
+    before, _ = _widened(labels, folds)
+    after, _ = _widened(np.where(folds == 2, 1.0, 0.0), folds)
+    own = [
+        (fit.choice, fit.candidates, fit.curve) for fit in (before.fold_fits[2], after.fold_fits[2])
+    ]
+    assert own[0] == own[1] == ("low", ("low", "near"), (4.0, 8.0))
+    assert after.full_candidates == ("low", "near", "past") and after.full_choice == "near"
+    assert before.full_candidates == ("low", "near") and before.full_choice == "low"
+    # The pooled ``past`` sums its loss on every outer fold's inner fold: 200 on fold 2.
+    assert after.pooled_curve == (136.0, 72.0, 200.0)
+
+
+def test_a_widened_choice_keeps_the_whole_grid() -> None:
+    folds = np.repeat(np.arange(5), 4)
+    problem = _table_problem(np.zeros(folds.size), [])
+    with pytest.raises(ValueError, match="whole grid"):
+        nested_grid_selection(
+            folds, list(GRID), problem, count=5, widen=lambda grid, curve: grid[:1]
+        )
 
 
 # ---------------------------------------------------------------------------

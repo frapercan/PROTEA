@@ -4,8 +4,9 @@ Shared by ``load_head_weights``, ``apply_supervised_head`` and the bundle inputs
 heads' image-run methods (:mod:`protea.core.operations._supervised_head_inputs`), so the
 three read a head one way: the weights row of kind ``supervised_head`` and the bytes the
 store holds under its key, checked against its sha256; the instance's shared fold
-assignment its training set was drawn from, checked against the record; and the vectors
-the platform holds for a configuration, by sequence md5.
+assignment its training set was drawn from, checked against the record; the vectors the
+platform holds for a configuration, by sequence md5; and the targets a window declares,
+which an apply reads instead of the window's truth.
 """
 
 from __future__ import annotations
@@ -27,8 +28,10 @@ from protea.core.calibration.folds import (
 )
 from protea.core.heads import definitions
 from protea.core.heads.files import HeadArrays, read_models
+from protea.core.method_write import DeclaredTargets, declared_targets
 from protea.core.source_guards import SourceGuardError
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.sequence.sequence import Sequence as SequenceRow
@@ -106,6 +109,22 @@ def recorded_assignment(
     return assignment
 
 
+def declared_window_targets(
+    session: Session, eset: EvaluationSet, refused: type[Exception]
+) -> DeclaredTargets:
+    """The targets the window declares (:func:`protea.core.method_write.declared_targets`),
+    refused by ``refused`` when it declares none: an apply reads the targets a window
+    declares and never its truth."""
+    declared = declared_targets(session, eset)
+    if declared is None:
+        raise refused(
+            f"window {eset.id} declares no target set (a sample's target_query_set_id, or one "
+            "evaluation_targets set); an apply reads the targets a window declares and never "
+            "its truth, so declare them first (export_evaluation_targets)"
+        )
+    return declared
+
+
 def refuse_other_member_folds(head: HeadArrays, assignment: FoldAssignment) -> int:
     """Refuse a head whose members' folds are not the assignment's; how many it checked."""
     recorded = np.asarray(head.member_folds, dtype=np.int64)
@@ -123,6 +142,7 @@ def refuse_other_member_folds(head: HeadArrays, assignment: FoldAssignment) -> i
 
 __all__ = [
     "SupervisedHeadRefused",
+    "declared_window_targets",
     "head_photo",
     "recorded_assignment",
     "refuse_other_member_folds",

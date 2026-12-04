@@ -2,7 +2,9 @@
 
 The small cut of :mod:`tests.helpers.native_methods` (one full photo at 211 with its
 ontology, its alternative id and its rows, and the window 211 to 227 over the targets T1,
-T2 and T3), with twenty more experimental members (the ``E`` accessions), four in each
+T2 and T3, which the window declares as its ``evaluation_targets`` set, as the ladder's
+driver does before any apply), with twenty more experimental members (the ``E``
+accessions), four in each
 fold of the ladder's assignment, each labelled in biological process and cellular
 component, so every training part of a nested selection holds labelled members in every
 aspect the vocabulary uses. Three of them carry what a label must handle:
@@ -29,10 +31,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core.calibration.folds import group_fold
 from protea.core.operations._evidence_channel_store import store_channels
+from protea.core.query_population import population_of
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
@@ -41,10 +45,12 @@ from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingB
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
+from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.orm.models.sequence.sequence import Sequence
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 from tests.helpers import native_methods as native
 from tests.helpers import supervised_heads as synthetic
-from tests.helpers.cut_photos import make_photo, member, sequence_ids
+from tests.helpers.cut_photos import make_job, make_photo, member, sequence_ids
 
 #: The ladder's fold seed and count, and the experimental members added to each fold.
 SEED = "ladder-folds-1"
@@ -76,6 +82,8 @@ SEQUENCES: dict[str, str] = {
 }
 #: The target whose sequence has no vector on the platform.
 WITHOUT_A_VECTOR = "T3"
+#: The targets the window declares: the proteins its truth scores.
+TARGETS = ("T1", "T2", "T3")
 
 
 def extra_rows(index: int, accession: str) -> list[tuple[str, str, str, str | None, str]]:
@@ -124,8 +132,35 @@ def _vectors() -> dict[str, np.ndarray]:
     return {m: rng.normal(size=synthetic.DIMENSION).astype(np.float16) for m in held}
 
 
+def declare_targets(session: Session, window: EvaluationSet) -> QuerySet:
+    """The window's ``evaluation_targets`` set over :data:`TARGETS`."""
+    row = QuerySet(
+        name=f"evaluation-targets-{str(window.id)[:8]}",
+        source_kind="evaluation_targets",
+        evaluation_set_id=window.id,
+        artifact_uri=f"file:///targets-{window.id}",
+        content_sha256=population_of(list(TARGETS))["sha256"],
+        description="The window's targets.",
+        job_id=make_job(session, "export_evaluation_targets"),
+    )
+    session.add(row)
+    session.flush()
+    ids = dict(
+        session.execute(
+            select(Sequence.sequence_hash, Sequence.id).where(
+                Sequence.sequence_hash.in_([md5(a) for a in TARGETS])
+            )
+        ).all()
+    )
+    session.add_all(
+        QuerySetEntry(query_set_id=row.id, accession=a, sequence_id=ids[md5(a)]) for a in TARGETS
+    )
+    session.flush()
+    return row
+
+
 def make_head_world(session: Session, root: Path) -> HeadWorld:
-    """The cut, its window, its space and its bank, committed."""
+    """The cut, its window with its declared targets, its space and its bank, committed."""
     flags = {**native.FLAGS, **dict.fromkeys(EXTRAS, "ts")}
     photo = make_photo(session, [member(a, flags[a], residues=s) for a, s in SEQUENCES.items()])
     snapshot = session.get(OntologySnapshot, photo.ontology_snapshot_id)
@@ -150,6 +185,7 @@ def make_head_world(session: Session, root: Path) -> HeadWorld:
     store_channels(session, photo.id)
     store = LocalFsArtifactStore(root / "store")
     window = native._window(session, photo, store, root)
+    declare_targets(session, window)
     session.add(
         ProteinGOAnnotation(
             annotation_set_id=window.new_annotation_set_id,

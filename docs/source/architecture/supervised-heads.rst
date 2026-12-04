@@ -105,16 +105,19 @@ it was fitted under.
    * - The fit
      - L-BFGS in double precision, at most 500 iterations, gradient tolerance 1e-6 on
        every coordinate, 10 curvature pairs, strong Wolfe line search, no stop on a small
-       change. The weights start at zero, each bias at the logit of its term's share of
-       positives.
+       change, at most 12,500 evaluations (25 per iteration, so the iteration bound and
+       not torch's default cap of 625 ends a fit that does not converge). The weights
+       start at zero, each bias at the logit of its term's share of positives.
      - AdamW, learning rate 1e-3, weight decay 1e-4, minibatches of 512 proteins, single
        precision.
    * - The choice from labels
-     - The penalty, from {1e-6, 1e-5, 1e-4, 1e-3, 1e-2}. A pick at an edge extends the
-       grid by one decade on that side, once, and the record says so.
-     - The epochs: the argmin of the inner curve, grown up to the bound of 50. When the
-       argmin is the bound, the record says so and names the doubled bound the next run
-       grows its curves to (``--epoch-bound``).
+     - The penalty, from {1e-6, 1e-5, 1e-4, 1e-3, 1e-2}. A choice whose pick on its own
+       curve lies at an edge ranges over the grid extended by one decade on that side,
+       once, and the record says so for every choice.
+     - The epochs: the argmin of the inner curve, grown up to the bound of 50. A choice
+       whose argmin on its own curve is the bound ranges up to twice the bound in the same
+       run, its curve grown again by one run whose first epochs must repeat the curve
+       read, once, and the record says so for every choice.
 
 Both heads train under seed 0 with torch's deterministic algorithms, and both are chosen
 on one loss: the per-label mean binary cross-entropy of the inner fold, each label's mean
@@ -135,6 +138,17 @@ platform's one nested module:
 2. the fold model ``fold-f`` is trained on every fold but ``f`` with that choice;
 3. the full model ``full`` is trained on every member with the candidate of least pooled
    inner loss.
+
+A grid is widened past an edge by each choice's own curve alone (the selection's
+``widen`` rule): the fold's choice by its inner curve, which reads no label of fold
+``f``, and the full choice by the pooled curve. A candidate the widening adds is read as
+the grid's are, on the choice's inner fold (for the full choice, on every inner fold,
+summed). So the labels of fold ``f`` move neither the fold's choice nor the candidates it
+ranged over, and the record names, for each choice, the candidates it ranged over and
+whether it was widened (10a's ``extended``, 10b's ``argmin_at_the_bound``); the record's
+top keys say whether any choice was widened and whether a pick still lies at an edge
+(10a's ``at_an_edge_after_extension``, 10b's ``at_the_bound_after_doubling``), the case
+in which the grid itself is to be revised.
 
 10b grows each inner curve once, one epoch at a time: a training of ``e`` epochs is the
 first ``e`` epochs of the curve's run, so a candidate is an epoch count of that one run.
@@ -185,9 +199,11 @@ record again does nothing.
 The apply
 ---------
 
-``apply_supervised_head`` scores the targets of a window that opens at the head's cut,
+``apply_supervised_head`` scores the targets a window declares (a toy window's sample,
+a full window's one ``evaluation_targets`` set), the window opening at the head's cut,
 from the stored vectors of their sequences at the cut, in the configuration and the space
-the head was fitted in. The cross-fitting rule (``model_of`` of :class:`protea.core.heads.apply.Head`):
+the head was fitted in. It never reads the window's truth, its buckets or its closing
+annotation set, and refuses a window that declares no targets. The cross-fitting rule (``model_of`` of :class:`protea.core.heads.apply.Head`):
 a target that is one of the head's members is scored by the fold model that excluded its
 fold, so no member is scored by a model that read its labels at the cut, where its future
 gains are negatives; every other target by the full model. The members' folds are
@@ -205,8 +221,8 @@ Through the method runtime image
 
 A set ``apply_supervised_head`` wrote exports, through ``export_bundle_inputs``, the
 bundle of its head's image-run method: ``models.npz`` (the head's weights as the store
-holds them), ``vectors.parquet`` (the stored vector of each target of the window and of
-each member of the head) and ``embedding.json``, which names the embedding backend those
+holds them), ``vectors.parquet`` (the stored vector of each target the window declares
+and of each member of the head) and ``embedding.json``, which names the embedding backend those
 vectors come from (the configuration's id and recipe, the width, no transform, the bank's
 manifest sha256). ``build_method_bundle`` pins the head's weights under ``supervised-head``.
 The image's predict reads a query by its sequence's md5, so a member's vector is found

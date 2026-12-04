@@ -9,18 +9,21 @@ vocabulary from a protein's embedding vector. Two heads are fitted per cut:
   proteins labelled in the term's aspect plus one shared L2 penalty on the weights (the
   bias is not penalised); summed over the terms it decomposes term by term, so one joint
   fit is the independent per-term regressions. It is fitted to convergence with L-BFGS
-  (:data:`MAXIMUM_ITERATIONS`, :data:`GRADIENT_TOLERANCE`, a strong Wolfe line search)
-  in double precision, so the gradient tolerance is reachable. The penalty is chosen by
-  nested selection from :data:`PENALTY_GRID`; a pick at an edge of the grid extends it by
-  one decade on that side, once (:func:`extended_grid`), and the record says so.
+  (:data:`MAXIMUM_ITERATIONS`, :data:`GRADIENT_TOLERANCE`, a strong Wolfe line search,
+  :data:`MAXIMUM_EVALUATIONS` so the iteration bound is what stops a fit that does not
+  converge) in double precision, so the gradient tolerance is reachable. The penalty is
+  chosen by nested selection from :data:`PENALTY_GRID`; a choice whose pick, on its own
+  curve, lies at an edge of the grid ranges over the grid extended by one decade on that
+  side, once (:func:`extended_grid`), and the record says so.
 - **10b**, ``multilayer_perceptron``: the laboratory's head (``LayerNorm``, a linear layer
   to :data:`HIDDEN_WIDTH`, the exact GELU, dropout :data:`DROPOUT`, a linear layer to the
   terms), trained with AdamW (:data:`LEARNING_RATE`, :data:`WEIGHT_DECAY`) on minibatches
   of :data:`BATCH_SIZE` proteins, its loss the binary cross-entropy over the labelled
   (protein, term) pairs of the batch. Its width and dropout are the head's recorded
   definition, not tuned. The number of epochs is chosen by nested selection: the argmin
-  of the inner curve up to :data:`EPOCH_BOUND` epochs; when the argmin is the bound, the
-  record says so and the full run doubles the bound (:func:`next_epoch_bound`).
+  of the inner curve up to :data:`EPOCH_BOUND` epochs; a choice whose argmin, on its own
+  curve, is the bound ranges up to twice the bound in the same run, its curve grown
+  again to it, once, and the record says so.
 
 Both heads read the same labels (:mod:`protea.core.heads.labels`) and the same shared
 folds, and both are chosen on the same loss: the per-label mean binary cross-entropy of
@@ -61,6 +64,11 @@ PENALTY_GRID: tuple[float, ...] = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2)
 DECADE = 10.0
 #: The most L-BFGS iterations of one fit.
 MAXIMUM_ITERATIONS = 500
+#: The most evaluations of the objective in one fit, across its line searches: twenty-five
+#: per iteration of the bound, the strong Wolfe search's own limit on its steps (a fit
+#: takes one to two per iteration), so the iteration bound, not torch's default cap of five
+#: evaluations for every four iterations, ends a fit that does not converge.
+MAXIMUM_EVALUATIONS = 25 * MAXIMUM_ITERATIONS
 #: A fit has converged when no coordinate of the gradient exceeds this in magnitude.
 GRADIENT_TOLERANCE = 1e-6
 #: The curvature pairs L-BFGS keeps (scipy's default for L-BFGS-B).
@@ -73,8 +81,8 @@ LINE_SEARCH = "strong_wolfe"
 
 # 10b, the multilayer perceptron -------------------------------------------------------
 
-#: The most epochs an inner curve is grown to; the full run doubles it when the argmin is
-#: the bound.
+#: The most epochs an inner curve is grown to; a choice whose argmin is the bound ranges
+#: up to twice the bound, once.
 EPOCH_BOUND = 50
 #: The width of the hidden layer.
 HIDDEN_WIDTH = 1024
@@ -152,13 +160,9 @@ def extended_grid(grid: Sequence[float], low: bool, high: bool) -> tuple[float, 
     return tuple(points)
 
 
-def next_epoch_bound(bound: int, chosen: Sequence[int]) -> int:
-    """The bound the next run grows its curves to: doubled when any choice reached ``bound``."""
-    return 2 * bound if any(epochs >= bound for epochs in chosen) else bound
-
-
-def constants(kind: str) -> dict[str, Any]:
-    """What ``head.json`` records of a head's definition (the module docstring)."""
+def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
+    """What ``head.json`` records of a head's definition (the module docstring), with the
+    epoch bound the fit grew its curves to (10b)."""
     common = {
         "seed": SEED,
         "selection_loss": (
@@ -178,8 +182,12 @@ def constants(kind: str) -> dict[str, Any]:
             "penalty_grid": list(PENALTY_GRID),
             "penalty": "the shared L2 penalty times the sum of the squared weights; the bias "
             "is not penalised",
-            "edge_extension": "one decade on the side of a pick at an edge, once",
+            "edge_extension": (
+                "one decade on the side of an edge a choice's own pick lies on, for that "
+                "choice, once"
+            ),
             "maximum_iterations": MAXIMUM_ITERATIONS,
+            "maximum_evaluations": MAXIMUM_EVALUATIONS,
             "gradient_tolerance": GRADIENT_TOLERANCE,
             "history_size": HISTORY_SIZE,
             "change_tolerance": CHANGE_TOLERANCE,
@@ -191,8 +199,11 @@ def constants(kind: str) -> dict[str, Any]:
             **common,
             "kind": kind,
             "ladder_position": LADDER_POSITIONS[kind],
-            "epoch_bound": EPOCH_BOUND,
-            "doubling_rule": "when the argmin is the bound, the full run doubles the bound",
+            "epoch_bound": epoch_bound,
+            "doubling_rule": (
+                "a choice whose own argmin is the bound ranges up to twice the bound, its "
+                "curve grown again to it in the same run, once"
+            ),
             "hidden_width": HIDDEN_WIDTH,
             "activation": "GELU (exact, through the error function)",
             "dropout": DROPOUT,
@@ -227,6 +238,7 @@ __all__ = [
     "LAYER_NORM_EPSILON",
     "LEARNING_RATE",
     "LINE_SEARCH",
+    "MAXIMUM_EVALUATIONS",
     "MAXIMUM_ITERATIONS",
     "METHOD_CODE",
     "PARITY_TOLERANCE",
@@ -241,5 +253,4 @@ __all__ = [
     "extended_grid",
     "fold_model",
     "model_names",
-    "next_epoch_bound",
 ]

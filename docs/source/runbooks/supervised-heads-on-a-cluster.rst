@@ -104,19 +104,22 @@ Steps
         <out>-sample <revision> both 1 cuda <training-dir>
 
    Each ``head.json`` is of status ``measurement``: read its
-   ``measurement.projected_seconds`` (the full fit's time, from the folds measured) and the job's peak memory in the log, and
-   size the full job from them: about twice the projected time, plus the measured tail.
-   A sample is never loaded.
+   ``measurement.projected_seconds`` (the full fit's time, from the folds measured, each
+   with the extension or the doubling its own choice asked for) and the job's peak memory
+   in the log, and size the full job from them: about twice the projected time, plus the
+   measured tail. A sample is never loaded.
 6. **Fit** both heads of every cut in one job, or one job per cut::
 
       sbatch -p gpu_partition --gres=gpu:1 -c 8 --mem=<memory> -t <time> \
         <code-dir>/deploy/cluster/supervised_head.sh <python> <code-dir> <bank-dir> \
         <out> <revision> both full cuda <training-dir> [<training-dir> ...]
 
-   For each head, read ``argmin_at_the_bound`` in the record's ``nested``: when 10b's
-   argmin reached the bound of 50 epochs, the record names the doubled bound
-   (``next_epoch_bound``), and the next full run passes it to the trainer
-   (``--epoch-bound``).
+   A choice at an edge is widened in the same run: 10a's grid gains one decade on that
+   side, and 10b's bound of 50 epochs doubles for a choice whose argmin reached it, each
+   for that choice alone. Read ``at_an_edge_after_extension`` (10a) and
+   ``at_the_bound_after_doubling`` (10b) in the record's ``nested``: either one true
+   means a pick still lies at the widened edge, and the grid itself is the author's to
+   revise; no rerun with another bound is part of this procedure.
 7. **Fetch** each head's folder, ``<out>/<cut>/<kind>/``, whole.
 8. **Load** each head: ``load_head_weights`` with ``head_dir`` (the fetched folder on the
    server) and ``manifest_sha256`` (its ``head.json``'s sha256, as the job logged it). It
@@ -126,7 +129,10 @@ Steps
    nothing.
 9. **Apply** each head to the window that opens at its cut: ``apply_supervised_head``
    with the weights (``model_weights_id``), the window (``evaluation_set_id``) and the
-   configuration the head was fitted on (``embedding_config_id``).
+   configuration the head was fitted on (``embedding_config_id``). The window must
+   declare its targets first (``export_evaluation_targets``, or a toy window's sample):
+   the apply scores those and never reads the window's truth, so a window that declares
+   none is refused.
 
 What a refusal means
 --------------------

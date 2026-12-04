@@ -200,7 +200,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     record: dict[str, Any] = {
         "kind": args.kind,
         **_record_head(args.training, manifest, training),
-        "constants": d.constants(args.kind),
+        "constants": d.constants(args.kind, epoch_bound=args.epoch_bound),
         "seed": d.SEED,
         "device": str(device),
         "environment": environment(str(device), _SOFTWARE),
@@ -221,7 +221,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "cut_release": record["training_set"]["cut_release"],
             "training_set_sha256": record["training_set"]["manifest_sha256"],
             "terms_sha256": record["terms"]["sha256"],
-            "fold_digest": manifest["folds"]["digest"],
+            "fold_assignment_digest": manifest["folds"]["digest"],
             "embedding_config_id": manifest["embedding"]["embedding_config_id"],
             "embedding_transform": manifest["embedding"].get("embedding_transform"),
             "models": list(d.model_names(training.count)),

@@ -14,7 +14,10 @@ negatives; every other target by the full model. Before a row is written:
 2. the window is of the own-graph frame and opens on a loaded full photo;
 3. the payload's configuration and transform are the ones the head was fitted on (the
    raw vectors, in this revision);
-4. the instance's shared fold assignment is the one the head records, and every member
+4. the window declares its targets (a toy window's sample, a full window's one
+   ``evaluation_targets`` set): an apply reads them and never the window's truth, its
+   buckets or its closing annotation set, so a window that declares none is refused;
+5. the instance's shared fold assignment is the one the head records, and every member
    the head holds sits in the fold the assignment gives it: the fold record the rule
    reads is checked, not assumed.
 
@@ -29,12 +32,13 @@ cut and no training window, pinning the head's weights (``supervised-head``) and
 its vectors come from (``embedding-bank``). The set's evidence artifact names the model
 that scored each target. The same head on the same window again is a no-op.
 
-Applies a supervised head (rung 10) to the targets of a window that opens at the cut it
-was fitted at, by the cross-fitting rule: a training member by the fold model that
-excluded it, every other target by the full model. Writes a native method's compact
-prediction set (every term at or above the grid's first threshold, no top-N cap) with
-the model of each target as evidence. A job on ``protea.training``, on the processor.
-Events: ``apply_supervised_head.already_applied`` and ``apply_supervised_head.done``.
+Applies a supervised head (rung 10) to the targets a window declares, the window opening
+at the cut the head was fitted at, by the cross-fitting rule: a training member by the
+fold model that excluded it, every other target by the full model. Writes a native
+method's compact prediction set (every term at or above the grid's first threshold, no
+top-N cap) with the model of each target as evidence. A job on ``protea.training``, on
+the processor. Events: ``apply_supervised_head.already_applied`` and
+``apply_supervised_head.done``.
 
 .. rubric:: Payload fields
 
@@ -47,7 +51,8 @@ Events: ``apply_supervised_head.already_applied`` and ``apply_supervised_head.do
    * - ``model_weights_id``
      - The head: weights of kind ``supervised_head``.
    * - ``evaluation_set_id``
-     - A window of the own-graph frame that opens at the head's cut.
+     - A window of the own-graph frame that opens at the head's cut and declares its
+       targets.
    * - ``embedding_config_id``
      - The configuration whose vectors the head reads; the one it was fitted on.
    * - ``embedding_transform``
@@ -88,10 +93,10 @@ from protea.core.method_write import (
     new_prediction_set,
     population_spelling,
     store_evidence,
-    window_targets,
 )
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
+    declared_window_targets,
     recorded_assignment,
     refuse_other_member_folds,
     registered_head,
@@ -281,14 +286,15 @@ def written_counts(
 
 
 class ApplySupervisedHeadOperation:
-    """Score a window's targets with a supervised head by the cross-fitting rule (rung 10)."""
+    """Score the targets a window declares with a supervised head by the cross-fitting rule
+    (rung 10)."""
 
     name = "apply_supervised_head"
     description = (
-        "Score the targets of a window that opens at a supervised head's cut by the "
-        "cross-fitting rule (a training member by the fold model that excluded it, every other "
-        "target by the full model), from their stored vectors, as a native method's compact "
-        "prediction set with the model of each target as evidence (rung 10)."
+        "Score the targets a window declares, the window opening at a supervised head's cut, "
+        "by the cross-fitting rule (a training member by the fold model that excluded it, "
+        "every other target by the full model), from their stored vectors, as a native "
+        "method's compact prediction set with the model of each target as evidence (rung 10)."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -305,6 +311,7 @@ class ApplySupervisedHeadOperation:
         eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, SupervisedHeadRefused)
         refuse_another_instance(row, photo)
         refuse_another_space(row, p)
+        declared = declared_window_targets(session, eset, SupervisedHeadRefused)
         method = head_method(session, method_spec(row, photo))
         done = applied_set(session, method, eset)
         if done is not None:
@@ -315,7 +322,7 @@ class ApplySupervisedHeadOperation:
         checked = refuse_other_member_folds(arrays, assignment)
         head = Head.of(arrays)
         ids = pivot_ids(session, eset, head.terms, SupervisedHeadRefused)
-        targets, declared = window_targets(session, eset)
+        targets = list(declared.accessions)
         md5_of = member_md5s(session, photo.id, targets)
         vectors = stored_vectors(session, p.embedding_config_id, md5_of.values())
         readable = sorted(t for t in set(targets) if md5_of.get(t) in vectors)

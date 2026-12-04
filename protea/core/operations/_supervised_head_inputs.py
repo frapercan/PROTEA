@@ -12,10 +12,11 @@ The supervised heads' part of :mod:`protea.core.operations.export_bundle_inputs`
   id and recipe, the bank's manifest sha256, the width, no transform), which the image
   reads to embed a sequence the bundle does not hold.
 
-The method rebuilt from the head and the photo must be the set's, and the window's
-targets the ones the set was asked about. Every input names the photo the window opens
-on, which the bundle's leakage guard dates at its cut; the weights also name their row,
-dated by the corpus the head was fitted on.
+The method rebuilt from the head and the photo must be the set's, and the targets the
+window declares the ones the set was asked about (a window that declares none is
+refused: the apply never reads a window's truth). Every input names the photo the window
+opens on, which the bundle's leakage guard dates at its cut; the weights also name their
+row, dated by the corpus the head was fitted on.
 """
 
 from __future__ import annotations
@@ -31,13 +32,13 @@ from protea.core.embedding_identity import recipe_of
 from protea.core.heads.files import MODELS_FILE
 from protea.core.method_runtime import supervised_head
 from protea.core.method_runtime.contract import BundleRefused
-from protea.core.method_write import window_targets
 from protea.core.operations._bundle_inputs_common import (
     refuse_another_method,
     refuse_another_population,
     stored,
 )
 from protea.core.operations._supervised_head_records import (
+    declared_window_targets,
     head_photo,
     registered_head,
     stored_vectors,
@@ -83,7 +84,8 @@ def supervised_head_inputs(
     if window.old_annotation_set_id != photo.annotation_set_id:
         raise BundleRefused(f"window {window.id} does not open at the head's cut")
     refuse_another_method(pset, method_spec(row, photo).method_id)
-    targets, declared = window_targets(session, window)
+    declared = declared_window_targets(session, window, BundleRefused)
+    targets = list(declared.accessions)
     refuse_another_population(pset, targets, declared)
     embedding = (row.meta or {})["embedding"]
     config = session.get(EmbeddingConfig, uuid.UUID(str(embedding["embedding_config_id"])))
