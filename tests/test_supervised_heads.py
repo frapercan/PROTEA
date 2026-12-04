@@ -4,30 +4,37 @@ What is held here, on the processor and on a tiny synthetic training set
 (:mod:`tests.helpers.supervised_heads`):
 
 - the definitions: the grids, the constants ``head.json`` records, the roots;
+- the vocabulary: every live term of the cut's ontology but the roots, whether or not a
+  member holds it, read from the ontology alone;
 - the files: a training set and a head's weights read back as written, and every table
-  that does not hold refused;
+  that does not hold refused, a vocabulary of another rule or digest among them;
 - the nested selection of both heads on the shared folds: each outer fold ``f`` chooses on
   its inner fold ``g(f) = (f + 1) mod 5`` from models trained on the other three folds, its
   fold model trains on every fold but ``f``, and the full model uses the pooled choice; a
   choice whose own pick lies at an edge ranges past it, once (10a's grid gains one decade
-  on that side, 10b's bound doubles in the same run), so, for the training set's term
-  list, which every flip of labels here keeps, the labels of fold ``f`` move neither
-  ``S_f`` nor the candidates it ranged over, even when they send the pooled pick to an
-  edge; 10b's epochs are the argmin of the inner curve, a training of ``e`` epochs is the
-  first ``e`` epochs of the curve's run, and a curve grown again repeats the epochs read;
-  10a's L-BFGS is capped by the declared evaluations, so its iteration bound, not torch's
-  default cap, ends it;
+  on that side, 10b's bound doubles in the same run). The nesting is exact: whatever fold
+  ``f``'s labels are, its masks included, and even when they make the terms no member
+  held held in fold ``f`` alone or send the pooled pick to an edge, ``S_f``, the
+  candidates it ranged over, its curve and ``M_f`` with its scores of fold ``f`` come out
+  bit-identical. A term no training protein holds is a column of negatives in 10b's
+  training loss, is not fitted by 10a, and is no label of an inner curve's mean, which
+  reads the terms the inner training folds hold. 10b's epochs are the argmin of the inner curve, a training of ``e``
+  epochs is the first ``e`` epochs of the curve's run, and a curve grown again repeats the
+  epochs read; 10a's L-BFGS is capped by the declared evaluations, so its iteration bound,
+  not torch's default cap, ends it;
 - the cluster stage end to end (``python -m protea.core.heads.train``), its refusals of a
-  bank or a training set that does not hold, and the apply, which reproduces the stage's
-  own scores of its check within 1e-5 and scores a member by the fold model that excluded
-  it.
+  bank or a training set that does not hold, the load's refusal of models whose vocabulary
+  is not the training set's, and the apply, which reproduces the stage's own scores of its
+  check within 1e-5 and scores a member by the fold model that excluded it.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -36,6 +43,7 @@ import pytest
 import torch
 
 from protea.core import term_frequency
+from protea.core._end_ontology import EndOntology
 from protea.core.calibration.folds import assign_folds
 from protea.core.calibration.nested import FoldLayout
 from protea.core.count_map.reading import FLOOR_CUT
@@ -56,26 +64,32 @@ from protea.core.heads.files import (
     read_models,
     read_training_set,
     terms_digest,
+    vocabulary_record,
     write_training_set,
 )
 from protea.core.heads.fit import (
     HeadData,
+    HeadFit,
     HeadFitRefused,
+    LogisticProblem,
     PerceptronProblem,
     fit_logistic,
     fit_logistic_head,
     fit_perceptron_head,
     measure_head,
     selection_loss,
+    terms_held_by,
     train_perceptron,
     widened_epochs,
     widened_penalties,
 )
-from protea.core.heads.networks import from_arrays, scores
+from protea.core.heads.labels import LabelsRefused, cut_labels, cut_vocabulary
+from protea.core.heads.networks import MultilayerPerceptron, arrays_of, from_arrays, scores
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
     refuse_other_member_folds,
 )
+from protea.core.operations.load_head_weights import refuse_another_head
 from tests.helpers import supervised_heads as world
 
 # The definitions --------------------------------------------------------------------------
@@ -122,6 +136,12 @@ def test_the_record_names_every_constant_of_each_head() -> None:
     for record in (logistic, perceptron):
         assert record["seed"] == d.SEED
         assert record["label_rule"] == d.LABEL_RULE
+        assert record["vocabulary_rule"] == d.VOCABULARY_RULE
+        assert "the terms the inner fit's training folds hold" in record["selection_loss"]
+    # A term no training protein holds: 10b trains its column on negatives, 10a fits it not.
+    assert "a column of negatives" in perceptron["training_loss"]
+    assert "is not fitted" in logistic["training_loss"]
+    assert "a column of negatives" not in logistic["training_loss"]
     with pytest.raises(ValueError, match="unknown head"):
         d.constants("random_forest")
 
@@ -130,7 +150,62 @@ def test_a_head_keeps_five_fold_models_and_the_full_model() -> None:
     assert d.model_names(5) == ("fold-0", "fold-1", "fold-2", "fold-3", "fold-4", "full")
 
 
+# The vocabulary ---------------------------------------------------------------------------
+
+#: A cut's ontology: the three roots, two live terms of the biological process, one of each
+#: other aspect; GO:0000009 is obsolete, so it is no live term, and is replaced by
+#: GO:0000002.
+_ONTOLOGY = EndOntology(
+    live={
+        **{root: aspect for aspect, root in d.ROOT_OF.items()},
+        "GO:0000001": "P",
+        "GO:0000002": "P",
+        "GO:0000003": "F",
+        "GO:0000004": "C",
+    },
+    parents={
+        "GO:0000001": frozenset({d.ROOT_OF["P"]}),
+        "GO:0000002": frozenset({"GO:0000001"}),
+        "GO:0000003": frozenset({d.ROOT_OF["F"]}),
+        "GO:0000004": frozenset({d.ROOT_OF["C"]}),
+    },
+    alt_ids={},
+    replaced_by={"GO:0000009": "GO:0000002"},
+)
+
+
+def test_the_vocabulary_is_every_live_term_of_the_cut_ontology_but_the_roots() -> None:
+    # The vocabulary reads the ontology alone: every live term but the roots, those no
+    # member holds included, the same whatever the members hold.
+    vocabulary = (
+        ("GO:0000001", "P"),
+        ("GO:0000002", "P"),
+        ("GO:0000003", "F"),
+        ("GO:0000004", "C"),
+    )
+    assert cut_vocabulary(_ONTOLOGY) == vocabulary
+    labels = cut_labels(_ONTOLOGY, {"A1": {"GO:0000009"}}, {}, ["A1", "A2"])
+    assert labels.terms == (
+        ("GO:0000001", "P", 1),
+        ("GO:0000002", "P", 1),
+        ("GO:0000003", "F", 0),
+        ("GO:0000004", "C", 0),
+    )
+    assert labels.record["terms"] == {"P": 2, "F": 1, "C": 1}
+    assert labels.record["terms_held"] == {"P": 2, "F": 0, "C": 0}
+    other = cut_labels(_ONTOLOGY, {"A2": {"GO:0000003"}}, {}, ["A1", "A2"])
+    assert [term[:2] for term in other.terms] == list(vocabulary)
+    strange = EndOntology({**_ONTOLOGY.live, "GO:0000005": "X"}, _ONTOLOGY.parents, {}, {})
+    with pytest.raises(LabelsRefused, match="which no head reads"):
+        cut_vocabulary(strange)
+
+
 # The files --------------------------------------------------------------------------------
+
+
+def _unheld_columns() -> list[int]:
+    """The vocabulary's columns of the terms no member of the synthetic world holds."""
+    return [j for j, term in enumerate(world.VOCABULARY) if term in world.UNHELD]
 
 
 def test_a_training_set_reads_back_as_written(tmp_path: Path) -> None:
@@ -138,7 +213,9 @@ def test_a_training_set_reads_back_as_written(tmp_path: Path) -> None:
     world.write_training(tmp_path, data, "0" * 64)
     _, training = read_training_set(tmp_path)
     assert training.accessions == tuple(sorted(a for a, _, _ in data.members))
-    assert training.terms == tuple(t for t, _ in world.TERMS)
+    # The vocabulary is the ontology's, the terms no member holds included.
+    assert training.terms == tuple(t for t, _ in world.VOCABULARY)
+    assert not set(training.positive_columns.tolist()) & set(_unheld_columns())
     assert training.count == world.COUNT
     # The roots carry the mask and are no column of the vocabulary.
     assert training.labelled[:, 2].sum() == 0
@@ -152,14 +229,15 @@ def _rewritten(tmp_path: Path, members=None, labels=None, terms=None) -> Path:
     folder = tmp_path / "training"
     world.write_training(folder, data, "0" * 64)
     manifest = json.loads((folder / TRAINING_MANIFEST).read_text())
-    default_terms = [(t, a, 1) for t, a in world.TERMS]
+    written = sorted(terms if terms is not None else [(t, a, 1) for t, a in world.VOCABULARY])
     files = write_training_set(
         folder,
         members if members is not None else data.members,
         labels if labels is not None else data.labels,
-        terms if terms is not None else default_terms,
+        written,
     )
     manifest["files"] = files
+    manifest["vocabulary"] = vocabulary_record([t[0] for t in written], [t[1] for t in written])
     (folder / TRAINING_MANIFEST).write_text(json.dumps(manifest))
     return folder
 
@@ -189,6 +267,53 @@ def test_a_training_set_that_does_not_hold_is_refused(
 ) -> None:
     folder = _rewritten(tmp_path, **change)
     with pytest.raises(HeadInputsRefused, match=said):
+        read_training_set(folder)
+
+
+def _manifest_changed(folder: Path, change: Any) -> None:
+    manifest = json.loads((folder / TRAINING_MANIFEST).read_text())
+    change(manifest)
+    (folder / TRAINING_MANIFEST).write_text(json.dumps(manifest))
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        pytest.param(
+            lambda m: m.pop("vocabulary"), "vocabulary rule is None", id="no-vocabulary-recorded"
+        ),
+        pytest.param(
+            lambda m: m["vocabulary"].update(rule="terms_a_member_holds"),
+            "vocabulary rule is 'terms_a_member_holds'",
+            id="another-rule",
+        ),
+        pytest.param(
+            lambda m: m["vocabulary"].update(sha256="0" * 64),
+            "is not the vocabulary the manifest records",
+            id="another-digest",
+        ),
+    ],
+)
+def test_a_training_set_of_another_vocabulary_is_refused(
+    change: Any, said: str, tmp_path: Path
+) -> None:
+    # A training set exported before the vocabulary was the ontology's records none, and a
+    # terms table that is not the vocabulary its manifest records is refused.
+    world.write_training(tmp_path, world.synthetic(), "0" * 64)
+    _manifest_changed(tmp_path, change)
+    with pytest.raises(HeadInputsRefused, match=said):
+        read_training_set(tmp_path)
+    # The terms a member holds, without the others, are not the vocabulary recorded.
+    folder = _rewritten(tmp_path / "held-only", terms=[(t, a, 1) for t, a in world.TERMS])
+    _manifest_changed(
+        folder,
+        lambda m: m.update(
+            vocabulary=vocabulary_record(
+                [t for t, _ in world.VOCABULARY], [a for _, a in world.VOCABULARY]
+            )
+        ),
+    )
+    with pytest.raises(HeadInputsRefused, match="is not the vocabulary the manifest records"):
         read_training_set(folder)
 
 
@@ -290,11 +415,47 @@ def _held_to_the_shared_folds(record: dict, count: int = world.COUNT) -> None:
 
 
 def _other_labels(data: HeadData, fold: int) -> HeadData:
-    """``data`` with every labelled pair of ``fold``'s members flipped, its term list kept."""
+    """``data`` with every labelled pair of ``fold``'s members flipped, their masks kept."""
     rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
     positives = data.positives.clone()
     positives[rows] = positives[rows] ^ data.mask(rows)
     return HeadData(**{**data.__dict__, "positives": positives})
+
+
+def _every_label_changed(data: HeadData, fold: int) -> HeadData:
+    """``data`` with every label of ``fold``'s members changed: each member labelled in the
+    aspects it was silent in and silent in the others, and holding, in the aspects it is now
+    labelled in, every term it did not hold."""
+    rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
+    labelled = data.labelled.clone()
+    labelled[rows] = ~labelled[rows]
+    changed = HeadData(**{**data.__dict__, "labelled": labelled})
+    positives = data.positives.clone()
+    positives[rows] = ~positives[rows] & changed.mask(rows)
+    return HeadData(**{**changed.__dict__, "positives": positives})
+
+
+def _fitted(kind: str, data: HeadData) -> HeadFit:
+    """The nested fit of ``kind`` on ``data``; 10b's curves grown to two epochs."""
+    if kind == "per_term_logistic":
+        return fit_logistic_head(data, world.COUNT)
+    return fit_perceptron_head(data, world.COUNT, bound=2)
+
+
+def _inner_fits_of(record: dict, fold: int) -> dict[float, dict]:
+    """One outer fold's inner fits by penalty, as 10a's record keeps them, without times."""
+    return {
+        fit["penalty"]: {key: value for key, value in fit.items() if key != "seconds"}
+        for fit in record.get("inner_fits", [])
+        if fit["fold"] == fold
+    }
+
+
+def _out_of_fold_scores(kind: str, fitted: HeadFit, data: HeadData, fold: int) -> np.ndarray:
+    """The scores of ``fold``'s members by its fold model, from the arrays a head stores."""
+    module = from_arrays(kind, arrays_of(kind, fitted.models[d.fold_model(fold)]))
+    members = torch.from_numpy(np.flatnonzero(data.folds == fold))
+    return scores(module, data.vectors[members].numpy())
 
 
 def _own_choice(record: dict, fold: int) -> tuple:
@@ -338,25 +499,40 @@ def test_a_penalty_picked_at_an_edge_extends_the_grid_once(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("kind", d.HEAD_KINDS)
-def test_the_labels_of_a_fold_move_neither_its_own_choice_nor_its_candidates(
+def test_the_labels_of_a_fold_move_neither_its_choice_nor_its_fold_models_scores(
     kind: str, tmp_path: Path
 ) -> None:
-    # The provenance test of the heads: S_f, its curve and the candidates it ranged over
-    # are read on the folds other than f, so flipping every label of fold f, which keeps
-    # the training set's term list, moves none of them, while the choices that read fold f
-    # move.
+    # The provenance test of the heads, exact. Every label of fold f changes, its masks
+    # included, and the terms no member held become held in fold f alone: the case in which
+    # a term list read from the labels reached the fits behind S_f and M_f. The vocabulary
+    # is the ontology's, so S_f's choice, the candidates it ranged over, its curve and its
+    # inner fits, M_f's parameters and its scores of fold f on every term come out
+    # bit-identical, while the choices and the full model, which read fold f, move.
     fold = 2
     data = _data(tmp_path)
-
-    def fitted(on: HeadData) -> dict:
-        if kind == "per_term_logistic":
-            return fit_logistic_head(on, world.COUNT).record
-        return fit_perceptron_head(on, world.COUNT, bound=2).record
-
-    before, after = fitted(data), fitted(_other_labels(data, fold))
-    assert _own_choice(before, fold) == _own_choice(after, fold)
+    changed = _every_label_changed(data, fold)
+    unheld = _unheld_columns()
+    assert not terms_held_by(data, np.arange(data.folds.size))[unheld].any()
+    assert terms_held_by(changed, np.flatnonzero(data.folds == fold))[unheld].all()
+    assert not terms_held_by(changed, np.flatnonzero(data.folds != fold))[unheld].any()
+    before, after = _fitted(kind, data), _fitted(kind, changed)
+    assert after.record["outer_folds"][fold] == before.record["outer_folds"][fold]
+    # 10a's inner fits of fold f: those behind S_f, and any other the pooled choice grew in
+    # both runs (it may extend the grid in one run only), are the same fits.
+    kept, grown = _inner_fits_of(before.record, fold), _inner_fits_of(after.record, fold)
+    if kind == "per_term_logistic":
+        assert set(before.record["outer_folds"][fold]["candidates"]) <= set(kept) & set(grown)
+    assert all(kept[penalty] == grown[penalty] for penalty in set(kept) & set(grown))
+    model = d.fold_model(fold)
+    weights, weights_after = before.models[model].state_dict(), after.models[model].state_dict()
+    assert all(torch.equal(weights[name], weights_after[name]) for name in weights)
+    left_out = _out_of_fold_scores(kind, before, data, fold)
+    assert left_out.shape == (int(np.sum(data.folds == fold)), len(world.VOCABULARY))
+    assert np.array_equal(_out_of_fold_scores(kind, after, changed, fold), left_out)
     reading = [f for f in range(world.COUNT) if f != fold]
-    assert any(_own_choice(before, f) != _own_choice(after, f) for f in reading)
+    assert any(_own_choice(before.record, f) != _own_choice(after.record, f) for f in reading)
+    full, full_after = before.models[d.FULL_MODEL].state_dict(), after.models[d.FULL_MODEL]
+    assert not all(torch.equal(full[name], full_after.state_dict()[name]) for name in full)
 
 
 #: A draw of the synthetic world on which no choice of 10a lies at an edge of the grid.
@@ -367,10 +543,10 @@ def test_a_pooled_pick_sent_to_an_edge_by_a_folds_labels_leaves_that_folds_choic
     tmp_path: Path,
 ) -> None:
     # The provenance test with the widening at stake. On this draw no choice of 10a lies at
-    # an edge; flipping every label of fold f (the term list kept) sends the pooled pick to
-    # the grid's top edge while S_f's own pick stays inside. The full choice ranges past
-    # the edge and S_f does not: its choice and its inner curve stay as they were. A grid
-    # widened for every choice once any pick reached an edge would have widened S_f here.
+    # an edge; flipping every labelled pair of fold f sends the pooled pick to the grid's
+    # top edge while S_f's own pick stays inside. The full choice ranges past the edge and
+    # S_f does not: its choice and its inner curve stay as they were. A grid widened for
+    # every choice once any pick reached an edge would have widened S_f here.
     fold = 2
     data = _data(tmp_path, seed=_INTERIOR_DRAW)
     before = fit_logistic_head(data, world.COUNT).record
@@ -381,6 +557,132 @@ def test_a_pooled_pick_sent_to_an_edge_by_a_folds_labels_leaves_that_folds_choic
     assert after["full"]["extended"] == {"low": False, "high": True}
     assert own["extended"] == {"low": False, "high": False}
     assert own["candidates"] == own_before["candidates"] == list(d.PENALTY_GRID)
+
+
+def _mean_by_hand(
+    module: torch.nn.Module, data: HeadData, rows: np.ndarray, columns: np.ndarray
+) -> float:
+    """The per-label mean binary cross-entropy of ``rows`` over ``columns``, in numpy: per
+    term, the mean over the rows labelled in its aspect, then the mean over the terms."""
+    index = torch.from_numpy(rows)
+    dtype = next(module.parameters()).dtype
+    module.eval()
+    with torch.no_grad():
+        logits = module(data.vectors[index].to(dtype)).to(torch.float64).numpy()
+    labels = data.positives[index].numpy().astype(np.float64)
+    mask = data.mask(index).numpy()
+    loss = np.logaddexp(0.0, logits) - labels * logits
+    return float(np.mean([loss[mask[:, j], j].mean() for j in columns if mask[:, j].any()]))
+
+
+def _curve(kind: str, data: HeadData, fold: int) -> list[float]:
+    """The inner curve of ``fold`` over the grid's candidates (10b's to two epochs)."""
+    layout = FoldLayout(world.COUNT)
+    if kind == "per_term_logistic":
+        problem = LogisticProblem(data, layout)
+        return [problem.inner_loss(fold, penalty) for penalty in d.PENALTY_GRID]
+    perceptron = PerceptronProblem(data, layout, bound=2)
+    return [perceptron.inner_loss(fold, epochs) for epochs in (1, 2)]
+
+
+@pytest.mark.parametrize("kind", d.HEAD_KINDS)
+def test_an_inner_curve_averages_over_the_terms_its_training_folds_hold(
+    kind: str, tmp_path: Path
+) -> None:
+    # The selection mean reads the terms with a positive in the inner fit's training folds,
+    # which never include fold f: the terms no member holds are left out of it. A label the
+    # inner fold gains on such a term moves no curve; one on a term those folds hold does.
+    fold = 0
+    data = _data(tmp_path)
+    layout = FoldLayout(world.COUNT)
+    training = np.flatnonzero(np.isin(data.folds, layout.inner_training(fold)))
+    inner = np.flatnonzero(data.folds == layout.inner(fold))
+    columns = terms_held_by(data, training)
+    unheld = _unheld_columns()
+    assert int(columns.sum()) == len(world.TERMS) and not columns[unheld].any()
+    if kind == "per_term_logistic":
+        module: torch.nn.Module = fit_logistic(data, training, d.PENALTY_GRID[0]).module
+    else:
+        module = train_perceptron(data, training, 1)[0].module
+    curve = _curve(kind, data, fold)
+    read = np.flatnonzero(columns.numpy())
+    assert curve[0] == pytest.approx(_mean_by_hand(module, data, inner, read), rel=1e-6)
+    every = np.arange(len(world.VOCABULARY))
+    assert curve[0] != pytest.approx(_mean_by_hand(module, data, inner, every), rel=1e-6)
+    # One member of the inner fold, labelled in both aspects, gains the terms no member
+    # holds: no curve moves. It then loses a term the training folds hold: the curve moves.
+    member = next(int(i) for i in inner if bool(data.labelled[i, :2].all()))
+    gained = data.positives.clone()
+    gained[member, unheld] = True
+    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) == curve
+    held = int(np.flatnonzero(data.positives[member].numpy() & columns.numpy())[0])
+    gained[member, held] = False
+    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) != curve
+
+
+def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: Path) -> None:
+    # 10a fits only the terms its rows hold: a term none of them holds keeps zero weights and
+    # the logit of 1e-6, so it scores 1e-6 for every protein, under the apply's floor. The
+    # terms it fits come out exactly as a fit on the vocabulary without the unheld terms.
+    data = _data(tmp_path)
+    rows = np.flatnonzero(data.folds != 0)
+    unheld = _unheld_columns()
+    columns = terms_held_by(data, rows)
+    assert not columns[unheld].any()
+    model = fit_logistic(data, rows, d.PENALTY_GRID[0])
+    assert model.terms_fitted == int(columns.sum()) and model.converged
+    fitted = model.module
+    assert bool((fitted.linear.weight[unheld] == 0).all())
+    assert bool((fitted.linear.bias[unheld] == math.log(1e-6 / (1.0 - 1e-6))).all())
+    vectors = data.vectors[torch.from_numpy(rows)].to(torch.float64)
+    with torch.no_grad():
+        scores = torch.sigmoid(fitted(vectors))[:, unheld]
+    assert torch.allclose(scores, torch.full_like(scores, 1e-6), rtol=1e-9, atol=0.0)
+    keep = torch.nonzero(columns).squeeze(1)
+    without = HeadData(
+        **{
+            **data.__dict__,
+            "positives": data.positives[:, keep],
+            "term_aspect": data.term_aspect[keep],
+        }
+    )
+    alone = fit_logistic(without, rows, d.PENALTY_GRID[0])
+    assert torch.equal(fitted.linear.weight[keep], alone.module.linear.weight)
+    assert torch.equal(fitted.linear.bias[keep], alone.module.linear.bias)
+    assert (model.iterations, model.evaluations) == (alone.iterations, alone.evaluations)
+
+
+def test_a_term_no_training_protein_holds_is_trained_on_its_negatives_by_10b(
+    tmp_path: Path,
+) -> None:
+    # 10b trains every output row: a term none of the fit's training proteins holds is a row
+    # of negatives, which the training moves down from its random start, about one half.
+    data = _data(tmp_path)
+    rows = np.flatnonzero(data.folds != 0)
+    unheld = _unheld_columns()
+    assert not terms_held_by(data, rows)[unheld].any()
+    vectors = data.vectors[torch.from_numpy(rows)]
+    torch.manual_seed(d.SEED)
+    start = MultilayerPerceptron(data.dimension, data.terms).eval()
+    trained = train_perceptron(data, rows, 5)[0].module
+    with torch.no_grad():
+        before = torch.sigmoid(start(vectors))[:, unheld].mean(dim=0)
+        after = torch.sigmoid(trained(vectors))[:, unheld].mean(dim=0)
+    assert bool((before > 0.4).all()) and bool((after < before - 0.1).all()), (before, after)
+
+
+def test_the_selection_reads_the_loss_of_an_inner_fit_only(tmp_path: Path) -> None:
+    # A fold model's or the full model's loss is never read by the selection: it would have
+    # no inner training folds whose terms the mean reads.
+    data = _data(tmp_path)
+    layout = FoldLayout(world.COUNT)
+    rows = np.flatnonzero(data.folds != 0)
+    logistic = LogisticProblem(data, layout)
+    with pytest.raises(HeadFitRefused, match="an inner fit only"):
+        logistic.loss(logistic.fit(rows, d.PENALTY_GRID[0]), rows)
+    perceptron = PerceptronProblem(data, layout, bound=2)
+    with pytest.raises(HeadFitRefused, match="an inner fit only"):
+        perceptron.loss(perceptron.fit(rows, 1), rows)
 
 
 def test_the_perceptron_chooses_its_epochs_on_the_inner_curve_and_doubles_a_bound_reached(
@@ -460,7 +762,8 @@ def test_a_training_of_e_epochs_is_the_first_e_epochs_of_the_curve(tmp_path: Pat
     held = np.flatnonzero(data.folds == 0)
     _, curve = train_perceptron(data, rows, 3, held)
     shorter, _ = train_perceptron(data, rows, 2)
-    assert selection_loss(shorter.module, data, held, torch.float32) == pytest.approx(
+    columns = terms_held_by(data, rows)
+    assert selection_loss(shorter.module, data, held, torch.float32, columns) == pytest.approx(
         curve[1], abs=1e-6
     )
 
@@ -485,9 +788,24 @@ def test_a_sample_measures_its_folds_and_projects_the_full_fit(tmp_path: Path) -
         assert measured["candidates"] == entry["candidates"]
         assert measured["choice"] == entry["choice"]
         assert measured["inner_curve"] == pytest.approx(entry["inner_curve"], abs=1e-6)
+        assert measured["argmin_at_the_bound"] == entry["argmin_at_the_bound"]
     logistic = measure_head("per_term_logistic", data, world.COUNT, 1)
     assert "epoch_bound" not in logistic
     assert set(d.PENALTY_GRID) <= set(logistic["folds"][0]["candidates"])
+    # A sample records each measured fold's inner fits as the full fit does, so whether the
+    # small penalties converged is read before the full fit is sized.
+    sampled = logistic["folds"][0]["inner_fits"]
+    assert [f["penalty"] for f in sampled] == logistic["folds"][0]["candidates"]
+    full_inner = {
+        f["penalty"]: f
+        for f in fit_logistic_head(data, world.COUNT).record["inner_fits"]
+        if f["fold"] == 0
+    }
+    for fit in sampled:
+        kept = {k: v for k, v in fit.items() if k != "seconds"}
+        assert kept == {
+            k: v for k, v in full_inner[fit["penalty"]].items() if k not in ("fold", "seconds")
+        }
     with pytest.raises(HeadFitRefused, match="unknown head"):
         measure_head("random_forest", data, world.COUNT, 1)
 
@@ -543,6 +861,15 @@ def test_the_stage_writes_six_models_and_the_apply_reproduces_its_check(
     head = read_models(out / MODELS_FILE)
     assert head.kind == kind and sorted(head.models) == sorted(d.model_names(world.COUNT))
     assert head.document["terms_sha256"] == terms_digest(head.terms, head.aspects)
+    # The head scores the training set's vocabulary, the terms no member holds included.
+    vocabulary = json.loads((training / TRAINING_MANIFEST).read_text())["vocabulary"]
+    assert head.terms == tuple(t for t, _ in world.VOCABULARY)
+    assert record["terms"] == {
+        "count": len(world.VOCABULARY),
+        "held": len(world.TERMS),
+        "sha256": vocabulary["sha256"],
+    }
+    assert record["constants"]["vocabulary_rule"] == vocabulary["rule"] == d.VOCABULARY_RULE
     assert head.document["embedding_config_id"] == world.CONFIG_ID
     check = read_check(out / CHECK_FILE)
     # Twenty members of each fold, at most: every member of this tiny set.
@@ -551,6 +878,25 @@ def test_the_stage_writes_six_models_and_the_apply_reproduces_its_check(
     assert reproduced["within"], reproduced
     assert reproduced["largest_difference_fold_models"] <= d.PARITY_TOLERANCE
     assert reproduced["largest_difference_full_model"] <= d.PARITY_TOLERANCE
+
+
+def test_the_load_refuses_models_whose_vocabulary_is_not_the_training_sets(
+    tmp_path: Path, deterministic: None
+) -> None:
+    # The load ties the models' vocabulary to their record's digest, and that digest to the
+    # vocabulary the training set's manifest records: a head scores the vocabulary of the
+    # training set it names, or it is not registered.
+    bank, training = world.write_inputs(tmp_path)
+    out = tmp_path / "out"
+    assert _stage(bank, training, out, "per_term_logistic") == 0
+    manifest = json.loads((training / TRAINING_MANIFEST).read_text())
+    record = json.loads((out / HEAD_RECORD).read_text())
+    head = read_models(out / MODELS_FILE)
+    assignment: Any = SimpleNamespace(digest=head.document["fold_assignment_digest"])
+    refuse_another_head(head, record, manifest, assignment)
+    manifest["vocabulary"]["sha256"] = "0" * 64
+    with pytest.raises(SupervisedHeadRefused, match="the training set's vocabulary"):
+        refuse_another_head(head, record, manifest, assignment)
 
 
 def test_the_apply_scores_a_member_by_the_fold_model_that_excluded_it(
@@ -576,7 +922,7 @@ def test_the_apply_scores_a_member_by_the_fold_model_that_excluded_it(
     assert [r[1] for r in rows] == ["fold-3", "full"]
     for accession, go_id, aspect, score, model in floor_rows(head, ["P00003"], vectors[:1]):
         assert (accession, model) == ("P00003", "fold-3")
-        assert score >= FLOOR_CUT and dict(world.TERMS)[go_id] == aspect
+        assert score >= FLOOR_CUT and dict(world.VOCABULARY)[go_id] == aspect
 
 
 def test_a_sample_writes_a_measurement_and_no_weights(tmp_path: Path, deterministic: None) -> None:

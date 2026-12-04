@@ -18,36 +18,40 @@ and the full model, trained on every fold with ``S*``, the candidate of least po
 A choice whose pick on its own curve lies at an edge of the grid ranges past it, once
 (the ``widen`` rule of the selection): ``S_f`` by its own inner curve, read on ``g(f)``
 from models trained on the folds other than ``f`` and ``g(f)``, and ``S*`` by the pooled
-curve. So, for the training set's term list, the candidates of ``S_f`` move with no
-label of fold ``f``, and the record names, for every choice, the candidates it ranged
-over.
+curve. The record names, for every choice, the candidates it ranged over.
 
-The heads read raw, label-free embedding vectors, so their fit has no stacked inputs, and
-its one dependence on the labels of fold ``f`` is the term list, recorded as an
-approximation. The term list is every term a member holds, those held only in fold ``f``
-included, and every model scores the whole list. A term whose only positives lie in fold
-``f`` therefore enters the inner fits behind ``S_f``, and ``M_f``, as a term with no
-positive. Its negatives are part of their training loss: in 10b they send gradient
-through the term's output row into the shared layers and add to the labelled pairs each
-batch's loss is divided by (:func:`train_perceptron`); in 10a the term is part of the one
-joint L-BFGS run, whose steps and stopping rule every term shares (:func:`fit_logistic`).
-Its loss on ``g(f)`` is one more label in the per-label mean of :func:`selection_loss`.
-For 10b it also widens the output layer, initialised on the processor, so that layer's
-initialisation moves with the width, and on the processor the dropout masks drawn after
-it move too (on a card, dropout draws from the card's own generator, so the masks do not
-move and only the initialisation does: this follows from torch's generators and was not
-measured on a card). So ``S_f`` and ``M_f``'s scores of fold ``f`` can move with the
-labels of fold ``f``: noise-like, not optimistic, since ``M_f`` never sees a positive of
-such a term. Two changes of the design remove it, both left to the author: a vocabulary
-fixed without the training labels (for example the cut's ontology without its roots), at
-the cost of a wider output layer and of an all-negative column in each fit's training
-loss and selection mean for every term no member holds; or a term list per fit, each fit
-training and selecting on the terms with a positive in its own training folds, at the
-cost of fold models that score different vocabularies (a member of fold ``f`` gets no
-cross-fitted score on a term whose positives all lie in fold ``f``) and of one vocabulary
-per model in the weights file. Draws that do not depend on the output width, with a
-selection loss over the terms with a training positive, would leave the term in the
-training loss.
+The nesting is exact. The heads read raw, label-free embedding vectors, so their fit has
+no stacked inputs, and every model of a head scores one vocabulary, fixed by the cut's
+ontology and never by a label (:data:`~protea.core.heads.definitions.VOCABULARY_RULE`):
+the width of every layer, the initialisation drawn for it and the dropout masks drawn
+after it are the same whatever any fold holds. Every fit reads the labels of the rows it
+is given and of no other: its training loss reads its training rows, and a loss read on
+held-out rows averages over the terms its training rows hold (:func:`selection_loss`,
+:func:`terms_held_by`). So the labels of fold ``f`` move neither ``S_f``, nor the
+candidates it ranged over, nor ``M_f`` and its scores of fold ``f``: on one device they
+are bit-identical whatever fold ``f``'s members hold, and in whichever aspects they are
+labelled.
+
+A term that no protein of a fit's training rows holds, a large share of the vocabulary
+at a real cut, is treated in two ways:
+
+- **in the training** 10b trains it like any other column, over the proteins labelled
+  in its aspect, all of them negatives, so its output row's scores fall from the random
+  start that would otherwise score about one half for every protein
+  (:func:`train_perceptron`); 10a leaves it out of its L-BFGS run, at zero weights and
+  the logit of 1e-6, the floor of a term's share of positives, so it scores 1e-6 for
+  every protein (:func:`fit_logistic`). Which terms a fit holds is read from its own
+  training rows;
+- **in the selection mean** it is left out: an inner curve averages over the terms with a
+  positive in the inner fit's training folds, which never include fold ``f``. The inner
+  fit has no positive of any other term, so its loss on one measures how far a candidate
+  pushes a term it never saw held toward zero, not how well it learns; with a vocabulary
+  fixed by the ontology such terms are many, and would weigh on the choice more than the
+  terms the fit learns from.
+
+The price is the width: every fit trains and scores every live term of the cut's
+ontology, not only the terms a training member holds, so its parameters, its memory and
+its time grow with the ontology (the architecture page gives them at cut 211).
 
 **10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
 grown when the selection first reads its loss. A choice picked at an edge of the grid
@@ -73,6 +77,7 @@ their losses and dropped. torch and numpy.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -178,11 +183,27 @@ def label_counts(data: HeadData, rows: np.ndarray) -> torch.Tensor:
     return per_aspect[data.term_aspect]
 
 
+def terms_held_by(data: HeadData, rows: np.ndarray) -> torch.Tensor:
+    """Which terms a protein of ``rows`` holds, in an aspect it is labelled in: the columns of
+    a loss read after training on ``rows``, one boolean per term of the vocabulary."""
+    held = torch.zeros(data.terms, dtype=torch.bool, device=data.device)
+    for chunk in _chunks(rows, d.EVALUATION_ROWS):
+        index = torch.from_numpy(chunk).to(data.device)
+        held |= (data.positives[index] & data.mask(index)).any(dim=0)
+    return held
+
+
 def selection_loss(
-    module: nn.Module, data: HeadData, rows: np.ndarray, dtype: torch.dtype
+    module: nn.Module, data: HeadData, rows: np.ndarray, dtype: torch.dtype, columns: torch.Tensor
 ) -> float:
-    """The per-label mean binary cross-entropy of ``rows``: per label, the mean over the rows
-    labelled in its aspect, then the mean over the labels that have such a row."""
+    """The per-label mean binary cross-entropy of ``rows`` over the terms of ``columns``: per
+    label, the mean over the rows labelled in its aspect, then the mean over the labels of
+    ``columns`` that have such a row.
+
+    ``columns`` are the terms the model's training rows hold (:func:`terms_held_by`), so a
+    term the model never saw held, whose loss says how far it was pushed toward zero and
+    not how it was learnt, is left out of the mean.
+    """
     sums = torch.zeros(data.terms, dtype=torch.float64, device=data.device)
     counts = torch.zeros(data.terms, dtype=torch.float64, device=data.device)
     module.eval()
@@ -196,13 +217,20 @@ def selection_loss(
             )
             sums += (loss * mask).sum(dim=0).to(torch.float64)
             counts += mask.sum(dim=0).to(torch.float64)
-    kept = counts > 0
+    kept = (counts > 0) & columns
     if not bool(kept.any()):
-        raise HeadFitRefused("no labelled pair among the rows a loss is read on")
+        raise HeadFitRefused(
+            "no labelled pair among the rows a loss is read on, in a term the model's training "
+            "rows hold"
+        )
     return float((sums[kept] / counts[kept]).mean().item())
 
 
 # 10a ------------------------------------------------------------------------------------
+
+#: The bias of a term no training row holds: the logit of the floor of a term's share of
+#: positives, 1e-6. 10a leaves such a term here, with zero weights.
+_UNHELD_LOGIT = math.log(1e-6 / (1.0 - 1e-6))
 
 
 @dataclass(frozen=True)
@@ -215,6 +243,7 @@ class LogisticModel:
     evaluations: int
     largest_gradient: float
     seconds: float
+    terms_fitted: int
 
     @property
     def converged(self) -> bool:
@@ -228,26 +257,34 @@ class LogisticModel:
             "largest_gradient": self.largest_gradient,
             "converged": self.converged,
             "seconds": round(self.seconds, 3),
+            "terms_fitted": self.terms_fitted,
         }
 
 
-def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticModel:
-    """10a on ``rows``: per term, the mean loss over its labelled rows plus the penalty, to
-    convergence with L-BFGS in double precision (the weights start at zero and each bias at
-    the logit of the term's share of positives among its labelled rows)."""
-    started = time.monotonic()
-    torch.manual_seed(d.SEED)
-    counts = label_counts(data, rows).to(torch.float64)
+def _logistic_start(
+    data: HeadData, chunks: list[torch.Tensor], counts: torch.Tensor, columns: torch.Tensor
+) -> tuple[PerTermLogistic, PerTermLogistic]:
+    """10a's model over the vocabulary at its start (zero weights, every bias the logit of
+    1e-6) and the run's model over ``columns``: zero weights, each bias the logit of its
+    term's share of positives among the labelled rows of ``chunks``, held between 1e-6 and
+    1 - 1e-6."""
     module = PerTermLogistic(data.dimension, data.terms).to(data.device, torch.float64)
-    chunks = [torch.from_numpy(c).to(data.device) for c in _chunks(rows, d.EVALUATION_ROWS)]
+    fitted = PerTermLogistic(data.dimension, int(columns.numel())).to(data.device, torch.float64)
     with torch.no_grad():
-        module.linear.weight.zero_()
         held = torch.zeros(data.terms, dtype=torch.float64, device=data.device)
         for chunk in chunks:
             held += data.positives[chunk].sum(dim=0).to(torch.float64)
-        share = (held / counts.clamp(min=1.0)).clamp(1e-6, 1.0 - 1e-6)
-        module.linear.bias.copy_(torch.log(share / (1.0 - share)))
-    optimizer = torch.optim.LBFGS(
+        share = (held[columns] / counts[columns].clamp(min=1.0)).clamp(1e-6, 1.0 - 1e-6)
+        module.linear.weight.zero_()
+        module.linear.bias.fill_(_UNHELD_LOGIT)
+        fitted.linear.weight.zero_()
+        fitted.linear.bias.copy_(torch.log(share / (1.0 - share)))
+    return module, fitted
+
+
+def _lbfgs(module: nn.Module) -> torch.optim.LBFGS:
+    """10a's optimiser over ``module``'s parameters, as the definitions record it."""
+    return torch.optim.LBFGS(
         module.parameters(),
         lr=1.0,
         max_iter=d.MAXIMUM_ITERATIONS,
@@ -258,29 +295,57 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         line_search_fn=d.LINE_SEARCH,
     )
 
+
+def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticModel:
+    """10a on ``rows``: per term, the mean loss over its labelled rows plus the penalty, to
+    convergence with L-BFGS in double precision.
+
+    Only the terms ``rows`` hold (:func:`terms_held_by`) are parameters of the run, from the
+    start :func:`_logistic_start` gives. A term no row holds keeps zero weights and the logit
+    of 1e-6, so it scores 1e-6 for every protein, under the apply's floor of 0.01. Leaving it
+    out changes no other term's part of the objective, so not its optimum, and keeps the
+    run's curvature pairs and line search off the nearly flat directions it adds: with such
+    terms in the run, L-BFGS took several times the iterations and more fits stopped
+    unconverged (the architecture page, "Exact nesting"). Which terms are fitted is read from
+    ``rows`` alone: the nesting stays exact.
+    """
+    started = time.monotonic()
+    torch.manual_seed(d.SEED)
+    counts = label_counts(data, rows).to(torch.float64)
+    columns = torch.nonzero(terms_held_by(data, rows)).squeeze(1)
+    if columns.numel() == 0:
+        raise HeadFitRefused("no protein of these rows holds a term of the vocabulary")
+    chunks = [torch.from_numpy(c).to(data.device) for c in _chunks(rows, d.EVALUATION_ROWS)]
+    module, fitted = _logistic_start(data, chunks, counts, columns)
+    weight_of = counts[columns]
+    optimizer = _lbfgs(fitted)
+
     def objective() -> torch.Tensor:
         optimizer.zero_grad()
         total = 0.0
         for chunk in chunks:
-            logits = module(data.vectors[chunk].to(torch.float64))
+            logits = fitted(data.vectors[chunk].to(torch.float64))
             loss = functional.binary_cross_entropy_with_logits(
-                logits, data.positives[chunk].to(torch.float64), reduction="none"
+                logits, data.positives[chunk][:, columns].to(torch.float64), reduction="none"
             )
-            part = (loss * data.mask(chunk) / counts).sum()
+            part = (loss * data.mask(chunk)[:, columns] / weight_of).sum()
             part.backward()
             total += float(part.item())
-        weights = module.linear.weight
+        weights = fitted.linear.weight
         shrink = penalty * (weights * weights).sum()
         shrink.backward()
         return torch.tensor(total + float(shrink.item()), dtype=torch.float64)
 
     optimizer.step(objective)
-    state = optimizer.state[module.linear.weight]
+    state = optimizer.state[fitted.linear.weight]
     objective()
     largest = max(
-        float(p.grad.abs().max().item()) for p in module.parameters() if p.grad is not None
+        float(p.grad.abs().max().item()) for p in fitted.parameters() if p.grad is not None
     )
     optimizer.zero_grad()
+    with torch.no_grad():
+        module.linear.weight[columns] = fitted.linear.weight
+        module.linear.bias[columns] = fitted.linear.bias
     return LogisticModel(
         module=module,
         penalty=penalty,
@@ -288,6 +353,7 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         evaluations=int(state.get("func_evals", 0)),
         largest_gradient=largest,
         seconds=time.monotonic() - started,
+        terms_fitted=int(columns.numel()),
     )
 
 
@@ -314,17 +380,23 @@ class LogisticProblem:
         self.inner_rows = {
             f: np.flatnonzero(in_folds(data.folds, layout.inner_training(f))) for f in layout.all
         }
+        self.columns: dict[int, torch.Tensor] = {}
         self.losses: dict[tuple[int, float], float] = {}
         self.inner_records: dict[tuple[int, float], dict[str, Any]] = {}
 
     def inner_loss(self, fold: int, penalty: float) -> float:
         """A penalty's loss on ``fold``'s inner fold, from a model fitted on its inner
-        training folds; fitted the first time it is read."""
+        training folds, over the terms those folds hold; fitted the first time it is read."""
         key = (fold, float(penalty))
         if key not in self.losses:
+            rows = self.inner_rows[fold]
+            if fold not in self.columns:
+                self.columns[fold] = terms_held_by(self.data, rows)
             held = np.flatnonzero(self.data.folds == self.layout.inner(fold))
-            fitted = fit_logistic(self.data, self.inner_rows[fold], key[1])
-            self.losses[key] = selection_loss(fitted.module, self.data, held, torch.float64)
+            fitted = fit_logistic(self.data, rows, key[1])
+            self.losses[key] = selection_loss(
+                fitted.module, self.data, held, torch.float64, self.columns[fold]
+            )
             self.inner_records[key] = fitted.record()
         return self.losses[key]
 
@@ -338,9 +410,10 @@ class LogisticProblem:
         return fit_logistic(self.data, rows, penalty)
 
     def loss(self, model: LogisticModel | _InnerFit, rows: np.ndarray) -> float:
-        if isinstance(model, _InnerFit):
-            return self.inner_loss(model.fold, float(model.choice))
-        return selection_loss(model.module, self.data, rows, torch.float64)
+        """An inner fit's loss on its inner fold: the selection reads no other model's."""
+        if not isinstance(model, _InnerFit):
+            raise HeadFitRefused("the selection reads the loss of an inner fit only")
+        return self.inner_loss(model.fold, float(model.choice))
 
 
 # 10b ------------------------------------------------------------------------------------
@@ -361,8 +434,11 @@ class PerceptronModel:
 def train_perceptron(
     data: HeadData, rows: np.ndarray, epochs: int, held: np.ndarray | None = None
 ) -> tuple[PerceptronModel, list[float]]:
-    """10b on ``rows`` for ``epochs`` epochs; with ``held``, its loss after every epoch."""
+    """10b on ``rows`` for ``epochs`` epochs, every term of the vocabulary a column of the
+    loss; with ``held``, its loss on ``held`` after every epoch, over the terms ``rows``
+    hold."""
     started = time.monotonic()
+    columns = terms_held_by(data, rows) if held is not None else None
     torch.manual_seed(d.SEED)
     order = np.random.default_rng(d.SEED)
     module = MultilayerPerceptron(data.dimension, data.terms).to(data.device)
@@ -385,8 +461,8 @@ def train_perceptron(
             optimizer.zero_grad(set_to_none=True)
             ((loss * mask).sum() / labelled).backward()
             optimizer.step()
-        if held is not None:
-            curve.append(selection_loss(module, data, held, torch.float32))
+        if held is not None and columns is not None:
+            curve.append(selection_loss(module, data, held, torch.float32, columns))
     module.eval()
     return PerceptronModel(module, epochs, time.monotonic() - started), curve
 
@@ -456,9 +532,10 @@ class PerceptronProblem:
         return train_perceptron(self.data, rows, epochs)[0]
 
     def loss(self, model: PerceptronModel | _InnerFit, rows: np.ndarray) -> float:
-        if isinstance(model, _InnerFit):
-            return self.inner_loss(model.fold, int(model.choice))
-        return selection_loss(model.module, self.data, rows, torch.float32)
+        """An inner fit's loss on its inner fold: the selection reads no other model's."""
+        if not isinstance(model, _InnerFit):
+            raise HeadFitRefused("the selection reads the loss of an inner fit only")
+        return self.inner_loss(model.fold, int(model.choice))
 
 
 # The fit ----------------------------------------------------------------------------------
@@ -618,6 +695,25 @@ def _sampled(
     raise HeadFitRefused(f"unknown head {kind!r}; the heads are {d.HEAD_KINDS}")
 
 
+def _measured_inner_fits(
+    problem: LogisticProblem | PerceptronProblem, fold: int, ranged: tuple[Any, ...], bound: int
+) -> dict[str, Any]:
+    """What a sample records of a measured fold's inner fits, as the full fit's record does:
+    10a, each candidate's inner fit (its run and its inner loss); 10b, whether the argmin of
+    the fold's inner curve was the bound."""
+    if isinstance(problem, LogisticProblem):
+        return {
+            "inner_fits": [
+                {
+                    **problem.inner_records[(fold, float(c))],
+                    "inner_loss": problem.losses[(fold, float(c))],
+                }
+                for c in ranged
+            ]
+        }
+    return {"argmin_at_the_bound": len(ranged) > bound}
+
+
 def measure_head(
     kind: str, data: HeadData, count: int, outer_folds: int, bound: int = d.EPOCH_BOUND
 ) -> dict[str, Any]:
@@ -626,8 +722,9 @@ def measure_head(
     For each of those folds, its choice as the full fit makes it (10a: every grid point's
     inner fit, and the extension its own pick asks for; 10b: the curve to the bound, and to
     twice the bound when its argmin is the bound) and the fold model with that choice; no
-    full model. The record names the epoch bound (10b) and projects the full fit's time
-    from the folds measured. Nothing it trains is kept.
+    full model. Each fold's record holds what the full fit's holds of its inner fits (10a:
+    each run; 10b: whether the argmin was the bound). The record names the epoch bound
+    (10b) and projects the full fit's time from the folds measured. Nothing it trains is kept.
     """
     layout = FoldLayout(count)
     _refuse_empty_folds(data, layout)
@@ -651,6 +748,7 @@ def measure_head(
                 "candidates": list(ranged),
                 "inner_curve": curve,
                 "choice": choice,
+                **_measured_inner_fits(problem, fold, ranged, bound),
                 "fold_model": model.record(),
                 "seconds": round(time.monotonic() - started, 3),
             }
@@ -687,6 +785,7 @@ __all__ = [
     "label_counts",
     "measure_head",
     "selection_loss",
+    "terms_held_by",
     "train_perceptron",
     "widened_epochs",
     "widened_penalties",

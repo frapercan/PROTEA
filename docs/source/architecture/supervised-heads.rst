@@ -71,12 +71,17 @@ aspect: the own-graph frame's state of one end
   holds the root of an aspect exactly when it holds a term there, so the roots carry the
   mask. A member is labelled in an aspect when it holds a term there, negative for every
   term of that aspect it does not hold, and masked in an aspect where it holds none.
-- **The vocabulary** is every term a member holds but the three roots, with its aspect
-  and how many members hold it, with no frequency cut.
+- **The vocabulary** is every live (not obsolete) term of the cut's ontology but the three
+  roots (the rule ``cut_ontology_live_terms``), with its aspect and how many members hold
+  it, whether or not a member holds it, with no frequency cut. It is read from the
+  ontology alone, never from a label (:func:`protea.core.heads.labels.cut_vocabulary`): at
+  cut 211, whose ontology is GO's release of 2022-07-01, it holds 43,555 terms, 28,139 of
+  the biological process, 11,237 of the molecular function and 4,179 of the cellular
+  component.
 
 Nothing is fitted or selected on a label after the cut: the labels are the cut's, the
-folds are the instance's, and every choice is nested in those folds for the training
-set's term list (`The term-list approximation`_ says what that list leaves).
+folds are the instance's, the vocabulary is the cut's ontology, and every choice is nested
+in those folds, exactly (`Exact nesting`_).
 
 The two heads
 -------------
@@ -102,15 +107,19 @@ it was fitted under.
        layer to the terms: the laboratory's head; its width and dropout are its recorded
        definition, not tuned.
    * - The objective
-     - Per term, the mean binary cross-entropy over the proteins labelled in its aspect,
-       plus one shared L2 penalty on the weights; the bias is not penalised.
-     - The binary cross-entropy over the labelled (protein, term) pairs of each batch.
+     - Per term a training protein holds, the mean binary cross-entropy over the proteins
+       labelled in its aspect, plus one shared L2 penalty on the weights; the bias is not
+       penalised. A term no training protein holds is not fitted.
+     - The binary cross-entropy over the labelled (protein, term) pairs of each batch,
+       every term of the vocabulary a column, a term no training protein holds a column of
+       negatives.
    * - The fit
      - L-BFGS in double precision, at most 500 iterations, gradient tolerance 1e-6 on
        every coordinate, 10 curvature pairs, strong Wolfe line search, no stop on a small
        change, at most 12,500 evaluations (25 per iteration, so the iteration bound and
        not torch's default cap of 625 ends a fit that does not converge). The weights
-       start at zero, each bias at the logit of its term's share of positives.
+       start at zero, each bias at the logit of its term's share of positives, held
+       between 1e-6 and 1 - 1e-6; a term no training protein holds stays there.
      - AdamW, learning rate 1e-3, weight decay 1e-4, minibatches of 512 proteins, single
        precision.
    * - The choice from labels
@@ -124,7 +133,8 @@ it was fitted under.
 
 Both heads train under seed 0 with torch's deterministic algorithms, and both are chosen
 on one loss: the per-label mean binary cross-entropy of the inner fold, each label's mean
-over the proteins labelled in its aspect, then the mean over the labels.
+over the proteins labelled in its aspect, then the mean over the labels the inner fit's
+training folds hold (`Exact nesting`_ says why the others are left out).
 
 Nested selection
 ----------------
@@ -146,13 +156,13 @@ A grid is widened past an edge by each choice's own curve alone (the selection's
 ``widen`` rule): the fold's choice by its inner curve, read on ``g(f)`` from models
 trained on the folds other than ``f`` and ``g(f)``, and the full choice by the pooled
 curve. A candidate the widening adds is read as the grid's are, on the choice's inner
-fold (for the full choice, on every inner fold, summed). So, for the training set's term
-list, the labels of fold ``f`` move neither the fold's choice nor the candidates it
-ranged over, and the record names, for each choice, the candidates it ranged over and
-whether it was widened (10a's ``extended``, 10b's ``argmin_at_the_bound``); the record's
-top keys say whether any choice was widened and whether a pick still lies at an edge
-(10a's ``at_an_edge_after_extension``, 10b's ``at_the_bound_after_doubling``), the case
-in which the grid itself is to be revised.
+fold (for the full choice, on every inner fold, summed). So the labels of fold ``f``
+move neither the fold's choice nor the candidates it ranged over, and the record names,
+for each choice, the candidates it ranged over and whether it was widened (10a's
+``extended``, 10b's ``argmin_at_the_bound``); the record's top keys say whether any
+choice was widened and whether a pick still lies at an edge (10a's
+``at_an_edge_after_extension``, 10b's ``at_the_bound_after_doubling``), the case in which
+the grid itself is to be revised.
 
 10b grows each inner curve to the bound, one epoch at a time, and once more to twice the
 bound for a choice whose own argmin is the bound: a training of ``e`` epochs is the first
@@ -160,84 +170,131 @@ bound for a choice whose own argmin is the bound: a training of ``e`` epochs is 
 five fold models and the full model, and nothing else: the inner fits are recorded
 (their losses, iterations, gradients and times) and dropped.
 
-The term-list approximation
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Exact nesting
+~~~~~~~~~~~~~
 
 The heads read raw, label-free embedding vectors, so their own fit has no stacked inputs:
 the second-order dependence of stacked generalisation
 (:mod:`protea.core.calibration.nested`) belongs to a fit that reads the heads'
-out-of-fold scores, not to the heads. Their own fit carries only one dependence on the
-labels of fold ``f``, recorded as an approximation rather than removed: the term list.
+out-of-fold scores, not to the heads. And every model of a head (each inner fit, each
+fold model and the full model) scores one vocabulary, fixed by the cut's ontology and
+never by a label, so the width of every layer, the initialisation drawn for it and the
+dropout masks drawn after it are the same whatever any fold holds. Every fit reads the
+labels of the rows it is given and of no other: its training loss reads its training
+rows, and a loss read on an inner fold averages over the terms its training rows hold.
 
-The training set's term list is every term a member holds, those held only in fold ``f``
-included, and every model of a head (each inner fit, each fold model and the full model)
-scores the whole list. A term whose only positives lie in fold ``f`` therefore enters the
-inner fits behind the fold's choice, and the fold model ``fold-f``, as a term with no
-positive. It reaches them through:
+So the labels of fold ``f`` move neither the fold's choice, nor the candidates it ranged
+over, nor the fold model ``fold-f`` and its scores of fold ``f``: on one device they come
+out bit-identical whatever fold ``f``'s members hold, and in whichever aspects they are
+labelled. ``tests/test_supervised_heads.py`` holds this for both heads on a training set
+whose vocabulary is given: it changes every label of a fold, its masks included, so that
+terms no member held become held in that fold alone, and compares the choice, its
+candidates, its curve, 10a's inner fits, the fold model's parameters and its scores of
+the fold, bit for bit. That the vocabulary itself reads no label is held apart, by the
+test that it is every live term of the cut's ontology but the roots and by the export's
+test on Postgres.
 
-- **The training loss.** In those fits' training folds the term's pairs are all
-  negatives, and they are part of the loss. In 10b they send gradient through the term's
-  output row into the shared layers (the layer normalisation and the hidden layer), and
-  they add to the labelled pairs each batch's loss is divided by. In 10a the term is part
-  of the one joint L-BFGS run, whose steps, curvature pairs and stopping rule every term
-  shares, so where that run stops for the other terms moves with it.
-- **The selection mean.** The term's loss on the inner fold is one more label in the
-  per-label mean an inner curve is read on.
-- **10b's output layer.** It is one row wider. The module is built on the processor, its
-  initial weights drawn from the processor's seeded generator, so that layer's
-  initialisation moves with the width; on the processor the dropout masks, drawn from the
-  same generator afterwards, move too. On a card, dropout draws from the card's own
-  generator, so there the masks do not move and only the initialisation does; this
-  follows from how torch's generators work and was not measured on a card. 10a has no
-  such channel: its weights start at zero and each bias at the logit of its term's share
-  of positives, and it has no dropout.
+A term no protein of a fit's training rows holds, a large share of the vocabulary at a
+real cut, is treated in two ways:
 
-So the fold's choice and the fold model's scores of fold ``f`` can move with the labels
-of fold ``f``, through a term those labels add to the list or take from it. The
-dependence is noise-like, not optimistic: ``fold-f`` never sees a positive of such a
-term, so what moves the fold's choice and scores is the term's presence in the list, not
-which proteins of fold ``f`` hold it.
+- **In the training** each head treats it as its optimiser needs. In 10b it is a column
+  of the loss like any other, over the proteins labelled in its aspect, all of them
+  negatives: the term's output row is trained on its negatives, so its scores fall from
+  the random start, which scores about one half for every protein; left out of the loss,
+  the row would keep that start, and every target would receive the term at about one
+  half. In 10a it is not a parameter of the run: the column keeps zero weights and the
+  logit of 1e-6, the floor of a term's share of positives, so it scores 1e-6 for every
+  protein, under the apply's floor of 0.01, and the apply writes no row for it. Leaving it
+  out changes no other term's part of the objective, since 10a's objective is a sum of
+  one part per term, each with its own weights, so it changes no term's optimum; and it
+  keeps the run's shared curvature pairs and line search off the nearly flat directions
+  such a column adds. Measured with this head's own fit on synthetic worlds of unit-length
+  vectors, isotropic and anisotropic, with those columns in the run the fits took two to
+  five times the iterations and more of them stopped unconverged at the bound of 500
+  iterations. Leaving them out does not make every fit converge: at the smallest penalty,
+  an anisotropic world can still stop at the bound, as a fit without those terms does.
+  So each 10a fit records whether it converged, and a sample records its inner fits
+  (:doc:`/runbooks/supervised-heads-on-a-cluster`). Which terms a fit holds is read from
+  its own training rows, so the nesting stays exact, and each 10a fit records how many
+  terms it fitted (``terms_fitted``).
+- **In the selection mean** it is left out: an inner curve averages over the terms with
+  a positive in the inner fit's training folds, read from those folds alone, which never
+  include fold ``f``. The inner fit saw no positive of any other term, so its loss on one
+  says how far a candidate pushes toward zero a term it never saw held, not how well it
+  learns; at a real cut such terms are many, and would weigh on the choice more than the
+  terms the fit learns from. The fold models and the full model are never read by the
+  selection.
 
-Two changes of the design remove it, and both are left to the author. A vocabulary
-fixed without the training labels, for example every term of the cut's ontology without
-its roots, in place of the term list of `The labels`_ (every term a member holds), keeps
-one term list whatever fold ``f`` holds, so no fit behind ``S_f`` or ``fold-f`` reads a label of fold
-``f``; the six models keep one vocabulary and every cell keeps a cross-fitted score, at
-the cost of a wider output layer and of an all-negative column in each fit's training
-loss and selection mean for every term no member holds. A term list per fit, each fit
-training and selecting on the terms with a positive in its own training folds, removes it
-too, at another cost: the fold models would score different vocabularies, so the
-cross-fitting rule would have no score for a member of fold ``f`` on a term whose
-positives all lie in fold ``f`` (the full model scores that term, but it read the
-member's labels), and the weights file, which holds one vocabulary for the six models,
-would need one per model; how those cells would be written is a design point. An
-initialisation and dropout draws that do not depend on the output width, with a selection
-loss over the terms with a training positive, do not remove it, since such a term would
-still be a column of each fit's training loss and, in 10a, of its one joint run.
+The price is the width: every model stores and scores every live term of the cut's
+ontology, not only the terms a training member holds, and 10b trains every one of them;
+10a's run holds only the terms its rows hold, so its optimiser's figures below are an
+upper bound. At cut 211 (43,555 terms), in Ankh base's 768 dimensions, the configuration
+the ladder reads, the shapes give:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 36 36
+
+   * -
+     - 10a
+     - 10b
+   * - Parameters per model
+     - 33.5 million (43,555 terms of 769 each), 0.77 million per thousand terms
+     - 45.4 million, 44.6 million of them in the output layer, 1.03 million per thousand
+       terms
+   * - The optimiser's state on the card
+     - at most about 7 GB: ten curvature pairs and a few more copies of the run's
+       parameters, at most 268 MB each in double precision (the terms the rows hold)
+     - about 0.7 GB: the parameters, their gradients and AdamW's two moments, in single
+       precision
+   * - The largest blocks on the card
+     - at most 1.4 GB per tensor of logits over 4,096 members in double precision, a few
+       of them held at once in one gradient evaluation
+     - 0.7 GB per tensor of logits over 4,096 members in a selection read; 89 MB per
+       minibatch of 512
+   * - The labels on the card
+     - one byte per member and term: 0.44 GB per 10,000 members
+     - the same
+   * - ``models.npz`` (six models, single precision)
+     - 0.80 GB
+     - 1.09 GB
+
+The time grows with the width too: one gradient evaluation of 10a is at most about 6.7e11
+multiply-adds per 10,000 members, the forward pass and its gradient together, in double
+precision, so the heads need a card of the cluster's, not a desktop's. On the platform,
+the load and the apply hold the six models in double precision on the processor (1.6 GB
+for 10a, 2.2 GB for 10b) beside the weights file, and one block of 4,096 targets' scores
+(1.4 GB). These are counts from the shapes, not measurements: the sample job of the
+runbook measures the time and the card's peak memory before the fit is sized
+(:doc:`/runbooks/supervised-heads-on-a-cluster`).
 
 The training set and the cluster stage
 --------------------------------------
 
 ``export_head_training_set`` writes ``labels.parquet`` (the pairs), ``terms.parquet``
-(the vocabulary), ``folds.parquet`` (each member, its sequence's md5 and its fold) and
-the manifest ``head-training.json``: each table's sha256 and rows, the photo by id and
-manifest, the ontology's archive sha256, the members' set and their digest, the label
-rule with its counts, the fold assignment's record with the members per fold, and the
-configuration and the loaded bank the cluster reads the vectors from, by its manifest's
-sha256. The four files go to the store under ``head-training/<cut>/<manifest
+(the vocabulary, each term with its aspect and how many members hold it),
+``folds.parquet`` (each member, its sequence's md5 and its fold) and the manifest
+``head-training.json``: each table's sha256 and rows, the photo by id and manifest, the
+ontology's archive sha256, the members' set and their digest, the label rule with its
+counts (the vocabulary's terms per aspect and those a member holds among them), the
+vocabulary's rule, size and sha256, the fold assignment's record with the members per
+fold, and the configuration and the loaded bank the cluster reads the vectors from, by
+its manifest's sha256. The four files go to the store under ``head-training/<cut>/<manifest
 sha256>/``; the same inputs write the same bytes. It refuses an instance before the cut,
 a members' set that is not one of the photo's, an ontology snapshot without its archive,
 an unknown configuration and a configuration without exactly one loaded bank covering
 the photo (``embedding_bank_id`` names one when several do).
 
 ``python -m protea.core.heads.train`` reads the training set and the bank's folder,
-refuses inputs that do not hash to what their manifests record (exit 2), fits the head
-nested in the folds and writes, into a folder written once, ``models.npz`` (the six
-models, the vocabulary, the members and their folds), ``check-scores.npz`` (the scores of
-the first 20 members of each fold by their fold model and by the full model, with their
-vectors) and ``head.json``, its record, last. A sample (``--outer-folds``) fits and times
-the first outer folds only and writes a record of status ``measurement`` that projects
-the full fit's time; nothing of it is ever loaded.
+refuses inputs that do not hash to what their manifests record and a vocabulary of
+another rule than this revision's or other than the one the manifest records (exit 2),
+fits the head nested in the folds and writes, into a folder written once, ``models.npz``
+(the six models, the vocabulary, the members and their folds), ``check-scores.npz`` (the
+scores of the first 20 members of each fold by their fold model and by the full model,
+with their vectors) and ``head.json``, its record, last, which names the vocabulary by
+its size, the terms a member holds and its sha256. A sample (``--outer-folds``) fits and
+times the first outer folds only and writes a record of status ``measurement`` that
+projects the full fit's time; nothing of it is ever loaded.
 
 The load
 --------
@@ -247,7 +304,8 @@ checks the record (it hashes as named, its status is ``complete``, its outputs h
 it records), the training set it names (the store holds it, and it hashes as named), the
 photo, the instance's assignment (the one the store keeps, under the digest the record
 names), the models against the record and the training set (kind, folds, vocabulary,
-members, configuration, cut) and every member's fold against the assignment. It then
+members, configuration, cut; the vocabulary's sha256 is the one the training set's
+manifest records) and every member's fold against the assignment. It then
 reads the platform's stored vectors of the check's members and applies the head with
 :func:`protea.core.heads.apply.reproduce_check`: every fold model and the full model must
 give the cluster's scores within 1e-5, or nothing is registered. The record and the check
@@ -303,6 +361,3 @@ Not in this revision
 - A second head of one kind at one cut: the method's and the weights' names are the code
   at the cut, so a head fitted on another configuration or another members' set needs
   codes of its own.
-- A vocabulary fixed without the training labels, or a term list per fit: the two ways
-  to remove the term-list approximation (`The term-list approximation`_), both changes of
-  the design.

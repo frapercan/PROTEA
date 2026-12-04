@@ -15,9 +15,10 @@ PROTEA at the merged revision shipped by ``send_builder_code.sh``, and reads onl
    :data:`~protea.core.heads.definitions.CHECK_MEMBERS_PER_FOLD` members of each fold, by
    accession, and the scores the stored models give them on the card, by their fold model
    and by the full model, which the platform's apply must reproduce) and ``head.json``,
-   written last: the training set's manifest digest, the vocabulary's digest, the fold
-   assignment, the nested record, the constants, the seed, the device, the code revision
-   and each output's sha256.
+   written last: the training set's manifest digest, the vocabulary (how many terms, how
+   many of them a member holds, and its digest, the one the training set's manifest
+   records), the fold assignment, the nested record, the constants, the seed, the device,
+   the code revision and each output's sha256.
 
 With ``--outer-folds`` below the fold count it measures instead: the inner fits and the
 fold model of that many outer folds, timed, with the card's and the process's peaks and
@@ -174,6 +175,7 @@ def _record_head(
         },
         "terms": {
             "count": len(training.terms),
+            "held": int(np.unique(training.positive_columns).size),
             "sha256": terms_digest(training.terms, training.aspects),
         },
         "folds": manifest["folds"],

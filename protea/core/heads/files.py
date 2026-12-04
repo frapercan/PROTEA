@@ -6,13 +6,16 @@ stage reads it), one folder per cut and content, ``head-training/<cut>/<sha256>/
 - ``labels.parquet`` (``accession``, ``go_id``): every member's closed experimental state
   at the cut, the three roots included (a member holds the root of an aspect exactly when
   it is labelled there), one row per pair, sorted;
-- ``terms.parquet`` (``go_id``, ``aspect``, ``positives``): the vocabulary, every term a
-  member holds but the roots, with its aspect and how many members hold it, sorted;
+- ``terms.parquet`` (``go_id``, ``aspect``, ``positives``): the vocabulary, every live
+  term of the cut's ontology but the roots
+  (:data:`~protea.core.heads.definitions.VOCABULARY_RULE`), with its aspect and how many
+  members hold it (none, for many), sorted;
 - ``folds.parquet`` (``accession``, ``sequence_md5``, ``fold``): the members, each with
   its sequence at the cut and its fold in the instance's shared assignment, sorted;
 - ``head-training.json``: the manifest, which records each file's sha256 and rows, the
-  photo, the members' set, the embedding bank, the ontology's archive, the label rule
-  and the fold assignment.
+  photo, the members' set, the embedding bank, the ontology's archive, the label rule,
+  the vocabulary (its rule, its size and its digest, :func:`vocabulary_record`) and the
+  fold assignment.
 
 **The fit** (``python -m protea.core.heads.train`` writes it on the cluster, one folder
 per head, the platform's ``load_head_weights`` reads it):
@@ -24,9 +27,10 @@ per head, the platform's ``load_head_weights`` reads it):
 - ``head.json``: the record of the fit (its status, its inputs' digests, the nested
   record, the constants, the device, the code revision and each output's sha256).
 
-Every reader checks what it reads: a file that does not hash to its record, or a table
-that names a term, a member or a fold it should not, is refused
-(:class:`HeadInputsRefused`). numpy, pyarrow and the standard library.
+Every reader checks what it reads: a file that does not hash to its record, a vocabulary
+of another rule or digest than the manifest records, or a table that names a term, a
+member or a fold it should not, is refused (:class:`HeadInputsRefused`). numpy, pyarrow
+and the standard library.
 """
 
 from __future__ import annotations
@@ -91,7 +95,7 @@ def write_training_set(
     """The three tables, sorted so the same inputs write the same bytes; each one's record.
 
     ``members`` are (accession, sequence md5, fold), ``labels`` (accession, GO id) and
-    ``terms`` (GO id, aspect, positives).
+    ``terms`` (GO id, aspect, positives), the vocabulary.
     """
     folder.mkdir(parents=True, exist_ok=True)
     held = sorted(set(members))
@@ -180,6 +184,7 @@ def read_training_set(folder: Path) -> tuple[dict[str, Any], TrainingSet]:
     aspects = tuple(vocabulary.column("aspect").to_pylist())
     if set(aspects) - set(ASPECTS) or set(terms) & set(ROOT_OF.values()):
         raise HeadInputsRefused(f"{TERMS_FILE} holds a root or an aspect outside {ASPECTS}")
+    refuse_another_vocabulary(manifest, terms, aspects)
     labels = pq.read_table(folder / LABELS_FILE)
     row_of = {a: i for i, a in enumerate(accessions)}
     column_of = {t: j for j, t in enumerate(terms)}
@@ -220,6 +225,34 @@ def read_training_set(folder: Path) -> tuple[dict[str, Any], TrainingSet]:
         labelled=labelled,
         count=count,
     )
+
+
+def vocabulary_record(terms: Sequence[str], aspects: Sequence[str]) -> dict[str, Any]:
+    """What a training set's manifest records of its vocabulary, in its order: the rule, the
+    rule in words, how many terms and their digest (:func:`terms_digest`)."""
+    return {
+        "rule": definitions.VOCABULARY_RULE,
+        "rule_text": definitions.VOCABULARY_RULE_TEXT,
+        "terms": len(terms),
+        "sha256": terms_digest(terms, aspects),
+    }
+
+
+def refuse_another_vocabulary(
+    manifest: Mapping[str, Any], terms: Sequence[str], aspects: Sequence[str]
+) -> None:
+    """Refuse a training set whose manifest names another vocabulary rule than this
+    revision's, or whose terms table is not the vocabulary the manifest records."""
+    recorded = manifest.get("vocabulary") or {}
+    if recorded.get("rule") != definitions.VOCABULARY_RULE:
+        raise HeadInputsRefused(
+            f"the training set's vocabulary rule is {recorded.get('rule')!r}, not "
+            f"{definitions.VOCABULARY_RULE!r}: export it again with this revision"
+        )
+    if recorded.get("terms") != len(terms) or recorded.get("sha256") != terms_digest(
+        terms, aspects
+    ):
+        raise HeadInputsRefused(f"{TERMS_FILE} is not the vocabulary the manifest records")
 
 
 # The fit's weights ----------------------------------------------------------------------
@@ -395,7 +428,9 @@ __all__ = [
     "read_json",
     "read_models",
     "read_training_set",
+    "refuse_another_vocabulary",
     "terms_digest",
     "verified_files",
+    "vocabulary_record",
     "write_training_set",
 ]

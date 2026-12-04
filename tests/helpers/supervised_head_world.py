@@ -16,7 +16,9 @@ aspect the vocabulary uses. Three of them carry what a label must handle:
 - :data:`LATER_MEMBER` gains :data:`LATER_TERM` in the window's closing corpus (227),
   which no label at the cut reads.
 
-The ontology snapshot is archived (an ``obo_sha256``). An embedding configuration whose
+The cut's ontology adds one live term no member holds, :data:`UNHELD_TERM`, which the
+vocabulary holds all the same, and keeps the alternative id, obsolete, out of it. The
+ontology snapshot is archived (an ``obo_sha256``). An embedding configuration whose
 recipe no installed backend serves (:data:`tests.helpers.supervised_heads.RECIPE`) holds
 the platform's vector of every sequence of the photo but T3's, and the loaded bank those
 vectors came from covers the photo; its manifest and its shard are written in a folder,
@@ -39,6 +41,8 @@ from protea.core.operations._evidence_channel_store import store_channels
 from protea.core.query_population import population_of
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.annotation.go_term import GOTerm
+from protea.infrastructure.orm.models.annotation.go_term_relationship import GOTermRelationship
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
@@ -75,6 +79,9 @@ EXTRAS = _extras()
 ALIAS_MEMBER, DENIED_MEMBER, LATER_MEMBER = EXTRAS[:3]
 #: The term :data:`LATER_MEMBER` gains in the closing corpus, which it lacks at the cut.
 LATER_TERM = "GO:0000005"
+#: A live term of the cut's ontology, under the cellular component's root, that no member
+#: holds: the vocabulary is the ontology's, so it holds this term too.
+UNHELD_TERM = "GO:0000007"
 #: Each member's sequence: the native cut's, then one of its own for each added member.
 SEQUENCES: dict[str, str] = {
     **native.SEQUENCES,
@@ -167,6 +174,18 @@ def make_head_world(session: Session, root: Path) -> HeadWorld:
     snapshot.obo_uri = "file:///go-211.obo.gz"
     snapshot.obo_sha256 = hashlib.sha256(b"go-211").hexdigest()
     ids = native._ontology(session, photo)
+    unheld = GOTerm(go_id=UNHELD_TERM, aspect="C", ontology_snapshot_id=photo.ontology_snapshot_id)
+    session.add(unheld)
+    session.flush()
+    session.add(
+        GOTermRelationship(
+            child_go_term_id=unheld.id,
+            parent_go_term_id=ids["GO:0005575"],
+            relation_type="is_a",
+            ontology_snapshot_id=photo.ontology_snapshot_id,
+        )
+    )
+    ids[UNHELD_TERM] = unheld.id
     session.add_all(Protein(accession=a, canonical_accession=a) for a in SEQUENCES)
     session.flush()
     rows = [*native.ROWS, *(r for i, a in enumerate(EXTRAS) for r in extra_rows(i, a))]
