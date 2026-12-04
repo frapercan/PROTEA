@@ -198,17 +198,22 @@ dependence is noise-like, not optimistic: ``fold-f`` never sees a positive of su
 term, so what moves the fold's choice and scores is the term's presence in the list, not
 which proteins of fold ``f`` hold it.
 
-Removing it takes a term list per fit: each fit trains and selects on the terms with a
-positive in its own training folds. An initialisation and dropout draws that do not
-depend on the output width, with a selection loss over the terms with a training
-positive, do not remove it, since such a term would still be a column of each fit's
-training loss and, in 10a, of its one joint run; leaving it out of those as well amounts
-to a term list per fit. That is a change of the design, with a cost: the fold models
-would score different vocabularies, so the cross-fitting rule would have no score for a
-member of fold ``f`` on a term whose positives all lie in fold ``f`` (the full model
-scores that term, but it read the member's labels), and the weights file, which holds
-one vocabulary for the six models, would need one per model. How those cells would be
-written is a design point left to the author.
+Two changes of the design remove it, and both are left to the author. A vocabulary
+fixed without the training labels, for example every term of the cut's ontology without
+its roots, in place of design-v2 3.13's every term with a positive, keeps one term list
+whatever fold ``f`` holds, so no fit behind ``S_f`` or ``fold-f`` reads a label of fold
+``f``; the six models keep one vocabulary and every cell keeps a cross-fitted score, at
+the cost of a wider output layer and of an all-negative column in each fit's training
+loss and selection mean for every term no member holds. A term list per fit, each fit
+training and selecting on the terms with a positive in its own training folds, removes it
+too, at another cost: the fold models would score different vocabularies, so the
+cross-fitting rule would have no score for a member of fold ``f`` on a term whose
+positives all lie in fold ``f`` (the full model scores that term, but it read the
+member's labels), and the weights file, which holds one vocabulary for the six models,
+would need one per model; how those cells would be written is a design point. An
+initialisation and dropout draws that do not depend on the output width, with a selection
+loss over the terms with a training positive, do not remove it, since such a term would
+still be a column of each fit's training loss and, in 10a, of its one joint run.
 
 The training set and the cluster stage
 --------------------------------------
@@ -298,6 +303,6 @@ Not in this revision
 - A second head of one kind at one cut: the method's and the weights' names are the code
   at the cut, so a head fitted on another configuration or another members' set needs
   codes of its own.
-- A term list per fit, the one way to remove the term-list approximation
-  (`The term-list approximation`_): a change of the design, whose fold models would score
-  different vocabularies.
+- A vocabulary fixed without the training labels, or a term list per fit: the two ways
+  to remove the term-list approximation (`The term-list approximation`_), both changes of
+  the design.

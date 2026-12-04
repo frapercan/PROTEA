@@ -38,10 +38,11 @@ it move too (on a card, dropout draws from the card's own generator, so the mask
 move and only the initialisation does: this follows from torch's generators and was not
 measured on a card). So ``S_f`` and ``M_f``'s scores of fold ``f`` can move with the
 labels of fold ``f``: noise-like, not optimistic, since ``M_f`` never sees a positive of
-such a term. Only a term list per fit removes it, each fit training and selecting on the
-terms with a positive in its own training folds (draws that do not depend on the output
-width, with a selection loss over those terms, would leave the term in the training
-loss); it is a change of the design, left to the author.
+such a term. Two changes of the design remove it, both left to the author: a vocabulary
+fixed without the training labels (for example the cut's ontology without its roots), or
+a term list per fit, each fit training and selecting on the terms with a positive in its
+own training folds (draws that do not depend on the output width, with a selection loss
+over those terms, would leave the term in the training loss).
 
 **10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
 grown when the selection first reads its loss. A choice picked at an edge of the grid
