@@ -57,8 +57,10 @@ RUNG_CONCEPTS: tuple[str, ...] = (
     "own_annotation_ranker",
     "supervised_head",
     "reranker_over_sources",
+    "copy_refine_generate_reader",
     "count_map",
     "segment_encoder",
+    "annotation_world_model",
 )
 
 #: What a comparison answers, in display order: the rung against its declared
@@ -171,7 +173,11 @@ _LEXICON_VARIANTS = (
 
 #: Per rung, per variant (a reading) or role (a comparison), the labels it takes.
 #: A comparator's reading carries its comparison's label, and a choice's candidate
-#: readings carry the labels its pick lists.
+#: readings carry the labels its pick lists. Rungs 11b and 12c (copy_refine_generate_reader
+#: and annotation_world_model), designed and not built, list nothing: the semantic model
+#: records no variant, role or label of the ladder declaration for either yet, so every
+#: declaration on them is refused until the pull request that builds each method names
+#: what it declares.
 LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     "term_frequency": {
         "literal_variant": LabelRule(("direct",)),
@@ -272,6 +278,8 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "comparator": LabelRule(_RERANKER_COMPARATORS),
         "coverage_guarantee_cost": _NONE,
     },
+    # Rung 11b, designed and not built.
+    "copy_refine_generate_reader": {},
     "count_map": {
         "comparison_arm": LabelRule(_LEXICON_VARIANTS),
         "against_reference": _NONE,
@@ -284,6 +292,8 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "lexicon_comparison": _NONE,
         "data_scale_comparison": _NONE,
     },
+    # Rung 12c, designed and not built.
+    "annotation_world_model": {},
 }
 
 

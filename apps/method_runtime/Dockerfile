@@ -59,17 +59,21 @@ RUN pip install --timeout 120 --retries 10 \
     "torch==${TORCH_VERSION}+${TORCH_CUDA}"
 
 # protea-method pulls numpy, pandas, lightgbm, faiss-cpu and protea-contracts, and
-# carries the segment encoder's search and transfer (its knn_search and pipeline); the
-# rest covers the ProtT5 query encoder and the parquet bundle reader of the earlier
-# CLI, and scipy the count map's reading (it reaches the image through LightGBM too,
-# named here because the verbs' closure needs it). build_image.sh passes the commit
+# carries the segment encoder's search and transfer (its knn_search and pipeline); its
+# t5 extra adds protea-backends, whose plugins (ESM, the T5 family, Ankh) embed a
+# sequence a supervised head's bundle does not hold, with the padded pass the bank was
+# computed with (at a protea-backends commit that has it), from a model cache the caller
+# mounts (HF_HOME), since no verb opens a network connection. The rest covers the ProtT5
+# query encoder and the parquet bundle reader of the earlier CLI, and scipy the count
+# map's reading (it reaches the image through LightGBM too, named here because the
+# verbs' closure needs it). build_image.sh passes the commit
 # the revision's pyproject.toml pins. LightGBM is pinned to the version poetry.lock pins
 # for PROTEA (tests/test_method_runtime_image.py holds the two together): the
 # own-annotation ranker's booster is fitted on the platform and read here, by one LightGBM.
 ARG PROTEA_METHOD_REF=main
 ARG LIGHTGBM_VERSION=4.6.0
 RUN pip install \
-    "protea-method @ git+https://github.com/frapercan/protea-method.git@${PROTEA_METHOD_REF}" \
+    "protea-method[t5] @ git+https://github.com/frapercan/protea-method.git@${PROTEA_METHOD_REF}" \
     "lightgbm==${LIGHTGBM_VERSION}" \
     "pyarrow>=14" \
     "scipy>=1.11" \
@@ -86,20 +90,33 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 # The import closure of the entry point inside protea/, and nothing else: no module
 # that needs a database. tests/test_method_runtime_image.py fails when these lines
 # and the closure disagree. Outside protea/ the closure needs pyarrow, installed above,
-# for the bundles' parquet files, numpy and scipy for the count map's reading, and
-# LightGBM for the own-annotation ranker.
+# for the bundles' parquet files, numpy and scipy for the count map's reading,
+# LightGBM for the own-annotation ranker, and torch for the supervised heads, which embed
+# a sequence their bundle does not hold through the embedding bank's builder and the
+# protea-backends plugin the bundle names.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
 COPY protea/core/code_revision.py /app/protea/core/code_revision.py
 COPY protea/core/count_map/__init__.py /app/protea/core/count_map/__init__.py
 COPY protea/core/count_map/reading.py /app/protea/core/count_map/reading.py
+COPY protea/core/embedding_bank/__init__.py /app/protea/core/embedding_bank/__init__.py
+COPY protea/core/embedding_bank/build.py /app/protea/core/embedding_bank/build.py
+COPY protea/core/embedding_identity.py /app/protea/core/embedding_identity.py
 COPY protea/core/file_stage.py /app/protea/core/file_stage.py
+COPY protea/core/heads/__init__.py /app/protea/core/heads/__init__.py
+COPY protea/core/heads/apply.py /app/protea/core/heads/apply.py
+COPY protea/core/heads/definitions.py /app/protea/core/heads/definitions.py
+COPY protea/core/heads/files.py /app/protea/core/heads/files.py
+COPY protea/core/heads/networks.py /app/protea/core/heads/networks.py
 COPY protea/core/hierarchy_restoration.py /app/protea/core/hierarchy_restoration.py
 COPY protea/core/homology/__init__.py /app/protea/core/homology/__init__.py
 COPY protea/core/homology/transfer.py /app/protea/core/homology/transfer.py
+COPY protea/core/marks.py /app/protea/core/marks.py
 COPY protea/core/method_runtime/ /app/protea/core/method_runtime/
+COPY protea/core/model_licences.py /app/protea/core/model_licences.py
 COPY protea/core/own_annotation_ranker/__init__.py /app/protea/core/own_annotation_ranker/__init__.py
 COPY protea/core/own_annotation_ranker/apply.py /app/protea/core/own_annotation_ranker/apply.py
+COPY protea/core/plugins.py /app/protea/core/plugins.py
 COPY protea/core/row_alignment.py /app/protea/core/row_alignment.py
 
 # The image holds no .git, so it declares the revision it was built from: what

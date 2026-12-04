@@ -669,6 +669,105 @@ def test_the_own_encoder_trains_on_hard_negatives_only_when_their_file_is_there(
         assert run.has(rf"MISSING the hard negatives {negatives}$"), run
 
 
+# ---------------------------------------------------------------- the supervised heads
+
+#: The heads a job fits for KIND both, in its order.
+HEADS = ("per_term_logistic", "multilayer_perceptron")
+
+
+def _heads(
+    tmp_path: Path, kind: str = "both", sample: str = "full", device: str = "cpu"
+) -> list[str]:
+    """CODE_DIR BANK_DIR OUT REVISION KIND SAMPLE DEVICE TRAINING_DIR, one training set of cut
+    211; a head's record (head.json, its manifest) is written by the test before the run."""
+    manifest = b'{"status": "complete", "photo": {"cut_release": 211}}\n'
+    training = _file(tmp_path / "training" / "head-training.json", manifest).parent
+    (tmp_path / "bank").mkdir(exist_ok=True)
+    folders = [str(tmp_path / "code"), str(tmp_path / "bank"), str(tmp_path / "out"), "rev"]
+    return [*folders, kind, sample, device, str(training)]
+
+
+def _head_record(tmp_path: Path, kind: str, status: str) -> Path:
+    path = tmp_path / "out" / "211" / kind / "head.json"
+    return _file(path, f'{{"status": "{status}"}}\n'.encode())
+
+
+@pytest.mark.parametrize(
+    ("exits", "statuses", "said", "code"),
+    [
+        pytest.param("", ("complete", "complete"), "complete", 0, id="complete"),
+        pytest.param("", ("measurement", "measurement"), "measurement", 0, id="measurement"),
+        pytest.param("", None, "failed", 1, id="exit-0-without-a-record"),
+        pytest.param("", ("partial", "partial"), "failed", 1, id="exit-0-another-status"),
+        pytest.param("train=2", None, "refused", 2, id="inputs-refused"),
+        # A complete record of an earlier run is never read after another exit.
+        pytest.param("train=1", ("complete", "complete"), "failed", 1, id="crash"),
+    ],
+)
+def test_the_supervised_heads_name_each_outcome_and_exit_with_the_first_failure(
+    exits: str, statuses: tuple[str, str] | None, said: str, code: int, tmp_path: Path
+) -> None:
+    if statuses is not None:
+        for kind, status in zip(HEADS, statuses, strict=True):
+            _head_record(tmp_path, kind, status)
+    run = _run(tmp_path, "supervised_head.sh", _heads(tmp_path), exits=exits)
+    logged = int(exits.partition("=")[2] or 0)
+    assert run.code == code, run
+    # Every head is fitted, even after one fails.
+    assert run.passes == ["train", "train"], run
+    for kind in HEADS:
+        assert run.has(rf" train 211 {kind} exit {logged} in \d+ s \({said}\)$"), run
+    if code == 0:
+        for kind in HEADS:
+            record = tmp_path / "out" / "211" / kind / "head.json"
+            assert run.has(rf" record {record} sha256 {_sha256(record)}$"), run
+        assert run.lines[-1].endswith(f" SUPERVISED_HEAD_BUILT {tmp_path / 'out'}"), run
+    else:
+        assert not run.has("SUPERVISED_HEAD_BUILT"), run
+        assert not run.has(" record "), run
+
+
+def test_one_head_of_a_sample_runs_alone(tmp_path: Path) -> None:
+    _head_record(tmp_path, "multilayer_perceptron", "measurement")
+    arguments = _heads(tmp_path, kind="multilayer_perceptron", sample="1")
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert run.code == 0, run
+    assert run.passes == ["train"], run
+    assert run.has(r" train 211 multilayer_perceptron exit 0 in \d+ s \(measurement\)$"), run
+    assert run.lines[-1].endswith(f" SUPERVISED_HEAD_BUILT {tmp_path / 'out'}"), run
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param({"kind": "random_forest"}, id="unknown-kind"),
+        pytest.param({"sample": "half"}, id="sample-not-a-count"),
+        pytest.param({"sample": "0"}, id="sample-zero"),
+        pytest.param({"device": "tpu"}, id="unknown-device"),
+    ],
+)
+def test_the_supervised_heads_refuse_a_call_they_do_not_take(
+    call: dict[str, str], tmp_path: Path
+) -> None:
+    run = _run(tmp_path, "supervised_head.sh", _heads(tmp_path, **call))
+    assert run.code == 2, run
+    assert run.passes == [], run
+    assert run.has("REFUSED"), run
+
+
+def test_the_supervised_heads_stop_without_a_training_set_or_the_helper(tmp_path: Path) -> None:
+    arguments = _heads(tmp_path)
+    (tmp_path / "training" / "head-training.json").unlink()
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert run.has("MISSING .*head-training.json"), run
+    arguments = _heads(tmp_path)
+    arguments[0] = str(tmp_path / "unshipped")
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert "manifest_status.sh" in run.stderr, run
+
+
 # ---------------------------------------------------------------- the one helper
 
 
@@ -748,6 +847,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "lexicon_bank.sh",
         "own_encoder_bank.sh",
         "segment_families.sh",
+        "supervised_head.sh",
     ]
     for name in readers:
         assert 'source "$CODE/deploy/cluster/manifest_status.sh"' in scripts[name], name

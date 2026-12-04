@@ -2653,7 +2653,8 @@
       "operating_threshold": "Deklarierte Schwelle",
       "regime_calibration": "Kalibrierung nach Regime",
       "calibrated_maximum": "Kalibriertes Maximum",
-      "own_annotation_ranker": "Ranker der eigenen Annotationen"
+      "own_annotation_ranker": "Ranker der eigenen Annotationen",
+      "supervised_head": "Überwachter Kopf"
     }
   },
   "explorations": {

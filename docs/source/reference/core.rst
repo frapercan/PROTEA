@@ -127,9 +127,10 @@ seal; the methods the runtime declares, with the files each bundle holds; the
 bundle itself (its inputs manifest, ``MANIFEST.json``, ``SHA256SUMS``, the root
 sha256, the verification and the compartment); the verbs with their entry point;
 the predict paths of rungs 0, 1, 2a and 2b, each over the one apply its native
-operation calls, and of rung 9, over the apply its native fit calls; and the parity
-gate, ``check_method_parity``. Standard library, pyarrow, and numpy and LightGBM for
-rung 9's booster, so the image needs nothing of the database side;
+operation calls, of rung 9, over the apply its native fit calls, and of rung 10's two
+heads, over their native apply; and the parity gate, ``check_method_parity``. Standard
+library, pyarrow, numpy and LightGBM for rung 9's booster, and torch for rung 10's heads,
+so the image needs nothing of the database side;
 ``protea.core.method_parity`` reads the gate's two sides from stored sets.
 
 .. automodule:: protea.core.method_runtime.contract
@@ -178,6 +179,11 @@ rung 9's booster, so the image needs nothing of the database side;
    :show-inheritance:
 
 .. automodule:: protea.core.method_runtime.own_annotation_ranker
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: protea.core.method_runtime.supervised_head
    :members:
    :undoc-members:
    :show-inheritance:
@@ -778,6 +784,47 @@ the apply its fit and the method runtime image call (``apply``).
    :show-inheritance:
 
 .. automodule:: protea.core.own_annotation_ranker.apply
+   :members:
+   :show-inheritance:
+
+The supervised heads
+--------------------
+
+``protea.core.heads`` holds rung 10 (:doc:`/architecture/supervised-heads`): the two heads,
+their grids and constants (``definitions``), the labels of a cut's members by the rule
+``own_graph_cut_state`` (``labels``), the files of a training set and of a fitted head
+(``files``), the networks (``networks``), the nested fit (``fit``), the cluster stage
+(``train``, ``python -m protea.core.heads.train``) and the apply the platform, the load's
+check and the method runtime image call (``apply``).
+
+.. automodule:: protea.core.heads
+   :members:
+
+.. automodule:: protea.core.heads.definitions
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.labels
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.networks
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.fit
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.train
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.apply
    :members:
    :show-inheritance:
 
