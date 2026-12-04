@@ -9,6 +9,12 @@ ADR-D62: The embedding bank of the photos: every member sequence, eight models, 
          siempre y cuando sean mínimas." The measured gap of decision 3 is
          recorded below once the pilot has run.
 :Date: 2026-11-17
+:Note: 2026-12-05, the bank of a protein language model whose configuration does
+       not cut at the standard 1022 tokens carries its cut in the ADR-D58 short
+       descriptor, after the model (``bank-<model>-full-length-cuts-<cuts>`` when
+       nothing is cut, ``bank-<model>-max-length-<n>-cuts-<cuts>`` otherwise), so
+       two configurations of one model over the same photos load as two banks.
+       The standard cut's banks keep ``bank-<model>-cuts-<cuts>``.
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor, phase 4 (representations)
 :Depends on: ADR-D48 (the eight stage-1 configurations and their software

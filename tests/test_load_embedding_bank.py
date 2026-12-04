@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.embedding_bank import build
 from protea.core.embedding_bank.build import embed_pass, manifest_pass, prepare_pass
+from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.operations import load_embedding_bank as loader
 from protea.core.operations.load_embedding_bank import (
     EmbeddingBankRefused,
@@ -154,6 +155,39 @@ class TestALoadedBank:
         _run(db, bank, sha)
         assert _run(db, bank, sha)["skipped"] is True
         assert db.execute(select(func.count(EmbeddingBank.id))).scalar_one() == 1
+
+    def test_two_cuts_of_one_model_over_the_same_photos_load_as_two_banks(
+        self, db: Session, tmp_path: Path, backend: _Backend
+    ) -> None:
+        photo_dir, photo_sha = build_photo(tmp_path)
+        _load(db, photo_dir, photo_sha)
+        full = {**RECIPE, "max_length": None}
+        full_id = str(derive_embedding_config_id(full))
+        db.add_all([EmbeddingConfig(**RECIPE), EmbeddingConfig(**full)])
+        db.commit()
+        bank = tmp_path / "bank"
+        prepare_pass([photo_dir], bank, 8)
+        configs = [{"id": CONFIG_ID, "recipe": RECIPE}, {"id": full_id, "recipe": full}]
+        (bank / "recipes.json").write_text(json.dumps({"configs": configs}), encoding="utf-8")
+        run = {"first": 0, "last": 999, "token_budget": 64, "device": "cpu", "stop_after": None}
+        for config_id in (CONFIG_ID, full_id):
+            embed_pass(bank, config_id, {**run, "run_id": f"job-{config_id[:8]}"})
+            manifest_pass(bank, config_id, "builder-revision")
+            sha = _sha256(bank / f"bank-{config_id}.json")
+            payload = {
+                "bank_dir": str(bank),
+                "embedding_config_id": config_id,
+                "manifest_sha256": sha,
+            }
+            LoadEmbeddingBankOperation().execute(db, payload, emit=lambda *a, **k: None)
+            db.commit()
+        rows = db.execute(select(EmbeddingBank).order_by(EmbeddingBank.short_name)).scalars().all()
+        assert [(r.short_name, str(r.embedding_config_id)) for r in rows] == [
+            ("bank-fake-model-cuts-211", CONFIG_ID),
+            ("bank-fake-model-full-length-cuts-211", full_id),
+        ]
+        assert all(r.status == "loaded" for r in rows)
+        assert "no truncation" in rows[1].description and "max_length 1022" in rows[0].description
 
     def test_a_row_already_there_is_kept_and_counted(
         self, db: Session, tmp_path: Path, backend: _Backend
@@ -316,3 +350,50 @@ class TestTheSchema:
         assert short == "bank-prot-t5-xl-half-uniref50-enc-cuts-160-177-194-205-211-227"
         assert len(short) <= SHORT_NAME_MAX
         assert "2,523,987" in long and "NVIDIA B200" in long and "160, 177, 194" in long
+
+    @staticmethod
+    def _ankh(max_length: int | None) -> dict[str, Any]:
+        return {
+            "recipe": {**RECIPE, "model_name": "ElnaggarLab/ankh-base", "max_length": max_length},
+            "photos": [{"cut_release": c} for c in (227, 160, 177, 194, 205, 211)],
+            "sequences": 2523987,
+            "dim": 768,
+            "card": "NVIDIA B200",
+            "software": {"protea-backends_commit": "2e9202bf980a"},
+            "token_budgets": [65536],
+            "model_revision": "d99cb6b96653",
+        }
+
+    def test_the_standard_cut_keeps_the_name_every_loaded_bank_has(self) -> None:
+        short, long = loader.descriptors(self._ankh(1022))
+        assert short == "bank-ankh-base-cuts-160-177-194-205-211-227"
+        assert "max_length 1022" in long
+
+    def test_a_recipe_that_cuts_nothing_says_so_in_both_descriptors(self) -> None:
+        short, long = loader.descriptors(self._ankh(None))
+        assert short == "bank-ankh-base-full-length-cuts-160-177-194-205-211-227"
+        assert len(short) <= SHORT_NAME_MAX
+        assert "no truncation" in long and "max_length" not in long
+
+    def test_another_cut_names_its_length(self) -> None:
+        short, long = loader.descriptors(self._ankh(2048))
+        assert short == "bank-ankh-base-max-length-2048-cuts-160-177-194-205-211-227"
+        assert "max_length 2048" in long
+
+    def test_an_omitted_cut_is_the_standard_one(self) -> None:
+        manifest = self._ankh(None)
+        del manifest["recipe"]["max_length"]
+        short, long = loader.descriptors(manifest)
+        assert short == "bank-ankh-base-cuts-160-177-194-205-211-227"
+        assert "max_length 1022" in long
+
+    def test_a_producer_bank_is_named_by_its_digest_alone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(loader._PRODUCER_DESCRIPTIONS, "fake-producer", lambda m, c: "made")
+        digest = "ab" * 32
+        manifest = self._ankh(None)
+        manifest["recipe"].update(model_backend="fake-producer", model_name=f"producer/{digest}")
+        short, long = loader.descriptors(manifest)
+        assert short == f"bank-producer-{digest[:12]}-cuts-160-177-194-205-211-227"
+        assert long == "made"

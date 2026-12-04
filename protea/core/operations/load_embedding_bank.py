@@ -52,6 +52,7 @@ from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingB
 from protea.infrastructure.orm.models.embedding.embedding_config import (
     OWN_ENCODER_BACKEND,
     RESIDUE_WORD_FINGERPRINT_BACKEND,
+    STANDARD_MAX_LENGTH,
     WEIGHTED_COSINE_FUSION_BACKEND,
     EmbeddingConfig,
 )
@@ -320,27 +321,50 @@ _PRODUCER_DESCRIPTIONS = {
 }
 
 
+def _cut_part(recipe: dict[str, Any]) -> str:
+    """The part of a protein language model's bank name that says how its sequences were cut.
+
+    Empty for the standard recipe's cut (:data:`STANDARD_MAX_LENGTH`, also what an omitted
+    ``max_length`` means), so every bank of the standard cut keeps the name it has;
+    ``-full-length`` for a recipe that cuts nothing; ``-max-length-<n>`` for any other cut.
+    Two configurations of one model that differ in their cut, over the same photos, therefore
+    get two names, and the second bank is not refused as the first's namesake.
+    """
+    max_length = recipe.get("max_length", STANDARD_MAX_LENGTH)
+    if max_length == STANDARD_MAX_LENGTH:
+        return ""
+    return "-full-length" if max_length is None else f"-max-length-{int(max_length)}"
+
+
 def descriptors(manifest: dict[str, Any]) -> tuple[str, str]:
-    """ADR-D58's short and long descriptors, derived from the manifest, never typed."""
+    """ADR-D58's short and long descriptors, derived from the manifest, never typed.
+
+    A producer's bank (own encoder, residue word fingerprint, weighted cosine fusion) is named
+    by its model, whose name carries the digest that tells two of them apart; a protein
+    language model's bank is named by its model and, when its configuration does not cut at
+    the standard length, by its cut (:func:`_cut_part`).
+    """
     recipe = manifest["recipe"]
     model = str(recipe["model_name"])
-    slug = _model_slug(model)
+    producer = _PRODUCER_DESCRIPTIONS.get(str(recipe.get("model_backend")))
+    slug = _model_slug(model) + ("" if producer is not None else _cut_part(recipe))
     cuts = sorted(int(p["cut_release"]) for p in manifest["photos"])
     short = f"bank-{slug}-cuts-{'-'.join(map(str, cuts))}"
     if len(short) > SHORT_NAME_MAX:
         short = f"bank-{slug}-cuts-{cuts[0]}-to-{cuts[-1]}"[:SHORT_NAME_MAX]
-    producer = _PRODUCER_DESCRIPTIONS.get(str(recipe.get("model_backend")))
     if producer is not None:
         return short, producer(manifest, cuts)
     software = manifest["software"]
     backends = str(software.get("protea-backends_commit") or software.get("protea-backends"))
     layers = ", ".join(map(str, recipe["layer_indices"]))
     norm = "L2-normalised" if recipe["normalize"] else "not normalised"
+    max_length = recipe.get("max_length", STANDARD_MAX_LENGTH)
+    cut = "no truncation" if max_length is None else f"max_length {max_length}"
     return short, (
         f"The embedding bank of {model} over the {manifest['sequences']:,} unique member "
         f"sequences of the photos of cuts {', '.join(map(str, cuts))} (ADR-D62): layers "
         f"[{layers}] counted from the last, {recipe['layer_agg']} over layers, "
-        f"{recipe['pooling']} pooling, {norm}, max_length {recipe['max_length']}; "
+        f"{recipe['pooling']} pooling, {norm}, {cut}; "
         f"{manifest['dim']} dimensions stored as halfvec. Computed on {manifest['card']} "
         f"with the padded pass of protea-backends {backends[:12]} (token budgets "
         f"{manifest['token_budgets']}), weights at {str(manifest['model_revision'])[:12]}."
