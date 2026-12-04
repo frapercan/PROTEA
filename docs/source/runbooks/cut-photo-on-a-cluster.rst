@@ -63,7 +63,8 @@ Rules the scripts assume
 - **A success line means every pass exited 0.** A job ends its log with its success
   line (``CUT_PHOTO_BUILT``, ``HOMOLOGY_BUILT``, ``HOMOLOGY_SELF_SCORES_BUILT``,
   ``HOMOLOGY_DIAGNOSTICS_BUILT``, ``SEGMENT_FAMILIES_DONE``, ``LEXICON_BANK_COMPLETE``,
-  ``UNIREF50_LINES_EXTRACTED``, ``UNIREF50_SAMPLE_PREPARED``) only then, and only when
+  ``UNIREF50_LINES_EXTRACTED``, ``UNIREF50_SAMPLE_PREPARED``, ``SUPERVISED_HEAD_BUILT``)
+  only then, and only when
   its manifest, if it writes one, says ``complete`` (or ``measurement`` for a sample); otherwise it exits with
   the first failing pass's code, 3 for a refused manifest, so neither Slurm nor a
   reader of the log takes a refused build as built. The line that reports a manifest

@@ -1,0 +1,229 @@
+The supervised heads (rung 10)
+==============================
+
+.. contents:: On this page
+   :local:
+   :depth: 2
+
+Rung 10 of the literature ladder fits, at a cut, a model that scores every GO term of a
+vocabulary from a protein's embedding vector, supervised by the experimental state the
+cut's photo holds. Two heads are fitted per cut and configuration: **10a**, a logistic
+regression per term (``per_term_logistic``), and **10b**, the laboratory's multilayer
+perceptron (``multilayer_perceptron``). Both read the same labels, the same shared folds
+and the same raw vectors, and each makes its one choice from labels (10a's penalty, 10b's
+epochs) by nested selection in those folds. The code is :mod:`protea.core.heads`.
+
+The heads are fitted on a cluster's card from files (ADR-D64): the platform writes a
+cut's training set, the cluster stage fits both heads, and the platform registers a
+head's six models only after its own apply has reproduced the cluster's scores of a
+check set. A head is applied natively (``apply_supervised_head``) and through the method
+runtime image (ADR-D70, :doc:`method-interface`), by one function.
+
+What runs where
+---------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 26 48
+
+   * - Step
+     - Where
+     - Code
+   * - Declare the members
+     - the platform, ``protea.jobs``
+     - ``declare_photo_member_set`` with ``any_of [truth]``: the photo's experimental
+       members with a sequence at the cut.
+   * - Export the training set
+     - the platform, ``protea.training``
+     - ``export_head_training_set``
+       (:mod:`protea.core.operations.export_head_training_set`).
+   * - Fit both heads
+     - one cluster job
+     - ``deploy/cluster/supervised_head.sh``, which runs
+       ``python -m protea.core.heads.train`` (:mod:`protea.core.heads.train`); the
+       runbook is :doc:`/runbooks/supervised-heads-on-a-cluster`.
+   * - Load
+     - the platform, ``protea.jobs``
+     - ``load_head_weights`` (:mod:`protea.core.operations.load_head_weights`).
+   * - Apply
+     - the platform, ``protea.training``, on the processor
+     - ``apply_supervised_head`` (:mod:`protea.core.operations.apply_supervised_head`).
+   * - Apply through the image
+     - ``export_bundle_inputs``, ``build_method_bundle``, ``run_method``
+     - ``per-term-logistic-container`` and ``multilayer-perceptron-container``
+       (:mod:`protea.core.method_runtime.supervised_head`).
+
+The labels
+----------
+
+The label rule is ``own_graph_cut_state`` (:mod:`protea.core.heads.labels`). It reads one
+end only, the cut's: the photo's own annotation set and the photo's own ontology
+snapshot, so no annotation and no term written after the cut enters a label. Per member,
+its experimental rows without ``NOT``, each named under the cut's ontology (an
+alternative id by its primary term), each experimental ``NOT`` term and everything under
+it taken out, the rest closed upwards through ``is_a`` and ``part_of`` inside each
+aspect: the own-graph frame's state of one end
+(:func:`protea.core.own_graph_frame.end_state`), the function the frame's windows read.
+
+- **The members** are the entries of a declared ``photo_members`` set of the photo, each
+  a truth member with a sequence at the cut, read by that sequence's md5.
+- **The pairs** are every (member, term) of that state, the roots included: a member
+  holds the root of an aspect exactly when it holds a term there, so the roots carry the
+  mask. A member is labelled in an aspect when it holds a term there, negative for every
+  term of that aspect it does not hold, and masked in an aspect where it holds none.
+- **The vocabulary** is every term a member holds but the three roots, with its aspect
+  and how many members hold it, with no frequency cut.
+
+Nothing is fitted or selected on a label after the cut: the labels are the cut's, the
+folds are the instance's, and every choice is nested in those folds.
+
+The two heads
+-------------
+
+Every constant below is written into the fitted head's record (``head.json``) by the
+cluster stage, from :mod:`protea.core.heads.definitions`, so a head names the definition
+it was fitted under.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 39 39
+
+   * -
+     - 10a, ``per_term_logistic``
+     - 10b, ``multilayer_perceptron``
+   * - The model
+     - One linear layer with a sigmoid per term (NetGO 3.0's LR-ESM, GOLabeler's LR
+       components). Summed over the terms its objective decomposes term by term, so one
+       joint fit is the independent per-term regressions.
+     - ``LayerNorm``, a linear layer to 1,024, the exact GELU, dropout 0.1, a linear
+       layer to the terms: the laboratory's head; its width and dropout are its recorded
+       definition, not tuned.
+   * - The objective
+     - Per term, the mean binary cross-entropy over the proteins labelled in its aspect,
+       plus one shared L2 penalty on the weights; the bias is not penalised.
+     - The binary cross-entropy over the labelled (protein, term) pairs of each batch.
+   * - The fit
+     - L-BFGS in double precision, at most 500 iterations, gradient tolerance 1e-6 on
+       every coordinate, 10 curvature pairs, strong Wolfe line search, no stop on a small
+       change. The weights start at zero, each bias at the logit of its term's share of
+       positives.
+     - AdamW, learning rate 1e-3, weight decay 1e-4, minibatches of 512 proteins, single
+       precision.
+   * - The choice from labels
+     - The penalty, from {1e-6, 1e-5, 1e-4, 1e-3, 1e-2}. A pick at an edge extends the
+       grid by one decade on that side, once, and the record says so.
+     - The epochs: the argmin of the inner curve, grown up to the bound of 50. When the
+       argmin is the bound, the record says so and names the doubled bound the next run
+       grows its curves to (``--epoch-bound``).
+
+Both heads train under seed 0 with torch's deterministic algorithms, and both are chosen
+on one loss: the per-label mean binary cross-entropy of the inner fold, each label's mean
+over the proteins labelled in its aspect, then the mean over the labels.
+
+Nested selection
+----------------
+
+The folds are the instance's shared assignment (:mod:`protea.core.calibration.folds`:
+for the ladder's instance 211, the photos of 160, 177, 194 and 211, seed
+``ladder-folds-1``, five folds), drawn by protein group, so a member's twins share its
+fold. The selection is :func:`protea.core.calibration.nested.nested_grid_selection`, the
+platform's one nested module:
+
+1. for each outer fold ``f``, every candidate is trained on the three folds other than
+   ``f`` and its inner fold ``g(f) = (f + 1) mod 5``, and read on ``g(f)``; the fold's
+   choice is the candidate of least inner loss;
+2. the fold model ``fold-f`` is trained on every fold but ``f`` with that choice;
+3. the full model ``full`` is trained on every member with the candidate of least pooled
+   inner loss.
+
+10b grows each inner curve once, one epoch at a time: a training of ``e`` epochs is the
+first ``e`` epochs of the curve's run, so a candidate is an epoch count of that one run.
+A head keeps the five fold models and the full model, and nothing else: the inner fits
+are recorded (their losses, iterations, gradients and times) and dropped.
+
+The training set and the cluster stage
+--------------------------------------
+
+``export_head_training_set`` writes ``labels.parquet`` (the pairs), ``terms.parquet``
+(the vocabulary), ``folds.parquet`` (each member, its sequence's md5 and its fold) and
+the manifest ``head-training.json``: each table's sha256 and rows, the photo by id and
+manifest, the ontology's archive sha256, the members' set and their digest, the label
+rule with its counts, the fold assignment's record with the members per fold, and the
+configuration and the loaded bank the cluster reads the vectors from, by its manifest's
+sha256. The four files go to the store under ``head-training/<cut>/<manifest
+sha256>/``; the same inputs write the same bytes. It refuses an instance before the cut,
+a members' set that is not one of the photo's, an ontology snapshot without its archive,
+an unknown configuration and a configuration without exactly one loaded bank covering
+the photo (``embedding_bank_id`` names one when several do).
+
+``python -m protea.core.heads.train`` reads the training set and the bank's folder,
+refuses inputs that do not hash to what their manifests record (exit 2), fits the head
+nested in the folds and writes, into a folder written once, ``models.npz`` (the six
+models, the vocabulary, the members and their folds), ``check-scores.npz`` (the scores of
+the first 20 members of each fold by their fold model and by the full model, with their
+vectors) and ``head.json``, its record, last. A sample (``--outer-folds``) fits and times
+the first outer folds only and writes a record of status ``measurement`` that projects
+the full fit's time; nothing of it is ever loaded.
+
+The load
+--------
+
+``load_head_weights`` takes the head's folder and the sha256 of its ``head.json``. It
+checks the record (it hashes as named, its status is ``complete``, its outputs hash as
+it records), the training set it names (the store holds it, and it hashes as named), the
+photo, the instance's assignment (the one the store keeps, under the digest the record
+names), the models against the record and the training set (kind, folds, vocabulary,
+members, configuration, cut) and every member's fold against the assignment. It then
+reads the platform's stored vectors of the check's members and applies the head with
+:func:`protea.core.heads.apply.reproduce_check`: every fold model and the full model must
+give the cluster's scores within 1e-5, or nothing is registered. The record and the check
+go to the store under ``supervised-head/<cut>/<record sha256>/``, and ``models.npz`` is
+registered once as weights of kind ``supervised_head``, named by the head's code at the
+cut (``per-term-logistic-211``), fitted on the cut's annotation set. Loading the same
+record again does nothing.
+
+The apply
+---------
+
+``apply_supervised_head`` scores the targets of a window that opens at the head's cut,
+from the stored vectors of their sequences at the cut, in the configuration and the space
+the head was fitted in. The cross-fitting rule (``model_of`` of :class:`protea.core.heads.apply.Head`):
+a target that is one of the head's members is scored by the fold model that excluded its
+fold, so no member is scored by a model that read its labels at the cut, where its future
+gains are negatives; every other target by the full model. The members' folds are
+checked against the instance's assignment before a row is written.
+
+A target's rows are every term whose score renders at or above 0.01 at four decimals,
+the first element of the evaluator's grid, with no top-N cap. A target without a vector
+gets no rows and is counted. The method is the head's code at the cut, its instance the
+cut, pinning the head's weights (``supervised-head``) and the bank its vectors come from
+(``embedding-bank``); the set's evidence artifact names the model that scored each
+target. The same head on the same window again is a no-op.
+
+Through the method runtime image
+--------------------------------
+
+A set ``apply_supervised_head`` wrote exports, through ``export_bundle_inputs``, the
+bundle of its head's image-run method: ``models.npz`` (the head's weights as the store
+holds them), ``vectors.parquet`` (the stored vector of each target of the window and of
+each member of the head) and ``embedding.json``, which names the embedding backend those
+vectors come from (the configuration's id and recipe, the width, no transform, the bank's
+manifest sha256). ``build_method_bundle`` pins the head's weights under ``supervised-head``.
+The image's predict reads a query by its sequence's md5, so a member's vector is found
+under any accession, and scores it with the native apply's own function; a sequence the
+bundle does not hold is embedded by the backend ``embedding.json`` names, with the padded
+pass the bank was computed with, when the image holds that pass and the model's weights
+offline (a model cache mounted as ``HF_HOME``), and otherwise receives no row, with a
+warning. The image installs protea-method with its ``t5`` extra, which brings
+protea-backends.
+
+Not in this revision
+--------------------
+
+- A transform of the vectors: the heads read the raw vectors, and a payload that names a
+  transform is refused.
+- Removing a protein's denied terms from its rows: a head's rows are its scores as they
+  are.
+- A second head of one kind at one cut: the method's and the weights' names are the code
+  at the cut, so a head fitted on another configuration or another members' set needs
+  codes of its own.

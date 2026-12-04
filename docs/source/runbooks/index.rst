@@ -30,3 +30,4 @@ native reproduction of its champion are kept, dated, under
    release-process
    export-resume-and-minijobs
    cut-photo-on-a-cluster
+   supervised-heads-on-a-cluster
