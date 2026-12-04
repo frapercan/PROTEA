@@ -386,6 +386,59 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    bank. ``deploy/cluster/own_encoder_pretraining.md`` gives every command of
    these three steps.
 
+The residue word fingerprint and a weighted cosine fusion
+---------------------------------------------------------
+
+Two label-free banks need no card and no model. They run on the processors of a
+machine with PROTEA installed, over a copy of the photos' bank folder, and not on a
+cluster node: neither module is among the files ``builder_files.txt`` ships, and
+the fusion reads the leakage guard, which imports the platform's tables. Each run
+first checks the folder's population: ``sequences.parquet`` and ``shards.json``
+must hash to the sha256 its record, ``prepare.json``, names for each.
+
+1. **The residue word fingerprint** (``protea.core.residue_word_fingerprint``,
+   backend ``residue-word-fingerprint``): the counts of each protein's words of
+   three consecutive residues of the 20 standard amino acids (8,000 words), folded
+   into ``--width`` dimensions (1,024) by signed feature hashing drawn from
+   ``--seed`` (0), at unit length. A protein without any word has a zero vector,
+   and so does a protein whose words' signed counts cancel in the folding; the
+   manifest's block counts and names each apart (``without_words`` and
+   ``folded_to_zero``)::
+
+     python -m protea.core.residue_word_fingerprint --bank BANK_DIR \
+       --run-id RUN_ID --revision REVISION [--first FIRST --last LAST]
+
+   A range writes its shards and skips the shards done; the run that leaves no
+   shard missing writes ``bank-<config>.json`` (exit 0, 3 when refused; 2 when
+   the population is not the one ``prepare.json`` records, before anything is
+   written).
+2. **A weighted cosine fusion** (``protea.core.weighted_cosine_fusion``, backend
+   ``weighted-cosine-fusion``) joins complete banks of the same population in the
+   same folder, each named by its configuration, its share and the sha256 of its
+   ``bank-<config>.json``::
+
+     python -m protea.core.weighted_cosine_fusion --bank BANK_DIR \
+       --part CONFIG_ID SHARE MANIFEST_SHA256 --part CONFIG_ID SHARE MANIFEST_SHA256 \
+       --run-id RUN_ID --revision REVISION
+
+   Each part's vector is scaled to unit length and then by the square root of its
+   share; the shares sum to one, so the cosine of two fused vectors is the shares'
+   weighted sum of the parts' cosines. Before anything is written, the run refuses
+   (exit 2) a population that is not the one ``prepare.json`` records, and a part
+   whose manifest does not hash to the named sha256, is not complete, covers other
+   photos or another population, does not hold every shard ``shards.json`` lists
+   with its rows, has a shard file that is missing or does not hash as its manifest
+   recorded, or has a backend in the leakage guard's ``FITTED_BACKENDS``. Each
+   fused shard's record names the part shards it read and the run's record the
+   part banks, so the manifest is refused (exit 3) when a shard or a run read
+   other part banks than the named ones.
+3. **Register and load**: ``POST /embeddings/configs`` with the body the module's
+   ``configuration`` returns (``residue_word_fingerprint.configuration(width,
+   seed)``; ``weighted_cosine_fusion.configuration(parts, part_names)``, the parts
+   in the order of the ``--part`` arguments), whose id is the bank's ``<config>``,
+   then ``load_embedding_bank`` with the manifest's sha256, as for any bank; the
+   loader refuses a fusion whose manifest names a fitted part.
+
 The run at 211, measured
 ------------------------
 

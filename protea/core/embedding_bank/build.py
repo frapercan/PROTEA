@@ -10,7 +10,8 @@ row group per shard. A shard is a run of consecutive sequences holding about
 them. A member whose sequence the photo lacks is counted and named, never guessed.
 The writer, :func:`write_population`, also writes the population of a declared
 UniRef50 sample (``protea.core.own_encoder.uniref50``), so every pass that reads a
-bank's population reads that one unchanged.
+bank's population reads that one unchanged. A bank written from a population outside
+these passes checks it first against ``prepare.json`` (:func:`checked_population`).
 
 ``embed`` loads ONE configuration's model through its protea-backends plugin and
 embeds a range of shards with the plugin's padded pass (``embed_chunks_padded``):
@@ -245,6 +246,26 @@ def write_population(
     }
     write_record(out / "prepare.json", record)
     return record
+
+
+def checked_population(bank: Path) -> dict[str, Any]:
+    """A bank folder's prepare record, refused unless its population is the one it recorded.
+
+    ``sequences.parquet`` and ``shards.json`` must be there and hash to the sha256
+    ``prepare.json`` records for each. The banks written from a folder's population
+    outside these passes (the residue word fingerprint and a weighted cosine fusion) read
+    it through this check before they write anything.
+    """
+    if not (bank / "prepare.json").is_file():
+        raise BankRefused(f"{bank} holds no prepare.json")
+    prepare = read_record(bank / "prepare.json")
+    for name, key in (
+        ("sequences.parquet", "sequences_parquet_sha256"),
+        ("shards.json", "shards_json_sha256"),
+    ):
+        if not (bank / name).is_file() or file_sha256(bank / name) != prepare.get(key):
+            raise BankRefused(f"{name} is missing or does not hash to the {key} of prepare.json")
+    return prepare
 
 
 # The configuration and its model -------------------------------------------------
