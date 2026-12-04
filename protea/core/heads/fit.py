@@ -16,10 +16,25 @@ and the full model, trained on every fold with ``S*``, the candidate of least po
 (the sum over ``f`` of the inner losses).
 
 A choice whose pick on its own curve lies at an edge of the grid ranges past it, once
-(the ``widen`` rule of the selection): ``S_f`` by its own inner curve, which reads no
-label of fold ``f``, and ``S*`` by the pooled curve. So the candidates of ``S_f`` move
-with no label of fold ``f``, and the record names, for every choice, the candidates it
-ranged over.
+(the ``widen`` rule of the selection): ``S_f`` by its own inner curve, read on ``g(f)``
+from models trained on the folds other than ``f`` and ``g(f)``, and ``S*`` by the pooled
+curve. So, for the training set's term list, the candidates of ``S_f`` move with no
+label of fold ``f``, and the record names, for every choice, the candidates it ranged
+over.
+
+The term list is every term a member holds, those held in fold ``f`` included, and every
+model scores the whole list. A term whose only positives lie in fold ``f`` therefore
+enters the inner fits behind ``S_f``, and ``M_f``, as a term with no positive: it adds its
+own loss to the per-label mean of :func:`selection_loss`, and for 10b it widens the output
+layer, which changes that layer's initialisation and every draw from the seed that
+follows it (the dropout masks), so 10b's ``S_f`` and ``M_f``'s scores of fold ``f`` can
+move with the labels of fold ``f`` (10a's objective decomposes term by term: such a term
+shifts the per-label mean and where the one L-BFGS run over every term stops). This is a
+recorded approximation, beside the second-order dependence of stacking
+(:mod:`protea.core.calibration.nested`): noise-like, not optimistic, since ``M_f`` never
+sees a positive of such a term. Removing it is a change of the design: a term list per
+fold, or an initialisation and dropout draws that do not depend on the output width
+together with a selection loss over the terms with a positive in the training folds.
 
 **10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
 grown when the selection first reads its loss. A choice picked at an edge of the grid

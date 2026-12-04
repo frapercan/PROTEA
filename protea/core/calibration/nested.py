@@ -22,7 +22,8 @@ the full choice ``S*``. Two ways of choosing are provided, one function each:
   grid may be widened past an edge a choice reached (a penalty grid extended by a
   decade, an epoch bound doubled), each choice by its own curve alone: ``S_f`` by
   the inner curve of ``f`` and ``S*`` by the pooled curve, so no choice ranges
-  over candidates that the labels of the fold it scores added.
+  over candidates that the labels of the fold it scores added, as long as the
+  problem's fits and losses read nothing of the rows they are not given.
 - :func:`nested_cross_validated`, for a choice that is itself a cross-validation
   over the folds it may read (regime calibration's strata merges): ``S_f`` is
   chosen by a cross-validation inside the folds other than ``f``, and ``S*`` by
@@ -33,6 +34,9 @@ and pooled curves, the rows each model was trained on and the rescaling factors,
 and, with a ``widen`` rule, the candidates each choice ranged over.
 The second-order dependence of stacking (other proteins' inputs come from models
 that saw this protein) is the recorded approximation of stacked generalisation.
+A problem that reads more than its rows records that dependence as its own
+approximation beside this one: the supervised heads score one term list, every
+term a member holds, those of fold ``f`` included (:mod:`protea.core.heads.fit`).
 
 The module is pure and imports neither the database nor the store, so a cluster
 stage (the heads' training) runs it from the same file.

@@ -75,7 +75,8 @@ aspect: the own-graph frame's state of one end
   and how many members hold it, with no frequency cut.
 
 Nothing is fitted or selected on a label after the cut: the labels are the cut's, the
-folds are the instance's, and every choice is nested in those folds.
+folds are the instance's, and every choice is nested in those folds for the training
+set's term list (`Two recorded approximations`_ says what that list leaves).
 
 The two heads
 -------------
@@ -140,20 +141,47 @@ platform's one nested module:
    inner loss.
 
 A grid is widened past an edge by each choice's own curve alone (the selection's
-``widen`` rule): the fold's choice by its inner curve, which reads no label of fold
-``f``, and the full choice by the pooled curve. A candidate the widening adds is read as
-the grid's are, on the choice's inner fold (for the full choice, on every inner fold,
-summed). So the labels of fold ``f`` move neither the fold's choice nor the candidates it
+``widen`` rule): the fold's choice by its inner curve, read on ``g(f)`` from models
+trained on the folds other than ``f`` and ``g(f)``, and the full choice by the pooled
+curve. A candidate the widening adds is read as the grid's are, on the choice's inner
+fold (for the full choice, on every inner fold, summed). So, for the training set's term
+list, the labels of fold ``f`` move neither the fold's choice nor the candidates it
 ranged over, and the record names, for each choice, the candidates it ranged over and
 whether it was widened (10a's ``extended``, 10b's ``argmin_at_the_bound``); the record's
 top keys say whether any choice was widened and whether a pick still lies at an edge
 (10a's ``at_an_edge_after_extension``, 10b's ``at_the_bound_after_doubling``), the case
 in which the grid itself is to be revised.
 
-10b grows each inner curve once, one epoch at a time: a training of ``e`` epochs is the
-first ``e`` epochs of the curve's run, so a candidate is an epoch count of that one run.
-A head keeps the five fold models and the full model, and nothing else: the inner fits
-are recorded (their losses, iterations, gradients and times) and dropped.
+10b grows each inner curve to the bound, one epoch at a time, and once more to twice the
+bound for a choice whose own argmin is the bound: a training of ``e`` epochs is the first
+``e`` epochs of that run, so a candidate is an epoch count of one run. A head keeps the
+five fold models and the full model, and nothing else: the inner fits are recorded
+(their losses, iterations, gradients and times) and dropped.
+
+Two recorded approximations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The nesting leaves two dependences on the labels of fold ``f``, each recorded as an
+approximation rather than removed:
+
+- **Stacking.** Other proteins' inputs come from models that saw this protein: the
+  second-order dependence of stacked generalisation, which every nested fit of the
+  platform carries (:mod:`protea.core.calibration.nested`).
+- **The term list.** The training set's term list is every term a member holds, those
+  held in fold ``f`` included, and every model of a head scores the whole list. A term
+  whose only positives lie in fold ``f`` therefore enters the inner fits behind the
+  fold's choice, and the fold model ``fold-f``, as a term with no positive. It adds its
+  own loss to the per-label mean the choices are read on, and for 10b it widens the
+  output layer, which changes that layer's initialisation and every random draw that
+  follows it (the dropout masks). So 10b's inner curves, the fold's choice and the fold
+  model's scores of fold ``f`` can move with the labels of fold ``f``; for 10a, whose
+  objective decomposes term by term, such a term shifts the per-label mean and where the
+  one L-BFGS run over every term stops. The dependence is noise-like, not optimistic:
+  ``fold-f`` never sees a positive of such a term, so what moves the fold's choice and
+  scores is the term's place in the list, not which proteins of fold ``f`` hold it.
+  Removing it is a change of the design: a term list per fold, or an initialisation and
+  dropout draws that do not depend on the output width together with a selection loss
+  over the terms with a positive in the training folds.
 
 The training set and the cluster stage
 --------------------------------------
@@ -243,3 +271,6 @@ Not in this revision
 - A second head of one kind at one cut: the method's and the weights' names are the code
   at the cut, so a head fitted on another configuration or another members' set needs
   codes of its own.
+- Removing the term-list approximation (`Two recorded approximations`_): either remedy,
+  a term list per fold, or draws that do not depend on the output width with a selection
+  loss over the terms with a training positive, is a change of the design.
