@@ -252,11 +252,20 @@ def test_a_code_not_named_by_its_donors_is_its_native_code_through_the_image() -
     of its own: one not named by its donors is the native code it reproduces plus
     ``-container``, but a count map's, which keeps its units, its lexicon and its frame and
     leaves its exclusion and depth to its declaration and its bundle's reading (the native
-    code with ``-container`` would not fit a compartment's key)."""
+    code with ``-container`` would not fit a compartment's key), and a regime calibration's
+    source's, the fit's code plus the source's name, since the fit's sources share its code."""
     plain = {code: d for code, d in DECLARED.items() if d.donors is None}
     maps = {code: d.reproduces for code, d in plain.items() if code.startswith("count-map-")}
-    others = {code: d for code, d in plain.items() if code not in maps}
+    sources = {code: d for code, d in plain.items() if d.source_label is not None}
+    others = {code: d for code, d in plain.items() if code not in maps and code not in sources}
     assert others and all(code == f"{d.reproduces}-container" for code, d in others.items())
+    assert sources and all(
+        d.reproduces.startswith("regime-calibration-")
+        and code.startswith(f"{d.reproduces}-")
+        and code.endswith("-container")
+        and code != f"{d.reproduces}-container"
+        for code, d in sources.items()
+    )
     assert maps == {
         "count-map-themes-lexico-93k-own-graph-container": (
             "count-map-themes-lexico-93k-own-graph-accession-grid"

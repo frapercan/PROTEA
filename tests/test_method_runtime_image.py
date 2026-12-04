@@ -3,7 +3,8 @@
 The image is built from PROTEA's database-free modules, so its Dockerfile copies the
 import closure of the entry point inside ``protea/`` and nothing else, and that closure
 needs only the standard library, pyarrow (the bundles' parquet files), torch (which the
-shared environment helper asks about the card when it is installed), and numpy and
+shared environment helper asks about the card when it is installed), numpy and scipy (the
+count map's reading and a regime calibration's maps, at the scipy the platform asks) and
 LightGBM (the own-annotation ranker's booster). The Dockerfile pins the torch and the
 LightGBM poetry.lock pins, runs the verbs, and declares the revision it was built from; the release workflow
 passes it. ``deploy/method_runtime/build_image.sh`` is checked offline: its syntax and
@@ -47,10 +48,10 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
 #: What the closure may need outside the standard library: torch, which the shared
 #: environment helper asks about the card when it is installed and the supervised heads
 #: score with; pyarrow, which reads the bundles' parquet files; numpy and scipy, which the
-#: count map's reading computes with; and LightGBM, which the own-annotation ranker's
-#: predict path reads its booster with. The Dockerfile installs each (numpy through
-#: protea-method, and protea-backends, which a head's predict path embeds a visitor's
-#: sequence with, through its t5 extra).
+#: count map's reading and a regime calibration's maps compute with; and LightGBM, which the
+#: own-annotation ranker's predict path reads its booster with. The Dockerfile installs each
+#: (numpy through protea-method, and protea-backends, which a head's predict path embeds a
+#: visitor's sequence with, through its t5 extra).
 INSTALLED: frozenset[str] = frozenset(
     {"__future__", "torch", "pyarrow", "numpy", "scipy", "lightgbm"}
 )
@@ -65,9 +66,21 @@ def test_the_closure_needs_no_database() -> None:
 def test_the_image_installs_what_the_closure_needs() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert '"pyarrow>=14"' in text and '"torch==${TORCH_VERSION}+${TORCH_CUDA}"' in text
-    assert '"scipy>=1.11"' in text and '"protea-method[t5] @ git+' in text
+    assert '"scipy>=1.12"' in text and '"protea-method[t5] @ git+' in text
     # numpy comes with pyarrow and LightGBM; LightGBM is pinned (the next test).
     assert '"lightgbm==${LIGHTGBM_VERSION}"' in text
+
+
+def test_the_image_asks_the_scipy_the_platform_asks() -> None:
+    """A regime calibration's maps module imports ``scipy.optimize.isotonic_regression``,
+    which scipy 1.12 added: the image asks at least the scipy PROTEA asks."""
+    image = re.search(r'"scipy>=(\d+)\.(\d+)"', DOCKERFILE.read_text(encoding="utf-8"))
+    platform = re.search(
+        r'"scipy \(>=(\d+)\.(\d+)', (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert image is not None and platform is not None
+    floor = tuple(int(part) for part in platform.groups())
+    assert tuple(int(part) for part in image.groups()) == floor and floor >= (1, 12)
 
 
 def test_the_image_pins_the_lightgbm_poetry_lock_pins() -> None:

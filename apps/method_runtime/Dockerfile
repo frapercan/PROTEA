@@ -65,9 +65,11 @@ RUN pip install --timeout 120 --retries 10 \
 # computed with (at a protea-backends commit that has it), from a model cache the caller
 # mounts (HF_HOME), since no verb opens a network connection. The rest covers the ProtT5
 # query encoder and the parquet bundle reader of the earlier CLI, and scipy the count
-# map's reading (it reaches the image through LightGBM too, named here because the
-# verbs' closure needs it). build_image.sh passes the commit
-# the revision's pyproject.toml pins. LightGBM is pinned to the version poetry.lock pins
+# map's reading and a regime calibration's maps (it reaches the image through LightGBM
+# too, named here because the verbs' closure needs it), at 1.12 or later: the maps'
+# module fits by scipy.optimize.isotonic_regression, which 1.12 added, and the image
+# imports it. build_image.sh passes the commit the revision's pyproject.toml pins.
+# LightGBM is pinned to the version poetry.lock pins
 # for PROTEA (tests/test_method_runtime_image.py holds the two together): the
 # own-annotation ranker's booster is fitted on the platform and read here, by one LightGBM.
 ARG PROTEA_METHOD_REF=main
@@ -76,7 +78,7 @@ RUN pip install \
     "protea-method[t5] @ git+https://github.com/frapercan/protea-method.git@${PROTEA_METHOD_REF}" \
     "lightgbm==${LIGHTGBM_VERSION}" \
     "pyarrow>=14" \
-    "scipy>=1.11" \
+    "scipy>=1.12" \
     "transformers>=4.40,<4.50" \
     "sentencepiece>=0.2.1,<0.3"
 
@@ -90,15 +92,26 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 # The import closure of the entry point inside protea/, and nothing else: no module
 # that needs a database. tests/test_method_runtime_image.py fails when these lines
 # and the closure disagree. Outside protea/ the closure needs pyarrow, installed above,
-# for the bundles' parquet files, numpy and scipy for the count map's reading,
-# LightGBM for the own-annotation ranker, and torch for the supervised heads, which embed
-# a sequence their bundle does not hold through the embedding bank's builder and the
-# protea-backends plugin the bundle names.
+# for the bundles' parquet files, numpy and scipy for the count map's reading and a
+# regime calibration's maps, LightGBM for the own-annotation ranker, and torch for the
+# supervised heads, which embed a sequence their bundle does not hold through the
+# embedding bank's builder and the protea-backends plugin the bundle names.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
+COPY protea/core/calibration/__init__.py /app/protea/core/calibration/__init__.py
+COPY protea/core/calibration/calibration_stratum.py /app/protea/core/calibration/calibration_stratum.py
+COPY protea/core/calibration/isotonic.py /app/protea/core/calibration/isotonic.py
+COPY protea/core/calibration/merging.py /app/protea/core/calibration/merging.py
+COPY protea/core/calibration/nested.py /app/protea/core/calibration/nested.py
+COPY protea/core/calibration/regime.py /app/protea/core/calibration/regime.py
+COPY protea/core/calibration/venn_abers.py /app/protea/core/calibration/venn_abers.py
 COPY protea/core/code_revision.py /app/protea/core/code_revision.py
 COPY protea/core/count_map/__init__.py /app/protea/core/count_map/__init__.py
 COPY protea/core/count_map/reading.py /app/protea/core/count_map/reading.py
+COPY protea/core/domain/__init__.py /app/protea/core/domain/__init__.py
+COPY protea/core/domain/aspect.py /app/protea/core/domain/aspect.py
+COPY protea/core/domain/category.py /app/protea/core/domain/category.py
+COPY protea/core/domain/cell.py /app/protea/core/domain/cell.py
 COPY protea/core/embedding_bank/__init__.py /app/protea/core/embedding_bank/__init__.py
 COPY protea/core/embedding_bank/build.py /app/protea/core/embedding_bank/build.py
 COPY protea/core/embedding_identity.py /app/protea/core/embedding_identity.py
@@ -118,6 +131,7 @@ COPY protea/core/own_annotation_ranker/__init__.py /app/protea/core/own_annotati
 COPY protea/core/own_annotation_ranker/apply.py /app/protea/core/own_annotation_ranker/apply.py
 COPY protea/core/plugins.py /app/protea/core/plugins.py
 COPY protea/core/row_alignment.py /app/protea/core/row_alignment.py
+COPY protea/core/strata.py /app/protea/core/strata.py
 
 # The image holds no .git, so it declares the revision it was built from: what
 # protea.core.code_revision reports and every record of the verbs carries.

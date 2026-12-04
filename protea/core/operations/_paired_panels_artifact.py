@@ -92,7 +92,7 @@ from typing import Any
 
 import numpy as np
 
-from protea.core.domain.aspect import Aspect
+from protea.core.domain import cell
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
 
 #: What the producer writes, per evaluation result, per CAFA setting.
@@ -101,9 +101,9 @@ GRID_FILENAME = "per_protein_grid.parquet"
 #: What exists today and cannot support an interval.
 LEGACY_FILENAME = "per_protein.parquet"
 
-#: cafaeval's three settings. Not listed from the store: the store protocol has
-#: no list, and these are the only settings an evaluation writes.
-SETTINGS: tuple[str, ...] = ("NK", "LK", "PK")
+#: cafaeval's three settings, defined with the cells they make
+#: (:data:`protea.core.domain.cell.SETTINGS`).
+SETTINGS: tuple[str, ...] = cell.SETTINGS
 
 #: File-level key/value metadata namespace and the version this consumer reads.
 META_PREFIX = "protea.per_protein_grid."
@@ -137,10 +137,11 @@ COMPARABILITY_KEYS: tuple[str, ...] = (
     *WAIVABLE_COMPARABILITY_KEYS,
 )
 
-#: cafaeval emits the long namespace; every other table here speaks CAFA codes.
-#: Derived from the aspect enum rather than restated, because a second copy of
-#: this mapping is the Primitive Obsession that module was added to remove.
-NAMESPACE_TO_THREE_LETTER_CODE: dict[str, str] = {a.namespace: a.three_letter_code for a in Aspect}
+#: cafaeval emits the long namespace; every other table here speaks three-letter
+#: codes. One mapping, defined with the cells
+#: (:data:`protea.core.domain.cell.NAMESPACE_TO_THREE_LETTER_CODE`), because a second
+#: copy of it is the Primitive Obsession the aspect enum was added to remove.
+NAMESPACE_TO_THREE_LETTER_CODE: dict[str, str] = cell.NAMESPACE_TO_THREE_LETTER_CODE
 
 #: The two variants are not the same numbers with weights of one: the weighted
 #: branch scores ``toi_ia`` and the unweighted branch scores ``toi``, which are

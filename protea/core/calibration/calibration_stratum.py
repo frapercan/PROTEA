@@ -32,7 +32,7 @@ from typing import NamedTuple
 
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
-from protea.core.operating_point import cell_key
+from protea.core.domain.cell import cell_key
 from protea.core.strata import HomologyBand, homology_band_for
 
 #: The keys a fit's ``strata`` may name, in the order the key is written.
