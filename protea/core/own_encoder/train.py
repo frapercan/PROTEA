@@ -34,7 +34,10 @@ ported, with its schedules on steps (``protea.core.own_encoder.steps``):
   had taken, which no record can replay);
 - a declared variant (``--variant``, ``protea.core.own_encoder.variants``) may read the
   residues inside each segment, hide residue spans so every protein trains, weigh spread
-  terms and set its momentum; the default, the laboratory's arm, states no variant;
+  terms and set its momentum; the default, the laboratory's arm, states no variant; one
+  with homologous pairs reads them (``--pairs``), and one with hard negatives also reads the
+  file mined for those pairs (``--hard-negatives``,
+  ``protea.core.own_encoder.hard_negatives``);
 - each held-out point adds the probe's label-free statistics
   (``protea.core.own_encoder.held_out``);
 - the plan is in steps (``plan_steps``), declared by the first job and kept, with
@@ -89,6 +92,7 @@ from protea.core.own_encoder import (
     PHOTO_MEMBERS,
     UNIREF50,
     configuration_id,
+    hard_negatives,
     homologous_pairs,
     model_name,
     residues,
@@ -155,7 +159,8 @@ class TrainRun:
     ``initial_encoder`` the folder of a complete pretrained encoder a fine-tune
     starts from. ``plan_steps`` is the run's plan, ``wall_minutes`` this
     job's limit; ``draw_workers`` and ``profile_steps`` change how fast a job goes and
-    what it measures, never its weights.
+    what it measures, never its weights. ``hard_negatives`` is the file mined for the
+    run's ``pairs`` (a variant with hard negatives only).
     """
 
     bank: Path
@@ -181,6 +186,7 @@ class TrainRun:
     variant: str = SEGMENTS.name
     pairs: Path | None = None
     pair_bank: Path | None = None
+    hard_negatives: Path | None = None
 
     @property
     def budget(self) -> int:
@@ -437,8 +443,9 @@ def _loop(
 def _settings_refused(run: TrainRun) -> None:
     """Refuse the settings that need nothing read to be refused.
 
-    A plan without a step, a negative count, a profile outside a measured job, and a
-    parent's cut for a corpus that is not a UniRef50 sample.
+    A plan without a step, a negative count, a profile outside a measured job, a parent's cut for
+    a corpus that is not a UniRef50 sample, pairs or hard negatives that do not match the variant,
+    and a variant with hard negatives given no trained encoder to continue.
     """
     if run.plan_steps < 1 or run.draw_workers < 0 or run.profile_steps < 0:
         raise CorpusRefused("the plan needs a step or more, and no count may be negative")
@@ -449,6 +456,14 @@ def _settings_refused(run: TrainRun) -> None:
     variant = variant_named(run.variant)  # a variant nobody declared is refused here
     if (run.pairs is None) != (variant.pairs is None) or (run.pair_bank and not run.pairs):
         raise CorpusRefused("homologous pairs (and their bank) are read by a variant with pairs")
+    if (run.hard_negatives is None) != (variant.hard_negatives is None):
+        raise CorpusRefused(
+            "hard negatives are read by a variant with hard negatives, which needs them"
+        )
+    if variant.hard_negatives is not None and run.initial_encoder is None:
+        raise CorpusRefused(
+            f"{variant.name} continues a trained encoder: give it one (--initial-encoder)"
+        )
 
 
 def _final(run: TrainRun, identity: dict[str, Any] | None = None) -> None:
@@ -558,6 +573,7 @@ def _identity(
         "lexicon_sha256": cut.lexicon_sha256,
         "initial_encoder_sha256": start["sha256"] if start else None,
         **homologous_pairs.identity(population),
+        **hard_negatives.identity(population),
     }
 
 
@@ -672,6 +688,15 @@ def _finish(
     return manifest
 
 
+def _mined(run: TrainRun) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """The run's mined hard negatives and the least identity of a pair that draws them (None: none)."""
+    settings = run.declared_variant.hard_negatives
+    if run.hard_negatives is None or settings is None:
+        return None
+    anchors, negatives = hard_negatives.read_negatives(run.hard_negatives)
+    return anchors, negatives, settings.least_pair_identity
+
+
 def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     """Train (or resume, or fine-tune) the segment encoder; write its weights and its record.
 
@@ -687,6 +712,10 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     population, held_md5s, members = _declared(run, cut)
     population |= homologous_pairs.declared(run.pairs)
     variant = run.declared_variant
+    if variant.hard_negatives is not None:
+        pairs_sha256 = population["homologous_pairs"]["sha256"]
+        settings = (pairs_sha256, cut.lexicon_sha256, variant.hard_negatives.least_pair_identity)
+        population |= hard_negatives.declared(run.hard_negatives, *settings)
     model = residues.build_variant(run.seed, variant) if variant.residues else build(run.seed)
     model = model.to(run.device)
     start = pretrained_start(run, model, cut.lexicon_sha256)
@@ -707,8 +736,13 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
         pair_set = None
         if run.pairs is not None:
             excluded = {corpus.md5[int(p)] for p in held}
-            read = (run.pairs, cut, corpus, run.pair_bank, excluded, say)
-            pair_set, record["homologous_pairs"]["read"] = homologous_pairs.read_pair_set(*read)
+            sources = homologous_pairs.PairSources(cut, corpus, run.pair_bank)
+            mined = _mined(run)
+            read = (run.pairs, sources, excluded, say, mined)
+            pair_set, counts = homologous_pairs.read_pair_set(*read)
+            if mined is not None:
+                record["hard_negatives"]["read"] = counts.pop("hard_negatives")
+            record["homologous_pairs"]["read"] = counts
         record["load_seconds"] = round(time.monotonic() - loaded, 1)
         with open(run.out / "metrics.jsonl", "a", encoding="utf-8") as log:
             begin = {"run_id": run.run_id, "plan_steps": run.plan_steps}
@@ -745,6 +779,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--variant", choices=sorted(VARIANTS), default=SEGMENTS.name)
     parser.add_argument("--pairs", type=Path, default=None)
     parser.add_argument("--pair-bank", type=Path, default=None)
+    parser.add_argument("--hard-negatives", type=Path, default=None)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--run-id", required=True)
     return parser

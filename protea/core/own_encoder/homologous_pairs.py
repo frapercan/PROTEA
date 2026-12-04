@@ -17,7 +17,9 @@ no label, and nothing later than the cut of the populations searched.
 - **Read**: a training finds each side in its own corpus, or else in the cut of a second
   population (``pair_bank``, by the same lexicon); a pair is usable when both sides are
   found with a segment or more and neither is held out. The pair set draws a step's pairs
-  evenly over the bands that have any.
+  evenly over the bands that have any. A variant with hard negatives
+  (``protea.core.own_encoder.hard_negatives``) has them found in the same pass, by the same
+  rule, and the pair set carries them.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -46,19 +48,34 @@ from protea.core.own_encoder.corpus import (
 )
 from protea.core.own_encoder.variants import IDENTITY_BAND_EDGES
 
-__all__ = ["PairSet", "declared", "identity", "main", "prepare", "read_pair_set"]
+__all__ = [
+    "FoundSequences",
+    "PairSet",
+    "PairSources",
+    "declared",
+    "find_sequences",
+    "identity",
+    "main",
+    "prepare",
+    "read_pair_set",
+]
 
 COLUMNS = ("query", "target", "fident", "alnlen", "qcov", "tcov", "evalue", "bits")
 
 
 @dataclass(frozen=True)
 class PairSet:
-    """Usable pairs: each side's corpus and protein, and the pairs of each identity band."""
+    """Usable pairs: each side's corpus and protein, and the pairs of each identity band.
+
+    ``negatives`` holds the pairs' hard negatives
+    (``protea.core.own_encoder.hard_negatives.NegativeSet``) when the training reads them.
+    """
 
     corpora: tuple[Corpus, ...]
     first: np.ndarray
     second: np.ndarray
     bands: tuple[np.ndarray, ...]
+    negatives: Any = None
 
     def draw(self, rng: np.random.Generator, count: int) -> np.ndarray:
         """``count`` pairs, the same share from every band that has any, uniform within it."""
@@ -229,32 +246,48 @@ def identity(population: dict[str, Any]) -> dict[str, Any]:
     return {} if pairs is None else {"pairs_sha256": pairs["sha256"]}
 
 
-def read_pair_set(
-    path: Path,
-    cut: LexiconCut,
-    corpus: Corpus,
-    pair_bank: Path | None,
-    excluded: set[str],
-    say: Callable[[str], None] = lambda _: None,
-) -> tuple[PairSet, dict[str, Any]]:
-    """The usable pairs of ``path`` over ``corpus`` (and ``pair_bank``'s cut), and their counts."""
-    table = pq.read_table(path, columns=["md5_a", "md5_b", "band", "source"])
-    count = table.num_rows
-    names, inverse = np.unique(
-        np.concatenate([_md5s(table.column("md5_a")), _md5s(table.column("md5_b"))]),
-        return_inverse=True,
-    )
+@dataclass(frozen=True)
+class PairSources:
+    """Where a training finds its pairs' sequences: its own corpus, then the pair bank's cut.
+
+    ``pair_bank`` (None: no such folder) is a second population whose cut by the same
+    lexicon holds the sequences the corpus does not.
+    """
+
+    cut: LexiconCut
+    corpus: Corpus
+    pair_bank: Path | None = None
+
+
+@dataclass(frozen=True)
+class FoundSequences:
+    """Where each named sequence was found and whether a training may read it.
+
+    ``where`` holds each name's corpus (0, the training's; 1, the pair bank's) and protein,
+    -1 for a sequence found nowhere; ``usable`` says it was found with a segment or more and
+    is not held out.
+    """
+
+    corpora: tuple[Corpus, ...]
+    where: np.ndarray
+    usable: np.ndarray
+
+
+def find_sequences(
+    names: np.ndarray, sources: PairSources, excluded: set[str], say: Callable[[str], None]
+) -> FoundSequences:
+    """Each of ``names`` (sorted 32-byte md5s) in the training's corpus, else in the pair bank's cut."""
     wanted = {md5.decode(): at for at, md5 in enumerate(names)}
     where = np.full((len(names), 2), -1, dtype=np.int64)
-    for index, md5 in enumerate(corpus.md5):
+    for index, md5 in enumerate(sources.corpus.md5):
         if (at := wanted.get(md5)) is not None:
             where[at] = (0, index)
-    corpora = [corpus]
+    corpora = [sources.corpus]
     missing = {md5 for md5, at in wanted.items() if where[at, 0] < 0}
-    if missing and pair_bank is not None:
-        other_cut = checked_lexicon_cut(pair_bank, cut.name)
-        if other_cut.lexicon_sha256 != cut.lexicon_sha256:
-            raise CorpusRefused(f"the pair bank {pair_bank} was cut by another lexicon")
+    if missing and sources.pair_bank is not None:
+        other_cut = checked_lexicon_cut(sources.pair_bank, sources.cut.name)
+        if other_cut.lexicon_sha256 != sources.cut.lexicon_sha256:
+            raise CorpusRefused(f"the pair bank {sources.pair_bank} was cut by another lexicon")
         other = read_corpus(
             other_cut, sorted(other_cut.shards), missing, say, checked_sequences(other_cut)
         )
@@ -265,26 +298,58 @@ def read_pair_set(
     for corpus_id, held in enumerate(corpora):
         on = where[:, 0] == corpus_id
         segments[on] = held.counts()[where[on, 1]]
-    usable_name = (segments >= 1) & ~np.isin(names, np.array(sorted(excluded), dtype="S32"))
-    sides = inverse.reshape(2, count)
-    usable = usable_name[sides[0]] & usable_name[sides[1]]
+    usable = (segments >= 1) & ~np.isin(names, np.array(sorted(excluded), dtype="S32"))
+    return FoundSequences(tuple(corpora), where, usable)
+
+
+def read_pair_set(
+    path: Path,
+    sources: PairSources,
+    excluded: set[str],
+    say: Callable[[str], None] = lambda _: None,
+    negatives: tuple[np.ndarray, np.ndarray, float] | None = None,
+) -> tuple[PairSet, dict[str, Any]]:
+    """The usable pairs of ``path`` over the ``sources``, and their counts.
+
+    ``negatives``, when the variant reads hard negatives, is a mined file's anchors and
+    negatives (``hard_negatives.read_negatives``) with the least identity of a pair that draws
+    them: they are found with the pairs' sides, the pair set carries them, and their counts
+    are the counts' ``hard_negatives``.
+    """
+    table = pq.read_table(path, columns=["md5_a", "md5_b", "band", "source"])
+    count = table.num_rows
+    every = [_md5s(table.column("md5_a")), _md5s(table.column("md5_b"))]
+    if negatives is not None:
+        every += [negatives[0], negatives[1]]
+    names, inverse = np.unique(np.concatenate(every), return_inverse=True)
+    found = find_sequences(names, sources, excluded, say)
+    sides = inverse[: 2 * count].reshape(2, count)
+    usable = found.usable[sides[0]] & found.usable[sides[1]]
     band = table.column("band").to_numpy()[usable]
     edges = len(IDENTITY_BAND_EDGES) + 1
     pair_set = PairSet(
-        tuple(corpora),
-        where[sides[0][usable]],
-        where[sides[1][usable]],
+        found.corpora,
+        found.where[sides[0][usable]],
+        found.where[sides[1][usable]],
         tuple(np.flatnonzero(band == value) for value in range(edges)),
     )
-    sources = np.asarray(table.column("source").to_pylist())[usable]
-    counts = {
+    sources_of = np.asarray(table.column("source").to_pylist())[usable]
+    named = np.unique(sides)
+    counts: dict[str, Any] = {
         "pairs": count,
         "usable": int(usable.sum()),
         "usable_by_band": np.bincount(band, minlength=edges).tolist(),
-        "usable_by_source": {str(s): int((sources == s).sum()) for s in np.unique(sources)},
-        "sequences_from_pair_bank": int((where[:, 0] == 1).sum()),
-        "sequences_not_found": int((where[:, 0] < 0).sum()),
+        "usable_by_source": {str(s): int((sources_of == s).sum()) for s in np.unique(sources_of)},
+        "sequences_from_pair_bank": int((found.where[named, 0] == 1).sum()),
+        "sequences_not_found": int((found.where[named, 0] < 0).sum()),
     }
+    if negatives is not None:
+        from protea.core.own_encoder.hard_negatives import negative_set
+
+        mined = inverse[2 * count :].reshape(2, -1)
+        pairs = (sides[0][usable], sides[1][usable], band)
+        drawn, counts["hard_negatives"] = negative_set(mined, found, pairs, negatives[2])
+        pair_set = replace(pair_set, negatives=drawn)
     return pair_set, counts
 
 

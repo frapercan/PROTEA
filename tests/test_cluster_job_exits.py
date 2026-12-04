@@ -643,6 +643,32 @@ def test_the_own_encoder_names_each_outcome_and_exits_with_it(
     assert run.lines[-1].endswith(f" OWN_ENCODER_{mode[0].upper()}_EXIT {code}"), run
 
 
+@pytest.mark.parametrize("present", [True, False], ids=["present", "missing"])
+def test_the_own_encoder_trains_on_hard_negatives_only_when_their_file_is_there(
+    present: bool, tmp_path: Path
+) -> None:
+    # HARD_NEGATIVES_FILE, a training's ninth argument, follows PAIR_BANK_DIR.
+    bank = tmp_path / "bank"
+    _file(bank / "prepare.json", b"{}")
+    _file(bank / "lexicon" / "lexico-93k" / "lexicon-bank.json", b"{}")
+    encoder = tmp_path / "encoder"
+    _file(encoder / "own-encoder.json", b'{"status": "complete"}\n')
+    pairs = _file(tmp_path / "pairs.parquet")
+    negatives = tmp_path / "negatives.parquet"
+    if present:
+        _file(negatives)
+    variant = "segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives"
+    mode = [*TRAIN, "none", "none", variant, str(pairs), "none", str(negatives)]
+    arguments = [str(tmp_path / "code"), str(bank), "lexico-93k", str(encoder), "rev", *mode]
+    run = _run(tmp_path, "own_encoder_bank.sh", arguments, environment={"SLURM_JOB_ID": "4242"})
+    if present:
+        assert run.code == 0 and run.passes == ["train"], run
+        assert run.has(r" train exit 0 in \d+ s \(complete\)$"), run
+    else:
+        assert run.code == 1 and run.passes == [], run
+        assert run.has(rf"MISSING the hard negatives {negatives}$"), run
+
+
 # ---------------------------------------------------------------- the supervised heads
 
 #: The heads a job fits for KIND both, in its order.
