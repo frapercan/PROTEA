@@ -125,11 +125,15 @@ class FingerprintRefused(RuntimeError):
 
 
 def _letter_codes() -> np.ndarray:
-    """Each byte's code: its place in :data:`ALPHABET`, or 20 for any other letter."""
-    codes = np.full(256, len(ALPHABET), dtype=np.int64)
-    for code, letter in enumerate(ALPHABET):
-        codes[ord(letter)] = code
-    return codes
+    """Each byte's code: its place in :data:`ALPHABET`, or 20 for any other letter.
+
+    Built in one call, with no item assignment: the documentation's build imports this module
+    with numpy mocked, and a mock takes a call but not an assignment.
+    """
+    return np.array(
+        [ALPHABET.index(chr(b)) if chr(b) in ALPHABET else len(ALPHABET) for b in range(256)],
+        dtype=np.int64,
+    )
 
 
 _CODES = _letter_codes()
@@ -316,8 +320,8 @@ def _vectors_shard(run: FingerprintRun, out: Path, shard: dict[str, Any]) -> dic
         )
     vectors, counted = _folded(sequences, run.width, run.seed)
     half = vectors.astype(np.float16)
-    empty = ~half.astype(np.float32).any(axis=1)
-    finite = np.isfinite(half.astype(np.float32)).all(axis=1)
+    empty = np.asarray(~half.astype(np.float32).any(axis=1), dtype=bool)
+    finite = np.asarray(np.isfinite(half.astype(np.float32)).all(axis=1), dtype=bool)
     path = write_shard(out, int(shard["shard"]), md5s, half)
     record = {
         "shard": int(shard["shard"]),
@@ -326,9 +330,11 @@ def _vectors_shard(run: FingerprintRun, out: Path, shard: dict[str, Any]) -> dic
         "residues": sum(len(s) for s in sequences),
         "words_counted": counted,
         "without_words": int(empty.sum()),
-        "without_words_examples": [m for m, e in zip(md5s, empty, strict=True) if e][:_EXAMPLES],
+        "without_words_examples": [m for m, e in zip(md5s, empty.tolist(), strict=True) if e][
+            :_EXAMPLES
+        ],
         "not_finite": int((~finite).sum()),
-        "not_finite_examples": [m for m, ok in zip(md5s, finite, strict=True) if not ok][
+        "not_finite_examples": [m for m, ok in zip(md5s, finite.tolist(), strict=True) if not ok][
             :_EXAMPLES
         ],
         "sha256": file_sha256(path),

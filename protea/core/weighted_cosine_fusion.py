@@ -331,18 +331,18 @@ def _fusion_shard(
     for part_vectors in vectors:
         zero_part |= ~part_vectors.any(axis=1)
     half = fuse(vectors, [p.share for p in checked_parts(run.parts)]).astype(np.float16)
-    finite = np.isfinite(half.astype(np.float32)).all(axis=1)
+    finite = np.asarray(np.isfinite(half.astype(np.float32)).all(axis=1), dtype=bool)
     path = write_shard(out, shard, md5s, half)
     record = {
         "shard": shard,
         "rows": len(md5s),
         "dim": int(half.shape[1]),
         "rows_with_a_zero_part": int(zero_part.sum()),
-        "rows_with_a_zero_part_examples": [m for m, z in zip(md5s, zero_part, strict=True) if z][
-            :_EXAMPLES
-        ],
+        "rows_with_a_zero_part_examples": [
+            m for m, z in zip(md5s, zero_part.tolist(), strict=True) if z
+        ][:_EXAMPLES],
         "not_finite": int((~finite).sum()),
-        "not_finite_examples": [m for m, ok in zip(md5s, finite, strict=True) if not ok][
+        "not_finite_examples": [m for m, ok in zip(md5s, finite.tolist(), strict=True) if not ok][
             :_EXAMPLES
         ],
         "sha256": file_sha256(path),
