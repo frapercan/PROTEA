@@ -45,10 +45,12 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
 
 
 #: What the closure may need outside the standard library: torch, which the shared
-#: environment helper asks about the card when it is installed; pyarrow, which reads
-#: the bundles' parquet files; numpy and scipy, which the count map's reading computes
-#: with; and LightGBM, which the own-annotation ranker's predict path reads its booster
-#: with. The Dockerfile installs each (numpy through protea-method).
+#: environment helper asks about the card when it is installed and the supervised heads
+#: score with; pyarrow, which reads the bundles' parquet files; numpy and scipy, which the
+#: count map's reading computes with; and LightGBM, which the own-annotation ranker's
+#: predict path reads its booster with. The Dockerfile installs each (numpy through
+#: protea-method, and protea-backends, which a head's predict path embeds a visitor's
+#: sequence with, through its t5 extra).
 INSTALLED: frozenset[str] = frozenset(
     {"__future__", "torch", "pyarrow", "numpy", "scipy", "lightgbm"}
 )
@@ -63,7 +65,7 @@ def test_the_closure_needs_no_database() -> None:
 def test_the_image_installs_what_the_closure_needs() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert '"pyarrow>=14"' in text and '"torch==${TORCH_VERSION}+${TORCH_CUDA}"' in text
-    assert '"scipy>=1.11"' in text and '"protea-method @ git+' in text
+    assert '"scipy>=1.11"' in text and '"protea-method[t5] @ git+' in text
     # numpy comes with pyarrow and LightGBM; LightGBM is pinned (the next test).
     assert '"lightgbm==${LIGHTGBM_VERSION}"' in text
 

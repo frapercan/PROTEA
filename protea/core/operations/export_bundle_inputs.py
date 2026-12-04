@@ -1,6 +1,6 @@
 """Write the inputs of a native set's image-run method, ready for ``build_method_bundle``.
 
-A method of rungs 0, 1, 2a, 2b or 12a applied through the runtime image reads a bundle of
+A method of rungs 0, 1, 2a, 2b, 10 or 12a applied through the runtime image reads a bundle of
 what its native operation read at the cut (ADR-D70; the files are declared in
 :mod:`protea.core.method_runtime.methods`). This operation writes those files for one
 native set. From the set, its method, its window and its receipt it reads, at the
@@ -24,6 +24,10 @@ each input by its path, key, sha256 and references.
   method pins, every donor's state at t0 and every protein's denied terms at t0, each
   restricted to the map's columns. A bundle so built reads any of those members, not
   only the window's targets.
+- **A supervised head (rung 10)**: a set ``apply_supervised_head`` wrote names its head
+  through its method's pin; the bundle holds the head's weights, the stored vectors of the
+  window's targets and of the head's training members, and their embedding backend
+  (:mod:`protea.core.operations._supervised_head_inputs`).
 - **The segment encoder's neighbours (rung 12b)**: a nearest-neighbour arm's scored set,
   which names no method but an embedding configuration (``jepa-segments/<sha256>``). Its
   window is the payload's ``evaluation_set_id``, or the one window that declares the
@@ -80,7 +84,7 @@ contract is :doc:`/architecture/method-interface`. Event:
    * - Field
      - Meaning
    * - ``prediction_set_id``
-     - A set written by a native method of rungs 0, 1, 2a, 2b or 12a whose image-run code the
+     - A set written by a native method of rungs 0, 1, 2a, 2b, 10 or 12a whose image-run code the
        runtime of this revision declares; with ``model_weights_id``, the own annotations
        set of the window the fit is applied to.
    * - ``model_weights_id``
@@ -117,6 +121,7 @@ from protea.core.method_runtime import (
     homology_transfer,
     own_annotations,
     segment_encoder,
+    supervised_head,
     term_frequency,
 )
 from protea.core.method_runtime import own_annotation_ranker as ranker
@@ -143,6 +148,7 @@ from protea.core.operations._bundle_inputs_common import (
     stored,
 )
 from protea.core.operations._own_annotation_ranker_inputs import ranker_inputs
+from protea.core.operations._supervised_head_inputs import supervised_head_inputs
 from protea.core.operations.predict_go_terms._aspect_rows import read_admitted_rows
 from protea.core.operations.run_method import scratch_root
 from protea.core.utils import contract_payload
@@ -605,7 +611,7 @@ class ExportBundleInputsOperation:
     name = "export_bundle_inputs"
     description = (
         "Write the inputs of a native set's image-run method (ADR-D70): what the native "
-        "operation of rungs 0, 1, 2a, 2b or 12a read at the window's t0 for the set, by the "
+        "operation of rungs 0, 1, 2a, 2b, 10 or 12a read at the window's t0 for the set, by the "
         "same functions, as the files the method's bundle holds, each in the store by its "
         "sha256; returns the payload build_method_bundle takes."
     )
@@ -636,6 +642,8 @@ class ExportBundleInputsOperation:
                 inputs = homology_inputs(session, store, pset, window, work)
             elif tuple(paths) == count_map.FILES:
                 inputs = count_map_inputs(session, store, pset, declared, work)
+            elif tuple(paths) == supervised_head.FILES:
+                inputs = supervised_head_inputs(session, store, pset, window, work)
             else:
                 raise BundleRefused(f"{declared.code} reads {paths}, which no export writes")
         result = {

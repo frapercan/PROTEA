@@ -19,11 +19,14 @@ configuration and its loaded bank):
   not loaded and vectors that do not reproduce the check, registering nothing;
 - ``apply_supervised_head`` scores the window's targets by the cross-fitting rule (T1, a
   member, by the fold model that excluded it; T2 by the full model; T3, without a vector,
-  not at all), once, and refuses another space and weights of another kind.
+  not at all), once, and refuses another space and weights of another kind;
+- one head's bundle, exported from its set and built, runs through the image's predict
+  verb in-process and writes the native set's rows.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import shutil
@@ -45,8 +48,12 @@ from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows
 from protea.core.heads.files import HEAD_RECORD, MODELS_FILE, read_models, read_training_set
 from protea.core.heads.labels import photo_labels
+from protea.core.method_runtime import supervised_head as image
+from protea.core.method_runtime import verbs
 from protea.core.operations import apply_supervised_head as apply
+from protea.core.operations import build_method_bundle as build
 from protea.core.operations import declare_photo_member_set as member_sets
+from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import export_head_training_set as export
 from protea.core.operations import load_head_weights as load
 from protea.core.operations._supervised_head_records import SupervisedHeadRefused
@@ -69,6 +76,7 @@ from tests.helpers.supervised_head_world import (
     LATER_MEMBER,
     LATER_TERM,
     SEED,
+    SEQUENCES,
     WITHOUT_A_VECTOR,
     HeadWorld,
     make_head_world,
@@ -98,9 +106,10 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
-    for module in (export, load, apply):
+    for module in (export, load, apply, bundle_inputs, build):
         monkeypatch.setattr(module, "artifact_store", lambda: built.store)
-    monkeypatch.setattr(export, "scratch_root", lambda: str(scratch))
+    for module in (export, bundle_inputs, build):
+        monkeypatch.setattr(module, "scratch_root", lambda: str(scratch))
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     monkeypatch.setattr(member_sets, "publish", lambda key, _blob: f"memory://{key}")
     # The cluster stage's deterministic mode, undone after the test.
@@ -464,3 +473,55 @@ def test_the_apply_refuses_another_space_and_other_weights(
     pg.rollback()
     with pytest.raises(SupervisedHeadRefused, match="is not a weights row of kind"):
         _apply(pg, world, str(uuid.uuid4()))
+
+
+# The image -------------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_one_heads_bundle_runs_through_the_image_and_writes_the_native_rows(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+    native_set = _apply(pg, world, weights)["prediction_set_id"]
+    exported = bundle_inputs.ExportBundleInputsOperation().execute(
+        pg, {"prediction_set_id": native_set}, emit=_quiet
+    )
+    payload = exported.result["payload"]
+    assert payload["method_code"] == "per-term-logistic-container"
+    files = {item["path"]: item for item in payload["inputs"]}
+    assert tuple(sorted(files)) == tuple(sorted(image.FILES))
+    assert files[MODELS_FILE]["refs"] == [
+        f"model_weights:{weights}",
+        f"cut_photo:{world.photo.id}",
+    ]
+    built = build.BuildMethodBundleOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    method = pg.get(Method, uuid.UUID(built.result["method_id"]))
+    assert (method.code, method.short_name, method.runtime) == (
+        "per-term-logistic-container",
+        "per-term-logistic-container-211",
+        "container",
+    )
+    pins = {pin.role: pin.refs for pin in method.pins}
+    assert set(pins) == {"bundle", "supervised-head"}
+    assert pins["supervised-head"] == [f"model_weights:{weights}"]
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    for stored in (world.store.root / built.result["compartment"]).iterdir():
+        (bundle / stored.name).write_bytes(stored.read_bytes())
+    fasta = tmp_path / "queries.fasta"
+    fasta.write_text("".join(f">{a}\n{SEQUENCES[a]}\n" for a in ("T1", "T2", "T3")))
+    output = tmp_path / "predictions.tsv"
+    record = verbs.predict(bundle, fasta, output)
+    with output.open(encoding="ascii") as handle:
+        rows = {
+            (row["protein"], row["go_id"]): float(row["score"])
+            for row in csv.DictReader(handle, delimiter="\t")
+        }
+    native_rows = _stored_rows(pg, native_set)
+    assert rows.keys() == native_rows.keys() and record["queries"]["with_rows"] == 2
+    for key, score in native_rows.items():
+        assert rows[key] == pytest.approx(score, rel=1e-8)
