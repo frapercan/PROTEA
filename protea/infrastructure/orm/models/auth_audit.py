@@ -26,7 +26,8 @@ Schema
 Event-type vocabulary (non-exhaustive; enforce in audit.py callers):
 ``login_ok``, ``login_fail``, ``logout``, ``signup``,
 ``admin_approve``, ``admin_revoke``, ``role_change``,
-``password_change``, ``api_key_mint``, ``api_key_revoke``.
+``password_change``, ``api_key_mint``, ``api_key_revoke``,
+``embedding_config_describe``.
 """
 
 from __future__ import annotations

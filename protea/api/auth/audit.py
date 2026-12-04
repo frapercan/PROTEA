@@ -38,6 +38,9 @@ Event-type vocabulary (call-sites must use these exact strings):
 * ``password_change``-- user or admin changed a password.
 * ``api_key_mint``   -- new API key created.
 * ``api_key_revoke`` -- API key revoked.
+* ``embedding_config_describe`` -- an operator corrected an embedding configuration's
+  description or display name (``PATCH /embeddings/configs/{config_id}``); ``details``
+  holds the configuration's id, the values before and after, and the credential.
 """
 
 from __future__ import annotations

@@ -250,6 +250,134 @@ class TestDeleteEmbeddingConfig:
 
 
 # ---------------------------------------------------------------------------
+# PATCH /embeddings/configs/{id}: the words that describe a configuration
+# ---------------------------------------------------------------------------
+
+
+def _described_config(description="Reads the organism of every protein.", display_name="ranker"):
+    """A configuration whose serialised fields are all plain values."""
+    cfg = _make_config()
+    cfg.description = description
+    cfg.display_name = display_name
+    cfg.family = None
+    cfg.kind = None
+    cfg.derived_from_embedding_config_id = None
+    cfg.trained_on_annotation_set_id = None
+    return cfg
+
+
+class TestDescribeEmbeddingConfig:
+    @pytest.fixture()
+    def audit(self):
+        with patch("protea.api.routers.embeddings.audit_event") as audit_event:
+            yield audit_event
+
+    def test_a_new_description_is_stored_returned_and_audited_once(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        resp = client.patch(
+            f"/embeddings/configs/{cfg.id}", json={"description": "Reads no organism feature."}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["description"] == "Reads no organism feature."
+        assert cfg.description == "Reads no organism feature."
+        audit.assert_called_once()
+        args, kwargs = audit.call_args
+        assert args[1] == "embedding_config_describe"
+        assert kwargs["embedding_config_id"] == str(cfg.id)
+        assert kwargs["before"] == {"description": "Reads the organism of every protein."}
+        assert kwargs["after"] == {"description": "Reads no organism feature."}
+
+    def test_both_fields_change_together_and_null_clears(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        resp = client.patch(
+            f"/embeddings/configs/{cfg.id}",
+            json={"description": "Corrected.", "display_name": None},
+        )
+        assert resp.status_code == 200
+        assert cfg.display_name is None
+        kwargs = audit.call_args.kwargs
+        assert kwargs["before"] == {
+            "description": "Reads the organism of every protein.",
+            "display_name": "ranker",
+        }
+        assert kwargs["after"] == {"description": "Corrected.", "display_name": None}
+
+    def test_a_body_that_changes_nothing_writes_no_audit_row(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        resp = client.patch(f"/embeddings/configs/{cfg.id}", json={"display_name": "ranker"})
+        assert resp.status_code == 200
+        audit.assert_not_called()
+        session.flush.assert_not_called()
+
+    def test_a_change_drops_the_cached_listing(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        with patch("protea.api.routers.embeddings.invalidate") as invalidate:
+            client.patch(f"/embeddings/configs/{cfg.id}", json={"description": "Corrected."})
+        invalidate.assert_called_once_with("embeddings:configs")
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"max_length": None},
+            {"model_name": "ElnaggarLab/ankh-base", "description": "Corrected."},
+            {"family": "other"},
+            {"trained_on_annotation_set_id": str(uuid4())},
+            {},
+            {"description": ""},
+            {"description": "   "},
+            {"display_name": 3},
+        ],
+    )
+    def test_a_refused_body_is_422_before_anything_is_read(self, client, session, audit, body):
+        resp = client.patch(f"/embeddings/configs/{uuid4()}", json=body)
+        assert resp.status_code == 422
+        session.get.assert_not_called()
+        audit.assert_not_called()
+
+    def test_a_recipe_field_is_named_in_the_refusal(self, client, session, audit):
+        resp = client.patch(f"/embeddings/configs/{uuid4()}", json={"max_length": 4096})
+        assert resp.status_code == 422
+        assert any(
+            "max_length" in message and "recipe" in message for message in resp.json()["detail"]
+        )
+
+    def test_an_unknown_configuration_is_404(self, client, session, audit):
+        session.get.return_value = None
+        resp = client.patch(f"/embeddings/configs/{uuid4()}", json={"description": "Corrected."})
+        assert resp.status_code == 404
+        audit.assert_not_called()
+
+
+class TestTheAuditNamesTheCredential:
+    def test_an_api_key_by_name_and_prefix_and_no_user(self):
+        from protea.api.routers.embeddings import _acting_user, _credential_of
+        from protea.infrastructure.orm.models.api_key import ApiKey
+
+        key = ApiKey(name="dev-operator", prefix="abcd1234", key_hash="0" * 64)
+        assert _credential_of(key) == {"api_key_name": "dev-operator", "api_key_prefix": "abcd1234"}
+        assert _acting_user(key) is None
+
+    def test_a_bearer_by_subject_and_its_user(self):
+        from protea.api.bearer import BearerPrincipal
+        from protea.api.routers.embeddings import _acting_user, _credential_of
+
+        user = str(uuid4())
+        bearer = BearerPrincipal(sub="someone", claims={"id": user, "role": "operator"})
+        assert _credential_of(bearer) == {"bearer_subject": "someone"}
+        assert _acting_user(bearer) == user
+
+    def test_no_principal_names_nothing(self):
+        from protea.api.routers.embeddings import _acting_user, _credential_of
+
+        assert _credential_of(None) is None
+        assert _acting_user(None) is None
+
+
+# ---------------------------------------------------------------------------
 # GET /embeddings/prediction-sets/{set_id}/predictions.tsv
 # ---------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,11 +9,14 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.auth.anon_quota import require_anon_quota
-from protea.api.cache import cached, refresh
+from protea.api.auth.audit import audit_event
+from protea.api.bearer import BearerPrincipal
+from protea.api.cache import cached, invalidate, refresh
 from protea.api.deps import get_amqp_url, get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
 from protea.core import earlier_names, queues
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+from protea.infrastructure.orm.models.api_key import ApiKey
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
@@ -27,6 +30,7 @@ from protea.services.embeddings_service import (
     config_to_dict,
     delete_embedding_config_cascade,
     delete_prediction_set_cascade,
+    describe_embedding_config,
     get_go_term_distribution_data,
     get_prediction_set_data,
     get_predictions_for_protein,
@@ -42,6 +46,11 @@ from protea.services.jobs_service import enqueue_job
 from protea.services.residue_codes_service import residue_code_summaries, residue_source_sizes
 
 router = APIRouter(prefix="/embeddings", tags=["embeddings"])
+
+_OperatorPrincipal = Annotated[
+    ApiKey | BearerPrincipal | None,
+    Depends(require_role(ROLE_OPERATOR)),
+]
 
 _PREDICTIONS_QUEUE = queues.PREDICTIONS
 
@@ -254,6 +263,62 @@ def delete_embedding_config(
             return delete_embedding_config_cascade(session, config_id)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/configs/{config_id}",
+    summary="Correct an embedding config's description or display name",
+)
+def describe_embedding_config_route(
+    config_id: UUID,
+    body: dict[str, Any],
+    principal: _OperatorPrincipal,
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    """Correct the words that describe a configuration, never its recipe.
+
+    The body names ``description``, ``display_name`` or both, each a non-empty string or null to
+    clear it. A recipe field is refused with 422: the id is derived from the recipe, so another
+    recipe is another configuration. A real change writes one ``embedding_config_describe`` row
+    to the audit log, with the values before and after and the credential that made it; a body
+    that changes nothing writes none.
+    """
+    try:
+        with session_scope(factory) as session:
+            config, change = describe_embedding_config(session, config_id, body)
+            if change:
+                audit_event(
+                    session,
+                    "embedding_config_describe",
+                    actor_id=_acting_user(principal),
+                    embedding_config_id=str(config_id),
+                    credential=_credential_of(principal),
+                    **change,
+                )
+    except InvalidEmbeddingConfigError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if change:
+        invalidate(EMBEDDING_CONFIGS_CACHE_KEY)
+    return config
+
+
+def _acting_user(principal: ApiKey | BearerPrincipal | None) -> str | None:
+    """The user behind the request: a session's bearer names one, an API key none."""
+    if isinstance(principal, BearerPrincipal):
+        user = principal.claims.get("id")
+        return str(user) if user else None
+    return None
+
+
+def _credential_of(principal: ApiKey | BearerPrincipal | None) -> dict[str, str] | None:
+    """How the audit row names the credential: an API key by name and prefix, a bearer by subject."""
+    if isinstance(principal, ApiKey):
+        return {"api_key_name": principal.name, "api_key_prefix": principal.prefix}
+    if isinstance(principal, BearerPrincipal):
+        return {"bearer_subject": principal.sub}
+    return None
 
 
 # ── Predict ───────────────────────────────────────────────────────────────────

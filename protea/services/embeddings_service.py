@@ -24,6 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
+from protea.core.embedding_identity import IDENTITY_FIELDS
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -195,6 +196,68 @@ from protea.services._embeddings_predictions_helpers import (  # noqa: E402,F401
     build_predictions_for_protein,
     iter_predictions_tsv,
 )
+
+#: The fields that describe a configuration without being part of its recipe, so an operator may
+#: correct them after the fact (``PATCH /embeddings/configs/{config_id}``). Every other field is
+#: either part of the recipe its id is derived from
+#: (:data:`protea.core.embedding_identity.IDENTITY_FIELDS`), where another value makes another
+#: configuration, or a fact recorded when the configuration was made (its family and kind, the
+#: cut it was trained on, the configuration it derives from).
+DESCRIPTIVE_FIELDS: tuple[str, ...] = ("description", "display_name")
+
+
+def describe_embedding_config(
+    session: Session,
+    config_id: uuid.UUID,
+    body: Any,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Correct a configuration's description or display name; return it and what changed.
+
+    ``body`` names one or both of :data:`DESCRIPTIVE_FIELDS`, each a non-empty string, or ``None``
+    to clear it. A recipe field is refused, because the id is derived from the recipe: another
+    recipe is another configuration, created with ``POST /embeddings/configs``. Any other field is
+    refused too. The change is ``{"before": ..., "after": ...}`` over the fields whose value moves,
+    and empty when none does, so the caller writes an audit row only for a real edit.
+
+    Raises :class:`InvalidEmbeddingConfigError` (422) for a body it refuses, before reading the
+    configuration, and :class:`EntityNotFoundError` (404) when ``config_id`` names none.
+    """
+    errors = _description_body_errors(body)
+    if errors:
+        raise InvalidEmbeddingConfigError(errors)
+    config = session.get(EmbeddingConfig, config_id)
+    if config is None:
+        raise EntityNotFoundError("EmbeddingConfig", config_id)
+    before = {
+        field: getattr(config, field)
+        for field in DESCRIPTIVE_FIELDS
+        if field in body and getattr(config, field) != body[field]
+    }
+    after = {field: body[field] for field in before}
+    for field, value in after.items():
+        setattr(config, field, value)
+    if after:
+        session.flush()
+    return config_to_dict(config), ({"before": before, "after": after} if after else {})
+
+
+def _description_body_errors(body: Any) -> list[str]:
+    """Why ``body`` cannot correct a description, one message per field; empty when it can."""
+    if not isinstance(body, dict) or not body:
+        return [f"the body names at least one of: {', '.join(DESCRIPTIVE_FIELDS)}"]
+    errors: list[str] = []
+    for field in sorted(body):
+        value = body[field]
+        if field in IDENTITY_FIELDS:
+            errors.append(
+                f"{field} is part of the recipe the id is derived from; another recipe is "
+                "another configuration (POST /embeddings/configs)"
+            )
+        elif field not in DESCRIPTIVE_FIELDS:
+            errors.append(f"{field} cannot change; only {', '.join(DESCRIPTIVE_FIELDS)} can")
+        elif value is not None and (not isinstance(value, str) or not value.strip()):
+            errors.append(f"{field} is a non-empty string, or null to clear it")
+    return errors
 
 
 def assert_prediction_set_exists(session: Session, prediction_set_id: uuid.UUID) -> None:
@@ -501,10 +564,12 @@ __all__ = [
     "EmbeddingsServiceError",
     "EntityNotFoundError",
     "InvalidEmbeddingConfigError",
+    "DESCRIPTIVE_FIELDS",
     "InvalidUUIDFieldError",
     "assert_prediction_set_exists",
     "config_to_dict",
     "delete_embedding_config_cascade",
+    "describe_embedding_config",
     "delete_prediction_set_cascade",
     "get_go_term_distribution_data",
     "get_prediction_set_data",
