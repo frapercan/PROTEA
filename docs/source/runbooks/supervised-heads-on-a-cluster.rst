@@ -121,10 +121,16 @@ Steps
    few tensors of at most 1.4 GB (the logits of 4,096 members over those terms), and the
    labels take 0.44 GB per 10,000 members; 10b needs less (the section "Exact nesting" of
    :doc:`/architecture/supervised-heads` counts both). These are counts from the shapes:
-   the sample's measured peak is the number to size the card by. Read in each sample's
-   ``head.json`` too whether every 10a fit converged (``converged`` and
-   ``largest_gradient`` beside ``terms_fitted``) and whether a 10b choice reached its
-   bound (``argmin_at_the_bound``) before the full fit is sized.
+   the sample's measured peak is the number to size the card by. A 10a run is as wide as
+   the terms its rows hold, and a sample's fits read fewer members than the full model
+   (three fifths and four fifths of them), so their runs are narrower: the full model's
+   peak and time can exceed the sample's by about the ratio of the training set's held
+   terms (``terms.held`` in ``head.json``) to a fold model's ``terms_fitted``. Before the
+   full fit is sized, read in each sample's ``head.json`` too, per measured fold
+   (``measurement.folds``): for 10a, whether each inner fit and the fold model converged
+   (``inner_fits[*].converged`` and ``fold_model.converged``, with ``largest_gradient``
+   and ``terms_fitted``); for 10b, whether the argmin of the fold's inner curve was the
+   bound (``argmin_at_the_bound``).
 6. **Fit** both heads of every cut in one job, or one job per cut::
 
       sbatch -p gpu_partition --gres=gpu:1 -c 8 --mem=<memory> -t <time> \

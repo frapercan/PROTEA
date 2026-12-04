@@ -107,9 +107,9 @@ it was fitted under.
        layer to the terms: the laboratory's head; its width and dropout are its recorded
        definition, not tuned.
    * - The objective
-     - Per term of the vocabulary, the mean binary cross-entropy over the proteins labelled
-       in its aspect, plus one shared L2 penalty on the weights; the bias is not penalised.
-       Only the terms the training proteins hold are parameters of the run.
+     - Per term a training protein holds, the mean binary cross-entropy over the proteins
+       labelled in its aspect, plus one shared L2 penalty on the weights; the bias is not
+       penalised. A term no training protein holds is not fitted.
      - The binary cross-entropy over the labelled (protein, term) pairs of each batch,
        every term of the vocabulary a column, a term no training protein holds a column of
        negatives.
@@ -205,14 +205,18 @@ real cut, is treated in two ways:
   half. In 10a it is not a parameter of the run: the column keeps zero weights and the
   logit of 1e-6, the floor of a term's share of positives, so it scores 1e-6 for every
   protein, under the apply's floor of 0.01, and the apply writes no row for it. Leaving it
-  out changes the fit of no other term, since 10a's objective is a sum of one part per
-  term, each with its own weights, and it keeps the run's shared curvature pairs and line
-  search off the nearly flat directions such a column adds. In the review of this change,
-  with those columns in the run, the fits took two to four times the iterations and some
-  small-penalty fits stopped unconverged at the bound of 500 iterations, on unit-length
-  vectors too; without them every fit converged. Which terms a fit holds is read from its
-  own training rows, so the nesting stays exact, and each fit records how many terms it
-  fitted (``terms_fitted``).
+  out changes no other term's part of the objective, since 10a's objective is a sum of
+  one part per term, each with its own weights, so it changes no term's optimum; and it
+  keeps the run's shared curvature pairs and line search off the nearly flat directions
+  such a column adds. Measured with this head's own fit on synthetic worlds of unit-length
+  vectors, isotropic and anisotropic, with those columns in the run the fits took two to
+  five times the iterations and more of them stopped unconverged at the bound of 500
+  iterations. Leaving them out does not make every fit converge: at the smallest penalty,
+  an anisotropic world can still stop at the bound, as a fit without those terms does.
+  So each 10a fit records whether it converged, and a sample records its inner fits
+  (:doc:`/runbooks/supervised-heads-on-a-cluster`). Which terms a fit holds is read from
+  its own training rows, so the nesting stays exact, and each 10a fit records how many
+  terms it fitted (``terms_fitted``).
 - **In the selection mean** it is left out: an inner curve averages over the terms with
   a positive in the inner fit's training folds, read from those folds alone, which never
   include fold ``f``. The inner fit saw no positive of any other term, so its loss on one
@@ -255,7 +259,7 @@ the ladder reads, the shapes give:
      - 0.80 GB
      - 1.09 GB
 
-The time grows with the width too: one gradient evaluation of 10a is about 6.7e11
+The time grows with the width too: one gradient evaluation of 10a is at most about 6.7e11
 multiply-adds per 10,000 members, the forward pass and its gradient together, in double
 precision, so the heads need a card of the cluster's, not a desktop's. On the platform,
 the load and the apply hold the six models in double precision on the processor (1.6 GB

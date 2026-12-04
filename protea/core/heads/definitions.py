@@ -3,9 +3,10 @@
 Rung 10 fits a model on a cut's own experimental state that scores every GO term of its
 vocabulary from a protein's embedding vector. The vocabulary is fixed by the cut's
 ontology alone (:data:`VOCABULARY_RULE`): every live term but the three roots, whether or
-not a training member holds it. Every term of it is a column of every fit's training
-loss, over the proteins labelled in its aspect, so a term that none of a fit's training
-proteins holds is a column of negatives in that fit. Two heads are fitted per cut:
+not a training member holds it. A term that none of a fit's training proteins holds is a
+column of negatives in 10b's training loss, over the proteins labelled in its aspect; 10a
+does not fit it, and leaves it at zero weights and the logit of 1e-6, so it scores 1e-6.
+Two heads are fitted per cut:
 
 - **10a**, ``per_term_logistic``: one linear layer with a sigmoid per term, the
   literature's logistic regression per GO term (NetGO 3.0's LR-ESM, GOLabeler's LR
@@ -187,9 +188,9 @@ _SELECTION_LOSS = (
 #: The loss each head trains on, in words, as ``head.json`` records it.
 _TRAINING_LOSS = {
     "per_term_logistic": (
-        "per term of the vocabulary, the mean binary cross-entropy over the proteins labelled "
-        "in its aspect, a term no training protein holds a column of negatives; summed over "
-        "the terms, plus the penalty"
+        "per term a training protein holds, the mean binary cross-entropy over the proteins "
+        "labelled in its aspect, summed over those terms, plus the penalty; a term no training "
+        "protein holds is not fitted and keeps zero weights and the logit of 1e-6"
     ),
     "multilayer_perceptron": (
         "the binary cross-entropy over the batch's labelled pairs, every term of the "

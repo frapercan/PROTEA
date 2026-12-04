@@ -35,14 +35,13 @@ labelled.
 A term that no protein of a fit's training rows holds, a large share of the vocabulary
 at a real cut, is treated in two ways:
 
-- **in the training loss** it is a column like any other, over the proteins labelled in
-  its aspect, all of them negatives. A column's place in the loss then depends on no
-  label, and every model scores every term from its own evidence: 10b's output row of
-  such a term is trained on its negatives, so its scores fall from the random start that
-  would otherwise score about one half for every protein (:func:`train_perceptron`);
-  10a's column starts at zero weights and at a bias at the logit of 1e-6, the floor of a
-  term's share of positives, so its scores start low and the joint L-BFGS run moves it
-  little (:func:`fit_logistic`);
+- **in the training** 10b trains it like any other column, over the proteins labelled
+  in its aspect, all of them negatives, so its output row's scores fall from the random
+  start that would otherwise score about one half for every protein
+  (:func:`train_perceptron`); 10a leaves it out of its L-BFGS run, at zero weights and
+  the logit of 1e-6, the floor of a term's share of positives, so it scores 1e-6 for
+  every protein (:func:`fit_logistic`). Which terms a fit holds is read from its own
+  training rows;
 - **in the selection mean** it is left out: an inner curve averages over the terms with a
   positive in the inner fit's training folds, which never include fold ``f``. The inner
   fit has no positive of any other term, so its loss on one measures how far a candidate
@@ -304,11 +303,11 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
     Only the terms ``rows`` hold (:func:`terms_held_by`) are parameters of the run, from the
     start :func:`_logistic_start` gives. A term no row holds keeps zero weights and the logit
     of 1e-6, so it scores 1e-6 for every protein, under the apply's floor of 0.01. Leaving it
-    out changes the fit of no other term (the objective is a sum of one part per term, each
-    with its own weights) and keeps the run's curvature pairs and line search off the nearly
-    flat directions it adds: with such terms in the run, L-BFGS took two to four times the
-    iterations and some small-penalty fits stopped unconverged (the architecture page, "Exact
-    nesting"). Which terms are fitted is read from ``rows`` alone: the nesting stays exact.
+    out changes no other term's part of the objective, so not its optimum, and keeps the
+    run's curvature pairs and line search off the nearly flat directions it adds: with such
+    terms in the run, L-BFGS took several times the iterations and more fits stopped
+    unconverged (the architecture page, "Exact nesting"). Which terms are fitted is read from
+    ``rows`` alone: the nesting stays exact.
     """
     started = time.monotonic()
     torch.manual_seed(d.SEED)
@@ -696,6 +695,25 @@ def _sampled(
     raise HeadFitRefused(f"unknown head {kind!r}; the heads are {d.HEAD_KINDS}")
 
 
+def _measured_inner_fits(
+    problem: LogisticProblem | PerceptronProblem, fold: int, ranged: tuple[Any, ...], bound: int
+) -> dict[str, Any]:
+    """What a sample records of a measured fold's inner fits, as the full fit's record does:
+    10a, each candidate's inner fit (its run and its inner loss); 10b, whether the argmin of
+    the fold's inner curve was the bound."""
+    if isinstance(problem, LogisticProblem):
+        return {
+            "inner_fits": [
+                {
+                    **problem.inner_records[(fold, float(c))],
+                    "inner_loss": problem.losses[(fold, float(c))],
+                }
+                for c in ranged
+            ]
+        }
+    return {"argmin_at_the_bound": len(ranged) > bound}
+
+
 def measure_head(
     kind: str, data: HeadData, count: int, outer_folds: int, bound: int = d.EPOCH_BOUND
 ) -> dict[str, Any]:
@@ -704,8 +722,9 @@ def measure_head(
     For each of those folds, its choice as the full fit makes it (10a: every grid point's
     inner fit, and the extension its own pick asks for; 10b: the curve to the bound, and to
     twice the bound when its argmin is the bound) and the fold model with that choice; no
-    full model. The record names the epoch bound (10b) and projects the full fit's time
-    from the folds measured. Nothing it trains is kept.
+    full model. Each fold's record holds what the full fit's holds of its inner fits (10a:
+    each run; 10b: whether the argmin was the bound). The record names the epoch bound
+    (10b) and projects the full fit's time from the folds measured. Nothing it trains is kept.
     """
     layout = FoldLayout(count)
     _refuse_empty_folds(data, layout)
@@ -729,6 +748,7 @@ def measure_head(
                 "candidates": list(ranged),
                 "inner_curve": curve,
                 "choice": choice,
+                **_measured_inner_fits(problem, fold, ranged, bound),
                 "fold_model": model.record(),
                 "seconds": round(time.monotonic() - started, 3),
             }

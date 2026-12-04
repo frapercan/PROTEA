@@ -16,9 +16,9 @@ What is held here, on the processor and on a tiny synthetic training set
   ``f``'s labels are, its masks included, and even when they make the terms no member
   held held in fold ``f`` alone or send the pooled pick to an edge, ``S_f``, the
   candidates it ranged over, its curve and ``M_f`` with its scores of fold ``f`` come out
-  bit-identical. A term no training protein holds is a column of negatives in every fit's
-  training loss, and no label of an inner curve's mean, which reads the terms the inner
-  training folds hold. 10b's epochs are the argmin of the inner curve, a training of ``e``
+  bit-identical. A term no training protein holds is a column of negatives in 10b's
+  training loss, is not fitted by 10a, and is no label of an inner curve's mean, which
+  reads the terms the inner training folds hold. 10b's epochs are the argmin of the inner curve, a training of ``e``
   epochs is the first ``e`` epochs of the curve's run, and a curve grown again repeats the
   epochs read; 10a's L-BFGS is capped by the declared evaluations, so its iteration bound,
   not torch's default cap, ends it;
@@ -137,8 +137,11 @@ def test_the_record_names_every_constant_of_each_head() -> None:
         assert record["seed"] == d.SEED
         assert record["label_rule"] == d.LABEL_RULE
         assert record["vocabulary_rule"] == d.VOCABULARY_RULE
-        assert "a column of negatives" in record["training_loss"]
         assert "the terms the inner fit's training folds hold" in record["selection_loss"]
+    # A term no training protein holds: 10b trains its column on negatives, 10a fits it not.
+    assert "a column of negatives" in perceptron["training_loss"]
+    assert "is not fitted" in logistic["training_loss"]
+    assert "a column of negatives" not in logistic["training_loss"]
     with pytest.raises(ValueError, match="unknown head"):
         d.constants("random_forest")
 
@@ -785,9 +788,24 @@ def test_a_sample_measures_its_folds_and_projects_the_full_fit(tmp_path: Path) -
         assert measured["candidates"] == entry["candidates"]
         assert measured["choice"] == entry["choice"]
         assert measured["inner_curve"] == pytest.approx(entry["inner_curve"], abs=1e-6)
+        assert measured["argmin_at_the_bound"] == entry["argmin_at_the_bound"]
     logistic = measure_head("per_term_logistic", data, world.COUNT, 1)
     assert "epoch_bound" not in logistic
     assert set(d.PENALTY_GRID) <= set(logistic["folds"][0]["candidates"])
+    # A sample records each measured fold's inner fits as the full fit does, so whether the
+    # small penalties converged is read before the full fit is sized.
+    sampled = logistic["folds"][0]["inner_fits"]
+    assert [f["penalty"] for f in sampled] == logistic["folds"][0]["candidates"]
+    full_inner = {
+        f["penalty"]: f
+        for f in fit_logistic_head(data, world.COUNT).record["inner_fits"]
+        if f["fold"] == 0
+    }
+    for fit in sampled:
+        kept = {k: v for k, v in fit.items() if k != "seconds"}
+        assert kept == {
+            k: v for k, v in full_inner[fit["penalty"]].items() if k not in ("fold", "seconds")
+        }
     with pytest.raises(HeadFitRefused, match="unknown head"):
         measure_head("random_forest", data, world.COUNT, 1)
 
