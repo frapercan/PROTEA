@@ -10,11 +10,13 @@ What is held here, on the processor and on a tiny synthetic training set
   its inner fold ``g(f) = (f + 1) mod 5`` from models trained on the other three folds, its
   fold model trains on every fold but ``f``, and the full model uses the pooled choice; a
   choice whose own pick lies at an edge ranges past it, once (10a's grid gains one decade
-  on that side, 10b's bound doubles in the same run), so the labels of fold ``f`` move
-  neither ``S_f`` nor the candidates it ranged over; 10b's epochs are the argmin of the
-  inner curve, a training of ``e`` epochs is the first ``e`` epochs of the curve's run, and
-  a curve grown again repeats the epochs read; 10a's L-BFGS is capped by the declared
-  evaluations, so its iteration bound, not torch's default cap, ends it;
+  on that side, 10b's bound doubles in the same run), so, for the training set's term
+  list, which every flip of labels here keeps, the labels of fold ``f`` move neither
+  ``S_f`` nor the candidates it ranged over, even when they send the pooled pick to an
+  edge; 10b's epochs are the argmin of the inner curve, a training of ``e`` epochs is the
+  first ``e`` epochs of the curve's run, and a curve grown again repeats the epochs read;
+  10a's L-BFGS is capped by the declared evaluations, so its iteration bound, not torch's
+  default cap, ends it;
 - the cluster stage end to end (``python -m protea.core.heads.train``), its refusals of a
   bank or a training set that does not hold, and the apply, which reproduces the stage's
   own scores of its check within 1e-5 and scores a member by the fold model that excluded
@@ -26,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -37,6 +40,7 @@ from protea.core.calibration.folds import assign_folds
 from protea.core.calibration.nested import FoldLayout
 from protea.core.count_map.reading import FLOOR_CUT
 from protea.core.heads import definitions as d
+from protea.core.heads import fit as fitting
 from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows, members_per_model, reproduce_check, scored
 from protea.core.heads.files import (
@@ -67,7 +71,6 @@ from protea.core.heads.fit import (
     widened_epochs,
     widened_penalties,
 )
-from protea.core.heads import fit as fitting
 from protea.core.heads.networks import from_arrays, scores
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
@@ -254,9 +257,10 @@ def test_a_member_in_another_fold_than_the_assignment_gives_is_refused() -> None
 # The nested fit ---------------------------------------------------------------------------
 
 
-def _data(folder: Path, noise: bool = False) -> HeadData:
-    """The synthetic training set on the processor, read back from its files."""
-    data = world.synthetic(noise=noise)
+def _data(folder: Path, **drawn: Any) -> HeadData:
+    """The synthetic training set on the processor, read back from its files; ``drawn``
+    asks :func:`tests.helpers.supervised_heads.synthetic` for another draw."""
+    data = world.synthetic(**drawn)
     world.write_training(folder, data, "0" * 64)
     _, training = read_training_set(folder)
     vectors = np.stack([data.vectors[m] for m in training.md5s])
@@ -286,7 +290,7 @@ def _held_to_the_shared_folds(record: dict, count: int = world.COUNT) -> None:
 
 
 def _other_labels(data: HeadData, fold: int) -> HeadData:
-    """``data`` with every labelled pair of ``fold``'s members flipped."""
+    """``data`` with every labelled pair of ``fold``'s members flipped, its term list kept."""
     rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
     positives = data.positives.clone()
     positives[rows] = positives[rows] ^ data.mask(rows)
@@ -338,8 +342,9 @@ def test_the_labels_of_a_fold_move_neither_its_own_choice_nor_its_candidates(
     kind: str, tmp_path: Path
 ) -> None:
     # The provenance test of the heads: S_f, its curve and the candidates it ranged over
-    # are read on the folds other than f, so flipping every label of fold f moves none of
-    # them, while the choices that read fold f move.
+    # are read on the folds other than f, so flipping every label of fold f, which keeps
+    # the training set's term list, moves none of them, while the choices that read fold f
+    # move.
     fold = 2
     data = _data(tmp_path)
 
@@ -352,6 +357,30 @@ def test_the_labels_of_a_fold_move_neither_its_own_choice_nor_its_candidates(
     assert _own_choice(before, fold) == _own_choice(after, fold)
     reading = [f for f in range(world.COUNT) if f != fold]
     assert any(_own_choice(before, f) != _own_choice(after, f) for f in reading)
+
+
+#: A draw of the synthetic world on which no choice of 10a lies at an edge of the grid.
+_INTERIOR_DRAW = 4
+
+
+def test_a_pooled_pick_sent_to_an_edge_by_a_folds_labels_leaves_that_folds_choice_alone(
+    tmp_path: Path,
+) -> None:
+    # The provenance test with the widening at stake. On this draw no choice of 10a lies at
+    # an edge; flipping every label of fold f (the term list kept) sends the pooled pick to
+    # the grid's top edge while S_f's own pick stays inside. The full choice ranges past
+    # the edge and S_f does not: its choice and its inner curve stay as they were. A grid
+    # widened for every choice once any pick reached an edge would have widened S_f here.
+    fold = 2
+    data = _data(tmp_path, seed=_INTERIOR_DRAW)
+    before = fit_logistic_head(data, world.COUNT).record
+    after = fit_logistic_head(_other_labels(data, fold), world.COUNT).record
+    assert before["extended"] == {"low": False, "high": False}
+    own, own_before = after["outer_folds"][fold], before["outer_folds"][fold]
+    assert (own["choice"], own["inner_curve"]) == (own_before["choice"], own_before["inner_curve"])
+    assert after["full"]["extended"] == {"low": False, "high": True}
+    assert own["extended"] == {"low": False, "high": False}
+    assert own["candidates"] == own_before["candidates"] == list(d.PENALTY_GRID)
 
 
 def test_the_perceptron_chooses_its_epochs_on_the_inner_curve_and_doubles_a_bound_reached(

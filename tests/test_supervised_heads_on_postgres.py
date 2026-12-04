@@ -24,7 +24,9 @@ an embedding configuration and its loaded bank):
   window that declares no targets, another space, weights of another kind and a second
   head of one kind at the cut, whose method would take the first one's name;
 - one head's bundle, exported from its set and built, runs through the image's predict
-  verb in-process and writes the native set's rows.
+  verb in-process and writes the native set's rows; the bundle of a set the apply wrote,
+  once its window declares no targets, is refused before a file is written, without
+  reading the window's truth.
 """
 
 from __future__ import annotations
@@ -526,8 +528,7 @@ def test_an_apply_reads_the_targets_the_window_declares_and_never_its_truth(
 def test_a_window_that_declares_no_targets_is_refused_and_nothing_is_written(
     pg: Session, world: HeadWorld, tmp_path: Path
 ) -> None:
-    # An apply never falls back to the window's truth for the proteins it scores, nor
-    # does a bundle for the proteins its set was asked about.
+    # An apply never falls back to the window's truth for the proteins it scores.
     _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
     weights = _load(pg, head)["model_weights_id"]
     pg.execute(delete(QuerySet).where(QuerySet.source_kind == "evaluation_targets"))
@@ -536,8 +537,6 @@ def test_a_window_that_declares_no_targets_is_refused_and_nothing_is_written(
         _apply(pg, world, weights)
     pg.rollback()
     assert pg.execute(select(func.count()).select_from(PredictionSet)).scalar_one() == 0
-    with pytest.raises(BundleRefused, match="declares no target set"):
-        declared_window_targets(pg, world.window, BundleRefused)
 
 
 @pytest.mark.integration
@@ -619,3 +618,30 @@ def test_one_heads_bundle_runs_through_the_image_and_writes_the_native_rows(
     assert rows.keys() == native_rows.keys() and record["queries"]["with_rows"] == 2
     for key, score in native_rows.items():
         assert rows[key] == pytest.approx(score, rel=1e-8)
+
+
+@pytest.mark.integration
+def test_a_heads_bundle_reads_the_targets_the_window_declares_and_never_its_truth(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The bundle of a set the apply wrote reads the proteins the set was asked about as the
+    # apply did, from the targets the window declares, with the window's truth unreadable.
+    # Once the window declares none, the export is refused before it writes a file, and
+    # never falls back to the truth.
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    native_set = _apply(pg, world, _load(pg, head)["model_weights_id"])["prediction_set_id"]
+
+    def unreadable() -> None:
+        raise AssertionError("a bundle read the window's truth")
+
+    monkeypatch.setattr(_TRUTH_STORE, unreadable)
+    operation = bundle_inputs.ExportBundleInputsOperation()
+    exported = operation.execute(pg, {"prediction_set_id": native_set}, emit=_quiet).result
+    assert sorted(item["path"] for item in exported["payload"]["inputs"]) == sorted(image.FILES)
+    pg.execute(delete(QuerySet).where(QuerySet.source_kind == "evaluation_targets"))
+    pg.commit()
+    written: list[str] = []
+    monkeypatch.setattr(world.store, "put", lambda key, *_args: written.append(key))
+    with pytest.raises(BundleRefused, match="declares no target set"):
+        operation.execute(pg, {"prediction_set_id": native_set}, emit=_quiet)
+    assert written == []
