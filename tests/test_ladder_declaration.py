@@ -319,6 +319,15 @@ class TestWhatADeclarationMaySay:
             "['breadth_(experimental|experimental_or_reviewed|plus_curated_inference)'])"
         ) in str(refused.value)
 
+    @pytest.mark.parametrize("rung", ["copy_refine_generate_reader", "annotation_world_model"])
+    def test_a_rung_designed_and_not_built_declares_nothing(self, rung: str) -> None:
+        """Rungs 11b and 12c are designed and not built: no reading or comparison names them yet."""
+        assert LABELS[rung] == {}
+        for kind in (*READING_VARIANTS, *COMPARISON_ROLES):
+            field = "variant" if kind in READING_VARIANTS else "role"
+            with pytest.raises(ValidationError, match=re.escape(f"has no {kind!r}")):
+                _declare(rung=rung, **{field: kind})
+
 
 class TestTheDeclarationOnTheTwoOperations:
     def test_a_role_on_a_reading_and_a_variant_on_a_comparison_are_refused(self) -> None:
