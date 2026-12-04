@@ -30,7 +30,7 @@ the full choice ``S*``. Two ways of choosing are provided, one function each:
 
 The records (:meth:`NestedFit.record`) keep ``S_f`` per fold, ``S*``, the inner
 and pooled curves, the rows each model was trained on and the rescaling factors,
-and, for a widened grid, the candidates each choice ranged over.
+and, with a ``widen`` rule, the candidates each choice ranged over.
 The second-order dependence of stacking (other proteins' inputs come from models
 that saw this protein) is the recorded approximation of stacked generalisation.
 
@@ -102,8 +102,9 @@ def in_folds(folds: np.ndarray, which: Sequence[int]) -> np.ndarray:
 class FoldFit[Model]:
     """One outer fold: its choice, the model trained on the other folds, and what it read.
 
-    ``candidates`` are the ones the choice ranged over when its grid was widened (its
-    ``curve`` is then over them); None when it ranged over the selection's grid.
+    ``candidates`` are the ones the choice ranged over when the selection has a ``widen``
+    rule (the grid, and what the rule added for this choice), its ``curve`` then over
+    them; None without one.
     """
 
     fold: int
@@ -121,7 +122,8 @@ class NestedFit[Model]:
     """The fold models, the full model, and the record of every choice.
 
     ``candidates`` is the selection's grid; ``full_candidates`` the ones the full choice
-    ranged over when the grid was widened (``pooled_curve`` is then over them).
+    ranged over when the selection has a ``widen`` rule, ``pooled_curve`` then over them;
+    None without one.
     """
 
     layout: FoldLayout
@@ -153,8 +155,8 @@ class NestedFit[Model]:
         return out
 
     def record(self, describe: Callable[[Any], Any] = repr) -> dict[str, Any]:
-        """``S_f`` per fold, ``S*``, the curves, the rows and the rescaling factors; for a
-        widened grid, also the candidates each choice ranged over."""
+        """``S_f`` per fold, ``S*``, the curves, the rows and the rescaling factors; with a
+        ``widen`` rule, also the candidates each choice ranged over."""
 
         def ranged(candidates: tuple[Any, ...] | None) -> dict[str, Any]:
             return {} if candidates is None else {"candidates": [describe(c) for c in candidates]}
