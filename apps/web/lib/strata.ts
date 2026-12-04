@@ -42,6 +42,13 @@ const AXIS_LABELS: Record<string, Record<string, string>> = {
     "60-90": "close (60-90%)",
     ">90": "near-identical (>90%)",
   },
+  // How much of the target the alignment with the same closest protein covers.
+  coverage: {
+    none: "no donor",
+    "<=50": "one region (<=50%)",
+    "50-80": "partial (50-80%)",
+    ">80": "full length (>80%)",
+  },
   donor_evidence: {
     exp: "experimental",
     other: "other evidence",
@@ -58,6 +65,7 @@ export function primaryAxis(axes: string[]): string | null {
   const preferred = [
     "homology",
     "length",
+    "coverage",
     "taxonomy",
     "donor_evidence",
     "aspect",
@@ -87,6 +95,8 @@ const AXIS_ORDER: Record<string, readonly string[]> = {
   // leads because it is the floor: no donor at all.
   homology: ["none", "<=30", "30-60", "60-90", ">90"],
   length: ["<=512", "512-1024", "1024-2048", ">2048"],
+  // Ascending share of the target covered, from no closest protein to full length.
+  coverage: ["none", "<=50", "50-80", ">80"],
   // Descending taxonomic proximity, same shape as homology.
   taxonomy: ["none", "root-only", "distant", "intermediate", "close", "same"],
   // Strongest evidence first: this is a quality order, not a scale.

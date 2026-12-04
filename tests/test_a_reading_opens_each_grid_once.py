@@ -239,7 +239,9 @@ def _reading(rng: np.random.Generator, cells: list[str], n: int) -> tuple[Any, d
         for accession in accessions:
             identity = None if rng.random() < 0.2 else float(rng.choice([25.0, 45.0, 75.0, 95.0]))
             placement[accession] = TargetPlacement(
-                int(rng.choice([300, 700, 1500, 3000])), identity
+                int(rng.choice([300, 700, 1500, 3000])),
+                identity,
+                None if identity is None else 100.0,
             )
     grid = SimpleNamespace(
         tau_grid=TAUS, tau_index=lambda tau: int(np.flatnonzero(np.isclose(TAUS, tau))[0])

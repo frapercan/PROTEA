@@ -1,7 +1,7 @@
-"""The four axes every result is reported along, and the refusal to pool them.
+"""The five axes every result is reported along, and the refusal to pool them.
 
 No number in this campaign is reported for a population as a whole. Results are
-reported per stratum, and a stratum is a point on four axes, the same for every
+reported per stratum, and a stratum is a point on five axes, the same for every
 method evaluated on a window:
 
 1. **category**, the prior-knowledge partition, from :mod:`protea.core.domain.category`
@@ -9,9 +9,11 @@ method evaluated on a window:
 3. **length band**, from the model context limits, see :class:`LengthBand`
 4. **homology band**, the identity to the closest protein measured when the
    window opened, see :class:`HomologyBand`
+5. **coverage band**, how much of the target the alignment with that same
+   closest protein covers, see :class:`CoverageBand`
 
-The length and the identity are the window's placement of the target
-(:mod:`protea.core.window_placement`), read once per window. Three more axes,
+The length, the identity and the coverage are the window's placement of the
+target (:mod:`protea.core.window_placement`), read once per window. Three more axes,
 :class:`DonorEvidence`, :class:`TaxonomyBand` and :class:`PropagationBand`,
 describe one method's retrieval rather than the target, and are read from that
 method's neighbours when asked for.
@@ -31,6 +33,7 @@ the easiest. This has been reported wrongly before, which is why
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -40,6 +43,7 @@ from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
 
 __all__ = [
+    "CoverageBand",
     "DonorEvidence",
     "HomologyBand",
     "LengthBand",
@@ -50,6 +54,7 @@ __all__ = [
     "UnstratifiedResultError",
     "all_strata",
     "assert_stratified",
+    "coverage_band_for",
     "homology_band_for",
     "length_band_for",
     "pooled_mean",
@@ -164,6 +169,69 @@ def homology_band_for(best_identity: float | None) -> HomologyBand:
         raise ValueError(f"identity {best_identity} is not a percentage in [0, 100]")
     for band, interval in _HOMOLOGY_BANDS:
         if interval.contains(best_identity):
+            return band
+    raise AssertionError("the bands are exhaustive")  # pragma: no cover
+
+
+class CoverageBand(StrEnum):
+    """How much of the target the alignment with its closest protein covers.
+
+    Read from the window's placement (:mod:`protea.core.window_placement`), from
+    the same closest protein that places the homology band, so it is a property
+    of the target and the window and the same for every method: the share of the
+    target's residues inside that alignment, as a percentage (MMseqs2's
+    ``qcov``, with the target as the query).
+
+    The homology band alone cannot tell a relative that spans the whole target
+    from one that shares a single region of it at the same identity, and the two
+    transfer differently. Measured on the window 211 -> 227, the 30-60 band held
+    both: 409 targets whose closest protein covers almost all of them (median 95
+    percent) and 151 whose closest protein covers about half (median 53 percent),
+    a domain or the partner of a fragment, which scored between the twilight band
+    and the full-length relatives. This axis separates them.
+
+    The boundaries are the conventions for full length rather than quantiles of
+    the corpus. Above eighty percent the alignment spans the target in the sense
+    sequence clustering uses: MMseqs2 clusters at eighty percent coverage by
+    default, and UniRef's clusters require an eighty percent overlap between
+    each member and the cluster's seed. At or below half, the closest protein
+    covers one region of the target at most. Between the two, the alignment is
+    partial.
+
+    ``NONE`` is the population with no closest protein at all, the same targets
+    as :attr:`HomologyBand.NONE`. A target with a twin, an identical sequence
+    under another accession, is covered whole, one hundred percent.
+
+    Every band is half-open, ``(lower, upper]``, as the homology bands are: a
+    coverage of exactly eighty falls in the partial band and exactly fifty in
+    the one-region band.
+    """
+
+    NONE = "none"
+    ONE_REGION = "<=50"
+    PARTIAL = "50-80"
+    FULL_LENGTH = ">80"
+
+
+_COVERAGE_BANDS: tuple[tuple[CoverageBand, _Band], ...] = (
+    (CoverageBand.ONE_REGION, _Band("<=50", -1.0, 50.0)),
+    (CoverageBand.PARTIAL, _Band("50-80", 50.0, 80.0)),
+    (CoverageBand.FULL_LENGTH, _Band(">80", 80.0, 100.0)),
+)
+
+
+def coverage_band_for(coverage: float | None) -> CoverageBand:
+    """Return the band for the share of the target an alignment covers, as a percentage.
+
+    ``None`` means no closest protein at all, which is :attr:`CoverageBand.NONE`
+    rather than a coverage of zero.
+    """
+    if coverage is None:
+        return CoverageBand.NONE
+    if not 0.0 <= coverage <= 100.0:
+        raise ValueError(f"coverage {coverage} is not a percentage in [0, 100]")
+    for band, interval in _COVERAGE_BANDS:
+        if interval.contains(coverage):
             return band
     raise AssertionError("the bands are exhaustive")  # pragma: no cover
 
@@ -350,15 +418,15 @@ class Neighbourhood(NamedTuple):
 
 
 class Stratum(NamedTuple):
-    """One point on the seven axes. The unit every result is reported for.
+    """One point on the eight axes. The unit every result is reported for.
 
-    Said explicitly because this docstring read "six" while the tuple carried
-    seven fields, and ``__str__`` printed all seven. The definition of the unit
-    every result is reported for miscounted what it names, which is the defect
-    this class exists to prevent applied to the class itself.
+    Said explicitly because this docstring once read "six" while the tuple
+    carried seven fields, and ``__str__`` printed all seven. The definition of the
+    unit every result is reported for miscounted what it names, which is the
+    defect this class exists to prevent applied to the class itself.
 
-    The seven are not interchangeable, and :data:`NEIGHBOURHOOD_AXES` records the
-    split that matters: the four :data:`WINDOW_AXES` are properties of the target
+    The eight are not interchangeable, and :data:`NEIGHBOURHOOD_AXES` records the
+    split that matters: the five :data:`WINDOW_AXES` are properties of the target
     in its window, the same for every method, and the other three are properties
     of one method's RETRIEVAL, so they need an aligned donor before they can be
     read.
@@ -368,6 +436,7 @@ class Stratum(NamedTuple):
     aspect: Aspect
     length: LengthBand
     homology: HomologyBand
+    coverage: CoverageBand
     donor_evidence: DonorEvidence
     taxonomy: TaxonomyBand
     propagation: PropagationBand
@@ -375,14 +444,14 @@ class Stratum(NamedTuple):
     def __str__(self) -> str:
         return (
             f"{self.category.code}/{self.aspect.code}/{self.length.value}/"
-            f"{self.homology.value}/{self.donor_evidence.value}/"
+            f"{self.homology.value}/{self.coverage.value}/{self.donor_evidence.value}/"
             f"{self.taxonomy.value}/{self.propagation.value}"
         )
 
 
 #: The :class:`Stratum` fields that are read off one method's donor neighbourhood.
 #: Reporting on any of them needs a donor that was actually aligned; reporting
-#: on the other four does not.
+#: on the other five does not.
 #:
 #: This distinction is load-bearing rather than cosmetic. Placing a query used
 #: to require a neighbourhood whatever was being crossed, so a run asking only
@@ -392,15 +461,15 @@ class Stratum(NamedTuple):
 #: set is where that is written down.
 NEIGHBOURHOOD_AXES = frozenset({"donor_evidence", "taxonomy", "propagation"})
 
-#: The other four, read off the window: the category and the aspect from its
-#: truth, the length and the homology from its placement. Kept as a name so the
-#: split is checkable against ``Stratum._fields`` rather than trusted.
-WINDOW_AXES = frozenset({"category", "aspect", "length", "homology"})
+#: The other five, read off the window: the category and the aspect from its
+#: truth, the length, the homology and the coverage from its placement. Kept as a
+#: name so the split is checkable against ``Stratum._fields`` rather than trusted.
+WINDOW_AXES = frozenset({"category", "aspect", "length", "homology", "coverage"})
 
 #: The neighbourhood of a query whose donors were never aligned, as opposed to
 #: one whose donors were aligned and turned out to be distant. Every field is
 #: ``None``, which :func:`stratum_for` reads as the ``none`` band of each
-#: retrieval axis: they say "not read", and the four window axes still place.
+#: retrieval axis: they say "not read", and the five window axes still place.
 #:
 #: It lives here, beside the split it depends on, because two callers need the
 #: same sentinel and a second copy of it is the defect this campaign exists to
@@ -415,21 +484,24 @@ def stratum_for(
     aspect: Aspect | str,
     residues: int,
     identity: float | None,
+    coverage: float | None,
     retrieval: Neighbourhood,
 ) -> Stratum:
-    """Place one observation on the seven axes.
+    """Place one observation on the eight axes.
 
-    ``residues`` and ``identity`` are the target's placement in its window
-    (:mod:`protea.core.window_placement`): its length when the window opened, and
-    its identity, as a percentage, to the closest protein measured then, or
-    ``None`` when there is none. They are the same for every method evaluated on
-    the window. ``retrieval`` is one method's donor neighbourhood, which places
+    ``residues``, ``identity`` and ``coverage`` are the target's placement in its
+    window (:mod:`protea.core.window_placement`): its length when the window
+    opened, its identity, as a percentage, to the closest protein measured then,
+    and the share of the target, as a percentage, that protein's alignment covers;
+    both ``None`` when there is none. They are the same for every method evaluated
+    on the window. ``retrieval`` is one method's donor neighbourhood, which places
     the observation on the three retrieval axes; :data:`UNREAD_NEIGHBOURHOOD` when
     none was read, which places it in their ``none`` bands.
 
-    Within the retrieval, a donor's identity and its evidence must agree about
-    whether a donor exists. Passing a verdict alongside no donor is a
-    contradiction and is refused rather than silently resolved.
+    The placement's identity and coverage must agree about whether a closest
+    protein exists, and within the retrieval, a donor's identity and its evidence
+    must agree about whether a donor exists. Either contradiction is refused
+    rather than silently resolved.
 
     The retrieval's donors are resolved over donors whose sequence differs from
     the query's. Under the temporal protocol the query is present in the earlier
@@ -438,6 +510,11 @@ def stratum_for(
     protein in the same bands, and the axes report the protocol rather than the
     neighbourhood.
     """
+    if (identity is None) != (coverage is None):
+        raise ValueError(
+            "the placement's identity and coverage disagree about whether a closest "
+            f"protein exists: identity={identity!r}, coverage={coverage!r}"
+        )
     r = retrieval
     if (r.best_identity is None) != (r.donor_is_experimental is None):
         raise ValueError(
@@ -453,6 +530,7 @@ def stratum_for(
         aspect=Aspect.from_code(aspect) if isinstance(aspect, str) else aspect,
         length=length_band_for(residues),
         homology=homology_band_for(identity),
+        coverage=coverage_band_for(coverage),
         donor_evidence=evidence,
         taxonomy=taxonomy_band_for(r.taxonomic_relation),
         propagation=propagation_band_for(r.nearest_any, r.nearest_experimental),
@@ -465,12 +543,13 @@ def all_strata() -> tuple[Stratum, ...]:
     Derived from the axes rather than written out, so adding a band cannot
     leave a report silently covering fewer strata than it claims to.
 
-    This is an ordering key and not a reporting frame. The seven axes cross to
-    16,200 strata: 9 category-aspect pairs times 4 lengths, 5 homology bands,
-    3 donor-evidence values, 6 taxonomy bands and 5 propagation bands. A window
-    holds some tens of thousands of targets, and length, homology, taxonomy and
-    propagation covary strongly, so most of these can never be occupied and the
-    cross is not a claim that they should be. Report from
+    This is an ordering key and not a reporting frame. The eight axes cross to
+    64,800 strata: 9 category-aspect pairs times 4 lengths, 5 homology bands,
+    4 coverage bands, 3 donor-evidence values, 6 taxonomy bands and 5
+    propagation bands. A window holds some tens of thousands of targets, and
+    length, homology, coverage, taxonomy and propagation covary strongly, so most
+    of these can never be occupied and the cross is not a claim that they should
+    be. Report from
     :func:`reportable_strata`, which enumerates what the data actually holds, and
     use this only to sort what that returns.
     """
@@ -479,20 +558,22 @@ def all_strata() -> tuple[Stratum, ...]:
         for aspect in Aspect:
             for length in LengthBand:
                 for homology in HomologyBand:
-                    for evidence in DonorEvidence:
-                        for taxonomy in TaxonomyBand:
-                            for propagation in PropagationBand:
-                                out.append(
-                                    Stratum(
-                                        category,
-                                        aspect,
-                                        length,
-                                        homology,
-                                        evidence,
-                                        taxonomy,
-                                        propagation,
+                    for coverage in CoverageBand:
+                        for evidence in DonorEvidence:
+                            for taxonomy in TaxonomyBand:
+                                for propagation in PropagationBand:
+                                    out.append(
+                                        Stratum(
+                                            category,
+                                            aspect,
+                                            length,
+                                            homology,
+                                            coverage,
+                                            evidence,
+                                            taxonomy,
+                                            propagation,
+                                        )
                                     )
-                                )
     return tuple(out)
 
 
@@ -510,7 +591,7 @@ def reportable_strata(
     thin ones are named as withheld rather than printed at the same weight, and
     both halves are returned so a caller can say how much of the population it
     is not showing. Dropping them silently is the failure this replaces: with
-    seven axes most of the cross is empty, and a frame that only prints what
+    eight axes most of the cross is empty, and a frame that only prints what
     survived looks identical to a frame that covered everything.
     """
     if min_population < 1:
@@ -567,5 +648,11 @@ def pooled_mean(
 
 def report_order(strata: Sequence[Stratum]) -> tuple[Stratum, ...]:
     """Return ``strata`` in the canonical axis order, for stable tables."""
-    index = {stratum: i for i, stratum in enumerate(all_strata())}
+    index = _canonical_positions()
     return tuple(sorted(strata, key=lambda s: index[s]))
+
+
+@functools.cache
+def _canonical_positions() -> dict[Stratum, int]:
+    """Each stratum's place in :func:`all_strata`, built once: the cross is 64,800 tuples."""
+    return {stratum: i for i, stratum in enumerate(all_strata())}

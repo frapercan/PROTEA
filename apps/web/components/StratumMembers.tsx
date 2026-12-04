@@ -24,6 +24,9 @@ type Member = {
   homology_band: string;
   /** The window's identity, which places the band. Null: no measured homolog. */
   identity: number | null;
+  coverage_band: string;
+  /** How much of the target that same homolog's alignment covers, per cent. */
+  coverage: number | null;
   /** The arm's own most homologous donor. Places nothing. */
   best_identity: number | null;
   donor_is_experimental: boolean | null;

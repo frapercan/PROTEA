@@ -74,7 +74,8 @@ carry is refused.
      - The weights whose artifact declares the per-cell thresholds.
    * - ``axes``
      - ``category`` and ``aspect`` (the cell, always), and ``homology`` and ``length``
-       for the strata. A strata axis needs the window's placement.
+       for the strata by default; ``coverage`` when asked. A strata axis needs the
+       window's placement.
    * - ``min_population``
      - Strata below this many proteins are flagged (30 by default).
    * - ``ladder_declaration``
@@ -119,7 +120,7 @@ from protea.core.operations._operating_point_reads import (
     read_result,
 )
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.strata import homology_band_for, length_band_for
+from protea.core.strata import coverage_band_for, homology_band_for, length_band_for
 from protea.core.t0_category import disagreement_table, disagreements, t0_categories
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.core.window_placement import WindowNotPlacedError, placement_of_window
@@ -128,10 +129,13 @@ from protea.infrastructure.orm.models.annotation.evaluation_operating_point impo
 )
 from protea.infrastructure.orm.models.job import Job
 
-#: The axes a reading can cross. The cell is category by aspect, always; the two
-#: stratum axes are the window's placement of each target.
-AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
-STRATUM_AXES: tuple[str, ...] = ("homology", "length")
+#: The axes a reading can cross. The cell is category by aspect, always; the stratum
+#: axes are the window's placement of each target. A reading crosses the first four
+#: unless it asks otherwise (:data:`DEFAULT_AXES`): the coverage band joined later, and a
+#: default that grew would change what an earlier payload reads.
+AXES: tuple[str, ...] = ("category", "aspect", "homology", "length", "coverage")
+STRATUM_AXES: tuple[str, ...] = ("homology", "length", "coverage")
+DEFAULT_AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
 
 #: What a stratum row carries of its cell's reading: every number
 #: :func:`cell_reading` writes, read on the stratum at the cell's declared
@@ -183,7 +187,7 @@ class ReadOperatingPointPayload(ProteaPayload, frozen=True):
 
     evaluation_result_id: str
     declared_threshold_id: str
-    axes: list[str] = Field(default_factory=lambda: list(AXES))
+    axes: list[str] = Field(default_factory=lambda: list(DEFAULT_AXES))
     min_population: int = Field(default=30, ge=1)
     #: The rung of the literature ladder this reading belongs to, declared before the
     #: read: the rung, the variant of the arm, its label and the stack version where the
@@ -280,6 +284,7 @@ def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[
     bands = {
         "homology": homology_band_for(where.identity).value,
         "length": length_band_for(where.residues).value,
+        "coverage": coverage_band_for(where.coverage).value,
     }
     return tuple(bands[axis] for axis in STRATUM_AXES if axis in axes)
 

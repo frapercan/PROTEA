@@ -31,6 +31,11 @@ export type StratumProtein = {
    *  the window's placement, which places the homology band and is the same for
    *  every arm. Null when no measured protein is close enough to be hit. */
   identity: number | null;
+  /** Coverage band, placed like the homology band by the window's placement. */
+  coverage_band: string | null;
+  /** How much of the protein the same closest protein's alignment covers, per
+   *  cent; 100 for an identical sequence. Null when there is no closest protein. */
+  coverage: number | null;
   /** Identity to the arm's own most homologous non-self donor, per cent. Places
    *  nothing. Null when its retrieval aligned no donor. */
   best_identity: number | null;
@@ -80,6 +85,7 @@ export type StratumProteinsResponse = {
     aspect: string;
     length: string | null;
     homology: string | null;
+    coverage: string | null;
   };
   tau: number | null;
   /** Every protein the artefact scored in this panel. The panel's own count. */

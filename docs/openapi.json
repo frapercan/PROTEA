@@ -13048,7 +13048,7 @@
             }
           },
           {
-            "description": "Identity band to the nearest non-self donor, or unset for the whole panel. A property of THIS arm's retrieval: K changes which donors come back, so the same protein can sit in different bands under two arms.",
+            "description": "Identity band to the closest protein measured when the window opened, or unset for the whole panel. The window's placement, so it is identical under every arm.",
             "in": "query",
             "name": "homology",
             "required": false,
@@ -13061,8 +13061,26 @@
                   "type": "null"
                 }
               ],
-              "description": "Identity band to the nearest non-self donor, or unset for the whole panel. A property of THIS arm's retrieval: K changes which donors come back, so the same protein can sit in different bands under two arms.",
+              "description": "Identity band to the closest protein measured when the window opened, or unset for the whole panel. The window's placement, so it is identical under every arm.",
               "title": "Homology"
+            }
+          },
+          {
+            "description": "Coverage band: how much of the protein that closest protein's alignment covers, or unset for the whole panel. The window's placement too.",
+            "in": "query",
+            "name": "coverage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Coverage band: how much of the protein that closest protein's alignment covers, or unset for the whole panel. The window's placement too.",
+              "title": "Coverage"
             }
           },
           {
@@ -13192,12 +13210,12 @@
             }
           },
           {
-            "description": "The window whose placement places its targets on the length and homology axes.",
+            "description": "The window whose placement places its targets on the length, homology and coverage axes.",
             "in": "query",
             "name": "evaluation_set_id",
             "required": true,
             "schema": {
-              "description": "The window whose placement places its targets on the length and homology axes.",
+              "description": "The window whose placement places its targets on the length, homology and coverage axes.",
               "format": "uuid",
               "title": "Evaluation Set Id",
               "type": "string"
@@ -13237,6 +13255,24 @@
               ],
               "description": "Identity band, or unset for any.",
               "title": "Homology"
+            }
+          },
+          {
+            "description": "Coverage band, or unset for any.",
+            "in": "query",
+            "name": "coverage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Coverage band, or unset for any.",
+              "title": "Coverage"
             }
           }
         ],

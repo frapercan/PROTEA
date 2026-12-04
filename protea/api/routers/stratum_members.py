@@ -9,8 +9,8 @@ Membership is read from the window's placement (:mod:`protea.core.window_placeme
 the same rows the stratification reads, so the bands here and the bands in the
 parquet cannot drift: a second implementation would.
 
-What it filters on and what it does not. Length and homology are the window's
-and are filtered: the population is every target of the window in that band,
+What it filters on and what it does not. Length, homology and coverage are the
+window's and are filtered: the population is every target of the window in that band,
 whatever the method. Category and aspect are ASSERTED by the caller: whether a
 target is no-knowledge in a given aspect is a fact about the evaluation's ground
 truth, and this router does not hold it. So the count returned is the population
@@ -100,10 +100,14 @@ class _Where:
     )
     aspect: str = Query(description="GO aspect, asserted on the same terms as category.")
     evaluation_set_id: uuid.UUID = Query(
-        description="The window whose placement places its targets on the length and homology axes."
+        description=(
+            "The window whose placement places its targets on the length, homology and "
+            "coverage axes."
+        )
     )
     length: str | None = Query(default=None, description="Length band, or unset for any.")
     homology: str | None = Query(default=None, description="Identity band, or unset for any.")
+    coverage: str | None = Query(default=None, description="Coverage band, or unset for any.")
 
 
 def _walk(
@@ -127,11 +131,14 @@ def _walk(
             aspect=aspect,
             residues=where.residues,
             identity=where.identity,
+            coverage=where.coverage,
             retrieval=hood if hood is not None else UNREAD_NEIGHBOURHOOD,
         )
         if at.length is not None and str(stratum.length) != at.length:
             continue
         if at.homology is not None and str(stratum.homology) != at.homology:
+            continue
+        if at.coverage is not None and str(stratum.coverage) != at.coverage:
             continue
         population += 1
         members.append(
@@ -141,6 +148,8 @@ def _walk(
                 "length_band": str(stratum.length),
                 "homology_band": str(stratum.homology),
                 "identity": where.identity,
+                "coverage_band": str(stratum.coverage),
+                "coverage": where.coverage,
                 "best_identity": None if hood is None else hood.best_identity,
                 "donor_is_experimental": None if hood is None else hood.donor_is_experimental,
                 "taxonomic_relation": None if hood is None else hood.taxonomic_relation,
@@ -191,10 +200,11 @@ def stratum_members(
             "aspect": at.aspect,
             "length": at.length,
             "homology": at.homology,
+            "coverage": at.coverage,
         },
         # Named band_population rather than total, because it is not the
         # cell's population: category and aspect are asserted, not filtered,
-        # so this counts every query in the length and homology band. It
+        # so this counts every query in the length, homology and coverage band. It
         # will exceed the strata panel's n_proteins for the same
         # coordinates, and a field called "total" would read as a
         # contradiction rather than as a different quantity.

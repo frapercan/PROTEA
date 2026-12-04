@@ -51,8 +51,9 @@ from protea.core.window_placement import TargetPlacement
 
 _NB = Neighbourhood(best_identity=45.0, donor_is_experimental=True, taxonomic_relation="close")
 
-#: A target's placement in its window: 300 residues, 45 % to the closest measured protein.
-_AT = TargetPlacement(residues=300, identity=45.0)
+#: A target's placement in its window: 300 residues, 45 % to the closest measured protein,
+#: whose alignment covers 95 % of it.
+_AT = TargetPlacement(residues=300, identity=45.0, coverage=95.0)
 
 #: The window a local artifacts_root is stratified on.
 _WINDOW = str(uuid.uuid4())
@@ -317,7 +318,7 @@ class TestTheOperationEndToEnd:
              {"acc": "Q2", "best_identity": 20.0, "evidence_code": "IEA",
               "taxonomic_relation": "close", "nearest_any": 0.3,
               "nearest_experimental": None}],
-            [("Q1", 300, 45.0), ("Q2", 300, 20.0)],
+            [("Q1", 300, 45.0, "hit", 0.95), ("Q2", 300, 20.0, "hit", 0.42)],
         )
 
     def test_it_writes_one_row_per_cell(self, tmp_path) -> None:
@@ -403,7 +404,45 @@ class TestTheOperationEndToEnd:
         assert set(f["homology"]) == {"30-60", "<=30"}
         assert f["homology"]["30-60"][:4] == [1, 1.0, 2.0, 4.0]
         assert f["length"]["<=512"][:4] == [2, 4.0, 7.0, 10.0]
+        assert f["coverage"] == {">80": f["homology"]["30-60"], "<=50": f["homology"]["<=30"]}
         assert f["homology"]["<=30"][4] == pytest.approx(2 * (3 / 5) * (3 / 6) / (3 / 5 + 3 / 6))
+
+    def test_every_placement_axis_is_profiled_whatever_the_run_crossed(self, tmp_path) -> None:
+        """A profile is a one-axis pool of the rows, so it needs no crossing: a run that
+        keeps its cells to the aspect still gives the panel the homology, length and
+        coverage profiles, and its cells carry no coverage column it did not ask for."""
+        root = self._artifacts(
+            tmp_path,
+            [
+                _row("Q1", "molecular_function", tp=1.0, pred=2.0, n_gt=4.0),
+                _row("Q2", "molecular_function", tp=3.0, pred=5.0, n_gt=6.0),
+            ],
+        )
+        out = StratifyEvaluationOperation().execute(
+            self._session(),
+            self._payload(root, axes=["aspect"], min_population=1),
+            emit=lambda *a, **k: None,
+        )
+        f = out.result["settings"]["NK"]["profiles"]["F"]
+        assert set(f) == {"placed", "homology", "length", "coverage"}
+        assert f["coverage"][">80"][:4] == [1, 1.0, 2.0, 4.0]
+        assert f["coverage"]["<=50"][:4] == [1, 3.0, 5.0, 6.0]
+        assert "coverage" not in pd.read_parquet(root / "NK" / "strata.parquet").columns
+
+    def test_a_run_that_crosses_coverage_writes_its_bands(self, tmp_path) -> None:
+        root = self._artifacts(
+            tmp_path, [_row("Q1", "molecular_function"), _row("Q2", "molecular_function")]
+        )
+        StratifyEvaluationOperation().execute(
+            self._session(),
+            self._payload(root, axes=["aspect", "homology", "coverage"], min_population=1),
+            emit=lambda *a, **k: None,
+        )
+        frame = pd.read_parquet(root / "NK" / "strata.parquet")
+        assert sorted(zip(frame.homology, frame.coverage, strict=True)) == [
+            ("30-60", ">80"),
+            ("<=30", "<=50"),
+        ]
 
     def test_a_local_run_records_nothing_on_a_result(self, tmp_path) -> None:
         """No result id, no row to write on: the fake session refuses any other query."""
@@ -552,7 +591,7 @@ class TestItReadsTheFileTheProducerWrites:
                     "nearest_experimental": 0.1,
                 }
             ],
-            [("Q1", 300, 45.0)],
+            [("Q1", 300, 45.0, "hit", 0.95)],
         )
 
     def test_the_slice_is_at_the_published_threshold(self, tmp_path) -> None:
@@ -747,7 +786,7 @@ class TestASettingThatPooledNothingIsNotSuccess:
     """
 
     def _session(self):
-        return _FakeSession([], [("Q1", 300, 45.0)])
+        return _FakeSession([], [("Q1", 300, 45.0, "hit", 0.95)])
 
     def test_three_settings_and_no_cells_is_refused(self, tmp_path) -> None:
         root = _grid(tmp_path, [_row("Q1", "molecular_function")])
