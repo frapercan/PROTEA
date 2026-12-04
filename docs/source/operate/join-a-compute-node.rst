@@ -32,7 +32,12 @@ work.
    The nearest-neighbour search and the annotation transfer. **This one stays
    on CPU by decision, not by accident.** The device setting had an "auto"
    default that silently chose the card, and it is the only path that failed
-   there. A node serving this queue should leave it on CPU.
+   there. A node serving this queue should leave it on CPU. The queue also runs
+   the stage that reads a segment encoder arm's inputs for its image
+   (``export_segment_encoder_inputs``): it writes in the folder
+   ``operation.method_scratch_dir`` names and puts the files in the artifact
+   store, so a node serving this queue needs that folder on disk and write
+   access to the store.
 
 A node serves one queue per worker process, and serving only one of the two is
 a perfectly good contribution.

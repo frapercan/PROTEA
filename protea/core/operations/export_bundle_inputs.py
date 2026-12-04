@@ -1,7 +1,7 @@
 """Write the inputs of a native set's image-run method, ready for ``build_method_bundle``.
 
-A method of rungs 0, 1, 2a, 2b, 10 or 12a applied through the runtime image reads a bundle of
-what its native operation read at the cut (ADR-D70; the files are declared in
+A method of rungs 0, 1, 2a, 2b, 10, 12a or 12b applied through the runtime image reads a
+bundle of what its native operation read at the cut (ADR-D70; the files are declared in
 :mod:`protea.core.method_runtime.methods`). This operation writes those files for one
 native set. From the set, its method, its window and its receipt it reads, at the
 window's t0, what the native operation read when it wrote the set, through the same
@@ -91,9 +91,9 @@ the export's result.
    * - Field
      - Meaning
    * - ``prediction_set_id``
-     - A set written by a native method of rungs 0, 1, 2a, 2b, 10 or 12a whose image-run code the
-       runtime of this revision declares; with ``model_weights_id``, the own annotations
-       set of the window the fit is applied to.
+     - A set written by a native method of rungs 0, 1, 2a, 2b, 10, 12a or 12b whose image-run
+       code the runtime of this revision declares; with ``model_weights_id``, the own
+       annotations set of the window the fit is applied to.
    * - ``model_weights_id``
      - Optional: the native fit whose model the bundle applies (``own_annotation_ranker``
        weights).
@@ -635,9 +635,9 @@ class ExportBundleInputsOperation:
     name = "export_bundle_inputs"
     description = (
         "Write the inputs of a native set's image-run method (ADR-D70): what the native "
-        "operation of rungs 0, 1, 2a, 2b, 10 or 12a read at the window's t0 for the set, by the "
-        "same functions, as the files the method's bundle holds, each in the store by its "
-        "sha256; returns the payload build_method_bundle takes."
+        "operation of rungs 0, 1, 2a, 2b, 10, 12a or 12b read at the window's t0 for the set, "
+        "by the same functions, as the files the method's bundle holds, each in the store by "
+        "its sha256; returns the payload build_method_bundle takes."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
