@@ -42,6 +42,8 @@ ENTRY_POINTS = {
     # Its homologous pairs are prepared on a CPU node, its segment retrieval read on a card.
     "protea.core.own_encoder.homologous_pairs": frozenset({"pyarrow", "numpy", "torch"}),
     "protea.core.own_encoder.multi_vector_retrieval": frozenset({"pyarrow", "numpy", "torch"}),
+    # The supervised heads are fitted, nested, on a card in the same environment.
+    "protea.core.heads.train": frozenset({"pyarrow", "numpy", "torch"}),
 }
 
 
@@ -72,6 +74,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/lexicon_bank.sh",
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
+        "deploy/cluster/supervised_head.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

@@ -216,6 +216,11 @@
   "stratum": [
    "operation:stratify_evaluation"
   ],
+  "supervised_head": [
+   "operation:apply_supervised_head",
+   "operation:export_head_training_set",
+   "operation:load_head_weights"
+  ],
   "target_population": [
    "operation:declare_query_set_provenance",
    "operation:export_evaluation_targets",
@@ -346,6 +351,24 @@
    "defined_in": "protea.core.operations.apply_regime_calibration",
    "kind": "operation",
    "name": "apply_regime_calibration",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "supervised_head"
+   ],
+   "defined_in": "protea.core.operations.apply_supervised_head",
+   "kind": "operation",
+   "name": "apply_supervised_head",
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",
@@ -881,6 +904,24 @@
   },
   {
    "concepts": [
+    "supervised_head"
+   ],
+   "defined_in": "protea.core.operations.export_head_training_set",
+   "kind": "operation",
+   "name": "export_head_training_set",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
     "reranker_over_sources"
    ],
    "defined_in": "protea.core.operations.export_minijobs._export_knn_batch",
@@ -1170,6 +1211,24 @@
     "purity": "database",
     "queue": "protea.jobs",
     "resource": "network",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "supervised_head"
+   ],
+   "defined_in": "protea.core.operations.load_head_weights",
+   "kind": "operation",
+   "name": "load_head_weights",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
     "status": "active"
    }
   },

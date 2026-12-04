@@ -55,7 +55,8 @@ predict path reads its bundle's files and calls the one apply its native operati
 calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
 annotations (:mod:`.own_annotations`), and the homology transfer's votes
 (:mod:`.homology_transfer`); the reading of a count map (:mod:`.count_map`) and the
-segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3.
+segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3; and a
+supervised head's cross-fitted scores (:mod:`.supervised_head`), route step C6.
 
 THE RESOURCES a method declares are what ``run_method`` gives its container: the
 device, the memory ceiling, and on the card the free memory it waits for. They are
@@ -81,6 +82,7 @@ from protea.core.method_runtime import (
     own_annotation_ranker,
     own_annotations,
     segment_encoder,
+    supervised_head,
     term_frequency,
 )
 from protea.core.method_runtime.contract import BundleRefused
@@ -432,6 +434,50 @@ def _own_annotation_ranker() -> MethodDeclaration:
     )
 
 
+#: Rung 10's bundle: a head's weights, the vectors its native apply read, their backend.
+_SUPERVISED_HEAD_INPUTS: tuple[DeclaredInput, ...] = (
+    DeclaredInput(
+        path=supervised_head.MODELS_FILE,
+        about=(
+            "A supervised head as load_head_weights registered it: the five fold models and "
+            "the full model, fitted nested in the instance's shared folds on the cut's own "
+            "experimental labels, with the vocabulary and the training members' folds the "
+            "cross-fitting rule reads."
+        ),
+    ),
+    DeclaredInput(
+        path=supervised_head.VECTORS_FILE,
+        about=(
+            "The stored vector of each sequence the native apply read (every target of the "
+            "window, at the photo it opens on) and of each training member, by md5, in half "
+            "precision at the configuration's width."
+        ),
+    ),
+    DeclaredInput(
+        path=supervised_head.EMBEDDING_FILE,
+        about=(
+            "The embedding backend the vectors come from: the configuration's id and the "
+            "recipe that derives it, the bank's manifest sha256, the width and the transform "
+            "(none); the image embeds a sequence the bundle does not hold through it."
+        ),
+    ),
+)
+
+
+def _supervised_head(kind: str) -> MethodDeclaration:
+    """Rung 10: the image applies the head its native apply applies, by the same rule."""
+    return MethodDeclaration(
+        code=supervised_head.CODES[kind],
+        family="embedding-reranker",
+        explains=False,
+        device="cpu",
+        inputs=_SUPERVISED_HEAD_INPUTS,
+        predict=supervised_head.predict,
+        memory_gb=16,
+        applies_weights=supervised_head.APPLIED_KIND,
+    )
+
+
 #: The knowledge cut the ladder's toy windows open at, where each arm's donors are taken.
 _DONOR_CUT = 211
 #: The five recipe channels (design-final 4.2) in the order of
@@ -553,6 +599,9 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
             _own_annotation_ranker(),
+            # Rung 10: the two supervised heads, each the native apply's code plus -container.
+            _supervised_head("per_term_logistic"),
+            _supervised_head("multilayer_perceptron"),
             # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
             # at the grid floor on windows of the own-graph frame.
             _count_map(

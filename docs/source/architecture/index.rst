@@ -54,6 +54,13 @@ concern and links to the others where they intersect.
    annotations at a window's start, their feature table column by column, their nested
    fit on the fitting windows and their apply through the method runtime image.
 
+:doc:`supervised-heads`
+   Rung 10 of the literature ladder: a logistic regression per term and a multilayer
+   perceptron over a protein's embedding vector, labelled by the cut's own experimental
+   state, fitted nested in the shared folds on a cluster, registered once the platform
+   reproduces their scores, and applied by the cross-fitting rule, natively and through
+   the method runtime image.
+
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite
    repositories, the optional ``agent-farm`` orchestration system, and
@@ -134,6 +141,7 @@ The full ADR index lives at :doc:`/adr/index`.
    scoring
    method-interface
    own-annotation-ranker
+   supervised-heads
    orchestration
    auth
    export-coordinator
