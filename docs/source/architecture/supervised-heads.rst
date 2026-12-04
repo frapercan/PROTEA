@@ -200,8 +200,8 @@ which proteins of fold ``f`` hold it.
 
 Two changes of the design remove it, and both are left to the author. A vocabulary
 fixed without the training labels, for example every term of the cut's ontology without
-its roots, in place of design-v2 3.13's every term with a positive, keeps one term list
-whatever fold ``f`` holds, so no fit behind ``S_f`` or ``fold-f`` reads a label of fold
+its roots, in place of the term list of `The labels`_ (every term a member holds), keeps
+one term list whatever fold ``f`` holds, so no fit behind ``S_f`` or ``fold-f`` reads a label of fold
 ``f``; the six models keep one vocabulary and every cell keeps a cross-fitted score, at
 the cost of a wider output layer and of an all-negative column in each fit's training
 loss and selection mean for every term no member holds. A term list per fit, each fit

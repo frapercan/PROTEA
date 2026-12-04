@@ -39,10 +39,15 @@ move and only the initialisation does: this follows from torch's generators and 
 measured on a card). So ``S_f`` and ``M_f``'s scores of fold ``f`` can move with the
 labels of fold ``f``: noise-like, not optimistic, since ``M_f`` never sees a positive of
 such a term. Two changes of the design remove it, both left to the author: a vocabulary
-fixed without the training labels (for example the cut's ontology without its roots), or
-a term list per fit, each fit training and selecting on the terms with a positive in its
-own training folds (draws that do not depend on the output width, with a selection loss
-over those terms, would leave the term in the training loss).
+fixed without the training labels (for example the cut's ontology without its roots), at
+the cost of a wider output layer and of an all-negative column in each fit's training
+loss and selection mean for every term no member holds; or a term list per fit, each fit
+training and selecting on the terms with a positive in its own training folds, at the
+cost of fold models that score different vocabularies (a member of fold ``f`` gets no
+cross-fitted score on a term whose positives all lie in fold ``f``) and of one vocabulary
+per model in the weights file. Draws that do not depend on the output width, with a
+selection loss over the terms with a training positive, would leave the term in the
+training loss.
 
 **10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
 grown when the selection first reads its loss. A choice picked at an edge of the grid
