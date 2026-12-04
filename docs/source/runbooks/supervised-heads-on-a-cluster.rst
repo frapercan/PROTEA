@@ -5,10 +5,10 @@ How the two supervised heads of rung 10 (:doc:`/architecture/supervised-heads`) 
 fitted on a compute cluster and registered in PROTEA (ADR-D64). The cluster runs one file
 stage: it reads a cut's training set, exported by the platform, and the embedding bank it
 already holds, fits both heads nested in the instance's shared folds, and writes each
-head's weights with a record. It downloads nothing and reads no ontology: the labels are
-closed on the platform. The platform fetches each head's folder, and
-``load_head_weights`` registers it only once its own apply reproduces the cluster's scores
-of the head's check set.
+head's weights with a record. It downloads nothing and reads no ontology: the platform
+closes the labels and reads the vocabulary from the cut's ontology. The platform fetches
+each head's folder, and ``load_head_weights`` registers it only once its own apply
+reproduces the cluster's scores of the head's check set.
 
 The script is ``deploy/cluster/supervised_head.sh``; the tool it runs is
 ``python -m protea.core.heads.train``.
@@ -59,6 +59,12 @@ Rules the script assumes
   ``vectors/<config>/``), read by sequence md5. The bank's manifest must hash to the
   sha256 the training set records, each shard to its manifest's sha256, and every member
   must have a vector; otherwise the head is refused.
+- **The vocabulary is the cut's ontology.** ``terms.parquet`` holds every live term of
+  the cut's ontology but the roots (43,555 at cut 211), many of them held by no member,
+  and the manifest's ``vocabulary`` block names its rule (``cut_ontology_live_terms``),
+  its size and its sha256. The trainer refuses a training set whose manifest names no
+  rule or another one, as one exported by an earlier revision does, or whose terms table
+  is not the vocabulary the manifest records: export it again.
 - **Arguments are positional**, in this order::
 
       PYTHON CODE_DIR BANK_DIR OUT REVISION KIND SAMPLE DEVICE TRAINING_DIR [TRAINING_DIR ...]
@@ -108,6 +114,14 @@ Steps
    with the extension or the doubling its own choice asked for) and the job's peak memory
    in the log, and size the full job from them: about twice the projected time, plus the
    measured tail. A sample is never loaded.
+
+   The vocabulary's width sets most of a head's memory on the card. At cut 211, in Ankh
+   base's 768 dimensions, 10a's L-BFGS state alone is about 7 GB in double precision,
+   one of its gradient evaluations holds a few tensors of 1.4 GB (the logits of 4,096
+   members over the vocabulary), and the labels take 0.44 GB per 10,000 members; 10b
+   needs less (the section "Exact nesting" of :doc:`/architecture/supervised-heads`
+   counts both). These are counts from the shapes: the sample's measured peak is the
+   number to size the card by.
 6. **Fit** both heads of every cut in one job, or one job per cut::
 
       sbatch -p gpu_partition --gres=gpu:1 -c 8 --mem=<memory> -t <time> \
@@ -124,9 +138,9 @@ Steps
 8. **Load** each head: ``load_head_weights`` with ``head_dir`` (the fetched folder on the
    server) and ``manifest_sha256`` (its ``head.json``'s sha256, as the job logged it). It
    refuses a record that does not hash as named, a fit that is not complete, a training
-   set the store does not hold, a bank the platform has not loaded, and a check the
-   platform's apply does not reproduce within 1e-5. Loading the same record again does
-   nothing.
+   set the store does not hold, models whose vocabulary is not the one that training set
+   records, a bank the platform has not loaded, and a check the platform's apply does not
+   reproduce within 1e-5. Loading the same record again does nothing.
 9. **Apply** each head to the window that opens at its cut: ``apply_supervised_head``
    with the weights (``model_weights_id``), the window (``evaluation_set_id``) and the
    configuration the head was fitted on (``embedding_config_id``). The window must
@@ -145,13 +159,19 @@ What a refusal means
      - Meaning and fix
    * - ``train <cut> <kind> exit 2 ... (refused)``
      - The trainer's inputs did not hold: a table or the bank that does not hash as its
-       manifest records, a bank that is not complete, a member without a vector, or a
-       folder that already holds a head. Its error stream names which; nothing was
-       written.
+       manifest records, a bank that is not complete, a member without a vector, a
+       training set whose vocabulary is of another rule or is not the one its manifest
+       records (``vocabulary rule``, ``is not the vocabulary``: export it again with the
+       revision shipped), or a folder that already holds a head. Its error stream names
+       which; nothing was written.
    * - ``REFUSED: KIND ...``, ``SAMPLE ...`` or ``DEVICE ...``
      - An argument the script does not take; nothing was run.
    * - ``MISSING <dir>/head-training.json``
      - A training set was not sent whole; nothing was run.
+   * - ``load_head_weights``: ``the models are not the head their record describes``
+     - The models, their record and the training set name different heads: the entry
+       names what differs (``vocabulary`` when the record's vocabulary is not the one the
+       training set's manifest records). Nothing was registered.
    * - ``load_head_weights``: ``does not reproduce``
      - The platform's apply gives other scores than the cluster's for the check: the
        platform's vectors are not the bank's the cluster read, or the trainer's code is

@@ -14,11 +14,14 @@ What a training set holds of it (:func:`cut_labels`, no database):
 - **the pairs**: every (member, term) of that state, the roots included: a member holds
   the root of an aspect exactly when it holds a term there, so the roots carry the mask
   (labelled in the aspect, or silent and masked there);
-- **the vocabulary**: every term a member holds but the three roots, with its aspect and
-  how many members hold it, with no frequency cut;
+- **the vocabulary** (the rule :data:`~protea.core.heads.definitions.VOCABULARY_RULE`,
+  :func:`cut_vocabulary`): every live term of the same ontology but the three roots, with
+  its aspect and how many members hold it (none, for many of them), with no frequency cut.
+  It is read from the ontology alone, never from a label, so whatever a fold holds, every
+  fit of a head scores the same terms;
 - **the record**: the members, those labelled in each aspect, those labelled in none,
-  the pairs, the terms per aspect, and the renamings, drops and negations the state's
-  build counted.
+  the pairs, the vocabulary's terms per aspect and those a member holds, and the
+  renamings, drops and negations the state's build counted.
 
 :func:`photo_labels` reads the two inputs of one photo from the database, for the members
 named only, and runs :func:`cut_labels` on them.
@@ -54,12 +57,31 @@ class HeadLabels:
     """The members' labels at the cut, as a training set holds them.
 
     ``pairs`` are the (accession, GO id) pairs of the members' states, roots included,
-    sorted; ``terms`` the vocabulary, (GO id, aspect, members holding it), sorted.
+    sorted; ``terms`` the vocabulary, (GO id, aspect, members holding it), sorted: every
+    live term of the cut's ontology but the roots, so many hold a count of none.
     """
 
     pairs: tuple[tuple[str, str], ...]
     terms: tuple[tuple[str, str, int], ...]
     record: dict[str, Any]
+
+
+def cut_vocabulary(ontology: EndOntology) -> tuple[tuple[str, str], ...]:
+    """The vocabulary of :data:`~protea.core.heads.definitions.VOCABULARY_RULE`: every live
+    term of ``ontology`` but the three roots, (GO id, aspect), sorted.
+
+    It reads the ontology and nothing else. Refused when a live term's aspect is none of
+    the three the heads read, since a training set's vocabulary holds those only.
+    """
+    strange = sorted({str(aspect) for aspect in ontology.live.values()} - set(ASPECTS))
+    if strange:
+        raise LabelsRefused(
+            f"the cut's ontology gives live terms the aspects {strange}, which no head reads: "
+            f"the vocabulary holds terms of {ASPECTS} only"
+        )
+    return tuple(
+        sorted((go_id, aspect) for go_id, aspect in ontology.live.items() if go_id not in ROOTS)
+    )
 
 
 def cut_labels(
@@ -72,8 +94,10 @@ def cut_labels(
 
     ``positives`` and ``negations`` are the end's experimental rows without and with
     ``NOT``, by protein, as :func:`protea.core._own_graph_frame_data.load_end_rows` reads
-    them; rows of proteins that are not members are ignored. Refused when no member is
-    labelled, or when the ontology does not close a member's term to its aspect's root.
+    them; rows of proteins that are not members are ignored. The vocabulary is
+    :func:`cut_vocabulary` of ``ontology``, each term with the members that hold it. Refused
+    when no member is labelled, or when the ontology does not close a member's term to its
+    aspect's root.
     """
     chosen = sorted(set(members))
     keep = set(chosen)
@@ -104,8 +128,7 @@ def cut_labels(
                     holders[go_id] += 1
     if not pairs:
         raise LabelsRefused("no member holds an experimental term at the cut")
-    terms = tuple(sorted((go_id, ontology.live[go_id], n) for go_id, n in holders.items()))
-    per_aspect = Counter(aspect for _, aspect, _ in terms)
+    terms, per_aspect = _vocabulary_held(ontology, holders)
     silent = sum(1 for accession in chosen if not any(state.get(accession, {}).values()))
     record = {
         "label_rule": LABEL_RULE,
@@ -113,11 +136,33 @@ def cut_labels(
         "labelled": {aspect: labelled[aspect] for aspect in ASPECTS},
         "labelled_in_no_aspect": silent,
         "pairs": len(pairs),
-        "terms": {aspect: per_aspect[aspect] for aspect in ASPECTS},
+        **per_aspect,
         "members_denied_a_term": len(denied),
         "build": dict(sorted(counts.items())),
     }
     return HeadLabels(tuple(sorted(pairs)), terms, record)
+
+
+def _vocabulary_held(
+    ontology: EndOntology, holders: Counter[str]
+) -> tuple[tuple[tuple[str, str, int], ...], dict[str, dict[str, int]]]:
+    """The vocabulary, each term with how many members hold it, and the record's counts of
+    its terms per aspect, all of them (``terms``) and those a member holds
+    (``terms_held``). Refused when a member holds a term outside it."""
+    vocabulary = cut_vocabulary(ontology)
+    outside = sorted(set(holders) - {go_id for go_id, _ in vocabulary})
+    if outside:
+        raise LabelsRefused(
+            f"members hold {len(outside)} terms the vocabulary lacks (first {outside[:3]}): a "
+            "state is closed inside the cut's live terms"
+        )
+    every = Counter(aspect for _, aspect in vocabulary)
+    held = Counter(aspect for go_id, aspect in vocabulary if holders[go_id])
+    counts = {
+        "terms": {aspect: every[aspect] for aspect in ASPECTS},
+        "terms_held": {aspect: held[aspect] for aspect in ASPECTS},
+    }
+    return tuple((go_id, aspect, holders[go_id]) for go_id, aspect in vocabulary), counts
 
 
 def photo_labels(session: Session, photo: CutPhoto, members: Iterable[str]) -> HeadLabels:
@@ -133,4 +178,4 @@ def photo_labels(session: Session, photo: CutPhoto, members: Iterable[str]) -> H
     return labels
 
 
-__all__ = ["END", "HeadLabels", "LabelsRefused", "cut_labels", "photo_labels"]
+__all__ = ["END", "HeadLabels", "LabelsRefused", "cut_labels", "cut_vocabulary", "photo_labels"]

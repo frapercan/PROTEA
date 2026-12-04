@@ -14,7 +14,9 @@ unless:
   store keeps, the head's document names its digest, and every member the head holds sits
   in the fold that assignment gives it, so a fold model never read a member of its fold;
 - the models are the head the record describes: its kind, its fold count, the
-  vocabulary's digest, the training set's sha256, the configuration and the members;
+  vocabulary's digest (the one the training set's manifest records for its vocabulary,
+  every live term of the cut's ontology but the roots), the training set's sha256, the
+  configuration and the members;
 - the apply (:func:`protea.core.heads.apply.reproduce_check`) reproduces the cluster's
   own scores of the check's members within
   :data:`~protea.core.heads.definitions.PARITY_TOLERANCE`, both by their fold models and by
@@ -205,6 +207,9 @@ def refuse_another_head(
     differ = {k: (document.get(k), v) for k, v in expected.items() if document.get(k) != v}
     if terms_digest(head.terms, head.aspects) != record["terms"]["sha256"]:
         differ["terms"] = ("the models' vocabulary", "the record's digest")
+    vocabulary = training.get("vocabulary") or {}
+    if vocabulary.get("sha256") != record["terms"]["sha256"]:
+        differ["vocabulary"] = ("the record's digest", "the training set's vocabulary")
     if population_of(head.members) != training["members"]["population"]:
         differ["members"] = ("the models' members", "the training set's members")
     if differ:

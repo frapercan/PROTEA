@@ -8,8 +8,9 @@ an embedding configuration and its loaded bank):
   alternative id renamed, a ``NOT`` taking out a term and its children, the roots carrying
   the mask, and neither a row of the closing corpus nor an electronic row read;
 - ``export_head_training_set`` writes a training set whose folds are the instance's
-  shared assignment (``fold_assignment``) and whose labels are the cut's, the same bytes
-  twice, and refuses an instance before the cut, a members' set that is not the photo's,
+  shared assignment (``fold_assignment``), whose labels are the cut's and whose vocabulary
+  is every live term of the cut's ontology but the roots, a term no member holds included,
+  the same bytes twice, and refuses an instance before the cut, a members' set that is not the photo's,
   an ontology that is not archived, an unknown configuration and a space without exactly
   one loaded bank covering the photo; it reads a members' set larger than the driver's
   limit of bound parameters;
@@ -53,7 +54,13 @@ from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows
-from protea.core.heads.files import HEAD_RECORD, MODELS_FILE, read_models, read_training_set
+from protea.core.heads.files import (
+    HEAD_RECORD,
+    MODELS_FILE,
+    read_models,
+    read_training_set,
+    vocabulary_record,
+)
 from protea.core.heads.labels import photo_labels
 from protea.core.method_runtime import supervised_head as image
 from protea.core.method_runtime import verbs
@@ -90,6 +97,7 @@ from tests.helpers.supervised_head_world import (
     LATER_TERM,
     SEED,
     SEQUENCES,
+    UNHELD_TERM,
     WITHOUT_A_VECTOR,
     HeadWorld,
     make_head_world,
@@ -277,6 +285,22 @@ def test_the_export_writes_the_instances_folds_and_the_cuts_labels(
     labels = photo_labels(pg, world.photo, MEMBERS)
     assert read.terms == tuple(go_id for go_id, _, _ in labels.terms)
     assert manifest["labels"] == {**labels.record}
+    # The vocabulary is every live term of the photo's ontology but the roots, the one no
+    # member holds included and the obsolete alternative id out, recorded with its digest.
+    vocabulary = sorted(
+        (go_id, aspect)
+        for go_id, aspect in {**ASPECT_OF, UNHELD_TERM: "C"}.items()
+        if go_id not in d.ROOTS
+    )
+    assert read.terms == tuple(go_id for go_id, _ in vocabulary)
+    assert read.aspects == tuple(aspect for _, aspect in vocabulary)
+    assert UNHELD_TERM in read.terms and native.ALIAS[0] not in read.terms
+    held = {go_id for go_id, _, positives in labels.terms if positives}
+    assert UNHELD_TERM not in held and held < set(read.terms)
+    assert manifest["vocabulary"] == vocabulary_record(read.terms, read.aspects)
+    assert manifest["vocabulary"]["rule"] == d.VOCABULARY_RULE
+    assert exported["terms"] == {"P": 3, "F": 2, "C": 2}
+    assert exported["terms_held"] == {"P": 3, "F": 2, "C": 1}
     assert manifest["embedding"]["bank"]["manifest_sha256"] == world.bank.manifest_sha256
     assert manifest["embedding"]["embedding_config_id"] == str(world.config.id)
     assert (

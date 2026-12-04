@@ -1,11 +1,14 @@
 """A tiny synthetic training set of the supervised heads and the embedding bank it reads.
 
-Sixty members of cut 211 in five folds, six-dimensional vectors, five terms (three of the
-biological process, two of the molecular function), the roots carrying each member's mask:
-a member is silent in an aspect when it lacks the aspect's root. The terms follow the
-vectors, so a head has something to learn. The bank is written in the embedding bank's own
-layout (``bank-<config>.json``, ``vectors/<config>/shard-00000.parquet``), and the training
-set's manifest names it by its sha256, as ``export_head_training_set`` does.
+Sixty members of cut 211 in five folds, six-dimensional vectors, a vocabulary of seven
+terms (four of the biological process, three of the molecular function), the roots
+carrying each member's mask: a member is silent in an aspect when it lacks the aspect's
+root. Five of the terms follow the vectors, so a head has something to learn; the other
+two are live terms of the world's ontology that no member holds, which a vocabulary fixed
+by the ontology scores too (:data:`UNHELD`). The bank is written in the embedding bank's
+own layout (``bank-<config>.json``, ``vectors/<config>/shard-00000.parquet``), and the
+training set's manifest names it by its sha256 and records its vocabulary, as
+``export_head_training_set`` does.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import pyarrow.parquet as pq
 
 from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.heads.definitions import LABEL_RULE, ROOT_OF
-from protea.core.heads.files import TRAINING_MANIFEST, write_training_set
+from protea.core.heads.files import TRAINING_MANIFEST, vocabulary_record, write_training_set
 from protea.core.query_population import population_of
 
 #: A recipe no installed backend serves: the image cannot embed a sequence with it.
@@ -44,7 +47,7 @@ CONFIG_ID = str(derive_embedding_config_id(RECIPE))
 CUT = 211
 COUNT = 5
 DIMENSION = 6
-#: The vocabulary: (GO id, aspect).
+#: The terms the members' vectors decide: (GO id, aspect).
 TERMS: tuple[tuple[str, str], ...] = (
     ("GO:0000101", "P"),
     ("GO:0000102", "P"),
@@ -52,6 +55,12 @@ TERMS: tuple[tuple[str, str], ...] = (
     ("GO:0000201", "F"),
     ("GO:0000202", "F"),
 )
+#: Live terms of the world's ontology that no member holds, one in each aspect a member is
+#: labelled in.
+UNHELD: tuple[tuple[str, str], ...] = (("GO:0000104", "P"), ("GO:0000203", "F"))
+#: The vocabulary: every live term of the world's ontology but the roots, (GO id, aspect),
+#: sorted, whether or not a member holds it.
+VOCABULARY: tuple[tuple[str, str], ...] = tuple(sorted(TERMS + UNHELD))
 
 
 @dataclass(frozen=True)
@@ -144,11 +153,14 @@ def write_training(
     positives: dict[str, int] = {}
     for _, go_id in data.labels:
         positives[go_id] = positives.get(go_id, 0) + 1
-    terms = [(go_id, aspect, positives.get(go_id, 0)) for go_id, aspect in TERMS]
+    terms = [(go_id, aspect, positives.get(go_id, 0)) for go_id, aspect in VOCABULARY]
     files = write_training_set(folder, data.members, data.labels, terms)
     manifest = {
         "status": status,
         "label_rule": LABEL_RULE,
+        "vocabulary": vocabulary_record(
+            [go_id for go_id, _ in VOCABULARY], [aspect for _, aspect in VOCABULARY]
+        ),
         "photo": {
             "id": "00000000-0000-0000-0000-000000000211",
             "cut_release": CUT,

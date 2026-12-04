@@ -11,8 +11,9 @@ The mechanism keeps the fit on a cluster and everything else on the platform:
 
 1. ``export_head_training_set`` (a platform job) writes a cut's training set: the labels
    of the sampled experimental members at the cut (:mod:`~protea.core.heads.labels`),
-   the vocabulary and the members' folds of the instance's shared assignment, with a
-   manifest (:mod:`~protea.core.heads.files`);
+   the vocabulary (every live term of the cut's ontology but the roots, fixed without a
+   label, so the nesting is exact) and the members' folds of the instance's shared
+   assignment, with a manifest (:mod:`~protea.core.heads.files`);
 2. ``deploy/cluster/supervised_head.sh`` runs ``python -m protea.core.heads.train``
    (:mod:`~protea.core.heads.train`) on a card: the vectors from the embedding bank
    already on the cluster, the nested fit (:mod:`~protea.core.heads.fit`), and the five

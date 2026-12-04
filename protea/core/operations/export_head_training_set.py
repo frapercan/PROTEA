@@ -11,7 +11,8 @@ named by ``cut_photo_id``:
 2. **The labels**: each member's closed experimental state at the cut, read from the
    photo's own annotation set and ontology alone (the label rule
    ``own_graph_cut_state``, :mod:`protea.core.heads.labels`), and the vocabulary, every
-   term a member holds but the roots.
+   live term of the photo's ontology but the roots (the rule ``cut_ontology_live_terms``),
+   read from that ontology alone, never from a label, whether or not a member holds it.
 3. **The folds**: each member's fold in the instance's shared assignment, drawn over the
    full photos at or before ``instance_release`` (the cut's photo among them) and checked
    against the assignment the store keeps (:func:`protea.core.calibration.folds.fold_assignment`).
@@ -24,16 +25,18 @@ named by ``cut_photo_id``:
 It writes ``labels.parquet``, ``terms.parquet`` and ``folds.parquet``
 (:mod:`protea.core.heads.files`) and the manifest ``head-training.json``: each table's
 sha256 and rows, the photo by id and manifest, the ontology's archive sha256, the members'
-set and their digest, the label rule with its counts, the fold assignment's record with the
-members per fold, the bank and the configuration. The four files go to the store under
+set and their digest, the label rule with its counts, the vocabulary's rule, size and
+digest, the fold assignment's record with the members per fold, the bank and the
+configuration. The four files go to the store under
 ``head-training/<cut>/<manifest sha256>/``. Nothing is fitted, and the same inputs write
 the same bytes.
 
 Writes a cut's training set of the supervised heads (rung 10) for the cluster stage that
 fits them: the labels of a declared sample of the photo's experimental members at the cut
 (their closed experimental state, read from the photo's own annotation set and ontology
-alone), the vocabulary, each member's fold in the instance's shared assignment and the
-embedding bank the cluster reads their vectors from. A job on ``protea.training``.
+alone), the vocabulary (every live term of the photo's ontology but the roots), each
+member's fold in the instance's shared assignment and the embedding bank the cluster reads
+their vectors from. A job on ``protea.training``.
 
 It refuses, before anything is written, a photo that is not a loaded full photo, a members'
 set that is not a ``photo_members`` set of that photo or names a member that is not one of
@@ -68,8 +71,9 @@ that does not), and a label rule this revision does not read.
 .. rubric:: Result fields
 
 ``manifest_sha256``, ``prefix`` (the store folder), ``files`` (each file's URI and
-sha256), ``cut_release``, ``members``, ``terms`` (per aspect), ``pairs``,
-``members_per_fold`` and ``fold_assignment_digest``.
+sha256), ``cut_release``, ``members``, ``terms`` (the vocabulary per aspect),
+``terms_held`` (per aspect, the terms a member holds), ``pairs``, ``members_per_fold`` and
+``fold_assignment_digest``.
 """
 
 from __future__ import annotations
@@ -93,6 +97,7 @@ from protea.core.heads import definitions
 from protea.core.heads.files import (
     TRAINING_FILES,
     TRAINING_MANIFEST,
+    vocabulary_record,
     write_training_set,
 )
 from protea.core.heads.labels import HeadLabels, photo_labels
@@ -290,6 +295,9 @@ def manifest_of(
         "label_rule": definitions.LABEL_RULE,
         "label_rule_text": definitions.LABEL_RULE_TEXT,
         "labels": labels.record,
+        "vocabulary": vocabulary_record(
+            [go_id for go_id, _, _ in labels.terms], [aspect for _, aspect, _ in labels.terms]
+        ),
         "photo": {
             "id": str(photo.id),
             "cut_release": int(photo.cut_release),
@@ -336,9 +344,10 @@ class ExportHeadTrainingSetOperation:
     name = "export_head_training_set"
     description = (
         "Write a cut's training set of the supervised heads (rung 10): a declared sample of the "
-        "photo's experimental members, their labels at the cut, the vocabulary, their folds in "
-        "the instance's shared assignment and the embedding bank the cluster reads their "
-        "vectors from, with a manifest, for deploy/cluster/supervised_head.sh."
+        "photo's experimental members, their labels at the cut, the vocabulary (every live term "
+        "of the photo's ontology but the roots), their folds in the instance's shared "
+        "assignment and the embedding bank the cluster reads their vectors from, with a "
+        "manifest, for deploy/cluster/supervised_head.sh."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -391,6 +400,7 @@ class ExportHeadTrainingSetOperation:
             "cut_release": cut,
             "members": len(src.members),
             "terms": labels.record["terms"],
+            "terms_held": labels.record["terms_held"],
             "pairs": labels.record["pairs"],
             "members_per_fold": manifest["folds"]["members_per_fold"],
             "fold_assignment_digest": assignment.digest,

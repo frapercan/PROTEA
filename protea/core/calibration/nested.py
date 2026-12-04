@@ -35,10 +35,11 @@ and, with a ``widen`` rule, the candidates each choice ranged over.
 The second-order dependence of stacking (other proteins' inputs come from models
 that saw this protein) is the recorded approximation of stacked generalisation,
 for a fit whose inputs are other models' out-of-fold scores. A problem whose fits
-read more than the rows they are given records its own dependence: a supervised
-head reads label-free embedding vectors, so it has no stacked inputs, but every
-fit of a head scores one term list, every term a member holds, those held only in
-fold ``f`` included (:mod:`protea.core.heads.fit`).
+read more than the rows they are given records its own dependence. A supervised
+head has none, and its nesting is exact: it reads label-free embedding vectors, so
+it has no stacked inputs, and every fit of a head scores one vocabulary, fixed by
+the cut's ontology and never by a label, so its fits and its losses read the
+labels of the rows they are given and of no other (:mod:`protea.core.heads.fit`).
 
 The module is pure and imports neither the database nor the store, so a cluster
 stage (the heads' training) runs it from the same file.

@@ -1,7 +1,11 @@
 """The two supervised heads of rung 10: what each one is, its grid and its constants.
 
 Rung 10 fits a model on a cut's own experimental state that scores every GO term of its
-vocabulary from a protein's embedding vector. Two heads are fitted per cut:
+vocabulary from a protein's embedding vector. The vocabulary is fixed by the cut's
+ontology alone (:data:`VOCABULARY_RULE`): every live term but the three roots, whether or
+not a training member holds it. Every term of it is a column of every fit's training
+loss, over the proteins labelled in its aspect, so a term that none of a fit's training
+proteins holds is a column of negatives in that fit. Two heads are fitted per cut:
 
 - **10a**, ``per_term_logistic``: one linear layer with a sigmoid per term, the
   literature's logistic regression per GO term (NetGO 3.0's LR-ESM, GOLabeler's LR
@@ -29,8 +33,9 @@ vocabulary from a protein's embedding vector. Two heads are fitted per cut:
 
 Both heads read the same labels (:mod:`protea.core.heads.labels`) and the same shared
 folds, and both are chosen on the same loss: the per-label mean binary cross-entropy of
-the inner fold ``g(f)``, the mean over the labels of each label's mean over the proteins
-labelled in its aspect. The inner fold replaces the laboratory's held-out twentieth.
+the inner fold ``g(f)`` over the terms the inner fit's training folds hold, the mean over
+those labels of each label's mean over the proteins labelled in its aspect. The inner
+fold replaces the laboratory's held-out twentieth.
 
 Every constant here is written into ``head.json`` by the cluster stage
 (:func:`constants`), so a fitted head names the definition it was fitted under. Standard
@@ -124,9 +129,20 @@ LABEL_RULE_TEXT = (
     "under the cut's own ontology, each experimental NOT term and everything under it taken "
     "out, closed upwards through is_a and part_of inside the aspect "
     "(protea.core.own_graph_frame.end_state at the cut); a protein is labelled in an aspect "
-    "when it holds a term there, negative for every term of the aspect it does not hold, "
-    "and masked in an aspect where it holds none; the vocabulary is every term a training "
-    "member holds, the three roots out, with no frequency cut"
+    "when it holds a term there, negative for every term of the vocabulary in that aspect it "
+    "does not hold, and masked in an aspect where it holds none"
+)
+
+# The vocabulary ------------------------------------------------------------------------
+
+#: The vocabulary rule every head of this revision scores, as a training set names it.
+VOCABULARY_RULE = "cut_ontology_live_terms"
+#: The vocabulary rule in words: what the training set records.
+VOCABULARY_RULE_TEXT = (
+    "every live (not obsolete) GO term of the cut's own ontology, the three roots out, "
+    "whether or not a training member holds it, with no frequency cut: fixed by the ontology "
+    "alone, never by a label, so every fit of a head scores the same terms whatever any fold "
+    "holds"
 )
 
 # The check the apply reproduces ---------------------------------------------------------
@@ -162,17 +178,35 @@ def extended_grid(grid: Sequence[float], low: bool, high: bool) -> tuple[float, 
     return tuple(points)
 
 
+#: The loss both heads are chosen on, in words, as ``head.json`` records it.
+_SELECTION_LOSS = (
+    "the per-label mean binary cross-entropy of the inner fold over the terms the inner fit's "
+    "training folds hold: per label, the mean over the proteins labelled in its aspect, then "
+    "the mean over those labels"
+)
+#: The loss each head trains on, in words, as ``head.json`` records it.
+_TRAINING_LOSS = {
+    "per_term_logistic": (
+        "per term of the vocabulary, the mean binary cross-entropy over the proteins labelled "
+        "in its aspect, a term no training protein holds a column of negatives; summed over "
+        "the terms, plus the penalty"
+    ),
+    "multilayer_perceptron": (
+        "the binary cross-entropy over the batch's labelled pairs, every term of the "
+        "vocabulary a column, a term no training protein holds a column of negatives"
+    ),
+}
+
+
 def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     """What ``head.json`` records of a head's definition (the module docstring), with the
     epoch bound the fit grew its curves to (10b)."""
     common = {
         "seed": SEED,
-        "selection_loss": (
-            "the per-label mean binary cross-entropy of the inner fold: per label, the mean "
-            "over the proteins labelled in its aspect, then the mean over the labels"
-        ),
+        "selection_loss": _SELECTION_LOSS,
         "roots": sorted(ROOTS),
         "label_rule": LABEL_RULE,
+        "vocabulary_rule": VOCABULARY_RULE,
         "check_members_per_fold": CHECK_MEMBERS_PER_FOLD,
         "parity_tolerance": PARITY_TOLERANCE,
     }
@@ -182,6 +216,7 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
             "kind": kind,
             "ladder_position": LADDER_POSITIONS[kind],
             "penalty_grid": list(PENALTY_GRID),
+            "training_loss": _TRAINING_LOSS[kind],
             "penalty": "the shared L2 penalty times the sum of the squared weights; the bias "
             "is not penalised",
             "edge_extension": (
@@ -214,7 +249,7 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
             "learning_rate": LEARNING_RATE,
             "weight_decay": WEIGHT_DECAY,
             "batch_size": BATCH_SIZE,
-            "training_loss": "the binary cross-entropy over the batch's labelled pairs",
+            "training_loss": _TRAINING_LOSS[kind],
             "precision": "float32 in training and in the stored weights",
         }
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
@@ -248,6 +283,8 @@ __all__ = [
     "ROOTS",
     "ROOT_OF",
     "SEED",
+    "VOCABULARY_RULE",
+    "VOCABULARY_RULE_TEXT",
     "WEIGHTS_KIND",
     "WEIGHT_DECAY",
     "HeadKind",
