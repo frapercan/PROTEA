@@ -1,8 +1,8 @@
 {
  "id": "protein_function_prediction_semantic_model",
  "title": "Semantic model of protein function prediction",
- "version": "0.2.15",
- "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on. Version 0.2.15 records the names of PROTEA #1379 to #1388, which the author accepted with their merges on 2026-12-01 and 2026-12-03, each on the card of the concept it implements and each entry saying what kind of name it is: on the code revision, the stale job reaper's startup line; on the adoption rule and the exploration, the names of an exploration that reads the ladder (the rules it may name, the verdict below the effect with its migration and web words, the receipt's and the report's keys and code); on the count map, the segment encoder and the own-annotation ranker, their image-run method codes, bundle files and predict paths through the method runtime image (route step B3 and rung 9); on the own-annotation ranker, its feature table, its nested fit on the fitting windows, its laboratory parity script and the two private modules export_bundle_inputs was split into when rung 9 joined route step B3; on the segment encoder, the declared variants behind --variant (residues inside each segment, the spread terms, the learned summary, the homologous pairs and the pairs at full weight), the retrieval over a protein's several segment vectors, the pairs' sources, flags, arguments, record keys and code; on the hierarchy restoration, its module; and on the method, the test of a rootless container. A name the model already records keeps its card and is not repeated.",
+ "version": "0.2.16",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on. Version 0.2.15 records the names of PROTEA #1379 to #1388, which the author accepted with their merges on 2026-12-01 and 2026-12-03, each on the card of the concept it implements and each entry saying what kind of name it is: on the code revision, the stale job reaper's startup line; on the adoption rule and the exploration, the names of an exploration that reads the ladder (the rules it may name, the verdict below the effect with its migration and web words, the receipt's and the report's keys and code); on the count map, the segment encoder and the own-annotation ranker, their image-run method codes, bundle files and predict paths through the method runtime image (route step B3 and rung 9); on the own-annotation ranker, its feature table, its nested fit on the fitting windows, its laboratory parity script and the two private modules export_bundle_inputs was split into when rung 9 joined route step B3; on the segment encoder, the declared variants behind --variant (residues inside each segment, the spread terms, the learned summary, the homologous pairs and the pairs at full weight), the retrieval over a protein's several segment vectors, the pairs' sources, flags, arguments, record keys and code; on the hierarchy restoration, its module; and on the method, the test of a rootless container. A name the model already records keeps its card and is not repeated. Version 0.2.16 adds two accepted cards, the residue word fingerprint and the weighted cosine fusion, the two label-free producers of embedding banks of PROTEA #1391 that rung 12b's declared research arm (question Q08) reads, with their names: the backend values, the model_name conventions, the modules and command lines, the flags, the keys of the folding table, of their banks' blocks and of their shard and run records, the display names, the short names of their banks, the code, the loader's check of a fusion's parts and the test modules, and on the fingerprint a naming conflict (huella and generator). On the embedding bank, it records the check of a population the two producers share, the loader's table of producers and, as existing names, the spellings of the bank's writer the producers reuse; on the embedding configuration, a review note on its definition. The author accepts new names in bulk from this version on (his rule of 2026-12-04), with the list left for his review.",
  "concepts": [
   {
    "id": "go_term",
@@ -1871,7 +1871,8 @@
       "embedding_config"
      ]
     }
-   ]
+   ],
+   "review_note": "The definition names a protein language model, but seven values of VALID_BACKENDS name the producer of a representation rather than a model family, and none of those producers is a protein language model: residue-sparse, learned-code, residue-vocabulary and ingested-method (written only by encode_residue_sparse, apply_learned_encoder, encode_residue_vocabulary and ingest_method_predictions), own-encoder (the segment encoder, PROTEA #1317), and residue-word-fingerprint and weighted-cosine-fusion (the residue word fingerprint and the weighted cosine fusion, PROTEA #1391). Whether the definition widens to any recipe whose vectors make one space is the author's to settle."
   },
   {
    "id": "embedding_bank",
@@ -1914,6 +1915,38 @@
      "where": "PROTEA, the operation defined in protea/core/operations/load_embedding_bank.py",
      "names": [
       "load_embedding_bank"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted private constant of load_embedding_bank: the table of the producers whose bank manifest's block describes the bank (the segment encoder, the residue word fingerprint and the weighted cosine fusion); any other bank is described as a protein language model's",
+     "names": [
+      "_PRODUCER_DESCRIPTIONS"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted code name in the embedding bank's writer (protea/core/embedding_bank/build.py): a bank folder's prepare record, refused unless its sequences.parquet and shards.json hash as it recorded, the check of a population that the residue word fingerprint and the weighted cosine fusion share",
+     "names": [
+      "checked_population"
+     ]
+    },
+    {
+     "where": "PROTEA, the embedding bank's command line, shard records, run records and manifest (protea/core/embedding_bank/build.py), existing spellings the residue word fingerprint and the weighted cosine fusion reuse with the same meaning (PROTEA #1391), recorded with them: the two reuse each of them except --first, --last and range, which only the fingerprint reuses, and licence, which only the fusion's block copies from a part's manifest",
+     "names": [
+      "--bank",
+      "--first",
+      "--last",
+      "--run-id",
+      "--revision",
+      "dim",
+      "not_finite",
+      "not_finite_examples",
+      "run",
+      "range",
+      "token_budget",
+      "token_budgets",
+      "model_revision",
+      "shards_done",
+      "licence"
      ]
     }
    ],
@@ -8360,6 +8393,280 @@
    "ladder_order": 170,
    "ladder_position": "12b",
    "method_family": "world-model"
+  },
+  {
+   "id": "residue_word_fingerprint",
+   "status": "accepted",
+   "label_en": "residue word fingerprint",
+   "label_es": "huella de palabras de residuos",
+   "candidate_names": [
+    "residue word fingerprint"
+   ],
+   "canonical_name": "residue word fingerprint",
+   "top_category": "method",
+   "definition_en": "A label-free vector of a protein that no model computes: the counts of its words of three consecutive residues of the 20 standard amino acids (8,000 words; a word with any other letter does not count), folded into a fixed number of dimensions by signed feature hashing, each word's dimension and sign drawn once from a seeded generator, and scaled to unit length, so that the cosine of two fingerprints approximates the cosine of their counts. A protein without any word has a zero vector, and so has one whose words' signed counts cancel in every dimension; its bank counts the two apart. Each folding (its width and its seed) is one embedding configuration, named after the sha256 of its folding table. The folding of rung 12b's research arm has seed 0, fixed before the pick, and width 1,024, picked label-free on the fitting windows (ADR-D67, decision 10).",
+   "examples": [
+    "residue-word-fingerprint/<sha256 of the folding table>",
+    "residue-word-fingerprint/a1b1a5cdfd741bce625dd5ec71a7584c90cc067e401d7b8f6f42502d5c9cbdde (width 1,024, seed 0)"
+   ],
+   "external_match": "The k-mer spectrum of a sequence (k = 3) compressed by the hashing trick, signed feature hashing (Weinberger et al., 2009, Feature hashing for large scale multitask learning).",
+   "current_names": [
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted backend value: the producer tag in VALID_BACKENDS that only this concept's banks carry, not in the leakage guard's FITTED_BACKENDS, since it fits nothing",
+     "names": [
+      "residue-word-fingerprint"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted model_name convention of its embedding configurations: one configuration per folding, named after the sha256 of its folding table (the canonical JSON of the alphabet, the word length, the width, the seed and each word's dimension and sign)",
+     "names": [
+      "residue-word-fingerprint/<sha256 of the folding table>"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted keys of the folding table, the canonical JSON whose sha256 names the configuration, beside its alphabet, word_length, width and seed: each word's dimension and sign",
+     "names": [
+      "dimension",
+      "sign"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted module, its command line, which writes the bank on the processors from a bank folder's population, and the constant that spells the backend in the embedding configuration's table (protea/infrastructure/orm/models/embedding/embedding_config.py)",
+     "names": [
+      "protea.core.residue_word_fingerprint",
+      "python -m protea.core.residue_word_fingerprint",
+      "RESIDUE_WORD_FINGERPRINT_BACKEND"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted flags of the command line, the folding's width and seed, beside the embedding bank's own --bank, --first, --last, --run-id and --revision",
+     "names": [
+      "--width",
+      "--seed"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted key of the block a fingerprint's bank manifest (bank-<config>.json) carries, and the block's keys beside name, alphabet, width and seed, which the model already records: the words' length and count, the generator that draws the folding, the folding table's sha256, the words counted, the sequences without any word and those whose words cancel in the folding (a zero vector either way), each with up to five of their md5s; a shard's record repeats the last five for its rows",
+     "names": [
+      "residue_word_fingerprint",
+      "word_length",
+      "words",
+      "generator",
+      "folding_sha256",
+      "words_counted",
+      "without_words",
+      "without_words_examples",
+      "folded_to_zero",
+      "folded_to_zero_examples"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted display name of its configurations, with the words' length and the folding's width filled in (residue word fingerprint, words of 3 folded to 1024)",
+     "names": [
+      "residue word fingerprint, words of <word length> folded to <width>"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted short name of its bank, which load_embedding_bank derives (ADR-D58): the folding sha256's first twelve characters and the photos' cuts, here the bank of the photos of cuts 160 to 227",
+     "names": [
+      "bank-residue-word-fingerprint-<first twelve characters of the folding sha256>-cuts-<cuts>",
+      "bank-residue-word-fingerprint-a1b1a5cdfd74-cuts-160-177-194-205-211-227"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted code names of the module (the weighted cosine fusion's module reuses BACKEND, BLOCK, BLOCK_KEYS, model_name, configuration_recipe, configuration_id, manifest_pass, _block, _parser, _SOFTWARE and _EXAMPLES with the same role), and the loader's descriptor of a fingerprint's bank",
+     "names": [
+      "BACKEND",
+      "ALPHABET",
+      "WORD_LENGTH",
+      "WORDS",
+      "SEED",
+      "GENERATOR",
+      "BLOCK",
+      "BLOCK_KEYS",
+      "BATCH_ROWS",
+      "FingerprintRefused",
+      "FingerprintRun",
+      "folding_table",
+      "folding_sha256",
+      "word_counts",
+      "fingerprints",
+      "model_name",
+      "configuration_recipe",
+      "configuration_id",
+      "vectors_pass",
+      "manifest_pass",
+      "_letter_codes",
+      "_folded",
+      "_shard_rows",
+      "_vectors_shard",
+      "_block",
+      "_parser",
+      "_SOFTWARE",
+      "_EXAMPLES",
+      "_fingerprint_description"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted test module",
+     "names": [
+      "tests/test_residue_word_fingerprint.py"
+     ]
+    },
+    {
+     "where": "laboratory, the card huella-orden-palabras of 2026-11-11, its arm of the words of three consecutive residues (8,000 frequencies), beside K1 (composition) and H1 (pairs with a gap)",
+     "names": [
+      "huella",
+      "K3"
+     ]
+    },
+    {
+     "where": "roadmap, section 11, item 3 (question Q08), and its step log (roadmap/step-log.md) on rung 12b's repair line",
+     "names": [
+      "k-mer fingerprint"
+     ]
+    },
+    {
+     "where": "roadmap, its step log (roadmap/step-log.md, the entry of 2026-12-04 03:05, the fusion's steps 1 and 2) and roadmap/pending-for-author.md (question Q08 reopened)",
+     "names": [
+      "triple fingerprint"
+     ]
+    }
+   ],
+   "naming_conflict": "The laboratory's huella names every fingerprint it built (the dipeptides, K1, K3, H1, and the cards huella-k-largas and huella-columnas), not this one alone. Generator, a key of its bank's block, also spells a kind of PROTEA's weights registry (WEIGHT_KINDS, ADR-D54) that no card records; the names report, which matches spellings, counts that kind as recorded here."
+  },
+  {
+   "id": "weighted_cosine_fusion",
+   "status": "accepted",
+   "label_en": "weighted cosine fusion",
+   "label_es": "fusión ponderada de cosenos",
+   "candidate_names": [
+    "weighted cosine fusion"
+   ],
+   "canonical_name": "weighted cosine fusion",
+   "top_category": "method",
+   "definition_en": "A label-free joining of two or more embedding configurations of the same population into one: each part's vector scaled to unit length, then by the square root of its declared share (the shares positive and summing to one), and the parts joined, so that the cosine of two fused vectors is the shares' weighted sum of the parts' cosines and a fused nearest neighbour score is one configuration's cosine. A fusion fits nothing, and a part fitted against annotations is refused, since the leakage guard reads only the fused configuration. A row with a zero part keeps it at zero. Each declaration (the parts' configuration ids and shares, in their order) is one embedding configuration, named after the sha256 of the declaration. Rung 12b's research arm joins the segment encoder's declared variant segments-with-residues-learned-summary-and-homologous-pairs (configuration 4c59fd16-9421-5efd-855b-1b0505a01a3e) at share 0.25 with the residue word fingerprint at 0.75, the share picked label-free on the fitting windows (ADR-D67, decision 10).",
+   "examples": [
+    "weighted-cosine-fusion/<sha256 of the declaration>",
+    "weighted-cosine-fusion/8f2bb419682f23ad80862f5ed4eea5ede0c4c6ad87e27da140a28af2a516aee5 (the segment encoder's declared variant segments-with-residues-learned-summary-and-homologous-pairs at 0.25, the residue word fingerprint of width 1,024 and seed 0 at 0.75)"
+   ],
+   "external_match": "Score-level (late) fusion of similarities by a weighted sum, written as the cosine of one concatenated vector of square-root-weighted unit parts.",
+   "current_names": [
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted backend value: the producer tag in VALID_BACKENDS that only this concept's banks carry, not in the leakage guard's FITTED_BACKENDS, since it fits nothing",
+     "names": [
+      "weighted-cosine-fusion"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted model_name convention of its embedding configurations: one configuration per declaration, named after the sha256 of the declaration's canonical JSON (its parts' embedding_config_id and share, in their order)",
+     "names": [
+      "weighted-cosine-fusion/<sha256 of the declaration>"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted module, its command line, which joins complete banks of one population in a bank folder, and the constant that spells the backend in the embedding configuration's table (protea/infrastructure/orm/models/embedding/embedding_config.py)",
+     "names": [
+      "protea.core.weighted_cosine_fusion",
+      "python -m protea.core.weighted_cosine_fusion",
+      "WEIGHTED_COSINE_FUSION_BACKEND"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted flag of the command line, repeated once per part, and its three arguments: the part's configuration, its share and the sha256 of its bank manifest (beside the embedding bank's own --bank, --run-id and --revision)",
+     "names": [
+      "--part",
+      "CONFIG_ID",
+      "SHARE",
+      "MANIFEST_SHA256"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted key of the block a fusion's bank manifest carries, and the block's keys beside name: the declaration's sha256, its parts, and the rows with a zero part, with up to five of their md5s; a shard's record repeats the last two for its rows",
+     "names": [
+      "weighted_cosine_fusion",
+      "declaration_sha256",
+      "parts",
+      "rows_with_a_zero_part",
+      "rows_with_a_zero_part_examples"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted keys of a part, in the declaration (its configuration and its share) and in the block (with its configuration's model name and backend, its width, its bank manifest's sha256 and the licence that manifest carries, if any): the spellings of the configuration's columns and of the bank manifest's keys they copy",
+     "names": [
+      "embedding_config_id",
+      "share",
+      "model_name",
+      "model_backend",
+      "dim",
+      "bank_manifest_sha256",
+      "licence"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted value of the pass key in a fusion's run record (runs/<run_id>.json), beside the vectors pass",
+     "names": [
+      "fusion"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted keys that tie a fusion's bank to its parts' banks: in each shard's record, the part shards it read (each part's configuration, the sha256 of its bank manifest and that shard's sha256), and in the run's record, the part banks (each part's configuration and the sha256 of its bank manifest); the manifest is refused when a shard or a run read other part banks than the ones the job names",
+     "names": [
+      "part_shards",
+      "part_banks"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted display name of its configurations, each part's configuration display name and share filled in, in the declaration's order",
+     "names": [
+      "weighted cosine fusion of <part display name> (<share>) and <part display name> (<share>)"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted short name of its bank, which load_embedding_bank derives (ADR-D58): the declaration sha256's first twelve characters and the photos' cuts, here the bank of the declared variant segments-with-residues-learned-summary-and-homologous-pairs at 0.25 and the fingerprint at 0.75 over the photos of cuts 160 to 227",
+     "names": [
+      "bank-weighted-cosine-fusion-<first twelve characters of the declaration sha256>-cuts-<cuts>",
+      "bank-weighted-cosine-fusion-8f2bb419682f-cuts-160-177-194-205-211-227"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted code names of the module (the names it shares with the residue word fingerprint's module are recorded there), the loader's descriptor of a fusion's bank, and the loader's check that a fusion's manifest names its parts' backends, none of them fitted",
+     "names": [
+      "PART_KEYS",
+      "SHARE_TOLERANCE",
+      "FusionRefused",
+      "FusionRun",
+      "Part",
+      "checked_parts",
+      "declaration_sha256",
+      "fuse",
+      "part_manifests",
+      "fusion_pass",
+      "_photos",
+      "_part_banks",
+      "_part_shards",
+      "_part_shard",
+      "_fusion_shard",
+      "_share",
+      "_fusion_description",
+      "check_fusion_parts"
+     ]
+    },
+    {
+     "where": "PROTEA #1391, the residue word fingerprint and a weighted cosine fusion as embedding banks (rung 12b), accepted test module",
+     "names": [
+      "tests/test_weighted_cosine_fusion.py"
+     ]
+    },
+    {
+     "where": "roadmap, section 11, item 3 (question Q08), and the step-1 script fusion_weight.py: the fusion and its share, there the weight alpha on the encoder",
+     "names": [
+      "k-mer fingerprint fusion",
+      "fusion weight",
+      "alpha"
+     ]
+    }
+   ]
   },
   {
    "id": "file_stage",
