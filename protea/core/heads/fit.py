@@ -78,6 +78,7 @@ their losses and dropped. torch and numpy.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -228,6 +229,10 @@ def selection_loss(
 
 # 10a ------------------------------------------------------------------------------------
 
+#: The bias of a term no training row holds: the logit of the floor of a term's share of
+#: positives, 1e-6. 10a leaves such a term here, with zero weights.
+_UNHELD_LOGIT = math.log(1e-6 / (1.0 - 1e-6))
+
 
 @dataclass(frozen=True)
 class LogisticModel:
@@ -239,6 +244,7 @@ class LogisticModel:
     evaluations: int
     largest_gradient: float
     seconds: float
+    terms_fitted: int
 
     @property
     def converged(self) -> bool:
@@ -252,27 +258,34 @@ class LogisticModel:
             "largest_gradient": self.largest_gradient,
             "converged": self.converged,
             "seconds": round(self.seconds, 3),
+            "terms_fitted": self.terms_fitted,
         }
 
 
-def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticModel:
-    """10a on ``rows``: per term, the mean loss over its labelled rows plus the penalty, to
-    convergence with L-BFGS in double precision (the weights start at zero and each bias at
-    the logit of the term's share of positives among its labelled rows, held between 1e-6
-    and 1 - 1e-6, so a term no row holds starts at the logit of 1e-6)."""
-    started = time.monotonic()
-    torch.manual_seed(d.SEED)
-    counts = label_counts(data, rows).to(torch.float64)
+def _logistic_start(
+    data: HeadData, chunks: list[torch.Tensor], counts: torch.Tensor, columns: torch.Tensor
+) -> tuple[PerTermLogistic, PerTermLogistic]:
+    """10a's model over the vocabulary at its start (zero weights, every bias the logit of
+    1e-6) and the run's model over ``columns``: zero weights, each bias the logit of its
+    term's share of positives among the labelled rows of ``chunks``, held between 1e-6 and
+    1 - 1e-6."""
     module = PerTermLogistic(data.dimension, data.terms).to(data.device, torch.float64)
-    chunks = [torch.from_numpy(c).to(data.device) for c in _chunks(rows, d.EVALUATION_ROWS)]
+    fitted = PerTermLogistic(data.dimension, int(columns.numel())).to(data.device, torch.float64)
     with torch.no_grad():
-        module.linear.weight.zero_()
         held = torch.zeros(data.terms, dtype=torch.float64, device=data.device)
         for chunk in chunks:
             held += data.positives[chunk].sum(dim=0).to(torch.float64)
-        share = (held / counts.clamp(min=1.0)).clamp(1e-6, 1.0 - 1e-6)
-        module.linear.bias.copy_(torch.log(share / (1.0 - share)))
-    optimizer = torch.optim.LBFGS(
+        share = (held[columns] / counts[columns].clamp(min=1.0)).clamp(1e-6, 1.0 - 1e-6)
+        module.linear.weight.zero_()
+        module.linear.bias.fill_(_UNHELD_LOGIT)
+        fitted.linear.weight.zero_()
+        fitted.linear.bias.copy_(torch.log(share / (1.0 - share)))
+    return module, fitted
+
+
+def _lbfgs(module: nn.Module) -> torch.optim.LBFGS:
+    """10a's optimiser over ``module``'s parameters, as the definitions record it."""
+    return torch.optim.LBFGS(
         module.parameters(),
         lr=1.0,
         max_iter=d.MAXIMUM_ITERATIONS,
@@ -283,29 +296,57 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         line_search_fn=d.LINE_SEARCH,
     )
 
+
+def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticModel:
+    """10a on ``rows``: per term, the mean loss over its labelled rows plus the penalty, to
+    convergence with L-BFGS in double precision.
+
+    Only the terms ``rows`` hold (:func:`terms_held_by`) are parameters of the run, from the
+    start :func:`_logistic_start` gives. A term no row holds keeps zero weights and the logit
+    of 1e-6, so it scores 1e-6 for every protein, under the apply's floor of 0.01. Leaving it
+    out changes the fit of no other term (the objective is a sum of one part per term, each
+    with its own weights) and keeps the run's curvature pairs and line search off the nearly
+    flat directions it adds: with such terms in the run, L-BFGS took two to four times the
+    iterations and some small-penalty fits stopped unconverged (the architecture page, "Exact
+    nesting"). Which terms are fitted is read from ``rows`` alone: the nesting stays exact.
+    """
+    started = time.monotonic()
+    torch.manual_seed(d.SEED)
+    counts = label_counts(data, rows).to(torch.float64)
+    columns = torch.nonzero(terms_held_by(data, rows)).squeeze(1)
+    if columns.numel() == 0:
+        raise HeadFitRefused("no protein of these rows holds a term of the vocabulary")
+    chunks = [torch.from_numpy(c).to(data.device) for c in _chunks(rows, d.EVALUATION_ROWS)]
+    module, fitted = _logistic_start(data, chunks, counts, columns)
+    weight_of = counts[columns]
+    optimizer = _lbfgs(fitted)
+
     def objective() -> torch.Tensor:
         optimizer.zero_grad()
         total = 0.0
         for chunk in chunks:
-            logits = module(data.vectors[chunk].to(torch.float64))
+            logits = fitted(data.vectors[chunk].to(torch.float64))
             loss = functional.binary_cross_entropy_with_logits(
-                logits, data.positives[chunk].to(torch.float64), reduction="none"
+                logits, data.positives[chunk][:, columns].to(torch.float64), reduction="none"
             )
-            part = (loss * data.mask(chunk) / counts).sum()
+            part = (loss * data.mask(chunk)[:, columns] / weight_of).sum()
             part.backward()
             total += float(part.item())
-        weights = module.linear.weight
+        weights = fitted.linear.weight
         shrink = penalty * (weights * weights).sum()
         shrink.backward()
         return torch.tensor(total + float(shrink.item()), dtype=torch.float64)
 
     optimizer.step(objective)
-    state = optimizer.state[module.linear.weight]
+    state = optimizer.state[fitted.linear.weight]
     objective()
     largest = max(
-        float(p.grad.abs().max().item()) for p in module.parameters() if p.grad is not None
+        float(p.grad.abs().max().item()) for p in fitted.parameters() if p.grad is not None
     )
     optimizer.zero_grad()
+    with torch.no_grad():
+        module.linear.weight[columns] = fitted.linear.weight
+        module.linear.bias[columns] = fitted.linear.bias
     return LogisticModel(
         module=module,
         penalty=penalty,
@@ -313,6 +354,7 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         evaluations=int(state.get("func_evals", 0)),
         largest_gradient=largest,
         seconds=time.monotonic() - started,
+        terms_fitted=int(columns.numel()),
     )
 
 

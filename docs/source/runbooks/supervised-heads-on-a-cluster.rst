@@ -116,12 +116,15 @@ Steps
    measured tail. A sample is never loaded.
 
    The vocabulary's width sets most of a head's memory on the card. At cut 211, in Ankh
-   base's 768 dimensions, 10a's L-BFGS state alone is about 7 GB in double precision,
-   one of its gradient evaluations holds a few tensors of 1.4 GB (the logits of 4,096
-   members over the vocabulary), and the labels take 0.44 GB per 10,000 members; 10b
-   needs less (the section "Exact nesting" of :doc:`/architecture/supervised-heads`
-   counts both). These are counts from the shapes: the sample's measured peak is the
-   number to size the card by.
+   base's 768 dimensions, 10a's L-BFGS state is at most about 7 GB in double precision
+   (its run holds only the terms its rows hold), one of its gradient evaluations holds a
+   few tensors of at most 1.4 GB (the logits of 4,096 members over those terms), and the
+   labels take 0.44 GB per 10,000 members; 10b needs less (the section "Exact nesting" of
+   :doc:`/architecture/supervised-heads` counts both). These are counts from the shapes:
+   the sample's measured peak is the number to size the card by. Read in each sample's
+   ``head.json`` too whether every 10a fit converged (``converged`` and
+   ``largest_gradient`` beside ``terms_fitted``) and whether a 10b choice reached its
+   bound (``argmin_at_the_bound``) before the full fit is sized.
 6. **Fit** both heads of every cut in one job, or one job per cut::
 
       sbatch -p gpu_partition --gres=gpu:1 -c 8 --mem=<memory> -t <time> \

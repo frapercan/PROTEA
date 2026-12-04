@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -616,28 +617,48 @@ def test_an_inner_curve_averages_over_the_terms_its_training_folds_hold(
     assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) != curve
 
 
-@pytest.mark.parametrize("kind", d.HEAD_KINDS)
-def test_a_term_no_training_protein_holds_is_trained_on_its_negatives(
-    kind: str, tmp_path: Path
+def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: Path) -> None:
+    # 10a fits only the terms its rows hold: a term none of them holds keeps zero weights and
+    # the logit of 1e-6, so it scores 1e-6 for every protein, under the apply's floor. The
+    # terms it fits come out exactly as a fit on the vocabulary without the unheld terms.
+    data = _data(tmp_path)
+    rows = np.flatnonzero(data.folds != 0)
+    unheld = _unheld_columns()
+    columns = terms_held_by(data, rows)
+    assert not columns[unheld].any()
+    model = fit_logistic(data, rows, d.PENALTY_GRID[0])
+    assert model.terms_fitted == int(columns.sum()) and model.converged
+    fitted = model.module
+    assert bool((fitted.linear.weight[unheld] == 0).all())
+    assert bool((fitted.linear.bias[unheld] == math.log(1e-6 / (1.0 - 1e-6))).all())
+    vectors = data.vectors[torch.from_numpy(rows)].to(torch.float64)
+    with torch.no_grad():
+        scores = torch.sigmoid(fitted(vectors))[:, unheld]
+    assert torch.allclose(scores, torch.full_like(scores, 1e-6), rtol=1e-9, atol=0.0)
+    keep = torch.nonzero(columns).squeeze(1)
+    without = HeadData(
+        **{
+            **data.__dict__,
+            "positives": data.positives[:, keep],
+            "term_aspect": data.term_aspect[keep],
+        }
+    )
+    alone = fit_logistic(without, rows, d.PENALTY_GRID[0])
+    assert torch.equal(fitted.linear.weight[keep], alone.module.linear.weight)
+    assert torch.equal(fitted.linear.bias[keep], alone.module.linear.bias)
+    assert (model.iterations, model.evaluations) == (alone.iterations, alone.evaluations)
+
+
+def test_a_term_no_training_protein_holds_is_trained_on_its_negatives_by_10b(
+    tmp_path: Path,
 ) -> None:
-    # Every term of the vocabulary is a column of every fit's training loss, over the
-    # proteins labelled in its aspect: a term none of the fit's training proteins holds is
-    # a column of negatives, which the fit moves from where it started toward them. Left
-    # out of the loss, 10a's column would keep its zero weights, and 10b's output row its
-    # random start, which scores about one half for every protein.
+    # 10b trains every output row: a term none of the fit's training proteins holds is a row
+    # of negatives, which the training moves down from its random start, about one half.
     data = _data(tmp_path)
     rows = np.flatnonzero(data.folds != 0)
     unheld = _unheld_columns()
     assert not terms_held_by(data, rows)[unheld].any()
     vectors = data.vectors[torch.from_numpy(rows)]
-    if kind == "per_term_logistic":
-        fitted = fit_logistic(data, rows, d.PENALTY_GRID[0]).module
-        # The column started at zero weights and at the logit of the share floor, 1e-6.
-        assert bool((fitted.linear.weight[unheld] != 0).any())
-        with torch.no_grad():
-            after = torch.sigmoid(fitted(vectors.to(torch.float64)))[:, unheld].mean(dim=0)
-        assert bool((after < 1e-6).all()), after
-        return
     torch.manual_seed(d.SEED)
     start = MultilayerPerceptron(data.dimension, data.terms).eval()
     trained = train_perceptron(data, rows, 5)[0].module

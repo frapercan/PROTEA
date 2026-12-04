@@ -109,7 +109,7 @@ it was fitted under.
    * - The objective
      - Per term of the vocabulary, the mean binary cross-entropy over the proteins labelled
        in its aspect, plus one shared L2 penalty on the weights; the bias is not penalised.
-       A term no training protein holds is a column of negatives.
+       Only the terms the training proteins hold are parameters of the run.
      - The binary cross-entropy over the labelled (protein, term) pairs of each batch,
        every term of the vocabulary a column, a term no training protein holds a column of
        negatives.
@@ -119,7 +119,7 @@ it was fitted under.
        change, at most 12,500 evaluations (25 per iteration, so the iteration bound and
        not torch's default cap of 625 ends a fit that does not converge). The weights
        start at zero, each bias at the logit of its term's share of positives, held
-       between 1e-6 and 1 - 1e-6.
+       between 1e-6 and 1 - 1e-6; a term no training protein holds stays there.
      - AdamW, learning rate 1e-3, weight decay 1e-4, minibatches of 512 proteins, single
        precision.
    * - The choice from labels
@@ -186,27 +186,33 @@ rows, and a loss read on an inner fold averages over the terms its training rows
 So the labels of fold ``f`` move neither the fold's choice, nor the candidates it ranged
 over, nor the fold model ``fold-f`` and its scores of fold ``f``: on one device they come
 out bit-identical whatever fold ``f``'s members hold, and in whichever aspects they are
-labelled. ``tests/test_supervised_heads.py`` holds this for both heads: it changes every
-label of a fold, its masks included, so that the terms no member held become held in
-that fold alone, the case in which a term list read from the labels reached the fits
-behind the fold's choice and ``fold-f``, and compares the choice, its candidates, its
-curve, its inner fits, the fold model's parameters and its scores of the fold, bit for
-bit.
+labelled. ``tests/test_supervised_heads.py`` holds this for both heads on a training set
+whose vocabulary is given: it changes every label of a fold, its masks included, so that
+terms no member held become held in that fold alone, and compares the choice, its
+candidates, its curve, 10a's inner fits, the fold model's parameters and its scores of
+the fold, bit for bit. That the vocabulary itself reads no label is held apart, by the
+test that it is every live term of the cut's ontology but the roots and by the export's
+test on Postgres.
 
 A term no protein of a fit's training rows holds, a large share of the vocabulary at a
 real cut, is treated in two ways:
 
-- **In the training loss** it is a column like any other, over the proteins labelled in
-  its aspect, all of them negatives. A column's place in the loss then depends on no
-  label, and every model scores every term from its own evidence. In 10b the term's
-  output row is trained on its negatives, so its scores fall from the random start, which
-  scores about one half for every protein; left out of the loss, the row would keep that
-  start, and every target would receive the term at about one half. In 10a the column
-  starts at zero weights and at the logit of 1e-6, the floor of a term's share of
-  positives, so its scores start low and the joint L-BFGS run moves it little; its
-  gradient is about 1e-6 times the training members' mean vector, under the tolerance of
-  1e-6 when the vectors have unit length, as Ankh base's do, so it does not keep the run
-  from converging.
+- **In the training** each head treats it as its optimiser needs. In 10b it is a column
+  of the loss like any other, over the proteins labelled in its aspect, all of them
+  negatives: the term's output row is trained on its negatives, so its scores fall from
+  the random start, which scores about one half for every protein; left out of the loss,
+  the row would keep that start, and every target would receive the term at about one
+  half. In 10a it is not a parameter of the run: the column keeps zero weights and the
+  logit of 1e-6, the floor of a term's share of positives, so it scores 1e-6 for every
+  protein, under the apply's floor of 0.01, and the apply writes no row for it. Leaving it
+  out changes the fit of no other term, since 10a's objective is a sum of one part per
+  term, each with its own weights, and it keeps the run's shared curvature pairs and line
+  search off the nearly flat directions such a column adds. In the review of this change,
+  with those columns in the run, the fits took two to four times the iterations and some
+  small-penalty fits stopped unconverged at the bound of 500 iterations, on unit-length
+  vectors too; without them every fit converged. Which terms a fit holds is read from its
+  own training rows, so the nesting stays exact, and each fit records how many terms it
+  fitted (``terms_fitted``).
 - **In the selection mean** it is left out: an inner curve averages over the terms with
   a positive in the inner fit's training folds, read from those folds alone, which never
   include fold ``f``. The inner fit saw no positive of any other term, so its loss on one
@@ -215,9 +221,11 @@ real cut, is treated in two ways:
   terms the fit learns from. The fold models and the full model are never read by the
   selection.
 
-The price is the width: every model trains and scores every live term of the cut's
-ontology, not only the terms a training member holds. At cut 211 (43,555 terms), in Ankh
-base's 768 dimensions, the configuration the ladder reads, the shapes give:
+The price is the width: every model stores and scores every live term of the cut's
+ontology, not only the terms a training member holds, and 10b trains every one of them;
+10a's run holds only the terms its rows hold, so its optimiser's figures below are an
+upper bound. At cut 211 (43,555 terms), in Ankh base's 768 dimensions, the configuration
+the ladder reads, the shapes give:
 
 .. list-table::
    :header-rows: 1
@@ -231,13 +239,13 @@ base's 768 dimensions, the configuration the ladder reads, the shapes give:
      - 45.4 million, 44.6 million of them in the output layer, 1.03 million per thousand
        terms
    * - The optimiser's state on the card
-     - about 7 GB: ten curvature pairs and a few more copies of the parameters, 268 MB
-       each in double precision
+     - at most about 7 GB: ten curvature pairs and a few more copies of the run's
+       parameters, at most 268 MB each in double precision (the terms the rows hold)
      - about 0.7 GB: the parameters, their gradients and AdamW's two moments, in single
        precision
    * - The largest blocks on the card
-     - 1.4 GB per tensor of logits over 4,096 members in double precision, a few of them
-       held at once in one gradient evaluation
+     - at most 1.4 GB per tensor of logits over 4,096 members in double precision, a few
+       of them held at once in one gradient evaluation
      - 0.7 GB per tensor of logits over 4,096 members in a selection read; 89 MB per
        minibatch of 512
    * - The labels on the card
