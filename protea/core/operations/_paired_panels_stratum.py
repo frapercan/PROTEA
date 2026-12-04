@@ -19,6 +19,7 @@ from protea.core.strata import (
     NEIGHBOURHOOD_AXES,
     Aspect,
     Category,
+    CoverageBand,
     DonorEvidence,
     HomologyBand,
     LengthBand,
@@ -40,6 +41,7 @@ _BAND_TYPE: dict[str, type] = {
     "aspect": Aspect,
     "length": LengthBand,
     "homology": HomologyBand,
+    "coverage": CoverageBand,
     "donor_evidence": DonorEvidence,
     "taxonomy": TaxonomyBand,
     "propagation": PropagationBand,
@@ -79,7 +81,7 @@ def validate_stratum(value: dict[str, str] | None) -> dict[str, str] | None:
         )
     unknown = sorted(k for k in value if k not in Stratum._fields)
     if unknown:
-        raise ValueError(f"unknown stratum axes {unknown}; the seven are {list(Stratum._fields)}")
+        raise ValueError(f"unknown stratum axes {unknown}; the axes are {list(Stratum._fields)}")
     for axis, band in value.items():
         allowed = [b.value for b in _BAND_TYPE[axis]]
         if band not in allowed:

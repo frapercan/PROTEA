@@ -44,7 +44,7 @@ const AXIS_LABELS: Record<string, Record<string, string>> = {
   },
   // How much of the target the alignment with the same closest protein covers.
   coverage: {
-    none: "no donor",
+    none: "no closest protein",
     "<=50": "one region (<=50%)",
     "50-80": "partial (50-80%)",
     ">80": "full length (>80%)",

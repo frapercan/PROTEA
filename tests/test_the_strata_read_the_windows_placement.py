@@ -22,6 +22,7 @@ from protea.core.operations._paired_panels_stratum import _place, stratum_popula
 from protea.core.operations.stratify_evaluation import StratifyEvaluationPayload, _window_of
 from protea.core.strata import Neighbourhood
 from protea.core.window_placement import (
+    DamagedPlacementError,
     TargetPlacement,
     WindowNotPlacedError,
     placement_of_window,
@@ -244,7 +245,8 @@ class TestTheReaderAgainstPostgres:
         window = uuid.uuid4()
         self._store(pg, window, [("A", 300, "hit", 95.0, None)])
         with Session(pg, future=True) as session:
-            with pytest.raises(ValueError, match="no coverage recorded"):
+            # A subclass of the unplaced window's error, so every reader answers it as one.
+            with pytest.raises(DamagedPlacementError, match="no coverage recorded"):
                 placement_of_window(session, str(window))
 
     def test_a_window_with_no_placement_is_refused_with_what_to_run(self, pg: Any) -> None:

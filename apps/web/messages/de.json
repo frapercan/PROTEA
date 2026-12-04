@@ -283,7 +283,9 @@
       "length": "Länge",
       "lengthHint": "Eine Eigenschaft der Sequenz, ein Protein liegt daher unter jedem Arm im selben Längenband.",
       "homology": "Homologie",
-      "homologyHint": "Identität zum nächsten Spender, der nicht die Anfrage selbst ist. Eine Eigenschaft der Suche DIESES Arms: die Tiefe ändert, welche Spender zurückkommen, dasselbe Protein kann also unter zwei Armen in verschiedenen Bändern liegen."
+      "homologyHint": "Identität zum nächsten Protein, dessen Funktion bei Öffnung des Fensters gemessen war. Die Platzierung des Fensters, ein Protein liegt daher unter jedem Arm im selben Band.",
+      "coverage": "Abdeckung",
+      "coverageHint": "Wie viel des Proteins das Alignment mit demselben nächsten Protein abdeckt: eine Region (<=50 %), teilweise (50-80 %) oder volle Länge (>80 %). Ebenfalls die Platzierung des Fensters."
     },
     "armsStratified": "{with} von {total} Armen in dieser Kategorie stratifiziert",
     "noArmsTitle": "Kein Arm hält diese Zelle",

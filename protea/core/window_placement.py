@@ -190,6 +190,14 @@ class WindowNotPlacedError(LookupError):
     """A window whose targets have not been placed yet."""
 
 
+class DamagedPlacementError(WindowNotPlacedError):
+    """A placement holding a row its writer never writes: the window is not placed for a reader.
+
+    A subclass so every reader that answers an unplaced window (a 409, a refused reading)
+    answers this one the same way, rather than failing with an error nobody catches.
+    """
+
+
 #: The placement of one window, by target accession. One indexed join: the
 #: declaration by its unique window, its rows by their primary key.
 _PLACEMENT_OF_WINDOW = """
@@ -239,7 +247,7 @@ def _coverage_of(accession: str, closest_by: str | None, qcov: float | None) -> 
     if closest_by == "twin":
         return 100.0
     if qcov is None:
-        raise ValueError(
+        raise DamagedPlacementError(
             f"target {accession} is placed by a hit with no coverage recorded; a hit "
             "carries the alignment's coverage of the target, so this row is damaged"
         )
@@ -263,6 +271,7 @@ __all__ = [
     "Hit",
     "Placement",
     "TargetPlacement",
+    "DamagedPlacementError",
     "WindowNotPlacedError",
     "best_truth_hits",
     "coverage_percent",

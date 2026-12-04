@@ -494,7 +494,10 @@ def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) ->
     Every profile axis is pooled whether or not the run crossed it. A profile is a
     one-axis pool of the rows, and every row carries all three placement bands, so
     it needs no crossing: a run keeps its cells to the axes it asked for and still
-    gives the panel the coverage profile beside the homology and length ones.
+    gives the panel the coverage profile beside the homology and length ones. The
+    rows are the window's population, every protein its placement places: a run that
+    crosses a retrieval axis drops the proteins with no aligned donor from its cells,
+    and its profiles keep them, so every arm's profiles pool the same proteins.
     """
     columns = VARIANT_COLUMNS[p.variant]
 
@@ -701,7 +704,15 @@ class StratifyEvaluationOperation(Operation):
             VARIANT_COLUMNS[p.variant],
         )
         written = self._write(setting_dir, cells, p, emit, len(rows), len(placed))
-        written["profiles"] = profiles(placed_rows, p)
+        # The profiles pool the window's population: every protein its placement places,
+        # also those a crossed retrieval axis left out of the cells for want of a donor.
+        everyone = placed_rows
+        if NEIGHBOURHOOD_AXES & set(p.axes):
+            window = _strata_for_rows(
+                rows, category=category, placement=work.placement, neighbourhoods={}, axes=()
+            )
+            everyone = [{**rows[i], "_stratum": st} for i, st in window.items()]
+        written["profiles"] = profiles(everyone, p)
         if work.store is not None and p.evaluation_result_id:
             key = eval_artifact_key(
                 uuid.UUID(p.evaluation_result_id), f"{setting}/strata.parquet"

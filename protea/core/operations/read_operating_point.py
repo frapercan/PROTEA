@@ -424,6 +424,32 @@ def _refuse_a_late_declaration(
         )
 
 
+def _refuse_an_axis_not_read(store: Any, row: EvaluationOperatingPoint, p: Any) -> None:
+    """A reading holds the strata it was read with; an axis it did not cross is refused.
+
+    A result is read once per weights, so asking again with another stratum axis cannot add
+    it, and returning the first reading as if it answered would succeed without the strata
+    asked for. The axes a reading crossed are its parquet's stratum columns. A parquet with
+    no rows holds no stratum to tell them by, and the reading is returned as it is.
+    """
+    asked = [axis for axis in STRATUM_AXES if axis in p.axes]
+    if not asked:
+        return
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(io.BytesIO(store.get(row.strata_uri)))
+    if table.num_rows == 0:
+        return
+    held = [axis for axis in STRATUM_AXES if axis in table.column_names]
+    missing = [axis for axis in asked if axis not in held]
+    if missing:
+        raise OperatingPointRefused(
+            f"result {row.evaluation_result_id} was read at weights {row.declared_threshold_id} "
+            f"with the stratum axes {held}; a result is read once per weights, so {missing} "
+            "cannot be added to that reading"
+        )
+
+
 def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any]) -> str:
     """The row's description, derived from what was read."""
     read_cells = [cell for cell, block in cells.items() if block.get("read")]
@@ -432,8 +458,8 @@ def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any
         f"window {read.window.id}) read at the per-cell thresholds declared by "
         f"{declared.kind} weights {declared.weights_id}: {len(read_cells)} cell(s) read at "
         "their declared threshold, with f_micro_w, f_w, precision, recall, coverage and S in "
-        "both weightings, S's minimum and the oracle maximum, and every identity by length "
-        "stratum inside each cell."
+        "both weightings, S's minimum and the oracle maximum, and each cell's strata on the "
+        "axes read."
     )
 
 
@@ -462,9 +488,9 @@ class ReadOperatingPointOperation:
     description = (
         "Read one evaluation result at the per-cell thresholds a weights row declares: per "
         "cell f_micro_w, f_w, precision, recall, coverage and S in both weightings, S's "
-        "minimum and the oracle maximum; per identity by length stratum the same numbers at "
-        "the cell's threshold, with its size, small strata flagged; and the t0 category's "
-        "disagreement table."
+        "minimum and the oracle maximum; per stratum of the axes asked (identity and length "
+        "unless others are) the same numbers at the cell's threshold, with its size, small "
+        "strata flagged; and the t0 category's disagreement table."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -484,6 +510,7 @@ class ReadOperatingPointOperation:
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:
             _refuse_a_late_declaration(session, existing, p)
+            _refuse_an_axis_not_read(store, existing, p)
             emit("read_operating_point.already_read", None, {"id": str(existing.id)}, "info")
             return OperationResult(result=_declared(self._result(existing), p))
         with contextlib.ExitStack() as stack:

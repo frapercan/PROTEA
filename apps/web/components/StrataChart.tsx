@@ -153,6 +153,14 @@ function AspectGrid({
     HOMOLOGY_ORDER,
   );
   if (grid.rows.length === 0) return null;
+  if (grid.collapsed) {
+    return (
+      <p className="mb-3 text-[11px] text-slate-500" data-testid="strata-grid-collapsed">
+        {ASPECT_NAME[aspect]}: crossed on more axes than length and homology, so a square
+        would show one band as the whole. Read it in the table.
+      </p>
+    );
+  }
   return (
     <div className="mb-3">
       <h5 className="mb-1 text-[11px] font-semibold text-slate-700">

@@ -758,6 +758,13 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     }
     again = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     assert again["evaluation_operating_point_id"] == str(row.id)
+    # Read once per weights: a stratum axis the first reading did not cross is refused,
+    # not answered by returning the reading without it.
+    for axis in ("coverage", "homology"):
+        with pytest.raises(reads.OperatingPointRefused, match="cannot be added to that reading"):
+            ReadOperatingPointOperation().execute(
+                pg, {**payload, "axes": ["category", "aspect", axis]}, emit=lambda *a, **k: None
+            )
     assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 1
 
 

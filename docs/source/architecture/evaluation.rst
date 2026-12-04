@@ -365,9 +365,14 @@ of axes.
 The coverage band is crossed when a run asks for it: ``stratify_evaluation``
 and ``read_operating_point`` keep their default crossing (category, aspect,
 length and homology), so a reading made before the band existed reads the same
-cells. The window panel's profiles pool every protein along each placement axis
-whatever the run crossed, so the coverage profile is there beside the homology
-and length ones.
+cells. A result is read once per weights, so a reading asked again with a
+stratum axis its first reading did not cross is refused rather than returned
+without it. The window panel's profiles pool every protein along each placement
+axis whatever the run crossed, so the coverage profile is there beside the
+homology and length ones, and they pool the window's population: a run that
+crosses a retrieval axis leaves the proteins with no aligned donor out of its
+cells, and its profiles keep them, so every arm's profiles pool the same
+proteins.
 
 Data model
 ----------

@@ -44,7 +44,13 @@ import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { PANEL_ASPECTS, PANEL_CATEGORIES, getGraph } from "@/lib/graph";
 import { axisLabel } from "@/lib/strata";
-import { HOMOLOGY_MEANING, HOMOLOGY_ORDER, LENGTH_ORDER, sortBands } from "@/lib/strataView";
+import {
+  COVERAGE_ORDER,
+  HOMOLOGY_MEANING,
+  HOMOLOGY_ORDER,
+  LENGTH_ORDER,
+  sortBands,
+} from "@/lib/strataView";
 import { atStratum, bandsPresent } from "@/lib/stratumCompare";
 import {
   ARM_FIELDS,
@@ -547,6 +553,7 @@ function StratumView() {
   const panelAspect = params.get("aspect") ?? PANEL_ASPECTS[0];
   const length = params.get("length");
   const homology = params.get("homology");
+  const coverage = params.get("coverage");
   const armId = params.get("arm");
   const sortRaw = params.get("sort");
   const offsetRaw = params.get("offset");
@@ -630,15 +637,29 @@ function StratumView() {
     () => sortBands(bandsPresent(atStratum(panelRows, { length: length ?? undefined }), "homology"), HOMOLOGY_ORDER),
     [panelRows, length],
   );
+  // Offered only where an arm crossed the coverage band: an arm stratified without it
+  // has no such cell, and a chip that opened nothing would read as an empty band.
+  const coverages = useMemo(
+    () =>
+      sortBands(
+        bandsPresent(
+          atStratum(panelRows, { length: length ?? undefined, homology: homology ?? undefined }),
+          "coverage",
+        ),
+        COVERAGE_ORDER,
+      ),
+    [panelRows, length, homology],
+  );
   const arms = useMemo(
     () =>
       groupArms(
         atStratum(panelRows, {
           length: length ?? undefined,
           homology: homology ?? undefined,
+          coverage: coverage ?? undefined,
         }),
       ),
-    [panelRows, length, homology],
+    [panelRows, length, homology, coverage],
   );
 
   const chosen = arms.find((a) => a.evaluation_result_id === armId) ?? arms[0] ?? null;
@@ -655,6 +676,7 @@ function StratumView() {
       aspect: panelAspect,
       length,
       homology,
+      coverage,
       sort,
       limit: PAGE,
       offset,
@@ -668,7 +690,7 @@ function StratumView() {
         setDataError(e);
       })
       .finally(() => setBusy(false));
-  }, [chosen, setting, panelAspect, length, homology, sort, offset]);
+  }, [chosen, setting, panelAspect, length, homology, coverage, sort, offset]);
 
   const reload = useCallback(() => {
     setBusy(true);
@@ -691,6 +713,7 @@ function StratumView() {
     data.where.aspect === panelAspect &&
     (data.where.length ?? null) === (length ?? null) &&
     (data.where.homology ?? null) === (homology ?? null) &&
+    (data.where.coverage ?? null) === (coverage ?? null) &&
     data.offset === offset &&
     data.sort === sort;
 
@@ -760,6 +783,16 @@ function StratumView() {
           meaning={HOMOLOGY_MEANING}
           onPick={(v) => move({ homology: v })}
         />
+        {coverages.length > 0 || coverage ? (
+          <BandChips
+            label={t("axis.coverage")}
+            hint={t("axis.coverageHint")}
+            value={coverage}
+            options={coverages}
+            anyLabel={t("anyBand")}
+            onPick={(v) => move({ coverage: v })}
+          />
+        ) : null}
         {strata && strata.setting === setting && (
           <p className="pt-1 text-xs text-slate-500">
             {t("armsStratified", {
@@ -816,6 +849,7 @@ function StratumView() {
               {axisLabel("category", data.where.category)} · {data.where.aspect}
               {data.where.length ? ` · ${data.where.length}` : ""}
               {data.where.homology ? ` · ${data.where.homology}` : ""}
+              {data.where.coverage ? ` · ${data.where.coverage}` : ""}
             </span>
           </div>
 

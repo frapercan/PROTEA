@@ -12988,6 +12988,24 @@
               "description": "Stratum coordinate on the homology axis.",
               "title": "Homology"
             }
+          },
+          {
+            "description": "Stratum coordinate on the coverage axis.",
+            "in": "query",
+            "name": "coverage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Stratum coordinate on the coverage axis.",
+              "title": "Coverage"
+            }
           }
         ],
         "responses": {

@@ -50,6 +50,7 @@ type Props = {
   aspect: string;
   length?: string | null;
   homology?: string | null;
+  coverage?: string | null;
   locale: string;
 };
 
@@ -62,6 +63,7 @@ export function StratumMembers({
   aspect,
   length,
   homology,
+  coverage,
   locale,
 }: Props) {
   const [data, setData] = useState<Payload | null>(null);
@@ -77,6 +79,7 @@ export function StratumMembers({
     });
     if (length) q.set("length", length);
     if (homology) q.set("homology", homology);
+    if (coverage) q.set("coverage", coverage);
     // No reset here: the caller keys this component on the cell, so opening
     // a different one remounts it and the state starts empty. Clearing it
     // inside the effect would be a second, later source of truth for the
@@ -98,7 +101,7 @@ export function StratumMembers({
     return () => {
       live = false;
     };
-  }, [predictionSetId, evaluationSetId, category, aspect, length, homology]);
+  }, [predictionSetId, evaluationSetId, category, aspect, length, homology, coverage]);
 
   if (error) {
     return (

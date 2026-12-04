@@ -301,6 +301,9 @@ class _Coordinates:
     homology: str | None = Query(
         default=None, description="Stratum coordinate on the homology axis."
     )
+    coverage: str | None = Query(
+        default=None, description="Stratum coordinate on the coverage axis."
+    )
 
     def where(self) -> dict[str, str]:
         """Only the axes actually pinned; an unset axis is not a filter."""
@@ -311,6 +314,7 @@ class _Coordinates:
                 ("aspect", self.aspect),
                 ("length", self.length),
                 ("homology", self.homology),
+                ("coverage", self.coverage),
             )
             if value is not None
         }

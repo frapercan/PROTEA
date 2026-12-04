@@ -283,7 +283,9 @@
       "length": "comprimento",
       "lengthHint": "É uma propriedade da sequência, por isso uma proteína cai na mesma banda de comprimento sob qualquer braço.",
       "homology": "homologia",
-      "homologyHint": "Identidade com o dador mais próximo que não é a própria consulta. É uma propriedade da recuperação DESTE braço: a profundidade muda que dadores voltam, por isso a mesma proteína pode cair em bandas diferentes sob dois braços."
+      "homologyHint": "Identidade com a proteína mais próxima cuja função estava medida quando a janela abriu. É a colocação da janela, por isso uma proteína cai na mesma banda sob qualquer braço.",
+      "coverage": "cobertura",
+      "coverageHint": "Quanto da proteína o alinhamento com essa mesma proteína mais próxima cobre: uma região (<=50 %), parcial (50-80 %) ou comprimento completo (>80 %). Também é a colocação da janela."
     },
     "armsStratified": "{with} de {total} braços estratificados nesta categoria",
     "noArmsTitle": "Nenhum braço tem esta célula",

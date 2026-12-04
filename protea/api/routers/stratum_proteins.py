@@ -598,9 +598,9 @@ def _spot(
             None,
         )
     except ValueError:
-        # An identity or a coverage outside [0, 100] cannot be banded. Counted rather than
-        # clamped: clamping would put the protein in a band nobody measured it into. The
-        # placement's check constraint and MMseqs2's own range make it unreachable there.
+        # An identity or a coverage outside [0, 100], or the two disagreeing about a closest
+        # protein, cannot be banded: counted, not clamped into a band nobody measured. The
+        # placement's check constraint, MMseqs2's range and its reader make it unreachable.
         return None, "off_scale"
 
 

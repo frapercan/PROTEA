@@ -41,6 +41,7 @@ export type StratumRow = {
   aspect?: string;
   length?: string;
   homology?: string;
+  coverage?: string;
 };
 
 export type StratumCompare = {
@@ -106,7 +107,7 @@ export function spreadOf(rows: StratumRow[], minArms = 3): Spread | null {
  */
 export function atStratum(
   rows: StratumRow[],
-  where: Partial<Record<"category" | "aspect" | "length" | "homology", string>>,
+  where: Partial<Record<"category" | "aspect" | "length" | "homology" | "coverage", string>>,
 ): StratumRow[] {
   const pins = Object.entries(where).filter(([, v]) => v != null) as [
     keyof StratumRow,

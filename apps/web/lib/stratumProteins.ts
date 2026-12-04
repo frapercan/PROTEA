@@ -270,6 +270,7 @@ export function stratumHref(at: {
   aspect: string;
   length?: string | null;
   homology?: string | null;
+  coverage?: string | null;
   /** An evaluation result to open on, when the caller is already in one. */
   arm?: string | null;
 }): string {
@@ -280,6 +281,7 @@ export function stratumHref(at: {
   if (at.evaluationSetId) p.set("set", at.evaluationSetId);
   if (at.length) p.set("length", at.length);
   if (at.homology) p.set("homology", at.homology);
+  if (at.coverage) p.set("coverage", at.coverage);
   if (at.arm) p.set("arm", at.arm);
   return `${STRATUM_PATH}?${p.toString()}`;
 }
@@ -290,6 +292,7 @@ export type ProteinQuery = {
   aspect: string;
   length?: string | null;
   homology?: string | null;
+  coverage?: string | null;
   sort?: Sort;
   limit?: number;
   offset?: number;
@@ -299,6 +302,7 @@ function query(q: ProteinQuery): string {
   const p = new URLSearchParams({ setting: q.setting, aspect: q.aspect });
   if (q.length) p.set("length", q.length);
   if (q.homology) p.set("homology", q.homology);
+  if (q.coverage) p.set("coverage", q.coverage);
   if (q.sort) p.set("sort", q.sort);
   if (q.limit != null) p.set("limit", String(q.limit));
   if (q.offset) p.set("offset", String(q.offset));

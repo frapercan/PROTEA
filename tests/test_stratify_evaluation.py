@@ -429,6 +429,33 @@ class TestTheOperationEndToEnd:
         assert f["coverage"]["<=50"][:4] == [1, 3.0, 5.0, 6.0]
         assert "coverage" not in pd.read_parquet(root / "NK" / "strata.parquet").columns
 
+    def test_the_profiles_keep_the_proteins_a_retrieval_axis_drops(self, tmp_path) -> None:
+        """Q2 has no aligned donor, so a run crossing donor evidence leaves it out of the
+        cells; the profiles pool the window's population and keep it, as every arm's do."""
+        root = self._artifacts(
+            tmp_path,
+            [
+                _row("Q1", "molecular_function", tp=1.0, pred=2.0, n_gt=4.0),
+                _row("Q2", "molecular_function", tp=3.0, pred=5.0, n_gt=6.0),
+            ],
+        )
+        only_q1 = _FakeSession(
+            [{"acc": "Q1", "best_identity": 45.0, "evidence_code": "IDA",
+              "taxonomic_relation": "close", "nearest_any": 0.1,
+              "nearest_experimental": 0.1}],
+            [("Q1", 300, 45.0, "hit", 0.95), ("Q2", 300, 20.0, "hit", 0.42)],
+        )  # fmt: skip
+        out = StratifyEvaluationOperation().execute(
+            only_q1,
+            self._payload(root, axes=["aspect", "donor_evidence"], min_population=1),
+            emit=lambda *a, **k: None,
+        )
+        frame = pd.read_parquet(root / "NK" / "strata.parquet")
+        assert frame[["tp", "pred", "n_gt"]].values.tolist() == [[1.0, 2.0, 4.0]]
+        f = out.result["settings"]["NK"]["profiles"]["F"]
+        assert f["placed"][:4] == [2, 4.0, 7.0, 10.0]
+        assert f["coverage"]["<=50"][:4] == [1, 3.0, 5.0, 6.0]
+
     def test_a_run_that_crosses_coverage_writes_its_bands(self, tmp_path) -> None:
         root = self._artifacts(
             tmp_path, [_row("Q1", "molecular_function"), _row("Q2", "molecular_function")]
