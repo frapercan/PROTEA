@@ -286,7 +286,11 @@ def _own_block(
         "family": FAMILY,
         "training_record_sha256": file_sha256(folder / "own-encoder.json"),
         "corpus": encoder["corpus"],
-        **{k: encoder[k] for k in ("members", "uniref50", "homologous_pairs") if k in encoder},
+        **{
+            k: encoder[k]
+            for k in ("members", "uniref50", "homologous_pairs", "hard_negatives")
+            if k in encoder
+        },
         **{k: encoder[k] for k in ("initial_encoder", "plan", "jobs", "held_out_curve")},
         "lexicon": {
             "name": cut.name,

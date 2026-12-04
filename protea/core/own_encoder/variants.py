@@ -38,6 +38,12 @@ variants that follow keep the lexicon as the segmentation scaffold and add:
   step as negatives) between the summaries of two sequences a sequence search paired,
   drawn evenly over bands of identity. Sequence similarity only: no label, nothing later
   than the corpus's cut;
+- **hard negatives** (``hard_negatives``, ``protea.core.own_encoder.hard_negatives``): the
+  pairs of the bands from ``least_pair_identity`` on also draw sequences cut exactly like one
+  of their sides (the same theme sequence) that are not its homologues, mined beforehand, and
+  every such negative of the step joins the denominator of the pairs' InfoNCE. The step's
+  other pairs are easy negatives (other cuts); these are the ones the segments cannot tell
+  apart, so only the residues inside the segments can;
 - **the variants a fine-tune may start from** (``starts_from``): a summary variant starts
   from a trained ``segments-with-residues`` encoder, its new parts fresh, or from a trained
   summary variant of its own shape that it names, every weight loaded.
@@ -69,7 +75,9 @@ __all__ = [
     "SEGMENTS_WITH_RESIDUES_AND_SPREAD",
     "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY",
     "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS",
+    "SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_AND_HARD_NEGATIVES",
     "VARIANTS",
+    "HardNegatives",
     "HomologousPairs",
     "LearnedSummary",
     "Variant",
@@ -128,6 +136,21 @@ class HomologousPairs:
 
 
 @dataclass(frozen=True)
+class HardNegatives:
+    """Hard negatives in the pairs' contrastive loss (``protea.core.own_encoder.hard_negatives``).
+
+    A pair whose identity band starts at ``least_pair_identity`` or above draws up to
+    ``per_pair`` negatives from those mined for its two sides; every negative of the step
+    joins the denominator of every row of the pairs' InfoNCE, both ways, at the pairs' own
+    temperature and weight. A negative is mined below 0.3 identity, so a pair of 0.5 or more
+    is always the closer relative; a pair of a lower band is not, and draws none.
+    """
+
+    per_pair: int = 2
+    least_pair_identity: float = 0.5
+
+
+@dataclass(frozen=True)
 class Variant:
     """One declared way to train and read the segment encoder."""
 
@@ -142,6 +165,7 @@ class Variant:
     summary: LearnedSummary | None = None
     pairs: HomologousPairs | None = None
     starts_from: tuple[str, ...] = ()
+    hard_negatives: HardNegatives | None = None
 
     @property
     def least_segments(self) -> int:
@@ -164,15 +188,16 @@ class Variant:
     def declared(self) -> dict[str, Any]:
         """The variant as a training's plan states it, with the residue summary's shape.
 
-        The learned summary, the pairs and the starts are stated only by the variants that
-        have them, so the earlier variants' records stay as they were written.
+        The learned summary, the pairs, the starts and the hard negatives are stated only by
+        the variants that have them, so the earlier variants' records stay as they were
+        written.
         """
         block = {
             **asdict(self),
             "span_share": list(self.span_share),
             "momentum": list(self.momentum),
         }
-        for key in ("summary", "pairs", "starts_from"):
+        for key in ("summary", "pairs", "starts_from", "hard_negatives"):
             if not block[key]:
                 del block[key]
         if self.pairs is not None:
@@ -253,6 +278,21 @@ SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT = Varian
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS.name,
     ),
 )
+#: The summary-and-pairs variant with hard negatives in the pairs' loss (its pairs at the
+#: weight 0.25, as the variant it continues): a refinement that loads every weight of a
+#: trained summary-and-pairs encoder.
+SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_AND_HARD_NEGATIVES = Variant(
+    "segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives",
+    residues=True,
+    span_share=(0.3, 0.5),
+    span_probability=0.5,
+    momentum=(0.996, 0.999),
+    all_segments=True,
+    summary=LearnedSummary(),
+    pairs=HomologousPairs(),
+    starts_from=(SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS.name,),
+    hard_negatives=HardNegatives(),
+)
 VARIANTS = {
     v.name: v
     for v in (
@@ -262,6 +302,7 @@ VARIANTS = {
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY,
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS,
         SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_FULL_WEIGHT,
+        SEGMENTS_WITH_RESIDUES_LEARNED_SUMMARY_AND_HOMOLOGOUS_PAIRS_AND_HARD_NEGATIVES,
     )
 }
 

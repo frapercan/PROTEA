@@ -49,6 +49,7 @@ protea/core/marks.py
 protea/core/model_licences.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
+protea/core/own_encoder/hard_negatives.py
 protea/core/own_encoder/held_out.py
 protea/core/own_encoder/homologous_pairs.py
 protea/core/own_encoder/model.py

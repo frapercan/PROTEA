@@ -19,6 +19,12 @@ learned summary instead of the mean of its segment outputs:
   evenly over the identity bands (``protea.core.own_encoder.homologous_pairs``), both sides
   masked as the training's proteins are; the context side's summaries, scaled to unit
   length, give InfoNCE with the step's other pairs as negatives, both ways.
+- **The hard negatives** (a variant with ``hard_negatives``): after its pairs, the step draws
+  the eligible pairs' mined negatives (``protea.core.own_encoder.hard_negatives``), masked
+  alike; every one joins the denominator of every row, both ways, beside the other pairs
+  (as dense passage retrieval and supervised SimCSE add theirs), so the softmax itself weighs
+  each negative by how close it sits. The step also logs how many it drew and the mean gap,
+  in cosine, between a pair and its own negatives.
 - **The reading.** A bank vector is the target encoder's summary over all of a protein's
   segments, read in runs of at most 64 whose outputs are joined before the summary.
 - **The start.** A summary variant starts from a trained encoder of a variant it declares
@@ -56,6 +62,7 @@ __all__ = [
     "SummarizingSegmentEncoder",
     "SummaryPredictor",
     "build_summary_variant",
+    "contrast_with_hard_negatives",
     "draw_pairs",
     "encode_summaries",
     "held_out_summary_loss",
@@ -194,17 +201,55 @@ def summary_losses(model: Model, batch: Batch) -> tuple[torch.Tensor, torch.Tens
     return error[predicted].mean(), ((prediction - summary) ** 2).mean(-1), summaries.float()
 
 
+def contrast_with_hard_negatives(
+    summaries: torch.Tensor, owners: torch.Tensor, temperature: float
+) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    """InfoNCE of a step's pairs with its hard negatives in every row's denominator, both ways.
+
+    ``summaries`` are in slot order: the P first sides, the P second sides, then the hard
+    negatives, whose ``owners`` (one per row, -1 for a pair's side) name the pair each was
+    drawn for. A first side's row holds its cosine to every second side and to every hard
+    negative, over the temperature; a second side's row likewise toward the first sides. The
+    terms: the top-1 accuracy among the pairs alone (as the variant with pairs logs it, so the
+    two read alike), the hard negatives drawn, and the mean gap in cosine between a pair and
+    each of its own negatives (the pair's cosine less the negative's mean cosine to its two
+    sides).
+    """
+    count = int((owners < 0).sum()) // 2
+    unit = F.normalize(summaries, dim=-1)
+    first, second, negatives = unit[:count], unit[count : 2 * count], unit[2 * count :]
+    forward = torch.cat([first @ second.T, first @ negatives.T], dim=1) / temperature
+    backward = torch.cat([second @ first.T, second @ negatives.T], dim=1) / temperature
+    labels = torch.arange(count, device=unit.device)
+    loss = (F.cross_entropy(forward, labels) + F.cross_entropy(backward, labels)) / 2
+    own = owners[2 * count :]
+    with torch.no_grad():
+        pair = (first[own] * second[own]).sum(-1)
+        apart = ((first[own] + second[own]) * negatives).sum(-1) / 2
+        gap = (pair - apart).mean() if len(own) else torch.zeros((), device=unit.device)
+    terms = {
+        "pair_top1": (forward[:, :count].argmax(1) == labels).float().mean().detach(),
+        "hard_negatives": torch.tensor(float(len(own)), device=unit.device),
+        "hard_negative_gap": gap.detach(),
+    }
+    return loss, terms
+
+
 def pair_loss(
     model: Model, batches: tuple[dict[str, np.ndarray], ...], device: str, pairs: HomologousPairs
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """InfoNCE between the two sides of a step's pairs, both ways, and its top-1 accuracy.
+) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    """InfoNCE between the two sides of a step's pairs, both ways, and the terms it logs.
 
     Each micro-batch's rows carry their ``pair_slot``: the first sides are slots 0 to P-1,
     the second sides P to 2P-1. A side's summary is the context side's over its masked view.
+    Rows that also carry ``negative_of`` (a variant with hard negatives) add the step's hard
+    negatives, slots 2P on, to every row's denominator
+    (:func:`contrast_with_hard_negatives`); without them the loss and its top-1 accuracy are
+    the pairs' alone, as before.
     """
     from protea.core.own_encoder.steps import on_card
 
-    slots, summaries = [], []
+    slots, summaries, owners = [], [], []
     for arrays in batches:
         batch = on_card(arrays, device)
         padding = batch["padding"]
@@ -214,13 +259,18 @@ def pair_loss(
             context = encoder(batch, hidden, batch["residue_seen"])
             summaries.append(encoder.summarize(context, ~padding & ~hidden).float())
         slots.append(batch["pair_slot"])
-    ordered = torch.cat(summaries)[torch.argsort(torch.cat(slots))]
+        if "negative_of" in batch:
+            owners.append(batch["negative_of"])
+    order = torch.argsort(torch.cat(slots))
+    ordered = torch.cat(summaries)[order]
+    if owners:
+        return contrast_with_hard_negatives(ordered, torch.cat(owners)[order], pairs.temperature)
     count = ordered.shape[0] // 2
     unit = F.normalize(ordered, dim=-1)
     logits = unit[:count] @ unit[count:].T / pairs.temperature
     labels = torch.arange(count, device=logits.device)
     loss = (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
-    return loss, (logits.argmax(1) == labels).float().mean().detach()
+    return loss, {"pair_top1": (logits.argmax(1) == labels).float().mean().detach()}
 
 
 def _follow(model: Model, momentum: float) -> None:
@@ -279,9 +329,9 @@ def update_with_summary(
         "covariance_term": covariance.detach(),
     }
     if variant.pairs is not None and drawn.pairs:
-        contrast, top1 = pair_loss(model, drawn.pairs, device, variant.pairs)
+        contrast, pair_terms = pair_loss(model, drawn.pairs, device, variant.pairs)
         objective = objective + variant.pairs.weight * contrast
-        terms.update(pair_loss=contrast.detach(), pair_top1=top1)
+        terms.update(pair_loss=contrast.detach(), **pair_terms)
     objective.backward()
     torch.nn.utils.clip_grad_norm_(model.trained_parameters(), CLIP)
     optimizer.step()
@@ -309,7 +359,10 @@ def draw_pairs(
 
     The pairs are drawn evenly over the identity bands (``pair_set.draw``); every first
     side, then every second side, is drawn as a training protein is (its run of 64, its
-    hidden segments and spans). The sides are grouped by length within ``budget`` tokens.
+    hidden segments and spans). A variant with hard negatives then draws the eligible pairs'
+    negatives (``pair_set.negatives``), alike, after the sides, so the sides are those of the
+    same step without them; their rows carry ``negative_of``, the owning pair's place (-1 for
+    a side). The rows are grouped by length within ``budget`` tokens.
     """
     assert variant.pairs is not None
     chosen = pair_set.draw(rng, variant.pairs.per_step)
@@ -319,6 +372,14 @@ def draw_pairs(
             corpus = pair_set.corpora[int(corpus_id)]
             segments, codes = corpus.segments(int(protein)), corpus.residues_of(int(protein))
             items.append(residues.residue_item(segments, codes, rng, variant))
+    owners: np.ndarray | None = None
+    if variant.hard_negatives is not None and pair_set.negatives is not None:
+        rows, drawn_for = pair_set.negatives.draw(rng, chosen, variant.hard_negatives.per_pair)
+        for corpus_id, protein in rows:
+            corpus = pair_set.corpora[int(corpus_id)]
+            segments, codes = corpus.segments(int(protein)), corpus.residues_of(int(protein))
+            items.append(residues.residue_item(segments, codes, rng, variant))
+        owners = np.concatenate([np.full(2 * len(chosen), -1, dtype=np.int64), drawn_for])
     groups: list[list[int]] = []
     current: list[int] = []
     for slot in np.argsort([len(item["order"]) for item in items], kind="stable"):
@@ -331,6 +392,8 @@ def draw_pairs(
     for group in groups:
         arrays = residues.collate_residue_arrays([items[slot] for slot in group])
         arrays["pair_slot"] = np.asarray(group, dtype=np.int64)
+        if owners is not None:
+            arrays["negative_of"] = owners[group]
         out.append(arrays)
     return tuple(out)
 

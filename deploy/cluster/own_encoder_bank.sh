@@ -22,15 +22,19 @@
 # segments-with-residues-learned-summary-and-homologous-pairs, fine-tuned from a
 # segments-with-residues encoder, and
 # segments-with-residues-learned-summary-and-homologous-pairs-full-weight, which may also
-# continue a summary-and-pairs encoder); a variant that reads the residues inside each segment
+# continue a summary-and-pairs encoder, and
+# segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives, which continues
+# one); a variant that reads the residues inside each segment
 # reads them from the sequences.parquet of the population the cut was made over, and a
-# bank's vectors from BANK_DIR's. PAIRS_FILE (the variant with homologous pairs only) is the
+# bank's vectors from BANK_DIR's. PAIRS_FILE (the variants with homologous pairs only) is the
 # pairs parquet python -m protea.core.own_encoder.homologous_pairs prepared, and
 # PAIR_BANK_DIR (none: no such folder) a second population whose LEXICON cut holds the pair
-# sequences the corpus does not.
+# sequences the corpus does not. HARD_NEGATIVES_FILE (the variant with hard negatives only) is
+# the parquet python -m protea.core.own_encoder.hard_negative_mining mined for PAIRS_FILE, its record
+# beside it.
 #
 #   train   CORPUS PLAN_STEPS WALL_MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT
-#           [PAIRS_FILE [PAIR_BANK_DIR]]]]]
+#           [PAIRS_FILE [PAIR_BANK_DIR [HARD_NEGATIVES_FILE]]]]]]
 #           trains the encoder in ENCODER_DIR: a plan of PLAN_STEPS steps (the learning
 #           rate and the target's momentum are functions of the step), declared by the
 #           first job and kept by every job that resumes it, this job stopping after
@@ -41,7 +45,7 @@
 #           own-encoder.json, each whole. One job at a time: a second one on ENCODER_DIR is
 #           refused (exit 2) while the first holds ENCODER_DIR/training.lock.
 #   sample  CORPUS PLAN_STEPS MINUTES [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT
-#           [PAIRS_FILE [PAIR_BANK_DIR]]]]]
+#           [PAIRS_FILE [PAIR_BANK_DIR [HARD_NEGATIVES_FILE]]]]]]
 #           the measured first job: the first MINUTES of a PLAN_STEPS plan on the same
 #           data in ENCODER_DIR/sample-<run>, the held-out loss every minute, the rate
 #           (progress.steps_per_minute, from which the training's PLAN_STEPS is chosen),
@@ -99,7 +103,7 @@ vectors() { "$PY" -m protea.core.own_encoder.vectors "$@"; }
 # measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
 source "$CODE/deploy/cluster/manifest_status.sh"
 # The corpus and the start of a training mode, as the training's arguments.
-corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT [PAIRS [PAIR_BANK]]]]]
+corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT [PAIRS [PAIR_BANK [HARD]]]]]]
   if [ "$1" = uniref50 ]; then
     FROM=(--corpus uniref50)
   else
@@ -123,6 +127,10 @@ corpus_of() {  # CORPUS [INITIAL_ENCODER_DIR [PARENT_BANK_DIR [VARIANT [PAIRS [P
   if [ -n "${6:-}" ] && [ "$6" != none ]; then
     FROM+=(--pair-bank "$6")
   fi
+  if [ -n "${7:-}" ] && [ "$7" != none ]; then
+    [ -s "$7" ] || { log "MISSING the hard negatives $7"; exit 1; }
+    FROM+=(--hard-negatives "$7")
+  fi
 }
 # The training saves its state and stops at a SIGTERM; the script waits for it and logs.
 trap 'log "SIGTERM: the job saves its state and stops"' TERM
@@ -131,7 +139,7 @@ log "start $MODE, lexicon $LEX, encoder $ENC, code $REV on $(hostname)"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null || true
 t=$(date +%s)
 case "$MODE" in
-  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" ;;
+  train|sample) corpus_of "${1:?corpus}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" "${9:-}" ;;
 esac
 set +e
 case "$MODE" in

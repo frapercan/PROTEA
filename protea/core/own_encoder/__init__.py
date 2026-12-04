@@ -166,6 +166,12 @@ def configuration(encoder_sha256: str, training: dict[str, Any]) -> dict[str, An
                     if variant.get("pairs")
                     else ""
                 )
+                + (
+                    ", with hard negatives (sequences cut into the same themes as a side of a "
+                    "pair that are not its homologues) in that loss"
+                    if variant.get("hard_negatives")
+                    else ""
+                )
             )
         read = (
             f"Variant {variant['name']}: each segment's token adds a summary of the segment's "
