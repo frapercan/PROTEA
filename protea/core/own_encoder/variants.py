@@ -40,10 +40,10 @@ variants that follow keep the lexicon as the segmentation scaffold and add:
   than the corpus's cut;
 - **hard negatives** (``hard_negatives``, ``protea.core.own_encoder.hard_negatives``): the
   pairs of the bands from ``least_pair_identity`` on also draw sequences cut exactly like one
-  of their sides (the same theme sequence) that are not its homologues, mined beforehand, and
-  every such negative of the step joins the denominator of the pairs' InfoNCE. The step's
-  other pairs are easy negatives (other cuts); these are the ones the segments cannot tell
-  apart, so only the residues inside the segments can;
+  of their sides (the same theme sequence) that are homologues of neither side, mined
+  beforehand, and every such negative of the step joins the denominator of the pairs'
+  InfoNCE. The step's other pairs are easy negatives (other cuts); these are the ones the
+  segments cannot tell apart, so only the residues inside the segments can;
 - **the variants a fine-tune may start from** (``starts_from``): a summary variant starts
   from a trained ``segments-with-residues`` encoder, its new parts fresh, or from a trained
   summary variant of its own shape that it names, every weight loaded.
@@ -140,10 +140,12 @@ class HardNegatives:
     """Hard negatives in the pairs' contrastive loss (``protea.core.own_encoder.hard_negatives``).
 
     A pair whose identity band starts at ``least_pair_identity`` or above draws up to
-    ``per_pair`` negatives from those mined for its two sides; every negative of the step
-    joins the denominator of every row of the pairs' InfoNCE, both ways, at the pairs' own
-    temperature and weight. A negative is mined below 0.3 identity, so a pair of 0.5 or more
-    is always the closer relative; a pair of a lower band is not, and draws none.
+    ``per_pair`` negatives from those mined for its two sides, each mined against both; every
+    negative of the step joins the denominator of every row of the pairs' InfoNCE, both ways,
+    at the pairs' own temperature and weight. A pair of a lower band draws none. The band is
+    on the pair search's local identity (MMseqs2's ``fident``) and the negatives' ceiling, 0.3,
+    on the platform's global identity (``compute_nw``) to each side: two different measures,
+    so a pair of a band from 0.5 is not always above 0.3 in global identity.
     """
 
     per_pair: int = 2

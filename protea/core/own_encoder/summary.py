@@ -20,11 +20,13 @@ learned summary instead of the mean of its segment outputs:
   masked as the training's proteins are; the context side's summaries, scaled to unit
   length, give InfoNCE with the step's other pairs as negatives, both ways.
 - **The hard negatives** (a variant with ``hard_negatives``): after its pairs, the step draws
-  the eligible pairs' mined negatives (``protea.core.own_encoder.hard_negatives``), masked
-  alike; every one joins the denominator of every row, both ways, beside the other pairs
-  (as dense passage retrieval and supervised SimCSE add theirs), so the softmax itself weighs
-  each negative by how close it sits. The step also logs how many it drew and the mean gap,
-  in cosine, between a pair and its own negatives.
+  the mined negatives of each pair of the eligible bands
+  (``protea.core.own_encoder.hard_negatives``), masked alike; every one joins the denominator
+  of every row, both ways, beside the other pairs (as dense passage retrieval and supervised
+  SimCSE add theirs), so the softmax itself weighs each negative by how close it sits. Each
+  was mined against both sides of the pair it is drawn for; to the step's other pairs it is
+  one more negative of the batch, unchecked, as the other pairs are. The step also logs how
+  many it drew and the mean gap, in cosine, between a pair and its own negatives.
 - **The reading.** A bank vector is the target encoder's summary over all of a protein's
   segments, read in runs of at most 64 whose outputs are joined before the summary.
 - **The start.** A summary variant starts from a trained encoder of a variant it declares

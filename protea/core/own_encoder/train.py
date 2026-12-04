@@ -443,8 +443,9 @@ def _loop(
 def _settings_refused(run: TrainRun) -> None:
     """Refuse the settings that need nothing read to be refused.
 
-    A plan without a step, a negative count, a profile outside a measured job, and a
-    parent's cut for a corpus that is not a UniRef50 sample.
+    A plan without a step, a negative count, a profile outside a measured job, a parent's cut for
+    a corpus that is not a UniRef50 sample, pairs or hard negatives that do not match the variant,
+    and a variant with hard negatives given no trained encoder to continue.
     """
     if run.plan_steps < 1 or run.draw_workers < 0 or run.profile_steps < 0:
         raise CorpusRefused("the plan needs a step or more, and no count may be negative")
@@ -458,6 +459,10 @@ def _settings_refused(run: TrainRun) -> None:
     if (run.hard_negatives is None) != (variant.hard_negatives is None):
         raise CorpusRefused(
             "hard negatives are read by a variant with hard negatives, which needs them"
+        )
+    if variant.hard_negatives is not None and run.initial_encoder is None:
+        raise CorpusRefused(
+            f"{variant.name} continues a trained encoder: give it one (--initial-encoder)"
         )
 
 
@@ -706,9 +711,11 @@ def train_pass(run: TrainRun, say: Any = print) -> dict[str, Any]:
     cut = checked_lexicon_cut(run.parent_bank or run.bank, run.lexicon)
     population, held_md5s, members = _declared(run, cut)
     population |= homologous_pairs.declared(run.pairs)
-    pairs_sha256 = population.get("homologous_pairs", {}).get("sha256")
-    population |= hard_negatives.declared(run.hard_negatives, pairs_sha256)
     variant = run.declared_variant
+    if variant.hard_negatives is not None:
+        pairs_sha256 = population["homologous_pairs"]["sha256"]
+        settings = (pairs_sha256, cut.lexicon_sha256, variant.hard_negatives.least_pair_identity)
+        population |= hard_negatives.declared(run.hard_negatives, *settings)
     model = residues.build_variant(run.seed, variant) if variant.residues else build(run.seed)
     model = model.to(run.device)
     start = pretrained_start(run, model, cut.lexicon_sha256)

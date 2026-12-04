@@ -168,7 +168,7 @@ def configuration(encoder_sha256: str, training: dict[str, Any]) -> dict[str, An
                 )
                 + (
                     ", with hard negatives (sequences cut into the same themes as a side of a "
-                    "pair that are not its homologues) in that loss"
+                    "pair that are homologues of neither side) in that loss"
                     if variant.get("hard_negatives")
                     else ""
                 )
