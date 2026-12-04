@@ -173,8 +173,9 @@ _LEXICON_VARIANTS = (
 
 #: Per rung, per variant (a reading) or role (a comparison), the labels it takes.
 #: A comparator's reading carries its comparison's label, and a choice's candidate
-#: readings carry the labels its pick lists. Rungs 11b and 12c, designed and not built,
-#: list nothing: the model records no reading or comparison of theirs yet, so every
+#: readings carry the labels its pick lists. Rungs 11b and 12c (copy_refine_generate_reader
+#: and annotation_world_model), designed and not built, list nothing: the semantic model
+#: records no variant, role or label of the ladder declaration for either yet, so every
 #: declaration on them is refused until the pull request that builds each method names
 #: what it declares.
 LABELS: Mapping[str, Mapping[str, LabelRule]] = {
