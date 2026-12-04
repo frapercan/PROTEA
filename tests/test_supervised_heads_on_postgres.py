@@ -19,7 +19,8 @@ configuration and its loaded bank):
   not loaded and vectors that do not reproduce the check, registering nothing;
 - ``apply_supervised_head`` scores the window's targets by the cross-fitting rule (T1, a
   member, by the fold model that excluded it; T2 by the full model; T3, without a vector,
-  not at all), once, and refuses another space and weights of another kind;
+  not at all), once, and refuses another space, weights of another kind and a second head
+  of one kind at the cut, whose method would take the first one's name;
 - one head's bundle, exported from its set and built, runs through the image's predict
   verb in-process and writes the native set's rows.
 """
@@ -32,6 +33,7 @@ import json
 import shutil
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from protea.core import method_write
 from protea.core.calibration.folds import fold_assignment, instance_photos
+from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows
@@ -473,6 +476,22 @@ def test_the_apply_refuses_another_space_and_other_weights(
     pg.rollback()
     with pytest.raises(SupervisedHeadRefused, match="is not a weights row of kind"):
         _apply(pg, world, str(uuid.uuid4()))
+
+
+@pytest.mark.integration
+def test_a_second_head_of_one_kind_at_a_cut_is_refused_the_ladders_method_name(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    # Another head of the same kind, applied first at the cut, holds the method's name.
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+    spec = apply.method_spec(pg.get(ModelWeights, uuid.UUID(weights)), world.photo)
+    other = Pin(apply.HEAD_ROLE, "1" * 64, (f"model_weights:{uuid.uuid4()}",))
+    kept = tuple(pin for pin in spec.pins if pin.role != apply.HEAD_ROLE)
+    method_write.ensure_method(pg, replace(spec, pins=(other, *kept)))
+    pg.commit()
+    with pytest.raises(SupervisedHeadRefused, match="is already another head's"):
+        _apply(pg, world, weights)
 
 
 # The image -------------------------------------------------------------------------------
