@@ -444,3 +444,81 @@ participation ratio, mean unit vector norm and repeated share in `metrics.jsonl`
     sbatch -p gpu_partition --gres=gpu:1 --constraint=a100 -c 16 --mem=64G -t 00:30:00 \
       own_encoder_bank.sh PY CODE SAMPLE lexico-93k OUT REV sample uniref50 PLAN_STEPS 10 \
       none none segments-with-residues
+
+## 14. Hard negatives for the homologous pairs (one B200)
+
+The variant `segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives`
+continues a complete `segments-with-residues-learned-summary-and-homologous-pairs` encoder,
+every weight loaded, with the same plan, and adds to the pairs' contrastive loss the hard
+negatives mined for its pairs file: for each side of a pair of 0.5 identity or more, up to
+four sequences cut into exactly its theme sequence that no known search joins to it and that
+the platform's global alignment puts below 0.3 identity. Each step's eligible pairs draw up
+to two of their sides' negatives, about 117 a step on the photos' members.
+
+The negatives are mined where the platform runs, since the aligner (parasail) is not on the
+compute nodes; the run below took 306 s on six processes of the desktop (5.1 GB at its peak)
+and wrote the parquet and its record (rule, inputs' sha256, counts) side by side:
+
+```bash
+python -m protea.core.own_encoder.hard_negative_mining \
+  --pairs pairs-photo-211-members-and-uniref50-10000.parquet \
+  --bank PHOTOS_BANK --lexicon lexico-93k --members photo-211-members.md5 \
+  --homologs HOMOLOGY_TABLE_211/hits.parquet --workers 6 \
+  --out hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet
+```
+
+Then both files go beside the pairs file on the cluster (a training refuses the parquet
+without its record, and a record mined for another pairs file):
+
+```bash
+rsync -a hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet \
+  hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.json \
+  picasso:/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/homolog-pairs/
+```
+
+With the values of the first section, the start (`START`, the complete summary-and-pairs
+encoder's folder), the pairs, their pair bank (the photos' bank, as the start had) and the
+negatives:
+
+```bash
+START=$OWN/segments-with-residues-learned-summary-and-homologous-pairs-from-longer-segments-with-residues-138000-21500
+PAIRS=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/homolog-pairs/pairs-photo-211-members-and-uniref50-10000.parquet
+HARD=${PAIRS%/*}/hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet
+VARIANT=segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives
+OUT=$OWN/$VARIANT-from-${START##*/}
+```
+
+The pilot, ten minutes of the start's plan of 21,500 steps (section 7 reads its record):
+
+```bash
+sbatch $GPU -c 16 --mem=64G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
+  lexico-93k $OUT $REV sample uniref50 21500 10 $START none $VARIANT $PAIRS $BANK $HARD
+```
+
+The training, one job: `PLAN_STEPS` is 21,500, the start's plan, or fewer when the
+pilot's `progress.steps_per_minute` times 95 is below it (that product rounded down to a
+hundred), so that the plan ends inside the job's 100 minutes. The start's own plan took
+5,174 s of steps on an A100 (249.3 steps a minute), its load 219 s, and its host peak was
+29.5 GB.
+
+```bash
+$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print("PLAN_STEPS", min(21500, int(95 * r["progress"]["steps_per_minute"]) // 100 * 100))' \
+  $OUT/sample-<run>/own-encoder.json
+sbatch $GPU -c 16 --mem=64G -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
+  lexico-93k $OUT $REV train uniref50 PLAN_STEPS 100 $START none $VARIANT $PAIRS $BANK $HARD
+```
+
+The record's `hard_negatives` block names the file, its sha256, its mining record and what
+was read (`usable`, `anchors_with_a_usable_negative`, `eligible_pairs_with_a_negative`,
+`negatives_not_found`); `metrics.jsonl` gives each step's `hard_negatives` and
+`hard_negative_gap` beside `pair_top1`, the top-1 among the pairs alone, as the start's.
+A control that separates the negatives from the extra steps is the same two commands
+without `$HARD`, after `VARIANT=segments-with-residues-learned-summary-and-homologous-pairs`
+and the `OUT=` line again (the variant may continue an encoder of its own). Then
+the vectors, one job (the start's 157 shards took 197 s on an A100 at a 1.8 GB peak), and
+sections 10 and 11 with `ENC=$OUT`:
+
+```bash
+sbatch $GPU -c 8 --mem=24G -t 00:20:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \
+  lexico-93k $OUT $REV vectors SHA 0 156
+```

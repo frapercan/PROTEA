@@ -28,7 +28,13 @@ import torch.nn.functional as F
 from protea.core import own_encoder
 from protea.core.embedding_bank.build import prepare_pass
 from protea.core.file_stage import file_sha256
-from protea.core.own_encoder import hard_negative_mining, hard_negatives, homologous_pairs, summary, train
+from protea.core.own_encoder import (
+    hard_negative_mining,
+    hard_negatives,
+    homologous_pairs,
+    summary,
+    train,
+)
 from protea.core.own_encoder.corpus import CorpusRefused
 from protea.core.own_encoder.hard_negative_mining import MiningRule, MiningRun
 from protea.core.own_encoder.variants import (
