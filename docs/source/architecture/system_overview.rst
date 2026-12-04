@@ -164,7 +164,9 @@ Services and data stores
         - ``predict_go_terms`` coordinator (serialised; fans out KNN batches)
       * - ``protea.predictions.batch``
         - OperationConsumer
-        - ``predict_go_terms_batch``: KNN search + GO transfer (ephemeral, no DB Job row)
+        - ``predict_go_terms_batch``: KNN search + GO transfer (ephemeral, no DB Job row);
+          ``export_segment_encoder_inputs``: a nearest-neighbour arm's bundle inputs, the
+          reference that batch reads, read for ``export_bundle_inputs`` and closing its job
       * - ``protea.predictions.write``
         - OperationConsumer
         - ``store_predictions``: bulk GOPrediction insert (ephemeral, no DB Job row)

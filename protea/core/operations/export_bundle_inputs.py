@@ -37,7 +37,8 @@ each input by its path, key, sha256 and references.
   set's queries, the window's targets and the photo's truth and superset members) from
   ``sequence_embedding``, the held targets' denials (``protea.core.denials``), and the
   search and its reading from the two sets' receipts. A set whose search or reading this
-  revision does not read (another depth, arithmetic or exclusion) is refused.
+  revision does not read (another depth, arithmetic or exclusion) is refused. They are read
+  where the search's batch runs (below).
 - **The own-annotation ranker (rung 9)**, given its fit (``model_weights_id``): the set
   is the own annotations set of the window the ranker is applied to, whose rows are the
   candidates. The bundle holds the fit's full model (as the store holds it), how the
@@ -74,6 +75,12 @@ It reads labels at t0 and nothing later, and writes no prediction set. A job on
 are stored under ``bundle-inputs/<native method>/<window>/<sha256>/<file>``; the
 contract is :doc:`/architecture/method-interface`. Event:
 ``export_bundle_inputs.done``.
+
+A NEAREST-NEIGHBOUR ARM'S INPUTS ARE READ ON THE BATCH'S QUEUE. The job checks the set and
+its reading, then waits (deferred, one stage counted) for its stage
+:mod:`protea.core.operations.export_segment_encoder_inputs` on ``protea.predictions.batch``,
+which reads every donor's rows and vectors in that queue's worker and closes the job with
+the export's result.
 
 .. rubric:: Payload fields
 
@@ -112,7 +119,7 @@ from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.core import denials, earlier_names
+from protea.core import denials, earlier_names, queues
 from protea.core._cut_state import window_state
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.count_map import inputs as units_of
@@ -570,6 +577,23 @@ def held_denials(
     return [(a, g, str(aspect_of[g])) for a, g in denied if g in aspect_of]
 
 
+def checked_reading(
+    session: Session, pset: PredictionSet, window: EvaluationSet, config: EmbeddingConfig
+) -> tuple[segment_encoder.Retrieval, CutPhoto]:
+    """A nearest-neighbour arm's search and reading, and its window's photo, checked before any
+    row is read: a reading the image does not take (:func:`retrieval_of`), or a set that
+    transfers from another corpus than the photo's, is refused."""
+    candidates = session.get(PredictionSet, uuid.UUID(str(pset.meta["scored_from"])))
+    assert candidates is not None
+    retrieval = retrieval_of(pset, candidates, config)
+    photo = own.resolve(session, str(window.id))[1]
+    if photo.annotation_set_id != pset.annotation_set_id:
+        raise BundleRefused(
+            f"prediction set {pset.id} transfers from another corpus than the window's photo"
+        )
+    return retrieval, photo
+
+
 def segment_encoder_inputs(
     session: Session,
     store: Any,
@@ -581,14 +605,7 @@ def segment_encoder_inputs(
     """Rung 12b: the donors' admitted rows and vectors, the held targets' vectors and
     denials, and the search and its reading, read as the native arm read them."""
     config, declared = arm
-    candidates = session.get(PredictionSet, uuid.UUID(str(pset.meta["scored_from"])))
-    assert candidates is not None
-    retrieval = retrieval_of(pset, candidates, config)
-    photo = own.resolve(session, str(window.id))[1]
-    if photo.annotation_set_id != pset.annotation_set_id:
-        raise BundleRefused(
-            f"prediction set {pset.id} transfers from another corpus than the window's photo"
-        )
+    retrieval, photo = checked_reading(session, pset, window, config)
     md5_of, rows = admitted_donor_rows(session, pset, photo)
     held = held_targets(session, pset, window, photo)
     vectors = embedded(session, config.id, set(md5_of.values()) | set(held.values()))
@@ -603,6 +620,13 @@ def segment_encoder_inputs(
     refs.append(f"embedding_config:{config.id}")
     native = f"{declared.reproduces}-{photo.cut_release}"
     return [stored(store, pset, window, written[n], refs, native) for n in segment_encoder.FILES]
+
+
+#: The stage that reads a nearest-neighbour arm's inputs
+#: (:mod:`protea.core.operations.export_segment_encoder_inputs`), and the queue it runs on:
+#: the nearest-neighbour batch's, whose work is reading that reference whole.
+SEGMENT_ENCODER_STAGE = "export_segment_encoder_inputs"
+_BATCH_QUEUE = queues.PREDICTIONS_BATCH
 
 
 class ExportBundleInputsOperation:
@@ -627,7 +651,7 @@ class ExportBundleInputsOperation:
             return self._ranker(session, p, emit)
         found = session.get(PredictionSet, uuid.UUID(p.prediction_set_id))
         if found is not None and found.method_id is None:
-            return self._configuration_arm(session, found, p.evaluation_set_id, emit)
+            return self._configuration_arm(session, found, p.evaluation_set_id, payload)
         pset, method, window, declared = native_set(session, p.prediction_set_id)
         paths = [i.path for i in declared.inputs]
         store = artifact_store()
@@ -661,34 +685,32 @@ class ExportBundleInputsOperation:
 
     @staticmethod
     def _configuration_arm(
-        session: Session, pset: PredictionSet, named: str | None, emit: EmitFn
+        session: Session, pset: PredictionSet, named: str | None, payload: Mapping[str, Any]
     ) -> OperationResult:
-        """A nearest-neighbour arm's set, which names an embedding configuration and no method."""
+        """A nearest-neighbour arm's set, which names an embedding configuration and no method:
+        checked here before any row is read, then read by its stage on the batch's queue,
+        which closes this job with the export's result (the module docstring)."""
         window, config, declared = configuration_set(session, pset, named)
-        store = artifact_store()
-        with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
-            inputs = segment_encoder_inputs(
-                session, store, pset, window, (config, declared), Path(scratch)
+        checked_reading(session, pset, window, config)
+        if not payload.get("_job_id"):
+            raise BundleRefused(
+                f"prediction set {pset.id} is read by {SEGMENT_ENCODER_STAGE} on {_BATCH_QUEUE}, "
+                "which closes the job that asked for it: run the export as a job"
             )
-        photo = own.resolve(session, str(window.id))[1]
-        result = {
-            "native_method": f"{declared.reproduces}-{photo.cut_release}",
-            "prediction_set_id": str(pset.id),
-            "payload": {
-                "method_code": declared.code,
-                "evaluation_set_id": str(window.id),
-                "recipe": {
-                    "configuration": config.model_name,
-                    "embedding_config_id": str(config.id),
-                    "donor_policy": dict((pset.meta or {}).get("donor_policy") or {}),
-                    "scoring": dict((pset.meta or {}).get("scoring") or {}),
-                    "limit_per_entry": pset.limit_per_entry,
-                },
-                "inputs": inputs,
-            },
+        job_id = str(uuid.UUID(str(payload["_job_id"])))
+        read = {"prediction_set_id": str(pset.id), "evaluation_set_id": str(window.id)}
+        message = {
+            "operation": SEGMENT_ENCODER_STAGE,
+            "job_id": job_id,
+            "payload": {**read, "parent_job_id": job_id},
         }
-        emit("export_bundle_inputs.done", declared.code, result, "info")
-        return OperationResult(result=result)
+        return OperationResult(
+            result={**read, "method_code": declared.code, "stage": SEGMENT_ENCODER_STAGE},
+            progress_current=0,
+            progress_total=1,
+            deferred=True,
+            publish_operations=[(_BATCH_QUEUE, message)],
+        )
 
     @staticmethod
     def _ranker(session: Session, p: ExportBundleInputsPayload, emit: EmitFn) -> OperationResult:

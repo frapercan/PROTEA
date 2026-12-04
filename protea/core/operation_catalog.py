@@ -108,6 +108,9 @@ from protea.core.operations.export_minijobs import (
 from protea.core.operations.export_research_dataset import (
     ExportResearchDatasetOperation,
 )
+from protea.core.operations.export_segment_encoder_inputs import (
+    ExportSegmentEncoderInputsOperation,
+)
 from protea.core.operations.export_transitions_dataset import (
     ExportTransitionsDatasetOperation,
 )
@@ -615,10 +618,27 @@ _METHOD: tuple[_Row, ...] = (
         replace(_METHOD_JOB, queue=queues.TRAINING, implements=("method",)),
     ),
     # A native set's inputs for its image-run method's bundle, read at the window's t0 by
-    # the native operation's own functions (rungs 0, 1, 2a and 2b).
+    # the native operation's own functions (rungs 0, 1, 2a and 2b). A nearest-neighbour
+    # arm's (rung 12b) are the whole reference of its search, so its stage reads them on
+    # the batch's queue, in that queue's worker, and closes the export's job.
     (
         ExportBundleInputsOperation,
-        replace(_METHOD_JOB, queue=queues.TRAINING, implements=("method",)),
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            publishes_to=(queues.PREDICTIONS_BATCH,),
+            implements=("method",),
+        ),
+    ),
+    (
+        ExportSegmentEncoderInputsOperation,
+        replace(
+            _METHOD_JOB,
+            kind="message_stage",
+            queue=queues.PREDICTIONS_BATCH,
+            family="world-model",
+            implements=("method", "segment_encoder"),
+        ),
     ),
     (
         RunMethodOperation,

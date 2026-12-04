@@ -1,13 +1,16 @@
 """Shared helper for child operations that report progress to a parent job.
 
-Used by ``store_embeddings`` and ``store_predictions``: each child
-batch increments the parent's ``progress_current`` and, if it was
-the last batch, transitions the parent from RUNNING to SUCCEEDED.
+Used by ``store_embeddings``, ``store_predictions`` and
+``export_segment_encoder_inputs``: each child batch increments the parent's
+``progress_current`` and, if it was the last batch, transitions the parent
+from RUNNING to SUCCEEDED.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
@@ -98,6 +101,7 @@ def update_parent_progress(
     emit: EmitFn,
     *,
     event_name: str,
+    result: Mapping[str, Any] | None = None,
 ) -> None:
     """Atomically increment parent progress; mark SUCCEEDED if last batch.
 
@@ -110,6 +114,10 @@ def update_parent_progress(
     ``"store_predictions.parent_succeeded"``. The DB-level event row is
     always written as ``job.succeeded`` so downstream consumers see a
     uniform name regardless of which child closed the parent.
+
+    ``result``, when the last child computes the parent's result, goes on the
+    ``job.succeeded`` row under ``result``, where a job closed by its own run
+    carries its own (``export_segment_encoder_inputs``).
     """
     row = session.execute(
         sa_update(Job)
@@ -133,18 +141,11 @@ def update_parent_progress(
     ).fetchone()
 
     if closed:
-        fields: dict[str, object] = {"via": "last_batch_stored"}
-        if recovered:
-            # Cleared on the ROW, because a SUCCEEDED job carrying the reason it
-            # failed contradicts itself and anything reading ``error_code`` as
-            # "why this failed" would be wrong about it. Kept HERE so the
-            # recovery stays on the record.
-            fields |= {"recovered_from": REAPED, "was": JobStatus.FAILED.value}
         session.add(
             JobEvent(
                 job_id=parent_job_id,
                 event="job.succeeded",
-                fields=fields,
+                fields=_succeeded_fields(recovered, result),
                 level="info",
             )
         )
@@ -152,3 +153,17 @@ def update_parent_progress(
         if recovered:
             reported["recovered_from"] = REAPED
         emit(event_name, None, reported, "info")
+
+
+def _succeeded_fields(recovered: bool, result: Mapping[str, Any] | None) -> dict[str, object]:
+    """The fields of the ``job.succeeded`` row the last child writes for its parent."""
+    fields: dict[str, object] = {"via": "last_batch_stored"}
+    if result is not None:
+        fields["result"] = dict(result)
+    if recovered:
+        # Cleared on the ROW, because a SUCCEEDED job carrying the reason it
+        # failed contradicts itself and anything reading ``error_code`` as
+        # "why this failed" would be wrong about it. Kept HERE so the
+        # recovery stays on the record.
+        fields |= {"recovered_from": REAPED, "was": JobStatus.FAILED.value}
+    return fields

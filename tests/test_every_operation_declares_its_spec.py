@@ -96,6 +96,8 @@ TODAY: dict[str, str] = {
     # A method's bundle for the runtime image (ADR-D70): CLAUDE.md's queue routing list.
     "build_method_bundle": queues.TRAINING,
     "export_bundle_inputs": queues.TRAINING,
+    # Its stage for a nearest-neighbour arm, on the batch's queue (export_bundle_inputs.py).
+    "export_segment_encoder_inputs": queues.PREDICTIONS_BATCH,
     # The literature ladder's calibrations: CLAUDE.md's queue routing list.
     "fit_regime_calibration": queues.TRAINING,
     "apply_regime_calibration": queues.TRAINING,
@@ -232,6 +234,7 @@ PUBLISHED_IN_CODE: tuple[tuple[str, str, str], ...] = (
     ("predict_go_terms", "protea.core.operations.predict_go_terms._common", "_BATCH_QUEUE"),
     ("predict_go_terms_batch", "protea.core.operations.predict_go_terms._common", "_WRITE_QUEUE"),
     ("run_method", "protea.core.operations.run_method", "INGEST_QUEUE"),
+    ("export_bundle_inputs", "protea.core.operations.export_bundle_inputs", "_BATCH_QUEUE"),
     ("load_goa_annotations", "protea.core.operations.load_goa_annotations", "_AUTO_EVAL_QUEUE"),
     (
         "export_coordinator",
@@ -287,6 +290,11 @@ SENT_IN_CODE: tuple[tuple[str, str, str], ...] = (
     ("run_method", "protea.core.operations.run_method", "NODE_QUEUE"),
     ("ingest_method_predictions", "protea.core.operations.run_method", "INGEST_QUEUE"),
     (
+        "export_segment_encoder_inputs",
+        "protea.core.operations.export_bundle_inputs",
+        "_BATCH_QUEUE",
+    ),
+    (
         "export_knn_batch",
         "protea.core.operations.export_minijobs.export_coordinator",
         "_KNN_BATCH_QUEUE",
@@ -321,7 +329,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 92
+    assert len(CATALOG) == len(registry._ops) == 93
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",
