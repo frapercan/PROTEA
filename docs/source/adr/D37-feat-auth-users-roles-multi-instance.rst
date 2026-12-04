@@ -326,3 +326,18 @@ References
   models (FARM-AUTH.1).
 - Slice catalog: ``agent-farm/plans/farm-platform/PLAN.md``,
   phase ``F-AUTH`` (FARM-AUTH.1 through FARM-AUTH.11).
+
+Note (2026-12-04): the audit log also records a correction of a configuration's description
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Decision 2 lists the actions the audit log (``auth_audit``) records, all of them security
+events. The author decided that it also records **an operator's correction of an embedding
+configuration's description** (``PATCH /embeddings/configs/{config_id}``, ADR-D58's note of the
+same date): a privileged write to a record that others cite, whose author and whose text before
+and after belong beside the other privileged actions. Its event type is
+``embedding_config_describe``.
+
+A security event's row is written fire-and-forget, so that a failed write never fails a login
+(``audit_event``). This row is part of the action instead: ``record_audit_event`` raises, and
+the correction rolls back with it. The row names the user of a session, or a key by its name
+and prefix (a key belongs to no user), or says that authentication was off.

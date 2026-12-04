@@ -1,8 +1,10 @@
 """``AuthAudit`` ORM model — append-only audit log (FARM-AUTH.9).
 
 Every security-relevant action in a PROTEA deployment writes one row to
-this table. The table is append-only by convention: the helper in
-``protea.api.auth.audit`` never issues UPDATE or DELETE against it.
+this table, and so does an operator's correction of a configuration's
+description (ADR-D37, note of 2026-12-04). The table is append-only by
+convention: the helpers in ``protea.api.auth.audit`` never issue UPDATE or
+DELETE against it.
 Postgres row-level security or a DB-level trigger can enforce this at
 the storage layer once the deployment hardens further; for now the
 convention is enforced by the application layer.
@@ -26,7 +28,8 @@ Schema
 Event-type vocabulary (non-exhaustive; enforce in audit.py callers):
 ``login_ok``, ``login_fail``, ``logout``, ``signup``,
 ``admin_approve``, ``admin_revoke``, ``role_change``,
-``password_change``, ``api_key_mint``, ``api_key_revoke``.
+``password_change``, ``api_key_mint``, ``api_key_revoke``,
+``embedding_config_describe``.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,14 +9,18 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.api.auth.anon_quota import require_anon_quota
-from protea.api.cache import cached, refresh
+from protea.api.auth.audit import record_audit_event
+from protea.api.bearer import BearerPrincipal
+from protea.api.cache import cached, invalidate, refresh
 from protea.api.deps import get_amqp_url, get_session_factory
 from protea.api.roles import ROLE_OPERATOR, require_role
 from protea.core import earlier_names, queues
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
+from protea.infrastructure.orm.models.api_key import ApiKey
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
+from protea.infrastructure.orm.models.user import User
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.services.embeddings_service import (
@@ -27,6 +31,7 @@ from protea.services.embeddings_service import (
     config_to_dict,
     delete_embedding_config_cascade,
     delete_prediction_set_cascade,
+    describe_embedding_config,
     get_go_term_distribution_data,
     get_prediction_set_data,
     get_predictions_for_protein,
@@ -42,6 +47,11 @@ from protea.services.jobs_service import enqueue_job
 from protea.services.residue_codes_service import residue_code_summaries, residue_source_sizes
 
 router = APIRouter(prefix="/embeddings", tags=["embeddings"])
+
+_OperatorPrincipal = Annotated[
+    ApiKey | BearerPrincipal | None,
+    Depends(require_role(ROLE_OPERATOR)),
+]
 
 _PREDICTIONS_QUEUE = queues.PREDICTIONS
 
@@ -254,6 +264,85 @@ def delete_embedding_config(
             return delete_embedding_config_cascade(session, config_id)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/configs/{config_id}",
+    summary="Correct an embedding config's description",
+)
+def describe_embedding_config_route(
+    config_id: UUID,
+    body: dict[str, Any],
+    principal: _OperatorPrincipal,
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    """Correct the sentence that says what a configuration's vectors are; never its name or recipe.
+
+    The body is ``{"description": "<a sentence>"}``, a non-empty string. The short descriptor
+    ``display_name`` is a name and is never rewritten; a recipe field is refused because the id
+    is derived from the recipe, so another recipe is another configuration; every other field,
+    and a null, is refused too (422). A real correction writes one ``embedding_config_describe``
+    row to the audit log in the same transaction, with the description before and after and the
+    credential that made it, so the correction and its record are committed together or not at
+    all (ADR-D37 and ADR-D58, notes of 2026-12-04). A body that changes nothing writes none.
+    """
+    try:
+        with session_scope(factory) as session:
+            config, change = describe_embedding_config(session, config_id, body)
+            if change:
+                actor, credential = _credential(session, principal)
+                record_audit_event(
+                    session,
+                    "embedding_config_describe",
+                    actor_id=actor,
+                    embedding_config_id=str(config_id),
+                    credential=credential,
+                    description=change,
+                )
+    except InvalidEmbeddingConfigError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if change:
+        invalidate(EMBEDDING_CONFIGS_CACHE_KEY)
+    return config
+
+
+def _credential(
+    session: Session, principal: ApiKey | BearerPrincipal | None
+) -> tuple[UUID | None, dict[str, str]]:
+    """The user behind a request, when there is one, and how the audit row names its credential.
+
+    A session's token carries a ``jti`` and names its user in ``sub``: that user is the actor
+    when the row exists. A key belongs to no user, so the row names the key by name and prefix,
+    whether it came as a key or as the bearer token exchanged for one, whose ``sub`` is the
+    key's id. Any other bearer is named by its subject. With authentication off there is no
+    credential, and the row says so rather than naming nobody.
+    """
+    if principal is None:
+        return None, {"kind": "none", "reason": "authentication is disabled"}
+    if isinstance(principal, ApiKey):
+        return None, _named_key("api_key", principal)
+    subject = _uuid_or_none(principal.sub)
+    if "jti" in principal.claims:
+        if subject is not None and session.get(User, subject) is not None:
+            return subject, {"kind": "session", "user_id": str(subject)}
+        return None, {"kind": "session", "subject": principal.sub, "user": "not found"}
+    key = session.get(ApiKey, subject) if subject is not None else None
+    if key is not None:
+        return None, _named_key("api_key_bearer", key)
+    return None, {"kind": "bearer", "subject": principal.sub}
+
+
+def _named_key(kind: str, key: ApiKey) -> dict[str, str]:
+    return {"kind": kind, "name": key.name, "prefix": key.prefix}
+
+
+def _uuid_or_none(text: str) -> UUID | None:
+    try:
+        return UUID(text)
+    except ValueError:
+        return None
 
 
 # ── Predict ───────────────────────────────────────────────────────────────────

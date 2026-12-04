@@ -24,6 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
+from protea.core.embedding_identity import IDENTITY_FIELDS
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -195,6 +196,81 @@ from protea.services._embeddings_predictions_helpers import (  # noqa: E402,F401
     build_predictions_for_protein,
     iter_predictions_tsv,
 )
+
+#: The one field an operator may correct after the fact (``PATCH /embeddings/configs/{config_id}``):
+#: the long descriptor, the sentence that says what the configuration's vectors are (ADR-D58, note
+#: of 2026-12-04). The short descriptor, ``display_name``, is a name and is never rewritten once a
+#: row exists (ADR-D58, decision 2). A recipe field derives the id, so another value makes another
+#: configuration, and every other field records how the configuration was made.
+CORRECTABLE_FIELDS: tuple[str, ...] = ("description",)
+
+
+def describe_embedding_config(
+    session: Session,
+    config_id: uuid.UUID,
+    body: Any,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Correct a configuration's description; return the configuration and what changed.
+
+    ``body`` is ``{"description": <a sentence>}``, a non-empty string, stored without the
+    whitespace around it. Everything else is refused: ``display_name`` because a name is never
+    rewritten, a recipe field because the id is derived from the recipe and another recipe is
+    another configuration (``POST /embeddings/configs``), ``null`` because a description is
+    corrected and never cleared, and any other field because it records how the configuration
+    was made. The change is ``{"before": ..., "after": ...}`` when the description moves and
+    empty when it does not, so the caller records only a real correction.
+
+    The configuration is read under a row lock, so two corrections at once are applied one
+    after the other, each recording the description the other left.
+
+    Raises :class:`InvalidEmbeddingConfigError` (422) for a body it refuses, before reading the
+    configuration, and :class:`EntityNotFoundError` (404) when ``config_id`` names none.
+    """
+    errors = _description_body_errors(body)
+    if errors:
+        raise InvalidEmbeddingConfigError(errors)
+    config = session.get(EmbeddingConfig, config_id, with_for_update=True)
+    if config is None:
+        raise EntityNotFoundError("EmbeddingConfig", config_id)
+    after = body["description"].strip()
+    before = config.description
+    if before == after:
+        return config_to_dict(config), {}
+    config.description = after
+    session.flush()
+    return config_to_dict(config), {"before": before, "after": after}
+
+
+def _description_body_errors(body: Any) -> list[str]:
+    """Why ``body`` cannot correct a description, one message per reason; empty when it can."""
+    if not isinstance(body, dict):
+        return ['the body is {"description": "<a sentence>"}']
+    errors = [_why_not_correctable(field) for field in sorted(set(body) - set(CORRECTABLE_FIELDS))]
+    if "description" not in body:
+        errors.append('the body names the description to correct: {"description": "<a sentence>"}')
+        return errors
+    value = body["description"]
+    if not isinstance(value, str) or not value.strip():
+        errors.append(
+            "description is a non-empty string: a description is corrected, never cleared"
+        )
+    elif "\x00" in value:
+        errors.append("description holds a NUL character, which a text column cannot store")
+    return errors
+
+
+def _why_not_correctable(field: str) -> str:
+    if field == "display_name":
+        return (
+            "display_name is the configuration's short descriptor, a name, and a name is never "
+            "rewritten once a row exists"
+        )
+    if field in IDENTITY_FIELDS:
+        return (
+            f"{field} is part of the recipe the id is derived from; another recipe is another "
+            "configuration (POST /embeddings/configs)"
+        )
+    return f"{field} records how the configuration was made; only the description is corrected"
 
 
 def assert_prediction_set_exists(session: Session, prediction_set_id: uuid.UUID) -> None:
@@ -501,10 +577,12 @@ __all__ = [
     "EmbeddingsServiceError",
     "EntityNotFoundError",
     "InvalidEmbeddingConfigError",
+    "CORRECTABLE_FIELDS",
     "InvalidUUIDFieldError",
     "assert_prediction_set_exists",
     "config_to_dict",
     "delete_embedding_config_cascade",
+    "describe_embedding_config",
     "delete_prediction_set_cascade",
     "get_go_term_distribution_data",
     "get_prediction_set_data",
