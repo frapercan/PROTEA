@@ -87,6 +87,7 @@ class TestProjection:
             aspect=Aspect.MOLECULAR_FUNCTION,
             residues=300,
             identity=45.0,
+            coverage=100.0,
             retrieval=Neighbourhood(
                 best_identity=45.0, donor_is_experimental=True, taxonomic_relation="close"
             ),
@@ -151,6 +152,7 @@ class TestTheStratumRefusesContradictions:
                 aspect=Aspect.MOLECULAR_FUNCTION,
                 residues=100,
                 identity=None,
+                coverage=None,
                 retrieval=Neighbourhood(best_identity=None, donor_is_experimental=True),
             )
 
@@ -160,6 +162,7 @@ class TestTheStratumRefusesContradictions:
             aspect=Aspect.MOLECULAR_FUNCTION,
             residues=100,
             identity=None,
+            coverage=None,
             retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
         )
         assert s.homology is HomologyBand.NONE
@@ -180,6 +183,7 @@ class TestIdentityIsAPercentage:
                 aspect=Aspect.MOLECULAR_FUNCTION,
                 residues=100,
                 identity=0.95,
+                coverage=100.0,
                 retrieval=Neighbourhood(best_identity=0.95, donor_is_experimental=True),
             ).homology
         )
@@ -192,6 +196,7 @@ class TestIdentityIsAPercentage:
                 aspect=Aspect.MOLECULAR_FUNCTION,
                 residues=100,
                 identity=95.0,
+                coverage=100.0,
                 retrieval=Neighbourhood(best_identity=95.0, donor_is_experimental=True),
             ).homology
         )
@@ -203,6 +208,7 @@ class TestIdentityIsAPercentage:
                 aspect=Aspect.MOLECULAR_FUNCTION,
                 residues=100,
                 identity=140.0,
+                coverage=100.0,
                 retrieval=Neighbourhood(best_identity=140.0, donor_is_experimental=True),
             )
 

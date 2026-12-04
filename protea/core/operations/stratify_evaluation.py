@@ -98,7 +98,7 @@ class StratifyEvaluationPayload(ProteaPayload):
         Field(
             default=None,
             description=(
-                "the window whose placement places the length and homology axes; read "
+                "the window whose placement places the length, homology and coverage axes; read "
                 "from the result when evaluation_result_id is given, and required with "
                 "a local artifacts_root, which names no result"
             ),
@@ -126,7 +126,11 @@ class StratifyEvaluationPayload(ProteaPayload):
         list[str],
         Field(
             default_factory=lambda: ["category", "aspect", "length", "homology"],
-            description="stratum fields to cross; all seven leaves most cells empty",
+            description=(
+                "stratum fields to cross: the window's category, aspect, length, homology and "
+                "coverage, and the retrieval's donor_evidence, taxonomy and propagation; all "
+                "eight leave most cells empty"
+            ),
         ),
     ]
     min_population: Annotated[
@@ -179,7 +183,7 @@ def _window_of(session: Session, p: StratifyEvaluationPayload) -> str:
     if not named:
         raise ValueError(
             "a local artifacts_root names no result, so give evaluation_set_id: the window "
-            "whose placement places the length and homology axes"
+            "whose placement places the length, homology and coverage axes"
         )
     return named
 
@@ -313,8 +317,8 @@ def _strata_for_rows(
 ) -> dict[int, Stratum]:
     """Index of row position -> stratum.
 
-    The length and the homology come from the window's placement, so every
-    method evaluated on the window places a protein in the same bands. A row whose
+    The length, the homology and the coverage come from the window's placement, so
+    every method evaluated on the window places a protein in the same bands. A row whose
     protein the placement does not hold is refused: every protein the evaluation
     scored is a target of its window, so the two disagree about the window.
 
@@ -347,6 +351,7 @@ def _strata_for_rows(
             aspect=aspect,
             residues=where.residues,
             identity=where.identity,
+            coverage=where.coverage,
             retrieval=retrieval,
         )
     return placed
@@ -472,8 +477,9 @@ def _resolve_source(
 
 
 #: The axes a reader takes one at a time: the window panel's profiles
-#: (``/annotations/evaluation-sets/{id}/summary``) are pooled along each.
-PROFILE_AXES = ("homology", "length")
+#: (``/annotations/evaluation-sets/{id}/summary``) are pooled along each. They are
+#: the placement's axes, which place every protein whatever the run crossed.
+PROFILE_AXES = ("homology", "length", "coverage")
 
 
 def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) -> dict[str, Any]:
@@ -484,6 +490,14 @@ def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) ->
     and the population floor does not apply to it here. A pool is
     ``[proteins, tp, pred, n_gt, f_micro]`` under the payload's variant, and a
     reader decides what it shows by the protein count beside it.
+
+    Every profile axis is pooled whether or not the run crossed it. A profile is a
+    one-axis pool of the rows, and every row carries all three placement bands, so
+    it needs no crossing: a run keeps its cells to the axes it asked for and still
+    gives the panel the coverage profile beside the homology and length ones. The
+    rows are the window's population, every protein its placement places: a run that
+    crosses a retrieval axis drops the proteins with no aligned donor from its cells,
+    and its profiles keep them, so every arm's profiles pool the same proteins.
     """
     columns = VARIANT_COLUMNS[p.variant]
 
@@ -499,8 +513,6 @@ def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) ->
         for aspect, cell in micro_cells(placed_rows, aspect_of, columns).items()
     }
     for axis in PROFILE_AXES:
-        if axis not in p.axes:
-            continue
 
         def key(row: dict[str, Any], axis: str = axis) -> tuple[str, str]:
             band = getattr(row["_stratum"], axis)
@@ -692,7 +704,15 @@ class StratifyEvaluationOperation(Operation):
             VARIANT_COLUMNS[p.variant],
         )
         written = self._write(setting_dir, cells, p, emit, len(rows), len(placed))
-        written["profiles"] = profiles(placed_rows, p)
+        # The profiles pool the window's population: every protein its placement places,
+        # also those a crossed retrieval axis left out of the cells for want of a donor.
+        everyone = placed_rows
+        if NEIGHBOURHOOD_AXES & set(p.axes):
+            window = _strata_for_rows(
+                rows, category=category, placement=work.placement, neighbourhoods={}, axes=()
+            )
+            everyone = [{**rows[i], "_stratum": st} for i, st in window.items()]
+        written["profiles"] = profiles(everyone, p)
         if work.store is not None and p.evaluation_result_id:
             key = eval_artifact_key(
                 uuid.UUID(p.evaluation_result_id), f"{setting}/strata.parquet"

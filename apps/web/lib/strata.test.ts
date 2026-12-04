@@ -46,6 +46,11 @@ describe("axisLabel", () => {
     expect(axisLabel("category", "NK")).toBe("no knowledge");
   });
 
+  it("names the coverage bands by what they cover", () => {
+    expect(axisLabel("coverage", "<=50")).toBe("one region (<=50%)");
+    expect(axisLabel("coverage", ">80")).toBe("full length (>80%)");
+  });
+
   it("falls back to the raw value for an axis it has no labels for", () => {
     // A new axis must render as itself rather than blank.
     expect(axisLabel("propagation", "0-0.05")).toBe("0-0.05");
@@ -88,6 +93,22 @@ describe("inReportOrder", () => {
     expect(inReportOrder(cells, AXES).map((c) => c.homology)).toEqual([
       "none",
       "<=30",
+    ]);
+  });
+
+  it("walks coverage from no closest protein up to full length", () => {
+    const byCoverage = ["coverage"];
+    const cells = [
+      { ...cell("F", "30-60", 300, 0.33), coverage: ">80" },
+      { ...cell("F", "30-60", 40, 0.25), coverage: "<=50" },
+      { ...cell("F", "none", 50, 0.1), coverage: "none" },
+      { ...cell("F", "30-60", 60, 0.3), coverage: "50-80" },
+    ];
+    expect(inReportOrder(cells, byCoverage).map((c) => c.coverage)).toEqual([
+      "none",
+      "<=50",
+      "50-80",
+      ">80",
     ]);
   });
 

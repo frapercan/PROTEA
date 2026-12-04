@@ -176,4 +176,20 @@ describe("stratumHref", () => {
     expect(q.get("aspect")).toBe("MFO");
     expect(q.get("homology")).toBe("<=30");
   });
+
+  it("carries the coverage band of a cell that crossed it", () => {
+    // Without it the page opens every coverage band of the cell while the row
+    // it came from counts one.
+    const q = new URLSearchParams(
+      stratumHref({ category: "NK", aspect: "F", homology: "30-60", coverage: "<=50" }).split(
+        "?",
+      )[1],
+    );
+    expect(q.get("coverage")).toBe("<=50");
+    expect(
+      new URLSearchParams(stratumHref({ category: "NK", aspect: "F" }).split("?")[1]).has(
+        "coverage",
+      ),
+    ).toBe(false);
+  });
 });

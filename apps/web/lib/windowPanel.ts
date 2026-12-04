@@ -36,6 +36,8 @@ export type AspectProfiles = {
   placed?: Pool;
   homology?: Record<string, Pool>;
   length?: Record<string, Pool>;
+  /** Absent on a result stratified before the coverage band existed. */
+  coverage?: Record<string, Pool>;
 };
 /** Whether an arm may be read on its window (protea.core.leakage_guard.training_cut_verdict). */
 export type LeakVerdict = "not_fitted" | "undeclared" | "contaminated" | "clean";

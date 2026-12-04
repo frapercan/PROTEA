@@ -169,6 +169,7 @@ function SettingTable({
                         aspect: String(cell.aspect ?? ""),
                         length: cell.length ? String(cell.length) : null,
                         homology: cell.homology ? String(cell.homology) : null,
+                        coverage: cell.coverage ? String(cell.coverage) : null,
                         arm: evaluationResultId,
                       })}
                       title="This cell's own proteins, each with what it scored"
@@ -193,6 +194,7 @@ function SettingTable({
                       aspect={String(cell.aspect ?? "")}
                       length={cell.length ? String(cell.length) : null}
                       homology={cell.homology ? String(cell.homology) : null}
+                      coverage={cell.coverage ? String(cell.coverage) : null}
                       locale={locale}
                     />
                   </td>

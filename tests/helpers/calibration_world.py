@@ -357,6 +357,9 @@ def _place(
             closest_identity=identity,
             closest_md5=md5("D1"),
             bits=150.0,
+            # As the writer stores a hit: with its coverage of the target, here 100 aligned
+            # residues over the target's length, at MMseqs2's three decimals.
+            qcov=round(100 / len(SEQUENCES[a]), 3),
         )
         for a in TARGETS
     )

@@ -116,6 +116,11 @@ class TestThePayloads:
         }
         ok = ReadOperatingPointPayload.model_validate(ids)
         assert ok.axes == ["category", "aspect", "homology", "length"] and ok.min_population == 30
+        # The coverage band is read when asked, and the default stays what earlier reads crossed.
+        with_coverage = ReadOperatingPointPayload.model_validate(
+            {**ids, "axes": ["category", "aspect", "coverage"]}
+        )
+        assert with_coverage.axes == ["category", "aspect", "coverage"]
         with pytest.raises(ValidationError, match="include category and aspect"):
             ReadOperatingPointPayload.model_validate({**ids, "axes": ["homology"]})
         with pytest.raises(ValidationError, match="unknown axes"):
@@ -286,9 +291,9 @@ class TestTheStrata:
             "w", "operating_threshold", TH_STEP, {"NK:BPO": TAUS[1]}, {"NK:BPO": False}
         )
         placement = {
-            "A0": TargetPlacement(300, None),
-            "A1": TargetPlacement(300, 95.0),
-            "A2": TargetPlacement(300, 95.0),
+            "A0": TargetPlacement(300, None, None),
+            "A1": TargetPlacement(300, 95.0, 100.0),
+            "A2": TargetPlacement(300, 95.0, 100.0),
         }
         p = SimpleNamespace(axes=["category", "aspect", "homology", "length"], min_population=2)
         rows = list(strata_rows(self._read(weighted, unweighted), declared, placement, p))
@@ -753,6 +758,13 @@ def test_a_result_is_read_at_the_declared_threshold_of_each_cell_once(
     }
     again = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
     assert again["evaluation_operating_point_id"] == str(row.id)
+    # Read once per weights: a stratum axis the first reading did not cross is refused,
+    # not answered by returning the reading without it.
+    for axis in ("coverage", "homology"):
+        with pytest.raises(reads.OperatingPointRefused, match="cannot be added to that reading"):
+            ReadOperatingPointOperation().execute(
+                pg, {**payload, "axes": ["category", "aspect", axis]}, emit=lambda *a, **k: None
+            )
     assert pg.execute(select(sa.func.count(EvaluationOperatingPoint.id))).scalar_one() == 1
 
 

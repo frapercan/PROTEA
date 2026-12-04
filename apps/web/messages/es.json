@@ -282,7 +282,9 @@
       "length": "longitud",
       "lengthHint": "Es una propiedad de la secuencia, así que una proteína cae en la misma banda de longitud bajo cualquier brazo.",
       "homology": "homología",
-      "homologyHint": "Identidad con el donante más cercano que no es la propia consulta. Es una propiedad de la recuperación de ESTE brazo: la profundidad cambia qué donantes vuelven, así que una misma proteína puede caer en bandas distintas bajo dos brazos."
+      "homologyHint": "Identidad con la proteína más cercana cuya función estaba medida cuando se abrió la ventana. Es la colocación de la ventana, así que una proteína cae en la misma banda bajo cualquier brazo.",
+      "coverage": "cobertura",
+      "coverageHint": "Cuánto de la proteína cubre el alineamiento con esa misma proteína más cercana: una región (<=50 %), parcial (50-80 %) o longitud completa (>80 %). También es la colocación de la ventana."
     },
     "armsStratified": "{with} de {total} brazos estratificados en esta categoría",
     "noArmsTitle": "Ningún brazo tiene esta celda",

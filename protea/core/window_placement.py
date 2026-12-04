@@ -30,10 +30,16 @@ a measurement on it (ADR-D59's ``truth`` set, the thirteen LAFA codes):
 The homology table applies MMseqs2's defaults and no threshold of ours (ADR-D61
 decision 4), and neither does this rule.
 
-**Identity is rounded to the precision MMseqs2 printed.** ``fident`` comes with three
-decimals and the table stores it as float32, where 0.300 reads 0.30000001: times 100
-that is above 30 and would cross the edge of the twilight band. The percentage is
-rounded to one decimal, which is the printed value exactly.
+**Identity and coverage are rounded to the precision MMseqs2 printed.** ``fident``
+and ``qcov`` come with three decimals and the table stores them as float32, where
+0.300 reads 0.30000001: times 100 that is above 30 and would cross the edge of the
+twilight band, and a coverage printed 0.800 would cross into the full-length band.
+Each percentage is rounded to one decimal, which is the printed value exactly.
+
+**Coverage is read from the same closest member.** The share of the target the
+alignment with that member covers (MMseqs2's ``qcov``, the target being the query)
+places the coverage axis (:class:`~protea.core.strata.CoverageBand`); a twin covers
+the target whole, and a target with no closest member has no coverage.
 """
 
 from __future__ import annotations
@@ -87,6 +93,11 @@ class Placement(NamedTuple):
 def identity_percent(fident: float) -> float:
     """MMseqs2's ``fident`` as a percentage at the precision it was printed with."""
     return round(float(fident) * 100.0, 1)
+
+
+def coverage_percent(qcov: float) -> float:
+    """MMseqs2's ``qcov`` as a percentage at the precision it was printed with."""
+    return round(float(qcov) * 100.0, 1)
 
 
 def best_truth_hits(
@@ -170,16 +181,27 @@ class TargetPlacement(NamedTuple):
     residues: int
     #: A percentage, or ``None`` when no truth member is close enough to be hit.
     identity: float | None
+    #: The share of the target the alignment with the same member covers, as a
+    #: percentage: 100 for a twin, ``None`` when there is no member.
+    coverage: float | None
 
 
 class WindowNotPlacedError(LookupError):
     """A window whose targets have not been placed yet."""
 
 
+class DamagedPlacementError(WindowNotPlacedError):
+    """A placement holding a row its writer never writes: the window is not placed for a reader.
+
+    A subclass so every reader that answers an unplaced window (a 409, a refused reading)
+    answers this one the same way, rather than failing with an error nobody catches.
+    """
+
+
 #: The placement of one window, by target accession. One indexed join: the
 #: declaration by its unique window, its rows by their primary key.
 _PLACEMENT_OF_WINDOW = """
-SELECT t.accession, t.residues, t.closest_identity
+SELECT t.accession, t.residues, t.closest_identity, t.closest_by, t.qcov
 FROM window_placement p
 JOIN window_placement_target t ON t.placement_id = p.id
 WHERE p.evaluation_set_id = CAST(:window AS uuid)
@@ -189,25 +211,47 @@ WHERE p.evaluation_set_id = CAST(:window AS uuid)
 def placement_of_window(session: Any, evaluation_set_id: str) -> dict[str, TargetPlacement]:
     """The window's placement by target accession, refusing a window with none.
 
-    Every reader of the length and homology axes comes through here, so two
-    readers of one window cannot place a protein in two bands.
+    Every reader of the length, homology and coverage axes comes through here, so
+    two readers of one window cannot place a protein in two bands.
     """
     from sqlalchemy import text
 
     rows = session.execute(text(_PLACEMENT_OF_WINDOW), {"window": str(evaluation_set_id)})
     placement = {
         str(accession): TargetPlacement(
-            int(residues), None if identity is None else float(identity)
+            int(residues),
+            None if identity is None else float(identity),
+            _coverage_of(str(accession), closest_by, qcov),
         )
-        for accession, residues, identity in rows
+        for accession, residues, identity, closest_by, qcov in rows
     }
     if not placement:
         raise WindowNotPlacedError(
-            f"window {evaluation_set_id} has no placement, so its targets have no length "
-            "or homology band. Run place_window_targets on it: the bands are read once per "
-            "window and are the same for every method evaluated on it."
+            f"window {evaluation_set_id} has no placement, so its targets have no length, "
+            "homology or coverage band. Run place_window_targets on it: the bands are read "
+            "once per window and are the same for every method evaluated on it."
         )
     return placement
+
+
+def _coverage_of(accession: str, closest_by: str | None, qcov: float | None) -> float | None:
+    """The coverage a placement row records, by how its closest member was found.
+
+    A twin is the target's own sequence under another accession, so it covers the
+    target whole; a target with no member has no coverage. A hit always carries its
+    ``qcov`` (:func:`place` writes it with the hit), so a hit without one is a damaged
+    row and is refused rather than read as having no member.
+    """
+    if closest_by is None:
+        return None
+    if closest_by == "twin":
+        return 100.0
+    if qcov is None:
+        raise DamagedPlacementError(
+            f"target {accession} is placed by a hit with no coverage recorded; a hit "
+            "carries the alignment's coverage of the target, so this row is damaged"
+        )
+    return coverage_percent(qcov)
 
 
 def needs_a_hit(
@@ -227,8 +271,10 @@ __all__ = [
     "Hit",
     "Placement",
     "TargetPlacement",
+    "DamagedPlacementError",
     "WindowNotPlacedError",
     "best_truth_hits",
+    "coverage_percent",
     "identity_percent",
     "needs_a_hit",
     "place",

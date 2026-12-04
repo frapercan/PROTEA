@@ -15,12 +15,25 @@ from protea.api.routers.strata import _arm_rows, _Coordinates, _matches
 class TestCoordinates:
     def test_an_unset_axis_is_not_a_filter(self):
         # Omitting an axis means "do not pin it", not "pin it to empty".
-        at = _Coordinates(setting="NK", category="NK", aspect=None, length=None, homology="<=30")
+        at = _Coordinates(
+            setting="NK", category="NK", aspect=None, length=None, homology="<=30", coverage=None
+        )
         assert at.where() == {"category": "NK", "homology": "<=30"}
 
     def test_nothing_pinned_filters_nothing(self):
-        at = _Coordinates(setting="NK", category=None, aspect=None, length=None, homology=None)
+        at = _Coordinates(
+            setting="NK", category=None, aspect=None, length=None, homology=None, coverage=None
+        )
         assert at.where() == {}
+
+    def test_the_coverage_band_can_be_pinned(self):
+        at = _Coordinates(
+            setting="NK", category=None, aspect="F", length=None, homology=None, coverage=">80"
+        )
+        assert at.where() == {"aspect": "F", "coverage": ">80"}
+        # An arm stratified without the coverage axis has no such cell.
+        assert not _matches({"aspect": "F", "homology": "<=30"}, at.where())
+        assert _matches({"aspect": "F", "homology": "<=30", "coverage": ">80"}, at.where())
 
 
 class TestMatches:

@@ -55,9 +55,16 @@ def _row(
     }
 
 
-def _where(residues: int = 300, identity: float | None = 45.0) -> TargetPlacement:
-    """A target's placement in its window: what places the length and homology bands."""
-    return TargetPlacement(residues=residues, identity=identity)
+def _where(
+    residues: int = 300, identity: float | None = 45.0, coverage: float = 95.0
+) -> TargetPlacement:
+    """A target's placement in its window: what places the length, homology and coverage bands.
+
+    A target with no closest protein has no coverage either, whatever ``coverage`` says.
+    """
+    return TargetPlacement(
+        residues=residues, identity=identity, coverage=None if identity is None else coverage
+    )
 
 
 #: Two targets of the window, both placed.
@@ -113,8 +120,9 @@ def test_a_protein_whose_donors_were_never_aligned_still_places_on_the_window_ax
 
     orphan = next(r for r in placed.rows if r["accession"] == "P2")
     assert orphan["length_band"] == "<=512"
-    # The homology band is the window's, the same for every arm.
+    # The homology and coverage bands are the window's, the same for every arm.
     assert orphan["homology_band"] == "30-60" and orphan["identity"] == 45.0
+    assert orphan["coverage_band"] == ">80" and orphan["coverage"] == 95.0
     # The three retrieval axes read "none" rather than a band, and the raw donor
     # facts stay absent. A band says "not read"; an identity of zero would say
     # "read, and distant", which is a different claim about the same protein.

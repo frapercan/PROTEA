@@ -282,7 +282,9 @@
       "length": "length",
       "lengthHint": "A property of the sequence, so a protein sits in the same length band under every arm.",
       "homology": "homology",
-      "homologyHint": "Identity to the nearest donor that is not the query itself. A property of THIS arm's retrieval: depth changes which donors come back, so one protein can sit in different bands under two arms."
+      "homologyHint": "Identity to the closest protein whose function had been measured when the window opened. The window's placement, so a protein sits in the same band under every arm.",
+      "coverage": "coverage",
+      "coverageHint": "How much of the protein the alignment with that same closest protein covers: one region (<=50 %), partial (50-80 %) or full length (>80 %). The window's placement too."
     },
     "armsStratified": "{with} of {total} arms stratified in this setting",
     "noArmsTitle": "No arm holds this cell",

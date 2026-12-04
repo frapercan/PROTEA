@@ -49,8 +49,8 @@ into that number would show a reader nine times the proteins the panel is
 made of. The per-protein artefact carries the category (it is the directory)
 and the aspect (it is the namespace column), so this endpoint filters on both.
 
-What it adds to the artefact. The length and the homology come from the
-window's placement (:mod:`protea.core.window_placement`), the same rows the
+What it adds to the artefact. The length, the homology and the coverage come from
+the window's placement (:mod:`protea.core.window_placement`), the same rows the
 stratification reads, and are banded with the same function, so a band shown
 beside a protein cannot disagree with the band that protein was pooled into.
 Beside them, what the arm's own retrieval found: its most homologous donor's
@@ -183,7 +183,7 @@ class _Placed:
 
     ``no_donor`` is in this list but is NOT one of those reasons, and that is
     the distinction the first version got wrong. It counts rows whose donors
-    were never aligned: they still place on the four window axes and read
+    were never aligned: they still place on the five window axes and read
     ``none`` on the three retrieval ones, so the number is a fact about the panel
     and not a gap in it. The response keeps it outside ``unplaced`` so a reader
     cannot add it to the others and get the shortfall.
@@ -282,6 +282,7 @@ def _response(
             "aspect": _ASPECT_FOR_NAMESPACE[cell.namespace].three_letter_code,
             "length": at.length,
             "homology": at.homology,
+            "coverage": at.coverage,
         },
         "tau": placed.tau,
         "panel_population": len(placed.rows),
@@ -537,10 +538,12 @@ def _row(
         "residues": None if where is None else where.residues,
         "length_band": None if stratum is None else str(stratum.length),
         "homology_band": None if stratum is None else str(stratum.homology),
-        # What placed the homology band: the identity to the closest protein
-        # measured when the window opened. ``best_identity`` below is the arm's
-        # own most homologous donor, which places nothing.
+        "coverage_band": None if stratum is None else str(stratum.coverage),
+        # What placed the two bands: the identity to the closest protein measured when
+        # the window opened, and how much of this one its alignment covers, in percent.
+        # ``best_identity`` below is the arm's own most homologous donor: it places nothing.
         "identity": None if where is None else where.identity,
+        "coverage": None if where is None else where.coverage,
         "donor_evidence": None if stratum is None else str(stratum.donor_evidence),
         "best_identity": None if hood is None else hood.best_identity,
         "donor_is_experimental": None if hood is None else hood.donor_is_experimental,
@@ -570,7 +573,7 @@ def _spot(
 ) -> tuple[Any, str | None]:
     """Where one protein sits, and the reason when it sits nowhere.
 
-    The length and the homology are the window's placement of the protein. A
+    The length, the homology and the coverage are the window's placement of the protein. A
     protein the placement does not hold has no recorded length in the window and
     sits nowhere; that cannot happen for a protein the evaluation scored, and is
     counted rather than hidden if it does.
@@ -589,14 +592,15 @@ def _spot(
                 aspect=aspect,
                 residues=where.residues,
                 identity=where.identity,
+                coverage=where.coverage,
                 retrieval=hood if hood is not None else UNREAD_NEIGHBOURHOOD,
             ),
             None,
         )
     except ValueError:
-        # An identity outside [0, 100] cannot be banded. Counted rather than
-        # clamped: clamping would put the protein in a band nobody measured it
-        # into. The placement's check constraint makes it unreachable there.
+        # An identity or a coverage outside [0, 100], or the two disagreeing about a closest
+        # protein, cannot be banded: counted, not clamped into a band nobody measured. The
+        # placement's check constraint, MMseqs2's range and its reader make it unreachable.
         return None, "off_scale"
 
 
@@ -713,10 +717,15 @@ class _Where:
     homology: str | None = Query(
         default=None,
         description=(
-            "Identity band to the nearest non-self donor, or unset for the "
-            "whole panel. A property of THIS arm's retrieval: K changes which "
-            "donors come back, so the same protein can sit in different bands "
-            "under two arms."
+            "Identity band to the closest protein measured when the window opened, or unset "
+            "for the whole panel. The window's placement, so it is identical under every arm."
+        ),
+    )
+    coverage: str | None = Query(
+        default=None,
+        description=(
+            "Coverage band: how much of the protein that closest protein's alignment covers, "
+            "or unset for the whole panel. The window's placement too."
         ),
     )
 
@@ -780,20 +789,10 @@ def stratum_proteins(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     rows = placed.rows
-    if at.length is not None:
-        rows = [r for r in rows if r["length_band"] == at.length]
-    if at.homology is not None:
-        rows = [r for r in rows if r["homology_band"] == at.homology]
+    for axis in ("length", "homology", "coverage"):
+        if (band := getattr(at, axis)) is not None:
+            rows = [r for r in rows if r[f"{axis}_band"] == band]
 
     page = _ordered(rows, page_of.sort)[page_of.offset : page_of.offset + page_of.limit]
-
-    scored_zero = _scored_zero(rows)
-
-    return _response(
-        evaluation_result_id,
-        arm,
-        _Counted(placed, rows, page, scored_zero),
-        cell,
-        at,
-        page_of,
-    )
+    counted = _Counted(placed, rows, page, _scored_zero(rows))
+    return _response(evaluation_result_id, arm, counted, cell, at, page_of)

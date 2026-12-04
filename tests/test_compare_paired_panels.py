@@ -2173,8 +2173,12 @@ class TestRestrictingThePanelToOneStratum:
         for axis, band in (
             ("length", "<=512"),
             ("homology", "<=30"),
+            ("coverage", ">80"),
             ("donor_evidence", "exp"),
             ("category", "NK"),
+            ("aspect", "F"),
+            ("taxonomy", "none"),
+            ("propagation", "none"),
         ):
             p = ComparePairedPanelsPayload.model_validate(
                 {
@@ -2185,6 +2189,13 @@ class TestRestrictingThePanelToOneStratum:
             )
             assert p.restrict_to_stratum == {axis: band}
             assert axis in Stratum._fields
+
+    def test_every_axis_of_the_stratum_has_its_bands(self) -> None:
+        """An axis the stratum gains and the validator does not know is a KeyError, not a 422."""
+        from protea.core.operations._paired_panels_stratum import _BAND_TYPE
+        from protea.core.strata import Stratum
+
+        assert set(_BAND_TYPE) == set(Stratum._fields)
 
     def test_omitting_the_restriction_is_the_whole_panel(self) -> None:
         """Every result published before this field existed was unrestricted, so

@@ -74,7 +74,8 @@ carry is refused.
      - The weights whose artifact declares the per-cell thresholds.
    * - ``axes``
      - ``category`` and ``aspect`` (the cell, always), and ``homology`` and ``length``
-       for the strata. A strata axis needs the window's placement.
+       for the strata by default; ``coverage`` when asked. A strata axis needs the
+       window's placement.
    * - ``min_population``
      - Strata below this many proteins are flagged (30 by default).
    * - ``ladder_declaration``
@@ -119,7 +120,7 @@ from protea.core.operations._operating_point_reads import (
     read_result,
 )
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.strata import homology_band_for, length_band_for
+from protea.core.strata import coverage_band_for, homology_band_for, length_band_for
 from protea.core.t0_category import disagreement_table, disagreements, t0_categories
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.core.window_placement import WindowNotPlacedError, placement_of_window
@@ -128,10 +129,13 @@ from protea.infrastructure.orm.models.annotation.evaluation_operating_point impo
 )
 from protea.infrastructure.orm.models.job import Job
 
-#: The axes a reading can cross. The cell is category by aspect, always; the two
-#: stratum axes are the window's placement of each target.
-AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
-STRATUM_AXES: tuple[str, ...] = ("homology", "length")
+#: The axes a reading can cross. The cell is category by aspect, always; the stratum
+#: axes are the window's placement of each target. A reading crosses the first four
+#: unless it asks otherwise (:data:`DEFAULT_AXES`): the coverage band joined later, and a
+#: default that grew would change what an earlier payload reads.
+AXES: tuple[str, ...] = ("category", "aspect", "homology", "length", "coverage")
+STRATUM_AXES: tuple[str, ...] = ("homology", "length", "coverage")
+DEFAULT_AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
 
 #: What a stratum row carries of its cell's reading: every number
 #: :func:`cell_reading` writes, read on the stratum at the cell's declared
@@ -183,7 +187,7 @@ class ReadOperatingPointPayload(ProteaPayload, frozen=True):
 
     evaluation_result_id: str
     declared_threshold_id: str
-    axes: list[str] = Field(default_factory=lambda: list(AXES))
+    axes: list[str] = Field(default_factory=lambda: list(DEFAULT_AXES))
     min_population: int = Field(default=30, ge=1)
     #: The rung of the literature ladder this reading belongs to, declared before the
     #: read: the rung, the variant of the arm, its label and the stack version where the
@@ -280,6 +284,7 @@ def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[
     bands = {
         "homology": homology_band_for(where.identity).value,
         "length": length_band_for(where.residues).value,
+        "coverage": coverage_band_for(where.coverage).value,
     }
     return tuple(bands[axis] for axis in STRATUM_AXES if axis in axes)
 
@@ -419,6 +424,32 @@ def _refuse_a_late_declaration(
         )
 
 
+def _refuse_an_axis_not_read(store: Any, row: EvaluationOperatingPoint, p: Any) -> None:
+    """A reading holds the strata it was read with; an axis it did not cross is refused.
+
+    A result is read once per weights, so asking again with another stratum axis cannot add
+    it, and returning the first reading as if it answered would succeed without the strata
+    asked for. The axes a reading crossed are its parquet's stratum columns. A parquet with
+    no rows holds no stratum to tell them by, and the reading is returned as it is.
+    """
+    asked = [axis for axis in STRATUM_AXES if axis in p.axes]
+    if not asked:
+        return
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(io.BytesIO(store.get(row.strata_uri)))
+    if table.num_rows == 0:
+        return
+    held = [axis for axis in STRATUM_AXES if axis in table.column_names]
+    missing = [axis for axis in asked if axis not in held]
+    if missing:
+        raise OperatingPointRefused(
+            f"result {row.evaluation_result_id} was read at weights {row.declared_threshold_id} "
+            f"with the stratum axes {held}; a result is read once per weights, so {missing} "
+            "cannot be added to that reading"
+        )
+
+
 def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any]) -> str:
     """The row's description, derived from what was read."""
     read_cells = [cell for cell, block in cells.items() if block.get("read")]
@@ -427,8 +458,8 @@ def describe(read: ResultRead, declared: DeclaredThreshold, cells: dict[str, Any
         f"window {read.window.id}) read at the per-cell thresholds declared by "
         f"{declared.kind} weights {declared.weights_id}: {len(read_cells)} cell(s) read at "
         "their declared threshold, with f_micro_w, f_w, precision, recall, coverage and S in "
-        "both weightings, S's minimum and the oracle maximum, and every identity by length "
-        "stratum inside each cell."
+        "both weightings, S's minimum and the oracle maximum, and each cell's strata on the "
+        "axes read."
     )
 
 
@@ -457,9 +488,9 @@ class ReadOperatingPointOperation:
     description = (
         "Read one evaluation result at the per-cell thresholds a weights row declares: per "
         "cell f_micro_w, f_w, precision, recall, coverage and S in both weightings, S's "
-        "minimum and the oracle maximum; per identity by length stratum the same numbers at "
-        "the cell's threshold, with its size, small strata flagged; and the t0 category's "
-        "disagreement table."
+        "minimum and the oracle maximum; per stratum of the axes asked (identity and length "
+        "unless others are) the same numbers at the cell's threshold, with its size, small "
+        "strata flagged; and the t0 category's disagreement table."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -479,6 +510,7 @@ class ReadOperatingPointOperation:
         existing = self._existing(session, p.evaluation_result_id, declared.weights_id)
         if existing is not None:
             _refuse_a_late_declaration(session, existing, p)
+            _refuse_an_axis_not_read(store, existing, p)
             emit("read_operating_point.already_read", None, {"id": str(existing.id)}, "info")
             return OperationResult(result=_declared(self._result(existing), p))
         with contextlib.ExitStack() as stack:

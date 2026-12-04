@@ -317,13 +317,13 @@ recorded (:doc:`operations`, "What a result stores"):
 Where each target sits: the window's placement
 ----------------------------------------------
 
-Results are reported per stratum (:mod:`protea.core.strata`), and two of the
-axes describe a target's sequence rather than a method: its length, and its
-identity to the closest protein whose function had been measured when the
-window opened. ``place_window_targets`` reads both once per window and stores
-them (``window_placement`` declares the placement, ``window_placement_target``
-holds one row per target), so two methods evaluated on one window place every
-protein in the same band.
+Results are reported per stratum (:mod:`protea.core.strata`), and three of the
+axes describe a target's sequence rather than a method: its length, its identity
+to the closest protein whose function had been measured when the window opened,
+and how much of it that protein's alignment covers. ``place_window_targets``
+reads them once per window and stores them (``window_placement`` declares the
+placement, ``window_placement_target`` holds one row per target), so two methods
+evaluated on one window place every protein in the same band.
 
 - **Length** is the length of the target's sequence in the full photo of the
   opening cut (ADR-D59).
@@ -341,15 +341,38 @@ protein in the same band.
 - Identity is MMseqs2's ``fident`` as it was printed, three decimals, so the
   percentage is rounded to one decimal. Stored as float32, 0.300 reads
   0.30000001, which would otherwise cross the edge of the twilight band.
+- **Coverage** is the share of the target the same closest protein's alignment
+  covers: MMseqs2's ``qcov``, the target being the query, read from the same
+  row as the identity and rounded the same way (0.800 stored as float32 would
+  otherwise cross into full length). A twin covers the whole target, 100; with
+  no closest protein the target is in the coverage band ``none``, the same
+  targets as the homology band ``none``. The bands are ``<=50`` (one region of
+  the target), ``50-80`` (partial) and ``>80`` (full length, the overlap MMseqs2
+  clusters at by default and UniRef asks of a member). Identity alone does not
+  say this: a local alignment of one domain at 45 % and a full-length one at
+  45 % fall in the same homology band.
 - No threshold is applied, neither by the homology table (ADR-D61, decision 4)
   nor here.
 
-Every reader of the two axes reads the placement: ``stratify_evaluation``, a
-paired comparison restricted to a stratum, and the two stratum pages. A window
-with no placement is refused with the operation to run. Only the three
-retrieval axes (donor evidence, taxonomy and propagation) read a method's own
-neighbours, and only when they are asked for; they describe that method's
-retrieval and are crossed with the homology band like any other pair of axes.
+Every reader of the three axes reads the placement: ``stratify_evaluation``, a
+paired comparison restricted to a stratum, ``read_operating_point``, and the two
+stratum pages. A window with no placement is refused with the operation to run.
+Only the three retrieval axes (donor evidence, taxonomy and propagation) read a
+method's own neighbours, and only when they are asked for; they describe that
+method's retrieval and are crossed with the homology band like any other pair
+of axes.
+
+The coverage band is crossed when a run asks for it: ``stratify_evaluation``
+and ``read_operating_point`` keep their default crossing (category, aspect,
+length and homology), so a reading made before the band existed reads the same
+cells. A result is read once per weights, so a reading asked again with a
+stratum axis its first reading did not cross is refused rather than returned
+without it. The window panel's profiles pool every protein along each placement
+axis whatever the run crossed, so the coverage profile is there beside the
+homology and length ones, and they pool the window's population: a run that
+crosses a retrieval axis leaves the proteins with no aligned donor out of its
+cells, and its profiles keep them, so every arm's profiles pool the same
+proteins.
 
 Data model
 ----------

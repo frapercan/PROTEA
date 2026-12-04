@@ -81,6 +81,19 @@ describe("toGrid", () => {
     // grid that renders both as 0.000 erases the difference.
     const g = toGrid(cells, "length", "homology", LENGTH_ORDER, HOMOLOGY_ORDER);
     expect(g.at("512-1024", "60-90")).toBeUndefined();
+    expect(g.collapsed).toBe(false);
+  });
+
+  it("says so when two cells land on one square", () => {
+    // A result crossed on coverage too holds one cell per coverage band at each
+    // length and homology: a square would show the last band as the whole.
+    const crossed = [
+      { ...cell("F", "<=512", "30-60", 300, 0.33), coverage: ">80" },
+      { ...cell("F", "<=512", "30-60", 40, 0.25), coverage: "<=50" },
+    ];
+    expect(toGrid(crossed, "length", "homology", LENGTH_ORDER, HOMOLOGY_ORDER).collapsed).toBe(
+      true,
+    );
   });
 });
 

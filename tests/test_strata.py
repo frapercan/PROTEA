@@ -1,4 +1,4 @@
-"""The six axes, and the refusal to report a number that names no stratum."""
+"""The eight axes, and the refusal to report a number that names no stratum."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import pytest
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
 from protea.core.strata import (
+    CoverageBand,
     DonorEvidence,
     HomologyBand,
     LengthBand,
@@ -17,6 +18,7 @@ from protea.core.strata import (
     UnstratifiedResultError,
     all_strata,
     assert_stratified,
+    coverage_band_for,
     homology_band_for,
     length_band_for,
     pooled_mean,
@@ -93,6 +95,79 @@ class TestHomologyBandsAndTheirLabels:
             homology_band_for(identity)
 
 
+class TestCoverageBandsAndTheirLabels:
+    @pytest.mark.parametrize(
+        ("coverage", "expected"),
+        [
+            (0.0, CoverageBand.ONE_REGION),
+            (50.0, CoverageBand.ONE_REGION),
+            (50.1, CoverageBand.PARTIAL),
+            (80.0, CoverageBand.PARTIAL),
+            (80.1, CoverageBand.FULL_LENGTH),
+            (100.0, CoverageBand.FULL_LENGTH),
+        ],
+    )
+    def test_the_bands_are_half_open(self, coverage: float, expected: CoverageBand) -> None:
+        assert coverage_band_for(coverage) is expected
+
+    def test_every_label_agrees_with_its_own_cut(self) -> None:
+        assert coverage_band_for(50.0).value == "<=50"
+        assert coverage_band_for(80.0).value == "50-80"
+        assert coverage_band_for(80.1).value == ">80"
+
+    def test_no_closest_protein_is_a_band_not_a_missing_value(self) -> None:
+        assert coverage_band_for(None) is CoverageBand.NONE
+        assert coverage_band_for(0.0) is not CoverageBand.NONE
+
+    def test_a_coverage_printed_at_the_edge_stays_below_it(self) -> None:
+        """MMseqs2 prints 0.800 and the homology table stores float32, 0.800000011920929.
+
+        Read raw, that is above eighty and would cross into full length; read at the
+        printed precision, it is eighty, the top of the partial band.
+        """
+        import numpy as np
+
+        from protea.core.window_placement import coverage_percent
+
+        raw = float(np.float32(0.8))
+        assert raw * 100.0 > 80.0
+        assert coverage_band_for(coverage_percent(raw)) is CoverageBand.PARTIAL
+        assert coverage_band_for(coverage_percent(float(np.float32(0.801)))) is (
+            CoverageBand.FULL_LENGTH
+        )
+
+    @pytest.mark.parametrize("coverage", [-0.1, 100.1, 1000.0])
+    def test_a_non_percentage_is_refused(self, coverage: float) -> None:
+        with pytest.raises(ValueError, match="percentage"):
+            coverage_band_for(coverage)
+
+    @pytest.mark.parametrize(("identity", "coverage"), [(45.0, None), (None, 100.0)])
+    def test_the_placement_must_agree_on_whether_a_closest_protein_exists(
+        self, identity: float | None, coverage: float | None
+    ) -> None:
+        with pytest.raises(ValueError, match="identity and coverage disagree"):
+            stratum_for(
+                category="NK",
+                aspect="F",
+                residues=300,
+                identity=identity,
+                coverage=coverage,
+                retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+            )
+
+    def test_the_stratum_names_its_coverage(self) -> None:
+        s = stratum_for(
+            category="NK",
+            aspect="F",
+            residues=300,
+            identity=45.0,
+            coverage=40.0,
+            retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+        )
+        assert (s.homology, s.coverage) == (HomologyBand.DISTANT, CoverageBand.ONE_REGION)
+        assert "/30-60/<=50/" in str(s)
+
+
 class TestPlacingAnObservation:
     def test_it_lands_on_all_four_axes(self) -> None:
         s = stratum_for(
@@ -100,6 +175,7 @@ class TestPlacingAnObservation:
             aspect="P",
             residues=3000,
             identity=25.0,
+            coverage=100.0,
             retrieval=Neighbourhood(best_identity=25.0, donor_is_experimental=True),
         )
         assert s.category is Category.NO_KNOWLEDGE
@@ -114,6 +190,7 @@ class TestPlacingAnObservation:
             aspect="F",
             residues=100,
             identity=None,
+            coverage=None,
             retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
         )
         by_enum = stratum_for(
@@ -121,6 +198,7 @@ class TestPlacingAnObservation:
             aspect=Aspect.MOLECULAR_FUNCTION,
             residues=100,
             identity=None,
+            coverage=None,
             retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
         )
         assert by_code == by_enum
@@ -133,6 +211,7 @@ class TestPlacingAnObservation:
                 aspect="P",
                 residues=100,
                 identity=None,
+                coverage=None,
                 retrieval=Neighbourhood(best_identity=None, donor_is_experimental=True),
             )
 
@@ -143,6 +222,7 @@ class TestPlacingAnObservation:
                 aspect="P",
                 residues=100,
                 identity=55.0,
+                coverage=100.0,
                 retrieval=Neighbourhood(best_identity=55.0, donor_is_experimental=None),
             )
 
@@ -152,9 +232,10 @@ class TestPlacingAnObservation:
             aspect="C",
             residues=100,
             identity=95.0,
+            coverage=100.0,
             retrieval=Neighbourhood(best_identity=95.0, donor_is_experimental=False),
         )
-        assert str(s) == "PK/C/<=512/>90/other/none/none"
+        assert str(s) == "PK/C/<=512/>90/>80/other/none/none"
 
 
 class TestTheGridIsDerivedNotEnumerated:
@@ -177,15 +258,17 @@ class TestTheGridIsDerivedNotEnumerated:
         assert {s.aspect for s in grid} == set(Aspect)
         assert {s.length for s in grid} == set(LengthBand)
         assert {s.homology for s in grid} == set(HomologyBand)
+        assert {s.coverage for s in grid} == set(CoverageBand)
         assert {s.taxonomy for s in grid} == set(TaxonomyBand)
         assert {s.propagation for s in grid} == set(PropagationBand)
 
     def test_the_size_is_what_the_axes_imply(self) -> None:
-        """3 categories x 3 aspects x 4 lengths x 5 homology bands x 3 donor
-        evidences x 6 taxonomy bands x 5 propagation bands. Large on purpose:
-        it is an ordering key, and ``reportable_strata`` says what is occupied.
+        """3 categories x 3 aspects x 4 lengths x 5 homology bands x 4 coverage
+        bands x 3 donor evidences x 6 taxonomy bands x 5 propagation bands. Large
+        on purpose: it is an ordering key, and ``reportable_strata`` says what is
+        occupied.
         """
-        assert len(all_strata()) == 3 * 3 * 4 * 5 * 3 * 6 * 5
+        assert len(all_strata()) == 3 * 3 * 4 * 5 * 4 * 3 * 6 * 5
 
     def test_the_docstring_quotes_the_count_the_grid_produces(self) -> None:
         """The defect this guards against was prose, so the prose is asserted.
@@ -195,9 +278,9 @@ class TestTheGridIsDerivedNotEnumerated:
         code reads a docstring. This reads it.
         """
         doc = all_strata.__doc__ or ""
-        assert len(all_strata()) == 16200
-        assert "16,200" in doc
-        assert "1,080" not in doc and "9,720" not in doc
+        assert len(all_strata()) == 64800
+        assert "64,800" in doc
+        assert "1,080" not in doc and "9,720" not in doc and "16,200" not in doc
 
     def test_a_placed_observation_is_in_the_grid(self) -> None:
         s = stratum_for(
@@ -205,6 +288,7 @@ class TestTheGridIsDerivedNotEnumerated:
             aspect="F",
             residues=700,
             identity=45.0,
+            coverage=100.0,
             retrieval=Neighbourhood(best_identity=45.0, donor_is_experimental=False),
         )
         assert s in set(all_strata())
@@ -221,6 +305,7 @@ class TestPoolingIsRefusedRatherThanDiscouraged:
             aspect="P",
             residues=100,
             identity=50.0,
+            coverage=100.0,
             retrieval=Neighbourhood(best_identity=50.0, donor_is_experimental=True),
         )
 
@@ -304,6 +389,7 @@ class TestReportableStrataNamesWhatItWithholds:
             aspect="F",
             residues=400,
             identity=55.0,
+            coverage=100.0,
             retrieval=Neighbourhood(
                 best_identity=55.0,
                 donor_is_experimental=True,

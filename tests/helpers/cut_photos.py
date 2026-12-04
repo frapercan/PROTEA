@@ -296,6 +296,8 @@ def make_placed_window(
                 else "f" * 32
             ),
             bits=None if identity in (None, 100.0) else 50.0,
+            # As the writer stores a hit: with its coverage of the target.
+            qcov=None if identity in (None, 100.0) else 0.9,
         )
         for accession, (identity, residues) in placed.items()
     )

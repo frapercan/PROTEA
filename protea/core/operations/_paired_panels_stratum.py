@@ -19,6 +19,7 @@ from protea.core.strata import (
     NEIGHBOURHOOD_AXES,
     Aspect,
     Category,
+    CoverageBand,
     DonorEvidence,
     HomologyBand,
     LengthBand,
@@ -40,6 +41,7 @@ _BAND_TYPE: dict[str, type] = {
     "aspect": Aspect,
     "length": LengthBand,
     "homology": HomologyBand,
+    "coverage": CoverageBand,
     "donor_evidence": DonorEvidence,
     "taxonomy": TaxonomyBand,
     "propagation": PropagationBand,
@@ -79,7 +81,7 @@ def validate_stratum(value: dict[str, str] | None) -> dict[str, str] | None:
         )
     unknown = sorted(k for k in value if k not in Stratum._fields)
     if unknown:
-        raise ValueError(f"unknown stratum axes {unknown}; the seven are {list(Stratum._fields)}")
+        raise ValueError(f"unknown stratum axes {unknown}; the axes are {list(Stratum._fields)}")
     for axis, band in value.items():
         allowed = [b.value for b in _BAND_TYPE[axis]]
         if band not in allowed:
@@ -111,8 +113,8 @@ def _place(
     The two are returned together because reporting the first without the second
     would let a stratum thinned by missing alignments read as a stratum that is
     genuinely small. Only a retrieval axis can leave a target unplaced: the
-    length and the homology come from the window's placement, which holds every
-    target.
+    length, the homology and the coverage come from the window's placement, which
+    holds every target.
 
     ``category`` and ``aspect`` are fixed here rather than matched: they vary per
     ROW of the artefact, not per protein, so the panel key already carries them
@@ -133,6 +135,7 @@ def _place(
             aspect=Aspect.MOLECULAR_FUNCTION,
             residues=where.residues,
             identity=where.identity,
+            coverage=where.coverage,
             retrieval=hood,
         )
         if all(getattr(st, a) == restrict[a] for a in axes):
@@ -151,9 +154,9 @@ def stratum_population(
     ``baseline`` is the baseline result's provenance: its window and its
     prediction set.
 
-    WHOSE PLACEMENT DEFINES MEMBERSHIP. The four window axes (category, aspect,
-    length, homology) are the window's: the length and the homology come from
-    its placement (:mod:`protea.core.window_placement`), so both arms answer
+    WHOSE PLACEMENT DEFINES MEMBERSHIP. The five window axes (category, aspect,
+    length, homology, coverage) are the window's: the length, the homology and the
+    coverage come from its placement (:mod:`protea.core.window_placement`), so both arms answer
     identically. The three retrieval axes are properties of a RETRIEVAL, and the
     two arms retrieved different donors, so for those membership is taken from
     the baseline, never from the arm under test. "Among the proteins whose
