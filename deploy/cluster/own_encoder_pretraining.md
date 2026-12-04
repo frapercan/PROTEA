@@ -449,30 +449,44 @@ participation ratio, mean unit vector norm and repeated share in `metrics.jsonl`
 
 The variant `segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives`
 continues a complete `segments-with-residues-learned-summary-and-homologous-pairs` encoder,
-every weight loaded, with the same plan, and adds to the pairs' contrastive loss the hard
-negatives mined for its pairs file: for each side of a pair of 0.5 identity or more, up to
-four sequences cut into exactly its theme sequence that no known search joins to it and that
-the platform's global alignment puts below 0.3 identity. Each step's eligible pairs draw up
-to two of their sides' negatives, about 117 a step on the photos' members.
+every weight loaded (it refuses to start without one), with the same plan, and adds to the
+pairs' contrastive loss the hard negatives mined for its pairs file. An anchor is a side of a
+pair whose identity band starts at 0.5, and its partners are the other sides of its pairs of
+those bands. Its negatives are up to four sequences cut into exactly its theme sequence that
+no known search joins to the anchor or to any partner, and whose global identity to each of
+them is below 0.3. The band is the pair search's local identity (MMseqs2's `fident`) and the
+ceiling the platform's global alignment (`compute_nw`): two measures, so a pair of the 0.5
+band is not always above 0.3 in global identity. An anchor with a partner outside the
+population (a UniRef50 side, whose sequence the mining does not read) gets none. Each step's
+pairs of those bands draw up to two negatives from the union of their sides' (each one once),
+so every negative a pair draws was checked against both of its sides.
 
 The negatives are mined where the platform runs, since the aligner (parasail) is not on the
-compute nodes; the run below took 306 s on six processes of the desktop (5.1 GB at its peak)
-and wrote the parquet and its record (rule, inputs' sha256, counts) side by side:
+compute nodes. The member list and at least one further search are required. The run below
+took 322 s on eight processes of the desktop (7 GB at its peak) and wrote the parquet and its
+record (the rule, every input's sha256, the counts and the code's revision) side by side:
 
 ```bash
 python -m protea.core.own_encoder.hard_negative_mining \
   --pairs pairs-photo-211-members-and-uniref50-10000.parquet \
   --bank PHOTOS_BANK --lexicon lexico-93k --members photo-211-members.md5 \
-  --homologs HOMOLOGY_TABLE_211/hits.parquet --workers 6 \
-  --out hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet
+  --homologs HOMOLOGY_TABLE_211/hits.parquet --workers 8 \
+  --out hard-negatives-clear-of-both-sides-of-pairs-photo-211-members-and-uniref50-10000.parquet
 ```
 
-Then both files go beside the pairs file on the cluster (a training refuses the parquet
-without its record, and a record mined for another pairs file):
+Of the 360,618 anchors, 4,116 have a partner outside the population. The file holds 440,146
+negatives of 130,111 anchors (95,661 with all four), at a median global identity of 0.161 to
+their anchor. Among the candidates below 0.3 to their anchor, a known pair joined 60,658 to a
+partner and 19,388 reached 0.3 to one (5,461,703 distinct alignments to a partner), so none
+of them was kept. The same command with six processes writes the same file.
+
+Both files then go beside the pairs file on the cluster. A training refuses a parquet that is
+not the file its record describes, and one mined by another rule, for another pairs file,
+other bands or another lexicon's cut, or without a member list or a further search:
 
 ```bash
-rsync -a hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet \
-  hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.json \
+rsync -a hard-negatives-clear-of-both-sides-of-pairs-photo-211-members-and-uniref50-10000.parquet \
+  hard-negatives-clear-of-both-sides-of-pairs-photo-211-members-and-uniref50-10000.json \
   picasso:/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/homolog-pairs/
 ```
 
@@ -483,10 +497,16 @@ negatives:
 ```bash
 START=$OWN/segments-with-residues-learned-summary-and-homologous-pairs-from-longer-segments-with-residues-138000-21500
 PAIRS=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/homolog-pairs/pairs-photo-211-members-and-uniref50-10000.parquet
-HARD=${PAIRS%/*}/hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet
+HARD=${PAIRS%/*}/hard-negatives-clear-of-both-sides-of-pairs-photo-211-members-and-uniref50-10000.parquet
 VARIANT=segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives
-OUT=$OWN/$VARIANT-from-summary-and-pairs-21500   # the start: a summary-and-pairs encoder of 21,500 steps
+OUT=$OWN/$VARIANT-clear-of-both-sides-from-summary-and-pairs-21500   # the start: a summary-and-pairs encoder of 21,500 steps
 ```
+
+An earlier mining checked each negative against its anchor alone
+(`hard-negatives-of-pairs-photo-211-members-and-uniref50-10000`); the encoder refined with it
+is in `$OWN/$VARIANT-from-summary-and-pairs-21500`. That record names no `checked_against`,
+so a training of a later revision refuses the file: a job of that training is submitted again
+with the `$CODE` and `$REV` it started with.
 
 The pilot, ten minutes of the start's plan of 21,500 steps (section 7 reads its record):
 
@@ -495,28 +515,35 @@ sbatch $GPU -c 16 --mem=64G -t 00:30:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAM
   lexico-93k $OUT $REV sample uniref50 21500 10 $START none $VARIANT $PAIRS $BANK $HARD
 ```
 
-The training, one job: `PLAN_STEPS` is 21,500, the start's plan, or fewer when the
-pilot's `progress.steps_per_minute` times 95 is below it (that product rounded down to a
-hundred), so that the plan ends inside the job's 100 minutes. The start's own plan took
-5,174 s of steps on an A100 (249.3 steps a minute), its load 219 s, and its host peak was
-29.5 GB.
+The training is the start's whole plan, 21,500 steps, and never fewer: the learning rate's
+and the target's momentum's schedules follow the plan. The start's own plan took 5,174 s of
+steps on an A100 (249.3 steps a minute), its load 219 s, and its host peak was 29.5 GB, so
+one job of 100 minutes is expected to hold it. When the pilot's
+`progress.steps_per_minute` times 95 is below 21,500, give the job more time (a longer `-t`,
+with `WALL_MINUTES`, here 100, still 20 minutes under it), or let it stop for time (exit 4)
+and submit the same command again by hand: it resumes the same plan at its next step (no
+dependency chain).
 
 ```bash
-$PY -c 'import json, sys; r = json.load(open(sys.argv[1])); print("PLAN_STEPS", min(21500, int(95 * r["progress"]["steps_per_minute"]) // 100 * 100))' \
-  $OUT/sample-<run>/own-encoder.json
 sbatch $GPU -c 16 --mem=64G -t 02:00:00 $JOBS/own_encoder_bank.sh $PY $CODE $SAMPLE \
-  lexico-93k $OUT $REV train uniref50 PLAN_STEPS 100 $START none $VARIANT $PAIRS $BANK $HARD
+  lexico-93k $OUT $REV train uniref50 21500 100 $START none $VARIANT $PAIRS $BANK $HARD
 ```
 
 The record's `hard_negatives` block names the file, its sha256, its mining record and what
 was read (`usable`, `anchors_with_a_usable_negative`, `eligible_pairs_with_a_negative`,
-`negatives_not_found`); `metrics.jsonl` gives each step's `hard_negatives` and
-`hard_negative_gap` beside `pair_top1`, the top-1 among the pairs alone, as the start's.
-A control that separates the negatives from the extra steps is the same two commands
-without `$HARD`, after `VARIANT=segments-with-residues-learned-summary-and-homologous-pairs`
-and the `OUT=` line again (the variant may continue an encoder of its own). Then
-the vectors, one job (the start's 157 shards took 197 s on an A100 at a 1.8 GB peak), and
-sections 10 and 11 with `ENC=$OUT`:
+`negatives_not_found`); every 50th step's line of `metrics.jsonl` gives its
+`hard_negatives` and `hard_negative_gap` beside `pair_top1`, the top-1 among the pairs alone,
+as the start's. A control that separates the negatives from the extra steps continues the
+start with the pairs alone for the same plan: the same two commands without `$HARD`, after
+
+```bash
+VARIANT=segments-with-residues-learned-summary-and-homologous-pairs
+OUT=$OWN/$VARIANT-from-summary-and-pairs-21500   # the variant may continue an encoder of its own
+```
+
+It reads no negatives, so one control serves every mining. Then the vectors of each encoder,
+one job (the start's 157 shards took 197 s on an A100 at a 1.8 GB peak), and sections 10 and
+11 with `ENC=$OUT`:
 
 ```bash
 sbatch $GPU -c 8 --mem=24G -t 00:20:00 $JOBS/own_encoder_bank.sh $PY $CODE $BANK \

@@ -28,7 +28,8 @@ Sequence and cut only: no label is read. The population is a declared member lis
 (``--members``, for instance the member sequences of photo 211, so nothing after cut 211 is
 read), and the known homologues come from the pairs file and at least one further search
 (``--homologs``, for instance the cut's homology table). The aligner is not on the cluster's
-compute nodes, so no cluster tool imports this module; its file is shipped.
+compute nodes, so no cluster tool imports this module and it is not among the files shipped
+there; a training reads its output through ``protea.core.own_encoder.hard_negatives``.
 
   python -m protea.core.own_encoder.hard_negative_mining --pairs PAIRS --bank BANK \
       --lexicon LEXICON --members MD5S --homologs HITS [--homologs HITS ...] --out OUT.parquet \
