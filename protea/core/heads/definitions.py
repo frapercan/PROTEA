@@ -1,0 +1,245 @@
+"""The two supervised heads of rung 10: what each one is, its grid and its constants.
+
+Rung 10 fits a model on a cut's own experimental state that scores every GO term of its
+vocabulary from a protein's embedding vector. Two heads are fitted per cut:
+
+- **10a**, ``per_term_logistic``: one linear layer with a sigmoid per term, the
+  literature's logistic regression per GO term (NetGO 3.0's LR-ESM, GOLabeler's LR
+  components). Its objective is, per term, the mean binary cross-entropy over the
+  proteins labelled in the term's aspect plus one shared L2 penalty on the weights (the
+  bias is not penalised); summed over the terms it decomposes term by term, so one joint
+  fit is the independent per-term regressions. It is fitted to convergence with L-BFGS
+  (:data:`MAXIMUM_ITERATIONS`, :data:`GRADIENT_TOLERANCE`, a strong Wolfe line search)
+  in double precision, so the gradient tolerance is reachable. The penalty is chosen by
+  nested selection from :data:`PENALTY_GRID`; a pick at an edge of the grid extends it by
+  one decade on that side, once (:func:`extended_grid`), and the record says so.
+- **10b**, ``multilayer_perceptron``: the laboratory's head (``LayerNorm``, a linear layer
+  to :data:`HIDDEN_WIDTH`, the exact GELU, dropout :data:`DROPOUT`, a linear layer to the
+  terms), trained with AdamW (:data:`LEARNING_RATE`, :data:`WEIGHT_DECAY`) on minibatches
+  of :data:`BATCH_SIZE` proteins, its loss the binary cross-entropy over the labelled
+  (protein, term) pairs of the batch. Its width and dropout are the head's recorded
+  definition, not tuned. The number of epochs is chosen by nested selection: the argmin
+  of the inner curve up to :data:`EPOCH_BOUND` epochs; when the argmin is the bound, the
+  record says so and the full run doubles the bound (:func:`next_epoch_bound`).
+
+Both heads read the same labels (:mod:`protea.core.heads.labels`) and the same shared
+folds, and both are chosen on the same loss: the per-label mean binary cross-entropy of
+the inner fold ``g(f)``, the mean over the labels of each label's mean over the proteins
+labelled in its aspect. The inner fold replaces the laboratory's held-out twentieth.
+
+Every constant here is written into ``head.json`` by the cluster stage
+(:func:`constants`), so a fitted head names the definition it was fitted under. Standard
+library only: the platform, the cluster stage and the method runtime image read this one
+copy.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any, Literal
+
+#: The two heads, in the ladder's order (10a, then 10b).
+HEAD_KINDS: tuple[str, ...] = ("per_term_logistic", "multilayer_perceptron")
+#: A head's kind, as a payload or a record names it.
+HeadKind = Literal["per_term_logistic", "multilayer_perceptron"]
+#: Each head's place on the ladder.
+LADDER_POSITIONS: dict[str, str] = {"per_term_logistic": "10a", "multilayer_perceptron": "10b"}
+#: Each head's method code: the native apply's (``apply_supervised_head``), which the
+#: image-run method's code extends with ``-container``, and the stem of its weights' name.
+METHOD_CODE: dict[str, str] = {
+    "per_term_logistic": "per-term-logistic",
+    "multilayer_perceptron": "multilayer-perceptron",
+}
+#: The weights kind a fitted head is registered under: its six models in one file.
+WEIGHTS_KIND = "supervised_head"
+
+# 10a, the logistic regression per term ---------------------------------------------
+
+#: The shared L2 penalty's candidates, in the declared order (ties go to the first).
+PENALTY_GRID: tuple[float, ...] = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2)
+#: The factor of one decade, by which a grid extends past an edge its pick fell on.
+DECADE = 10.0
+#: The most L-BFGS iterations of one fit.
+MAXIMUM_ITERATIONS = 500
+#: A fit has converged when no coordinate of the gradient exceeds this in magnitude.
+GRADIENT_TOLERANCE = 1e-6
+#: The curvature pairs L-BFGS keeps (scipy's default for L-BFGS-B).
+HISTORY_SIZE = 10
+#: No fit stops on a small change of its loss or its step: the gradient tolerance or the
+#: iteration bound ends it.
+CHANGE_TOLERANCE = 0.0
+#: The line search of every L-BFGS step.
+LINE_SEARCH = "strong_wolfe"
+
+# 10b, the multilayer perceptron -------------------------------------------------------
+
+#: The most epochs an inner curve is grown to; the full run doubles it when the argmin is
+#: the bound.
+EPOCH_BOUND = 50
+#: The width of the hidden layer.
+HIDDEN_WIDTH = 1024
+#: The dropout after the activation, active in training only.
+DROPOUT = 0.1
+#: AdamW's learning rate and weight decay.
+LEARNING_RATE = 1e-3
+WEIGHT_DECAY = 1e-4
+#: Proteins per minibatch.
+BATCH_SIZE = 512
+#: The layer normalisation's epsilon (torch's default, recorded).
+LAYER_NORM_EPSILON = 1e-5
+
+# Both heads ---------------------------------------------------------------------------
+
+#: The seed of every training: the weights' initialisation, the dropout and the order of
+#: the minibatches.
+SEED = 0
+#: Proteins scored at a time when a loss or a score is read.
+EVALUATION_ROWS = 4096
+#: The aspects, in the order a row of three holds them.
+ASPECTS: tuple[str, ...] = ("P", "F", "C")
+#: The root of each aspect (:data:`protea.core.term_frequency.ROOT_OF`, which a test holds
+#: equal; this module imports nothing of the platform).
+ROOT_OF: dict[str, str] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
+#: The three roots, left out of every vocabulary: every labelled protein holds the root of
+#: its aspect, so a root's label says nothing a mask does not.
+ROOTS: frozenset[str] = frozenset(ROOT_OF.values())
+
+# The labels ----------------------------------------------------------------------------
+
+#: The label rule every head of this revision is fitted on, as a payload names it.
+LABEL_RULE = "own_graph_cut_state"
+#: The label rule in words: what the training set records.
+LABEL_RULE_TEXT = (
+    "per protein and aspect, the experimental terms of the cut's own annotation set, named "
+    "under the cut's own ontology, each experimental NOT term and everything under it taken "
+    "out, closed upwards through is_a and part_of inside the aspect "
+    "(protea.core.own_graph_frame.end_state at the cut); a protein is labelled in an aspect "
+    "when it holds a term there, negative for every term of the aspect it does not hold, "
+    "and masked in an aspect where it holds none; the vocabulary is every term a training "
+    "member holds, the three roots out, with no frequency cut"
+)
+
+# The check the apply reproduces ---------------------------------------------------------
+
+#: Members per fold whose scores the cluster stage writes for the apply to reproduce: the
+#: first by accession in each fold, so every one of the six models is read.
+CHECK_MEMBERS_PER_FOLD = 20
+#: The largest difference allowed between the cluster's scores and the apply's.
+PARITY_TOLERANCE = 1e-5
+
+#: The names of the six models of one head, in the order the weights hold them: the fold
+#: model that excluded each fold, then the full model.
+FULL_MODEL = "full"
+
+
+def fold_model(fold: int) -> str:
+    """The name of the fold model trained on every fold but ``fold``."""
+    return f"fold-{fold}"
+
+
+def model_names(count: int) -> tuple[str, ...]:
+    """The six models of a head on ``count`` folds: the fold models, then the full model."""
+    return (*(fold_model(f) for f in range(count)), FULL_MODEL)
+
+
+def extended_grid(grid: Sequence[float], low: bool, high: bool) -> tuple[float, ...]:
+    """The grid with one decade added below its first point and above its last, as asked."""
+    points = list(grid)
+    if low:
+        points.insert(0, float(f"{points[0] / DECADE:.12g}"))
+    if high:
+        points.append(float(f"{points[-1] * DECADE:.12g}"))
+    return tuple(points)
+
+
+def next_epoch_bound(bound: int, chosen: Sequence[int]) -> int:
+    """The bound the next run grows its curves to: doubled when any choice reached ``bound``."""
+    return 2 * bound if any(epochs >= bound for epochs in chosen) else bound
+
+
+def constants(kind: str) -> dict[str, Any]:
+    """What ``head.json`` records of a head's definition (the module docstring)."""
+    common = {
+        "seed": SEED,
+        "selection_loss": (
+            "the per-label mean binary cross-entropy of the inner fold: per label, the mean "
+            "over the proteins labelled in its aspect, then the mean over the labels"
+        ),
+        "roots": sorted(ROOTS),
+        "label_rule": LABEL_RULE,
+        "check_members_per_fold": CHECK_MEMBERS_PER_FOLD,
+        "parity_tolerance": PARITY_TOLERANCE,
+    }
+    if kind == "per_term_logistic":
+        return {
+            **common,
+            "kind": kind,
+            "ladder_position": LADDER_POSITIONS[kind],
+            "penalty_grid": list(PENALTY_GRID),
+            "penalty": "the shared L2 penalty times the sum of the squared weights; the bias "
+            "is not penalised",
+            "edge_extension": "one decade on the side of a pick at an edge, once",
+            "maximum_iterations": MAXIMUM_ITERATIONS,
+            "gradient_tolerance": GRADIENT_TOLERANCE,
+            "history_size": HISTORY_SIZE,
+            "change_tolerance": CHANGE_TOLERANCE,
+            "line_search": LINE_SEARCH,
+            "precision": "float64 in training, the weights stored in float32",
+        }
+    if kind == "multilayer_perceptron":
+        return {
+            **common,
+            "kind": kind,
+            "ladder_position": LADDER_POSITIONS[kind],
+            "epoch_bound": EPOCH_BOUND,
+            "doubling_rule": "when the argmin is the bound, the full run doubles the bound",
+            "hidden_width": HIDDEN_WIDTH,
+            "activation": "GELU (exact, through the error function)",
+            "dropout": DROPOUT,
+            "layer_norm_epsilon": LAYER_NORM_EPSILON,
+            "optimizer": "AdamW",
+            "learning_rate": LEARNING_RATE,
+            "weight_decay": WEIGHT_DECAY,
+            "batch_size": BATCH_SIZE,
+            "training_loss": "the binary cross-entropy over the batch's labelled pairs",
+            "precision": "float32 in training and in the stored weights",
+        }
+    raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
+
+
+__all__ = [
+    "ASPECTS",
+    "BATCH_SIZE",
+    "CHANGE_TOLERANCE",
+    "CHECK_MEMBERS_PER_FOLD",
+    "DECADE",
+    "DROPOUT",
+    "EPOCH_BOUND",
+    "EVALUATION_ROWS",
+    "FULL_MODEL",
+    "GRADIENT_TOLERANCE",
+    "HEAD_KINDS",
+    "HIDDEN_WIDTH",
+    "HISTORY_SIZE",
+    "LABEL_RULE",
+    "LABEL_RULE_TEXT",
+    "LADDER_POSITIONS",
+    "LAYER_NORM_EPSILON",
+    "LEARNING_RATE",
+    "LINE_SEARCH",
+    "MAXIMUM_ITERATIONS",
+    "METHOD_CODE",
+    "PARITY_TOLERANCE",
+    "PENALTY_GRID",
+    "ROOTS",
+    "ROOT_OF",
+    "SEED",
+    "WEIGHTS_KIND",
+    "WEIGHT_DECAY",
+    "HeadKind",
+    "constants",
+    "extended_grid",
+    "fold_model",
+    "model_names",
+    "next_epoch_bound",
+]
