@@ -299,7 +299,7 @@ def _round(
     per_anchor: int,
 ) -> list[tuple[int, int]]:
     """The next round's alignments: as many untried candidates as each anchor still lacks negatives."""
-    jobs = []
+    jobs: list[tuple[int, int]] = []
     for i, listed in enumerate(candidates):
         short = per_anchor - len(kept[i])
         if short > 0 and tried[i] < len(listed):
