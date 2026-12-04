@@ -89,26 +89,23 @@ class CrossedMethodAxes(ValueError):
 
 #: Method identity carried by ``prediction_set`` COLUMNS.
 #:
-#: ``annotation_set_id`` is the donor corpus: which annotations exist to be
-#: voted. ``ontology_snapshot_id`` is the graph those votes are propagated and
-#: expressed in, and it is not implied by the corpus -- the pair above differs
-#: in both, and a comparison declaring only the first is naming half of what
-#: moved. ``embedding_config_id`` is the space neighbours are near in.
-#: ``query_set_id`` is which proteins were predicted at all, so two sets over
-#: different populations are two experiments rather than two arms.
-#: ``limit_per_entry`` is the RETRIEVAL depth and decides which candidates were
-#: ever fetched, which ``_arm_identity`` separates from an evaluation cut for
-#: the same reason it is identity here; on a set a method produced it is
-#: execution (:data:`_EXECUTION_WHEN_A_METHOD_IS_NAMED`). ``distance_threshold``
-#: decides which of the fetched neighbours are allowed to vote.
+#: ``annotation_set_id`` is the donor corpus: which annotations exist to be voted.
+#: ``ontology_snapshot_id`` is the graph those votes are propagated and expressed in, and it is not
+#: implied by the corpus -- the pair above differs in both, and a comparison declaring only the
+#: first is naming half of what moved. ``embedding_config_id`` is the space neighbours are near in.
+#: ``query_set_id`` is which proteins were predicted at all, so two sets over different populations
+#: are two experiments rather than two arms. ``limit_per_entry`` is the RETRIEVAL depth and decides
+#: which candidates were ever fetched, which ``_arm_identity`` separates from an evaluation cut for
+#: the same reason it is identity here; on a set a method produced it is execution
+#: (:data:`_EXECUTION_WHEN_A_METHOD_IS_NAMED`). ``distance_threshold`` decides which of the fetched
+#: neighbours are allowed to vote.
 #:
-#: ``method_id`` is the method row that produced the set (ADR-D60, decision 3).
-#: Its id is derived from the method's whole spec (family, code, instance cut,
-#: recipe and pins), so two sets under different ids ran different methods even
-#: when every other column agrees, and a set produced by a method without an
-#: embedding configuration differs from a configuration's set in both fields.
-#: Two NULLs agree and correctly: neither set was produced by a method row,
-#: which is every set written before the method tables existed.
+#: ``method_id`` is the method row that produced the set (ADR-D60, decision 3). Its id is derived
+#: from the method's whole spec (family, code, instance cut, recipe and pins), so two sets under
+#: different ids ran different methods even when every other column agrees, and a set produced by a
+#: method without an embedding configuration differs from a configuration's set in both fields. Two
+#: NULLs agree and correctly: neither set was produced by a method row, which is every set written
+#: before the method tables existed.
 _IDENTITY_COLUMNS: tuple[str, ...] = (
     "annotation_set_id",
     "distance_threshold",
@@ -122,36 +119,31 @@ _IDENTITY_COLUMNS: tuple[str, ...] = (
 #: Method identity carried by keys of ``prediction_set.meta``, as
 #: ``predict_go_terms._receipt.run_receipt`` writes it.
 #:
-#: ``expand_votes_to_ancestors`` is the field the defect above turned on: it
-#: decides whether a donor's vote is cast for its term or for the whole ancestor
-#: closure, so it moves the candidate count per protein by a factor before any
-#: other decision is taken. ``aspect_separated_knn`` decides whether the
-#: neighbour list is retrieved once or once per aspect, so it changes which
-#: donors exist. ``exclude_self_neighbour`` decides whether a query votes for
-#: itself, which is the difference between a measurement and a leak, and
-#: ``self_exclusion`` decides who leaves with it: its twins (other proteins with
-#: the identical sequence) under ``"sequence"``, nobody under ``"accession"``.
-#: ``donor_policy`` decides which donors and which annotations may vote at all.
-#: ``metric`` decides which neighbours are near. ``features`` decides which
-#: channels were computed and fed forward. ``faiss`` and ``rerankers`` are
-#: written only by the runs that used them, and both change the candidate list:
-#: an approximate index returns different neighbours, and a reranker reorders
-#: what survives the cut.
+#: ``expand_votes_to_ancestors`` is the field the defect above turned on: it decides whether a
+#: donor's vote is cast for its term or for the whole ancestor closure, so it moves the candidate
+#: count per protein by a factor before any other decision is taken. ``aspect_separated_knn``
+#: decides whether the neighbour list is retrieved once or once per aspect, so it changes which
+#: donors exist. ``exclude_self_neighbour`` decides whether a query votes for itself, which is the
+#: difference between a measurement and a leak, and ``self_exclusion`` decides who leaves with it:
+#: its twins (other proteins with the identical sequence) under ``"sequence"``, nobody under
+#: ``"accession"``. ``donor_policy`` decides which donors and which annotations may vote at all.
+#: ``metric`` decides which neighbours are near. ``features`` decides which channels were computed
+#: and fed forward. ``faiss`` and ``rerankers`` are written only by the runs that used them, and
+#: both change the candidate list: an approximate index returns different neighbours, and a reranker
+#: reorders what survives the cut.
 #:
-#: ``search_backend`` is here and it is the exclusion a reader will reach for
-#: first. It looks like execution -- the same neighbours, found by different
-#: machinery -- and it is not: ``numpy`` searches exactly and ``faiss`` searches
-#: approximately, so two arms on different backends can hold different donors
-#: for the same query and the same K. An exclusion that reads as obviously safe
-#: is exactly the shape of the hole this module exists to close.
+#: ``search_backend`` is here and it is the exclusion a reader will reach for first. It looks like
+#: execution -- the same neighbours, found by different machinery -- and it is not: ``numpy``
+#: searches exactly and ``faiss`` searches approximately, so two arms on different backends can hold
+#: different donors for the same query and the same K. An exclusion that reads as obviously safe is
+#: exactly the shape of the hole this module exists to close.
 #:
-#: ``code_revision`` and ``dependency_revisions`` are identity for the argument
-#: ``_arm_identity`` makes about ``donor_policy``: the stored object was
-#: byte-identical either side of the 2026-08-29 change that moved its evidence
-#: codes from gating pool admission to gating donation, so one recorded policy
-#: names two incompatible experiments and only the revision separates them. The
-#: dependency revisions make the same point one package out, because PROTEA pins
-#: six siblings by commit and a node can hold the right tree with a stale one.
+#: ``code_revision`` and ``dependency_revisions`` are identity for the argument ``_arm_identity``
+#: makes about ``donor_policy``: the stored object was byte-identical either side of the 2026-08-29
+#: change that moved its evidence codes from gating pool admission to gating donation, so one
+#: recorded policy names two incompatible experiments and only the revision separates them. The
+#: dependency revisions make the same point one package out, because PROTEA pins six siblings by
+#: commit and a node can hold the right tree with a stale one.
 _IDENTITY_META: tuple[str, ...] = (
     "aspect_separated_knn",
     "code_revision",
@@ -326,6 +318,17 @@ _EXECUTION_META: Mapping[str, str] = {
         "input is, its method identity, is input_identities, which is identity. The "
         "leakage guard follows these ids to certify every input on the frame"
     ),
+    # Written by both applies of ADR-D69, the world model's (rung 12c) and the reader's (rung 11b).
+    "input_artifacts": (
+        "the uri and sha256 of every file an apply read besides its input sets (the neighbour "
+        "lists' export, a token export). They follow from the pinned weights, the input sets and "
+        "the recipe, which are identity, and the same files exported again land on the same sha256"
+    ),
+    "input_coverage": (
+        "the uri and sha256 of the apply window's t0-keyed coverage table and the inputs the "
+        "parity rule flagged on it (protea.core.input_coverage). A consequence of the data, "
+        "like denied_removed: a flag pauses the ladder before a fit and changes no score"
+    ),
 }
 
 #: Columns that are method identity on a set no method row produced, and execution on
@@ -352,28 +355,25 @@ EXECUTION_ONLY_FIELDS: Mapping[str, str] = {**_EXECUTION_COLUMNS, **_EXECUTION_M
 
 #: Fields whose ABSENCE is a refusal rather than a value both sides share.
 #:
-#: Everywhere else here two absences agree, and correctly: two runs that wrote
-#: no ``faiss`` block both ran no faiss. A revision is different. An unrecorded
-#: revision is not a revision two sets have in common, it is the absence of any
-#: evidence that they ran the same code, and this project has already had one
-#: node write 193,303 rows of a foreign format into a set that reported success.
+#: Everywhere else here two absences agree, and correctly: two runs that wrote no ``faiss`` block
+#: both ran no faiss. A revision is different. An unrecorded revision is not a revision two sets
+#: have in common, it is the absence of any evidence that they ran the same code, and this project
+#: has already had one node write 193,303 rows of a foreign format into a set that reported success.
 #: This is the presence-first rule ``_frame_gate`` applies to its markers.
 #:
-#: ``query_set_id`` JOINED THEM 2026-10-28, and it is the same argument about
-#: the population rather than the code. Measured over the eleven stored
-#: prediction sets: nine declare a query set and in every one of the nine the
-#: declared entry count equals the distinct accessions actually predicted
-#: (5.810, 40.531 and 63.734). The two that declare nothing are the ingested
-#: arms, and they hold **40.531 and 20.854** proteins. So two absences here are
-#: demonstrably two populations, and a gate that let them agree would read a
-#: difference in who was asked as a difference in method -- which is what the
-#: comment on ``query_set_id`` in :data:`_IDENTITY_COLUMNS` already says the
-#: field is for.
+#: ``query_set_id`` JOINED THEM 2026-10-28, and it is the same argument about the population rather
+#: than the code. Measured over the eleven stored prediction sets: nine declare a query set and in
+#: every one of the nine the declared entry count equals the distinct accessions actually predicted
+#: (5.810, 40.531 and 63.734). The two that declare nothing are the ingested arms, and they hold
+#: **40.531 and 20.854** proteins. So two absences here are demonstrably two populations, and a gate
+#: that let them agree would read a difference in who was asked as a difference in method -- which
+#: is what the comment on ``query_set_id`` in :data:`_IDENTITY_COLUMNS` already says the field is
+#: for.
 #:
-#: Not waivable by declaring the axis, like the revisions: an axis names a
-#: difference between two known values and there is no value here to name.
-#: ``ingest_method_predictions`` has accepted ``query_set_id`` all along, so the
-#: remedy for a refused ingested arm is to declare the population it predicted.
+#: Not waivable by declaring the axis, like the revisions: an axis names a difference between two
+#: known values and there is no value here to name. ``ingest_method_predictions`` has accepted
+#: ``query_set_id`` all along, so the remedy for a refused ingested arm is to declare the population
+#: it predicted.
 MUST_BE_RECORDED: tuple[str, ...] = (
     "code_revision",
     "dependency_revisions",
