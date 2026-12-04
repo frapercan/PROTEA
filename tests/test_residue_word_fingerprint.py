@@ -53,6 +53,21 @@ def _code(word: str) -> int:
     return code
 
 
+def _word(code: int) -> str:
+    """The word of three residues a code reads, first residue first."""
+    return "".join(fingerprint.ALPHABET[(code // 20**place) % 20] for place in (2, 1, 0))
+
+
+def _cancelling(width: int, seed: int) -> str:
+    """A protein of two words that the folding sends to one dimension with opposite signs."""
+    dimension, sign = fingerprint.folding_table(width, seed)
+    for first in range(fingerprint.WORDS):
+        twins = np.flatnonzero((dimension == dimension[first]) & (sign != sign[first]))
+        if len(twins):
+            return f"{_word(first)}X{_word(int(twins[0]))}"
+    raise AssertionError("no two words of this folding cancel")
+
+
 def _direct(sequence: str, width: int, seed: int) -> np.ndarray:
     """One protein's folded fingerprint, word by word, from the folding table."""
     dimension, sign = fingerprint.folding_table(width, seed)
@@ -213,6 +228,7 @@ class TestTheBank:
         wordless = sum(1 for sequence in SEQUENCES.values() if not _words(sequence))
         assert wordless == 3
         assert block["without_words"] == wordless and block["width"] == 64 and block["seed"] == 0
+        assert block["folded_to_zero"] == 0 and block["folded_to_zero_examples"] == []
         assert block["words_counted"] == sum(sum(_words(s).values()) for s in SEQUENCES.values())
         assert len(manifest["shards"]) > 1
         sha = file_sha256(bank / f"bank-{config}.json")
@@ -252,14 +268,63 @@ class TestTheBank:
         assert manifest["runs"] == ["job-1"]
 
     def test_a_population_that_changed_is_refused_before_anything_is_written(
-        self, tmp_path: Path
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         bank = _bank(tmp_path)
-        prepare = json.loads((bank / "prepare.json").read_text())
+        recorded = (bank / "prepare.json").read_text()
+        prepare = json.loads(recorded)
         prepare["sequences_parquet_sha256"] = "0" * 64
         (bank / "prepare.json").write_text(json.dumps(prepare))
         assert _run(bank) == 2
+        assert "sequences.parquet is missing or does not hash" in capsys.readouterr().err
         assert not (bank / "vectors").exists()
+        (bank / "prepare.json").write_text(recorded)
+        (bank / "shards.json").unlink()
+        assert _run(bank) == 2
+        assert "shards.json is missing" in capsys.readouterr().err
+
+    def test_a_protein_whose_words_cancel_is_counted_apart_from_one_without_words(
+        self, tmp_path: Path
+    ) -> None:
+        cancelling = _cancelling(64, 0)
+        protein, _, count = fingerprint.word_counts([cancelling])
+        assert protein.tolist() == [0, 0] and count.sum() == 2
+        assert not fingerprint.fingerprints([cancelling], 64, 0).any()
+        sequences = {"P01": SEQUENCES["P01"], "P02": cancelling, "P03": "MQ"}
+        spec = {
+            "sequences": {a: sequences[a] for a in ("P01", "P02")},
+            "unreviewed_sequences": {"P03": sequences["P03"]},
+            "members": sorted(sequences),
+        }
+        photo = _photo(tmp_path, 211, spec)
+        bank = tmp_path / "bank"
+        prepare_pass([photo], bank, 600)
+        assert _run(bank) == 0
+        manifest = read_record(bank / f"bank-{fingerprint.configuration_id(64, 0)}.json")
+        assert manifest["status"] == "complete", manifest["refusals"]
+        block = manifest[fingerprint.BLOCK]
+        md5 = {a: hashlib.md5(s.encode()).hexdigest() for a, s in sequences.items()}
+        assert block["without_words"] == 1 and block["without_words_examples"] == [md5["P03"]]
+        assert block["folded_to_zero"] == 1 and block["folded_to_zero_examples"] == [md5["P02"]]
+        _, long = loader.descriptors(manifest)
+        assert (
+            "1 sequences without any word and 1 whose words cancel in the folding have a zero "
+            "vector" in long
+        )
+
+    def test_a_shard_record_that_does_not_count_its_rows_folded_to_zero_refuses_the_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        bank = _bank(tmp_path)
+        assert _run(bank) == 0
+        config = fingerprint.configuration_id(64, 0)
+        path = bank / "vectors" / str(config) / "shard-00000.json"
+        record = read_record(path)
+        del record["folded_to_zero"]
+        path.write_text(json.dumps(record))
+        manifest = fingerprint.manifest_pass(bank, 64, 0, "r")
+        assert manifest["status"] == "refused"
+        assert "does not count its rows folded to zero" in " ".join(manifest["refusals"])
 
     def test_shards_of_another_folding_refuse_the_manifest(self, tmp_path: Path) -> None:
         bank = _bank(tmp_path)

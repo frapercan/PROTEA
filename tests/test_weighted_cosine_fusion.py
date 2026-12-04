@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -60,6 +62,23 @@ def _parts_bank(root: Path) -> tuple[Path, list[str]]:
         assert fingerprint.main([*argv, "--run-id", "job-1", "--revision", "r"]) == 0
         shas.append(file_sha256(bank / f"bank-{fingerprint.configuration_id(width, seed)}.json"))
     return bank, shas
+
+
+def _rewrite(path: Path, change: Callable[[dict[str, Any]], object]) -> str:
+    """Change a JSON record in place; the sha256 of the file it becomes."""
+    record = read_record(path)
+    change(record)
+    path.write_text(json.dumps(record))
+    return file_sha256(path)
+
+
+def _fused_nothing(bank: Path) -> bool:
+    """Neither a fused shard nor a fused manifest was written."""
+    config = fusion.configuration_id(PARTS)
+    return (
+        not (bank / "vectors" / str(config)).exists()
+        and not (bank / f"bank-{config}.json").exists()
+    )
 
 
 def _fuse(bank: Path, shas: list[str], shares: tuple[str, str] = ("0.25", "0.75")) -> int:
@@ -179,6 +198,21 @@ class TestTheBank:
         assert all(set(p) == set(fusion.PART_KEYS) for p in block["parts"])
         wordless = sum(1 for sequence in SEQUENCES.values() if not _words(sequence))
         assert block["rows_with_a_zero_part"] == wordless == 3
+        named = [
+            {"embedding_config_id": part, "bank_manifest_sha256": sha}
+            for part, sha in zip((FIRST, SECOND), shas, strict=True)
+        ]
+        run = read_record(bank / "vectors" / str(config) / "runs" / "job-2.json")
+        assert run["part_banks"] == named
+        parts = [read_record(bank / f"bank-{part}.json") for part in (FIRST, SECOND)]
+        for shard in manifest["shards"]:
+            record = read_record(
+                bank / "vectors" / str(config) / f"shard-{shard['shard']:05d}.json"
+            )
+            assert record["part_shards"] == [
+                {**bank_named, "sha256": part["shards"][shard["shard"]]["sha256"]}
+                for bank_named, part in zip(named, parts, strict=True)
+            ]
         sha = file_sha256(bank / f"bank-{config}.json")
         assert loader.read_bank_manifest(bank, config, sha)["sequences"] == len(SEQUENCES)
         loader.check_shards(bank, manifest)
@@ -227,12 +261,108 @@ class TestTheBank:
         with pytest.raises(FusionRefused, match="another population"):
             fusion.part_manifests(fusion.FusionRun(bank, PARTS, (shas[0], file_sha256(path))))
 
-    def test_a_part_shard_that_changed_is_refused(self, tmp_path: Path) -> None:
+    def test_a_part_of_other_photos_is_refused(self, tmp_path: Path) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        path = bank / f"bank-{SECOND}.json"
+        changed = _rewrite(path, lambda m: m["photos"][0].update(manifest_sha256="0" * 64))
+        with pytest.raises(FusionRefused, match="other photos"):
+            fusion.part_manifests(fusion.FusionRun(bank, PARTS, (shas[0], changed)))
+
+    def test_a_population_that_changed_is_refused_before_anything_is_written(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        _rewrite(bank / "shards.json", lambda shards: shards["shards"].pop())
+        argv = ["--bank", str(bank), "--width", "16", "--run-id", "x", "--revision", "r"]
+        assert fingerprint.main(argv) == 2
+        assert _fuse(bank, shas) == 2
+        assert "shards.json is missing or does not hash" in capsys.readouterr().err
+        assert _fused_nothing(bank)
+
+    def test_a_part_without_every_shard_of_the_population_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        path = bank / f"bank-{SECOND}.json"
+        shorter = _rewrite(path, lambda manifest: manifest["shards"].pop())
+        assert _fuse(bank, [shas[0], shorter]) == 2
+        assert f"bank-{SECOND}.json does not hold the shards of shards.json" in (
+            capsys.readouterr().err
+        )
+        assert _fused_nothing(bank)
+        # A population that lost a shard, its record rewritten to match: the parts hold more.
+        bank_two, shas_two = _parts_bank(tmp_path / "two")
+        _rewrite(bank_two / "shards.json", lambda shards: shards["shards"].pop())
+        _rewrite(
+            bank_two / "prepare.json",
+            lambda prepare: prepare.update(
+                shards_json_sha256=file_sha256(bank_two / "shards.json")
+            ),
+        )
+        assert _fuse(bank_two, shas_two) == 2
+        assert "does not hold the shards of shards.json" in capsys.readouterr().err
+        assert _fused_nothing(bank_two)
+
+    def test_a_part_shard_that_changed_or_is_missing_is_refused_before_anything_is_written(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         bank, shas = _parts_bank(tmp_path)
         shard = bank / "vectors" / SECOND / "shard-00001.parquet"
-        shard.write_bytes(shard.read_bytes() + b"\n")
+        original = shard.read_bytes()
+        shard.write_bytes(original + b"\n")
         with pytest.raises(FusionRefused, match="does not hash as its manifest recorded"):
             fusion.fusion_pass(fusion.FusionRun(bank, PARTS, tuple(shas)))
+        assert _fuse(bank, shas) == 2
+        assert "shard-00001.parquet is missing or does not hash" in capsys.readouterr().err
+        shard.unlink()
+        assert _fuse(bank, shas) == 2
+        assert _fused_nothing(bank)
+        shard.write_bytes(original)
+        assert _fuse(bank, shas) == 0
+
+    def test_a_shard_fused_from_other_part_banks_refuses_the_manifest(self, tmp_path: Path) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        assert _fuse(bank, shas) == 0
+        # The same part's configuration and shards under a rewritten manifest: a rerun skips
+        # the fused shards already written, and the manifest names the part banks they read.
+        rewritten = _rewrite(bank / f"bank-{SECOND}.json", lambda m: m.update(revision="r2"))
+        assert _fuse(bank, [shas[0], rewritten]) == 3
+        manifest = read_record(bank / f"bank-{fusion.configuration_id(PARTS)}.json")
+        assert manifest["status"] == "refused"
+        reasons = " ".join(manifest["refusals"])
+        assert "a run fused other part banks than the named ones" in reasons
+        assert "shards were not fused from the named part banks' shards" in reasons
+
+    def test_shards_of_another_declaration_or_width_refuse_the_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        assert _fuse(bank, shas) == 0
+        out = bank / "vectors" / str(fusion.configuration_id(PARTS))
+        _rewrite(out / "runs" / "job-2.json", lambda run: run.update(model_revision="0" * 64))
+        _rewrite(out / "shard-00000.json", lambda record: record.update(dim=95))
+        manifest = fusion.manifest_pass(fusion.FusionRun(bank, PARTS, tuple(shas)))
+        assert manifest["status"] == "refused"
+        reasons = " ".join(manifest["refusals"])
+        assert "computed for another declaration" in reasons
+        assert "do not have the parts' 96 dimensions" in reasons
+
+    def test_the_loader_refuses_a_fusion_whose_manifest_names_a_fitted_part(
+        self, tmp_path: Path
+    ) -> None:
+        bank, shas = _parts_bank(tmp_path)
+        assert _fuse(bank, shas) == 0
+        config = fusion.configuration_id(PARTS)
+        path = bank / f"bank-{config}.json"
+
+        def fitted(manifest: dict[str, Any]) -> None:
+            manifest[fusion.BLOCK]["parts"][1]["model_backend"] = "learned-code"
+
+        with pytest.raises(loader.EmbeddingBankRefused, match="are fitted"):
+            loader.read_bank_manifest(bank, config, _rewrite(path, fitted))
+        unnamed = _rewrite(path, lambda manifest: manifest[fusion.BLOCK].update(parts=[]))
+        with pytest.raises(loader.EmbeddingBankRefused, match="does not name its parts"):
+            loader.read_bank_manifest(bank, config, unnamed)
 
     def test_shares_that_do_not_sum_to_one_are_refused(self, tmp_path: Path) -> None:
         bank, shas = _parts_bank(tmp_path)

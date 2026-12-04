@@ -6,6 +6,9 @@ before writing anything unless:
 - ``bank-<config>.json`` hashes to the sha256 the payload names, is ``complete``
   and names the payload's configuration, whose recipe derives its id and is the
   stored configuration's recipe, field for field;
+- a weighted cosine fusion's bank names its parts, and none of their backends is
+  one the leakage guard counts as fitted (``FITTED_BACKENDS``), which the fusion
+  also refused when it was written: the guard reads only the fused backend;
 - every photo it names is a loaded photo, found by its manifest's sha256, of the
   same cut and kind;
 - every shard still hashes to what the manifest recorded and holds the rows it
@@ -36,6 +39,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core import own_encoder, residue_word_fingerprint, weighted_cosine_fusion
+from protea.core._evaluation_leakage import FITTED_BACKENDS
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.contracts.short_name import SHORT_NAME_MAX
@@ -128,7 +132,26 @@ def read_bank_manifest(
     for key in ("model_revision", "software", "card"):
         if not manifest.get(key):
             raise EmbeddingBankRefused(f"the manifest does not name its {key}")
+    check_fusion_parts(manifest)
     return manifest
+
+
+def check_fusion_parts(manifest: dict[str, Any]) -> None:
+    """A weighted cosine fusion's bank, refused unless it names its parts and none is fitted.
+
+    The leakage guard reads only the fused configuration's backend, which fits nothing, so
+    the fusion refuses a fitted part when it writes the bank
+    (:func:`protea.core.weighted_cosine_fusion.part_manifests`); the loader refuses it again
+    from the manifest's block. Any other bank passes.
+    """
+    if (manifest.get("recipe") or {}).get("model_backend") != WEIGHTED_COSINE_FUSION_BACKEND:
+        return
+    parts = (manifest.get(weighted_cosine_fusion.BLOCK) or {}).get("parts") or []
+    if len(parts) < 2 or any(not part.get("model_backend") for part in parts):
+        raise EmbeddingBankRefused("the fusion's manifest does not name its parts' backends")
+    fitted = [p["embedding_config_id"] for p in parts if p["model_backend"] in FITTED_BACKENDS]
+    if fitted:
+        raise EmbeddingBankRefused(f"the fusion's parts {fitted} are fitted: a fusion fits nothing")
 
 
 def checked_config(session: Session, manifest: dict[str, Any]) -> EmbeddingConfig:
@@ -255,6 +278,9 @@ def _own_encoder_description(manifest: dict[str, Any], cuts: list[int]) -> str:
 def _fingerprint_description(manifest: dict[str, Any], cuts: list[int]) -> str:
     """The long descriptor of the residue word fingerprint's bank (its manifest's block)."""
     block = manifest[residue_word_fingerprint.BLOCK]
+    zero = f"{block['without_words']:,} sequences without any word"
+    if block.get("folded_to_zero"):
+        zero += f" and {block['folded_to_zero']:,} whose words cancel in the folding"
     return (
         f"The embedding bank of the residue word fingerprint (label-free and free of any "
         f"model, folding table sha256 {str(manifest['model_revision'])[:12]}) over the "
@@ -262,9 +288,8 @@ def _fingerprint_description(manifest: dict[str, Any], cuts: list[int]) -> str:
         f"{', '.join(map(str, cuts))} (ADR-D62): the counts of each protein's words of "
         f"{block['word_length']} consecutive residues of the {len(block['alphabet'])} standard "
         f"amino acids, folded into {block['width']:,} dimensions by signed feature hashing "
-        f"(seed {block['seed']}) and scaled to unit length, stored as halfvec; "
-        f"{block['without_words']:,} sequences without any word have a zero vector. Computed "
-        f"on {manifest['card']}."
+        f"(seed {block['seed']}) and scaled to unit length, stored as halfvec; {zero} have a "
+        f"zero vector. Computed on {manifest['card']}."
     )
 
 

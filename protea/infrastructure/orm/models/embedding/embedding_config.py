@@ -49,8 +49,9 @@ INGESTED_METHOD_BACKEND = "ingested-method"
 #: (``protea.core.own_encoder``, which a cluster node imports without this module).
 OWN_ENCODER_BACKEND = own_encoder.BACKEND
 #: The tags of the residue word fingerprint's configurations and of a weighted cosine
-#: fusion's, spelt where each bank is written (``protea.core.residue_word_fingerprint`` and
-#: ``protea.core.weighted_cosine_fusion``, which a node imports without this module).
+#: fusion's, spelt where each bank is written: ``protea.core.residue_word_fingerprint``, which
+#: never imports this module, and ``protea.core.weighted_cosine_fusion``, which reaches it
+#: only inside a call, through the leakage guard.
 RESIDUE_WORD_FINGERPRINT_BACKEND = residue_word_fingerprint.BACKEND
 WEIGHTED_COSINE_FUSION_BACKEND = weighted_cosine_fusion.BACKEND
 

@@ -9,10 +9,11 @@ zero adds nothing: the fused vector of that row is shorter than one, so for it t
 cosine, which rescales every vector, weighs the other parts above their shares. The bank counts
 and names such rows.
 
-Its first use is a research arm of rung 12b: the segment encoder's variant 4 at share 0.25
-beside the residue word fingerprint (:mod:`protea.core.residue_word_fingerprint`) at 0.75, the
-share picked label-free on the toy's three fitting windows (ADR-D67, decision 10), where the
-fused nearest donor matched or beat Ankh base's on every window with no protein language model.
+Its first use is a research arm of rung 12b: the segment encoder's variant
+``segments-with-residues-learned-summary-and-homologous-pairs`` at share 0.25 beside the residue
+word fingerprint (:mod:`protea.core.residue_word_fingerprint`) at 0.75. The share was picked
+label-free on the toy's three fitting windows (ADR-D67, decision 10), where the fused nearest
+donor matched or beat Ankh base's on every window with no protein language model.
 
 ONE CONFIGURATION PER DECLARATION. The configuration's ``model_name`` is
 ``weighted-cosine-fusion/<sha256 of the declaration>`` (:func:`declaration_sha256`: the parts'
@@ -26,14 +27,21 @@ model: layer 0, no aggregation over layers, and one vector per protein, stored a
 (a row with a zero part, shorter).
 
 THE BANK (ADR-D62). ``python -m protea.core.weighted_cosine_fusion`` reads a bank folder's
-population (``sequences.parquet``, ``shards.json`` and ``prepare.json``) and each part's bank in
-the same folder (``bank-<config>.json``, which must hash to the sha256 the job names, be complete
-and cover the same population, and its shards, each hashing as its manifest recorded). It joins
-the parts shard by shard, the same md5s in the population's order, writes
-``vectors/<config>/shard-NNNNN.parquet`` with a record and then ``bank-<config>.json`` through
-the embedding bank's own writer with the fusion's block (the declaration, and each part's
-configuration, model, width and bank manifest): the manifest ``load_embedding_bank`` verifies.
-On the processors: no card and no model.
+population (``sequences.parquet`` and ``shards.json``, each checked against the sha256 its
+record, ``prepare.json``, names: :func:`protea.core.embedding_bank.build.checked_population`)
+and each part's bank in the same folder. Before anything is written, each part's
+``bank-<config>.json`` must hash to the sha256 the job names, be complete, cover the same
+photos and population and hold every shard ``shards.json`` lists with its rows, and every one
+of those shards must be there and hash as the manifest recorded (:func:`part_manifests`). It
+joins the parts shard by shard, the same md5s in the population's order, and writes
+``vectors/<config>/shard-NNNNN.parquet`` with a record naming the part shards it read (each
+part's configuration, bank manifest and shard sha256: ``part_shards``); the run's record names
+the part banks (``part_banks``). Then ``bank-<config>.json`` goes through the embedding bank's
+own writer with the fusion's block (the declaration, and each part's configuration, model,
+width and bank manifest): the manifest ``load_embedding_bank`` verifies, refused when a shard
+or a run read other part banks than the named ones. It runs on the processors of a machine with
+PROTEA installed (no card, no model): the leakage guard it reads imports the platform's tables,
+and it is not among the files ``deploy/cluster/builder_files.txt`` ships to a cluster node.
 """
 
 from __future__ import annotations
@@ -55,7 +63,12 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from protea.core import file_stage
-from protea.core.embedding_bank.build import write_bank_manifest, write_shard
+from protea.core.embedding_bank.build import (
+    BankRefused,
+    checked_population,
+    write_bank_manifest,
+    write_shard,
+)
 from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.file_stage import file_sha256, read_record, write_record
 
@@ -262,14 +275,24 @@ def _photos(photos: Sequence[dict[str, Any]]) -> list[tuple[Any, Any, Any]]:
 
 
 def part_manifests(run: FusionRun) -> list[dict[str, Any]]:
-    """Each part's bank manifest, refused unless it is the named one, complete and of this population.
+    """Each part's bank manifest, refused unless the part is the named, whole bank of this population.
 
-    A part whose backend is a fitted one is refused: the leakage guard could not see it.
+    The population must hash as ``prepare.json`` recorded. Each part's manifest must hash to
+    the sha256 the run names, be complete and its configuration's, cover the same photos and
+    population, and hold every shard ``shards.json`` lists with its rows; every one of those
+    shard files must be there and hash as the manifest recorded. A part whose backend is a
+    fitted one is refused: the leakage guard could not see it.
     """
     # Imported here: the guard imports the configuration table, which imports this module.
     from protea.core._evaluation_leakage import FITTED_BACKENDS
 
-    prepare = read_record(run.bank / "prepare.json")
+    try:
+        prepare = checked_population(run.bank)
+    except BankRefused as refused:
+        raise FusionRefused(str(refused)) from refused
+    population = sorted(
+        (int(s["shard"]), int(s["rows"])) for s in read_record(run.bank / "shards.json")["shards"]
+    )
     if len(run.manifests) != len(run.parts):
         raise FusionRefused(f"{len(run.manifests)} bank manifests for {len(run.parts)} parts")
     found = []
@@ -293,7 +316,36 @@ def part_manifests(run: FusionRun) -> list[dict[str, Any]]:
             raise FusionRefused(f"{path.name} covers other photos than this bank folder's")
         if manifest["recipe"]["model_backend"] in FITTED_BACKENDS:
             raise FusionRefused(f"{part.embedding_config_id} is fitted, and a fusion fits nothing")
+        shards = manifest.get("shards") or []
+        if sorted((int(s["shard"]), int(s["rows"])) for s in shards) != population:
+            raise FusionRefused(f"{path.name} does not hold the shards of shards.json")
+        folder = run.bank / "vectors" / part.embedding_config_id
+        for shard in shards:
+            shard_file = folder / f"shard-{int(shard['shard']):05d}.parquet"
+            if not shard_file.is_file() or file_sha256(shard_file) != shard["sha256"]:
+                raise FusionRefused(
+                    f"{shard_file} is missing or does not hash as its manifest recorded"
+                )
         found.append(manifest)
+    return found
+
+
+def _part_banks(run: FusionRun) -> list[dict[str, str]]:
+    """Each part's configuration and the sha256 of its bank manifest, in the declaration's order."""
+    return [
+        {"embedding_config_id": part.embedding_config_id, "bank_manifest_sha256": sha}
+        for part, sha in zip(checked_parts(run.parts), run.manifests, strict=True)
+    ]
+
+
+def _part_shards(
+    run: FusionRun, manifests: list[dict[str, Any]], shard: int
+) -> list[dict[str, str]]:
+    """What a fused shard reads from each part: its bank and that shard's recorded sha256."""
+    found = []
+    for bank, manifest in zip(_part_banks(run), manifests, strict=True):
+        recorded = {int(s["shard"]): str(s["sha256"]) for s in manifest["shards"]}
+        found.append({**bank, "sha256": recorded.get(shard, "")})
     return found
 
 
@@ -345,6 +397,7 @@ def _fusion_shard(
         "not_finite_examples": [m for m, ok in zip(md5s, finite.tolist(), strict=True) if not ok][
             :_EXAMPLES
         ],
+        "part_shards": _part_shards(run, manifests, shard),
         "sha256": file_sha256(path),
         "seconds": round(time.monotonic() - started, 1),
         "run": run.run_id,
@@ -377,6 +430,7 @@ def fusion_pass(run: FusionRun) -> dict[str, Any]:
         # A fusion has no padded pass, so no token budget.
         "token_budget": None,
         "model_revision": digest,
+        "part_banks": _part_banks(run),
         "environment": file_stage.environment("cpu", _SOFTWARE),
         "shards_done": [r["shard"] for r in done],
         "seconds": round(time.monotonic() - started),
@@ -417,12 +471,14 @@ def manifest_pass(run: FusionRun) -> dict[str, Any]:
     """Write ``bank-<config>.json``: ``complete``, or ``refused`` with every reason.
 
     The embedding bank's own writer with this declaration's recipe, its refusals (shards
-    computed for another declaration, or vectors of another width than the parts' sum) and
-    its block. The declaration's sha256 is the model's revision.
+    computed for another declaration, vectors of another width than the parts' sum, or a
+    shard or a run that read other part banks than the named ones) and its block. The
+    declaration's sha256 is the model's revision.
     """
     manifests = part_manifests(run)
     digest = declaration_sha256(run.parts)
     width = sum(int(m["dim"]) for m in manifests)
+    named = _part_banks(run)
 
     def own(
         records: list[dict[str, Any]], runs: list[dict[str, Any]]
@@ -432,6 +488,18 @@ def manifest_pass(run: FusionRun) -> dict[str, Any]:
             problems.append("the shards were computed for another declaration")
         if any(int(r["dim"]) != width for r in records):
             problems.append(f"a shard's vectors do not have the parts' {width} dimensions")
+        if any(r.get("part_banks") != named for r in runs):
+            problems.append("a run fused other part banks than the named ones")
+        other = [
+            int(r["shard"])
+            for r in records
+            if r.get("part_shards") != _part_shards(run, manifests, int(r["shard"]))
+        ]
+        if other:
+            problems.append(
+                f"{len(other)} shards were not fused from the named part banks' shards "
+                f"(the first: shard {other[0]}); remove them and fuse again"
+            )
         # A fusion has no padded pass: its bank names no token budget.
         block = {BLOCK: _block(run, manifests, records)}
         return problems, {"model_revision": digest, "token_budgets": [], **block}
