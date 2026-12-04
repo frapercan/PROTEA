@@ -2652,7 +2652,8 @@
       "operating_threshold": "Declared threshold",
       "regime_calibration": "Regime calibration",
       "calibrated_maximum": "Calibrated maximum",
-      "own_annotation_ranker": "Own-annotation ranker"
+      "own_annotation_ranker": "Own-annotation ranker",
+      "supervised_head": "Supervised head"
     }
   },
   "explorations": {

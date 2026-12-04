@@ -239,11 +239,12 @@ can serve several methods of one code. Rows point in; nothing inside points out:
   instance, the payload's recipe, the runtime ``container``, and one pin of role
   ``bundle`` naming the root and the weights row (``model_weights:<uuid>``), with
   the windows the inputs name as its training windows. A method the image applies in
-  place of a native apply (its declaration's ``applies_weights``, the own-annotation
-  ranker's ``own_annotation_ranker``) also pins the native fit whose model the bundle
-  holds, under the role its kind spells (``own-annotation-ranker``): the role by which a
-  set's method names the weights it applied, so its sets are read at the fit's
-  declared thresholds. Its inputs must name exactly one weights row of that kind.
+  place of a native apply (its declaration's ``applies_weights``: the own-annotation
+  ranker's ``own_annotation_ranker``, a supervised head's ``supervised_head``) also pins
+  the native fit whose model the bundle holds, under the role its kind spells
+  (``own-annotation-ranker``, ``supervised-head``): the role by which a set's method
+  names the weights it applied; the ranker's sets are read at its fit's declared
+  thresholds. Its inputs must name exactly one weights row of that kind.
 
 An image-run method is a method of its own. Its spec's runtime differs from the
 native method it reproduces, and so does its code, since a method's short name is
@@ -354,8 +355,9 @@ What this revision declares
 The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b, the
 count maps of rung 12a and the segment encoder's nearest donor of rung 12b that the
 ladder's toy windows read, each through the image, with a predict path that reads its
-bundle and calls the one apply its native operation calls, and rung 9, whose native fit
-the image applies. The bundle of an unfitted transfer holds what its native operation
+bundle and calls the one apply its native operation calls, rung 9, whose native fit
+the image applies, and rung 10's two supervised heads, which the image applies as their
+native apply does. The bundle of an unfitted transfer holds what its native operation
 read at the cut for the targets of the window it was built for, so it answers those
 proteins; a count map's bundle holds what its native operation reads at the cut for the
 photo's truth and superset members besides, so it answers any of them, whichever window
@@ -435,6 +437,17 @@ it was built for.
        scored by the booster and restored within its candidates, through
        ``ranked_rows`` (:mod:`protea.core.own_annotation_ranker.apply`), the function its
        fit calls; a query the table does not name, none.
+   * - ``per-term-logistic-container``, ``multilayer-perceptron-container`` (rung 10)
+     - ``models.npz`` (the head's six models as ``load_head_weights`` registered them,
+       with the vocabulary and the training members' folds), ``vectors.parquet`` (the
+       stored vector of each target of the window and each training member, by md5) and
+       ``embedding.json`` (the configuration's id and recipe, the width, no transform,
+       the bank's manifest sha256: the backend the vectors come from).
+     - :mod:`protea.core.method_runtime.supervised_head`: a query's vector is its
+       sequence's, scored by the cross-fitting rule through ``floor_rows``
+       (:mod:`protea.core.heads.apply`), the native apply's function; a sequence the
+       bundle does not hold is embedded by the named backend when the image can, and
+       otherwise receives no row (:doc:`supervised-heads`).
 
 **The donors go in the code.** A native homology transfer keeps its donors in its set's
 receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
