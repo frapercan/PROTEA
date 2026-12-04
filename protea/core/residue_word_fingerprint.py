@@ -1,0 +1,467 @@
+"""The residue word fingerprint: a protein's counts of its words of three residues, as an embedding bank.
+
+A representation with no model and no label: the laboratory's word fingerprint (card
+huella-orden-palabras of 2026-11-11, its arm K3), the counts of a protein's words of three
+consecutive residues of the 20 standard amino acids, compared by cosine. A word with any other
+letter (X, B, Z, U, O) does not count. On the laboratory's frame the counts tied Ankh base
+with no parameter at all. Beside the segment encoder they are the sequence-level signal its
+near-identical misses lacked (rung 12b), and :mod:`protea.core.weighted_cosine_fusion` fuses
+the two into one configuration.
+
+THE FOLDING. The 8,000 words are folded into ``width`` dimensions by signed feature hashing:
+each word goes to one dimension with a sign, both drawn once from numpy's generator seeded with
+``seed`` (:data:`GENERATOR`). A fingerprint is then a fixed linear map of the counts, scaled to
+unit length, and the cosine of two folded fingerprints approximates the cosine of their counts.
+Width 1,024 and seed 0 (:data:`WIDTH`, :data:`SEED`) were picked label-free on the toy's three
+fitting windows, as the smallest width whose nearest donor kept the exact counts' mean global
+identity within 0.002 (ADR-D67, decision 10). A protein without any word (shorter than three
+residues, or with no run of three of the 20) keeps a zero vector, which the search's cosine
+reads as similar to nothing; its bank counts and names them.
+
+ONE CONFIGURATION PER FOLDING. The configuration's ``model_name`` is
+``residue-word-fingerprint/<sha256 of the folding table>`` (:func:`folding_sha256`: the
+alphabet, the word length, the width, the seed and every word's dimension and sign, as canonical
+JSON), so two foldings get two content-derived ids. Its backend, ``residue-word-fingerprint``,
+is a producer tag in ``VALID_BACKENDS`` that only this module's banks carry. It is not in the
+leakage guard's ``FITTED_BACKENDS``: nothing is fitted, so the configuration declares no
+training release. The recipe's layer and pooling fields describe no model: layer 0, no
+aggregation over layers, and one vector per protein (``mean``: the folded counts divided by the
+number of words point the same way), stored at unit length.
+
+THE BANK (ADR-D62). ``python -m protea.core.residue_word_fingerprint`` reads a bank's population
+(``sequences.parquet``, ``shards.json`` and ``prepare.json``, the embedding bank's ``prepare``
+pass, each checked against the digest the prepare record names), writes every shard's vectors as
+``vectors/<config>/shard-NNNNN.parquet`` with its record, and, once no shard is missing,
+``bank-<config>.json`` through the embedding bank's own writer with the fingerprint's block: the
+manifest ``load_embedding_bank`` verifies. On the processors: no card, no model, no download.
+
+This module imports nothing outside numpy, pyarrow and the embedding bank's writer, so a
+cluster node can import it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import time
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyarrow.parquet as pq
+
+from protea.core import file_stage
+from protea.core.embedding_bank.build import write_bank_manifest, write_shard
+from protea.core.embedding_identity import derive_embedding_config_id
+from protea.core.file_stage import file_sha256, read_record, write_record
+
+__all__ = [
+    "ALPHABET",
+    "BACKEND",
+    "BLOCK",
+    "BLOCK_KEYS",
+    "FingerprintRefused",
+    "FingerprintRun",
+    "GENERATOR",
+    "SEED",
+    "WIDTH",
+    "WORDS",
+    "WORD_LENGTH",
+    "configuration",
+    "configuration_id",
+    "configuration_recipe",
+    "fingerprints",
+    "folding_sha256",
+    "folding_table",
+    "main",
+    "manifest_pass",
+    "model_name",
+    "vectors_pass",
+    "word_counts",
+]
+
+#: The producer tag of the configuration, its lineage and the first half of its ``model_name``.
+BACKEND = "residue-word-fingerprint"
+#: The 20 standard amino acids, in the order a word's code reads them.
+ALPHABET = "ACDEFGHIKLMNPQRSTVWY"
+WORD_LENGTH = 3
+WORDS = len(ALPHABET) ** WORD_LENGTH
+#: The folding picked label-free on the fitting windows (ADR-D67, decision 10).
+WIDTH = 1024
+SEED = 0
+#: How the folding table is drawn, in the words the bank's block records.
+GENERATOR = (
+    "numpy.random.default_rng(seed): integers(0, width, words) gives each word's dimension, "
+    "then choice([-1.0, 1.0], words) its sign"
+)
+#: The manifest key of the fingerprint's block in ``bank-<config>.json``, and the block's keys.
+BLOCK = "residue_word_fingerprint"
+BLOCK_KEYS = (
+    "name",
+    "alphabet",
+    "word_length",
+    "words",
+    "width",
+    "seed",
+    "generator",
+    "folding_sha256",
+    "words_counted",
+    "without_words",
+    "without_words_examples",
+)
+#: Rows folded at once, so a shard's dense rows stay small (16,384 x 1,024 doubles: 128 MiB).
+BATCH_ROWS = 16_384
+_SOFTWARE = ("numpy", "pyarrow")
+_EXAMPLES = 5
+
+
+class FingerprintRefused(RuntimeError):
+    """The inputs cannot make a fingerprint bank; nothing is written past the refusal."""
+
+
+def _letter_codes() -> np.ndarray:
+    """Each byte's code: its place in :data:`ALPHABET`, or 20 for any other letter."""
+    codes = np.full(256, len(ALPHABET), dtype=np.int64)
+    for code, letter in enumerate(ALPHABET):
+        codes[ord(letter)] = code
+    return codes
+
+
+_CODES = _letter_codes()
+
+
+def folding_table(width: int = WIDTH, seed: int = SEED) -> tuple[np.ndarray, np.ndarray]:
+    """Each word's dimension (int64) and sign (float32), drawn once from the seeded generator."""
+    if width < 1:
+        raise ValueError(f"a folding needs at least one dimension, not {width}")
+    rng = np.random.default_rng(seed)
+    dimension = rng.integers(0, width, WORDS)
+    sign = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), WORDS)
+    return dimension, sign
+
+
+def folding_sha256(width: int = WIDTH, seed: int = SEED) -> str:
+    """The sha256 of the folding table as canonical JSON: what names the configuration."""
+    dimension, sign = folding_table(width, seed)
+    document = {
+        "alphabet": ALPHABET,
+        "word_length": WORD_LENGTH,
+        "width": width,
+        "seed": seed,
+        "dimension": [int(d) for d in dimension],
+        "sign": [int(s) for s in sign],
+    }
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def word_counts(sequences: Sequence[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Every (protein, word, count) with a count above zero, words of the 20 residues only.
+
+    A word's code reads its residues as digits in base 20, first residue first. A word
+    never spans two proteins, and one with a letter outside :data:`ALPHABET` is skipped.
+    """
+    lengths = np.fromiter((len(s) for s in sequences), np.int64, len(sequences))
+    text = "".join(sequences).encode("ascii", errors="replace")
+    letters = _CODES[np.frombuffer(text, np.uint8)]
+    starts = len(letters) - WORD_LENGTH + 1
+    if starts <= 0:
+        empty = np.zeros(0, np.int64)
+        return empty, empty, np.zeros(0, np.float64)
+    protein = np.repeat(np.arange(len(sequences)), lengths)
+    whole = protein[:starts] == protein[WORD_LENGTH - 1 :]
+    code = np.zeros(starts, np.int64)
+    for offset in range(WORD_LENGTH):
+        part = letters[offset : offset + starts]
+        whole &= part < len(ALPHABET)
+        code = code * len(ALPHABET) + part
+    key = protein[:starts][whole] * WORDS + code[whole]
+    found, counts = np.unique(key, return_counts=True)
+    return found // WORDS, found % WORDS, counts.astype(np.float64)
+
+
+def _folded(sequences: Sequence[str], width: int, seed: int) -> tuple[np.ndarray, int]:
+    """The proteins' unit fingerprints (float32, in their order) and the words counted."""
+    dimension, sign = folding_table(width, seed)
+    out = np.zeros((len(sequences), width), dtype=np.float32)
+    counted = 0
+    for start in range(0, len(sequences), BATCH_ROWS):
+        batch = sequences[start : start + BATCH_ROWS]
+        protein, word, count = word_counts(batch)
+        counted += int(count.sum())
+        flat = np.bincount(
+            protein * width + dimension[word],
+            weights=count * sign[word],
+            minlength=len(batch) * width,
+        )
+        # A batch without any word gives integer zeros: the division below needs floats.
+        folded = flat.astype(np.float64, copy=False).reshape(len(batch), width)
+        norms = np.linalg.norm(folded, axis=1, keepdims=True)
+        np.divide(folded, norms, out=folded, where=norms > 0)
+        out[start : start + len(batch)] = folded
+    return out, counted
+
+
+def fingerprints(sequences: Sequence[str], width: int = WIDTH, seed: int = SEED) -> np.ndarray:
+    """The proteins' folded fingerprints at unit length, float32, in their order.
+
+    A protein without any word keeps a zero row.
+    """
+    return _folded(sequences, width, seed)[0]
+
+
+# The configuration ---------------------------------------------------------------
+
+
+def model_name(folding_digest: str) -> str:
+    """``residue-word-fingerprint/<sha256>``: the name of the configuration of one folding."""
+    digest = folding_digest.strip().lower()
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError(f"{folding_digest!r} is not a sha256 of a folding table")
+    return f"{BACKEND}/{digest}"
+
+
+def configuration_recipe(folding_digest: str) -> dict[str, Any]:
+    """The identity fields of the configuration of one folding, every one stated."""
+    return {
+        "model_name": model_name(folding_digest),
+        "model_backend": BACKEND,
+        "layer_indices": [0],
+        "layer_agg": "none",
+        "pooling": "mean",
+        "normalize_residues": False,
+        "normalize": True,
+        "embedding_scale": 1.0,
+        "max_length": None,
+        "use_chunking": False,
+        "chunk_size": 512,
+        "chunk_overlap": 0,
+    }
+
+
+def configuration_id(width: int = WIDTH, seed: int = SEED) -> uuid.UUID:
+    """The content-derived id the platform gives the configuration of one folding."""
+    return derive_embedding_config_id(configuration_recipe(folding_sha256(width, seed)))
+
+
+def configuration(width: int = WIDTH, seed: int = SEED) -> dict[str, Any]:
+    """The body of ``POST /embeddings/configs`` that registers one folding.
+
+    Not fitted on annotations, so the body declares no training release and the kind
+    ``pretrained``; its lineage is its own.
+    """
+    digest = folding_sha256(width, seed)
+    return {
+        **configuration_recipe(digest),
+        "kind": "pretrained",
+        "family": BACKEND,
+        "display_name": f"residue word fingerprint, words of {WORD_LENGTH} folded to {width}",
+        "description": (
+            f"The residue word fingerprint, label-free and free of any model: the counts of a "
+            f"protein's words of {WORD_LENGTH} consecutive residues of the 20 standard amino "
+            f"acids ({WORDS:,} words; a word with any other letter does not count), folded into "
+            f"{width:,} dimensions by signed feature hashing (seed {seed}, folding table sha256 "
+            f"{digest}) and scaled to unit length, so the search's cosine approximates the "
+            "cosine of the counts. A protein without any word has a zero vector."
+        ),
+    }
+
+
+# The bank ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FingerprintRun:
+    """One vectors job: the bank's population, the folding and the shards it may do."""
+
+    bank: Path
+    first: int
+    last: int
+    width: int = WIDTH
+    seed: int = SEED
+    run_id: str = "local"
+    revision: str = "unknown"
+
+
+def checked_population(bank: Path) -> dict[str, Any]:
+    """The prepare record, refused unless the sequences and the shards hash as it recorded."""
+    prepare = read_record(bank / "prepare.json")
+    for name, key in (
+        ("sequences.parquet", "sequences_parquet_sha256"),
+        ("shards.json", "shards_json_sha256"),
+    ):
+        if file_sha256(bank / name) != prepare.get(key):
+            raise FingerprintRefused(f"{name} does not hash to the {key} of prepare.json")
+    return prepare
+
+
+def _shard_rows(bank: Path, shard: int) -> tuple[list[str], list[str]]:
+    table = pq.ParquetFile(bank / "sequences.parquet").read_row_group(
+        shard, columns=["md5", "sequence"]
+    )
+    return table.column("md5").to_pylist(), table.column("sequence").to_pylist()
+
+
+def _vectors_shard(run: FingerprintRun, out: Path, shard: dict[str, Any]) -> dict[str, Any]:
+    started = time.monotonic()
+    md5s, sequences = _shard_rows(run.bank, int(shard["shard"]))
+    if len(md5s) != int(shard["rows"]):
+        raise FingerprintRefused(
+            f"shard {shard['shard']} holds {len(md5s)} rows, shards.json {shard['rows']}"
+        )
+    vectors, counted = _folded(sequences, run.width, run.seed)
+    half = vectors.astype(np.float16)
+    empty = ~half.astype(np.float32).any(axis=1)
+    finite = np.isfinite(half.astype(np.float32)).all(axis=1)
+    path = write_shard(out, int(shard["shard"]), md5s, half)
+    record = {
+        "shard": int(shard["shard"]),
+        "rows": len(md5s),
+        "dim": int(half.shape[1]),
+        "residues": sum(len(s) for s in sequences),
+        "words_counted": counted,
+        "without_words": int(empty.sum()),
+        "without_words_examples": [m for m, e in zip(md5s, empty, strict=True) if e][:_EXAMPLES],
+        "not_finite": int((~finite).sum()),
+        "not_finite_examples": [m for m, ok in zip(md5s, finite, strict=True) if not ok][
+            :_EXAMPLES
+        ],
+        "sha256": file_sha256(path),
+        "seconds": round(time.monotonic() - started, 1),
+        "run": run.run_id,
+    }
+    write_record(path.with_suffix(".json"), record)
+    return record
+
+
+def vectors_pass(run: FingerprintRun) -> dict[str, Any]:
+    """The shards ``first`` to ``last`` that have no record yet, one after the other."""
+    started = time.monotonic()
+    checked_population(run.bank)
+    digest = folding_sha256(run.width, run.seed)
+    config = str(derive_embedding_config_id(configuration_recipe(digest)))
+    out = run.bank / "vectors" / config
+    out.mkdir(parents=True, exist_ok=True)
+    shards = read_record(run.bank / "shards.json")["shards"]
+    todo = [
+        s
+        for s in shards
+        if run.first <= int(s["shard"]) <= run.last
+        and not (out / f"shard-{int(s['shard']):05d}.json").exists()
+    ]
+    done = []
+    for shard in todo:
+        done.append(_vectors_shard(run, out, shard))
+        print(
+            f"{time.strftime('%H:%M:%S')} shard {shard['shard']} rows {done[-1]['rows']} {done[-1]['seconds']} s",
+            flush=True,
+        )
+    record = {
+        "pass": "vectors",
+        "config_id": config,
+        "run_id": run.run_id,
+        "range": [run.first, run.last],
+        # A fingerprint has no padded pass, so no token budget.
+        "token_budget": None,
+        "model_revision": digest,
+        "environment": file_stage.environment("cpu", _SOFTWARE),
+        "shards_done": [r["shard"] for r in done],
+        "seconds": round(time.monotonic() - started),
+    }
+    if done:
+        (out / "runs").mkdir(exist_ok=True)
+        write_record(out / "runs" / f"{run.run_id}.json", record)
+    return record
+
+
+def _block(digest: str, width: int, seed: int, records: list[dict[str, Any]]) -> dict[str, Any]:
+    """The fingerprint's block: the folding, and the words the shards counted."""
+    examples = [m for r in records for m in r.get("without_words_examples", [])]
+    block = {
+        "name": BACKEND,
+        "alphabet": ALPHABET,
+        "word_length": WORD_LENGTH,
+        "words": WORDS,
+        "width": width,
+        "seed": seed,
+        "generator": GENERATOR,
+        "folding_sha256": digest,
+        "words_counted": sum(int(r["words_counted"]) for r in records),
+        "without_words": sum(int(r["without_words"]) for r in records),
+        "without_words_examples": examples[:_EXAMPLES],
+    }
+    return block
+
+
+def manifest_pass(bank: Path, width: int, seed: int, revision: str) -> dict[str, Any]:
+    """Write ``bank-<config>.json``: ``complete``, or ``refused`` with every reason.
+
+    The embedding bank's own writer with this folding's recipe, its refusals (shards
+    computed with another folding, or vectors of another width) and its block. The
+    folding table's sha256 is the model's revision.
+    """
+    digest = folding_sha256(width, seed)
+
+    def own(
+        records: list[dict[str, Any]], runs: list[dict[str, Any]]
+    ) -> tuple[list[str], dict[str, Any]]:
+        problems = []
+        if runs and {str(r["model_revision"]) for r in runs} != {digest}:
+            problems.append("the shards were computed with another folding table")
+        if any(int(r["dim"]) != width for r in records):
+            problems.append(f"a shard's vectors do not have {width} dimensions")
+        block = _block(digest, width, seed, records)
+        # A fingerprint has no padded pass: its bank names no token budget.
+        return problems, {"model_revision": digest, "token_budgets": [], BLOCK: block}
+
+    return write_bank_manifest(bank, configuration_recipe(digest), revision, own)
+
+
+# Command line --------------------------------------------------------------------
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m protea.core.residue_word_fingerprint")
+    parser.add_argument("--bank", type=Path, required=True)
+    parser.add_argument("--width", type=int, default=WIDTH)
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--first", type=int, default=0)
+    parser.add_argument("--last", type=int, default=None)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--revision", required=True)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """0 done, 2 refused, 3 manifest refused.
+
+    The manifest is written as soon as no shard of the bank is missing; a range that
+    leaves shards for other jobs ends without one.
+    """
+    args = _parser().parse_args(argv)
+    shards = read_record(args.bank / "shards.json")["shards"]
+    last = args.last if args.last is not None else max(int(s["shard"]) for s in shards)
+    run = FingerprintRun(
+        args.bank, args.first, last, args.width, args.seed, args.run_id, args.revision
+    )
+    try:
+        record = vectors_pass(run)
+        out = args.bank / "vectors" / record["config_id"]
+        missing = [s for s in shards if not (out / f"shard-{int(s['shard']):05d}.json").exists()]
+        if missing:
+            print(f"the manifest waits for {len(missing)} shards of the bank", flush=True)
+            return 0
+        manifest = manifest_pass(args.bank, args.width, args.seed, args.revision)
+    except FingerprintRefused as refused:
+        print(f"REFUSED: {refused}", file=sys.stderr)
+        return 2
+    return 0 if manifest["status"] == "complete" else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

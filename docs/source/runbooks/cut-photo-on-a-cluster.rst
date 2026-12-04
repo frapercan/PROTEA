@@ -386,6 +386,47 @@ folder as the last argument of ``train`` and ``sample``, as a fine-tune; ``CORPU
    bank. ``deploy/cluster/own_encoder_pretraining.md`` gives every command of
    these three steps.
 
+The residue word fingerprint and a weighted cosine fusion
+---------------------------------------------------------
+
+Two label-free banks need no card and no model: they run on the processors of any
+node that holds the photos' bank folder (its population: ``sequences.parquet``,
+``shards.json`` and ``prepare.json``, which each run checks against their sha256).
+
+1. **The residue word fingerprint** (``protea.core.residue_word_fingerprint``,
+   backend ``residue-word-fingerprint``): the counts of each protein's words of
+   three consecutive residues of the 20 standard amino acids (8,000 words), folded
+   into ``--width`` dimensions (1,024) by signed feature hashing drawn from
+   ``--seed`` (0), at unit length; a protein without any word has a zero vector,
+   and the manifest's block counts and names them::
+
+     python -m protea.core.residue_word_fingerprint --bank BANK_DIR \
+       --run-id RUN_ID --revision REVISION [--first FIRST --last LAST]
+
+   A range writes its shards and skips the shards done; the run that leaves no
+   shard missing writes ``bank-<config>.json`` (exit 0, 3 when refused; 2 when
+   the population is not the one ``prepare.json`` records, before anything is
+   written).
+2. **A weighted cosine fusion** (``protea.core.weighted_cosine_fusion``, backend
+   ``weighted-cosine-fusion``) joins complete banks of the same population in the
+   same folder, each named by its configuration, its share and the sha256 of its
+   ``bank-<config>.json``::
+
+     python -m protea.core.weighted_cosine_fusion --bank BANK_DIR \
+       --part CONFIG_ID SHARE MANIFEST_SHA256 --part CONFIG_ID SHARE MANIFEST_SHA256 \
+       --run-id RUN_ID --revision REVISION
+
+   Each part's vector is scaled to unit length and then by the square root of its
+   share; the shares sum to one, so the cosine of two fused vectors is the shares'
+   weighted sum of the parts' cosines. Every part shard is checked against its
+   manifest before it is read, and a part whose backend is in the leakage guard's
+   ``FITTED_BACKENDS`` is refused (exit 2).
+3. **Register and load**: ``POST /embeddings/configs`` with the body the module's
+   ``configuration`` returns (``residue_word_fingerprint.configuration(width,
+   seed)``; ``weighted_cosine_fusion.configuration(parts, part_names)``, the parts
+   in the order of the ``--part`` arguments), whose id is the bank's ``<config>``,
+   then ``load_embedding_bank`` with the manifest's sha256, as for any bank.
+
 The run at 211, measured
 ------------------------
 
