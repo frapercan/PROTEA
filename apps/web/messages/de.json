@@ -2964,8 +2964,8 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324. Die Sprossen 9, 10 und 11a sind noch nicht gebaut.",
-      "build": "Die Sprossen 9 bis 11 bauen: den Ranker der eigenen Annotationen, zwei überwachte Köpfe und den Reranker über die Quellen.",
+      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324, und Stufe S7 liest Sprosse 9, gebaut von #1383 bis #1385. Die Sprossen 10 und 11a sind noch nicht gebaut.",
+      "build": "Die Sprossen 10 und 11a bauen: die zwei überwachten Köpfe und den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
     },
