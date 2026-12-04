@@ -47,6 +47,17 @@ search reads, in the words of the codes named by their donors:
 and the bundle's ``retrieval.json`` states the search and its reading (30 neighbours per
 aspect, the target's own accession out, depth 1, ``embedding_only``).
 
+A REGIME CALIBRATION'S SOURCES ARE METHODS OF THEIR OWN. Rung 7's apply writes one
+calibrated set per source of its fit, every one under the fitted method's code,
+``regime-calibration-<the first twelve characters of the fit's content digest>``, and each
+naming its input by the source's label. Through the image each source is a method of its
+own, ``<the fit's code>-<the source's name>-container``, the name being the channel's word
+for the homology vote's channel sub-sources (``regime-calibration-60a95e96e3b7-truth-container``).
+Its declaration names the fit's code and the source's label (``source_label``), which the
+bundle's ``source.json`` must name, and applies the fit's maps (``applies_weights``);
+:func:`calibrated_declaration` finds it. A fit is declared by its code, so another fit, or
+a source of it this revision does not name, has no image-run method.
+
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
@@ -55,16 +66,18 @@ predict path reads its bundle's files and calls the one apply its native operati
 calls (route step B2): term frequency's vector (:mod:`.term_frequency`), a target's own
 annotations (:mod:`.own_annotations`), and the homology transfer's votes
 (:mod:`.homology_transfer`); the reading of a count map (:mod:`.count_map`) and the
-segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3; and a
-supervised head's cross-fitted scores (:mod:`.supervised_head`), route step C6.
+segment encoder's nearest donor (:mod:`.segment_encoder`), route step B3; a supervised
+head's cross-fitted scores (:mod:`.supervised_head`), route step C6; and a regime
+calibration's maps over one source's rows (:mod:`.regime_calibration`), route step C2.
 
 THE RESOURCES a method declares are what ``run_method`` gives its container: the
 device, the memory ceiling, and on the card the free memory it waits for. They are
 ceilings set per method, to be replaced by the peaks a run measures.
 
 Standard library only, but for the predict paths' parquet files (pyarrow, which the
-image installs), the count map's reading (numpy and scipy, which it installs too) and the
-segment encoder's search and transfer (protea-method, which it installs).
+image installs), the count map's reading and a regime calibration's maps (numpy and scipy,
+which it installs too) and the segment encoder's search and transfer (protea-method, which
+it installs).
 """
 
 from __future__ import annotations
@@ -81,6 +94,7 @@ from protea.core.method_runtime import (
     homology_transfer,
     own_annotation_ranker,
     own_annotations,
+    regime_calibration,
     segment_encoder,
     supervised_head,
     term_frequency,
@@ -146,6 +160,9 @@ class MethodDeclaration:
     #: weights as the weights the method applied, so its sets are read at the fit's
     #: declared thresholds.
     applies_weights: str | None = None
+    #: The label of the source whose calibrated set the method reproduces, for a source of
+    #: a regime calibration: the fit's sources share its native code, each a method of its own.
+    source_label: str | None = None
 
     @property
     def reproduces(self) -> str:
@@ -565,14 +582,86 @@ def _segment_encoder(configuration: str) -> MethodDeclaration:
     )
 
 
+#: Rung 7's bundle: a regime calibration's fit and one source's rows on a window at its t0.
+_REGIME_CALIBRATION_INPUTS: tuple[DeclaredInput, ...] = (
+    DeclaredInput(
+        path=regime_calibration.CALIBRATION_FILE,
+        about=(
+            "The document of a fit_regime_calibration as its weights store it, unchanged: the "
+            "recipe (the strata it keys by) and, per source, its maps (an isotonic step "
+            "function per final stratum and the source's own), its channel and the stratum "
+            "values its fitting windows held."
+        ),
+    ),
+    DeclaredInput(
+        path=regime_calibration.SOURCE_FILE,
+        about=(
+            "The native method the bundle reproduces (the fit's code) and the label of the "
+            "source it applies; as a record, the window, the input set and the fit's weights."
+        ),
+    ),
+    DeclaredInput(
+        path=regime_calibration.ROWS_FILE,
+        about=(
+            "The source's rows on the declared targets of the window the bundle was built for, "
+            "as apply_regime_calibration reads them: the input set's scores restored under the "
+            "window's ancestry, rows of no aspect left out, each with the route and the identity "
+            "band its evidence gives at t0 ('*' for a key the fit does not declare). A query "
+            "the table does not name receives no row."
+        ),
+    ),
+    DeclaredInput(
+        path=regime_calibration.CATEGORIES_FILE,
+        about=(
+            "Each target's t0 category (no, limited or partial knowledge) in each aspect, read "
+            "from the window's t0 side alone."
+        ),
+    ),
+    DeclaredInput(
+        path=regime_calibration.TERM_ANCESTORS_FILE,
+        about=(
+            "Each term of the rows that the window's ontology holds, with its ancestors, itself "
+            "included, as the evaluator's parser reads them: the restoration's graph."
+        ),
+    ),
+)
+
+
+def regime_calibration_source(native_code: str, label: str, named: str) -> MethodDeclaration:
+    """Rung 7 through the image: source ``label`` of the regime calibration ``native_code``.
+
+    ``named`` is the source's name in the code, ``<native code>-<named>-container`` (the
+    module docstring). The declaration binds the fit's code and the label, which the
+    bundle's ``source.json`` must name, and applies the fit's maps.
+    """
+    return MethodDeclaration(
+        code=f"{native_code}-{named}-container",
+        family="embedding-reranker",
+        explains=False,
+        device="cpu",
+        inputs=_REGIME_CALIBRATION_INPUTS,
+        predict=partial(regime_calibration.predict, native_code=native_code, label=label),
+        memory_gb=8,
+        native_code=native_code,
+        applies_weights=regime_calibration.APPLIED_KIND,
+        source_label=label,
+    )
+
+
 _TOP_HIT = "homology-top-hit"
 #: The S2 rule of the ladder (the bit score and global identity vote, any-aspect denominator).
 _S2 = "homology-bits-identity"
+#: The regime calibration route step C2 fitted on the ladder's three toy fitting windows
+#: (fit job cc37f04b, weights a444b9b5, instance 211): the S2 vote of each recipe channel
+#: as a source of its own (``homology_vote_<channel>``), keyed by cell, source, channel,
+#: route and identity band under local identity.
+_HOMOLOGY_CHANNELS_CALIBRATION = "regime-calibration-60a95e96e3b7"
 
 #: Every method this revision's runtime declares, by code: the native arms of rungs 0,
 #: 1, 2a and 2b and the count maps of rung 12a that the toy windows of the ladder read,
 #: each through the image. The arms of the top hit and of S2 differ in their donors, so
-#: each is named by what they are.
+#: each is named by what they are; the sources of rung 7's regime calibration share the
+#: fit's code, so each is named by its source.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -618,6 +707,14 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             # Rung 12b: the encoder the route carries into its bundles (segments with their
             # residues, a learned summary and homologous pairs), with the same donors.
             _segment_encoder("jepa-segments/e35a0d966b26"),
+            # Rung 7: the five sources of the regime calibration route step C2 fitted, each
+            # named by its channel's word.
+            *(
+                regime_calibration_source(
+                    _HOMOLOGY_CHANNELS_CALIBRATION, f"homology_vote_{c}", _CHANNEL_WORDS[c]
+                )
+                for c in _RECIPE_CHANNELS
+            ),
         )
     }
 )
@@ -628,9 +725,18 @@ def image_declaration(native_code: str, donors: DeclaredDonors | None) -> Method
 
     A native code whose arms differ in their donors has one image-run method per donors
     (the module docstring), and ``donors`` picks it; any other has one, whatever the
-    donors. Refused when this revision declares none, or none names these donors.
+    donors. Refused when this revision declares none, or none names these donors. The
+    sources of a regime calibration are picked by their label
+    (:func:`calibrated_declaration`), never here.
     """
-    candidates = [d for d in DECLARED.values() if d.reproduces == native_code]
+    reproducing = [d for d in DECLARED.values() if d.reproduces == native_code]
+    candidates = [d for d in reproducing if d.source_label is None]
+    if reproducing and not candidates:
+        raise BundleRefused(
+            f"the native code {native_code!r} is a regime calibration's, whose sources this "
+            "revision declares one by one: a calibrated set is exported with the fit it applied "
+            "(model_weights_id), and its source's label picks the image-run method"
+        )
     plain = [d for d in candidates if d.donors is None]
     if len(plain) == 1 and len(candidates) == 1:
         return plain[0]
@@ -642,6 +748,23 @@ def image_declaration(native_code: str, donors: DeclaredDonors | None) -> Method
             "names its donors when its native code's arms differ in them"
         )
     return named[0]
+
+
+def calibrated_declaration(native_code: str, label: str) -> MethodDeclaration:
+    """The image-run method of source ``label`` of the regime calibration ``native_code``.
+
+    Refused when this revision declares none: a fit is declared by its code, each of its
+    sources by its label (the module docstring).
+    """
+    sources = [d for d in DECLARED.values() if d.reproduces == native_code and d.source_label]
+    found = [d for d in sources if d.source_label == label]
+    if len(found) != 1:
+        raise BundleRefused(
+            f"this revision's runtime declares no image-run method of source {label!r} of "
+            f"{native_code!r}; of that fit it declares the sources "
+            f"{sorted(str(d.source_label) for d in sources)}"
+        )
+    return found[0]
 
 
 def declaration(code: str) -> MethodDeclaration:
@@ -662,7 +785,9 @@ __all__ = [
     "MethodDeclaration",
     "PredictionRow",
     "Predictor",
+    "calibrated_declaration",
     "configuration_code",
     "declaration",
     "image_declaration",
+    "regime_calibration_source",
 ]

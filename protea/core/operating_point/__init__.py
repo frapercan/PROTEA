@@ -24,7 +24,9 @@ declared threshold ids) and the coverage guarantee read it on a window through
 :func:`load_declared_threshold_for`, which checks the bytes against the registered
 sha256 before anything is parsed and refuses weights that are not the set's own or
 were fitted on labels the window has not reached
-(:mod:`protea.core.operating_point.declared_for`).
+(:mod:`protea.core.operating_point.declared_for`). The nine cells it declares
+for, :data:`CELLS`, and :func:`cell_key` are the evaluator cell's
+(:mod:`protea.core.domain.cell`), exported here as this package's own.
 
 **A fit of several sources declares per source.** A regime calibration fitted over
 several sub-sources writes one calibrated set per sub-source, and each is read at
@@ -44,7 +46,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from protea.core.operations._paired_panels_artifact import NAMESPACE_TO_THREE_LETTER_CODE, SETTINGS
+from protea.core.domain.cell import CELLS, cell_key
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from sqlalchemy.orm import Session
@@ -63,30 +65,9 @@ DECLARING_WEIGHT_KINDS: tuple[str, ...] = (
     "own_annotation_ranker",
 )
 
-#: The nine cells, ``<setting>:<CAFA aspect>``, over the evaluator's settings
-#: (:data:`~protea.core.operations._paired_panels_artifact.SETTINGS`), in the report
-#: order of the paired comparison, whose nine panels they are
-#: (:data:`~protea.core.operations._paired_panels_payload.ALL_PANELS` is this tuple).
-CELLS: tuple[str, ...] = tuple(
-    f"{setting}:{aspect}" for setting in SETTINGS for aspect in ("MFO", "BPO", "CCO")
-)
-
 
 class DeclaredThresholdUnreadable(ValueError):
     """A weights row that declares no usable per-cell threshold, named with the reason."""
-
-
-def cell_key(setting: str, namespace: str) -> str:
-    """``"NK:BPO"`` from a setting and cafaeval's long namespace (or a CAFA code).
-
-    The one namespace-to-code lookup a cell is keyed by: the paired comparison's
-    :data:`~protea.core.operations._paired_panels_artifact.NAMESPACE_TO_THREE_LETTER_CODE`.
-    """
-    aspect = NAMESPACE_TO_THREE_LETTER_CODE.get(namespace, namespace)
-    key = f"{setting}:{aspect}"
-    if key not in CELLS:
-        raise ValueError(f"{key!r} is not one of the nine cells {list(CELLS)}")
-    return key
 
 
 @dataclass(frozen=True)

@@ -49,6 +49,17 @@ each input by its path, key, sha256 and references.
   the method that applies the bundle pins the fit and names those windows as its
   training windows, and a window that one of them reaches past is refused by the
   bundle's leakage guard.
+- **A source of a regime calibration (rung 7)**, given its fit (``model_weights_id``): the
+  set is one ``apply_regime_calibration`` wrote, whose input names the source by its label
+  and picks the image-run method of that source
+  (:func:`protea.core.method_runtime.methods.calibrated_declaration`). The bundle holds the
+  fit's document (as the store holds it) and what the apply reads of the input on the
+  window at its t0, by the apply's own functions: its rows restored, each with the route
+  and the band its evidence gives, every target's t0 category per aspect and the rows'
+  terms' ancestors (:mod:`protea.core.operations._regime_calibration_inputs`). The fit and
+  its fitting windows are named as the ranker's are; a set that checks the fit on one of
+  its fitting windows is refused, and the input is certified on the window, as the
+  evaluator certifies a set's inputs.
 
 THE IMAGE-RUN CODE is the one this revision declares for the set's native code and
 donors (:func:`protea.core.method_runtime.methods.image_declaration`): the ladder's arms
@@ -93,10 +104,11 @@ the export's result.
    * - ``prediction_set_id``
      - A set written by a native method of rungs 0, 1, 2a, 2b, 10, 12a or 12b whose image-run
        code the runtime of this revision declares; with ``model_weights_id``, the own
-       annotations set of the window the fit is applied to.
+       annotations set of the window the ranker is applied to, or a set the regime
+       calibration's apply wrote.
    * - ``model_weights_id``
      - Optional: the native fit whose model the bundle applies (``own_annotation_ranker``
-       weights).
+       or ``regime_calibration`` weights).
 
 .. rubric:: Result fields
 
@@ -127,6 +139,7 @@ from protea.core.method_runtime import (
     count_map,
     homology_transfer,
     own_annotations,
+    regime_calibration,
     segment_encoder,
     supervised_head,
     term_frequency,
@@ -155,6 +168,7 @@ from protea.core.operations._bundle_inputs_common import (
     stored,
 )
 from protea.core.operations._own_annotation_ranker_inputs import ranker_inputs
+from protea.core.operations._regime_calibration_inputs import calibration_inputs
 from protea.core.operations._supervised_head_inputs import supervised_head_inputs
 from protea.core.operations.predict_go_terms._aspect_rows import read_admitted_rows
 from protea.core.operations.run_method import scratch_root
@@ -636,8 +650,9 @@ class ExportBundleInputsOperation:
     description = (
         "Write the inputs of a native set's image-run method (ADR-D70): what the native "
         "operation of rungs 0, 1, 2a, 2b, 10, 12a or 12b read at the window's t0 for the set, "
-        "by the same functions, as the files the method's bundle holds, each in the store by "
-        "its sha256; returns the payload build_method_bundle takes."
+        "or, given a fit the image applies (rungs 7 and 9), the fit's model and what its apply "
+        "reads, by the same functions, as the files the method's bundle holds, each in the "
+        "store by its sha256; returns the payload build_method_bundle takes."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -648,6 +663,9 @@ class ExportBundleInputsOperation:
     ) -> OperationResult:
         p = ExportBundleInputsPayload.model_validate(contract_payload(payload))
         if p.model_weights_id is not None:
+            fit = session.get(ModelWeights, uuid.UUID(p.model_weights_id))
+            if fit is not None and fit.kind == regime_calibration.APPLIED_KIND:
+                return self._calibration(session, p, emit)
             return self._ranker(session, p, emit)
         found = session.get(PredictionSet, uuid.UUID(p.prediction_set_id))
         if found is not None and found.method_id is None:
@@ -732,6 +750,30 @@ class ExportBundleInputsOperation:
             },
         }
         emit("export_bundle_inputs.done", ranker.CODE, result, "info")
+        return OperationResult(result=result)
+
+    @staticmethod
+    def _calibration(
+        session: Session, p: ExportBundleInputsPayload, emit: EmitFn
+    ) -> OperationResult:
+        """Rung 7's inputs: the fit and one source's rows (:func:`calibration_inputs`)."""
+        store = artifact_store()
+        with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
+            found = calibration_inputs(
+                session, store, str(p.model_weights_id), p.prediction_set_id, Path(scratch)
+            )
+        result = {
+            "native_method": found.native_method,
+            "prediction_set_id": p.prediction_set_id,
+            "model_weights_id": p.model_weights_id,
+            "payload": {
+                "method_code": found.declared.code,
+                "evaluation_set_id": found.window_id,
+                "recipe": found.recipe,
+                "inputs": found.inputs,
+            },
+        }
+        emit("export_bundle_inputs.done", found.declared.code, result, "info")
         return OperationResult(result=result)
 
 

@@ -240,11 +240,12 @@ can serve several methods of one code. Rows point in; nothing inside points out:
   ``bundle`` naming the root and the weights row (``model_weights:<uuid>``), with
   the windows the inputs name as its training windows. A method the image applies in
   place of a native apply (its declaration's ``applies_weights``: the own-annotation
-  ranker's ``own_annotation_ranker``, a supervised head's ``supervised_head``) also pins
-  the native fit whose model the bundle holds, under the role its kind spells
-  (``own-annotation-ranker``, ``supervised-head``): the role by which a set's method
-  names the weights it applied; the ranker's sets are read at its fit's declared
-  thresholds. Its inputs must name exactly one weights row of that kind.
+  ranker's ``own_annotation_ranker``, a supervised head's ``supervised_head``, a regime
+  calibration's source's ``regime_calibration``) also pins the native fit whose model
+  the bundle holds, under the role its kind spells (``own-annotation-ranker``,
+  ``supervised-head``, ``regime-calibration``): the role by which a set's method names
+  the weights it applied; the ranker's sets are read at its fit's declared thresholds.
+  Its inputs must name exactly one weights row of that kind.
 
 An image-run method is a method of its own. Its spec's runtime differs from the
 native method it reproduces, and so does its code, since a method's short name is
@@ -356,12 +357,15 @@ The runtime of this revision declares the native arms of rungs 0, 1, 2a and 2b, 
 count maps of rung 12a and the segment encoder's nearest donor of rung 12b that the
 ladder's toy windows read, each through the image, with a predict path that reads its
 bundle and calls the one apply its native operation calls, rung 9, whose native fit
-the image applies, and rung 10's two supervised heads, which the image applies as their
-native apply does. The bundle of an unfitted transfer holds what its native operation
-read at the cut for the targets of the window it was built for, so it answers those
-proteins; a count map's bundle holds what its native operation reads at the cut for the
-photo's truth and superset members besides, so it answers any of them, whichever window
-it was built for.
+the image applies, rung 10's two supervised heads, which the image applies as their
+native apply does, and the five sources of the regime calibration route step C2 fitted
+(rung 7), whose maps the image applies by the functions its native apply calls. The
+bundle of an unfitted transfer holds what its native operation read at the cut for the
+targets of the window it was built for, so it answers those proteins; a count map's
+bundle holds what its native operation reads at the cut for the photo's truth and
+superset members besides, so it answers any of them, whichever window it was built for.
+A calibrated source's bundle holds its rows on the window it was built for, so it
+answers that window's targets.
 
 .. list-table::
    :header-rows: 1
@@ -449,6 +453,21 @@ it was built for.
        (:mod:`protea.core.heads.apply`), the native apply's function; a sequence the
        bundle does not hold is embedded by the named backend when the image can, and
        otherwise receives no row (:doc:`supervised-heads`).
+   * - ``regime-calibration-60a95e96e3b7-<truth, curated, phylogenetic, orthology or
+       reviewed-field>-container`` (rung 7)
+     - ``calibration.json`` (the fit's document as its weights store it: the strata and,
+       per source, its maps and the stratum values its fitting windows held),
+       ``source.json`` (the fit's code and the source's label), ``rows.parquet`` (the
+       source's rows on the window's targets as the apply reads them, restored, each with
+       the route and the identity band its evidence gives at t0), ``categories.parquet``
+       (each target's t0 category per aspect) and ``term-ancestors.parquet`` (each row
+       term's ancestors in the window's ontology).
+     - :mod:`protea.core.method_runtime.regime_calibration`: a query's rows keyed by their
+       stratum as ``apply_regime_calibration`` keys them, mapped by
+       :func:`~protea.core.calibration.regime.apply_maps`, restored by
+       :func:`~protea.core.hierarchy_restoration.restore` and held to [0, 1]; a stratum
+       value its fitting windows never held is refused; a query the table does not name
+       receives no row.
 
 **The donors go in the code.** A native homology transfer keeps its donors in its set's
 receipt, so the ladder's arms of the top hit and of S2 that differ only in their donors
@@ -501,6 +520,25 @@ segment encoder pretrained on the full UniRef50 sample (``6ef9e94010ae``) and th
 the route carries into its bundles (``e35a0d966b26``: segments with their residues, a
 learned summary and homologous pairs).
 
+**A regime calibration's sources are methods of their own.** Rung 7's apply writes one
+calibrated set per source of its fit, every one under the fitted method's code
+(``regime-calibration-<the fit's content digest, first twelve characters>``) and each
+naming its input by the source's label. Through the image each source is a method of
+its own, ``<the fit's code>-<the source's name>-container``, the name being the channel's
+word for the homology vote's channel sub-sources; its declaration names the fit's code
+and the source's label (``source_label``), which the bundle's ``source.json`` must name,
+and applies the fit (``applies_weights``). ``export_bundle_inputs`` takes a calibrated
+set with its fit (``model_weights_id``), as it takes the ranker's: the set's label picks
+the image-run method
+(:func:`~protea.core.method_runtime.methods.calibrated_declaration`), the inputs are read
+on the set's window at its t0 by the apply's own functions, the fit and its fitting
+windows are named among the references (so the method pins the fit and trains on those
+windows), and the input set is certified on the window, as the evaluator certifies a
+set's inputs, since the image-run set names none. A set that checks the fit on one of
+its fitting windows is refused: the fit's labels end past that window's t0. A fit is
+declared by its code, so another fit, or a source this revision does not name, has no
+image-run method.
+
 **A nearest-neighbour arm's inputs are read where its batch reads its reference.** They
 are the whole reference of the search: every donor's admitted rows and every donor's
 vector, besides the held targets'. ``export_bundle_inputs`` stays a job on
@@ -543,13 +581,15 @@ name). A bundle for rung 0 at a window, from the native set's evidence artifact:
 The own-annotation ranker has no native set: ``export_bundle_inputs`` given its fit
 (``model_weights_id``) and the own annotations set of the window it is applied to
 writes its four files (:doc:`own-annotation-ranker`), and the payload's recipe is the
-fit's.
+fit's. Given a regime calibration's fit and one of the sets its apply wrote, it writes
+that source's five files, and the payload's recipe is the fit's too.
 
 The runtime image's closure needs, outside the standard library, pyarrow for these
-parquet files, numpy and scipy for the count map's reading, protea-method for the
-segment encoder's search and transfer, and LightGBM for the own-annotation ranker's
-booster; the image installs them, LightGBM at the version ``poetry.lock`` pins, so the
-booster a platform fit writes is read by the same LightGBM.
+parquet files, numpy and scipy for the count map's reading and a regime calibration's
+maps (scipy 1.12 or later, whose ``scipy.optimize.isotonic_regression`` the maps' module
+imports), protea-method for the segment encoder's search and transfer, and LightGBM for
+the own-annotation ranker's booster; the image installs them, LightGBM at the version
+``poetry.lock`` pins, so the booster a platform fit writes is read by the same LightGBM.
 
 The interface's schemas live in PROTEA for now; they move into protea-contracts
 2.0.0 within the chain of its feature contract (work package WP-20).

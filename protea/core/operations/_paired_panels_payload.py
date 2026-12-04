@@ -28,7 +28,7 @@ from protea.core.operations._paired_panels_stratum import validate_stratum
 
 #: The nine panels, category by aspect, in canonical report order. There is no
 #: tenth entry and there is no aggregate over them. They are the evaluator's nine
-#: cells (:data:`protea.core.operating_point.CELLS`), defined once there.
+#: cells (:data:`protea.core.domain.cell.CELLS`), defined once there.
 ALL_PANELS: tuple[str, ...] = CELLS
 
 
