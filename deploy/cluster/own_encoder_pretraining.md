@@ -485,7 +485,7 @@ START=$OWN/segments-with-residues-learned-summary-and-homologous-pairs-from-long
 PAIRS=/mnt/home/users/bio_364_csic/fmperez/fscratch/protea-emb/homolog-pairs/pairs-photo-211-members-and-uniref50-10000.parquet
 HARD=${PAIRS%/*}/hard-negatives-of-pairs-photo-211-members-and-uniref50-10000.parquet
 VARIANT=segments-with-residues-learned-summary-and-homologous-pairs-and-hard-negatives
-OUT=$OWN/$VARIANT-from-${START##*/}
+OUT=$OWN/$VARIANT-from-summary-and-pairs-21500   # the start: a summary-and-pairs encoder of 21,500 steps
 ```
 
 The pilot, ten minutes of the start's plan of 21,500 steps (section 7 reads its record):
