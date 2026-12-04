@@ -250,6 +250,230 @@ class TestDeleteEmbeddingConfig:
 
 
 # ---------------------------------------------------------------------------
+# PATCH /embeddings/configs/{id}: the sentence that describes a configuration
+# ---------------------------------------------------------------------------
+
+_BEFORE = "Reads the organism of every protein."
+
+
+def _described_config(description=_BEFORE, display_name="ranker"):
+    """A configuration whose serialised fields are all plain values."""
+    cfg = _make_config()
+    cfg.description = description
+    cfg.display_name = display_name
+    cfg.family = None
+    cfg.kind = None
+    cfg.derived_from_embedding_config_id = None
+    cfg.trained_on_annotation_set_id = None
+    return cfg
+
+
+class TestDescribeEmbeddingConfig:
+    @pytest.fixture()
+    def audit(self):
+        with patch("protea.api.routers.embeddings.record_audit_event") as record:
+            yield record
+
+    @pytest.fixture()
+    def dropped(self):
+        with patch("protea.api.routers.embeddings.invalidate") as invalidate:
+            yield invalidate
+
+    def test_a_correction_is_stored_returned_and_audited_once(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        resp = client.patch(
+            f"/embeddings/configs/{cfg.id}", json={"description": "  Reads no organism feature. "}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["description"] == "Reads no organism feature."
+        assert cfg.description == "Reads no organism feature."
+        assert cfg.display_name == "ranker"
+        audit.assert_called_once()
+        args, kwargs = audit.call_args
+        assert args[1] == "embedding_config_describe"
+        assert kwargs["embedding_config_id"] == str(cfg.id)
+        assert kwargs["description"] == {"before": _BEFORE, "after": "Reads no organism feature."}
+        # Authentication is off in this app, and the row says so rather than naming nobody.
+        assert kwargs["actor_id"] is None
+        assert kwargs["credential"] == {"kind": "none", "reason": "authentication is disabled"}
+
+    def test_the_row_is_read_under_a_lock(self, client, session, audit):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        client.patch(f"/embeddings/configs/{cfg.id}", json={"description": "Corrected."})
+        assert session.get.call_args.kwargs == {"with_for_update": True}
+
+    def test_a_description_where_there_was_none_is_a_correction(self, client, session, audit):
+        cfg = _described_config(description=None)
+        session.get.return_value = cfg
+        resp = client.patch(f"/embeddings/configs/{cfg.id}", json={"description": "Written."})
+        assert resp.status_code == 200
+        assert audit.call_args.kwargs["description"] == {"before": None, "after": "Written."}
+
+    def test_a_body_that_changes_nothing_writes_no_row_and_keeps_the_cache(
+        self, client, session, audit, dropped
+    ):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        resp = client.patch(f"/embeddings/configs/{cfg.id}", json={"description": f" {_BEFORE}"})
+        assert resp.status_code == 200
+        audit.assert_not_called()
+        session.flush.assert_not_called()
+        dropped.assert_not_called()
+
+    def test_a_correction_drops_the_cached_listing(self, client, session, audit, dropped):
+        cfg = _described_config()
+        session.get.return_value = cfg
+        client.patch(f"/embeddings/configs/{cfg.id}", json={"description": "Corrected."})
+        dropped.assert_called_once_with("embeddings:configs")
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"display_name": "another-name"},
+            {"description": "Corrected.", "display_name": "another-name"},
+            {"description": None},
+            {"description": ""},
+            {"description": "   "},
+            {"description": 3},
+            {"description": "a NUL \x00 inside"},
+            {"max_length": None},
+            {"model_name": "ElnaggarLab/ankh-base", "description": "Corrected."},
+            {"family": "other"},
+            {"trained_on_annotation_set_id": str(uuid4())},
+            {},
+        ],
+    )
+    def test_a_refused_body_is_422_before_anything_is_read(
+        self, client, session, audit, dropped, body
+    ):
+        resp = client.patch(f"/embeddings/configs/{uuid4()}", json=body)
+        assert resp.status_code == 422
+        session.get.assert_not_called()
+        audit.assert_not_called()
+        dropped.assert_not_called()
+
+    def test_each_refusal_names_its_reason(self, client, session, audit):
+        resp = client.patch(
+            f"/embeddings/configs/{uuid4()}",
+            json={"display_name": "x", "max_length": 4096, "family": "y"},
+        )
+        detail = resp.json()["detail"]
+        assert any(m.startswith("display_name") and "never rewritten" in m for m in detail)
+        assert any(m.startswith("max_length") and "recipe" in m for m in detail)
+        assert any(m.startswith("family") and "how the configuration was made" in m for m in detail)
+        assert any("names the description to correct" in m for m in detail)
+
+    def test_an_unknown_configuration_is_404_and_keeps_the_cache(
+        self, client, session, audit, dropped
+    ):
+        session.get.return_value = None
+        resp = client.patch(f"/embeddings/configs/{uuid4()}", json={"description": "Corrected."})
+        assert resp.status_code == 404
+        audit.assert_not_called()
+        dropped.assert_not_called()
+
+
+class TestTheAuditNamesTheCredential:
+    """How :func:`_credential` names who made a correction, for each kind of credential."""
+
+    @staticmethod
+    def _session(**rows):
+        from protea.infrastructure.orm.models.api_key import ApiKey
+        from protea.infrastructure.orm.models.user import User
+
+        found = {User: rows.get("user"), ApiKey: rows.get("key")}
+        session = MagicMock()
+        session.get.side_effect = lambda model, _id: found[model]
+        return session
+
+    @staticmethod
+    def _key():
+        from protea.infrastructure.orm.models.api_key import ApiKey
+
+        return ApiKey(name="dev-operator", prefix="abcd1234", key_hash="0" * 64)
+
+    def test_an_api_key_by_name_and_prefix_and_no_user(self):
+        from protea.api.routers.embeddings import _credential
+
+        actor, credential = _credential(self._session(), self._key())
+        assert actor is None
+        assert credential == {"kind": "api_key", "name": "dev-operator", "prefix": "abcd1234"}
+
+    def test_a_session_names_its_user_as_the_actor(self):
+        from protea.api.bearer import BearerPrincipal
+        from protea.api.routers.embeddings import _credential
+
+        user = uuid4()
+        bearer = BearerPrincipal(
+            sub=str(user), claims={"sub": str(user), "jti": "j", "role": "operator"}
+        )
+        actor, credential = _credential(self._session(user=object()), bearer)
+        assert actor == user
+        assert credential == {"kind": "session", "user_id": str(user)}
+
+    def test_a_session_whose_user_is_gone_names_the_subject_and_no_actor(self):
+        from protea.api.bearer import BearerPrincipal
+        from protea.api.routers.embeddings import _credential
+
+        bearer = BearerPrincipal(sub=str(uuid4()), claims={"jti": "j"})
+        actor, credential = _credential(self._session(user=None), bearer)
+        assert actor is None
+        assert credential["kind"] == "session" and credential["user"] == "not found"
+
+    def test_a_token_exchanged_for_a_key_names_the_key_and_no_actor(self):
+        from protea.api.bearer import BearerPrincipal
+        from protea.api.routers.embeddings import _credential
+
+        bearer = BearerPrincipal(sub=str(uuid4()), claims={"role": "operator"})
+        actor, credential = _credential(self._session(key=self._key()), bearer)
+        assert actor is None
+        assert credential == {
+            "kind": "api_key_bearer",
+            "name": "dev-operator",
+            "prefix": "abcd1234",
+        }
+
+    def test_any_other_bearer_by_its_subject(self):
+        from protea.api.bearer import BearerPrincipal
+        from protea.api.routers.embeddings import _credential
+
+        actor, credential = _credential(
+            self._session(), BearerPrincipal(sub="someone", claims={"role": "operator"})
+        )
+        assert (actor, credential) == (None, {"kind": "bearer", "subject": "someone"})
+
+    def test_a_real_session_token_reaches_the_audit_row(self, session, monkeypatch):
+        """Through the route with authentication on and a token minted as a login mints it."""
+        from protea.api.routers.auth_user import _mint_session_jwt
+        from protea.infrastructure.orm.models.user import User
+
+        monkeypatch.setenv("PROTEA_JWT_SECRET", "a-test-secret-that-is-long-enough-32")
+        monkeypatch.setenv("PROTEA_AUTHN_REQUIRED", "true")
+        user = uuid4()
+        token = _mint_session_jwt(
+            str(user), "operator", "active", "jti-1", "a-test-secret-that-is-long-enough-32"
+        )
+        cfg = _described_config()
+        session.get.side_effect = lambda model, _id, **kw: cfg if model is not User else object()
+        factory = MagicMock()
+        app = _make_app(factory)
+        with (
+            patch("protea.api.routers.embeddings.session_scope", lambda f: _mock_scope(session)),
+            patch("protea.api.routers.embeddings.record_audit_event") as audit,
+        ):
+            resp = TestClient(app).patch(
+                f"/embeddings/configs/{cfg.id}",
+                json={"description": "Corrected."},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resp.status_code == 200, resp.text
+        assert audit.call_args.kwargs["actor_id"] == user
+        assert audit.call_args.kwargs["credential"] == {"kind": "session", "user_id": str(user)}
+
+
+# ---------------------------------------------------------------------------
 # GET /embeddings/prediction-sets/{set_id}/predictions.tsv
 # ---------------------------------------------------------------------------
 
