@@ -581,8 +581,8 @@ def checked_reading(
     session: Session, pset: PredictionSet, window: EvaluationSet, config: EmbeddingConfig
 ) -> tuple[segment_encoder.Retrieval, CutPhoto]:
     """A nearest-neighbour arm's search and reading, and its window's photo, checked before any
-    row is read: a reading the image does not take (:func:`retrieval_of`), or a set that
-    transfers from another corpus than the photo's, is refused."""
+    donor's row or vector is read: a reading the image does not take (:func:`retrieval_of`), or
+    a set that transfers from another corpus than the photo's, is refused."""
     candidates = session.get(PredictionSet, uuid.UUID(str(pset.meta["scored_from"])))
     assert candidates is not None
     retrieval = retrieval_of(pset, candidates, config)
@@ -688,8 +688,8 @@ class ExportBundleInputsOperation:
         session: Session, pset: PredictionSet, named: str | None, payload: Mapping[str, Any]
     ) -> OperationResult:
         """A nearest-neighbour arm's set, which names an embedding configuration and no method:
-        checked here before any row is read, then read by its stage on the batch's queue,
-        which closes this job with the export's result (the module docstring)."""
+        checked here before any donor's row or vector is read, then read by its stage on the
+        batch's queue, which closes this job with the export's result (the module docstring)."""
         window, config, declared = configuration_set(session, pset, named)
         checked_reading(session, pset, window, config)
         if not payload.get("_job_id"):

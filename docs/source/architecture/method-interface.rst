@@ -505,8 +505,8 @@ learned summary and homologous pairs).
 are the whole reference of the search: every donor's admitted rows and every donor's
 vector, besides the held targets'. ``export_bundle_inputs`` stays a job on
 ``protea.training``, where every export is posted; for such a set it checks the set, its
-window, the image-run method and the search and reading the image takes, before any row is
-read, then publishes its stage ``export_segment_encoder_inputs`` on
+window, the image-run method and the search and reading the image takes, before any donor's
+row or vector is read, then publishes its stage ``export_segment_encoder_inputs`` on
 ``protea.predictions.batch`` and waits (deferred, one stage counted). The stage reads the
 inputs by the same functions in that queue's worker, stores them and closes the export's job
 with the export's result, carried by its ``job.succeeded`` event as any job's result is. A
