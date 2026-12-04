@@ -1,0 +1,466 @@
+"""Rung 10 on Postgres: a head exported, fitted from the cluster's files, loaded and applied.
+
+On the cut of :mod:`tests.helpers.supervised_head_world` (one full photo at 211, its window
+211 to 227, twenty-four experimental members in the five folds, an embedding
+configuration and its loaded bank):
+
+- the labels come from the cut only: the photo's own annotation set and ontology, an
+  alternative id renamed, a ``NOT`` taking out a term and its children, the roots carrying
+  the mask, and neither a row of the closing corpus nor an electronic row read;
+- ``export_head_training_set`` writes a training set whose folds are the instance's
+  shared assignment (``fold_assignment``) and whose labels are the cut's, the same bytes
+  twice, and refuses an instance before the cut, a members' set that is not the photo's,
+  an ontology that is not archived, an unknown configuration and a space without exactly
+  one loaded bank covering the photo;
+- the cluster stage (``python -m protea.core.heads.train``) fits each head on the files the
+  store holds and the bank's folder; ``load_head_weights`` reproduces its check from the
+  platform's vectors and registers the six models once, and refuses a record that does not
+  hash as named, a fit that is not complete, a training set the store lacks, a bank that is
+  not loaded and vectors that do not reproduce the check, registering nothing;
+- ``apply_supervised_head`` scores the window's targets by the cross-fitting rule (T1, a
+  member, by the fold model that excluded it; T2 by the full model; T3, without a vector,
+  not at all), once, and refuses another space and weights of another kind.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import uuid
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import torch
+from sqlalchemy import create_engine, func, select, update
+from sqlalchemy.orm import Session
+
+from protea.core import method_write
+from protea.core.calibration.folds import fold_assignment, instance_photos
+from protea.core.heads import definitions as d
+from protea.core.heads import train
+from protea.core.heads.apply import Head, floor_rows
+from protea.core.heads.files import HEAD_RECORD, MODELS_FILE, read_models, read_training_set
+from protea.core.heads.labels import photo_labels
+from protea.core.operations import apply_supervised_head as apply
+from protea.core.operations import declare_photo_member_set as member_sets
+from protea.core.operations import export_head_training_set as export
+from protea.core.operations import load_head_weights as load
+from protea.core.operations._supervised_head_records import SupervisedHeadRefused
+from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
+from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.go_term import GOTerm
+from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
+from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
+from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
+from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
+from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
+from protea.infrastructure.orm.models.method.method import Method
+from protea.infrastructure.orm.models.sequence.sequence import Sequence
+from tests.helpers import native_methods as native
+from tests.helpers.cut_photos import make_job
+from tests.helpers.supervised_head_world import (
+    ALIAS_MEMBER,
+    DENIED_MEMBER,
+    EXTRAS,
+    LATER_MEMBER,
+    LATER_TERM,
+    SEED,
+    WITHOUT_A_VECTOR,
+    HeadWorld,
+    make_head_world,
+    md5,
+)
+
+_TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
+#: The photo's experimental members: the native cut's truth members and the added ones.
+MEMBERS = tuple(sorted({a for a, f in native.FLAGS.items() if "t" in f} | set(EXTRAS)))
+ASPECT_OF = {go_id: aspect for go_id, (aspect, _) in native.TERMS.items()}
+
+
+@pytest.fixture()
+def pg(postgres_url: str) -> Iterator[Session]:
+    engine = create_engine(postgres_url, future=True)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture()
+def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[HeadWorld]:
+    built = make_head_world(pg, tmp_path)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
+    for module in (export, load, apply):
+        monkeypatch.setattr(module, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(export, "scratch_root", lambda: str(scratch))
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    monkeypatch.setattr(member_sets, "publish", lambda key, _blob: f"memory://{key}")
+    # The cluster stage's deterministic mode, undone after the test.
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    before = torch.are_deterministic_algorithms_enabled()
+    yield built
+    torch.use_deterministic_algorithms(before)
+
+
+def _quiet(*_args: Any, **_kwargs: Any) -> None:
+    pass
+
+
+def _members(pg: Session, world: HeadWorld) -> str:
+    """The photo's experimental members, declared as the set the heads are trained on."""
+    payload = {
+        "cut_photo_id": str(world.photo.id),
+        "any_of": ["truth"],
+        "output_name": "head-members-experimental-211",
+        "_job_id": str(make_job(pg, "declare_photo_member_set")),
+    }
+    result = DeclarePhotoMemberSetOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    return str(result.result["query_set_id"])
+
+
+def _export_payload(world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+    return {
+        "cut_photo_id": str(world.photo.id),
+        "members_query_set_id": members,
+        "embedding_config_id": str(world.config.id),
+        "folds": {"count": 5, "seed": SEED},
+        "instance_release": 211,
+        **changes,
+    }
+
+
+def _export(pg: Session, world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+    payload = _export_payload(world, members, **changes)
+    result = export.ExportHeadTrainingSetOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    return result.result
+
+
+def _fetched(world: HeadWorld, exported: dict[str, Any], folder: Path) -> Path:
+    """The training set as the cluster fetches it: the four files the store holds."""
+    folder.mkdir(parents=True)
+    for name, entry in exported["files"].items():
+        (folder / name).write_bytes(world.store.get(entry["uri"]))
+    return folder
+
+
+def _fit(world: HeadWorld, training: Path, head: Path, kind: str, *extra: str) -> Path:
+    """The cluster stage on the fetched training set and the bank's folder."""
+    arguments = ["--training", str(training), "--bank", str(world.bank_dir), "--kind", kind]
+    arguments += ["--out", str(head), "--revision", "0" * 40, "--device", "cpu"]
+    assert train.main([*arguments, "--epoch-bound", "2", *extra]) == 0
+    return head
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _load(pg: Session, head: Path, digest: str | None = None) -> dict[str, Any]:
+    payload = {"head_dir": str(head), "manifest_sha256": digest or _sha256(head / HEAD_RECORD)}
+    result = load.LoadHeadWeightsOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    return result.result
+
+
+def _apply(pg: Session, world: HeadWorld, weights: str, **changes: Any) -> dict[str, Any]:
+    payload = {
+        "model_weights_id": weights,
+        "evaluation_set_id": str(world.window.id),
+        "embedding_config_id": str(world.config.id),
+        **changes,
+    }
+    result = apply.ApplySupervisedHeadOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    return result.result
+
+
+def _fitted(pg: Session, world: HeadWorld, tmp_path: Path, kind: str) -> tuple[Path, Path]:
+    """A training set exported and fetched, and the head the cluster stage fitted on it."""
+    exported = _export(pg, world, _members(pg, world))
+    training = _fetched(world, exported, tmp_path / "training")
+    return training, _fit(world, training, tmp_path / "heads" / kind, kind)
+
+
+def _stored_rows(pg: Session, set_id: str) -> dict[tuple[str, str], float]:
+    """A native set's rows as (accession, GO id) to score."""
+    go_of = dict(pg.execute(select(GOTerm.id, GOTerm.go_id)).all())
+    rows = pg.execute(
+        select(PredictionScore).where(PredictionScore.prediction_set_id == uuid.UUID(set_id))
+    ).scalars()
+    return {
+        (row.protein_accession, go_of[term]): float(score)
+        for row in rows
+        for term, score in zip(row.go_term_ids, row.scores, strict=True)
+    }
+
+
+def _registered(pg: Session) -> int:
+    pg.rollback()
+    count = select(func.count()).select_from(ModelWeights)
+    return pg.execute(count.where(ModelWeights.kind == d.WEIGHTS_KIND)).scalar_one()
+
+
+# The labels ------------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_the_labels_come_from_the_cut_only(pg: Session, world: HeadWorld) -> None:
+    labels = photo_labels(pg, world.photo, MEMBERS)
+    pairs = set(labels.pairs)
+    # An alternative id is named by its primary term; the alias itself is never a label.
+    assert (ALIAS_MEMBER, native.ALIAS[1]) in pairs
+    assert not any(go_id == native.ALIAS[0] for _, go_id in pairs)
+    # A NOT takes out its term and everything under it: the member is silent there.
+    assert not any(a == DENIED_MEMBER and ASPECT_OF[g] == "F" for a, g in pairs)
+    assert (DENIED_MEMBER, d.ROOT_OF["P"]) in pairs
+    # The closing corpus is never read, nor an electronic row at the cut.
+    assert (LATER_MEMBER, LATER_TERM) not in pairs
+    assert ("T1", "GO:0000005") not in pairs
+    # Every term held carries its aspect's root; the vocabulary holds no root.
+    for accession, go_id in pairs:
+        assert (accession, d.ROOT_OF[ASPECT_OF[go_id]]) in pairs
+    assert not {go_id for go_id, _, _ in labels.terms} & d.ROOTS
+    assert labels.record["members"] == len(MEMBERS)
+    assert labels.record["labelled"]["F"] == len({a for a, g in pairs if g == d.ROOT_OF["F"]})
+    assert labels.record["annotation_set_id"] == str(world.photo.annotation_set_id)
+
+
+# The export ------------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_the_export_writes_the_instances_folds_and_the_cuts_labels(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    members = _members(pg, world)
+    exported = _export(pg, world, members)
+    training = _fetched(world, exported, tmp_path / "training")
+    manifest, read = read_training_set(training)
+    assignment = fold_assignment(pg, instance_photos(pg, 211), SEED, 5, world.store)
+    assert read.accessions == MEMBERS
+    assert read.folds.tolist() == assignment.folds_of(list(read.accessions)).tolist()
+    assert manifest["folds"]["digest"] == assignment.digest == exported["fold_assignment_digest"]
+    assert exported["members_per_fold"] == np.bincount(read.folds, minlength=5).tolist()
+    assert read.md5s == tuple(md5(a) for a in MEMBERS)
+    labels = photo_labels(pg, world.photo, MEMBERS)
+    assert read.terms == tuple(go_id for go_id, _, _ in labels.terms)
+    assert manifest["labels"] == {**labels.record}
+    assert manifest["embedding"]["bank"]["manifest_sha256"] == world.bank.manifest_sha256
+    assert manifest["embedding"]["embedding_config_id"] == str(world.config.id)
+    assert (
+        manifest["ontology"]["obo_sha256"]
+        == pg.get(OntologySnapshot, world.photo.ontology_snapshot_id).obo_sha256
+    )
+    assert exported["prefix"] == f"head-training/211/{exported['manifest_sha256']}"
+    # The same inputs write the same bytes.
+    assert _export(pg, world, members)["manifest_sha256"] == exported["manifest_sha256"]
+
+
+def _second_bank(pg: Session, world: HeadWorld) -> dict[str, Any]:
+    row = world.bank
+    columns = {c.key: getattr(row, c.key) for c in EmbeddingBank.__table__.columns}
+    columns.update(
+        id=uuid.uuid4(), manifest_sha256="9" * 64, short_name="bank-supervised-head-twin"
+    )
+    pg.add(EmbeddingBank(**columns))
+    pg.commit()
+    return {}
+
+
+def _unarchived(pg: Session, world: HeadWorld) -> dict[str, Any]:
+    pg.get(OntologySnapshot, world.photo.ontology_snapshot_id).obo_sha256 = None
+    pg.commit()
+    return {}
+
+
+def _bank_of_another_photo(pg: Session, world: HeadWorld) -> dict[str, Any]:
+    world.bank.photos = [{"cut": 194, "manifest_sha256": "8" * 64}]
+    pg.commit()
+    return {}
+
+
+@pytest.mark.parametrize(
+    ("spoil", "said"),
+    [
+        pytest.param(lambda pg, w: {"instance_release": 194}, "ends before the cut", id="early"),
+        pytest.param(
+            lambda pg, w: {"members_query_set_id": str(uuid.uuid4())},
+            "is not a photo_members set",
+            id="members-of-no-photo",
+        ),
+        pytest.param(_unarchived, "is not archived", id="ontology-not-archived"),
+        pytest.param(
+            lambda pg, w: {"embedding_config_id": str(uuid.uuid4())},
+            "no embedding configuration",
+            id="configuration-unknown",
+        ),
+        pytest.param(_second_bank, "2 loaded banks", id="two-banks"),
+        pytest.param(_bank_of_another_photo, "0 loaded banks", id="bank-of-another-photo"),
+    ],
+)
+@pytest.mark.integration
+def test_the_export_refuses_what_it_cannot_write(
+    spoil: Callable[[Session, HeadWorld], dict[str, Any]],
+    said: str,
+    pg: Session,
+    world: HeadWorld,
+) -> None:
+    members = _members(pg, world)
+    changes = spoil(pg, world)
+    with pytest.raises(export.HeadTrainingRefused, match=said):
+        _export(pg, world, members, **changes)
+    assert not (world.store.root / export.PREFIX).exists()
+
+
+@pytest.mark.integration
+def test_a_bank_named_among_several_is_the_one_read(pg: Session, world: HeadWorld) -> None:
+    members = _members(pg, world)
+    _second_bank(pg, world)
+    exported = _export(pg, world, members, embedding_bank_id=str(world.bank.id))
+    manifest = json.loads(world.store.get(exported["files"]["head-training.json"]["uri"]))
+    assert manifest["embedding"]["bank"]["id"] == str(world.bank.id)
+
+
+# The load and the apply ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", d.HEAD_KINDS)
+@pytest.mark.integration
+def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
+    kind: str, pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, kind)
+    loaded = _load(pg, head)
+    assert loaded["skipped"] is False and loaded["name"] == f"{d.METHOD_CODE[kind]}-211"
+    assert loaded["check"]["within"] and loaded["check"]["vectors_equal_to_the_cluster"]
+    row = pg.get(ModelWeights, uuid.UUID(loaded["model_weights_id"]))
+    assert (row.kind, row.trained_on_annotation_set_id) == (
+        d.WEIGHTS_KIND,
+        world.photo.annotation_set_id,
+    )
+    assert row.meta["models"] == list(d.model_names(5))
+    assert row.meta["cut_photo_id"] == str(world.photo.id)
+    assert row.sha256 == _sha256(head / MODELS_FILE)
+    again = _load(pg, head)
+    assert again["skipped"] is True and again["model_weights_id"] == loaded["model_weights_id"]
+
+    applied = _apply(pg, world, loaded["model_weights_id"])
+    arrays = read_models(head / MODELS_FILE)
+    fitted = Head.of(arrays)
+    member = fitted.model_of("T1")
+    assert member == d.fold_model(arrays.member_folds[arrays.members.index("T1")])
+    assert applied["method"] == f"{d.METHOD_CODE[kind]}-211"
+    assert applied["models"] == {member: 1, d.FULL_MODEL: 1}
+    assert (applied["targets"], applied["targets_without_a_vector"]) == (3, 1)
+    readable = ["T1", "T2"]
+    vectors = np.stack([world.vectors[md5(a)] for a in readable])
+    expected = {(a, g): s for a, g, _, s, _ in floor_rows(fitted, readable, vectors)}
+    stored = _stored_rows(pg, applied["prediction_set_id"])
+    assert stored.keys() == expected.keys() and applied["rows"] == len(expected)
+    for key, score in expected.items():
+        assert stored[key] == pytest.approx(score, abs=1e-12)
+    assert not any(a == WITHOUT_A_VECTOR for a, _ in stored)
+    method = pg.get(Method, uuid.UUID(applied["method_id"]))
+    pins = {pin.role: pin.refs for pin in method.pins}
+    assert pins == {
+        apply.HEAD_ROLE: [f"model_weights:{row.id}"],
+        apply.BANK_ROLE: [f"embedding_bank:{world.bank.id}"],
+    }
+    assert _apply(pg, world, loaded["model_weights_id"])["skipped"] is True
+
+
+def _another_digest(pg: Session, world: HeadWorld, head: Path, training: Path) -> tuple[Path, str]:
+    return head, "0" * 64
+
+
+def _a_measurement(pg: Session, world: HeadWorld, head: Path, training: Path) -> tuple[Path, str]:
+    sample = _fit(
+        world, training, head.parent / "sample", "per_term_logistic", "--outer-folds", "1"
+    )
+    return sample, _sha256(sample / HEAD_RECORD)
+
+
+def _a_training_set_elsewhere(
+    pg: Session, world: HeadWorld, head: Path, training: Path
+) -> tuple[Path, str]:
+    copy = head.parent / "elsewhere"
+    shutil.copytree(head, copy)
+    record = json.loads((copy / HEAD_RECORD).read_text())
+    record["training_set"]["manifest_sha256"] = "7" * 64
+    (copy / HEAD_RECORD).write_text(json.dumps(record))
+    return copy, _sha256(copy / HEAD_RECORD)
+
+
+def _a_bank_not_loaded(
+    pg: Session, world: HeadWorld, head: Path, training: Path
+) -> tuple[Path, str]:
+    pg.execute(
+        update(EmbeddingBank)
+        .where(EmbeddingBank.id == world.bank.id)
+        .values(status="loading", loaded_at=None)
+    )
+    pg.commit()
+    return head, _sha256(head / HEAD_RECORD)
+
+
+def _vectors_moved(pg: Session, world: HeadWorld, head: Path, training: Path) -> tuple[Path, str]:
+    """A check member's vector on the platform is not the one the cluster read."""
+    moved = [float(v) + 0.5 for v in world.vectors[md5(EXTRAS[0])]]
+    row_id = pg.execute(
+        select(SequenceEmbedding.id)
+        .join(Sequence, Sequence.id == SequenceEmbedding.sequence_id)
+        .where(Sequence.sequence_hash == md5(EXTRAS[0]))
+    ).scalar_one()
+    pg.execute(
+        update(SequenceEmbedding).where(SequenceEmbedding.id == row_id).values(embedding=moved)
+    )
+    pg.commit()
+    return head, _sha256(head / HEAD_RECORD)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "said"),
+    [
+        pytest.param(_another_digest, "hashes to", id="record-another-digest"),
+        pytest.param(_a_measurement, "only a complete fit loads", id="measurement"),
+        pytest.param(_a_training_set_elsewhere, "holds no training set", id="training-elsewhere"),
+        pytest.param(_a_bank_not_loaded, "is not loaded here", id="bank-not-loaded"),
+        pytest.param(_vectors_moved, "does not reproduce", id="vectors-moved"),
+    ],
+)
+@pytest.mark.integration
+def test_the_load_refuses_a_head_that_does_not_hold_and_registers_nothing(
+    spoil: Callable[..., tuple[Path, str]],
+    said: str,
+    pg: Session,
+    world: HeadWorld,
+    tmp_path: Path,
+) -> None:
+    training, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    folder, digest = spoil(pg, world, head, training)
+    with pytest.raises(SupervisedHeadRefused, match=said):
+        _load(pg, folder, digest)
+    assert _registered(pg) == 0
+
+
+@pytest.mark.integration
+def test_the_apply_refuses_another_space_and_other_weights(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+    with pytest.raises(SupervisedHeadRefused, match="was fitted on configuration"):
+        _apply(pg, world, weights, embedding_config_id=str(uuid.uuid4()))
+    pg.rollback()
+    with pytest.raises(SupervisedHeadRefused, match="is not a weights row of kind"):
+        _apply(pg, world, str(uuid.uuid4()))

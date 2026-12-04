@@ -65,6 +65,11 @@ WEIGHT_KINDS = (
     #: sha256), the model's inputs, the nested record, the declared threshold per cell
     #: and the out-of-fold artifact. Registered with the latest fitting window's t1 corpus.
     "own_annotation_ranker",
+    #: A supervised head, rung 10 (``load_head_weights``): the five fold models and the full
+    #: model of one head at one cut in one ``models.npz``, with the vocabulary and the
+    #: training members' folds, fitted on the cluster on the cut's own experimental labels
+    #: and nested in the instance's shared folds. Registered with the cut's annotation set.
+    "supervised_head",
 )
 
 

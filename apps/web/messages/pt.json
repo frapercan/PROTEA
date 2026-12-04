@@ -2653,7 +2653,8 @@
       "operating_threshold": "Limiar declarado",
       "regime_calibration": "Calibração por regime",
       "calibrated_maximum": "Máximo calibrado",
-      "own_annotation_ranker": "Ordenador de anotações próprias"
+      "own_annotation_ranker": "Ordenador de anotações próprias",
+      "supervised_head": "Cabeça supervisionada"
     }
   },
   "explorations": {

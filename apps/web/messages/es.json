@@ -2652,7 +2652,8 @@
       "operating_threshold": "Umbral declarado",
       "regime_calibration": "Calibración por régimen",
       "calibrated_maximum": "Máximo calibrado",
-      "own_annotation_ranker": "Ordenador de anotaciones propias"
+      "own_annotation_ranker": "Ordenador de anotaciones propias",
+      "supervised_head": "Cabeza supervisada"
     }
   },
   "explorations": {

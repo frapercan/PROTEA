@@ -30,6 +30,7 @@ import pytest
 import torch
 
 from protea.core import term_frequency
+from protea.core.calibration.folds import assign_folds
 from protea.core.calibration.nested import FoldLayout
 from protea.core.count_map.reading import FLOOR_CUT
 from protea.core.heads import definitions as d
@@ -60,6 +61,10 @@ from protea.core.heads.fit import (
     train_perceptron,
 )
 from protea.core.heads.networks import from_arrays, scores
+from protea.core.operations._supervised_head_records import (
+    SupervisedHeadRefused,
+    refuse_other_member_folds,
+)
 from tests.helpers import supervised_heads as world
 
 # The definitions --------------------------------------------------------------------------
@@ -215,6 +220,17 @@ def test_a_heads_weights_read_back_as_written_and_others_are_refused() -> None:
     other = HeadArrays(**{**head.__dict__, "document": {**head.document, "count": 1}})
     with pytest.raises(HeadInputsRefused, match="no head has"):
         read_models(models_bytes(other))
+
+
+def test_a_member_in_another_fold_than_the_assignment_gives_is_refused() -> None:
+    members = ("A1", "A2")
+    assignment = assign_folds([(a, f"md5-{a}") for a in members], seed="ladder-folds-1", count=2)
+    held = assignment.folds_of(list(members))
+    head = HeadArrays(**{**_arrays().__dict__, "member_folds": held})
+    assert refuse_other_member_folds(head, assignment) == 2
+    moved = HeadArrays(**{**head.__dict__, "member_folds": 1 - held})
+    with pytest.raises(SupervisedHeadRefused, match="sit in another fold"):
+        refuse_other_member_folds(moved, assignment)
 
 
 # The nested fit ---------------------------------------------------------------------------

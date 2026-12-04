@@ -1,0 +1,370 @@
+"""Apply a supervised head to a window's targets by the cross-fitting rule (rung 10).
+
+A head fitted at a cut (``load_head_weights``) scores the targets of a window that opens
+at that cut, from the vectors of their sequences at the cut, and writes them as a native
+method's compact prediction set. The cross-fitting rule
+(:meth:`protea.core.heads.apply.Head.model_of`): a target that is one of the head's
+training members is scored by the fold model that excluded its fold, so no member is
+scored by a model that read its labels at the cut, where its future gains are
+negatives; every other target by the full model. Before a row is written:
+
+1. the weights are a ``supervised_head`` row whose bytes the store holds as its sha256
+   names, and the head was fitted at the cut the window opens on, on that photo's
+   annotation set;
+2. the window is of the own-graph frame and opens on a loaded full photo;
+3. the payload's configuration and transform are the ones the head was fitted on (the
+   raw vectors, in this revision);
+4. the instance's shared fold assignment is the one the head records, and every member
+   the head holds sits in the fold the assignment gives it: the fold record the rule
+   reads is checked, not assumed.
+
+Each target is read at the photo the window opens on (its sequence there, by md5) and
+its vector is the configuration's stored vector of that sequence. A target without a
+sequence in the photo or without a vector gets no rows and is counted. Its rows are the
+terms whose score renders at or above the evaluator grid's first threshold
+(:data:`protea.core.count_map.reading.GRID_FLOOR`), every term of the vocabulary that
+reaches it, with no top-N cap, written on the window's pivot. The method is the head's
+code at the cut (``per-term-logistic`` or ``multilayer-perceptron``), its instance the
+cut and no training window, pinning the head's weights (``supervised-head``) and the bank
+its vectors come from (``embedding-bank``). The set's evidence artifact names the model
+that scored each target. The same head on the same window again is a no-op.
+
+Applies a supervised head (rung 10) to the targets of a window that opens at the cut it
+was fitted at, by the cross-fitting rule: a training member by the fold model that
+excluded it, every other target by the full model. Writes a native method's compact
+prediction set (every term at or above the grid's first threshold, no top-N cap) with
+the model of each target as evidence. A job on ``protea.training``, on the processor.
+Events: ``apply_supervised_head.already_applied`` and ``apply_supervised_head.done``.
+
+.. rubric:: Payload fields
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Meaning
+   * - ``model_weights_id``
+     - The head: weights of kind ``supervised_head``.
+   * - ``evaluation_set_id``
+     - A window of the own-graph frame that opens at the head's cut.
+   * - ``embedding_config_id``
+     - The configuration whose vectors the head reads; the one it was fitted on.
+   * - ``embedding_transform``
+     - Optional: the space the vectors are read in; the head's own (none, the raw vectors,
+       in this revision).
+
+.. rubric:: Result fields
+
+``prediction_set_id``, ``method_id``, ``method`` (its short name), ``rows``, ``targets``,
+``targets_without_a_vector``, ``models`` (the targets each model scored) and
+``evidence_artifact``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import Counter
+from typing import Any
+
+import numpy as np
+import pyarrow as pa
+from protea_contracts.payloads import EmbeddingTransform
+from pydantic import field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
+from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.count_map.inputs import member_md5s
+from protea.core.count_map.reading import GRID_FLOOR
+from protea.core.heads import definitions
+from protea.core.heads.apply import Head, floor_rows
+from protea.core.method_write import (
+    SetContext,
+    artifact_store,
+    copy_scores,
+    ensure_method,
+    new_prediction_set,
+    population_spelling,
+    store_evidence,
+    window_targets,
+)
+from protea.core.operations._supervised_head_records import (
+    SupervisedHeadRefused,
+    recorded_assignment,
+    refuse_other_member_folds,
+    registered_head,
+    stored_vectors,
+)
+from protea.core.operations.run_term_frequency import pivot_ids, resolve_own_graph_window
+from protea.core.utils import contract_payload, job_id_from_payload
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import Method, method_short_name
+
+#: The pin of the head's weights: the role its weights kind spells.
+HEAD_ROLE = definitions.WEIGHTS_KIND.replace("_", "-")
+#: The pin of the bank the head's vectors come from.
+BANK_ROLE = "embedding-bank"
+#: The rule that names the model scoring a target, as the method's recipe states it.
+CROSS_FITTING = (
+    "a target that is one of the head's training members is scored by the fold model that "
+    "excluded its fold in the instance's shared assignment; every other target by the full "
+    "model"
+)
+
+
+class ApplySupervisedHeadPayload(ProteaPayload, frozen=True):
+    """The head, the window, and the space its vectors are read in."""
+
+    model_weights_id: str
+    evaluation_set_id: str
+    embedding_config_id: str
+    embedding_transform: EmbeddingTransform | None = None
+
+    @field_validator("model_weights_id", "evaluation_set_id", "embedding_config_id", mode="before")
+    @classmethod
+    def must_be_a_uuid(cls, v: Any) -> str:
+        return str(uuid.UUID(str(v)))
+
+
+def refuse_another_instance(row: ModelWeights, photo: CutPhoto) -> None:
+    """A head scores the windows that open at the cut it was fitted at, and no other."""
+    meta = row.meta or {}
+    if (
+        int(meta.get("cut_release", -1)) != int(photo.cut_release)
+        or row.trained_on_annotation_set_id != photo.annotation_set_id
+    ):
+        raise SupervisedHeadRefused(
+            f"the head {row.name} was fitted at cut {meta.get('cut_release')}, and the window "
+            f"opens at cut {photo.cut_release}: a head scores the windows that open where it "
+            "was fitted"
+        )
+
+
+def refuse_another_space(row: ModelWeights, p: ApplySupervisedHeadPayload) -> None:
+    """The payload reads the vectors the head was fitted on: its configuration and transform."""
+    embedding = (row.meta or {}).get("embedding") or {}
+    fitted = (str(embedding.get("embedding_config_id")), embedding.get("embedding_transform"))
+    asked = (p.embedding_config_id, p.embedding_transform)
+    if fitted != asked:
+        raise SupervisedHeadRefused(
+            f"the head {row.name} was fitted on configuration {fitted[0]} with transform "
+            f"{fitted[1]}; the payload reads configuration {asked[0]} with transform {asked[1]}"
+        )
+
+
+def method_spec(row: ModelWeights, photo: CutPhoto) -> MethodSpec:
+    """The method a head's apply is: its code at the cut, pinning the head and its bank."""
+    meta = row.meta or {}
+    kind = str(meta["head"])
+    embedding = meta["embedding"]
+    bank = embedding["bank"]
+    recipe: dict[str, Any] = {
+        "head": kind,
+        "ladder_position": definitions.LADDER_POSITIONS[kind],
+        "label_rule": meta["training_set"]["label_rule"],
+        "embedding_config_id": str(embedding["embedding_config_id"]),
+        "embedding_transform": embedding.get("embedding_transform"),
+        "cross_fitting": CROSS_FITTING,
+        "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
+        "first element of the evaluator's grid; no top-N cap",
+    }
+    return MethodSpec(
+        family=Family.EMBEDDING_RERANKER,
+        code=definitions.METHOD_CODE[kind],
+        instance=InstanceCut(photo.cut_release, photo.ontology_snapshot_id),
+        recipe=recipe,
+        pins=(
+            Pin(HEAD_ROLE, row.sha256, (f"model_weights:{row.id}",)),
+            Pin(BANK_ROLE, str(bank["manifest_sha256"]), (f"embedding_bank:{bank['id']}",)),
+        ),
+        runtime="native",
+        explains=False,
+    )
+
+
+def head_method(session: Session, spec: MethodSpec) -> Method:
+    """The method row of ``spec``, refusing a short name another head's apply already holds."""
+    clash = session.execute(
+        select(Method).where(Method.short_name == method_short_name(spec))
+    ).scalar_one_or_none()
+    if clash is not None and clash.id != spec.method_id:
+        raise SupervisedHeadRefused(
+            f"the method name {clash.short_name} is already another head's ({clash.id}): one "
+            "head per kind is applied at a cut under the ladder's code"
+        )
+    return ensure_method(session, spec)
+
+
+def evidence_table(models: dict[str, str]) -> pa.Table:
+    """The model that scored each scored target, by accession."""
+    targets = sorted(models)
+    return pa.table(
+        {
+            "accession": pa.array(targets, pa.string()),
+            "model": pa.array([models[t] for t in targets], pa.string()),
+        }
+    )
+
+
+def applied_set(session: Session, method: Method, eset: Any) -> PredictionSet | None:
+    """The set this head's method already wrote on the window, if it did."""
+    return session.execute(
+        select(PredictionSet).where(
+            PredictionSet.method_id == method.id,
+            PredictionSet.meta["evaluation_set_id"].astext == str(eset.id),
+        )
+    ).scalar_one_or_none()
+
+
+def set_context(
+    row: ModelWeights,
+    head: Head,
+    photo: CutPhoto,
+    eset: Any,
+    population: dict[str, Any],
+    job_id: Any,
+) -> SetContext:
+    """The set the apply writes: at the photo's corpus, on the window's pivot, every term;
+    ``population`` names the targets as :func:`population_spelling` spells them."""
+    return SetContext(
+        annotation_set_id=photo.annotation_set_id,
+        ontology_snapshot_id=eset.pivot_snapshot_id,
+        limit_per_entry=max(len(head.terms), 1),
+        description=(
+            f"The supervised head {head.kind} (rung {definitions.LADDER_POSITIONS[head.kind]}) "
+            f"fitted at cut {photo.cut_release}, applied to the targets of window {eset.id} by "
+            f"the cross-fitting rule: {len(head.terms):,} terms, every one at or above "
+            f"{GRID_FLOOR}."
+        ),
+        meta={"evaluation_set_id": str(eset.id), "model_weights_id": str(row.id)},
+        job_id=job_id,
+        **population,
+    )
+
+
+def scored_rows(
+    session: Session,
+    pset: PredictionSet,
+    head: Head,
+    readable: list[str],
+    vectors: np.ndarray,
+    ids: dict[str, int],
+) -> tuple[dict[str, str], int]:
+    """Write each readable target's rows by the rule's model, a block at a time; the model
+    of each target and the pairs written."""
+    models: dict[str, str] = {}
+    written = 0
+    for start in range(0, len(readable), definitions.EVALUATION_ROWS):
+        block = readable[start : start + definitions.EVALUATION_ROWS]
+        rows = list(floor_rows(head, block, vectors[start : start + len(block)]))
+        models.update({t: head.model_of(t) for t in block})
+        written += copy_scores(session, pset, ((a, ids[g], s) for a, g, _, s, _ in rows))
+    return models, written
+
+
+def written_counts(
+    targets: list[str], readable: list[str], written: int, models: dict[str, str]
+) -> dict[str, Any]:
+    """What the set holds: the targets asked, scored and without a vector, the pairs, the
+    targets each model scored."""
+    return {
+        "targets": len(set(targets)),
+        "targets_scored": len(readable),
+        "targets_without_a_vector": len(set(targets)) - len(readable),
+        "rows": written,
+        "models": dict(sorted(Counter(models.values()).items())),
+    }
+
+
+class ApplySupervisedHeadOperation:
+    """Score a window's targets with a supervised head by the cross-fitting rule (rung 10)."""
+
+    name = "apply_supervised_head"
+    description = (
+        "Score the targets of a window that opens at a supervised head's cut by the "
+        "cross-fitting rule (a training member by the fold model that excluded it, every other "
+        "target by the full model), from their stored vectors, as a native method's compact "
+        "prediction set with the model of each target as evidence (rung 10)."
+    )
+
+    def summarize_payload(self, payload: dict[str, Any]) -> str:
+        window = str(payload.get("evaluation_set_id", ""))[:8]
+        weights = str(payload.get("model_weights_id", ""))[:8]
+        return f"supervised head {weights} on window {window}" if window else ""
+
+    def execute(
+        self, session: Session, payload: dict[str, Any], *, emit: EmitFn
+    ) -> OperationResult:
+        p = ApplySupervisedHeadPayload.model_validate(contract_payload(payload))
+        store = artifact_store()
+        row, arrays = registered_head(session, store, p.model_weights_id)
+        eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, SupervisedHeadRefused)
+        refuse_another_instance(row, photo)
+        refuse_another_space(row, p)
+        method = head_method(session, method_spec(row, photo))
+        done = applied_set(session, method, eset)
+        if done is not None:
+            found = {"prediction_set_id": str(done.id)}
+            emit("apply_supervised_head.already_applied", None, found, "info")
+            return OperationResult(result={**found, "skipped": True})
+        assignment = recorded_assignment(session, store, row.meta["folds"], what="the head")
+        checked = refuse_other_member_folds(arrays, assignment)
+        head = Head.of(arrays)
+        ids = pivot_ids(session, eset, head.terms, SupervisedHeadRefused)
+        targets, declared = window_targets(session, eset)
+        md5_of = member_md5s(session, photo.id, targets)
+        vectors = stored_vectors(session, p.embedding_config_id, md5_of.values())
+        readable = sorted(t for t in set(targets) if md5_of.get(t) in vectors)
+        population = population_spelling(targets, declared)
+        context = set_context(row, head, photo, eset, population, job_id_from_payload(payload))
+        pset = new_prediction_set(session, method, context)
+        matrix = np.zeros((len(readable), head.dimension), dtype=np.float16)
+        for i, target in enumerate(readable):
+            matrix[i] = vectors[md5_of[target]]
+        models, written = scored_rows(session, pset, head, readable, matrix, ids)
+        evidence = store_evidence(
+            store, evidence_table(models), method_name=method.short_name, evaluation_set_id=eset.id
+        )
+        counts = written_counts(targets, readable, written, models)
+        pset.meta = {
+            **(pset.meta or {}),
+            "embedding_config_id": p.embedding_config_id,
+            "embedding_transform": p.embedding_transform,
+            "fold_assignment_digest": assignment.digest,
+            "members_checked_against_the_folds": checked,
+            "members_per_model": head.members_per_model(),
+            "evidence_artifact": evidence,
+            "written_counts": counts,
+        }
+        session.flush()
+        result = {
+            "prediction_set_id": str(pset.id),
+            "method_id": str(method.id),
+            "method": method.short_name,
+            **{k: counts[k] for k in ("rows", "targets", "targets_without_a_vector", "models")},
+            "evidence_artifact": evidence,
+        }
+        emit("apply_supervised_head.done", f"{written} rows", result, "info")
+        return OperationResult(result=result)
+
+
+__all__ = [
+    "BANK_ROLE",
+    "CROSS_FITTING",
+    "HEAD_ROLE",
+    "ApplySupervisedHeadOperation",
+    "ApplySupervisedHeadPayload",
+    "applied_set",
+    "evidence_table",
+    "head_method",
+    "method_spec",
+    "refuse_another_instance",
+    "refuse_another_space",
+    "scored_rows",
+    "set_context",
+    "written_counts",
+]

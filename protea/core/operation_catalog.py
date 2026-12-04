@@ -38,6 +38,7 @@ from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaxim
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
+from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOperation
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotOperation,
 )
@@ -97,6 +98,7 @@ from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsOperation,
 )
 from protea.core.operations.export_gate_bundle import ExportGateBundleOperation
+from protea.core.operations.export_head_training_set import ExportHeadTrainingSetOperation
 from protea.core.operations.export_minijobs import (
     ExportCoordinatorOperation,
     ExportFeaturesBatchOperation,
@@ -127,6 +129,7 @@ from protea.core.operations.link_protein_sequences import (
 from protea.core.operations.load_cut_photo import LoadCutPhotoOperation
 from protea.core.operations.load_embedding_bank import LoadEmbeddingBankOperation
 from protea.core.operations.load_goa_annotations import LoadGOAAnnotationsOperation
+from protea.core.operations.load_head_weights import LoadHeadWeightsOperation
 from protea.core.operations.load_homology_self_scores import (
     LoadHomologySelfScoresOperation,
 )
@@ -585,6 +588,23 @@ _METHOD: tuple[_Row, ...] = (
             queue=queues.TRAINING,
             family="explainable-units",
             implements=("own_annotation_ranker",),
+        ),
+    ),
+    # Rung 10, the two supervised heads: the training set exported here, the nested fit on
+    # the cluster (deploy/cluster/supervised_head.sh), the weights registered once the
+    # platform reproduces the cluster's scores, and the cross-fitted apply on the processor.
+    (ExportHeadTrainingSetOperation, replace(_EXPORT, implements=("supervised_head",))),
+    (
+        LoadHeadWeightsOperation,
+        replace(_METHOD_JOB, family="embedding-reranker", implements=("supervised_head",)),
+    ),
+    (
+        ApplySupervisedHeadOperation,
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="embedding-reranker",
+            implements=("supervised_head",),
         ),
     ),
     (RegisterIngestedMethodOperation, replace(_METHOD_JOB, implements=("arm",))),

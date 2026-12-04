@@ -59,6 +59,7 @@ from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionPayload,
 )
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderPayload
+from protea.core.operations.apply_supervised_head import ApplySupervisedHeadPayload
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotPayload,
 )
@@ -116,6 +117,7 @@ from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsPayload,
 )
 from protea.core.operations.export_gate_bundle import ExportGateBundlePayload
+from protea.core.operations.export_head_training_set import ExportHeadTrainingSetPayload
 from protea.core.operations.export_minijobs._export_features_batch import (
     ExportFeaturesBatchPayload,
 )
@@ -152,6 +154,7 @@ from protea.core.operations.load_embedding_bank import LoadEmbeddingBankPayload
 from protea.core.operations.load_goa_annotations import (
     LoadGOAAnnotationsPayload,
 )
+from protea.core.operations.load_head_weights import LoadHeadWeightsPayload
 from protea.core.operations.load_homology_self_scores import LoadHomologySelfScoresPayload
 from protea.core.operations.load_homology_table import LoadHomologyTablePayload
 from protea.core.operations.load_interpro_go_mapping import (
@@ -771,6 +774,39 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             },
         },
         ("evidence_channels",),
+    ),
+    # Rung 10: a head's training set is labelled by the one rule of this revision,
+    (
+        "export_head_training_set",
+        ExportHeadTrainingSetPayload,
+        {
+            "cut_photo_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "members_query_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "embedding_config_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "label_rule": "state_at_the_window_end",
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "instance_release": 211,
+        },
+        ("label_rule",),
+    ),
+    # its weights are named by their record's sha256,
+    (
+        "load_head_weights",
+        LoadHeadWeightsPayload,
+        {"head_dir": "/srv/heads/211/per_term_logistic", "manifest_sha256": "not-a-digest"},
+        ("manifest_sha256",),
+    ),
+    # and its apply reads the vectors in a space the contracts name.
+    (
+        "apply_supervised_head",
+        ApplySupervisedHeadPayload,
+        {
+            "model_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "embedding_config_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "embedding_transform": "rotate",
+        },
+        ("embedding_transform",),
     ),
     # The guarantee's rule is the one the recipe names.
     (
