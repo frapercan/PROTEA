@@ -117,6 +117,7 @@
   "method": [
    "operation:build_method_bundle",
    "operation:export_bundle_inputs",
+   "operation:export_segment_encoder_inputs",
    "operation:ingest_method_predictions",
    "operation:run_method",
    "table:method",
@@ -201,6 +202,9 @@
    "operation:store_residue_codes",
    "operation:upload_residue_shard",
    "table:residue_code"
+  ],
+  "segment_encoder": [
+   "operation:export_segment_encoder_inputs"
   ],
   "segment_family": [
    "operation:load_segment_families",
@@ -819,7 +823,9 @@
     "domain": "method",
     "family": null,
     "kind": "job",
-    "publishes_to": [],
+    "publishes_to": [
+     "protea.predictions.batch"
+    ],
     "purity": "database",
     "queue": "protea.training",
     "resource": "cpu",
@@ -954,6 +960,25 @@
     "publishes_to": [],
     "purity": "database",
     "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "method",
+    "segment_encoder"
+   ],
+   "defined_in": "protea.core.operations.export_segment_encoder_inputs",
+   "kind": "operation",
+   "name": "export_segment_encoder_inputs",
+   "spec": {
+    "domain": "method",
+    "family": "world-model",
+    "kind": "message_stage",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.predictions.batch",
     "resource": "cpu",
     "status": "active"
    }

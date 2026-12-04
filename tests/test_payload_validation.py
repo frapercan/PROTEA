@@ -133,6 +133,9 @@ from protea.core.operations.export_minijobs.export_coordinator import (
 from protea.core.operations.export_research_dataset import (
     ExportResearchDatasetPayload,
 )
+from protea.core.operations.export_segment_encoder_inputs import (
+    ExportSegmentEncoderInputsPayload,
+)
 from protea.core.operations.export_transitions_dataset import (
     ExportTransitionsDatasetPayload,
 )
@@ -1431,6 +1434,17 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         ExportBundleInputsPayload,
         {"prediction_set_id": "the native set"},
         ("prediction_set_id",),
+    ),
+    (
+        # Its stage closes the export's job, named by its id.
+        "export_segment_encoder_inputs",
+        ExportSegmentEncoderInputsPayload,
+        {
+            "prediction_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "parent_job_id": "the export",
+        },
+        ("parent_job_id",),
     ),
     # A bundle's input path is relative and plain: it cannot leave the bundle.
     (

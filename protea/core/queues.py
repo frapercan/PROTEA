@@ -26,7 +26,9 @@ EMBEDDINGS_WRITE = "protea.embeddings.write"
 EMBEDDINGS_UPLOAD = "protea.embeddings.upload"
 #: The prediction coordinator, which fans its batches out to :data:`PREDICTIONS_BATCH`.
 PREDICTIONS = "protea.predictions"
-#: Nearest-neighbour search and GO transfer, one batch per message.
+#: Nearest-neighbour search and GO transfer, one batch per message; and the stage that reads
+#: a segment encoder arm's inputs for its image (``export_segment_encoder_inputs``), which
+#: needs the same whole reference.
 PREDICTIONS_BATCH = "protea.predictions.batch"
 #: The bulk prediction write.
 PREDICTIONS_WRITE = "protea.predictions.write"

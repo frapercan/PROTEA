@@ -615,6 +615,9 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             # Rung 12b: the segment encoder pretrained on the full UniRef50 sample (route step
             # A7, the ladder's stage S9b), every member donating through the recipe channels.
             _segment_encoder("jepa-segments/6ef9e94010ae"),
+            # Rung 12b: the encoder the route carries into its bundles (segments with their
+            # residues, a learned summary and homologous pairs), with the same donors.
+            _segment_encoder("jepa-segments/e35a0d966b26"),
         )
     }
 )

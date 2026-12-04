@@ -415,7 +415,8 @@ it was built for.
        :func:`~protea.core.count_map.reading.target_view` builds, as ``run_count_map``
        reads them; a query with no residues is read from the prior alone, and one whose
        sequence the bundle does not hold receives no row.
-   * - ``jepa-segments-6ef9e94010ae-211-every-member-recipe-container`` (rung 12b)
+   * - ``jepa-segments-6ef9e94010ae-211-every-member-recipe-container``,
+       ``jepa-segments-e35a0d966b26-211-every-member-recipe-container`` (rung 12b)
      - ``vectors.parquet`` (the encoder's vector of each donor and held target, by md5, in
        half precision as the photo's bank gives it), ``donors.parquet`` (each donor's
        admitted rows, unpropagated), ``denials.parquet`` (each held target's denied terms
@@ -494,7 +495,24 @@ in the words of the codes named by their donors, and its image-run method's code
 ``-container``. ``export_bundle_inputs`` takes the window such a set was read on
 (``evaluation_set_id``) when its query set does not name one, and the parity gate reads
 the set as a side of that code (:func:`protea.core.method_parity.configuration_side`); a
-set that names no window is compared restricted to the window's targets.
+set that names no window is compared restricted to the window's targets. Two encoders are
+declared at cut 211, both with every member donating through the recipe channels: the
+segment encoder pretrained on the full UniRef50 sample (``6ef9e94010ae``) and the encoder
+the route carries into its bundles (``e35a0d966b26``: segments with their residues, a
+learned summary and homologous pairs).
+
+**A nearest-neighbour arm's inputs are read where its batch reads its reference.** They
+are the whole reference of the search: every donor's admitted rows and every donor's
+vector, besides the held targets'. ``export_bundle_inputs`` stays a job on
+``protea.training``, where every export is posted; for such a set it checks the set, its
+window, the image-run method and the search and reading the image takes, before any donor's
+row or vector is read, then publishes its stage ``export_segment_encoder_inputs`` on
+``protea.predictions.batch`` and waits (deferred, one stage counted). The stage reads the
+inputs by the same functions in that queue's worker, stores them and closes the export's job
+with the export's result, carried by its ``job.succeeded`` event as any job's result is. A
+queue carries Job ids or operation messages, never both, so the export cannot move whole to
+the batch's queue; the stage runs inside the broker's heartbeat window, as the batches of
+that queue do.
 
 A native set's bundle inputs are written by ``export_bundle_inputs``, which reads what
 the native operation read for the set through the same functions and returns the

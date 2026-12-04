@@ -104,7 +104,8 @@ a queue whose operations are message stages or writes, which never get a
    - ``protea.embeddings.write``: bulk pgvector insert
    - ``protea.embeddings.upload``: on the node with the card, puts the residue-code
      shards its batches spooled in the artifact store (``upload_residue_shard``)
-   - ``protea.predictions.batch``: KNN search + GO transfer
+   - ``protea.predictions.batch``: KNN search + GO transfer, and a nearest-neighbour
+     arm's bundle inputs for ``export_bundle_inputs`` (``export_segment_encoder_inputs``)
    - ``protea.predictions.write``: bulk GOPrediction insert
    - ``protea.training.knn-batch``, ``protea.training.features`` and
      ``protea.training.write``: the export minijob stages

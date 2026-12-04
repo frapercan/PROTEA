@@ -8,9 +8,11 @@ methods (ADR-D58). The author decided on 2026-11-30 that the donors go in the co
 by what they are: ``<rule>-<cut>-<who donates>-<evidence>-container``.
 
 The arms are the native arms of rungs 0, 1, 2a and 2b that the ladder's toy windows read
-(19 arms): each with its native operation's payload and, for a homology arm, its donors
-(the cut, the flag rule of its donor set, none for every member, and the evidence
-channels its policy admits). The tests hold that:
+(19 arms), and rung 12b's two segment encoders (2 arms): each with its native operation's
+payload or, for a nearest-neighbour arm, the code its configuration and donors name, and,
+for a homology or nearest-neighbour arm, its donors (the cut, the flag rule of its donor
+set, none for every member, and the evidence channels its policy admits). The tests hold
+that:
 
 - every arm finds exactly one image-run method, the one the export would pick;
 - arms that share a native code find distinct image-run codes, each naming its donors;
@@ -138,6 +140,15 @@ ARMS: tuple[Arm, ...] = (
         ),
         DeclaredDonors(211, frozenset(), frozenset(), frozenset(RECIPE)),
     ),
+    # Rung 12b: the encoder the route carries into its bundles, with the same donors.
+    Arm(
+        "carried segment encoder, every member, recipe channels",
+        configuration_code(
+            "jepa-segments/e35a0d966b26" + "0" * 52,
+            DeclaredDonors(211, frozenset(), frozenset(), frozenset(RECIPE)),
+        ),
+        DeclaredDonors(211, frozenset(), frozenset(), frozenset(RECIPE)),
+    ),
 )
 
 #: What each arm's image-run method is called: the native code plus -container, or, for an
@@ -181,6 +192,9 @@ EXPECTED: dict[str, str] = {
     "segment encoder, every member, recipe channels": (
         "jepa-segments-6ef9e94010ae-211-every-member-recipe-container"
     ),
+    "carried segment encoder, every member, recipe channels": (
+        "jepa-segments-e35a0d966b26-211-every-member-recipe-container"
+    ),
 }
 
 
@@ -196,10 +210,10 @@ def _sharing() -> dict[str, list[Arm]]:
     return {code: arms for code, arms in by_code.items() if len(arms) > 1}
 
 
-def test_the_ladder_has_its_twenty_arms_and_two_native_codes_shared() -> None:
-    """Rungs 0 to 2b's nineteen arms and rung 12b's segment encoder."""
-    assert len(ARMS) == 20 and set(EXPECTED) == {a.key for a in ARMS}
-    assert len({a.key for a in ARMS}) == 20
+def test_the_ladder_has_its_twenty_one_arms_and_two_native_codes_shared() -> None:
+    """Rungs 0 to 2b's nineteen arms and rung 12b's two segment encoders."""
+    assert len(ARMS) == 21 and set(EXPECTED) == {a.key for a in ARMS}
+    assert len({a.key for a in ARMS}) == 21
     assert {code: len(arms) for code, arms in _sharing().items()} == {
         "homology-top-hit": 2,
         "homology-bits-identity": 10,
@@ -283,7 +297,7 @@ def _spec(code: str, runtime: str, pin_sha256: str) -> MethodSpec:
 
 
 def test_adr_d58_holds_at_cut_211_once_the_donors_are_in_the_code() -> None:
-    """One code at one cut is one method: the image-run methods of the ladder's arms have 19
+    """One code at one cut is one method: the image-run methods of the ladder's arms have 21
     distinct short names that fit, where the native methods of the shared codes have one."""
     image = [_spec(_image(a).code, "container", f"{i:064x}") for i, a in enumerate(ARMS)]
     short = [method_short_name(spec) for spec in image]
