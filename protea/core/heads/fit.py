@@ -22,19 +22,26 @@ curve. So, for the training set's term list, the candidates of ``S_f`` move with
 label of fold ``f``, and the record names, for every choice, the candidates it ranged
 over.
 
-The term list is every term a member holds, those held in fold ``f`` included, and every
-model scores the whole list. A term whose only positives lie in fold ``f`` therefore
-enters the inner fits behind ``S_f``, and ``M_f``, as a term with no positive: it adds its
-own loss to the per-label mean of :func:`selection_loss`, and for 10b it widens the output
-layer, which changes that layer's initialisation and every draw from the seed that
-follows it (the dropout masks), so 10b's ``S_f`` and ``M_f``'s scores of fold ``f`` can
-move with the labels of fold ``f`` (10a's objective decomposes term by term: such a term
-shifts the per-label mean and where the one L-BFGS run over every term stops). This is a
-recorded approximation, beside the second-order dependence of stacking
-(:mod:`protea.core.calibration.nested`): noise-like, not optimistic, since ``M_f`` never
-sees a positive of such a term. Removing it is a change of the design: a term list per
-fold, or an initialisation and dropout draws that do not depend on the output width
-together with a selection loss over the terms with a positive in the training folds.
+The heads read raw, label-free embedding vectors, so their fit has no stacked inputs, and
+its one dependence on the labels of fold ``f`` is the term list, recorded as an
+approximation. The term list is every term a member holds, those held only in fold ``f``
+included, and every model scores the whole list. A term whose only positives lie in fold
+``f`` therefore enters the inner fits behind ``S_f``, and ``M_f``, as a term with no
+positive. Its negatives are part of their training loss: in 10b they send gradient
+through the term's output row into the shared layers and add to the labelled pairs each
+batch's loss is divided by (:func:`train_perceptron`); in 10a the term is part of the one
+joint L-BFGS run, whose steps and stopping rule every term shares (:func:`fit_logistic`).
+Its loss on ``g(f)`` is one more label in the per-label mean of :func:`selection_loss`.
+For 10b it also widens the output layer, initialised on the processor, so that layer's
+initialisation moves with the width, and on the processor the dropout masks drawn after
+it move too (on a card, dropout draws from the card's own generator, so the masks do not
+move and only the initialisation does: this follows from torch's generators and was not
+measured on a card). So ``S_f`` and ``M_f``'s scores of fold ``f`` can move with the
+labels of fold ``f``: noise-like, not optimistic, since ``M_f`` never sees a positive of
+such a term. Only a term list per fit removes it, each fit training and selecting on the
+terms with a positive in its own training folds (draws that do not depend on the output
+width, with a selection loss over those terms, would leave the term in the training
+loss); it is a change of the design, left to the author.
 
 **10a** trains one model per grid point and outer fold (:class:`LogisticProblem`), each
 grown when the selection first reads its loss. A choice picked at an edge of the grid

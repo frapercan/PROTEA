@@ -7,8 +7,10 @@ vocabulary from a protein's embedding vector. Two heads are fitted per cut:
   literature's logistic regression per GO term (NetGO 3.0's LR-ESM, GOLabeler's LR
   components). Its objective is, per term, the mean binary cross-entropy over the
   proteins labelled in the term's aspect plus one shared L2 penalty on the weights (the
-  bias is not penalised); summed over the terms it decomposes term by term, so one joint
-  fit is the independent per-term regressions. It is fitted to convergence with L-BFGS
+  bias is not penalised); summed over the terms it decomposes term by term, so its
+  optimum is the independent per-term regressions; the one joint L-BFGS run that fits it
+  shares its steps and its stopping rule among the terms, so where it stops for one term
+  depends on the others. It is fitted to convergence with L-BFGS
   (:data:`MAXIMUM_ITERATIONS`, :data:`GRADIENT_TOLERANCE`, a strong Wolfe line search,
   :data:`MAXIMUM_EVALUATIONS` so the iteration bound is what stops a fit that does not
   converge) in double precision, so the gradient tolerance is reachable. The penalty is

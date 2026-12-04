@@ -1,10 +1,12 @@
 """Nested selection: a choice never reads the labels of the fold its model scores.
 
-The layout (outer fold, its inner fold, the folds each step trains on), the grid
-selection (inner curves, the pooled curve, the full choice, the rescaled rounds, a grid
-widened past an edge by each choice's own curve alone, so the labels of fold ``f`` move
-neither ``S_f`` nor the candidates it ranges over) and the cross-validated selection,
-then the provenance test of the design: a synthetic
+That holds for a problem whose fits and losses read only the rows they are given, the
+condition :mod:`protea.core.calibration.nested` names, and every problem here is one.
+Held here: the layout (outer fold, its inner fold, the folds each step trains on), the
+grid selection (inner curves, the pooled curve, the full choice, the rescaled rounds, a
+grid widened past an edge by each choice's own curve alone, so, for these problems, the
+labels of fold ``f`` move neither ``S_f`` nor the candidates it ranges over) and the
+cross-validated selection, then the provenance test of the design: a synthetic
 three-level stack in which one protein's labels are flipped enough to change the full
 choice ``S*``. Its fold's choice ``S_f`` does not move, and neither does its own
 out-of-fold score at any level as far as its own labels reach it: the first level is

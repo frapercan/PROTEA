@@ -76,7 +76,7 @@ aspect: the own-graph frame's state of one end
 
 Nothing is fitted or selected on a label after the cut: the labels are the cut's, the
 folds are the instance's, and every choice is nested in those folds for the training
-set's term list (`Two recorded approximations`_ says what that list leaves).
+set's term list (`The term-list approximation`_ says what that list leaves).
 
 The two heads
 -------------
@@ -94,8 +94,10 @@ it was fitted under.
      - 10b, ``multilayer_perceptron``
    * - The model
      - One linear layer with a sigmoid per term (NetGO 3.0's LR-ESM, GOLabeler's LR
-       components). Summed over the terms its objective decomposes term by term, so one
-       joint fit is the independent per-term regressions.
+       components). Summed over the terms its objective decomposes term by term, so its
+       optimum is the independent per-term regressions; the one joint L-BFGS run that
+       fits it shares its steps and its stopping rule among the terms, so where it stops
+       for one term depends on the others.
      - ``LayerNorm``, a linear layer to 1,024, the exact GELU, dropout 0.1, a linear
        layer to the terms: the laboratory's head; its width and dropout are its recorded
        definition, not tuned.
@@ -158,30 +160,55 @@ bound for a choice whose own argmin is the bound: a training of ``e`` epochs is 
 five fold models and the full model, and nothing else: the inner fits are recorded
 (their losses, iterations, gradients and times) and dropped.
 
-Two recorded approximations
+The term-list approximation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The nesting leaves two dependences on the labels of fold ``f``, each recorded as an
-approximation rather than removed:
+The heads read raw, label-free embedding vectors, so their own fit has no stacked inputs:
+the second-order dependence of stacked generalisation
+(:mod:`protea.core.calibration.nested`) belongs to a fit that reads the heads'
+out-of-fold scores, not to the heads. Their own fit carries only one dependence on the
+labels of fold ``f``, recorded as an approximation rather than removed: the term list.
 
-- **Stacking.** Other proteins' inputs come from models that saw this protein: the
-  second-order dependence of stacked generalisation, which every nested fit of the
-  platform carries (:mod:`protea.core.calibration.nested`).
-- **The term list.** The training set's term list is every term a member holds, those
-  held in fold ``f`` included, and every model of a head scores the whole list. A term
-  whose only positives lie in fold ``f`` therefore enters the inner fits behind the
-  fold's choice, and the fold model ``fold-f``, as a term with no positive. It adds its
-  own loss to the per-label mean the choices are read on, and for 10b it widens the
-  output layer, which changes that layer's initialisation and every random draw that
-  follows it (the dropout masks). So 10b's inner curves, the fold's choice and the fold
-  model's scores of fold ``f`` can move with the labels of fold ``f``; for 10a, whose
-  objective decomposes term by term, such a term shifts the per-label mean and where the
-  one L-BFGS run over every term stops. The dependence is noise-like, not optimistic:
-  ``fold-f`` never sees a positive of such a term, so what moves the fold's choice and
-  scores is the term's place in the list, not which proteins of fold ``f`` hold it.
-  Removing it is a change of the design: a term list per fold, or an initialisation and
-  dropout draws that do not depend on the output width together with a selection loss
-  over the terms with a positive in the training folds.
+The training set's term list is every term a member holds, those held only in fold ``f``
+included, and every model of a head (each inner fit, each fold model and the full model)
+scores the whole list. A term whose only positives lie in fold ``f`` therefore enters the
+inner fits behind the fold's choice, and the fold model ``fold-f``, as a term with no
+positive. It reaches them through:
+
+- **The training loss.** In those fits' training folds the term's pairs are all
+  negatives, and they are part of the loss. In 10b they send gradient through the term's
+  output row into the shared layers (the layer normalisation and the hidden layer), and
+  they add to the labelled pairs each batch's loss is divided by. In 10a the term is part
+  of the one joint L-BFGS run, whose steps, curvature pairs and stopping rule every term
+  shares, so where that run stops for the other terms moves with it.
+- **The selection mean.** The term's loss on the inner fold is one more label in the
+  per-label mean an inner curve is read on.
+- **10b's output layer.** It is one row wider. The module is built on the processor, its
+  initial weights drawn from the processor's seeded generator, so that layer's
+  initialisation moves with the width; on the processor the dropout masks, drawn from the
+  same generator afterwards, move too. On a card, dropout draws from the card's own
+  generator, so there the masks do not move and only the initialisation does; this
+  follows from how torch's generators work and was not measured on a card. 10a has no
+  such channel: its weights start at zero and each bias at the logit of its term's share
+  of positives, and it has no dropout.
+
+So the fold's choice and the fold model's scores of fold ``f`` can move with the labels
+of fold ``f``, through a term those labels add to the list or take from it. The
+dependence is noise-like, not optimistic: ``fold-f`` never sees a positive of such a
+term, so what moves the fold's choice and scores is the term's presence in the list, not
+which proteins of fold ``f`` hold it.
+
+Removing it takes a term list per fit: each fit trains and selects on the terms with a
+positive in its own training folds. An initialisation and dropout draws that do not
+depend on the output width, with a selection loss over the terms with a training
+positive, do not remove it, since such a term would still be a column of each fit's
+training loss and, in 10a, of its one joint run; leaving it out of those as well amounts
+to a term list per fit. That is a change of the design, with a cost: the fold models
+would score different vocabularies, so the cross-fitting rule would have no score for a
+member of fold ``f`` on a term whose positives all lie in fold ``f`` (the full model
+scores that term, but it read the member's labels), and the weights file, which holds
+one vocabulary for the six models, would need one per model. How those cells would be
+written is a design point left to the author.
 
 The training set and the cluster stage
 --------------------------------------
@@ -271,6 +298,6 @@ Not in this revision
 - A second head of one kind at one cut: the method's and the weights' names are the code
   at the cut, so a head fitted on another configuration or another members' set needs
   codes of its own.
-- Removing the term-list approximation (`Two recorded approximations`_): either remedy,
-  a term list per fold, or draws that do not depend on the output width with a selection
-  loss over the terms with a training positive, is a change of the design.
+- A term list per fit, the one way to remove the term-list approximation
+  (`The term-list approximation`_): a change of the design, whose fold models would score
+  different vocabularies.

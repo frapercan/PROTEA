@@ -33,10 +33,12 @@ The records (:meth:`NestedFit.record`) keep ``S_f`` per fold, ``S*``, the inner
 and pooled curves, the rows each model was trained on and the rescaling factors,
 and, with a ``widen`` rule, the candidates each choice ranged over.
 The second-order dependence of stacking (other proteins' inputs come from models
-that saw this protein) is the recorded approximation of stacked generalisation.
-A problem that reads more than its rows records that dependence as its own
-approximation beside this one: the supervised heads score one term list, every
-term a member holds, those of fold ``f`` included (:mod:`protea.core.heads.fit`).
+that saw this protein) is the recorded approximation of stacked generalisation,
+for a fit whose inputs are other models' out-of-fold scores. A problem whose fits
+read more than the rows they are given records its own dependence: a supervised
+head reads label-free embedding vectors, so it has no stacked inputs, but every
+fit of a head scores one term list, every term a member holds, those held only in
+fold ``f`` included (:mod:`protea.core.heads.fit`).
 
 The module is pure and imports neither the database nor the store, so a cluster
 stage (the heads' training) runs it from the same file.
