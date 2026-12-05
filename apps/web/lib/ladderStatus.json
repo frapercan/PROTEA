@@ -23,8 +23,8 @@
       "most": 132000
     },
     "latest": {
-      "stage": "S5b",
-      "revision": "5878972c508e17920d6dbd4b03c4b918d672ab7a"
+      "stage": "S8",
+      "revision": "b53aa64f6c12b730c086660c39e763fb429868ff"
     }
   },
   "rungs": [
@@ -44,7 +44,7 @@
     {"concept": "reranker_over_sources", "position": "11a", "family": "embedding-reranker", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "copy_refine_generate_reader", "position": "11b", "family": "world-model", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "count_map", "position": "12a", "family": "explainable-units", "builtBy": [1225, 1317, 1380], "toy": {"state": "read", "stage": "S9"}, "corpus": {"state": "not_started"}},
-    {"concept": "segment_encoder", "position": "12b", "family": "world-model", "builtBy": [1317, 1351, 1382, 1387, 1388], "toy": {"state": "read", "stage": "S9b"}, "corpus": {"state": "not_started"}},
+    {"concept": "segment_encoder", "position": "12b", "family": "world-model", "builtBy": [1317, 1351, 1382, 1387, 1388, 1398], "toy": {"state": "read", "stage": "S9b"}, "corpus": {"state": "not_started"}},
     {"concept": "annotation_world_model", "position": "12c", "family": "world-model", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}}
   ]
 }

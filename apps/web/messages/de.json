@@ -2967,7 +2967,7 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324 und #1400, und Stufe S7 liest Sprosse 9, gebaut von #1383 bis #1385. Die zwei Köpfe der Sprosse 10 sind einzeln gelesen; Stufe S8 liest sie im Stapel. Sprosse 11a ist noch nicht gebaut.",
+      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324, Sprosse 7 seit #1400 über das Image, und Stufe S7 liest Sprosse 9, gebaut von #1383 bis #1385. Die zwei Köpfe der Sprosse 10 wurden in S8 einzeln gelesen; danach liest S8 sie in Stack-Version 2. Sprosse 11a ist noch nicht gebaut.",
       "build": "Sprosse 11a bauen: den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."

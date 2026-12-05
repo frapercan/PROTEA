@@ -2966,7 +2966,7 @@
     },
     "nextTitle": "What comes next",
     "next": {
-      "toy": "Finish the toy: stage S6 reads the calibration rungs 7 and 8, built by #1324 and #1400, and stage S7 reads rung 9, built by #1383 to #1385. Rung 10's two heads are read alone; stage S8 reads them in the stack. Rung 11a is not built yet.",
+      "toy": "Finish the toy: stage S6 reads the calibration rungs 7 and 8, built by #1324, rung 7 through the image since #1400, and stage S7 reads rung 9, built by #1383 to #1385. Rung 10's two heads were read separately in S8; S8 then reads them in stack version 2. Rung 11a is not built yet.",
       "build": "Build rung 11a: the reranker over the sources.",
       "corpus": "Read every rung on the full corpus of 211->227, in the public store.",
       "release": "Then instance 227 and its single held-out test, and the chosen methods served here, on your sequences, documented on PyPI."

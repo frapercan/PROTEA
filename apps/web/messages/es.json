@@ -2966,7 +2966,7 @@
     },
     "nextTitle": "Qué viene",
     "next": {
-      "toy": "Terminar la muestra: la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324 y #1400, y la etapa S7 lee el peldaño 9, construido por #1383 a #1385. Las dos cabezas del peldaño 10 ya están leídas solas; la etapa S8 las lee en la pila. El peldaño 11a todavía no está construido.",
+      "toy": "Terminar la muestra: la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324, el 7 a través de la imagen desde #1400, y la etapa S7 lee el peldaño 9, construido por #1383 a #1385. Las dos cabezas del peldaño 10 ya se leyeron por separado en S8; después S8 las lee en la versión 2 de la pila. El peldaño 11a todavía no está construido.",
       "build": "Construir el peldaño 11a: el reordenador sobre las fuentes.",
       "corpus": "Leer cada peldaño sobre el corpus completo de 211->227, en el almacén público.",
       "release": "Después, la instancia 227 y su única prueba reservada, y los métodos elegidos servidos aquí, sobre tus secuencias, con su documentación en PyPI."
