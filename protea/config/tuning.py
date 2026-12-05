@@ -321,6 +321,30 @@ class OperationTuning(BaseModel):
             "PROTEA_TUNING__operation__reference_pool_disk_write."
         ),
     )
+    batch_worker_memory_gigabytes: float = Field(
+        default=44.0,
+        gt=0,
+        description=(
+            "The memory a predict batch worker may hold, in GB: the cap of its unit "
+            "(MemoryMax). An exact cosine run whose pools would not fit is refused before its "
+            "prediction set exists (exact_pool_memory_share). Override: "
+            "PROTEA_TUNING__operation__batch_worker_memory_gigabytes."
+        ),
+    )
+    exact_pool_memory_share: float = Field(
+        default=0.8,
+        gt=0,
+        le=1,
+        description=(
+            "The share of batch_worker_memory_gigabytes a fused exact cosine's pools may take, "
+            "as the coordinator estimates them before the prediction set exists: each "
+            "component's rows (a dense one at 2 x d bytes per donor, the words at 12 bytes per "
+            "word window, a stored sparse one at its stored entries' size), twice over for an "
+            "aspect-separated run, which copies an aspect's rows beside the pool. Above it the "
+            "run is refused with the estimate. Override: "
+            "PROTEA_TUNING__operation__exact_pool_memory_share."
+        ),
+    )
     max_implicit_query_population: int = Field(
         default=50_000,
         ge=0,

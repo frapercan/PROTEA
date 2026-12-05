@@ -18,9 +18,9 @@ carried encoder, the residue-triple fingerprint, the five-residue words and the 
 theme mass. The first two are dense banks. The words (ADR-D71) and the theme mass
 (ADR-D72) are searched by their exact cosines, because no folding of either kept the
 exact cosine's nearest donor on the fitting windows. The weighted cosine fusion
-(:mod:`protea.core.weighted_cosine_fusion`) joins dense banks into one dense bank, so its
-cosine is the weighted sum of the parts' cosines; it cannot hold an exact sparse part,
-and the words have no stored vector at all.
+(:mod:`protea.core.weighted_cosine_fusion`) joins dense banks into one dense bank, so
+its cosine is the weighted sum of the parts' cosines; it cannot hold an exact sparse
+part, and the words have no stored vector at all.
 
 On 2026-12-05 the author chose the third answer of the exact sparse retrieval's design
 as recommended, "Suma de cosenos exactos": a fused retrieval that adds each component's
@@ -69,53 +69,79 @@ Decision
    though, are picked by F on the fitting windows, which reads those windows' labels up
    to the last window's end. ``weights_pick`` is null for weights declared by hand, or
    the pick's record (``record_sha256``) and the last release whose labels the pick read
-   (``last_release_read``). The guard reads it from the store
-   (``refuse_weights_picked_after_the_frame_start``) and holds the configuration as a
-   configuration fitted on that release: picked through 211, it is scored on 211->227
-   and refused on 194->211. A component whose backend is fitted (or whose kind is
-   ``learned``) is refused, since the guard reads the fused configuration's backend
-   alone.
+   (``last_release_read``). One reading, ``_evaluation_leakage.encoding_training_cut``,
+   says whether an encoding is fitted and on which release: for a fused configuration it
+   reads the declaration from the store and holds it as a configuration fitted on
+   ``last_release_read``. The guard's refusal (``refuse_uncertifiable_encoding``) and
+   the window summary's badge both read it, so they cannot disagree: picked through 211,
+   a configuration is scored on 211->227, refused on 194->211 and shown contaminated
+   there. A declaration the store lacks is refused and shows no verdict. A component
+   whose backend is fitted (or whose kind is ``learned``) is refused, since the guard
+   reads the fused configuration's declaration and not its components.
+
+   **A declaration without a pick must not copy a pick's weights.** ``weights_pick``
+   null says the weights read no label; weights read off a pick's grid, declared again
+   with a null pick, would carry the pick's labels past the guard. The pick's own
+   checks therefore run on configurations that read no label (the corners and points
+   fixed before any grid result is seen), never on a twin of the picked one.
+
+   The record's sha256 is checked for its form only in this revision: the pick's record
+   (``fused-exact-cosine-weight-pick/<sha256>/record.json``) lands with the pick. When
+   it lands, ``resolve`` and the guard verify it: that the store holds it, that it
+   hashes to its name, and that ``last_release_read`` is at least the latest end of the
+   windows it read.
 
 5. **The search.** ``predict_go_terms`` routes the tag to the exact cosine path of
    ADR-D71 with one protea-method component per part: ``DenseCosine`` over the
    component's pool as the dense path reads it (the disk cache, the node's bank shards
    or the store, in half precision) and its queries' vectors as the dense path reads
-   them; ``SparseCosine`` over a configuration stored sparse; ``StandardisedSparseCosine``
-   over the words of the run's photo, counted from the sequences. Then
-   ``predict_from_neighbours`` with the votes' configuration, whose ``sequence_keys``
-   cover the queries and the donors, and the GO map the search returned. The self
-   exclusion, ``k``, the distance threshold, the tie order (by fused distance, then by
-   the pool's order) and the result contract are the dense path's.
+   them; ``SparseCosine`` over a configuration stored sparse;
+   ``StandardisedSparseCosine`` over the words of the run's photo, counted from the
+   sequences. Then ``predict_from_neighbours`` with the votes' configuration, whose
+   ``sequence_keys`` cover the queries and the donors, and the GO map the search
+   returned. The self exclusion, ``k``, the distance threshold, the tie order (by fused
+   distance, then by the pool's order) and the result contract are the dense path's.
 
-6. **One pool, covered by every component.** The pool is the first dense component's
-   (else the first stored sparse one's, else the words'): the donors the dense path
-   admits for it, in its order. Under the feature coverage parity rule (PROTEA #1394)
-   every other component covers every one of them: before the set exists the
-   coordinator counts, in the store, the donors a stored component has no row for and
-   refuses the run when there is one, naming how many and the first; the batch checks
-   again as it reads. A donor a component holds beyond the pool is not read. The words
-   are counted for the pool's donors only, so their rows are never copied. The queries
-   are those with a row in every component (and a sequence, with the words); the others
-   are reported as without vector.
+6. **One pool, the same for every component.** The pool is the first dense
+   component's (else the first stored sparse one's, else the words'): the donors the
+   dense path admits for it, in its order. Under the feature coverage parity rule
+   (PROTEA #1394) every component holds exactly those donors, both ways: before the set
+   exists the coordinator writes the anchor's donors once and counts, in the store, for
+   each other component the donors of the pool it has no row for and the admitted donors
+   it holds that the pool lacks (the words: the photo's member sequences the pool's
+   policy admits), and refuses the run on either, naming how many and the first; the
+   batch checks both again as it reads. So every subset of the components (each corner
+   of the weights' simplex) searches the same pool. The words are counted for the pool's
+   donors only, so their rows are never copied. A dense component embedded in chunks is
+   refused, since its chunks would collapse onto one donor. The queries are those with a
+   row in every component (and a sequence, with the words); the others are reported as
+   without vector.
 
 7. **What a run refuses, by name, before its set exists and in every batch:** a
-   metric other than cosine, ``faiss``, a declared search space and the v6 features; a declaration the store lacks or that does not verify; a
-   component whose configuration is missing, is itself fused (this backend or
-   ``weighted-cosine-fusion``), is fitted, names the words by configuration, or is
-   stored otherwise than its kind says; words with no configuration, or several, of the
-   run's photo, or a run whose annotation set no photo loaded; and a component that does
-   not cover the pool's donors. A worker whose protea-method predates ``f29816af`` refuses
-   a fused run naming it.
+   metric other than cosine, ``faiss``, a declared search space and the v6 features; a
+   declaration the store lacks, that does not hash to its name or whose bytes are not
+   its canonical form; a component whose configuration is missing, is itself fused (this
+   backend or ``weighted-cosine-fusion``), is fitted, is embedded in chunks, names the
+   words by configuration, or is stored otherwise than its kind says; words with no
+   configuration, or several, of the run's photo, or a run whose annotation set no photo
+   loaded; a component whose donors are not the pool's (decision 6); and, before the set
+   exists, pools that would not fit the batch worker: the coordinator estimates each
+   component's rows (a dense one at 2 x d bytes per donor, the words at 12 bytes per
+   word window of the pool's sequences, a stored sparse one at its stored rows' mean
+   size), twice over for an aspect-separated run, and refuses an estimate above the
+   share ``operation.exact_pool_memory_share`` (0.8) of
+   ``operation.batch_worker_memory_gigabytes`` (44), naming it. A worker whose
+   protea-method predates ``f29816af`` refuses a fused run naming it.
 
 8. **The record.** The set's ``meta.fused_exact_cosine`` names the declaration's sha256,
    the weights' pick and every component resolved (kind, weight, configuration id and
    name, and the words' block of ADR-D71 for the words); it is a key of the method's
-   identity in the revision seal. Each batch's ``predict_go_terms_batch.fused_exact_cosine``
-   event counts each component's queries with a zero vector
-   (``queries_with_a_zero_vector``, by configuration id), whether it read the pool
-   (``pool_read``) and the reading's seconds (``reading_seconds``); the pool's event,
-   ``predict_go_terms_batch.fused_exact_cosine_pool``, gives its references, its
-   megabytes and each component's.
+   identity in the revision seal. Each batch's
+   ``predict_go_terms_batch.fused_exact_cosine`` event counts each component's queries
+   with a zero vector (``queries_with_a_zero_vector``, by configuration id), whether it
+   read the pool (``pool_read``) and the reading's seconds (``reading_seconds``); the
+   pool's event, ``predict_go_terms_batch.fused_exact_cosine_pool``, gives its
+   references, its megabytes and each component's.
 
 9. **Aspect-separated retrieval, on every exact search.** The reference Ankh base
    reading (the ladder's rung 3) searches each GO aspect apart (``aspect_separated_knn``
@@ -134,11 +160,11 @@ Decision
 
    So the exact cosine path, the fused search, the words and the theme mass alike, runs
    the dense path's aspect-separated retrieval: for each aspect, one
-   ``fused_unified_knn`` over the pool's donors that hold a term of the aspect (a row the
-   donor policy admits, positive, naming a term of that aspect, as the dense path's
+   ``fused_unified_knn`` over the pool's donors that hold a term of the aspect (a row
+   the donor policy admits, positive, naming a term of that aspect, as the dense path's
    per-aspect banks are built), in the pool's order, with every component's rows of
-   them; the same self exclusion (its margin measured on the aspect's donors), ``k``
-   and distance threshold; and the lists, keyed ``F``, ``P`` and ``C``, go to
+   them; the same self exclusion (its margin measured on the aspect's donors), ``k`` and
+   distance threshold; and the lists, keyed ``F``, ``P`` and ``C``, go to
    ``predict_from_neighbours`` with ``aspect_separated`` true. The aspects' donors are
    read once per process with the pool (one read of the admitted rows' accession and
    aspect), and an aspect's rows are copied from the pool's for each batch and let go
@@ -158,8 +184,8 @@ Consequences
 - Memory on the batch worker is the sum of the components' pools, kept in the process
   cache: at the photo of cut 211 with Ankh base, the words and the theme mass, measured
   on copies of the development store's data: 10.64 GB of pools, 2,100 queries in 194
-  seconds and a peak of 14.1 GB over one search; aspect by aspect, 648 seconds and a peak
-  of 22.8 GB, the pools and one aspect's copy (the runbook's section).
+  seconds and a peak of 14.1 GB over one search; aspect by aspect, 648 seconds and a
+  peak of 22.8 GB, the pools and one aspect's copy (the runbook's section).
 - The weights are picked after this record's pull request merges: a grid on the
   weights' simplex, read by F on the three fitting windows from cached component
   similarities (the pull request's plan). The pick writes its record to the store, and

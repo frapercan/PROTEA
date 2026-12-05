@@ -332,7 +332,7 @@ def configuration(declared: Mapping[str, Any], names: Mapping[str, str]) -> dict
 def write_declaration(store: Any, declared: Mapping[str, Any]) -> str:
     """Put a declaration in the store under its sha256, refused unless it is canonical; its sha256."""
     canonical = declaration(declared["components"], declared["weights_pick"])
-    if canonical != dict(declared):
+    if canonical_json(canonical) != canonical_json(declared):
         raise FusedDeclarationRefused("the declaration is not in its canonical form")
     digest = declaration_sha256(canonical)
     store.put(declaration_key(digest), canonical_json(canonical))
@@ -352,10 +352,13 @@ def read_declaration(store: Any, digest: str) -> dict[str, Any]:
         raise FusedDeclarationRefused(
             f"the declaration of a fused exact cosine {digest} does not hash to its name"
         )
+    # The bytes, not the parsed values: two spellings of one declaration (key order, spacing,
+    # 1 against 1.0) parse to equal dicts and hash to two names, two configuration ids.
     declared: dict[str, Any] = json.loads(blob)
     if (
-        set(declared) != set(DECLARATION_KEYS)
-        or declaration(declared["components"], declared["weights_pick"]) != declared
+        not isinstance(declared, dict)
+        or set(declared) != set(DECLARATION_KEYS)
+        or canonical_json(declaration(declared["components"], declared["weights_pick"])) != blob
     ):
         raise FusedDeclarationRefused(
             f"the declaration of a fused exact cosine {digest} is not in its canonical form"

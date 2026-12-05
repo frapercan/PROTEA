@@ -27,9 +27,14 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from protea.core._evaluation_leakage import FITTED_BACKENDS
+from protea.core._evaluation_leakage import encoding_training_cut
 from protea.core.ia_regimes import STRICT_EXPERIMENTAL_EVIDENCE
-from protea.core.leakage_guard import Frame, release_ordinal, training_cut_verdict
+from protea.core.leakage_guard import (
+    Frame,
+    LeakageRefusal,
+    release_ordinal,
+    training_cut_verdict,
+)
 
 #: The cells of a result, as the evaluator stores them: ``results[setting][aspect]``.
 SETTINGS = ("NK", "LK", "PK")
@@ -112,9 +117,17 @@ def read_verdict(row: dict[str, Any], frame: Frame | None) -> tuple[str | None, 
         return training_cut_verdict(fitted=True, training_release=cut, frame=frame), cut
     if row.get("backend") is None:
         return None, None
-    declared = release_ordinal(row.get("config_release"))
-    fitted = row["backend"] in FITTED_BACKENDS
-    return training_cut_verdict(fitted=fitted, training_release=declared, frame=frame), declared
+    try:
+        cut = encoding_training_cut(
+            row["backend"], str(row.get("model")), release_ordinal(row.get("config_release"))
+        )
+    except LeakageRefusal:
+        # The guard refuses an encoding it cannot certify; the page shows no verdict for it.
+        return None, None
+    verdict = training_cut_verdict(
+        fitted=cut.fitted, training_release=cut.training_release, frame=frame
+    )
+    return verdict, cut.training_release
 
 
 def _cells(results: dict[str, Any]) -> dict[str, dict[str, Any]]:

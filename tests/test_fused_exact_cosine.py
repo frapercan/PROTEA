@@ -21,7 +21,7 @@ import pytest
 from protea.core import _evaluation_leakage as leakage
 from protea.core import fused_exact_cosine as fused
 from protea.core.embedding_identity import derive_embedding_config_id
-from protea.core.leakage_guard import Frame, LeakageRefusal
+from protea.core.leakage_guard import Frame, LeakageRefusal, check_training_cut
 from protea.core.residue_word_statistics import canonical_json
 from protea.infrastructure.orm.models.embedding.embedding_config import (
     VALID_BACKENDS,
@@ -29,6 +29,7 @@ from protea.infrastructure.orm.models.embedding.embedding_config import (
 )
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 from protea.services._embeddings_validation_helpers import validate_embedding_config_body
+from protea.services._window_summary import read_verdict
 
 DENSE_ID = "52f3d682-73fd-5c6b-aac0-dd060c3bb800"
 MASS_ID = "048a7cd9-aa0d-5742-b881-e913d48003d9"
@@ -229,6 +230,26 @@ class TestTheConfiguration:
         with pytest.raises(fused.FusedDeclarationRefused, match="canonical form"):
             fused.read_declaration(store, digest)
 
+    def test_another_spelling_of_a_canonical_declaration_is_not_read(
+        self, store: LocalFsArtifactStore
+    ) -> None:
+        """Equal values, other bytes: spaced, keys unsorted, a weight of 1 written as an integer.
+
+        Each parses to the canonical declaration and would name a second configuration.
+        """
+        declared = fused.declaration([fused.component(fused.DENSE, 1.0, DENSE_ID)])
+        spellings = [
+            (json.dumps(declared, sort_keys=True) + "\n").encode(),
+            (json.dumps(declared, separators=(",", ":")) + "\n").encode(),
+            canonical_json(declared).replace(b'"weight":1.0', b'"weight":1'),
+        ]
+        for blob in spellings:
+            assert blob != canonical_json(declared) and json.loads(blob) == declared
+            digest = hashlib.sha256(blob).hexdigest()
+            store.put(fused.declaration_key(digest), blob)
+            with pytest.raises(fused.FusedDeclarationRefused, match="canonical form"):
+                fused.read_declaration(store, digest)
+
     def test_the_command_writes_the_declaration_and_prints_its_body(
         self, store: LocalFsArtifactStore, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -255,6 +276,20 @@ class TestTheConfiguration:
         assert "never rescaled" in capsys.readouterr().err
 
 
+def _certify(config: EmbeddingConfig, frame: Frame) -> None:
+    """The guard's check of an encoding, through the reading the window summary shares."""
+    cut = leakage.encoding_training_cut(config.model_backend, config.model_name, None)
+    check_training_cut(
+        fitted=cut.fitted, training_release=cut.training_release, frame=frame, name=cut.name
+    )
+
+
+def _badge(config: EmbeddingConfig, frame: Frame) -> tuple[str | None, int | None]:
+    """The window summary's verdict for an arm of this configuration."""
+    row = {"backend": config.model_backend, "model": config.model_name, "config_release": None}
+    return read_verdict(row, frame)
+
+
 class TestTheLeakageGuard:
     """Weights picked by F read their fitting windows' labels; the guard holds them to that release."""
 
@@ -267,14 +302,23 @@ class TestTheLeakageGuard:
         self, store: LocalFsArtifactStore
     ) -> None:
         config = self._config(store, PICK)
-        leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=211, end=227))
-        leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=227, end=230))
+        _certify(config, Frame(start=211, end=227))
+        _certify(config, Frame(start=227, end=230))
         with pytest.raises(LeakageRefusal, match="fitted on release 211, later than the 194"):
-            leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=194, end=211))
+            _certify(config, Frame(start=194, end=211))
 
     def test_weights_declared_by_hand_read_no_label(self, store: LocalFsArtifactStore) -> None:
         config = self._config(store, None)
-        leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=160, end=177))
+        _certify(config, Frame(start=160, end=177))
+        assert _badge(config, Frame(start=160, end=177)) == ("not_fitted", None)
+
+    def test_the_window_summary_badge_says_what_the_refusal_says(
+        self, store: LocalFsArtifactStore
+    ) -> None:
+        """One reading for both: a picked configuration is fitted at 211 on the page too."""
+        config = self._config(store, PICK)
+        assert _badge(config, Frame(start=211, end=227)) == ("clean", 211)
+        assert _badge(config, Frame(start=194, end=211)) == ("contaminated", 211)
 
     def test_a_declaration_the_store_lacks_cannot_be_certified(
         self, store: LocalFsArtifactStore
@@ -282,11 +326,16 @@ class TestTheLeakageGuard:
         digest = fused.declaration_sha256(fused.declaration(_three(), PICK))
         config = EmbeddingConfig(model_name=fused.model_name(digest), model_backend=fused.BACKEND)
         with pytest.raises(LeakageRefusal, match="cannot be certified"):
-            leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=211, end=227))
+            _certify(config, Frame(start=211, end=227))
+        assert _badge(config, Frame(start=211, end=227)) == (None, None)
 
-    def test_any_other_configuration_is_not_read(self, store: LocalFsArtifactStore) -> None:
+    def test_any_other_configuration_is_read_by_its_backend_alone(
+        self, store: LocalFsArtifactStore
+    ) -> None:
         config = EmbeddingConfig(model_name="ElnaggarLab/ankh-base", model_backend="ankh")
-        leakage.refuse_weights_picked_after_the_frame_start(config, Frame(start=160, end=177))
+        _certify(config, Frame(start=160, end=177))
+        cut = leakage.encoding_training_cut("learned-code", "codes", 211)
+        assert (cut.fitted, cut.training_release) == (True, 211)
 
 
 def test_a_worker_whose_protea_method_predates_the_public_names_refuses_a_fused_run(

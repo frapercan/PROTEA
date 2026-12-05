@@ -283,13 +283,23 @@ def _query_sequences(session: Session, ctx: Any, search: WordsSearch) -> dict[st
     return {accession: residues for accession, (_, residues) in at_cut.items()}
 
 
+class DonorsBeyondThePool(ValueError):
+    """The words' pool holds donors a fused search's pool lacks: how many, and the first of them."""
+
+    def __init__(self, count: int, first: list[str]) -> None:
+        super().__init__(f"the words hold {count:,} donors beyond the pool (the first: {first})")
+        self.count = count
+        self.first = first
+
+
 def _counted_pool(
     session: Session, request: Any, search: WordsSearch, keep: Collection[str] | None = None
 ) -> tuple[list[str], Any, dict[str, Any]]:
     """The pool's accessions and their rows of frequencies, counted from the streamed sequences.
 
     ``keep``, when given, counts only those donors (a fused search's pool, :mod:`._fused_rows`),
-    and refuses a pool that does not hold every one of them: their rows are never copied.
+    and refuses a pool that does not hold exactly them: one without a row for one of them, and
+    one holding a donor beyond them (:class:`DonorsBeyondThePool`). Their rows are never copied.
     """
     from protea.config.tuning import get_tuning
     from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -302,10 +312,12 @@ def _counted_pool(
     rows = rows if keep is None else len(keep)
     counted = FrequencyRows(search.words.statistics, rows, bound)
     accessions: list[str] = []
+    beyond: list[str] = []
     pending: list[str] = []
     residues = 0
     for accession, sequence in query.yield_per(get_tuning().operation.stream_chunk_size):
         if keep is not None and accession not in keep:
+            beyond.append(accession)
             continue
         accessions.append(accession)
         pending.append(sequence)
@@ -314,6 +326,8 @@ def _counted_pool(
             counted.add(pending)
             pending, residues = [], 0
     counted.add(pending)
+    if beyond:
+        raise DonorsBeyondThePool(len(beyond), beyond[:5])
     if len(accessions) != rows:
         raise ValueError(
             f"the words of the photo hold {len(accessions):,} of the pool's {rows:,} donors: "

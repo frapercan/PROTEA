@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
@@ -147,42 +148,53 @@ def refuse_uncertifiable_encoding(
     config = session.get(EmbeddingConfig, config_id) if config_id is not None else None
     if config is None:
         return
-    check_training_cut(
-        fitted=config.model_backend in FITTED_BACKENDS,
-        training_release=_release(session, config.trained_on_annotation_set_id),
-        frame=frame,
-        name=f"encoding {config.model_name!r}",
+    cut = encoding_training_cut(
+        config.model_backend,
+        config.model_name,
+        _release(session, config.trained_on_annotation_set_id),
     )
-    refuse_weights_picked_after_the_frame_start(config, frame)
+    check_training_cut(
+        fitted=cut.fitted, training_release=cut.training_release, frame=frame, name=cut.name
+    )
 
 
-def refuse_weights_picked_after_the_frame_start(config: EmbeddingConfig, frame: Frame) -> None:
-    """A fused exact cosine whose weights a pick chose is held to the last release the pick read.
+class EncodingCut(NamedTuple):
+    """What the leakage guard holds an encoding to: whether it read labels, and up to which release."""
 
-    Nothing inside a fused exact cosine is fitted (ADR-D73), so its backend is not in
-    :data:`FITTED_BACKENDS`. Its weights, though, may have been picked by F on fitting windows,
-    which reads their labels up to the last window's end: such a configuration is certified as
-    a configuration fitted on that release is, by :func:`check_training_cut`. Weights declared
-    by hand read no label. The declaration says which, and it is read from the artifact store.
+    fitted: bool
+    training_release: int | None
+    name: str
+
+
+def encoding_training_cut(backend: str, model_name: str, config_release: int | None) -> EncodingCut:
+    """Whether an encoding is fitted and on which release: the one reading the guard and the pages share.
+
+    A configuration is fitted when its backend is in :data:`FITTED_BACKENDS`, on the release of
+    the annotation set it was trained on (``config_release``). A fused exact cosine (ADR-D73)
+    is not fitted inside, but its weights may have been picked by F on fitting windows, which
+    reads their labels up to the last window's end: such a configuration is held as fitted on
+    the release its declaration's pick names (``last_release_read``), and weights declared by
+    hand read no label. The declaration is read from the artifact store. The refusal of
+    :func:`refuse_uncertifiable_encoding` and the window summary's badge both read this, so
+    they cannot disagree.
+
+    :raises LeakageRefusal: when a fused exact cosine's declaration cannot be read or verified.
     """
     from protea.core import fused_exact_cosine
 
-    if config.model_backend != fused_exact_cosine.BACKEND:
-        return
+    if backend != fused_exact_cosine.BACKEND:
+        return EncodingCut(backend in FITTED_BACKENDS, config_release, f"encoding {model_name!r}")
     try:
-        _digest, declared = fused_exact_cosine.resolve(
-            fused_exact_cosine._store(), config.model_name
-        )
+        _digest, declared = fused_exact_cosine.resolve(fused_exact_cosine._store(), model_name)
     except fused_exact_cosine.FusedDeclarationRefused as unreadable:
         raise LeakageRefusal(
-            f"the weights of encoding {config.model_name!r} cannot be certified: {unreadable}"
+            f"the weights of encoding {model_name!r} cannot be certified: {unreadable}"
         ) from unreadable
     release = fused_exact_cosine.weights_release(declared)
-    check_training_cut(
-        fitted=release is not None,
-        training_release=release,
-        frame=frame,
-        name=f"the weights of encoding {config.model_name!r}, picked by F on fitting windows,",
+    return EncodingCut(
+        release is not None,
+        release,
+        f"the weights of encoding {model_name!r}, picked by F on fitting windows,",
     )
 
 

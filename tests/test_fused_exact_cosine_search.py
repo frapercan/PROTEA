@@ -28,6 +28,7 @@ from protea_method import pipeline
 from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
+from protea.config.tuning import get_tuning
 from protea.core import disk_cache
 from protea.core import fused_exact_cosine as fused
 from protea.core import lexicon_theme_mass as mass
@@ -122,6 +123,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalFsArtifact
     for module in (words_path, stored_path, fused_path):
         monkeypatch.setattr(module, "_REF_CACHE", {})
     monkeypatch.setattr(fused_path, "_DECLARATIONS", {})
+    monkeypatch.setattr(fused_path, "_WORDS_DECLARATIONS", {})
     monkeypatch.setattr(disk_cache, "_DISK_CACHE_DIR", tmp_path / "ref_cache")
     forget_photo_identities()
     return store
@@ -587,11 +589,15 @@ def test_a_component_that_is_fused_fitted_or_stored_otherwise_is_refused(
 ) -> None:
     inner = scene.fused({fused.DENSE: 1.0})
     learned = EmbeddingConfig(model_name="codes", model_backend="learned-code", layer_indices=[0])
-    scene.pg.add(learned)
+    chunked = EmbeddingConfig(
+        model_name="dense-in-chunks", model_backend="esm", layer_indices=[0], use_chunking=True
+    )
+    scene.pg.add_all([learned, chunked])
     scene.pg.flush()
     cases = {
         "is itself fused": (fused.DENSE, inner),
         "is fitted": (fused.DENSE, learned.id),
+        "embeds its sequences in chunks": (fused.DENSE, chunked.id),
         "stores its vectors sparse": (fused.DENSE, scene.mass),
         "stores its vectors dense": (fused.STORED_SPARSE, scene.dense),
         "name them by kind": (fused.DENSE, scene.words),
@@ -625,10 +631,58 @@ def test_a_component_that_misses_a_donor_of_the_pool_is_refused(scene: _Fixture)
     scene.pg.flush()
     _refused(scene, config, "has no row for 1 of the donors .*the first: P31.* coverage parity")
 
+    # The other way: the theme mass is now the pool, and the words hold P31 beyond it.
     other = scene.fused({fused.STORED_SPARSE: 0.5, fused.WORDS: 0.5})
-    payloads = scene.batches(other)
-    rows, lists = _run(scene.pg, payloads, fused_path.run_fused_path)
-    assert "P31" not in {donor for hits in lists.values() for donor, _ in hits}
+    _refused(scene, other, "holds 1 admitted donors that the stored-sparse .*the first: P31")
+
+
+@pytest.mark.integration
+def test_a_component_that_holds_a_donor_the_pool_lacks_is_refused_in_the_batch_too(
+    scene: _Fixture,
+) -> None:
+    """Past the coordinator (its sets dispatched), the batch reading the pools refuses it again."""
+    config = scene.fused({fused.DENSE: 0.5, fused.WORDS: 0.5})
+    payloads = scene.batches(config)
+    sequence = scene.pg.query(Sequence).filter_by(
+        sequence_hash=Sequence.compute_hash(MEMBERS["P31"])
+    )
+    scene.pg.execute(
+        delete(SequenceEmbedding).where(
+            SequenceEmbedding.embedding_config_id == scene.dense,
+            SequenceEmbedding.sequence_id == sequence.one().id,
+        )
+    )
+    scene.pg.flush()
+    with pytest.raises(ValueError, match="holds 1 admitted donors that the dense .*: P31"):
+        _run(scene.pg, payloads, fused_path.run_fused_path)
+
+
+@pytest.fixture()
+def small_worker(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A batch worker of 64 kB, its pools' share at one half."""
+    monkeypatch.setenv("PROTEA_TUNING__operation__batch_worker_memory_gigabytes", str(64 / 2**20))
+    monkeypatch.setenv("PROTEA_TUNING__operation__exact_pool_memory_share", "0.5")
+    get_tuning.cache_clear()
+    yield
+    monkeypatch.delenv("PROTEA_TUNING__operation__batch_worker_memory_gigabytes", raising=False)
+    monkeypatch.delenv("PROTEA_TUNING__operation__exact_pool_memory_share", raising=False)
+    get_tuning.cache_clear()
+
+
+@pytest.mark.integration
+def test_pools_that_would_not_fit_the_batch_worker_are_refused(
+    scene: _Fixture, small_worker: None
+) -> None:
+    """The estimate: 32 bytes per dense donor, 12 per word window, the mass's stored entries.
+
+    The fixture's words are above the 32 kB the share leaves (their windows at 12 bytes); the
+    dense rows are far below it (about 30 donors at 32 bytes), unified or twice over.
+    """
+    words = scene.fused({fused.DENSE: 0.5, fused.WORDS: 0.5})
+    _refused(scene, words, "would take about .* GB at their peak .*exact_pool_memory_share")
+    dense = scene.fused({fused.DENSE: 1.0})
+    scene.batches(dense)
+    scene.batches(dense, aspect_separated_knn=True)
 
 
 @pytest.mark.integration

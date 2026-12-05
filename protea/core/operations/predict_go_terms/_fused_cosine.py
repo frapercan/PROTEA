@@ -115,8 +115,10 @@ BATCH_EVENT = "predict_go_terms_batch.fused_exact_cosine"
 BATCH_KEYS = BatchKeys("queries_with_a_zero_vector", "pool_read", "reading_seconds")
 #: The backends a component may not have: a fusion's cosine is already a weighted sum.
 _FUSED_BACKENDS = frozenset({BACKEND, WEIGHTED_COSINE_FUSION_BACKEND})
-#: The declarations read by this process, by sha256 (each verified when read).
+#: The declarations read by this process, by sha256 (each verified when read): the fused ones,
+#: and the words' that resolve a words component (an unreadable one is read again next time).
 _DECLARATIONS: dict[str, dict[str, Any]] = {}
+_WORDS_DECLARATIONS: dict[str, dict[str, Any]] = {}
 
 #: Why a fused run refuses each option an exact search does not run.
 _WHY_NOT = {
@@ -228,6 +230,13 @@ def _stored_part(session: Session, given: dict[str, Any]) -> Part:
             f"{config.kind}): the leakage guard reads the fused configuration's backend alone "
             "and could not certify it"
         )
+    if config.use_chunking:
+        # A chunked configuration holds one row per chunk under each accession: the fused pool
+        # aligns its components by accession, and the chunks would collapse onto one donor.
+        raise ValueError(
+            f"the {kind} component's configuration {config_id} embeds its sequences in chunks "
+            f"(use_chunking): a fused exact cosine aligns its components on one row per donor"
+        )
     if is_sparse(config) != (kind == STORED_SPARSE):
         raise ValueError(
             f"the {kind} component's configuration {config_id} stores its vectors "
@@ -245,11 +254,14 @@ def _words_configurations(session: Session, photo: CutPhoto) -> tuple[list[Embed
         EmbeddingConfig.model_backend == STANDARDISED_RESIDUE_WORDS_BACKEND
     )
     for config in configs.order_by(EmbeddingConfig.id):
-        try:
-            declared = read_words_declaration(_words._store(), config.model_name.partition("/")[2])
-        except WordStatisticsRefused:
-            unreadable += 1
-            continue
+        digest = config.model_name.partition("/")[2]
+        if digest not in _WORDS_DECLARATIONS:
+            try:
+                _WORDS_DECLARATIONS[digest] = read_words_declaration(_words._store(), digest)
+            except WordStatisticsRefused:
+                unreadable += 1
+                continue
+        declared = _WORDS_DECLARATIONS[digest]
         kind = (
             declared["alphabet"],
             declared["word_length"],
@@ -304,27 +316,22 @@ def fused_search(session: Session, p: Any, config: EmbeddingConfig | None) -> Fu
     return FusedSearch(config.id, digest, declared, parts)
 
 
-def refuse_uncovered_donors(session: Session, p: Any, search: FusedSearch) -> None:
-    """Refuse a stored component whose rows miss a donor of the pool, counted in the store.
+def refuse_uncovered_donors(session: Session, p: Any, search: FusedSearch) -> int:
+    """Refuse a component whose admitted donors are not the pool's, counted in the store; the pool's size.
 
-    The pool is the anchor's (:attr:`FusedSearch.anchor`). The words are counted from the
-    sequences of the photo's members, which every donor of a photo's run has, so only stored
-    components are counted here; the batch that reads the pools checks every component again.
+    Both ways, every component against the anchor's pool (:attr:`FusedSearch.anchor`), written
+    once (:func:`._fused_rows.refuse_unequal_pools`); the batch that reads the pools checks every
+    component again. Then a run whose pools would not fit the batch worker
+    (:func:`._fused_rows.refuse_what_would_not_fit`).
     """
     from protea.core.operations.predict_go_terms._batch_op_reference import _PoolRequest
 
-    anchor = search.parts[search.anchor]
-    if anchor.kind == WORDS:
-        return
     request = _PoolRequest(
-        anchor.config_id, uuid.UUID(str(p.annotation_set_id)), getattr(p, "donor_policy", None)
+        search.config_id, uuid.UUID(str(p.annotation_set_id)), getattr(p, "donor_policy", None)
     )
-    for part in search.parts:
-        if part.kind == WORDS or part is anchor:
-            continue
-        missing, first = _rows.uncovered_donors(session, request, part.config_id)
-        if missing:
-            raise ValueError(_rows.coverage_refusal(part, anchor, missing, first))
+    donors = _rows.refuse_unequal_pools(session, request, search)
+    _rows.refuse_what_would_not_fit(session, request, search, donors, bool(p.aspect_separated_knn))
+    return donors
 
 
 class _FusedSource:

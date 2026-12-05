@@ -120,16 +120,16 @@ Decision
    configuration, and refuses a words run, before its prediction set exists, naming
    the revision it needs.
 
-5. **What a words run refuses, before its prediction set exists and in every
-   batch.** A metric other than cosine, a ``faiss`` search, a declared search space and the v6
+5. **What a words run refuses, before its prediction set exists and in every batch.** A
+   metric other than cosine, a ``faiss`` search, a declared search space and the v6
    features (both read vectors); an annotation set no photo loaded, and a photo other
    than the statistics' (each window is standardised on its own t0 photo); and a
-   declaration or statistics that the store lacks or that do not hash to their name.
-   The words are verified before a declared search space is read, so each of these
-   options is refused by its own name: a words run with ``embedding_transform`` is
-   never asked for that space's statistics. Aspect-separated retrieval, refused as
-   first written, runs since ADR-D73 (decision 9): one exact search per aspect, among
-   the donors that hold a term of it.
+   declaration or statistics that the store lacks or that do not hash to their name. The
+   words are verified before a declared search space is read, so each of these options
+   is refused by its own name: a words run with ``embedding_transform`` is never asked
+   for that space's statistics. Aspect-separated retrieval, refused as first written,
+   runs since ADR-D73 (decision 9): one exact search per aspect, among the donors that
+   hold a term of it.
    The prediction set's receipt names the words it searched with
    (``standardised_residue_words``: the declaration's and the statistics' sha256,
    their photo and their counts), a key of the method's identity in the revision

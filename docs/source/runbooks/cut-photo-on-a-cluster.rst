@@ -599,13 +599,26 @@ later.
    ``fused-exact-cosine/<sha256>``, kind ``pretrained``). Weights picked by F on the
    fitting windows name the pick's record and the last release whose labels it read; the
    leakage guard then holds the configuration as fitted on that release (picked through
-   211: scored on 211->227, refused on 194->211). Weights declared by hand name no pick.
-2. **Before a run**: every window's photo needs its words configuration (the words
-   section above), and every stored component must cover every donor of the pool, the
-   first dense component's: the coordinator counts the donors a component has no row for
-   and refuses the run, naming how many and the first, before the prediction set exists.
-   Load the missing rows (a bank's missing shards, ``compute_embeddings``) and submit
-   again.
+   211: scored on 211->227, refused on 194->211), and the window summary shows the same
+   verdict. Weights declared by hand name no pick, and must not be copied from a pick:
+   a declaration without a pick whose weights were read off a pick's grid would carry
+   the pick's labels past the guard. Until the pick's record lands, its sha256 is
+   checked for its form only; then the declaration and the guard verify that the store
+   holds the record, that it hashes to its name, and that the last release read is at
+   least its windows' latest end. A declaration the store holds in any bytes other than
+   its canonical form is refused.
+2. **Before a run**: when the declaration includes the words, every window's photo
+   needs its words configuration (the words section above). Every component must hold
+   exactly the donors of the pool, the first dense component's (else the first stored
+   sparse one's, else the words'), both ways: the coordinator writes the pool's donors
+   once and counts the donors a component has no row for and the admitted donors it
+   holds that the pool lacks, and refuses the run on either, naming how many and the
+   first, before the prediction set exists. Load the missing rows (a bank's missing
+   shards, ``compute_embeddings``) and submit again; a dense component embedded in
+   chunks is refused. It then estimates the pools (twice over for an aspect-separated
+   run) and refuses an estimate above ``operation.exact_pool_memory_share`` (0.8) of
+   ``operation.batch_worker_memory_gigabytes`` (44, the batch worker's cap): raise the
+   cap only with the unit's ``MemoryMax``.
 3. **Search**: ``predict_go_terms`` with the fused configuration and the options every
    exact search takes (``metric`` ``cosine``, ``search_backend`` ``numpy``, neither
    ``embedding_transform`` nor ``compute_v6_features``), over the whole pool or, with
