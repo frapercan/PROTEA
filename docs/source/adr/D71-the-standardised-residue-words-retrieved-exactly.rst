@@ -56,9 +56,13 @@ Decision
    and ``StandardisedSparseCosine`` expands the cosine of the standardised rows into
    sparse products and two numbers per row, exactly
    (``z_q . z_r = F_q diag(w) F_r' - A_q - A_r + C``, ``w = 1 / sd^2``). A protein
-   without any word the population holds is a zero row, at distance 1 from every
-   protein. The folded bank, its vectors pass, shards, manifest block and
-   configuration are not built.
+   without any word the population holds (shorter than five residues, no word of the
+   twenty, or only words no member holds) is a zero row, at distance 1 from every
+   protein, so as a query it gets the first ``k`` donors of the pool's order: the
+   answer a zero dense vector gets under the dense cosine, and the one the
+   laboratory's exact search (its ``Exact`` class) measured for such proteins. Each
+   batch counts its queries without any population word. The folded bank, its
+   vectors pass, shards, manifest block and configuration are not built.
 
 2. **The statistics are a store artifact of a photo, named by their sha256.** The
    population is the photo's member sequences, each distinct sequence once, in the
@@ -101,7 +105,20 @@ Decision
    ``k`` and distance threshold, and the same lists, from which protea-method's own
    vote tally builds the candidates and the batch records the neighbourhoods. The
    pool's rows are counted once per process and kept in the process cache, never on
-   disk; the search runs on the batch worker.
+   disk; the search runs on the batch worker, four reference blocks at a time
+   (``SEARCH_WORKERS``, a module constant: the platform's tuning has no setting for a
+   unified search's workers). A batch's search time starts once its pool and its
+   queries are counted, as a dense batch's starts once its pool and its vectors are
+   loaded; its ``predict_go_terms_batch.residue_words`` event reports the counting
+   apart: its queries, those without any population word
+   (``queries_without_population_words``), whether it counted the pool and the
+   counting's seconds.
+
+   protea-method's exact search is imported by a words run, not when the predict
+   path is imported (``_residue_words.exact_search``): a worker whose protea-method
+   predates ``4d47a66e`` still imports the operation catalog and runs every other
+   configuration, and refuses a words run, before its prediction set exists, naming
+   the revision it needs.
 
 5. **What a words run refuses, before its prediction set exists and in every
    batch.** Aspect-separated retrieval (one search over the whole pool), a metric
@@ -109,6 +126,9 @@ Decision
    features (both read vectors); an annotation set no photo loaded, and a photo other
    than the statistics' (each window is standardised on its own t0 photo); and a
    declaration or statistics that the store lacks or that do not hash to their name.
+   The words are verified before a declared search space is read, so each of these
+   options is refused by its own name: a words run with ``embedding_transform`` is
+   never asked for that space's statistics.
    The prediction set's receipt names the words it searched with
    (``standardised_residue_words``: the declaration's and the statistics' sha256,
    their photo and their counts), a key of the method's identity in the revision
@@ -132,5 +152,16 @@ Consequences
 - The fused retrieval (step 4) sums this component's cosine with others in one
   search: its configuration of parts and weights will name this configuration, and
   its pool will be the dense parts' donors read as sequences too.
+- The steps after retrieval are protea-method's private functions today
+  (``pipeline._build_row_context`` and ``pipeline._accumulate_votes``, and the search
+  ``_knn_step.fused_unified_knn``). A words method applied outside the platform, in
+  the method's runtime image (ADR-D70, decision 6), needs a public protea-method
+  entry that runs them from given neighbours, or a ``pipeline.predict`` that takes
+  retrieval components, with ``fused_unified_knn`` exported: a follow-up before the
+  fused retrieval (step 4).
 - The names this record adds wait for the semantic model's next release (ADR-D67,
-  decision 16).
+  decision 16). The model's card ``residue_word_fingerprint`` is the folded words of
+  three in a bank; the standardised words of five, counted at the search and stored
+  nowhere, are proposed as a concept of their own (``standardised_residue_words``),
+  and ``compute_residue_word_statistics`` waits in ``AWAITING_A_CONCEPT`` until a
+  release holds it.

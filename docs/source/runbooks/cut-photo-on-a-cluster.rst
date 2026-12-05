@@ -447,6 +447,16 @@ The standardised residue words (ADR-D71) have no bank: nothing runs on the clust
 over a bank folder. A photo's word statistics are computed inside the platform once,
 and every search counts the words of its donors and queries from their sequences.
 
+**Before the first words run, the workers' protea-method.** The words search with
+protea-method ``4d47a66e`` or later (``protea_method.fused_cosine`` and
+``protea_method._knn_step.fused_unified_knn``), the revision ``pyproject.toml`` pins.
+The workers' venv must take it before they restart: ``scripts/deploy.sh`` carries on
+when ``poetry install`` fails (a network error, for example) and restarts the stack on
+the venv it had. A worker on an older protea-method still imports the operation catalog
+and runs every other configuration; it refuses a words run, before its prediction set
+exists, naming the revision it needs. Check the venv before submitting:
+``python -c "import protea_method.fused_cosine"``.
+
 1. **The statistics of the photo**: submit ``compute_residue_word_statistics`` with the
    photo whose members are the population (``{"cut_photo_id": "<photo>"}``, a job on
    ``protea.jobs``). It streams the photo's distinct member sequences from the store in
