@@ -521,9 +521,11 @@ search with protea-method ``4d47a66e`` or later, as the standardised residue wor
    pass wrote it: ``md5``, ``themes`` (int32, strictly ascending) and ``shares`` (float32,
    the pass's half-precision values converted exactly). The configuration is one per
    lexicon (``model_name`` ``lexicon-theme-mass/<sha256>``, the sha256 of its
-   declaration: the lexicon's sha256, the theme count ``--themes``, 32,768, and the mass
-   pass's definition). A protein without mass keeps a row with no entry, which the
-   manifest's block counts and names (``without_mass``)::
+   declaration: ``lexicon_sha256``, the lexicon's sha256; ``theme_count``, 32,768, the
+   command's ``--theme-count``; and ``mass``, the mass pass's definition). The manifest's
+   block ``lexicon_theme_mass`` repeats the ``theme_count`` and counts the themes held
+   (``themes_held``, ``most_themes_held``). A protein without mass keeps a row with no
+   entry, which the block counts and names (``without_mass``)::
 
      python -m protea.core.lexicon_theme_mass --bank BANK_DIR \
        --lexicon-bank NAME --lexicon-bank-sha256 LEXICON_BANK_MANIFEST_SHA256 \
@@ -544,7 +546,7 @@ search with protea-method ``4d47a66e`` or later, as the standardised residue wor
    and skips the shards done, and the run that leaves no shard missing writes
    ``bank-<config>.json``, with ``vector_storage`` ``sparse``.
 2. **Register and load**: ``POST /embeddings/configs`` with the body
-   ``lexicon_theme_mass.configuration(lexicon_sha256, themes)`` returns (the lexicon's
+   ``lexicon_theme_mass.configuration(lexicon_sha256, theme_count)`` returns (the lexicon's
    sha256 as the lexicon bank's manifest names it; ``vector_storage`` ``sparse``),
    whose id is the bank's ``<config>``, then ``load_embedding_bank`` with the manifest's
    sha256, as for any bank. The loader refuses a bank whose storage is not its

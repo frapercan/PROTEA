@@ -9,7 +9,7 @@ Two proteins are compared by the cosine of their masses: the laboratory's poster
 neighbours, a declared research arm of rung 12b (roadmap Q08).
 
 STORED AS IT IS, SEARCHED EXACTLY (ADR-D72). A lexicon has tens of thousands of themes (the
-platform's two lexicons have 32,768, :data:`THEMES`) and a protein holds a few: 1 to 196 in
+platform's two lexicons have 32,768, :data:`THEME_COUNT`) and a protein holds a few: 1 to 196 in
 lexico-93k's mass pass, 9.87 on average over its 2,523,987 sequences. No fixed-width
 projection kept the exact cosine of the masses on the fitting windows (the nearest donor's
 mean global identity: 0.4188 exact, 0.4047 through a codebook of one random unit vector per
@@ -26,8 +26,8 @@ no entry, so the configuration covers the same sequences as every bank of its po
 every protein, and the bank's block counts and names those proteins (``without_mass``).
 
 ONE CONFIGURATION PER LEXICON. The configuration's ``model_name`` is
-``lexicon-theme-mass/<sha256 of its declaration>`` (:func:`declaration`: the lexicon's
-sha256, the theme count and the mass pass's definition, as canonical JSON and a newline), so
+``lexicon-theme-mass/<sha256 of its declaration>`` (:func:`declaration`: ``lexicon_sha256``,
+``theme_count`` and ``mass``, the mass pass's definition, as canonical JSON and a newline), so
 two lexicons get two content-derived ids, and every bank of one lexicon's masses, whatever its
 population, is a bank of the same configuration. Its backend, ``lexicon-theme-mass``, is a
 producer tag in ``VALID_BACKENDS`` that only this module's banks carry, and the only one in
@@ -91,7 +91,7 @@ __all__ = [
     "MASS_DEFINITION",
     "MOST_THEMES",
     "SHARD_COLUMNS",
-    "THEMES",
+    "THEME_COUNT",
     "VECTOR_STORAGE",
     "Masses",
     "ThemeMassRefused",
@@ -112,10 +112,10 @@ __all__ = [
 
 #: The producer tag of the configuration, its lineage and the first half of its ``model_name``.
 BACKEND = "lexicon-theme-mass"
-#: The themes the masses range over: the theme count of the platform's lexicons (lexico-93k and
-#: lexico-final, from their checkpoints' training arguments), the size of the segment
-#: encoder's table of themes too (``protea.core.own_encoder.model.THEMES``).
-THEMES = 32_768
+#: How many themes the masses range over: the theme count of the platform's lexicons
+#: (lexico-93k and lexico-final, from their checkpoints' training arguments), the size of the
+#: segment encoder's table of themes too (``protea.core.own_encoder.model.THEMES``).
+THEME_COUNT = 32_768
 #: Which column of ``sequence_embedding`` holds the masses: the configuration's and the
 #: manifest's ``vector_storage``, ``sparse`` (``sparse_embedding``, ADR-D72).
 VECTOR_STORAGE = SPARSE_STORAGE
@@ -139,7 +139,7 @@ BLOCK_KEYS = (
     "lexicon_bank_manifest_sha256",
     "declaration",
     "declaration_sha256",
-    "themes",
+    "theme_count",
     "themes_held",
     "most_themes_held",
     "without_mass",
@@ -166,13 +166,13 @@ def _checked_sha256(text: str, what: str) -> str:
 # The configuration ---------------------------------------------------------------
 
 
-def declaration(lexicon_sha256: str, themes: int = THEMES) -> dict[str, Any]:
+def declaration(lexicon_sha256: str, theme_count: int = THEME_COUNT) -> dict[str, Any]:
     """What one configuration declares: the lexicon, its theme count and what a share is."""
-    if int(themes) < 1:
-        raise ValueError(f"the masses range over at least one theme, not {themes}")
+    if int(theme_count) < 1:
+        raise ValueError(f"the masses range over at least one theme, not {theme_count}")
     return {
         "lexicon_sha256": _checked_sha256(lexicon_sha256, "a lexicon"),
-        "themes": int(themes),
+        "theme_count": int(theme_count),
         "mass": MASS_DEFINITION,
     }
 
@@ -206,19 +206,19 @@ def configuration_recipe(digest: str) -> dict[str, Any]:
     }
 
 
-def configuration_id(lexicon_sha256: str, themes: int = THEMES) -> uuid.UUID:
+def configuration_id(lexicon_sha256: str, theme_count: int = THEME_COUNT) -> uuid.UUID:
     """The content-derived id the platform gives the configuration of one lexicon's masses."""
-    digest = declaration_sha256(declaration(lexicon_sha256, themes))
+    digest = declaration_sha256(declaration(lexicon_sha256, theme_count))
     return derive_embedding_config_id(configuration_recipe(digest))
 
 
-def configuration(lexicon_sha256: str, themes: int = THEMES) -> dict[str, Any]:
+def configuration(lexicon_sha256: str, theme_count: int = THEME_COUNT) -> dict[str, Any]:
     """The body of ``POST /embeddings/configs`` that registers one lexicon's masses.
 
     Not fitted on annotations, so the body declares no training release and the kind
     ``pretrained``; its lineage is its own, and its vectors are stored sparse.
     """
-    declared = declaration(lexicon_sha256, themes)
+    declared = declaration(lexicon_sha256, theme_count)
     digest = declaration_sha256(declared)
     lexicon = declared["lexicon_sha256"]
     return {
@@ -226,11 +226,11 @@ def configuration(lexicon_sha256: str, themes: int = THEMES) -> dict[str, Any]:
         "kind": "pretrained",
         "family": BACKEND,
         "vector_storage": VECTOR_STORAGE,
-        "display_name": f"lexicon theme mass of lexicon {lexicon[:12]}, {themes:,} themes",
+        "display_name": f"lexicon theme mass of lexicon {lexicon[:12]}, {theme_count:,} themes",
         "description": (
             f"The lexicon's theme mass, label-free: each protein's share of its length that "
-            f"each of the {themes:,} themes of the lexicon with sha256 {lexicon} explains (the "
-            "lexicon bank's mass pass; the lexicon was trained on sequences alone), stored "
+            f"each of the {theme_count:,} themes of the lexicon with sha256 {lexicon} explains "
+            "(the lexicon bank's mass pass; the lexicon was trained on sequences alone), stored "
             "sparse as the pass wrote it, its themes and their shares in single precision "
             f"(declaration sha256 {digest}), and searched by the exact cosine of the masses. "
             "A protein without mass is similar to nothing."
@@ -302,12 +302,12 @@ class Masses(NamedTuple):
 
 
 def mass_shard(
-    bank: Path, name: str, lexicon: dict[str, Any], shard: int, themes: int = THEMES
+    bank: Path, name: str, lexicon: dict[str, Any], shard: int, theme_count: int = THEME_COUNT
 ) -> Masses:
     """One verified mass shard, its shares converted exactly to single precision.
 
     Refused when the shard does not hash as the lexicon bank's manifest recorded, when its
-    themes and shares do not pair up, or when it names a theme outside ``0..themes - 1``.
+    themes and shares do not pair up, or when it names a theme outside ``0..theme_count - 1``.
     """
     path = lexicon_dir(bank, name) / "mass" / f"shard-{shard:05d}.parquet"
     if not path.is_file() or file_sha256(path) != _recorded(lexicon).get(shard):
@@ -323,8 +323,8 @@ def mass_shard(
     np.cumsum(counts[0], out=offsets[1:])
     held = np.asarray(pc.list_flatten(table.column("themes")).to_numpy(), dtype=np.int64)
     shares = np.asarray(pc.list_flatten(table.column("shares")).to_numpy(), dtype=np.float32)
-    if len(held) and (held.min() < 0 or held.max() >= themes):
-        raise ThemeMassRefused(f"mass shard {shard} names a theme outside 0..{themes - 1}")
+    if len(held) and (held.min() < 0 or held.max() >= theme_count):
+        raise ThemeMassRefused(f"mass shard {shard} names a theme outside 0..{theme_count - 1}")
     md5s = [str(m) for m in table.column("md5").to_pylist()]
     return Masses(md5s, offsets, held.astype(np.int32), shares)
 
@@ -387,7 +387,7 @@ class ThemeMassRun:
     lexicon_bank_sha256: str
     first: int
     last: int
-    themes: int = THEMES
+    theme_count: int = THEME_COUNT
     run_id: str = "local"
 
 
@@ -403,7 +403,7 @@ def _masses_shard(
     population = pq.ParquetFile(run.bank / "sequences.parquet").read_row_group(
         number, columns=["md5"]
     )
-    masses = mass_shard(run.bank, run.lexicon, lexicon, number, run.themes)
+    masses = mass_shard(run.bank, run.lexicon, lexicon, number, run.theme_count)
     if masses.md5s != [str(m) for m in population.column("md5").to_pylist()]:
         raise ThemeMassRefused(f"mass shard {number} of {run.lexicon} is not the population's")
     _refuse_what_a_sparse_row_cannot_hold(masses, number)
@@ -414,7 +414,7 @@ def _masses_shard(
         "shard": number,
         "rows": len(masses.md5s),
         # The masses' width: the theme count, which the loader stores as each row's dimension.
-        "dim": run.themes,
+        "dim": run.theme_count,
         "themes_held": int(len(masses.themes)),
         "most_themes_held": int(per_protein.max(initial=0)),
         "without_mass": int(massless.sum()),
@@ -437,7 +437,7 @@ def masses_pass(run: ThemeMassRun) -> dict[str, Any]:
     """The shards ``first`` to ``last`` that have no record yet, one after the other."""
     started = time.monotonic()
     lexicon = lexicon_bank_manifest(run.bank, run.lexicon, run.lexicon_bank_sha256)
-    digest = declaration_sha256(declaration(str(lexicon["lexicon_sha256"]), run.themes))
+    digest = declaration_sha256(declaration(str(lexicon["lexicon_sha256"]), run.theme_count))
     config = str(derive_embedding_config_id(configuration_recipe(digest)))
     out = run.bank / "vectors" / config
     out.mkdir(parents=True, exist_ok=True)
@@ -487,7 +487,7 @@ def _block(
         "lexicon_bank_manifest_sha256": _named_bank(run)["manifest_sha256"],
         "declaration": declared,
         "declaration_sha256": declaration_sha256(declared),
-        "themes": run.themes,
+        "theme_count": run.theme_count,
         "themes_held": sum(int(r["themes_held"]) for r in records),
         "most_themes_held": max((int(r["most_themes_held"]) for r in records), default=0),
         "without_mass": sum(int(r["without_mass"]) for r in records),
@@ -504,7 +504,7 @@ def manifest_pass(run: ThemeMassRun, revision: str) -> dict[str, Any]:
     declaration's sha256 is the model's revision.
     """
     lexicon = lexicon_bank_manifest(run.bank, run.lexicon, run.lexicon_bank_sha256)
-    declared = declaration(str(lexicon["lexicon_sha256"]), run.themes)
+    declared = declaration(str(lexicon["lexicon_sha256"]), run.theme_count)
     digest = declaration_sha256(declared)
     named, recorded = _named_bank(run), _recorded(lexicon)
 
@@ -514,8 +514,8 @@ def manifest_pass(run: ThemeMassRun, revision: str) -> dict[str, Any]:
         problems = []
         if runs and {str(r["model_revision"]) for r in runs} != {digest}:
             problems.append("the shards were written under another declaration")
-        if any(int(r["dim"]) != run.themes for r in records):
-            problems.append(f"a shard's masses do not range over {run.themes} themes")
+        if any(int(r["dim"]) != run.theme_count for r in records):
+            problems.append(f"a shard's masses do not range over {run.theme_count} themes")
         if any(r.get("lexicon_bank") != named for r in runs):
             problems.append("a run read another lexicon bank than the named one")
         other = [
@@ -550,7 +550,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--lexicon-bank-sha256", required=True, help="the sha256 of its lexicon-bank.json"
     )
-    parser.add_argument("--themes", type=int, default=THEMES)
+    parser.add_argument("--theme-count", type=int, default=THEME_COUNT)
     parser.add_argument("--first", type=int, default=0)
     parser.add_argument("--last", type=int, default=None)
     parser.add_argument("--run-id", required=True)
@@ -575,7 +575,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             lexicon_bank_sha256=args.lexicon_bank_sha256,
             first=args.first,
             last=last,
-            themes=args.themes,
+            theme_count=args.theme_count,
             run_id=args.run_id,
         )
         record = masses_pass(run)

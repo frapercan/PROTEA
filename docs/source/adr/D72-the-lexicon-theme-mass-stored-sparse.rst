@@ -74,16 +74,20 @@ Decision
    (int32, strictly ascending within a protein) and ``shares`` (float32, the mass pass's
    half-precision values converted exactly): no codebook, width or seed. One
    configuration per lexicon: its ``model_name`` is ``lexicon-theme-mass/<sha256>``, the
-   sha256 of its declaration as canonical JSON (the lexicon's sha256, the theme count
-   32,768 and the mass pass's definition). A protein without mass keeps a row with an
-   empty vector, so the configuration covers the sequences every bank of its population
-   covers. #1399's refusals stay, in their order: before anything is written (the
-   population, the lexicon bank's manifest and every mass shard), while a shard is
-   written (a mass shard of other proteins, themes and shares that do not pair up, a
-   theme outside the theme count, and, new, what a ``sparsevec`` cannot hold: themes
-   that do not ascend strictly, a share that is not positive and finite, more than
-   16,000 themes in one protein), and at the manifest (another lexicon bank, another
-   declaration, another theme count).
+   sha256 of its declaration as canonical JSON (``lexicon_sha256``, the lexicon's sha256;
+   ``theme_count``, 32,768; and ``mass``, the mass pass's definition). A protein without
+   mass keeps a row with an empty vector, so the configuration covers the sequences every
+   bank of its population covers. The manifest's block ``lexicon_theme_mass`` names the
+   lexicon bank and the declaration, repeats the ``theme_count``, and counts the themes
+   held (``themes_held``, ``most_themes_held``) and the proteins without mass
+   (``without_mass``, ``without_mass_examples``). ``themes`` names only a protein's list of
+   themes: the shards' column, as in the mass pass. #1399's refusals stay, in their order:
+   before anything is written (the population, the lexicon bank's manifest and every mass
+   shard), while a shard is written (a mass shard of other proteins, themes and shares
+   that do not pair up, a theme outside the theme count, and, new, what a ``sparsevec``
+   cannot hold: themes that do not ascend strictly, a share that is not positive and
+   finite, more than 16,000 themes in one protein), and at the manifest (another lexicon
+   bank, another declaration, another theme count).
 
 5. **The loader writes a sparse bank into the sparse column, bit for bit.**
    ``load_embedding_bank`` keeps its provenance, descriptors and namesake rules (the
@@ -159,8 +163,14 @@ Consequences
   same donors. Before it, a public protea-method entry that runs the steps after
   retrieval from given neighbours (or a ``pipeline.predict`` that takes retrieval
   components) is a pull request of its own.
-- The names this record adds wait for the author's acceptance before the merge
-  (ADR-D67, decision 16): the column ``sparse_embedding``, the configuration field
-  ``vector_storage`` and its values, the two checks, the backend tag
-  ``lexicon-theme-mass``, the manifest's block ``lexicon_theme_mass`` and its keys, and
+- The author accepted the names this record adds on 2026-12-05 (ADR-D67, decision 16),
+  with one rename: the theme count is ``theme_count``, in the declaration and in the
+  manifest's block, so ``themes`` is only a protein's list of themes. They are the column
+  ``sparse_embedding``, the configuration field ``vector_storage`` and its values, the two
+  checks, the backend tag ``lexicon-theme-mass``, the declaration's keys
+  (``lexicon_sha256``, ``theme_count``, ``mass``), the manifest's block
+  ``lexicon_theme_mass`` and its keys (``name``, ``lexicon``, ``lexicon_sha256``,
+  ``lexicon_bank_manifest_sha256``, ``declaration``, ``declaration_sha256``,
+  ``theme_count``, ``themes_held``, ``most_themes_held``, ``without_mass``,
+  ``without_mass_examples``), the shards' columns (``md5``, ``themes``, ``shares``), and
   the batch events and their keys.

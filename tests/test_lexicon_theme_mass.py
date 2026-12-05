@@ -52,14 +52,14 @@ from tests.test_residue_word_fingerprint import SEQUENCES, _bank
 
 #: The sha256 of lexico-93k's checkpoint, the ladder's reference lexicon.
 LEXICO_93K = "9de26aa2bd7b475de542f354bbcb2458dc28947ba910f21e9fbee806a0bbf2dd"
-#: The sha256 of lexico-93k's declaration (32,768 themes and the mass pass's definition).
-#: Pinned: another definition of a share would name another configuration.
-DECLARATION_OF_LEXICO_93K = "dfb792c84860dd4ec16329b6fe407300fe9cc284aaccbf28f140aa46a9e19211"
-#: The small lexicon of the bank tests: its file, its name and its themes.
+#: The sha256 of lexico-93k's declaration (its theme count, 32,768, and the mass pass's
+#: definition). Pinned: another definition of a share would name another configuration.
+DECLARATION_OF_LEXICO_93K = "33220b70211124d7ec6f1de61f9faff168091437554798628a71c0c20c4648dd"
+#: The small lexicon of the bank tests: its file, its name and its theme count.
 WEIGHTS = b"weights"
 LEXICON_SHA = hashlib.sha256(WEIGHTS).hexdigest()
 NAME = "lexico-test"
-THEMES = 64
+THEME_COUNT = 64
 #: A sequence the fake decoder gives no mass.
 WITHOUT_MASS = SEQUENCES["Q01"]
 
@@ -73,7 +73,7 @@ def _mass_of(sequence: str) -> tuple[np.ndarray, np.ndarray]:
     if sequence == WITHOUT_MASS:
         return np.zeros(0, np.int32), np.zeros(0, np.float16)
     digest = hashlib.sha256(sequence.encode()).digest()
-    themes = sorted({digest[1 + i] % THEMES for i in range(1 + digest[0] % 4)})
+    themes = sorted({digest[1 + i] % THEME_COUNT for i in range(1 + digest[0] % 4)})
     # Shares that half precision holds and single precision would round otherwise than a
     # decimal: what the exact conversion has to keep.
     shares = [(1 + digest[10 + i]) / 257 for i in range(len(themes))]
@@ -137,8 +137,8 @@ def _run(bank: Path, sha: str, *extra: str) -> int:
             NAME,
             "--lexicon-bank-sha256",
             sha,
-            "--themes",
-            str(THEMES),
+            "--theme-count",
+            str(THEME_COUNT),
             "--run-id",
             "job-1",
             "--revision",
@@ -149,7 +149,7 @@ def _run(bank: Path, sha: str, *extra: str) -> int:
 
 
 def _config() -> str:
-    return str(mass.configuration_id(LEXICON_SHA, THEMES))
+    return str(mass.configuration_id(LEXICON_SHA, THEME_COUNT))
 
 
 def _rewrite(path: Path, change: Callable[[dict[str, Any]], object]) -> str:
@@ -206,10 +206,10 @@ def _holding_two_themes(themes: list) -> int:
 
 class TestTheConfiguration:
     def test_the_configuration_is_named_after_its_declaration(self) -> None:
-        declared = mass.declaration(LEXICON_SHA, THEMES)
+        declared = mass.declaration(LEXICON_SHA, THEME_COUNT)
         assert declared == {
             "lexicon_sha256": LEXICON_SHA,
-            "themes": THEMES,
+            "theme_count": THEME_COUNT,
             "mass": mass.MASS_DEFINITION,
         }
         canonical = json.dumps(declared, sort_keys=True, separators=(",", ":")) + "\n"
@@ -218,22 +218,22 @@ class TestTheConfiguration:
         recipe = mass.configuration_recipe(digest)
         assert recipe["model_name"] == f"lexicon-theme-mass/{digest}"
         assert recipe["model_backend"] == LEXICON_THEME_MASS_BACKEND == mass.BACKEND
-        assert derive_embedding_config_id(recipe) == mass.configuration_id(LEXICON_SHA, THEMES)
+        assert derive_embedding_config_id(recipe) == mass.configuration_id(LEXICON_SHA, THEME_COUNT)
 
     def test_one_configuration_per_lexicon_and_theme_count(self) -> None:
         ids = {
-            mass.configuration_id(LEXICON_SHA, THEMES),
-            mass.configuration_id(LEXICO_93K, THEMES),
-            mass.configuration_id(LEXICON_SHA, THEMES + 1),
+            mass.configuration_id(LEXICON_SHA, THEME_COUNT),
+            mass.configuration_id(LEXICO_93K, THEME_COUNT),
+            mass.configuration_id(LEXICON_SHA, THEME_COUNT + 1),
         }
         assert len(ids) == 3
-        assert mass.configuration_id(LEXICON_SHA.upper(), THEMES) == mass.configuration_id(
-            LEXICON_SHA, THEMES
+        assert mass.configuration_id(LEXICON_SHA.upper(), THEME_COUNT) == mass.configuration_id(
+            LEXICON_SHA, THEME_COUNT
         )
 
     def test_lexico_93ks_declaration_hashes_as_pinned(self) -> None:
         declared = mass.declaration(LEXICO_93K)
-        assert declared["themes"] == mass.THEMES == SEGMENT_ENCODER_THEMES == 32_768
+        assert declared["theme_count"] == mass.THEME_COUNT == SEGMENT_ENCODER_THEMES == 32_768
         assert mass.declaration_sha256(declared) == DECLARATION_OF_LEXICO_93K
 
     def test_a_declaration_needs_a_lexicon_and_a_theme(self) -> None:
@@ -287,8 +287,8 @@ class TestTheBank:
         config = _config()
         manifest = read_record(bank / f"bank-{config}.json")
         assert manifest["status"] == "complete", manifest["refusals"]
-        assert manifest["config_id"] == config and manifest["dim"] == THEMES
-        digest = mass.declaration_sha256(mass.declaration(LEXICON_SHA, THEMES))
+        assert manifest["config_id"] == config and manifest["dim"] == THEME_COUNT
+        digest = mass.declaration_sha256(mass.declaration(LEXICON_SHA, THEME_COUNT))
         assert manifest["model_revision"] == digest
         assert manifest["vector_storage"] == "sparse" == loader.vector_storage_of(manifest)
         assert manifest["card"] == "cpu" and manifest["token_budgets"] == []
@@ -296,8 +296,8 @@ class TestTheBank:
         assert set(block) == set(mass.BLOCK_KEYS)
         assert block["lexicon"] == NAME and block["lexicon_sha256"] == LEXICON_SHA
         assert block["lexicon_bank_manifest_sha256"] == sha
-        assert block["declaration"] == mass.declaration(LEXICON_SHA, THEMES)
-        assert block["declaration_sha256"] == digest and block["themes"] == THEMES
+        assert block["declaration"] == mass.declaration(LEXICON_SHA, THEME_COUNT)
+        assert block["declaration_sha256"] == digest and block["theme_count"] == THEME_COUNT
         held = [len(_mass_of(s)[0]) for s in SEQUENCES.values()]
         assert block["themes_held"] == sum(held) and block["most_themes_held"] == max(held)
         assert block["without_mass"] == 1
@@ -468,7 +468,7 @@ class TestTheRefusalsWhileAShardIsWritten:
         self, tmp_path: Path, fake_decoder: None, capsys: pytest.CaptureFixture[str]
     ) -> None:
         bank, sha = _banks(tmp_path)
-        assert _run(bank, sha, "--themes", "8") == 2
+        assert _run(bank, sha, "--theme-count", "8") == 2
         assert "names a theme outside 0..7" in capsys.readouterr().err
 
     def test_themes_and_shares_that_do_not_pair_up(
@@ -530,7 +530,7 @@ class TestTheRefusalsWhileAShardIsWritten:
         bank, sha = _banks(tmp_path)
         monkeypatch.setattr(mass, "MOST_THEMES", 1)
         with pytest.raises(ThemeMassRefused, match="themes, more than the 1 a sparse row stores"):
-            mass.masses_pass(mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEMES))
+            mass.masses_pass(mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEME_COUNT))
         assert _nothing_written(bank)
 
 
@@ -550,7 +550,7 @@ class TestTheRefusalsAtTheManifest:
         assert "a run read another lexicon bank than the named one" in manifest["refusals"]
         # Under the named manifest again, one shard whose record names another mass shard.
         _lexicon_manifest(bank).write_text(recorded)
-        run = mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEMES)
+        run = mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEME_COUNT)
         assert mass.manifest_pass(run, "r")["status"] == "complete"
         out = bank / "vectors" / _config()
         _rewrite(out / "shard-00000.json", lambda r: r.update(mass_shard_sha256="0" * 64))
@@ -566,7 +566,7 @@ class TestTheRefusalsAtTheManifest:
         out = bank / "vectors" / _config()
         _rewrite(out / "runs" / "job-1.json", lambda run: run.update(model_revision="0" * 64))
         _rewrite(out / "shard-00000.json", lambda record: record.update(dim=63))
-        run = mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEMES)
+        run = mass.ThemeMassRun(bank, NAME, sha, 0, 99, THEME_COUNT)
         manifest = mass.manifest_pass(run, "r")
         assert manifest["status"] == "refused"
         reasons = " ".join(manifest["refusals"])
@@ -664,7 +664,7 @@ class TestTheReadersOfABanksVectorColumn:
         named = {
             "embedding": {
                 "embedding_config_id": _config(),
-                "bank": {"manifest_sha256": manifest, "dim": THEMES},
+                "bank": {"manifest_sha256": manifest, "dim": THEME_COUNT},
             }
         }
         with pytest.raises(HeadInputsRefused) as refused:
@@ -753,9 +753,11 @@ def test_the_platform_loads_the_theme_mass_into_the_sparse_column_bit_for_bit(
     prepare_pass([photo], bank, 8)
     sha = _lexicon_bank(bank, tmp_path)
     assert _run(bank, sha) == 0
-    config = mass.configuration_id(LEXICON_SHA, THEMES)
+    config = mass.configuration_id(LEXICON_SHA, THEME_COUNT)
     pg_session.add(
-        EmbeddingConfig(**validate_embedding_config_body(mass.configuration(LEXICON_SHA, THEMES)))
+        EmbeddingConfig(
+            **validate_embedding_config_body(mass.configuration(LEXICON_SHA, THEME_COUNT))
+        )
     )
     pg_session.commit()
     payload = {
@@ -770,7 +772,7 @@ def test_the_platform_loads_the_theme_mass_into_the_sparse_column_bit_for_bit(
     row = pg_session.execute(
         select(EmbeddingBank).where(EmbeddingBank.embedding_config_id == config)
     ).scalar_one()
-    assert row.status == "loaded" and row.dim == THEMES
+    assert row.status == "loaded" and row.dim == THEME_COUNT
     assert row.short_name.startswith("bank-lexicon-theme-mass-")
     assert result.result["rows_inserted"] == row.sequences
     dense = pg_session.execute(
@@ -793,7 +795,7 @@ def test_the_platform_loads_the_theme_mass_into_the_sparse_column_bit_for_bit(
             expected[md5] = (
                 np.array(themes, np.int32).tobytes(),
                 np.array(shares, np.float32).tobytes(),
-                THEMES,
+                THEME_COUNT,
             )
     assert len(expected) == row.sequences
     assert _stored_entries(pg_session, config) == expected

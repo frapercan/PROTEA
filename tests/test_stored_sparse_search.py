@@ -65,7 +65,7 @@ from tests.test_standardised_residue_words_search import (
 )
 
 LEXICON_SHA = hashlib.sha256(b"a lexicon").hexdigest()
-THEMES = 64
+THEME_COUNT = 64
 #: The members a search reads: those with a sequence, by accession in byte order, the pool's.
 SEARCHED = sorted(a for a, s in MEMBERS.items() if s is not None)
 #: The members without mass: a stored vector with no entry.
@@ -106,7 +106,7 @@ MASSES = _masses()
 
 def _dense_mass(sequence: str) -> np.ndarray:
     themes, shares = MASSES[sequence]
-    vector = np.zeros(THEMES)
+    vector = np.zeros(THEME_COUNT)
     vector[themes] = np.asarray(shares, dtype=np.float32).astype(np.float64)
     return vector
 
@@ -135,7 +135,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
 class _Scene:
     def __init__(self, pg: Session) -> None:
         self.photo = _annotated_photo(pg)
-        body = validate_embedding_config_body(mass.configuration(LEXICON_SHA, THEMES))
+        body = validate_embedding_config_body(mass.configuration(LEXICON_SHA, THEME_COUNT))
         config = EmbeddingConfig(**body)
         pg.add(config)
         pg.flush()
@@ -146,8 +146,10 @@ class _Scene:
                 SequenceEmbedding(
                     sequence_id=row.id,
                     embedding_config_id=config.id,
-                    sparse_embedding=SparseVector(dict(zip(themes, shares, strict=True)), THEMES),
-                    embedding_dim=THEMES,
+                    sparse_embedding=SparseVector(
+                        dict(zip(themes, shares, strict=True)), THEME_COUNT
+                    ),
+                    embedding_dim=THEME_COUNT,
                 )
             )
         pg.flush()
@@ -394,7 +396,7 @@ def test_each_batch_counts_its_queries_without_mass_and_the_pool_is_read_once(
     pools = events.named(stored_path.POOL_EVENT)
     assert [pool["references"] for pool in pools] == [len(SEARCHED), len(reviewed)]
     entries = sum(len(MASSES[str(MEMBERS[a])][0]) for a in SEARCHED)
-    assert pools[0]["entries"] == entries and pools[0]["dimensions"] == THEMES
+    assert pools[0]["entries"] == entries and pools[0]["dimensions"] == THEME_COUNT
     batches = events.named(stored_path.BATCH_EVENT)
     read = [batch["pool_read"] for batch in batches]
     assert read == [True] + [False] * (len(every) - 1) + [True] + [False] * (len(again) - 1)
@@ -413,7 +415,7 @@ def test_the_pool_holds_the_stored_values_bit_for_bit(pg: Session, isolated: Non
     from protea.core.operations.predict_go_terms._batch_op_reference import _request_for
 
     accessions, rows, fields = stored_path._pool(pg, _request_for(pg, ctx))
-    assert accessions == SEARCHED and fields == {"dimensions": THEMES}
+    assert accessions == SEARCHED and fields == {"dimensions": THEME_COUNT}
     assert rows.indices.dtype == rows.indptr.dtype == np.int32
     assert rows.data.dtype == np.float32 and rows.has_canonical_format
     for position, accession in enumerate(accessions):

@@ -384,7 +384,7 @@ def _theme_mass_description(manifest: dict[str, Any], cuts: list[int]) -> str:
         f"with sha256 {str(block['lexicon_sha256'])[:12]}, declaration sha256 "
         f"{str(manifest['model_revision'])[:12]}) over the {manifest['sequences']:,} unique "
         f"member sequences of the photos of cuts {', '.join(map(str, cuts))} (ADR-D62): each "
-        f"protein's share of its length that each of the lexicon's {block['themes']:,} themes "
+        f"protein's share of its length that each of the lexicon's {block['theme_count']:,} themes "
         f"explains, from the lexicon bank's mass pass (manifest "
         f"{str(block['lexicon_bank_manifest_sha256'])[:12]}), stored sparse as sparsevec "
         f"(ADR-D72), {block['themes_held']:,} themes held in all and at most "
