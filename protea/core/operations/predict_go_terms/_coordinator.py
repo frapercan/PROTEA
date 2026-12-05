@@ -24,6 +24,13 @@ from protea.core.operations.predict_go_terms._common import (
 )
 from protea.core.operations.predict_go_terms._photo_sequences import member_sequences, photo_of
 from protea.core.operations.predict_go_terms._receipt import run_receipt
+from protea.core.operations.predict_go_terms._residue_words import (
+    WordsSearch,
+    description_sentence,
+    receipt_block,
+    residue_words_search,
+    with_what_the_search_reads,
+)
 from protea.core.operations.predict_go_terms._search_space import SearchSpace, search_space
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
@@ -31,7 +38,6 @@ from protea.infrastructure.orm.models.annotation.ontology_snapshot import Ontolo
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.reranker_model import RerankerModel
-from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 
@@ -167,12 +173,34 @@ def _space_sentence(space: SearchSpace | None) -> str:
     )
 
 
+def _what_the_search_reads(
+    session: Session, p: PredictGOTermsPayload, config: EmbeddingConfig
+) -> tuple[SearchSpace | None, WordsSearch | None]:
+    """The declared space and the words the search reads, read and verified before the set exists.
+
+    Once here, so a space the search cannot run (or a transform its statistics cannot
+    build), and words whose declaration or statistics are missing, do not hash to their
+    names or are of another photo, are refused whole, not by every batch, and the receipt
+    records what was read. The words first: they refuse a declared space by name
+    (``embedding_transform``) with every other option they cannot run, so a words run never
+    reaches the space's refusals, which speak of a configuration's vectors.
+    """
+    words = residue_words_search(session, p, config)
+    if words is not None:
+        return None, words
+    space = search_space(session, p)
+    if space is not None:
+        space.apply(np.empty((0, space.d), dtype=np.float32))
+    return space, None
+
+
 def _new_prediction_set(
     p: PredictGOTermsPayload,
     ids: tuple[Any, Any, Any],
     queries: int,
     parent_job_id: UUID,
     space: SearchSpace | None = None,
+    words: WordsSearch | None = None,
 ) -> PredictionSet:
     """The set this run writes into: its inputs, its receipt, what it is and who made it."""
     embedding_config_id, annotation_set_id, ontology_snapshot_id = ids
@@ -183,11 +211,12 @@ def _new_prediction_set(
         query_set_id=uuid.UUID(p.query_set_id) if p.query_set_id else None,
         limit_per_entry=p.limit_per_entry,
         distance_threshold=p.distance_threshold,
-        meta=run_receipt(p, parent_job_id, space),
+        meta={**run_receipt(p, parent_job_id, space), **receipt_block(words)},
         description=(
             f"Nearest-neighbour transfer from embedding configuration {embedding_config_id} "
             f"over annotation set {annotation_set_id}, {queries} queries, at most "
             f"{p.limit_per_entry} per entry.{_donor_sentences(p)}{_space_sentence(space)}"
+            f"{description_sentence(words)}"
         ),
         job_id=parent_job_id,
         producer_git_sha=code_revision(),
@@ -273,25 +302,24 @@ class PredictGOTermsOperation:
             self._validate_inputs(session, p)
         )
         _refuse_donors_the_cut_does_not_declare(session, p)
-        # Read, verified and built on no rows once here, before the set exists, so a space
-        # the search cannot run (or a transform its statistics cannot build) is refused
-        # whole, not by every batch, and the receipt records the statistics' values.
-        space = search_space(session, p)
-        if space is not None:
-            space.apply(np.empty((0, space.d), dtype=np.float32))
+        space, words = _what_the_search_reads(session, p, config)
         self._emit_start(emit, p, config.model_name)
         dispatch = _RerankerDispatch(
             single=self._resolve_reranker_binding(session, p, emit),
             per_category=self._resolve_category_bindings(session, p, emit),
         )
 
-        query_accessions = self._load_query_accessions(session, p, embedding_config_id, emit)
+        query_accessions = self._load_query_accessions(
+            session, p, embedding_config_id, emit, words=words is not None
+        )
         if not query_accessions:
             emit("predict_go_terms.no_queries", None, {}, "warning")
             return OperationResult(result={"batches": 0, "queries": 0})
 
         ids = (embedding_config_id, annotation_set_id, ontology_snapshot_id)
-        prediction_set = _new_prediction_set(p, ids, len(query_accessions), parent_job_id, space)
+        prediction_set = _new_prediction_set(
+            p, ids, len(query_accessions), parent_job_id, space, words
+        )
         session.add(prediction_set)
         session.flush()
 
@@ -536,8 +564,12 @@ class PredictGOTermsOperation:
         p: PredictGOTermsPayload,
         embedding_config_id: uuid.UUID,
         emit: EmitFn,
+        words: bool = False,
     ) -> list[str]:
         """Load accessions for query proteins that have an embedding, IN ORDER.
+
+        Under a configuration of the standardised residue words (``words``), which stores
+        no vector, the proteins that have a sequence (``with_what_the_search_reads``).
 
         ORDERED FOR THE SAME REASON THE BANK IS. Without an ``ORDER BY`` the
         plan decides the order, ``_dispatch_batches`` slices it into batches,
@@ -553,19 +585,19 @@ class PredictGOTermsOperation:
             query_set_id = uuid.UUID(p.query_set_id)
             if session.get(QuerySet, query_set_id) is None:
                 raise ValueError(f"QuerySet {p.query_set_id} not found")
+            searchable = with_what_the_search_reads(
+                session.query(QuerySetEntry.accession),
+                QuerySetEntry.sequence_id,
+                embedding_config_id,
+                words,
+            )
             rows = (
-                session.query(QuerySetEntry.accession)
-                .join(
-                    SequenceEmbedding,
-                    (SequenceEmbedding.sequence_id == QuerySetEntry.sequence_id)
-                    & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-                )
-                .filter(QuerySetEntry.query_set_id == query_set_id)
+                searchable.filter(QuerySetEntry.query_set_id == query_set_id)
                 .order_by(QuerySetEntry.accession)
                 .all()
             )
         else:
-            rows = _accessions_with_a_vector(session, p, embedding_config_id, emit)
+            rows = _accessions_with_a_vector(session, p, embedding_config_id, emit, words)
         accessions = [r[0] for r in rows]
         implicit = not p.query_set_id and not p.query_accessions
         emit(
@@ -580,31 +612,35 @@ class PredictGOTermsOperation:
 
 
 def _accessions_with_a_vector(
-    session: Session, p: PredictGOTermsPayload, embedding_config_id: uuid.UUID, emit: EmitFn
+    session: Session,
+    p: PredictGOTermsPayload,
+    embedding_config_id: uuid.UUID,
+    emit: EmitFn,
+    words: bool = False,
 ) -> list[Any]:
-    """The queries with a vector of the config, by the photo's sequences on a photo's run."""
+    """The queries with a vector of the config, by the photo's sequences on a photo's run.
+
+    Under the standardised residue words (``words``), the queries with a sequence at the
+    photo's cut. Their run always has a photo (refused otherwise before this, by
+    ``residue_words_search``), so the branch without one reads vectors only.
+    """
     photo = photo_of(session, p.annotation_set_id)
     if photo is not None:
         # A photo's run: each query searches with its sequence at the cut, and
         # its alignments read the same sequences (``photo_sequences``).
         members = member_sequences(photo)
-        q = session.query(members.c.accession).join(
-            SequenceEmbedding,
-            (SequenceEmbedding.sequence_id == members.c.sequence_id)
-            & (SequenceEmbedding.embedding_config_id == embedding_config_id),
+        q = with_what_the_search_reads(
+            session.query(members.c.accession), members.c.sequence_id, embedding_config_id, words
         )
         if p.query_accessions:
             q = q.filter(members.c.accession.in_(p.query_accessions))
         emit("predict_go_terms.photo_sequences", None, {"photo_id": str(photo)}, "info")
         return q.order_by(members.c.accession).all()
-    q = (
-        session.query(Protein.accession)
-        .join(Protein.sequence)
-        .join(
-            SequenceEmbedding,
-            (SequenceEmbedding.sequence_id == Protein.sequence_id)
-            & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-        )
+    q = with_what_the_search_reads(
+        session.query(Protein.accession).join(Protein.sequence),
+        Protein.sequence_id,
+        embedding_config_id,
+        False,
     )
     if p.query_accessions:
         q = q.filter(Protein.accession.in_(p.query_accessions))

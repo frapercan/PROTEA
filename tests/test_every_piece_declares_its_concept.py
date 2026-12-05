@@ -66,7 +66,11 @@ class TestThePlatformDeclaresItsConcepts:
         assert set(AWAITING_A_CONCEPT) == undeclared - outside
 
     def test_the_allowance_is_empty_once_the_author_has_decided(self) -> None:
-        """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out."""
+        """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out.
+
+        The standardised residue words proposed in #1401 are accepted too (model 0.2.18), and
+        the operation that computes their statistics declares them.
+        """
         assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 

@@ -19,7 +19,12 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from protea.core import own_encoder, residue_word_fingerprint, weighted_cosine_fusion
+from protea.core import (
+    own_encoder,
+    residue_word_fingerprint,
+    standardised_residue_words,
+    weighted_cosine_fusion,
+)
 from protea.core.embedding_identity import IDENTITY_FIELDS, derive_embedding_config_id
 from protea.infrastructure.orm.base import Base
 
@@ -54,6 +59,9 @@ OWN_ENCODER_BACKEND = own_encoder.BACKEND
 #: only inside a call, through the leakage guard.
 RESIDUE_WORD_FINGERPRINT_BACKEND = residue_word_fingerprint.BACKEND
 WEIGHTED_COSINE_FUSION_BACKEND = weighted_cosine_fusion.BACKEND
+#: The tag of the standardised residue words' configurations, spelt where their declaration
+#: is (``protea.core.standardised_residue_words``, which never imports this module).
+STANDARDISED_RESIDUE_WORDS_BACKEND = standardised_residue_words.BACKEND
 
 #: Backends whose stored vectors are k-WTA codes: a fixed, small number of
 #: non-zero entries in a wide space, which makes a dense copy of the bank the
@@ -104,6 +112,12 @@ VALID_BACKENDS: frozenset[str] = frozenset(
         # share; one configuration per declaration (``weighted-cosine-fusion/<sha256 of the
         # declaration>``). It fits nothing, and it refuses a fitted part.
         WEIGHTED_COSINE_FUSION_BACKEND,
+        # the standardised residue words (protea.core.standardised_residue_words, ADR-D71):
+        # a protein's frequencies of its words of five residues, standardised by one photo's
+        # word statistics and searched by their exact cosine from the sequences; no stored
+        # vector and no label. One configuration per statistics, so per photo
+        # (``standardised-residue-words/<sha256 of the declaration>``). It fits nothing.
+        STANDARDISED_RESIDUE_WORDS_BACKEND,
     }
 )
 

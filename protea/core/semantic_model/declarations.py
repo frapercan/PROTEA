@@ -30,9 +30,11 @@ concept proposed for it (:data:`PROPOSED_CONCEPTS`, with its recommended name an
 its definition), or :data:`OUTSIDE_THE_MODEL` when the proposal is that the piece
 stays out of the model, as the account and job tables do. It empties as the
 author decides. It is empty today: the author accepted on 2026-11-30 the six
-concepts proposed for its 28 pieces (the semantic model's version 0.2.10), and
-decided that the job system's probe ``ping`` stays outside the model
-(:data:`OPERATIONS_OUTSIDE_THE_MODEL`).
+concepts proposed for its first 28 pieces (the semantic model's version 0.2.10),
+and decided that the job system's probe ``ping`` stays outside the model
+(:data:`OPERATIONS_OUTSIDE_THE_MODEL`); on 2026-12-05 he accepted the
+standardised residue words (version 0.2.18), the concept proposed for the
+operation that computes their word statistics (ADR-D71).
 """
 
 from __future__ import annotations
@@ -97,7 +99,9 @@ OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 
 #: The concepts proposed to the author for the pieces no card fits yet, by identifier.
 #: None today: the six proposed in PROTEA #1363 were accepted on 2026-11-30 and are
-#: cards of the semantic model from its version 0.2.10.
+#: cards of the semantic model from its version 0.2.10, and the standardised residue
+#: words, proposed in PROTEA #1401, were accepted on 2026-12-05 and are a card from
+#: its version 0.2.18.
 PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.

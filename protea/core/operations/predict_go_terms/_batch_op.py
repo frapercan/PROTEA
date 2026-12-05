@@ -95,6 +95,9 @@ from protea.core.operations.predict_go_terms import (
     _post_knn_pipeline as _post_knn,
 )
 from protea.core.operations.predict_go_terms import (
+    _residue_words as _words,
+)
+from protea.core.operations.predict_go_terms import (
     _store as _store_mod,
 )
 from protea.core.operations.predict_go_terms import (
@@ -124,6 +127,7 @@ from protea.core.operations.predict_go_terms._common import (
     _UnifiedPredictContext,
 )
 from protea.core.operations.predict_go_terms._reranker_scorer import RerankerScorer
+from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 
 
 class _BatchExecCtx(NamedTuple):
@@ -225,20 +229,10 @@ class PredictGOTermsBatchOperation(
             return OperationResult(result={"skipped": True})
         self._refuse_foreign_revision(session, ctx, emit)
 
-        ref_data = self._ensure_reference_cache(session, ctx, emit)
-        query_embeddings, valid_accessions = self._load_query_embeddings(
-            session, p.query_accessions, ctx.embedding_config_id, p, emit
-        )
-        if not query_embeddings.size:
-            return OperationResult(result={"predictions": 0})
-
-        t0 = time.perf_counter()
-        query_batch = _QueryBatch(
-            valid_accessions=valid_accessions, query_embeddings=query_embeddings
-        )
-        knn_result = self._run_knn_path(session, ctx, query_batch, ref_data, emit)
+        ref_data, knn_result, t0 = self._search(session, ctx, emit)
         if knn_result is None:
             return OperationResult(result={"predictions": 0})
+        valid_accessions = knn_result.query_batch.valid_accessions
         recorded = self._record_neighbourhoods(session, ctx, knn_result, emit)
 
         prediction_dicts, reranker_stats = self._run_post_knn_pipeline(
@@ -379,6 +373,32 @@ class PredictGOTermsBatchOperation(
         their work with no dead letter (#1095, #1096).
         """
         return parent_cancelled(session, str(parent_job_id), emit, "predict_go_terms_batch")
+
+    def _search(
+        self, session: Session, ctx: _BatchExecCtx, emit: EmitFn
+    ) -> tuple[Any, _KnnResult | None, float]:
+        """The batch's pool, its neighbours and their votes, and when the search began.
+
+        A configuration of the standardised residue words searches the sequences by their
+        exact cosine (:mod:`._residue_words`) and has no pool of vectors; its search begins
+        once its pool and its queries are counted, as any other's begins once its pool and
+        its queries' vectors are loaded before the KNN path runs. None for the neighbours
+        when no query can be searched or the pool is empty.
+        """
+        if _words.is_residue_words(session.get(EmbeddingConfig, ctx.embedding_config_id)):
+            knn_result, started = _words.run_residue_words_path(self, session, ctx, emit)
+            return None, knn_result, started
+        ref_data = self._ensure_reference_cache(session, ctx, emit)
+        query_embeddings, valid_accessions = self._load_query_embeddings(
+            session, ctx.p.query_accessions, ctx.embedding_config_id, ctx.p, emit
+        )
+        if not query_embeddings.size:
+            return ref_data, None, time.perf_counter()
+        started = time.perf_counter()
+        query_batch = _QueryBatch(
+            valid_accessions=valid_accessions, query_embeddings=query_embeddings
+        )
+        return ref_data, self._run_knn_path(session, ctx, query_batch, ref_data, emit), started
 
     def _run_knn_path(
         self,
