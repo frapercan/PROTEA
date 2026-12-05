@@ -18,15 +18,14 @@ of rows:
   cut, by accession (``COLLATE "C"``, the accession being unique among a photo's members);
 - the queries are the dense path's: a query set's entries with their sequences, or the photo's
   members with theirs (:func:`with_what_the_search_reads`);
-- the search is ``protea_method._knn_step.fused_unified_knn``: the self exclusion's margin,
+- the search is ``protea_method.fused_cosine.fused_unified_knn``: the self exclusion's margin,
   the search at ``k`` plus the margin with the distance threshold, the alignment check and the
   exclusion's drop, as ``unified_knn`` runs them for a dense pool; one search, not the dense
   path's pre-search and second search, since the votes, the pair features and the record all
   read its lists;
-- the votes and the rows are protea-method's own, from the same lists (``pipeline``'s
-  ``_build_row_context`` and ``_accumulate_votes``, which ``pipeline.predict`` runs after its
-  search: protea-method has no public entry for neighbours found elsewhere yet), the pair
-  features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
+- the votes and the rows are protea-method's own, from the same lists
+  (``pipeline.predict_from_neighbours``, the steps ``pipeline.predict`` runs after its search),
+  the pair features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
   (``prediction_neighbourhood``).
 
 WHAT IT REFUSES, at the coordinator before the prediction set exists and in every batch:
@@ -329,11 +328,19 @@ class _WordsSource:
     def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
         return _batch_queries(session, ctx, self.search, emit)
 
-    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
+    size = staticmethod(_exact.csr_size)
+    zero_rows = staticmethod(_exact.csr_zero_rows)
+
+    def components(self, method: ExactSearch, queries: Any, pool: Any) -> list[tuple[float, Any]]:
         statistics = self.search.words.statistics
-        return method.standardised_sparse_cosine(
-            queries, pool, statistics.mean, statistics.standard_deviation
-        )
+        return [
+            (
+                1.0,
+                method.standardised_sparse_cosine(
+                    queries, pool, statistics.mean, statistics.standard_deviation
+                ),
+            )
+        ]
 
 
 def run_residue_words_path(

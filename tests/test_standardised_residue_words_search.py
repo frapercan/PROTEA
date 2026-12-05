@@ -503,10 +503,10 @@ def test_the_catalog_imports_with_a_protea_method_older_than_the_exact_searches(
     """A stale worker serves every other run; a words run is refused naming the revision."""
     stale = "\n".join(
         [
-            "import sys",
-            "import protea_method._knn_step as step",
-            "sys.modules['protea_method.fused_cosine'] = None",
-            "del step.fused_unified_knn",
+            "import protea_method.fused_cosine as fused",
+            "import protea_method.pipeline as pipeline",
+            "del fused.fused_unified_knn",
+            "del pipeline.predict_from_neighbours",
             "import protea.core.operation_catalog",
             "from protea.core.operations.predict_go_terms import _residue_words as words",
             "try:",

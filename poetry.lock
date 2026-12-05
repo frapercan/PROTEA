@@ -3998,7 +3998,7 @@ resolved_reference = "90627e7813b2c6bbe328c64eda52933807e7c315"
 
 [[package]]
 name = "protea-method"
-version = "0.3.1"
+version = "0.4.0"
 description = "Pure inference: KNN search, feature compute, apply reranker. Standalone library; no FastAPI, no SQLAlchemy."
 optional = false
 python-versions = ">=3.12,<4.0"
@@ -4022,8 +4022,8 @@ t5 = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@28
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-method.git"
-reference = "4d47a66e39b36d17d97e34cde6f331151b31f1ca"
-resolved_reference = "4d47a66e39b36d17d97e34cde6f331151b31f1ca"
+reference = "f29816af9bf11a5661cd0e380db08787b0e67f81"
+resolved_reference = "f29816af9bf11a5661cd0e380db08787b0e67f81"
 
 [[package]]
 name = "protea-reranker-lab"
@@ -7012,4 +7012,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "19167f20aeb344cbd0e3bd078986f240ad5f4d1bf17bda261070e41cabe97067"
+content-hash = "ca4260a08d4ee3ef9fb0956c5b52fa403079efcf37517e917124f247c1cb50b1"

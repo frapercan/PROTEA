@@ -448,14 +448,15 @@ over a bank folder. A photo's word statistics are computed inside the platform o
 and every search counts the words of its donors and queries from their sequences.
 
 **Before the first words run, the workers' protea-method.** The words search with
-protea-method ``4d47a66e`` or later (``protea_method.fused_cosine`` and
-``protea_method._knn_step.fused_unified_knn``), the revision ``pyproject.toml`` pins.
+protea-method ``f29816af`` (0.4.0) or later (``protea_method.fused_cosine.fused_unified_knn``
+and ``protea_method.pipeline.predict_from_neighbours``, its public names), the revision
+``pyproject.toml`` pins.
 The workers' venv must take it before they restart: ``scripts/deploy.sh`` carries on
 when ``poetry install`` fails (a network error, for example) and restarts the stack on
 the venv it had. A worker on an older protea-method still imports the operation catalog
 and runs every other configuration; it refuses a words run, before its prediction set
 exists, naming the revision it needs. Check the venv before submitting:
-``python -c "import protea_method.fused_cosine"``.
+``python -c "from protea_method.pipeline import predict_from_neighbours"``.
 
 1. **The statistics of the photo**: submit ``compute_residue_word_statistics`` with the
    photo whose members are the population (``{"cut_photo_id": "<photo>"}``, a job on
@@ -515,7 +516,7 @@ cannot read (the ``sparsevec`` guard's ``op.get_context()`` and its two reads of
 catalog). The audit also rates the downgrade unsafe, so a deploy that fails after the
 migration leaves the new schema in place; the previous code runs on it (the server default
 fills ``vector_storage``, and a dense row satisfies the one-vector check). The workers
-search with protea-method ``4d47a66e`` or later, as the standardised residue words do.
+search with protea-method ``f29816af`` or later, as the standardised residue words do.
 
 1. **The bank**: one shard per population shard, holding each protein's mass as the mass
    pass wrote it: ``md5``, ``themes`` (int32, strictly ascending) and ``shares`` (float32,

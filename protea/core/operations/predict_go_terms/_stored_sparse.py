@@ -181,8 +181,11 @@ class _StoredSparseSource:
     def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
         return _batch_queries(session, ctx, emit)
 
-    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
-        return method.sparse_cosine(queries, pool)
+    size = staticmethod(_exact.csr_size)
+    zero_rows = staticmethod(_exact.csr_zero_rows)
+
+    def components(self, method: ExactSearch, queries: Any, pool: Any) -> list[tuple[float, Any]]:
+        return [(1.0, method.sparse_cosine(queries, pool))]
 
 
 def run_stored_sparse_path(

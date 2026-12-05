@@ -1,18 +1,21 @@
 """One exact cosine path in the predict path: a source's rows searched by protea-method's exact cosine.
 
-Two kinds of configuration hold no dense vector the dense path can read, and both are searched
-here, through one path:
+Three kinds of configuration are searched here, through one path, rather than by the dense
+path's search:
 
 - the standardised residue words (:mod:`._residue_words`, ADR-D71): nothing is stored; the rows
   are each protein's word frequencies, counted from its sequence, and the component
   standardises them (``protea_method.fused_cosine.StandardisedSparseCosine``);
 - a configuration whose vectors are stored sparse (``vector_storage`` ``sparse``;
   :mod:`._stored_sparse`, ADR-D72): the rows are its ``sparse_embedding`` vectors as stored,
-  and the component is their plain cosine (``protea_method.fused_cosine.SparseCosine``).
+  and the component is their plain cosine (``protea_method.fused_cosine.SparseCosine``);
+- the fused exact cosine (:mod:`._fused_cosine`, ADR-D73): the rows are each of its
+  components' rows, aligned on one pool, and the components are summed by their declared
+  weights (a ``DenseCosine`` for a component stored dense, and either of the two above).
 
 Each is a source (:class:`ExactCosineSource`): it reads the pool's rows and a batch's queries'
-rows, and builds protea-method's component over them. The rest is this module's, the same for
-both:
+rows, and builds protea-method's weighted components over them. The rest is this module's, the
+same for all three:
 
 - the pool is read once per process and kept in the process cache as a dense pool is, never on
   disk, under a key that starts with the source's tag, so a dense pool's key, which starts with
@@ -20,20 +23,21 @@ both:
 - a batch's search time starts once the pool and its queries are read, as a dense batch's
   starts once its pool and its vectors are loaded; the reading is timed apart, in the source's
   batch event, with the queries read and those whose row holds no entry (a zero vector);
-- the search is ``protea_method._knn_step.fused_unified_knn`` with the source's one
-  component: the self exclusion's margin, the search at ``k`` plus the margin with the
+- the search is ``protea_method.fused_cosine.fused_unified_knn`` with the source's weighted
+  components: the self exclusion's margin, the search at ``k`` plus the margin with the
   distance threshold, the alignment check and the exclusion's drop, as ``unified_knn`` runs
   them for a dense pool, on the batch worker, :data:`SEARCH_WORKERS` reference blocks at a
   time;
-- the votes and the rows are protea-method's own, from the same lists (``pipeline``'s
-  ``_build_row_context`` and ``_accumulate_votes``, which ``pipeline.predict`` runs after its
-  search: protea-method has no public entry for neighbours found elsewhere yet), the pair
-  features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
-  (``prediction_neighbourhood``).
+- the votes and the rows are protea-method's own, from the same lists and the GO map the
+  search returned (``pipeline.predict_from_neighbours``, the public entry ``pipeline.predict``
+  runs after its own search, given the votes' configuration, whose ``sequence_keys`` cover the
+  queries and the donors), the pair features PROTEA's (``_predict_go_terms_adapter``) and the
+  record the batch's (``prediction_neighbourhood``).
 
 A ZERO ROW (a protein without any population word, or a stored vector with no entry) has a
-cosine of 0 with every donor, so it gets the first k donors of the pool's order at distance 1,
-as a zero dense vector does under the dense cosine.
+cosine of 0 with every donor, so in a search of one component it gets the first k donors of the
+pool's order at distance 1, as a zero dense vector does under the dense cosine. In a fused
+search the component adds 0 for that query, and its other components rank the donors.
 
 PROTEA-METHOD'S EXACT SEARCH IS IMPORTED BY A RUN, NOT AT IMPORT (:func:`exact_search`). The
 batch and the coordinator import this module, so a worker whose protea-method predates the
@@ -82,6 +86,8 @@ __all__ = [
     "ExactCosineSource",
     "ExactSearch",
     "cached_pool",
+    "csr_size",
+    "csr_zero_rows",
     "description_sentence",
     "exact_search",
     "receipt_block",
@@ -89,10 +95,10 @@ __all__ = [
     "run_exact_cosine_path",
 ]
 
-#: The protea-method revision that brought the exact sparse and fused cosine searches
-#: (protea-method #73), the first the exact runs work with; ``pyproject.toml`` pins it or a
-#: later one.
-PROTEA_METHOD_NEEDED = "4d47a66e"
+#: The protea-method revision whose public names the exact runs use (protea-method #74, version
+#: 0.4.0: ``fused_cosine.fused_unified_knn`` and ``pipeline.predict_from_neighbours``, after the
+#: exact sparse and fused cosine searches of #73); ``pyproject.toml`` pins it or a later one.
+PROTEA_METHOD_NEEDED = "f29816af"
 #: How many reference blocks the search runs at a time, in protea-method's default blocks
 #: (``Blocking``, built at the search). The answer is the same for any value. A module constant:
 #: the platform's tuning has no setting for a unified search's workers (``aspect_knn_workers``
@@ -113,14 +119,14 @@ EXACT_OPTIONS = (
 
 
 class ExactSearch(NamedTuple):
-    """protea-method's exact search, its two sparse components, and the steps that read its lists."""
+    """protea-method's exact search, its three components, and the public entry that reads its lists."""
 
     fused_unified_knn: Any
     blocking: Any
+    dense_cosine: Any
     sparse_cosine: Any
     standardised_sparse_cosine: Any
-    build_row_context: Any
-    accumulate_votes: Any
+    predict_from_neighbours: Any
 
 
 def exact_search(searched: str = "a configuration without dense vectors") -> ExactSearch:
@@ -130,23 +136,29 @@ def exact_search(searched: str = "a configuration without dense vectors") -> Exa
         ``searched`` needs.
     """
     try:
-        from protea_method._knn_step import fused_unified_knn
-        from protea_method.fused_cosine import Blocking, SparseCosine, StandardisedSparseCosine
-        from protea_method.pipeline import _accumulate_votes, _build_row_context
+        from protea_method.fused_cosine import (
+            Blocking,
+            DenseCosine,
+            SparseCosine,
+            StandardisedSparseCosine,
+            fused_unified_knn,
+        )
+        from protea_method.pipeline import predict_from_neighbours
     except ImportError as missing:
         raise RuntimeError(
             f"the exact cosine search of {searched} needs protea-method {PROTEA_METHOD_NEEDED} "
-            "or later (protea_method.fused_cosine and protea_method._knn_step.fused_unified_knn), "
-            f"and this worker's protea-method lacks them ({missing}): install the revision "
-            "pyproject.toml pins and restart the workers"
+            "or later (protea_method.fused_cosine.fused_unified_knn and "
+            f"protea_method.pipeline.predict_from_neighbours), and this worker's protea-method "
+            f"lacks them ({missing}): install the revision pyproject.toml pins and restart the "
+            "workers"
         ) from missing
     return ExactSearch(
         fused_unified_knn,
         Blocking,
+        DenseCosine,
         SparseCosine,
         StandardisedSparseCosine,
-        _build_row_context,
-        _accumulate_votes,
+        predict_from_neighbours,
     )
 
 
@@ -186,7 +198,8 @@ class ExactCosineSource(Protocol):
 
     ``tag`` starts the pool's key in the process cache; ``pool_event`` and ``batch_event``
     name the events of the pool's reading and of a batch's, and ``batch_keys`` the batch
-    event's keys.
+    event's keys. A source of one CSR (the words, a configuration stored sparse) sizes its
+    rows and counts their zero rows with :func:`csr_size` and :func:`csr_zero_rows`.
     """
 
     tag: str
@@ -195,16 +208,37 @@ class ExactCosineSource(Protocol):
     batch_keys: BatchKeys
 
     def pool(self, session: Session, request: Any) -> tuple[list[str], Any, dict[str, Any]]:
-        """The pool's accessions in its order, their CSR rows, and the pool event's own fields."""
+        """The pool's accessions in its order, their rows, and the pool event's own fields."""
         ...
 
     def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
-        """The batch's queries that can be searched, in the batch's order, and their CSR rows."""
+        """The batch's queries that can be searched, in the batch's order, and their rows."""
         ...
 
-    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
-        """protea-method's cosine component over the queries' and the pool's rows."""
+    def size(self, rows: Any) -> dict[str, Any]:
+        """The pool event's fields that size the pool's rows."""
         ...
+
+    def zero_rows(self, rows: Any) -> Any:
+        """What the batch event says of the queries' rows that are zero vectors."""
+        ...
+
+    def components(self, method: ExactSearch, queries: Any, pool: Any) -> list[tuple[float, Any]]:
+        """protea-method's weighted cosine components over the queries' and the pool's rows."""
+        ...
+
+
+def csr_size(rows: Any) -> dict[str, Any]:
+    """A CSR's stored entries and their megabytes (values and columns)."""
+    return {
+        "entries": int(rows.nnz),
+        "megabytes": round((rows.data.nbytes + rows.indices.nbytes) / 2**20),
+    }
+
+
+def csr_zero_rows(rows: Any) -> int:
+    """How many of a CSR's rows hold no entry: zero vectors."""
+    return int(np.count_nonzero(np.diff(rows.indptr) == 0))
 
 
 def receipt_block(search: Any) -> dict[str, Any]:
@@ -228,8 +262,7 @@ def _read_pool(
         None,
         {
             "references": len(accessions),
-            "entries": int(rows.nnz),
-            "megabytes": round((rows.data.nbytes + rows.indices.nbytes) / 2**20),
+            **source.size(rows),
             "seconds": round(time.perf_counter() - started, 1),
             **fields,
         },
@@ -271,8 +304,11 @@ def _neighbours(
     queries: tuple[list[str], Any],
     pool: dict[str, Any],
     keys: Any,
-) -> dict[str, list[list[tuple[str, float]]]]:
-    """Every query's neighbours by the source's exact cosine, through the method's exclusion."""
+) -> tuple[dict[str, list[list[tuple[str, float]]]], dict[str, Any]]:
+    """Every query's neighbours by the source's exact cosine, through the method's exclusion.
+
+    Returned with the GO map the search returned, which ``predict_from_neighbours`` takes as it is.
+    """
     accessions, rows = queries
     method = exact_search()
     cfg = _build_predict_config(
@@ -282,15 +318,17 @@ def _neighbours(
         prediction_set_id=ctx.prediction_set_id,
         sequence_keys=keys,
     )
-    neighbours, _ = method.fused_unified_knn(
-        query_accessions=accessions,
-        components=[(1.0, source.component(method, rows, pool["rows"]))],
-        reference_accessions=pool["accessions"],
-        annotations={},
-        cfg=cfg,
-        blocking=method.blocking(workers=SEARCH_WORKERS),
+    found: tuple[dict[str, list[list[tuple[str, float]]]], dict[str, Any]] = (
+        method.fused_unified_knn(
+            query_accessions=accessions,
+            components=source.components(method, rows, pool["rows"]),
+            reference_accessions=pool["accessions"],
+            annotations={},
+            cfg=cfg,
+            blocking=method.blocking(workers=SEARCH_WORKERS),
+        )
     )
-    return neighbours
+    return found
 
 
 def _emit_read(
@@ -305,7 +343,7 @@ def _emit_read(
     keys = source.batch_keys
     fields = {
         "queries": len(accessions),
-        keys.queries_without: int(np.count_nonzero(np.diff(rows.indptr) == 0)),
+        keys.queries_without: source.zero_rows(rows),
         keys.pool_read: pool_read,
         keys.seconds: round(seconds, 3),
     }
@@ -346,8 +384,10 @@ def run_exact_cosine_path(
             session, set(accessions) | set(pool["accessions"]), ctx.p.annotation_set_id
         )
         exclusion_view(ctx.p, keys)
-    neighbours = _neighbours(ctx, source, (accessions, rows), pool, keys)
-    predictions, neighbourhoods = _votes(op, session, ctx, (accessions, pool), neighbours, keys)
+    neighbours, go_map = _neighbours(ctx, source, (accessions, rows), pool, keys)
+    predictions, neighbourhoods = _votes(
+        op, session, ctx, (accessions, pool), (neighbours, go_map), keys
+    )
     found = _KnnResult(
         prediction_dicts=predictions,
         v6_ctx=None,
@@ -410,16 +450,19 @@ def _votes(
     session: Session,
     ctx: Any,
     searched: tuple[list[str], dict[str, Any]],
-    neighbours: dict[str, list[list[tuple[str, float]]]],
+    found: tuple[dict[str, list[list[tuple[str, float]]]], dict[str, Any]],
     keys: dict[str, str] | None,
 ) -> tuple[list[dict[str, Any]], tuple[dict[str, Any], ...]]:
     """The candidates the neighbours vote for, with their pair features, and the record of the lists.
 
-    The steps ``pipeline.predict`` runs after its search, on the lists this search found: the
-    rows' context, with the sequence identities of the queries and the donors (the whole pool's
-    under the by-sequence exclusion, read before the search), then the votes.
+    ``pipeline.predict_from_neighbours``, the steps ``pipeline.predict`` runs after its search,
+    on the lists and the GO map this search found, with the votes' configuration: its
+    ``sequence_keys`` are the sequence identities of the queries and the donors (the whole
+    pool's under the by-sequence exclusion, read before the search), so every row carries its
+    sequence depth whatever the exclusion rule.
     """
     accessions = searched[0]
+    neighbours, go_map = found
     donors = {ref for hits in neighbours[""] for ref, _ in hits}
     identities = (
         keys
@@ -435,18 +478,14 @@ def _votes(
         prediction_set_id=ctx.prediction_set_id,
         sequence_keys=identities,
     )
-    row_context = method.build_row_context(
-        cfg=cfg,
+    predictions: list[dict[str, Any]] = method.predict_from_neighbours(
+        query_accessions=accessions,
+        neighbors_by_aspect=neighbours,
+        go_map_by_aspect=go_map,
         annotations=inputs.annotations,
         go_id_map=inputs.go_id_map,
         go_aspect_map=inputs.go_aspect_map,
+        config=cfg,
         pair_features=_build_pair_features_from_neighbors(inputs, neighbours[""]),
-    )
-    predictions = method.accumulate_votes(
-        query_accessions=accessions,
-        neighbors_by_aspect=neighbours,
-        annotations=inputs.annotations,
-        ctx=row_context,
-        aspect_separated=False,
     )
     return predictions, neighbourhood_rows(accessions, neighbours, identities)
