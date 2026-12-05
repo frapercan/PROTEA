@@ -71,6 +71,7 @@ from protea.core.band_registry import (
     assert_release_not_after_cutoff,
     resolve_band,
 )
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import (
     ProteinGOAnnotation,
@@ -106,8 +107,12 @@ def _export_reference_embeddings(
     ``chunk_index_s == 0`` slice (full-sequence embedding). Proteins
     sharing a sequence inherit the same embedding via the Protein →
     Sequence → SequenceEmbedding join; we deduplicate by canonical
-    accession at write time.
+    accession at write time. A configuration stored sparse is refused
+    before any row is read (ADR-D72).
     """
+    refuse_sparse_configuration(
+        session, embedding_config_id, "the frozen bundle export (scripts/export_lafa_bundle.py)"
+    )
     stmt = (
         select(
             Protein.canonical_accession,

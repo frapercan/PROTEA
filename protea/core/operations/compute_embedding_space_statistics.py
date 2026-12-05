@@ -126,6 +126,7 @@ from protea.core.operations.load_embedding_bank import (
 )
 from protea.core.operations.predict_go_terms._bank_shards import BANK_DIR_ENV, bank_dir
 from protea.core.utils import contract_payload, job_id_from_payload
+from protea.core.vector_storage import refuse_sparse
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -260,6 +261,7 @@ def resolve_inputs(session: Session, p: ComputeEmbeddingSpaceStatisticsPayload) 
     config = session.get(EmbeddingConfig, p.config_id)
     if config is None:
         raise EmbeddingSpaceStatisticsRefused(f"no embedding configuration {p.config_id}")
+    refuse_sparse(config, "compute_embedding_space_statistics", EmbeddingSpaceStatisticsRefused)
     photo = session.get(CutPhoto, p.photo_id)
     if photo is None:
         raise EmbeddingSpaceStatisticsRefused(f"no cut photo {p.photo_id}")

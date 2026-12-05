@@ -11,16 +11,22 @@ before writing anything unless:
   also refused when it was written: the guard reads only the fused backend;
 - every photo it names is a loaded photo, found by its manifest's sha256, of the
   same cut and kind;
+- the manifest's ``vector_storage`` (``dense`` when a manifest names none) is the
+  configuration's (ADR-D72);
 - every shard still hashes to what the manifest recorded and holds the rows it
-  counted, each a vector of the manifest's width;
+  counted, each a vector of the manifest's width (a dense bank), or a list of
+  int32 indices and one of float32 values (a sparse bank);
 - the bank's md5s are unique, each is a ``sequence`` row, and together they are
   exactly the md5s of the members of those photos.
 
 Then it puts the manifest in the artifact store, writes the ``embedding_bank`` row
 and loads the shards, one transaction each: a binary COPY into a temporary table,
 then an INSERT into ``sequence_embedding`` that names the bank and keeps (and
-counts) a row that is already there. A rerun of the same manifest resumes at the
-first shard not loaded; a loaded bank is a no-op.
+counts) a row that is already there. A dense bank's rows go into ``embedding``, a
+sparse bank's into ``sparse_embedding``, each vector's indices as the shard holds
+them (the binary form counts from zero, as the shard does, where the text form
+counts from one) and its values in single precision, bit for bit. A rerun of the
+same manifest resumes at the first shard not loaded; a loaded bank is a no-op.
 """
 
 from __future__ import annotations
@@ -33,16 +39,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.core import own_encoder, residue_word_fingerprint, weighted_cosine_fusion
+from protea.core import (
+    lexicon_theme_mass,
+    own_encoder,
+    residue_word_fingerprint,
+    weighted_cosine_fusion,
+)
 from protea.core._evaluation_leakage import FITTED_BACKENDS
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.contracts.short_name import SHORT_NAME_MAX
+from protea.core.embedding_bank.vector_storage import vector_storage_of
 from protea.core.embedding_identity import derive_embedding_config_id, recipe_of
 from protea.core.operations._bank_population import population_gaps
 from protea.core.source_guards import SourceGuardError
@@ -50,8 +64,10 @@ from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.embedding_config import (
+    LEXICON_THEME_MASS_BACKEND,
     OWN_ENCODER_BACKEND,
     RESIDUE_WORD_FINGERPRINT_BACKEND,
+    SPARSE_STORAGE,
     STANDARD_MAX_LENGTH,
     WEIGHTED_COSINE_FUSION_BACKEND,
     EmbeddingConfig,
@@ -156,7 +172,8 @@ def check_fusion_parts(manifest: dict[str, Any]) -> None:
 
 
 def checked_config(session: Session, manifest: dict[str, Any]) -> EmbeddingConfig:
-    """The stored configuration, refused unless the manifest's recipe is it, field for field."""
+    """The stored configuration, refused unless the manifest's recipe is it, field for field,
+    and its vectors are stored where the bank's go."""
     recipe = manifest["recipe"]
     derived = derive_embedding_config_id(recipe)
     if str(derived) != manifest["config_id"]:
@@ -167,6 +184,11 @@ def checked_config(session: Session, manifest: dict[str, Any]) -> EmbeddingConfi
     stored = json.loads(json.dumps(recipe_of(config), default=str))
     if stored != json.loads(json.dumps(recipe, default=str)):
         raise EmbeddingBankRefused(f"configuration {derived} is not the recipe the bank used")
+    if config.vector_storage != vector_storage_of(manifest):
+        raise EmbeddingBankRefused(
+            f"configuration {derived} stores its vectors {config.vector_storage}, and the bank's "
+            f"are {vector_storage_of(manifest)}"
+        )
     return config
 
 
@@ -190,20 +212,61 @@ def photos_of(session: Session, manifest: dict[str, Any]) -> list[CutPhoto]:
     return photos
 
 
+#: The columns of a sparse bank's shard besides ``md5``: each row's indices and values.
+SPARSE_COLUMNS = {"themes": pa.list_(pa.int32()), "shares": pa.list_(pa.float32())}
+
+
+def _width_problem(handle: pq.ParquetFile, manifest: dict[str, Any]) -> str | None:
+    """Why a shard's vectors are not the manifest's, or None: dense ones of its width, or
+    sparse ones of int32 indices and float32 values."""
+    schema = handle.schema_arrow
+    if vector_storage_of(manifest) == SPARSE_STORAGE:
+        found = {name: schema.field(name).type for name in schema.names if name in SPARSE_COLUMNS}
+        if found != SPARSE_COLUMNS or int(manifest["dim"]) < 1:
+            return f"columns {found} of a sparse bank of {manifest['dim']} dimensions"
+        return None
+    if "vector" not in schema.names:
+        return f"columns {schema.names} of a dense bank"
+    width = schema.field("vector").type.list_size
+    return None if width == int(manifest["dim"]) else f"vectors of {width} dimensions"
+
+
+def _null_in_a_sparse_shard(handle: pq.ParquetFile) -> str | None:
+    """Where a sparse shard holds a null, or None: a row whose themes or shares are null, or a
+    null among a row's entries. Neither has a value the binary copy could send: a null list
+    has no length to pair, and a null entry fails the copy's conversion."""
+    for batch in handle.iter_batches(batch_size=BATCH_ROWS, columns=list(SPARSE_COLUMNS)):
+        for name in SPARSE_COLUMNS:
+            column = batch.column(name)
+            if column.null_count:
+                return f"a row whose {name} are null"
+            if column.flatten().null_count:
+                return f"a null among a row's {name}"
+    return None
+
+
 def check_shards(bank_dir: Path, manifest: dict[str, Any]) -> None:
-    """Every shard hashes as recorded and holds its rows, each of the manifest's width."""
+    """Every shard hashes as recorded and holds its rows, its vectors the manifest's kind and
+    width; a sparse shard, no null among its themes and shares."""
     config_id = uuid.UUID(manifest["config_id"])
+    sparse = vector_storage_of(manifest) == SPARSE_STORAGE
     total = 0
     for shard in manifest["shards"]:
         path = shard_path(bank_dir, config_id, int(shard["shard"]))
         if not path.is_file() or _file_sha256(path) != shard["sha256"]:
             raise EmbeddingBankRefused(f"{path.name} is missing or does not hash as recorded")
         handle = pq.ParquetFile(path)
-        width = handle.schema_arrow.field("vector").type.list_size
-        if handle.metadata.num_rows != int(shard["rows"]) or width != int(manifest["dim"]):
+        problem = _width_problem(handle, manifest)
+        if handle.metadata.num_rows != int(shard["rows"]) or problem is not None:
             raise EmbeddingBankRefused(
-                f"{path.name} holds {handle.metadata.num_rows} rows of {width}, the manifest "
-                f"{shard['rows']} of {manifest['dim']}"
+                f"{path.name} holds {handle.metadata.num_rows} rows ({problem or 'as recorded'}), "
+                f"the manifest {shard['rows']} of {manifest['dim']} dimensions "
+                f"({vector_storage_of(manifest)})"
+            )
+        null = _null_in_a_sparse_shard(handle) if sparse else None
+        if null is not None:
+            raise EmbeddingBankRefused(
+                f"{path.name} holds {null}: a sparse row holds its themes and shares, no null"
             )
         total += int(shard["rows"])
     if total != int(manifest["sequences"]):
@@ -313,11 +376,29 @@ def _fusion_description(manifest: dict[str, Any], cuts: list[int]) -> str:
     )
 
 
+def _theme_mass_description(manifest: dict[str, Any], cuts: list[int]) -> str:
+    """The long descriptor of the lexicon theme mass's bank (its manifest's block)."""
+    block = manifest[lexicon_theme_mass.BLOCK]
+    return (
+        f"The embedding bank of the lexicon theme mass (label-free, lexicon {block['lexicon']} "
+        f"with sha256 {str(block['lexicon_sha256'])[:12]}, declaration sha256 "
+        f"{str(manifest['model_revision'])[:12]}) over the {manifest['sequences']:,} unique "
+        f"member sequences of the photos of cuts {', '.join(map(str, cuts))} (ADR-D62): each "
+        f"protein's share of its length that each of the lexicon's {block['theme_count']:,} themes "
+        f"explains, from the lexicon bank's mass pass (manifest "
+        f"{str(block['lexicon_bank_manifest_sha256'])[:12]}), stored sparse as sparsevec "
+        f"(ADR-D72), {block['themes_held']:,} themes held in all and at most "
+        f"{block['most_themes_held']:,} by one protein; {block['without_mass']:,} sequences "
+        f"without mass have a vector with no entry. Computed on {manifest['card']}."
+    )
+
+
 #: The long descriptor of each producer whose bank's block describes it.
 _PRODUCER_DESCRIPTIONS = {
     OWN_ENCODER_BACKEND: _own_encoder_description,
     RESIDUE_WORD_FINGERPRINT_BACKEND: _fingerprint_description,
     WEIGHTED_COSINE_FUSION_BACKEND: _fusion_description,
+    LEXICON_THEME_MASS_BACKEND: _theme_mass_description,
 }
 
 
@@ -339,10 +420,10 @@ def _cut_part(recipe: dict[str, Any]) -> str:
 def descriptors(manifest: dict[str, Any]) -> tuple[str, str]:
     """ADR-D58's short and long descriptors, derived from the manifest, never typed.
 
-    A producer's bank (own encoder, residue word fingerprint, weighted cosine fusion) is named
-    by its model, whose name carries the digest that tells two of them apart; a protein
-    language model's bank is named by its model and, when its configuration does not cut at
-    the standard length, by its cut (:func:`_cut_part`).
+    A producer's bank (own encoder, residue word fingerprint, weighted cosine fusion, lexicon
+    theme mass) is named by its model, whose name carries the digest that tells two of them
+    apart; a protein language model's bank is named by its model and, when its configuration
+    does not cut at the standard length, by its cut (:func:`_cut_part`).
     """
     recipe = manifest["recipe"]
     model = str(recipe["model_name"])
@@ -382,6 +463,76 @@ _INSERT = (
     "FROM bank_stage b JOIN sequence s ON s.sequence_hash = b.md5 "
     "ON CONFLICT (sequence_id, embedding_config_id, chunk_index_s) DO NOTHING"
 )
+
+
+_SPARSE_STAGE = (
+    "CREATE TEMP TABLE bank_stage (md5 varchar(32) NOT NULL, sparse_embedding sparsevec NOT NULL) "
+    "ON COMMIT DROP"
+)
+_SPARSE_INSERT = (
+    "INSERT INTO sequence_embedding (sequence_id, embedding_config_id, chunk_index_s, "
+    "chunk_index_e, sparse_embedding, embedding_dim, embedding_bank_id, created_at) "
+    "SELECT s.id, %(config)s, 0, NULL, b.sparse_embedding, %(dim)s, %(bank)s, now() "
+    "FROM bank_stage b JOIN sequence s ON s.sequence_hash = b.md5 "
+    "ON CONFLICT (sequence_id, embedding_config_id, chunk_index_s) DO NOTHING"
+)
+
+
+def sparse_vector(dim: int, indices: np.ndarray, values: np.ndarray) -> Any:
+    """A ``SparseVector`` of exactly these entries, in this order: its binary form, read back.
+
+    Built from the binary form rather than from a dict, which would sort the entries and
+    drop a repeated index and a zero without a word: the server's ``sparsevec`` input
+    refuses those (an index out of range or not ascending, a zero, a value that is not
+    finite), so a shard that holds one fails its load, naming it, and is never loaded
+    otherwise than it was written.
+    """
+    from pgvector import SparseVector
+
+    head = np.array([dim, len(indices), 0], dtype=">i4").tobytes()
+    body = indices.astype(">i4").tobytes() + values.astype(">f4").tobytes()
+    return SparseVector.from_binary(head + body)
+
+
+def _sparse_rows(path: Path, dim: int) -> Any:
+    """A sparse shard's ``(md5, SparseVector)`` rows, each vector's indices and values as the shard holds them."""
+    import pyarrow.compute as pc
+
+    columns = ["md5", *SPARSE_COLUMNS]
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=BATCH_ROWS, columns=columns):
+        themes, shares = (batch.column(name) for name in SPARSE_COLUMNS)
+        lengths = pc.list_value_length(themes).to_numpy(zero_copy_only=False)
+        if not np.array_equal(lengths, pc.list_value_length(shares).to_numpy(zero_copy_only=False)):
+            raise EmbeddingBankRefused(
+                f"{path.name} holds a row of indices and values of two lengths"
+            )
+        held = themes.flatten().to_numpy()
+        values = shares.flatten().to_numpy()
+        bounds = np.concatenate(([0], np.cumsum(lengths, dtype=np.int64)))
+        for row, md5 in enumerate(batch.column("md5").to_pylist()):
+            entries = slice(int(bounds[row]), int(bounds[row + 1]))
+            yield md5, sparse_vector(dim, held[entries], values[entries])
+
+
+def load_sparse_shard(
+    session: Session, path: Path, bank: EmbeddingBank, rows: int
+) -> tuple[int, int]:
+    """One sparse shard into ``sparse_embedding``, as :func:`load_shard` loads a dense one."""
+    from pgvector.psycopg import register_vector
+
+    params = {"config": bank.embedding_config_id, "dim": bank.dim, "bank": bank.id}
+    raw = _raw(session)
+    register_vector(raw)
+    with raw.cursor() as cur:
+        cur.execute(_SPARSE_STAGE)
+        copied = "COPY bank_stage (md5, sparse_embedding) FROM STDIN (FORMAT BINARY)"
+        with cur.copy(copied) as copy:
+            copy.set_types(["varchar", "sparsevec"])
+            for row in _sparse_rows(path, params["dim"]):
+                copy.write_row(row)
+        cur.execute(_SPARSE_INSERT, params)
+        inserted = int(cur.rowcount)
+    return inserted, rows - inserted
 
 
 def load_shard(session: Session, path: Path, bank: EmbeddingBank, rows: int) -> tuple[int, int]:
@@ -503,9 +654,11 @@ class LoadEmbeddingBankOperation:
         if bank.status == "loaded":
             emit("load_embedding_bank.already_loaded", None, {"bank": bank.short_name}, "info")
             return OperationResult(result={"bank_id": str(bank.id), "skipped": True})
+        sparse = vector_storage_of(manifest) == SPARSE_STORAGE
+        load = load_sparse_shard if sparse else load_shard
         for shard in manifest["shards"][bank.shards_loaded :]:
             path = shard_path(Path(p.bank_dir), p.config_id, int(shard["shard"]))
-            inserted, present = load_shard(session, path, bank, int(shard["rows"]))
+            inserted, present = load(session, path, bank, int(shard["rows"]))
             bank.shards_loaded += 1
             bank.rows_inserted += inserted
             bank.rows_present += present

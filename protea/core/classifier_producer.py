@@ -436,6 +436,11 @@ def _load_one_plm(session: object, config_id: str, accessions: list[str]) -> dic
     either way. The COPY join (``sequence_embedding.sequence_id =
     protein.sequence_id``) is therefore the same row set.
     """
+    from protea.core.vector_storage import refuse_sparse_configuration  # noqa: PLC0415
+
+    refuse_sparse_configuration(
+        session, config_id, "the classifier's features (classifier_producer, two_tower)"
+    )
     if not accessions:
         return {}
     raw = session.connection().connection  # type: ignore[attr-defined]  # psycopg3 DBAPI conn

@@ -222,7 +222,8 @@ def _admit(query: Any, accession: Any, policy: Any) -> Any:
     """The donor policy's filters on a pool's donors: its donor set, reviewed only, admitted by.
 
     The one place both pools read them, the dense configurations' and the words'
-    (:func:`residue_word_pool_query`), so the two admit the same donors.
+    (:func:`residue_word_pool_query`) and a configuration stored sparse (its pool is the
+    dense query's, :func:`stored_sparse_pool_query`), so they admit the same donors.
     """
     query = admit_donor_set(query, accession, getattr(policy, "donor_set_id", None))
     if policy is not None and getattr(policy, "reviewed_only", False):
@@ -247,7 +248,7 @@ def _admit(query: Any, accession: Any, policy: Any) -> Any:
 def residue_word_pool_query(session: Session, request: _PoolRequest, photo_id: uuid.UUID) -> Any:
     """The standardised residue words' pool: ``(accession, sequence)`` of every admitted donor.
 
-    The donors the dense pool admits (:meth:`_ReferenceMixin._reference_pool_query`), each
+    The donors the dense pool admits (:func:`reference_pool_query`), each
     with its sequence at the photo's cut instead of a vector of the configuration, which the
     words do not store: the photo's branch of :func:`donor_pool_base` with the sequence where
     the vector was, and the same filters (:func:`_admit`). Ordered by accession in ``C``, a
@@ -271,6 +272,43 @@ def residue_word_pool_size(session: Session, query: Any, word_length: int) -> tu
     windows = func.greatest(func.length(pool.c.sequence) - (word_length - 1), 0)
     rows, bound = session.query(func.count(), func.coalesce(func.sum(windows), 0)).one()
     return int(rows), int(bound)
+
+
+def reference_pool_query(
+    session: Session, request: _PoolRequest, *, materialise: bool = False
+) -> Any:
+    """Return the accession-only query for the reference pool.
+
+    ``donor_policy`` restricts which proteins may donate annotations. The
+    permissive default is every protein carrying an embedding and a
+    positive annotation in the set: a protein whose rows of the set are all
+    ``NOT`` rows donates nothing, and since the pool cache's epoch 5 it
+    takes no neighbour slot either. A declared set of photo members
+    (``donor_set_id``) keeps the donors it lists.
+
+    The restriction is applied HERE, in the query, rather than by filtering
+    the materialised pool afterwards. Filtering afterwards would mean
+    streaming the whole pool out of the database in order to discard part of
+    it, and the pool is the largest thing this operation touches.
+
+    ``materialise`` joins the admitted donors written once in a temporary
+    table (:func:`_admitted_donors`), not their query.
+    """
+    annotated = _admitted_donors(session, request, materialise=materialise)
+    query, accession = donor_pool_base(
+        session, request.annotation_set_id, request.embedding_config_id, annotated
+    )
+    return _admit(query, accession, request.donor_policy).order_by(*_bank_order(accession))
+
+
+def stored_sparse_pool_query(session: Session, request: _PoolRequest) -> Any:
+    """A configuration stored sparse: ``(accession, sparse_embedding)`` of every admitted donor.
+
+    The dense pool's donors, filters and order (:func:`reference_pool_query`), each with
+    its row's sparse vector where the dense pool reads its dense one (ADR-D72).
+    """
+    query = reference_pool_query(session, request, materialise=True)
+    return query.add_columns(SequenceEmbedding.sparse_embedding)
 
 
 class _ReferenceMixin:
@@ -463,28 +501,8 @@ class _ReferenceMixin:
     def _reference_pool_query(
         self, session: Session, request: _PoolRequest, *, materialise: bool = False
     ) -> Any:
-        """Return the accession-only query for the reference pool.
-
-        ``donor_policy`` restricts which proteins may donate annotations. The
-        permissive default is every protein carrying an embedding and a
-        positive annotation in the set: a protein whose rows of the set are all
-        ``NOT`` rows donates nothing, and since the pool cache's epoch 5 it
-        takes no neighbour slot either. A declared set of photo members
-        (``donor_set_id``) keeps the donors it lists.
-
-        The restriction is applied HERE, in the query, rather than by filtering
-        the materialised pool afterwards. Filtering afterwards would mean
-        streaming the whole pool out of the database in order to discard part of
-        it, and the pool is the largest thing this operation touches.
-
-        ``materialise`` joins the admitted donors written once in a temporary
-        table (:func:`_admitted_donors`), not their query.
-        """
-        annotated = _admitted_donors(session, request, materialise=materialise)
-        query, accession = donor_pool_base(
-            session, request.annotation_set_id, request.embedding_config_id, annotated
-        )
-        return _admit(query, accession, request.donor_policy).order_by(*_bank_order(accession))
+        """Return the accession-only query for the reference pool (:func:`reference_pool_query`)."""
+        return reference_pool_query(session, request, materialise=materialise)
 
     def _stream_reference_pool(
         self,

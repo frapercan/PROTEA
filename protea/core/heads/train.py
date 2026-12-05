@@ -50,6 +50,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import torch
 
+from protea.core.embedding_bank.vector_storage import refuse_sparse_bank
 from protea.core.file_stage import environment, file_sha256, read_record, write_record
 from protea.core.heads import definitions as d
 from protea.core.heads.files import (
@@ -71,13 +72,17 @@ from protea.core.heads.networks import arrays_of, from_arrays, scores
 
 #: The packages whose versions the record names.
 _SOFTWARE = ("torch", "numpy", "pyarrow")
+#: How the refusal of a bank that stores its vectors sparse names this reader (ADR-D72).
+TRAINING_READER = "a supervised head's training (protea.core.heads.train)"
 
 
 def bank_vectors(bank: Path, manifest: dict[str, Any], md5s: Sequence[str]) -> np.ndarray:
     """The bank's vector of each md5, in their order, as float16 rows.
 
     Refused unless the bank's manifest hashes to the sha256 the training set records and
-    is complete, every shard read hashes to its record, and every md5 has a vector.
+    is complete, every shard read hashes to its record, and every md5 has a vector; and
+    refused by name when the bank stores its vectors sparse (ADR-D72), whose shards hold no
+    ``vector`` column.
     """
     named = manifest["embedding"]
     config = str(named["embedding_config_id"])
@@ -87,6 +92,7 @@ def bank_vectors(bank: Path, manifest: dict[str, Any], md5s: Sequence[str]) -> n
             f"{path} is not the bank the training set names ({named['bank']['manifest_sha256']})"
         )
     record = read_record(path)
+    refuse_sparse_bank(record, TRAINING_READER, HeadInputsRefused)
     if record.get("status") != "complete" or int(record["dim"]) != int(named["bank"]["dim"]):
         raise HeadInputsRefused(f"the bank {path.name} is not complete at {named['bank']['dim']}")
     wanted = pa.array(sorted(set(md5s)), pa.string())

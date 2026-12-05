@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -153,6 +154,11 @@ class _FakeSession:
     def connection(self) -> _FakeConnection:
         return _FakeConnection(self._raw)
 
+    def execute(self, _statement: object) -> object:
+        """The configuration's storage, which the reader checks first (ADR-D72): none is held
+        here, so none is stored sparse."""
+        return SimpleNamespace(one_or_none=lambda: None)
+
 
 def _halfvec_text(values: list[float]) -> str:
     """Bracketed comma list, the wire shape pgvector emits for a halfvec."""
@@ -171,12 +177,9 @@ def test_load_concat_drops_protein_missing_a_plm() -> None:
     # First config returns nothing for Q1 -> the protein is dropped entirely.
     rows_per_call = [[]] + [[("Q1", _halfvec_text([0.1] * 768))]] * (len(PLM_CONCAT_ORDER) - 1)
 
-    class _Empty:
+    class _Empty(_FakeSession):
         def __init__(self) -> None:
             self._raw = _FakeRawConn(rows_per_call)
-
-        def connection(self) -> _FakeConnection:
-            return _FakeConnection(self._raw)
 
     out_feats, out_valid = load_concat_features(_Empty(), ["Q1"])
     assert out_valid == []

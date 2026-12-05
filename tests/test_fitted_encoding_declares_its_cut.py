@@ -188,6 +188,7 @@ class TestTheProvenanceFieldsSurvive:
             display_name = "JEPA reader"
             family = "ankh"
             kind = "learned"
+            vector_storage = "dense"
             derived_from_embedding_config_id = uuid.uuid4()
             trained_on_annotation_set_id = uuid.uuid4()
 

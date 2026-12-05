@@ -25,10 +25,14 @@ from typing import Any
 # closes the general case by reading the operations themselves.
 from protea.core._evaluation_leakage import FITTED_BACKENDS
 from protea.infrastructure.orm.models.embedding.embedding_config import (
+    DENSE_STORAGE,
+    SPARSE_STORAGE,
+    SPARSE_STORAGE_BACKENDS,
     VALID_BACKENDS,
     VALID_KINDS,
     VALID_LAYER_AGG,
     VALID_POOLING,
+    VALID_VECTOR_STORAGE,
 )
 
 
@@ -54,6 +58,27 @@ def _validate_model_fields(body: dict[str, Any], errors: list[str]) -> None:
 
     if body.get("pooling") not in VALID_POOLING:
         errors.append(f"pooling must be one of {sorted(VALID_POOLING)}")
+
+
+def _validate_vector_storage(body: dict[str, Any], errors: list[str]) -> None:
+    """Validate ``vector_storage``: the column the producer's rows are in (ADR-D72).
+
+    Omitted, it is ``dense``, which every configuration stated before the sparse column was.
+    A backend whose banks are written sparse (``SPARSE_STORAGE_BACKENDS``) must state
+    ``sparse``, and any other must not, so the declaration and the producer cannot disagree.
+    """
+    storage = body.get("vector_storage", DENSE_STORAGE)
+    if storage not in VALID_VECTOR_STORAGE:
+        errors.append(f"vector_storage must be one of {sorted(VALID_VECTOR_STORAGE)}")
+        return
+    wanted = (
+        SPARSE_STORAGE if body.get("model_backend") in SPARSE_STORAGE_BACKENDS else DENSE_STORAGE
+    )
+    if storage != wanted:
+        errors.append(
+            f"vector_storage must be {wanted!r} for model_backend {body.get('model_backend')!r}: "
+            "the producer writes its vectors there"
+        )
 
 
 def _validate_boolean_flags(body: dict[str, Any], errors: list[str]) -> None:
@@ -196,6 +221,7 @@ def _canonicalise_config(body: dict[str, Any]) -> dict[str, Any]:
         "display_name": body.get("display_name", None),
         "family": body.get("family", None),
         "kind": body.get("kind", "pretrained"),
+        "vector_storage": body.get("vector_storage", DENSE_STORAGE),
         "derived_from_embedding_config_id": body.get("derived_from_embedding_config_id"),
         "trained_on_annotation_set_id": body.get("trained_on_annotation_set_id"),
     }
@@ -217,6 +243,7 @@ def validate_embedding_config_body(body: dict[str, Any]) -> dict[str, Any]:
 
     errors: list[str] = []
     _validate_model_fields(body, errors)
+    _validate_vector_storage(body, errors)
     _validate_boolean_flags(body, errors)
     _validate_chunking_sizes(body, errors)
     _validate_embedding_scale(body, errors)

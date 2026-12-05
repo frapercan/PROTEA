@@ -24,6 +24,7 @@ from protea.api.cache import cached
 from protea.api.deps import get_amqp_url, get_session_factory
 from protea.api.routers.query_sets import _parse_fasta, _upsert_sequences
 from protea.core import queues
+from protea.core.vector_storage import is_sparse
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.reranker_model import (
@@ -88,7 +89,7 @@ def _pinned_embedding_config(session: Session) -> EmbeddingConfig | None:
     except ValueError:
         return None
     config = session.get(EmbeddingConfig, config_id)
-    if config is None:
+    if config is None or is_sparse(config):
         return None
     return config if _config_has_embeddings(session, config.id) else None
 
@@ -108,11 +109,15 @@ def _best_embedding_config(session: Session) -> EmbeddingConfig | None:
     pinned = _pinned_embedding_config(session)
     if pinned is not None:
         return pinned
-    configs = (
-        session.query(EmbeddingConfig)
+    # A configuration stored sparse is a producer's bank: no model embeds a new query with it,
+    # and its vectors are not in the dense column the quick path reads (ADR-D72).
+    configs = [
+        config
+        for config in session.query(EmbeddingConfig)
         .order_by(EmbeddingConfig.param_count.asc().nulls_last())
         .all()
-    )
+        if not is_sparse(config)
+    ]
     if not configs:
         return None
     for config in configs:

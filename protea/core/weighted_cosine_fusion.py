@@ -69,6 +69,7 @@ from protea.core.embedding_bank.build import (
     write_bank_manifest,
     write_shard,
 )
+from protea.core.embedding_bank.vector_storage import refuse_sparse_bank
 from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.file_stage import file_sha256, read_record, write_record
 
@@ -114,6 +115,8 @@ PART_KEYS = (
 )
 #: How far the shares' sum may be from one.
 SHARE_TOLERANCE = 1e-9
+#: How the refusal of a part whose bank stores its vectors sparse names this reader (ADR-D72).
+FUSION_READER = "the weighted cosine fusion (protea.core.weighted_cosine_fusion)"
 _SOFTWARE = ("numpy", "pyarrow")
 _EXAMPLES = 5
 
@@ -281,7 +284,8 @@ def part_manifests(run: FusionRun) -> list[dict[str, Any]]:
     the sha256 the run names, be complete and its configuration's, cover the same photos and
     population, and hold every shard ``shards.json`` lists with its rows; every one of those
     shard files must be there and hash as the manifest recorded. A part whose backend is a
-    fitted one is refused: the leakage guard could not see it.
+    fitted one is refused: the leakage guard could not see it. So is a part whose bank stores
+    its vectors sparse (ADR-D72): its shards hold no ``vector`` column to join.
     """
     # Imported here: the guard imports the configuration table, which imports this module.
     from protea.core._evaluation_leakage import FITTED_BACKENDS
@@ -310,6 +314,7 @@ def part_manifests(run: FusionRun) -> list[dict[str, Any]]:
             raise FusionRefused(
                 f"{path.name} is not the complete bank of {part.embedding_config_id}"
             )
+        refuse_sparse_bank(manifest, FUSION_READER, FusionRefused)
         if manifest.get("sequences_parquet_sha256") != prepare["sequences_parquet_sha256"]:
             raise FusionRefused(f"{path.name} covers another population than this bank folder's")
         if _photos(manifest.get("photos") or []) != _photos(prepare["photos"]):

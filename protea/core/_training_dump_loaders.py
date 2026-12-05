@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from protea.core.annotation_intern import intern_string
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.domain.aspect import ASPECT_CODES as _ASPECTS
+from protea.core.vector_storage import refuse_sparse_configuration
 
 
 def _count_embeddings_with_dim(conn: Connection, emb_config_id: uuid.UUID) -> tuple[int, int]:
@@ -43,8 +44,11 @@ def _count_embeddings_with_dim(conn: Connection, emb_config_id: uuid.UUID) -> tu
     ``embedding_dim`` falls back to 960 when the lookup probe finds no
     row for the config (e.g. on an empty fixture); callers can rely on
     a sane default rather than ``None`` propagating through the
-    pre-allocation step.
+    pre-allocation step. A configuration stored sparse is refused before any row is read.
     """
+    refuse_sparse_configuration(
+        conn, emb_config_id, "the research dataset dumps (export_research_dataset, export_minijobs)"
+    )
     count_row = conn.execute(
         text(
             "SELECT COUNT(*), "

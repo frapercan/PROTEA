@@ -31,6 +31,7 @@ protea/core/cut_photo/rows.py
 protea/core/cut_photo/sequences.py
 protea/core/embedding_bank/__init__.py
 protea/core/embedding_bank/build.py
+protea/core/embedding_bank/vector_storage.py
 protea/core/embedding_identity.py
 protea/core/evidence_codes.py
 protea/core/file_stage.py

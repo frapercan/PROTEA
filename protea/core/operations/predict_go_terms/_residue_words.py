@@ -8,7 +8,9 @@ the statistics' population words (in their column order, by their frequency defi
 ``protea_method.fused_cosine.StandardisedSparseCosine`` ranks every donor by the exact cosine of
 the standardised rows.
 
-THE SAME SEARCH AS THE DENSE PATH'S, everywhere but the vectors:
+THE SAME SEARCH AS THE DENSE PATH'S, everywhere but the vectors, through the exact cosine path
+a configuration stored sparse takes too (:mod:`._exact_cosine`); this module is the words' source
+of rows:
 
 - the donors are the ones the dense pool admits (the annotation set's donors through the donor
   policy, its donor set, its reviewed-only and admitted-by-release filters,
@@ -50,44 +52,34 @@ path's starts once its pool and its query vectors are loaded; the counting is ti
 the batch's ``predict_go_terms_batch.residue_words`` event, with the queries counted and those
 without any population word.
 
-PROTEA-METHOD'S EXACT SEARCH IS IMPORTED BY A WORDS RUN, NOT AT IMPORT (:func:`exact_search`).
-The batch and the coordinator import this module, so a worker whose protea-method predates the
-exact searches (``PROTEA_METHOD_NEEDED``) still imports the operation catalog and runs every
-other configuration, and refuses a words run, before its set exists, naming the revision it
-needs.
+PROTEA-METHOD'S EXACT SEARCH IS IMPORTED BY A WORDS RUN, NOT AT IMPORT (:func:`exact_search`,
+:func:`._exact_cosine.exact_search`). The batch and the coordinator import this module, so a
+worker whose protea-method predates the exact searches (``PROTEA_METHOD_NEEDED``) still imports
+the operation catalog and runs every other configuration, and refuses a words run, before its
+set exists, naming the revision it needs.
 """
 
 from __future__ import annotations
 
-import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-import numpy as np
 from sqlalchemy.orm import Session
 
-from protea.core.alignment_cache import SessionAlignmentCache
 from protea.core.contracts.operation import EmitFn
-from protea.core.operations._neighbourhood_record import neighbourhood_rows
-from protea.core.operations._predict_go_terms_adapter import (
-    AdapterInputs,
-    _build_pair_features_from_neighbors,
-    _build_predict_config,
-)
-from protea.core.operations.predict_go_terms._common import (
-    _REF_CACHE,
-    _UnifiedPredictContext,
+from protea.core.operations.predict_go_terms import _exact_cosine as _exact
+from protea.core.operations.predict_go_terms._common import _REF_CACHE
+from protea.core.operations.predict_go_terms._exact_cosine import (
+    PROTEA_METHOD_NEEDED,
+    SEARCH_WORKERS,
+    BatchKeys,
+    ExactSearch,
 )
 from protea.core.operations.predict_go_terms._missing_query_vectors import (
     report_queries_without_vector,
 )
 from protea.core.operations.predict_go_terms._photo_sequences import photo_of, photo_sequences
-from protea.core.operations.predict_go_terms._self_exclusion import (
-    exclusion_view,
-    needs_sequence_keys,
-)
-from protea.core.operations.predict_go_terms._sequence_identity import load_sequence_identities
 from protea.core.residue_word_statistics import COUNTING_RESIDUES, WordStatisticsRefused
 from protea.core.standardised_residue_words import (
     BACKEND,
@@ -112,6 +104,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PROTEA_METHOD_NEEDED",
     "RECEIPT_KEY",
+    "SEARCH_WORKERS",
     "ExactSearch",
     "WordsSearch",
     "description_sentence",
@@ -125,16 +118,6 @@ __all__ = [
 
 #: The receipt's block of a words run: what the set's record names its words by.
 RECEIPT_KEY = "standardised_residue_words"
-#: The protea-method revision that brought the exact sparse and fused cosine searches
-#: (protea-method #73), the first the words run with; ``pyproject.toml`` pins it or a later one.
-PROTEA_METHOD_NEEDED = "4d47a66e"
-#: How many reference blocks the search runs at a time, in protea-method's default blocks
-#: (``Blocking``, built at the search). The answer is the same for any value. A module constant:
-#: the platform's tuning has no setting for a unified search's workers (``aspect_knn_workers``
-#: is the aspect-separated search's threads, one per aspect). Measured at the photo of cut 211
-#: (2,100 queries against its 1,331,813 member sequences): 52 seconds and 1.6 GB above the rows
-#: with four workers, 96 seconds and 0.7 GB with one.
-SEARCH_WORKERS = 4
 #: The words read by this process, by declaration sha256; a photo's statistics are about 100 MB.
 _WORDS: dict[str, ResidueWords] = {}
 _WORDS_KEPT = 2
@@ -146,15 +129,18 @@ class WordsSearch(NamedTuple):
     words: ResidueWords
     photo_id: uuid.UUID
 
+    def receipt_block(self) -> dict[str, Any]:
+        """The receipt's block naming the words the run searched with."""
+        return {RECEIPT_KEY: self.words.receipt()}
 
-class ExactSearch(NamedTuple):
-    """protea-method's exact search over the words, and the steps that read its lists."""
-
-    fused_unified_knn: Any
-    blocking: Any
-    standardised_sparse_cosine: Any
-    build_row_context: Any
-    accumulate_votes: Any
+    def description_sentence(self) -> str:
+        """The words and their statistics, as the set's description says them."""
+        return (
+            f" Searched by the exact cosine of the standardised words of "
+            f"{self.words.statistics.word_length} residues, statistics "
+            f"{self.words.statistics_sha256} of the photo of cut "
+            f"{self.words.declaration['cut_release']}."
+        )
 
 
 def exact_search() -> ExactSearch:
@@ -163,20 +149,7 @@ def exact_search() -> ExactSearch:
     :raises RuntimeError: when the installed protea-method predates them, naming the revision
         the words need.
     """
-    try:
-        from protea_method._knn_step import fused_unified_knn
-        from protea_method.fused_cosine import Blocking, StandardisedSparseCosine
-        from protea_method.pipeline import _accumulate_votes, _build_row_context
-    except ImportError as missing:
-        raise RuntimeError(
-            f"the standardised residue words need protea-method {PROTEA_METHOD_NEEDED} or later "
-            "(protea_method.fused_cosine and protea_method._knn_step.fused_unified_knn), and "
-            f"this worker's protea-method lacks them ({missing}): install the revision "
-            "pyproject.toml pins and restart the workers"
-        ) from missing
-    return ExactSearch(
-        fused_unified_knn, Blocking, StandardisedSparseCosine, _build_row_context, _accumulate_votes
-    )
+    return _exact.exact_search("the standardised residue words")
 
 
 def _store() -> Any:
@@ -205,29 +178,20 @@ def _words_of(name: str) -> ResidueWords:
     return _WORDS[digest]
 
 
-def _refuse_what_the_words_cannot_run(p: Any) -> None:
-    """Refuse the payload's options a search of the words does not run."""
-    refused = {
-        "aspect_separated_knn": (
-            bool(p.aspect_separated_knn),
-            "the words are one search over the whole pool; set aspect_separated_knn to false",
-        ),
-        "metric": (p.metric != "cosine", "the words are ranked by their exact cosine"),
-        "search_backend": (p.search_backend != "numpy", "the words are searched exactly"),
-        "embedding_transform": (
-            getattr(p, "embedding_transform", None) is not None,
-            "the words are standardised by their own statistics, not mapped into a space",
-        ),
-        "compute_v6_features": (
-            bool(p.compute_v6_features),
-            "the v6 features read the configuration's vectors, and the words store none",
-        ),
-    }
-    for field, (wrong, why) in refused.items():
-        if wrong:
-            raise ValueError(
-                f"{field}={getattr(p, field)!r} cannot run with a configuration of {BACKEND}: {why}"
-            )
+#: Why a words run refuses each option an exact search does not run.
+_WHY_NOT = {
+    "aspect_separated_knn": (
+        "the words are one search over the whole pool; set aspect_separated_knn to false"
+    ),
+    "metric": "the words are ranked by their exact cosine",
+    "search_backend": "the words are searched exactly",
+    "embedding_transform": (
+        "the words are standardised by their own statistics, not mapped into a space"
+    ),
+    "compute_v6_features": (
+        "the v6 features read the configuration's vectors, and the words store none"
+    ),
+}
 
 
 def residue_words_search(
@@ -243,7 +207,7 @@ def residue_words_search(
     if config is None or not is_residue_words(config):
         return None
     exact_search()
-    _refuse_what_the_words_cannot_run(p)
+    _exact.refuse_what_an_exact_search_cannot_run(p, BACKEND, _WHY_NOT)
     photo_id = photo_of(session, p.annotation_set_id)
     if photo_id is None:
         raise ValueError(
@@ -265,19 +229,12 @@ def residue_words_search(
 
 def receipt_block(search: WordsSearch | None) -> dict[str, Any]:
     """The receipt's block naming the words a run searched with, empty for any other run."""
-    return {} if search is None else {RECEIPT_KEY: search.words.receipt()}
+    return _exact.receipt_block(search)
 
 
 def description_sentence(search: WordsSearch | None) -> str:
     """The words and their statistics, as the set's description says them."""
-    if search is None:
-        return ""
-    words = search.words
-    return (
-        f" Searched by the exact cosine of the standardised words of "
-        f"{words.statistics.word_length} residues, statistics {words.statistics_sha256} of the "
-        f"photo of cut {words.declaration['cut_release']}."
-    )
+    return _exact.description_sentence(search)
 
 
 def with_what_the_search_reads(
@@ -316,8 +273,8 @@ def _query_sequences(session: Session, ctx: Any, search: WordsSearch) -> dict[st
 
 
 def _counted_pool(
-    session: Session, request: Any, search: WordsSearch, emit: EmitFn
-) -> dict[str, Any]:
+    session: Session, request: Any, search: WordsSearch
+) -> tuple[list[str], Any, dict[str, Any]]:
     """The pool's accessions and their rows of frequencies, counted from the streamed sequences."""
     from protea.config.tuning import get_tuning
     from protea.core.operations.predict_go_terms._batch_op_reference import (
@@ -325,7 +282,6 @@ def _counted_pool(
         residue_word_pool_size,
     )
 
-    started = time.perf_counter()
     query = residue_word_pool_query(session, request, search.photo_id)
     rows, bound = residue_word_pool_size(session, query, search.words.statistics.word_length)
     counted = FrequencyRows(search.words.statistics, rows, bound)
@@ -340,71 +296,7 @@ def _counted_pool(
             counted.add(pending)
             pending, residues = [], 0
     counted.add(pending)
-    matrix = counted.matrix()
-    fields = {
-        "references": rows,
-        "entries": int(matrix.nnz),
-        "megabytes": round((matrix.data.nbytes + matrix.indices.nbytes) / 2**20),
-        "seconds": round(time.perf_counter() - started, 1),
-        "statistics_sha256": search.words.statistics_sha256,
-    }
-    emit("predict_go_terms_batch.residue_words_pool", None, fields, "info")
-    return {"accessions": accessions, "rows": matrix}
-
-
-def _pool(
-    session: Session, ctx: Any, search: WordsSearch, emit: EmitFn
-) -> tuple[dict[str, Any], bool]:
-    """The pool of this process, counted on its first use and kept as a dense pool is.
-
-    Keyed by the tag, the configuration, the annotation set and the donor policy, so a dense
-    pool's key, which starts with the configuration, never names it. Returned with whether
-    this call counted it.
-    """
-    from protea.config.tuning import get_tuning
-    from protea.core.operations.predict_go_terms._batch_op_reference import _request_for
-
-    request = _request_for(session, ctx)
-    key: tuple[Any, ...] = (
-        BACKEND,
-        ctx.embedding_config_id,
-        ctx.annotation_set_id,
-        request.discriminator,
-    )
-    counted = key not in _REF_CACHE
-    if counted:
-        while _REF_CACHE and len(_REF_CACHE) >= get_tuning().worker.ref_cache_max:
-            del _REF_CACHE[next(iter(_REF_CACHE))]
-        _REF_CACHE[key] = _counted_pool(session, request, search, emit)
-    return _REF_CACHE[key], counted
-
-
-def _neighbours(
-    ctx: Any, search: WordsSearch, queries: tuple[list[str], Any], pool: dict[str, Any], keys: Any
-) -> dict[str, list[list[tuple[str, float]]]]:
-    """Every query's neighbours by the exact standardised cosine, through the method's exclusion."""
-    accessions, rows = queries
-    statistics = search.words.statistics
-    method = exact_search()
-    cfg = _build_predict_config(
-        ctx.p,
-        use_cos=True,
-        aspect_separated=False,
-        prediction_set_id=ctx.prediction_set_id,
-        sequence_keys=keys,
-    )
-    component = method.standardised_sparse_cosine(
-        rows, pool["rows"], statistics.mean, statistics.standard_deviation
-    )
-    neighbours, _ = method.fused_unified_knn(
-        query_accessions=accessions,
-        components=[(1.0, component)],
-        reference_accessions=pool["accessions"],
-        annotations={},
-        cfg=cfg,
-        blocking=method.blocking(workers=SEARCH_WORKERS),
-    )
-    return neighbours
+    return accessions, counted.matrix(), {"statistics_sha256": search.words.statistics_sha256}
 
 
 def _batch_queries(
@@ -420,18 +312,28 @@ def _batch_queries(
     return accessions, frequency_rows(sequences, search.words.statistics)
 
 
-def _emit_counted(
-    emit: EmitFn, queries: tuple[list[str], Any], pool_counted: bool, seconds: float
-) -> None:
-    """The batch's counting: its queries, those without any population word, and its time."""
-    accessions, rows = queries
-    fields = {
-        "queries": len(accessions),
-        "queries_without_population_words": int(np.count_nonzero(np.diff(rows.indptr) == 0)),
-        "pool_counted": pool_counted,
-        "counting_seconds": round(seconds, 3),
-    }
-    emit("predict_go_terms_batch.residue_words", None, fields, "info")
+class _WordsSource:
+    """The words as an exact run's source: rows counted from the sequences, standardised."""
+
+    tag = BACKEND
+    pool_event = "predict_go_terms_batch.residue_words_pool"
+    batch_event = "predict_go_terms_batch.residue_words"
+    batch_keys = BatchKeys("queries_without_population_words", "pool_counted", "counting_seconds")
+
+    def __init__(self, search: WordsSearch) -> None:
+        self.search = search
+
+    def pool(self, session: Session, request: Any) -> tuple[list[str], Any, dict[str, Any]]:
+        return _counted_pool(session, request, self.search)
+
+    def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
+        return _batch_queries(session, ctx, self.search, emit)
+
+    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
+        statistics = self.search.words.statistics
+        return method.standardised_sparse_cosine(
+            queries, pool, statistics.mean, statistics.standard_deviation
+        )
 
 
 def run_residue_words_path(
@@ -440,135 +342,12 @@ def run_residue_words_path(
     """One batch of a words run: its neighbours, their votes, pair features and record.
 
     Returned with the moment its search began, once the pool and the queries are counted (the
-    module's clock). None for the result, as the dense path returns, when no query of the
+    exact path's clock). None for the result, as the dense path returns, when no query of the
     batch has a sequence or the pool holds no donor.
     """
-    from protea.core.operations.predict_go_terms._batch_op import _KnnResult, _QueryBatch
-
     search = residue_words_search(
         session, ctx.p, session.get(EmbeddingConfig, ctx.embedding_config_id)
     )
     if search is None:
         raise ValueError(f"configuration {ctx.embedding_config_id} is not one of {BACKEND}")
-    counting = time.perf_counter()
-    pool, pool_counted = _pool(session, ctx, search, emit)
-    accessions, rows = _batch_queries(session, ctx, search, emit)
-    started = time.perf_counter()
-    _emit_counted(emit, (accessions, rows), pool_counted, started - counting)
-    if not accessions:
-        return None, started
-    if not pool["accessions"]:
-        emit("predict_go_terms_batch.no_references", None, {}, "warning")
-        return None, started
-    # The by-sequence exclusion reads the whole pool's identities before the search, as the
-    # dense path's does; exclusion_view refuses when they are missing.
-    keys = None
-    if needs_sequence_keys(ctx.p):
-        keys = load_sequence_identities(
-            session, set(accessions) | set(pool["accessions"]), ctx.p.annotation_set_id
-        )
-        exclusion_view(ctx.p, keys)
-    neighbours = _neighbours(ctx, search, (accessions, rows), pool, keys)
-    predictions, neighbourhoods = _votes(op, session, ctx, (accessions, pool), neighbours, keys)
-    found = _KnnResult(
-        prediction_dicts=predictions,
-        v6_ctx=None,
-        query_batch=_QueryBatch(valid_accessions=accessions, query_embeddings=np.empty((0,))),
-        neighbourhoods=neighbourhoods,
-    )
-    return found, started
-
-
-def _adapter_inputs(
-    op: PredictGOTermsBatchOperation,
-    session: Session,
-    ctx: Any,
-    searched: tuple[list[str], dict[str, Any]],
-    donors: set[str],
-    identities: dict[str, str] | None,
-) -> AdapterInputs:
-    """What the votes and the pair features read: the donors' annotations, sequences and taxa.
-
-    Loaded as the dense path's unified search loads them (``_unified_path``), for the donors
-    the lists hold.
-    """
-    accessions, pool = searched
-    p = ctx.p
-    annotations = op._load_annotations_for(
-        session, ctx.annotation_set_id, donors, donor_policy=getattr(p, "donor_policy", None)
-    )
-    go_id_map, go_aspect_map = op._load_go_term_metadata(session, annotations)
-    unified = _UnifiedPredictContext(
-        p=p,
-        annotation_set_id=ctx.annotation_set_id,
-        prediction_set_id=ctx.prediction_set_id,
-        valid_accessions=accessions,
-        query_embeddings=np.empty((0,)),
-        ref_data=pool,
-    )
-    ref_sequences, query_sequences, ref_taxa, query_taxa = op._unified_load_pair_inputs(
-        session, unified, donors
-    )
-    return AdapterInputs(
-        p=p,
-        valid_accessions=accessions,
-        query_embeddings=np.empty((0,)),
-        ref_data=pool,
-        annotations=annotations,
-        go_id_map=go_id_map,
-        go_aspect_map=go_aspect_map,
-        prediction_set_id=ctx.prediction_set_id,
-        ref_sequences=ref_sequences,
-        query_sequences=query_sequences,
-        ref_tax_ids=ref_taxa,
-        query_tax_ids=query_taxa,
-        alignment_cache=SessionAlignmentCache(session),
-        ref_sequence_identities=identities,
-    )
-
-
-def _votes(
-    op: PredictGOTermsBatchOperation,
-    session: Session,
-    ctx: Any,
-    searched: tuple[list[str], dict[str, Any]],
-    neighbours: dict[str, list[list[tuple[str, float]]]],
-    keys: dict[str, str] | None,
-) -> tuple[list[dict[str, Any]], tuple[dict[str, Any], ...]]:
-    """The candidates the neighbours vote for, with their pair features, and the record of the lists.
-
-    The steps ``pipeline.predict`` runs after its search, on the lists this search found: the
-    rows' context, with the sequence identities of the queries and the donors (the whole pool's
-    under the by-sequence exclusion, read before the search), then the votes.
-    """
-    accessions = searched[0]
-    donors = {ref for hits in neighbours[""] for ref, _ in hits}
-    identities = (
-        keys
-        if keys is not None
-        else load_sequence_identities(session, set(accessions) | donors, ctx.p.annotation_set_id)
-    )
-    inputs = _adapter_inputs(op, session, ctx, searched, donors, identities)
-    method = exact_search()
-    cfg = _build_predict_config(
-        ctx.p,
-        use_cos=True,
-        aspect_separated=False,
-        prediction_set_id=ctx.prediction_set_id,
-        sequence_keys=identities,
-    )
-    row_context = method.build_row_context(
-        cfg=cfg,
-        annotations=inputs.annotations,
-        go_id_map=inputs.go_id_map,
-        go_aspect_map=inputs.go_aspect_map,
-        pair_features=_build_pair_features_from_neighbors(inputs, neighbours[""]),
-    )
-    predictions = method.accumulate_votes(
-        query_accessions=accessions,
-        neighbors_by_aspect=neighbours,
-        annotations=inputs.annotations,
-        ctx=row_context,
-        aspect_separated=False,
-    )
-    return predictions, neighbourhood_rows(accessions, neighbours, identities)
+    return _exact.run_exact_cosine_path(op, session, ctx, emit, _WordsSource(search), _REF_CACHE)
