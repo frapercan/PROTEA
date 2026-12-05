@@ -10,7 +10,7 @@ against a direct count. A predict run with the words' configuration must return,
 query, the neighbours and the distances a dense float64 computation of the standardised cosine
 gives, with the same self exclusion and the same k; and every refusal is checked before a
 prediction set exists: statistics missing from the store or not hashing to their name, a cut
-whose photo is not the statistics', an aspect-separated run and a set no photo loaded.
+whose photo is not the statistics' and a set no photo loaded.
 """
 
 from __future__ import annotations
@@ -727,7 +727,6 @@ def test_a_predict_run_is_refused_before_its_set_exists(
     pg: Session, isolated: LocalFsArtifactStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scene = _scene(pg, tmp_path)
-    _refused(pg, _payload(pg, scene, aspect_separated_knn=True), "aspect_separated_knn=True")
     _refused(pg, _payload(pg, scene, metric="l2"), "ranked by their exact cosine")
 
     later = make_photo(pg, [member(a, "ts", residues=s) for a, s in MEMBERS.items()], cut=227)

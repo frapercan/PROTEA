@@ -92,6 +92,9 @@ from protea.core.operations.predict_go_terms import (
     _aspect_helpers as _aspect,
 )
 from protea.core.operations.predict_go_terms import (
+    _fused_cosine as _fused,
+)
+from protea.core.operations.predict_go_terms import (
     _post_knn_pipeline as _post_knn,
 )
 from protea.core.operations.predict_go_terms import (
@@ -385,14 +388,18 @@ class PredictGOTermsBatchOperation(
 
         A configuration of the standardised residue words searches the sequences by their
         exact cosine (:mod:`._residue_words`), and one stored sparse its stored vectors
-        (:mod:`._stored_sparse`, ADR-D72); neither has a pool of dense vectors, and each search
-        begins once its pool and its queries are read, as any other's begins once its pool and
-        its queries' vectors are loaded before the KNN path runs. None for the neighbours
-        when no query can be searched or the pool is empty.
+        (:mod:`._stored_sparse`, ADR-D72), and a fused exact cosine adds its components'
+        exact cosines by weight (:mod:`._fused_cosine`, ADR-D73); none searches one pool of
+        dense vectors, and each search begins once its pool and its queries are read, as any
+        other's begins once its pool and its queries' vectors are loaded before the KNN path
+        runs. None for the neighbours when no query can be searched or the pool is empty.
         """
         config = session.get(EmbeddingConfig, ctx.embedding_config_id)
         if _words.is_residue_words(config):
             knn_result, started = _words.run_residue_words_path(self, session, ctx, emit)
+            return None, knn_result, started
+        if _fused.is_fused(config):
+            knn_result, started = _fused.run_fused_path(self, session, ctx, emit)
             return None, knn_result, started
         if is_sparse(config):
             knn_result, started = _stored_sparse.run_stored_sparse_path(self, session, ctx, emit)

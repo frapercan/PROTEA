@@ -432,6 +432,14 @@ Module-level chunk and batch sizes used inside operations.
      - Write a reference pool built on a cache miss to ``PROTEA_REF_CACHE_DIR``. Off,
        the pool is built in the worker's memory and nothing is written, for a pool
        only one run reads; a cache already on disk is still read. Execution only.
+   * - ``batch_worker_memory_gigabytes``
+     - 44.0
+     - The memory a predict batch worker may hold (its unit's cap), in GB.
+   * - ``exact_pool_memory_share``
+     - 0.8
+     - The share of ``batch_worker_memory_gigabytes`` a fused exact cosine's estimated
+       pools may take (twice over when aspect-separated); above it the coordinator
+       refuses the run before its set exists.
 
 HTTP retry policy and per-source timeouts (UniProt, GOA, QuickGO,
 ontology) live inside the respective pydantic payloads

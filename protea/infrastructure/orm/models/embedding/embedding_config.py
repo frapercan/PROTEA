@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from protea.core import (
+    fused_exact_cosine,
     lexicon_theme_mass,
     own_encoder,
     residue_word_fingerprint,
@@ -68,6 +69,9 @@ STANDARDISED_RESIDUE_WORDS_BACKEND = standardised_residue_words.BACKEND
 #: The tag of the lexicon theme mass's configurations, spelt where its bank is written
 #: (``protea.core.lexicon_theme_mass``, which never imports this module).
 LEXICON_THEME_MASS_BACKEND = lexicon_theme_mass.BACKEND
+#: The tag of the fused exact cosine's configurations, spelt where their declaration is
+#: (``protea.core.fused_exact_cosine``, which never imports this module).
+FUSED_EXACT_COSINE_BACKEND = fused_exact_cosine.BACKEND
 
 #: ``vector_storage``: which column of ``sequence_embedding`` holds a configuration's vectors
 #: (ADR-D72). ``dense``, every configuration before the sparse column and every protein
@@ -150,6 +154,13 @@ VALID_BACKENDS: frozenset[str] = frozenset(
         # per lexicon (``lexicon-theme-mass/<sha256 of the declaration>``). It fits nothing:
         # the lexicon was trained on sequences alone.
         LEXICON_THEME_MASS_BACKEND,
+        # the fused exact cosine (protea.core.fused_exact_cosine, ADR-D73): the weighted sum of
+        # its components' exact cosines (dense configurations, configurations stored sparse,
+        # the standardised residue words of the run's photo); no stored vector. One
+        # configuration per declaration (``fused-exact-cosine/<sha256 of the declaration>``).
+        # Nothing inside it is fitted; weights picked by F on fitting windows are declared
+        # with the last release they read, which the leakage guard holds it to.
+        FUSED_EXACT_COSINE_BACKEND,
     }
 )
 

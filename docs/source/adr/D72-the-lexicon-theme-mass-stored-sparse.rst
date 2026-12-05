@@ -111,9 +111,10 @@ Decision
    ADR-D71's. A vector with no entry is a zero vector, at distance 1 from every protein;
    each batch counts its queries with one (``queries_with_an_empty_vector`` in its
    ``predict_go_terms_batch.stored_sparse`` event). A run of a sparse configuration
-   refuses, before its set exists and by name, what an exact search does not run:
-   aspect-separated retrieval, a metric other than cosine, a ``faiss`` search, a
-   declared search space and the v6 features.
+   refuses, before its set exists and by name, what an exact search does not run: a
+   metric other than cosine, a ``faiss`` search, a declared search space and the v6
+   features. Aspect-separated retrieval, refused as first written, runs since ADR-D73
+   (decision 9): one exact search per aspect, among the donors that hold a term of it.
 
 7. **Every other reader of the dense column refuses a sparse configuration by name**,
    before it reads a row (:mod:`protea.core.vector_storage`): the embedding space
