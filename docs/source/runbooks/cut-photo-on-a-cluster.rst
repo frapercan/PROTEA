@@ -570,6 +570,59 @@ search with protea-method ``f29816af`` or later, as the standardised residue wor
    configuration by name, and the readers of a bank's ``vector`` column on disk (the
    weighted cosine fusion's parts, a supervised head's training) refuse the bank.
 
+The fused exact cosine
+----------------------
+
+The fused exact cosine (``protea.core.fused_exact_cosine``, backend ``fused-exact-cosine``,
+ADR-D73) stores no vector: a run ranks every donor by the weighted sum of its components'
+exact cosines, ``sum_i w_i * cosine_i``, in one pass of protea-method's
+``fused_cosine.fused_unified_knn``, and votes with ``pipeline.predict_from_neighbours``. Its
+components are configurations already in the store (``dense`` ones, such as Ankh base, and
+``stored-sparse`` ones, such as the lexicon theme mass) and the standardised residue words,
+named by their kind and resolved to the words configuration of the run's photo. It runs on
+the batch worker, as the words and the theme mass do, with protea-method ``f29816af`` or
+later.
+
+1. **The declaration**: the components and their weights, positive, finite and summing
+   to one within 1e-9 (they are never rescaled)::
+
+     python -m protea.core.fused_exact_cosine \
+       --component dense=0.5@ANKH_BASE_CONFIG_ID \
+       --component standardised-residue-words=0.3 \
+       --component stored-sparse=0.2@THEME_MASS_CONFIG_ID \
+       [--pick-record-sha256 SHA256 --last-release-read RELEASE]
+
+   It writes ``fused-exact-cosine/<sha256>/declaration.json`` into the artifact store and
+   prints the body of ``POST /embeddings/configs`` (``model_name``
+   ``fused-exact-cosine/<sha256>``, kind ``pretrained``). Weights picked by F on the
+   fitting windows name the pick's record and the last release whose labels it read; the
+   leakage guard then holds the configuration as fitted on that release (picked through
+   211: scored on 211->227, refused on 194->211). Weights declared by hand name no pick.
+2. **Before a run**: every window's photo needs its words configuration (the words
+   section above), and every stored component must cover every donor of the pool, the
+   first dense component's: the coordinator counts the donors a component has no row for
+   and refuses the run, naming how many and the first, before the prediction set exists.
+   Load the missing rows (a bank's missing shards, ``compute_embeddings``) and submit
+   again.
+3. **Search**: ``predict_go_terms`` with the fused configuration and the options every
+   exact search takes (``aspect_separated_knn`` false, ``metric`` ``cosine``,
+   ``search_backend`` ``numpy``, neither ``embedding_transform`` nor
+   ``compute_v6_features``). Each batch's ``predict_go_terms_batch.fused_exact_cosine``
+   event counts each component's queries with a zero vector, and the pool's event gives
+   each component's megabytes.
+
+Measured on 2026-12-05 at the photo of cut 211 (1,502,103 donors under the ladder's donor
+policy), on copies of the development store's data read without writing, with Ankh base
+(half precision, 768 dimensions), the words of the photo (3,177,713 population words) and
+lexico-93k's theme mass, weights 0.5, 0.3 and 0.2, ``k`` 30, four workers, 2,100 queries
+drawn from the pool (a window's query set holds 2,095 to 2,153): the pools take
+10.64 GB (Ankh base 2.15 GB, read from the disk cache in 2 seconds; the words 8.38 GB,
+749,636,848 entries, counted in 104 seconds; the theme mass 0.11 GB, 13,496,817
+entries, in 26 seconds, no donor without a row). The search took 194 seconds (23
+minutes of processor time) and the process peaked at 14.1 GB, so it fits the batch
+worker's 44 GB cap without streaming beyond protea-method's blocks. The words dominate
+both the memory and the time.
+
 The run at 211, measured
 ------------------------
 

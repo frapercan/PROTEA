@@ -153,6 +153,37 @@ def refuse_uncertifiable_encoding(
         frame=frame,
         name=f"encoding {config.model_name!r}",
     )
+    refuse_weights_picked_after_the_frame_start(config, frame)
+
+
+def refuse_weights_picked_after_the_frame_start(config: EmbeddingConfig, frame: Frame) -> None:
+    """A fused exact cosine whose weights a pick chose is held to the last release the pick read.
+
+    Nothing inside a fused exact cosine is fitted (ADR-D73), so its backend is not in
+    :data:`FITTED_BACKENDS`. Its weights, though, may have been picked by F on fitting windows,
+    which reads their labels up to the last window's end: such a configuration is certified as
+    a configuration fitted on that release is, by :func:`check_training_cut`. Weights declared
+    by hand read no label. The declaration says which, and it is read from the artifact store.
+    """
+    from protea.core import fused_exact_cosine
+
+    if config.model_backend != fused_exact_cosine.BACKEND:
+        return
+    try:
+        _digest, declared = fused_exact_cosine.resolve(
+            fused_exact_cosine._store(), config.model_name
+        )
+    except fused_exact_cosine.FusedDeclarationRefused as unreadable:
+        raise LeakageRefusal(
+            f"the weights of encoding {config.model_name!r} cannot be certified: {unreadable}"
+        ) from unreadable
+    release = fused_exact_cosine.weights_release(declared)
+    check_training_cut(
+        fitted=release is not None,
+        training_release=release,
+        frame=frame,
+        name=f"the weights of encoding {config.model_name!r}, picked by F on fitting windows,",
+    )
 
 
 def _refuse_uncertifiable_inputs(

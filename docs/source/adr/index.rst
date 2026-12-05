@@ -25,7 +25,7 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D72`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D73`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
@@ -466,6 +466,11 @@ reading.
        <D72-the-lexicon-theme-mass-stored-sparse>`
      - Representations
      - 2026-12-05
+   * - D73
+     - :doc:`The fused exact cosine: one configuration whose search adds its
+       components' exact cosines by weight <D73-the-fused-exact-cosine>`
+     - Representations
+     - 2026-12-05
 
 History
 -------
@@ -742,3 +747,4 @@ Process records of a closed phase
    D70-one-method-interface
    D71-the-standardised-residue-words-retrieved-exactly
    D72-the-lexicon-theme-mass-stored-sparse
+   D73-the-fused-exact-cosine

@@ -26,9 +26,15 @@ from protea.core.operations.predict_go_terms._exact_cosine import (
     description_sentence,
     receipt_block,
 )
+from protea.core.operations.predict_go_terms._fused_cosine import (
+    FusedSearch,
+    fused_search,
+    refuse_uncovered_donors,
+)
 from protea.core.operations.predict_go_terms._photo_sequences import member_sequences, photo_of
 from protea.core.operations.predict_go_terms._receipt import run_receipt
 from protea.core.operations.predict_go_terms._residue_words import (
+    SearchReads,
     WordsSearch,
     residue_words_search,
     with_what_the_search_reads,
@@ -179,8 +185,17 @@ def _space_sentence(space: SearchSpace | None) -> str:
     )
 
 
-#: An exact run's search: the standardised residue words, or a configuration stored sparse.
-ExactRun = WordsSearch | StoredSparseSearch
+#: An exact run's search: the standardised residue words, a configuration stored sparse, or a
+#: fused exact cosine.
+ExactRun = WordsSearch | StoredSparseSearch | FusedSearch
+
+
+def _reads(exact: ExactRun | None, embedding_config_id: uuid.UUID) -> SearchReads:
+    """What the run's search reads of a query (``with_what_the_search_reads``)."""
+    if isinstance(exact, FusedSearch):
+        stored = tuple(part.config_id for part in exact.parts if part.words is None)
+        return SearchReads(stored, any(part.words is not None for part in exact.parts))
+    return SearchReads.of(embedding_config_id, words=isinstance(exact, WordsSearch))
 
 
 def _what_the_search_reads(
@@ -191,12 +206,19 @@ def _what_the_search_reads(
     Once here, so a space the search cannot run (or a transform its statistics cannot
     build), words whose declaration or statistics are missing, do not hash to their names or
     are of another photo, and what an exact search cannot run are refused whole, not by every
-    batch, and the receipt records what was read. The exact searches first (the words, then a
-    configuration stored sparse, ADR-D72): they refuse a declared space by name
+    batch, and the receipt records what was read. The exact searches first (the words, a
+    configuration stored sparse, ADR-D72, then a fused exact cosine, ADR-D73, whose components
+    must cover its pool's donors): they refuse a declared space by name
     (``embedding_transform``) with every other option they cannot run, so an exact run never
     reaches the space's refusals, which speak of dense vectors.
     """
-    exact = residue_words_search(session, p, config) or stored_sparse_search(session, p, config)
+    exact = (
+        residue_words_search(session, p, config)
+        or stored_sparse_search(session, p, config)
+        or fused_search(session, p, config)
+    )
+    if isinstance(exact, FusedSearch):
+        refuse_uncovered_donors(session, p, exact)
     if exact is not None:
         return None, exact
     space = search_space(session, p)
@@ -324,7 +346,7 @@ class PredictGOTermsOperation:
         )
 
         query_accessions = self._load_query_accessions(
-            session, p, embedding_config_id, emit, words=isinstance(exact, WordsSearch)
+            session, p, embedding_config_id, emit, reads=_reads(exact, embedding_config_id)
         )
         if not query_accessions:
             emit("predict_go_terms.no_queries", None, {}, "warning")
@@ -578,13 +600,15 @@ class PredictGOTermsOperation:
         p: PredictGOTermsPayload,
         embedding_config_id: uuid.UUID,
         emit: EmitFn,
-        words: bool = False,
+        reads: SearchReads | None = None,
     ) -> list[str]:
         """Load accessions for query proteins that have an embedding, IN ORDER.
 
-        Under a configuration of the standardised residue words (``words``), which stores
-        no vector, the proteins that have a sequence (``with_what_the_search_reads``). A
-        configuration stored sparse keeps a row for each protein it covers, as a dense one does.
+        Those the search reads (``reads``, a vector of the configuration by default): under
+        the standardised residue words, which store no vector, the proteins that have a
+        sequence; under a fused exact cosine, those with a row of every stored component and,
+        with the words, a sequence (``with_what_the_search_reads``). A configuration stored
+        sparse keeps a row for each protein it covers, as a dense one does.
 
         ORDERED FOR THE SAME REASON THE BANK IS. Without an ``ORDER BY`` the
         plan decides the order, ``_dispatch_batches`` slices it into batches,
@@ -603,8 +627,7 @@ class PredictGOTermsOperation:
             searchable = with_what_the_search_reads(
                 session.query(QuerySetEntry.accession),
                 QuerySetEntry.sequence_id,
-                embedding_config_id,
-                words,
+                reads or SearchReads.of(embedding_config_id),
             )
             rows = (
                 searchable.filter(QuerySetEntry.query_set_id == query_set_id)
@@ -612,7 +635,7 @@ class PredictGOTermsOperation:
                 .all()
             )
         else:
-            rows = _accessions_with_a_vector(session, p, embedding_config_id, emit, words)
+            rows = _accessions_with_a_vector(session, p, embedding_config_id, emit, reads)
         accessions = [r[0] for r in rows]
         implicit = not p.query_set_id and not p.query_accessions
         emit(
@@ -631,21 +654,23 @@ def _accessions_with_a_vector(
     p: PredictGOTermsPayload,
     embedding_config_id: uuid.UUID,
     emit: EmitFn,
-    words: bool = False,
+    reads: SearchReads | None = None,
 ) -> list[Any]:
     """The queries with a vector of the config, by the photo's sequences on a photo's run.
 
-    Under the standardised residue words (``words``), the queries with a sequence at the
-    photo's cut. Their run always has a photo (refused otherwise before this, by
+    Those the search reads (``reads``, a vector of the configuration by default): under the
+    standardised residue words, the queries with a sequence at the photo's cut. A run that
+    reads sequences always has a photo (refused otherwise before this, by
     ``residue_words_search``), so the branch without one reads vectors only.
     """
+    reads = reads or SearchReads.of(embedding_config_id)
     photo = photo_of(session, p.annotation_set_id)
     if photo is not None:
         # A photo's run: each query searches with its sequence at the cut, and
         # its alignments read the same sequences (``photo_sequences``).
         members = member_sequences(photo)
         q = with_what_the_search_reads(
-            session.query(members.c.accession), members.c.sequence_id, embedding_config_id, words
+            session.query(members.c.accession), members.c.sequence_id, reads
         )
         if p.query_accessions:
             q = q.filter(members.c.accession.in_(p.query_accessions))
@@ -654,8 +679,7 @@ def _accessions_with_a_vector(
     q = with_what_the_search_reads(
         session.query(Protein.accession).join(Protein.sequence),
         Protein.sequence_id,
-        embedding_config_id,
-        False,
+        reads._replace(sequence=False),
     )
     if p.query_accessions:
         q = q.filter(Protein.accession.in_(p.query_accessions))
