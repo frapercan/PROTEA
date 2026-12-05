@@ -4012,6 +4012,7 @@ lightgbm = ">=4.0"
 numpy = ">=1.24"
 pandas = ">=2.0"
 protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "90627e7813b2c6bbe328c64eda52933807e7c315"}
+scipy = ">=1.8"
 
 [package.extras]
 esm = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@287bc9da1dde3d360c1d510b3acaa95e8a77c140", "torch (>=2.0,<3.0)", "transformers (>=4.40)"]
@@ -4021,8 +4022,8 @@ t5 = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@28
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-method.git"
-reference = "082610c4a50d77480b15ea6bb6268013acc09589"
-resolved_reference = "082610c4a50d77480b15ea6bb6268013acc09589"
+reference = "4d47a66e39b36d17d97e34cde6f331151b31f1ca"
+resolved_reference = "4d47a66e39b36d17d97e34cde6f331151b31f1ca"
 
 [[package]]
 name = "protea-reranker-lab"
@@ -7011,4 +7012,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "bf5b86afedde9c61f6c77171ad97940829695238f6da838e505c1fc8c10f869a"
+content-hash = "19167f20aeb344cbd0e3bd078986f240ad5f4d1bf17bda261070e41cabe97067"

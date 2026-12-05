@@ -13,6 +13,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
@@ -49,7 +50,10 @@ from protea.core.operations.predict_go_terms._common import (
     _REF_CACHE,
     _UNIFIED_REF_KEY,
 )
-from protea.core.operations.predict_go_terms._photo_sequences import donor_pool_base
+from protea.core.operations.predict_go_terms._photo_sequences import (
+    donor_pool_base,
+    member_sequences,
+)
 from protea.core.operations.predict_go_terms._reference_binary import fill_from_binary
 from protea.core.operations.predict_go_terms._reference_needs import reference_dtype_needs
 from protea.core.operations.predict_go_terms._search_space import SearchSpace, search_space
@@ -62,6 +66,7 @@ from protea.core.operations.predict_go_terms._sparse_bank import (
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.protein.protein import Protein
+from protea.infrastructure.orm.models.sequence.sequence import Sequence
 
 if TYPE_CHECKING:
     from protea.core.operations.predict_go_terms._common import _BatchExecCtx  # noqa: F401
@@ -211,6 +216,61 @@ def _request_for(session: Session, ctx: Any) -> _PoolRequest:
         getattr(p, "donor_policy", None),
         search_space(session, p),
     )
+
+
+def _admit(query: Any, accession: Any, policy: Any) -> Any:
+    """The donor policy's filters on a pool's donors: its donor set, reviewed only, admitted by.
+
+    The one place both pools read them, the dense configurations' and the words'
+    (:func:`residue_word_pool_query`), so the two admit the same donors.
+    """
+    query = admit_donor_set(query, accession, getattr(policy, "donor_set_id", None))
+    if policy is not None and getattr(policy, "reviewed_only", False):
+        # ``reviewed`` is nullable, and an unknown review status is not a
+        # reviewed one. Comparing to true excludes the nulls, which is the
+        # conservative reading and the one the caller asked for: a reviewed
+        # spine that quietly included proteins of unknown provenance would
+        # not be a reviewed spine.
+        query = query.filter(Protein.reviewed.is_(True))
+    admitted_by = getattr(policy, "admitted_by_release", None) if policy is not None else None
+    if admitted_by is not None:
+        # Membership of the corpus at the window's start. A release's
+        # annotation set keeps the annotations of every protein the corpus
+        # holds when it is loaded, so release 211's set carries 30,128
+        # proteins admitted only later (measured 2026-11-04), 29,922 of them
+        # donors in the full length ankh bank. On the indexed column, and a
+        # NULL is not <= anything: a protein no pass admitted is no member.
+        query = query.filter(Protein.first_admitted_release <= int(admitted_by))
+    return query
+
+
+def residue_word_pool_query(session: Session, request: _PoolRequest, photo_id: uuid.UUID) -> Any:
+    """The standardised residue words' pool: ``(accession, sequence)`` of every admitted donor.
+
+    The donors the dense pool admits (:meth:`_ReferenceMixin._reference_pool_query`), each
+    with its sequence at the photo's cut instead of a vector of the configuration, which the
+    words do not store: the photo's branch of :func:`donor_pool_base` with the sequence where
+    the vector was, and the same filters (:func:`_admit`). Ordered by accession in ``C``, a
+    total order here, since a photo holds each accession once.
+    """
+    annotated = _admitted_donors(session, request, materialise=True)
+    members = member_sequences(photo_id)
+    accession = members.c.accession
+    query = (
+        session.query(accession, Sequence.sequence)
+        .join(Sequence, Sequence.id == members.c.sequence_id)
+        .join(annotated, accession == annotated.c.protein_accession)
+        .join(Protein, Protein.accession == accession)
+    )
+    return _admit(query, accession, request.donor_policy).order_by(accession.collate("C"))
+
+
+def residue_word_pool_size(session: Session, query: Any, word_length: int) -> tuple[int, int]:
+    """How many donors the words' pool holds, and at most how many words: their windows."""
+    pool = query.order_by(None).subquery()
+    windows = func.greatest(func.length(pool.c.sequence) - (word_length - 1), 0)
+    rows, bound = session.query(func.count(), func.coalesce(func.sum(windows), 0)).one()
+    return int(rows), int(bound)
 
 
 class _ReferenceMixin:
@@ -420,29 +480,11 @@ class _ReferenceMixin:
         ``materialise`` joins the admitted donors written once in a temporary
         table (:func:`_admitted_donors`), not their query.
         """
-        policy = request.donor_policy
         annotated = _admitted_donors(session, request, materialise=materialise)
         query, accession = donor_pool_base(
             session, request.annotation_set_id, request.embedding_config_id, annotated
         )
-        query = admit_donor_set(query, accession, getattr(policy, "donor_set_id", None))
-        if policy is not None and getattr(policy, "reviewed_only", False):
-            # ``reviewed`` is nullable, and an unknown review status is not a
-            # reviewed one. Comparing to true excludes the nulls, which is the
-            # conservative reading and the one the caller asked for: a reviewed
-            # spine that quietly included proteins of unknown provenance would
-            # not be a reviewed spine.
-            query = query.filter(Protein.reviewed.is_(True))
-        admitted_by = getattr(policy, "admitted_by_release", None) if policy is not None else None
-        if admitted_by is not None:
-            # Membership of the corpus at the window's start. A release's
-            # annotation set keeps the annotations of every protein the corpus
-            # holds when it is loaded, so release 211's set carries 30,128
-            # proteins admitted only later (measured 2026-11-04), 29,922 of them
-            # donors in the full length ankh bank. On the indexed column, and a
-            # NULL is not <= anything: a protein no pass admitted is no member.
-            query = query.filter(Protein.first_admitted_release <= int(admitted_by))
-        return query.order_by(*_bank_order(accession))
+        return _admit(query, accession, request.donor_policy).order_by(*_bank_order(accession))
 
     def _stream_reference_pool(
         self,

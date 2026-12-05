@@ -30,11 +30,10 @@ only, and would have passed three of the four differences, including the one
 that explained the effect. The complement of the axis fails on the safe side:
 a field nobody thought about is required to agree rather than permitted to move.
 
-THE DECLARATION IS EXACT IN BOTH DIRECTIONS. A field that moved and was not
-declared is a refusal, and so is a field that was declared and did not move.
-Without the second half the seal is disabled by declaring every field at once,
-which costs a caller one line and reads, on the job row, exactly like a careful
-declaration.
+THE DECLARATION IS EXACT IN BOTH DIRECTIONS. A field that moved and was not declared is a refusal,
+and so is a field that was declared and did not move. Without the second half the seal is disabled
+by declaring every field at once, which costs a caller one line and reads, on the job row, exactly
+like a careful declaration.
 
 NOTHING UNCLASSIFIED PASSES. Every column of ``prediction_set`` and every key of
 ``prediction_set.meta`` is in one of two lists: identity, or execution with the
@@ -191,6 +190,7 @@ _IDENTITY_META: tuple[str, ...] = (
     "scoring",
     "search_backend",
     "self_exclusion",
+    "standardised_residue_words",
 )
 
 #: Columns that are NOT method identity, each with why. An exclusion put wrong
