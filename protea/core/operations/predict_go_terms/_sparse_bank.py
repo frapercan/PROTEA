@@ -119,6 +119,65 @@ def stream_sparse_pool(
     return accessions, codes
 
 
+#: How many entries a stored sparse stream gathers before it packs them into arrays.
+STORED_SPARSE_CHUNK = 1 << 20
+
+
+def _packed(indices: list[int], values: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    return np.asarray(indices, dtype=np.int32), np.asarray(values, dtype=np.float32)
+
+
+def stored_sparse_rows(rows: Any) -> tuple[list[str], csr_array]:
+    """Accumulate ``(accession, SparseVector)`` rows of a configuration stored sparse into a CSR.
+
+    A configuration whose ``vector_storage`` is ``sparse`` (ADR-D72) holds each vector in
+    ``sequence_embedding.sparse_embedding``: its non-zero entries by ascending index, in
+    single precision. The CSR keeps them as they are, the values in float32 (protea-method's
+    exact cosine reads them in float64) and each row's columns in the stored order, so it is
+    in canonical form. A vector with no entry is a row with none: a zero vector, at distance
+    1 from every row.
+
+    ONE INDEX TYPE for the columns and the row pointers, int32 while the entries fit
+    (:func:`protea.core.standardised_residue_words.index_type`): scipy converts int32 columns
+    to int64 when the pointers are, a copy of the columns. The entries are gathered a chunk at
+    a time and packed once, so the stream holds the arrays twice at the end and never a Python
+    object per entry for long. The width is the vectors' dimensions, the same for every row,
+    or refused; a stream with no row is ``(0, 0)``, as :func:`empty_sparse_bank` is.
+    """
+    from protea.core.standardised_residue_words import index_type
+
+    accessions: list[str] = []
+    per_row: list[int] = []
+    packed: list[tuple[np.ndarray, np.ndarray]] = []
+    indices: list[int] = []
+    values: list[float] = []
+    width: int | None = None
+    for accession, vector in rows:
+        if width is None:
+            width = int(vector.dimensions())
+        elif vector.dimensions() != width:
+            raise ValueError(
+                f"{accession}'s stored sparse vector has {vector.dimensions()} dimensions and the "
+                f"rows before it {width}: one configuration's vectors share one width"
+            )
+        accessions.append(accession)
+        per_row.append(len(vector.indices()))
+        indices.extend(vector.indices())
+        values.extend(vector.values())
+        if len(indices) >= STORED_SPARSE_CHUNK:
+            packed.append(_packed(indices, values))
+            indices, values = [], []
+    packed.append(_packed(indices, values))
+    entries = sum(len(chunk) for chunk, _ in packed)
+    kind = index_type(entries)
+    indptr = np.zeros(len(accessions) + 1, dtype=kind)
+    np.cumsum(per_row, out=indptr[1:])
+    columns = np.concatenate([chunk for chunk, _ in packed]).astype(kind, copy=False)
+    data = np.concatenate([chunk for _, chunk in packed])
+    shape = (len(accessions), width or 0)
+    return accessions, csr_array((data, columns, indptr), shape=shape, copy=False)
+
+
 #: Why a sparse bank does not go through the disk cache, written once.
 #:
 #: The cache stores and reads ``np.save`` / ``np.load`` files. Its own module

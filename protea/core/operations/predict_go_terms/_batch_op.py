@@ -101,10 +101,14 @@ from protea.core.operations.predict_go_terms import (
     _store as _store_mod,
 )
 from protea.core.operations.predict_go_terms import (
+    _stored_sparse,
+)
+from protea.core.operations.predict_go_terms import (
     _unified_path as _unified,
 )
 from protea.core.pca_cache import _load_or_fit_pca_state
 from protea.core.utils import contract_payload
+from protea.core.vector_storage import is_sparse
 
 # The unified-pool and post-KNN paths delegate to ``call_pipeline_predict``,
 # ``_load_or_fit_pca_state``, and ``enrich_v6_features``. Re-export those
@@ -380,13 +384,18 @@ class PredictGOTermsBatchOperation(
         """The batch's pool, its neighbours and their votes, and when the search began.
 
         A configuration of the standardised residue words searches the sequences by their
-        exact cosine (:mod:`._residue_words`) and has no pool of vectors; its search begins
-        once its pool and its queries are counted, as any other's begins once its pool and
+        exact cosine (:mod:`._residue_words`), and one stored sparse its stored vectors
+        (:mod:`._stored_sparse`, ADR-D72); neither has a pool of dense vectors, and each search
+        begins once its pool and its queries are read, as any other's begins once its pool and
         its queries' vectors are loaded before the KNN path runs. None for the neighbours
         when no query can be searched or the pool is empty.
         """
-        if _words.is_residue_words(session.get(EmbeddingConfig, ctx.embedding_config_id)):
+        config = session.get(EmbeddingConfig, ctx.embedding_config_id)
+        if _words.is_residue_words(config):
             knn_result, started = _words.run_residue_words_path(self, session, ctx, emit)
+            return None, knn_result, started
+        if is_sparse(config):
+            knn_result, started = _stored_sparse.run_stored_sparse_path(self, session, ctx, emit)
             return None, knn_result, started
         ref_data = self._ensure_reference_cache(session, ctx, emit)
         query_embeddings, valid_accessions = self._load_query_embeddings(

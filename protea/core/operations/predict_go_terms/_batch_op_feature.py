@@ -185,20 +185,7 @@ class _FeatureLoadingMixin:
         a query lands where its row of the transformed pool is.
         """
         if p.query_set_id:
-            query_set_id = uuid.UUID(p.query_set_id)
-            rows = (
-                session.query(QuerySetEntry.accession, SequenceEmbedding.embedding)
-                .join(
-                    SequenceEmbedding,
-                    (SequenceEmbedding.sequence_id == QuerySetEntry.sequence_id)
-                    & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-                )
-                .filter(
-                    QuerySetEntry.query_set_id == query_set_id,
-                    QuerySetEntry.accession.in_(query_accessions),
-                )
-                .all()
-            )
+            rows = query_vector_rows(session, p, query_accessions, embedding_config_id).all()
         else:
             rows = _vectors_by_accession(session, p, query_accessions, embedding_config_id)
 
@@ -386,6 +373,50 @@ class _FeatureLoadingMixin:
                 rec["aspect"] = aspect_by_id[gid]
 
 
+def query_vector_rows(
+    session: Session,
+    p: PredictGOTermsBatchPayload,
+    query_accessions: list[str],
+    embedding_config_id: uuid.UUID,
+    column: Any = SequenceEmbedding.embedding,
+) -> Any:
+    """The query of ``(accession, column)`` for the batch's queries with a row of the configuration.
+
+    A query set's entries; on a photo's run, the photo's members by their sequences at the
+    cut; otherwise the proteins. ``column`` is the row's dense vector, or its sparse one for a
+    configuration stored sparse (``._stored_sparse``, ADR-D72).
+    """
+
+    def with_a_row(sequence_id: Any) -> Any:
+        return (SequenceEmbedding.sequence_id == sequence_id) & (
+            SequenceEmbedding.embedding_config_id == embedding_config_id
+        )
+
+    if p.query_set_id:
+        return (
+            session.query(QuerySetEntry.accession, column)
+            .join(SequenceEmbedding, with_a_row(QuerySetEntry.sequence_id))
+            .filter(
+                QuerySetEntry.query_set_id == uuid.UUID(p.query_set_id),
+                QuerySetEntry.accession.in_(query_accessions),
+            )
+        )
+    photo = photo_of(session, p.annotation_set_id)
+    if photo is not None:
+        members = member_sequences(photo)
+        return (
+            session.query(members.c.accession, column)
+            .join(SequenceEmbedding, with_a_row(members.c.sequence_id))
+            .filter(members.c.accession.in_(query_accessions))
+        )
+    return (
+        session.query(Protein.accession, column)
+        .join(Protein.sequence)
+        .join(SequenceEmbedding, with_a_row(Protein.sequence_id))
+        .filter(Protein.accession.in_(query_accessions))
+    )
+
+
 def _vectors_by_accession(
     session: Session,
     p: PredictGOTermsBatchPayload,
@@ -393,27 +424,4 @@ def _vectors_by_accession(
     embedding_config_id: uuid.UUID,
 ) -> list[Any]:
     """(accession, vector) of the queries, by the photo's sequences on a photo's run."""
-    photo = photo_of(session, p.annotation_set_id)
-    if photo is not None:
-        members = member_sequences(photo)
-        return (
-            session.query(members.c.accession, SequenceEmbedding.embedding)
-            .join(
-                SequenceEmbedding,
-                (SequenceEmbedding.sequence_id == members.c.sequence_id)
-                & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-            )
-            .filter(members.c.accession.in_(query_accessions))
-            .all()
-        )
-    return (
-        session.query(Protein.accession, SequenceEmbedding.embedding)
-        .join(Protein.sequence)
-        .join(
-            SequenceEmbedding,
-            (SequenceEmbedding.sequence_id == Protein.sequence_id)
-            & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-        )
-        .filter(Protein.accession.in_(query_accessions))
-        .all()
-    )
+    return query_vector_rows(session, p, query_accessions, embedding_config_id).all()

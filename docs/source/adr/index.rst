@@ -25,7 +25,7 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D71`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D72`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
@@ -423,8 +423,9 @@ Proposed
 
 The work in progress follows the first three records, and the author keeps them
 proposed until the experimentation route reads them on the toy windows. He accepted
-the decisions of the fourth on 2026-11-30, and chose those of the fifth on 2026-12-04
-and 2026-12-05; their texts wait for his reading.
+the decisions of the fourth on 2026-11-30, chose those of the fifth on 2026-12-04 and
+2026-12-05, and the storage of the sixth on 2026-12-05; their texts wait for his
+reading.
 
 .. list-table::
    :header-rows: 1
@@ -457,6 +458,12 @@ and 2026-12-05; their texts wait for his reading.
      - :doc:`The standardised residue words retrieved exactly: counted from the
        sequences at search time, standardised by a photo's statistics in the store
        <D71-the-standardised-residue-words-retrieved-exactly>`
+     - Representations
+     - 2026-12-05
+   * - D72
+     - :doc:`The lexicon theme mass stored sparse: a sparsevec column of
+       sequence_embedding, loaded as a bank and retrieved by its exact cosine
+       <D72-the-lexicon-theme-mass-stored-sparse>`
      - Representations
      - 2026-12-05
 
@@ -734,3 +741,4 @@ Process records of a closed phase
    D68-the-public-instance-follows-develop
    D70-one-method-interface
    D71-the-standardised-residue-words-retrieved-exactly
+   D72-the-lexicon-theme-mass-stored-sparse

@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from protea.core.operations.predict_go_terms._post_knn_pipeline import _load_go_id_and_aspect
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
@@ -304,6 +305,7 @@ def apply_protst_text(
     if not predictions:
         return
     config_id = _resolve_protst_config_id(protst_config_id)
+    refuse_sparse_configuration(session, config_id, "the ProtST text transfer (apply_protst_text)")
     accessions = sorted({r.get("protein_accession", "") for r in predictions if r.get("protein_accession")})
     if not accessions:
         return

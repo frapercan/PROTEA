@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -20,6 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from protea.core import (
+    lexicon_theme_mass,
     own_encoder,
     residue_word_fingerprint,
     standardised_residue_words,
@@ -62,6 +64,25 @@ WEIGHTED_COSINE_FUSION_BACKEND = weighted_cosine_fusion.BACKEND
 #: The tag of the standardised residue words' configurations, spelt where their declaration
 #: is (``protea.core.standardised_residue_words``, which never imports this module).
 STANDARDISED_RESIDUE_WORDS_BACKEND = standardised_residue_words.BACKEND
+#: The tag of the lexicon theme mass's configurations, spelt where its bank is written
+#: (``protea.core.lexicon_theme_mass``, which never imports this module).
+LEXICON_THEME_MASS_BACKEND = lexicon_theme_mass.BACKEND
+
+#: ``vector_storage``: which column of ``sequence_embedding`` holds a configuration's vectors
+#: (ADR-D72). ``dense``, every configuration before the sparse column and every protein
+#: language model's, is ``embedding`` (``halfvec``); ``sparse`` is ``sparse_embedding``
+#: (``sparsevec``: the indices and single-precision values of the non-zero entries). Not an
+#: identity field: the storage follows from the producer, so it names no other vectors, and an
+#: identity field added now would give every configuration a new id.
+DENSE_STORAGE = "dense"
+SPARSE_STORAGE = "sparse"
+VALID_VECTOR_STORAGE: frozenset[str] = frozenset({DENSE_STORAGE, SPARSE_STORAGE})
+#: The producers whose vectors are stored sparse, and only theirs: a configuration of one of
+#: these backends declares ``sparse`` and any other ``dense``, so the declaration and the
+#: producer cannot disagree. The lexicon theme mass holds 1 to 196 of 32,768 themes per protein
+#: (2,523,987 sequences of lexico-93k's mass pass, 9.87 on average), and its exact cosine is a
+#: plain sparse cosine, read as it is stored.
+SPARSE_STORAGE_BACKENDS: frozenset[str] = frozenset({LEXICON_THEME_MASS_BACKEND})
 
 #: Backends whose stored vectors are k-WTA codes: a fixed, small number of
 #: non-zero entries in a wide space, which makes a dense copy of the bank the
@@ -80,6 +101,10 @@ STANDARDISED_RESIDUE_WORDS_BACKEND = standardised_residue_words.BACKEND
 #: and it applies ``topk_real``, so the tag is evidence about the shape of the
 #: rows rather than a hint about their size.
 SPARSE_CODE_BACKENDS: frozenset[str] = frozenset({"learned-code"})
+
+#: The closed vocabulary of ``vector_storage``, as the table checks it (and the migration that
+#: added the column, which spells it with this constant).
+VECTOR_STORAGE_CHECK = "vector_storage IN ('dense', 'sparse')"
 
 VALID_LAYER_AGG: frozenset[str] = frozenset({"mean", "last", "concat", "none"})
 VALID_POOLING: frozenset[str] = frozenset({"mean", "max", "cls", "mean_max", "reader"})
@@ -118,6 +143,12 @@ VALID_BACKENDS: frozenset[str] = frozenset(
         # vector and no label. One configuration per statistics, so per photo
         # (``standardised-residue-words/<sha256 of the declaration>``). It fits nothing.
         STANDARDISED_RESIDUE_WORDS_BACKEND,
+        # the lexicon theme mass (protea.core.lexicon_theme_mass, ADR-D72): a protein's share
+        # of its length each of a lexicon's themes explains, stored sparse
+        # (``vector_storage`` ``sparse``) and searched by its exact cosine. One configuration
+        # per lexicon (``lexicon-theme-mass/<sha256 of the declaration>``). It fits nothing:
+        # the lexicon was trained on sequences alone.
+        LEXICON_THEME_MASS_BACKEND,
     }
 )
 
@@ -200,6 +231,7 @@ class EmbeddingConfig(Base):
     __table_args__ = (
         # T3.5: list endpoints order by ``created_at DESC``.
         Index("ix_embedding_config_created_at", "created_at"),
+        CheckConstraint(VECTOR_STORAGE_CHECK, name="ck_embedding_config_vector_storage"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -245,6 +277,13 @@ class EmbeddingConfig(Base):
     #: ``pretrained`` or ``learned``. The coarse split that ``family`` was
     #: carrying as a second, unmarked meaning.
     kind: Mapped[str] = mapped_column(String, nullable=False, default="pretrained")
+    #: Which column of ``sequence_embedding`` holds this configuration's vectors, ``dense``
+    #: (``embedding``) or ``sparse`` (``sparse_embedding``; ADR-D72). Every reader that knows
+    #: only the dense column refuses a sparse configuration by name
+    #: (:mod:`protea.core.vector_storage`). Not an identity field.
+    vector_storage: Mapped[str] = mapped_column(
+        String, nullable=False, default=DENSE_STORAGE, server_default=DENSE_STORAGE
+    )
     #: For a learned encoding, the config whose vectors it was built on top of.
     #: NULL for a pretrained one — a sentinel would make "no parent" and
     #: "parent unknown" the same answer.

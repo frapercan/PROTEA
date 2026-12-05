@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn
 from protea.core.operations._compute_embeddings_helpers import serialize_inferred_chunks
+from protea.core.vector_storage import refuse_sparse
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 
 if TYPE_CHECKING:
@@ -166,6 +167,9 @@ def load_pass_group(session: Session, config_ids: list[str]) -> list[EmbeddingCo
         config = session.get(EmbeddingConfig, uuid.UUID(str(raw_id)))
         if config is None:
             raise ValueError(f"EmbeddingConfig {raw_id} not found")
+        # A configuration stored sparse is a producer's bank, loaded by load_embedding_bank;
+        # no model computes it, and its rows have no dense column to write (ADR-D72).
+        refuse_sparse(config, "compute_embeddings")
         configs.append(config)
     assert_shared_forward_pass(configs)
     return configs

@@ -30,6 +30,7 @@ from protea.core.heads import definitions
 from protea.core.heads.files import HeadArrays, read_models
 from protea.core.method_write import DeclaredTargets, declared_targets
 from protea.core.source_guards import SourceGuardError
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
@@ -51,6 +52,12 @@ def stored_vectors(
     precision, as ``sequence_embedding`` holds it (the bank the platform loaded)."""
     wanted, found = sorted(set(md5s)), {}
     config = uuid.UUID(str(config_id))
+    refuse_sparse_configuration(
+        session,
+        config,
+        "a supervised head's vectors (export_head_training_set, apply_supervised_head)",
+        SupervisedHeadRefused,
+    )
     for start in range(0, len(wanted), _VECTOR_CHUNK):
         rows = session.execute(
             select(SequenceRow.sequence_hash, SequenceEmbedding.embedding)

@@ -22,16 +22,22 @@ from protea.core.operations.predict_go_terms._common import (
     _RerankerBinding,
     _RerankerDispatch,
 )
+from protea.core.operations.predict_go_terms._exact_cosine import (
+    description_sentence,
+    receipt_block,
+)
 from protea.core.operations.predict_go_terms._photo_sequences import member_sequences, photo_of
 from protea.core.operations.predict_go_terms._receipt import run_receipt
 from protea.core.operations.predict_go_terms._residue_words import (
     WordsSearch,
-    description_sentence,
-    receipt_block,
     residue_words_search,
     with_what_the_search_reads,
 )
 from protea.core.operations.predict_go_terms._search_space import SearchSpace, search_space
+from protea.core.operations.predict_go_terms._stored_sparse import (
+    StoredSparseSearch,
+    stored_sparse_search,
+)
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
@@ -173,21 +179,26 @@ def _space_sentence(space: SearchSpace | None) -> str:
     )
 
 
+#: An exact run's search: the standardised residue words, or a configuration stored sparse.
+ExactRun = WordsSearch | StoredSparseSearch
+
+
 def _what_the_search_reads(
     session: Session, p: PredictGOTermsPayload, config: EmbeddingConfig
-) -> tuple[SearchSpace | None, WordsSearch | None]:
-    """The declared space and the words the search reads, read and verified before the set exists.
+) -> tuple[SearchSpace | None, ExactRun | None]:
+    """The declared space, or the exact search, the run reads, read and verified before the set exists.
 
     Once here, so a space the search cannot run (or a transform its statistics cannot
-    build), and words whose declaration or statistics are missing, do not hash to their
-    names or are of another photo, are refused whole, not by every batch, and the receipt
-    records what was read. The words first: they refuse a declared space by name
-    (``embedding_transform``) with every other option they cannot run, so a words run never
-    reaches the space's refusals, which speak of a configuration's vectors.
+    build), words whose declaration or statistics are missing, do not hash to their names or
+    are of another photo, and what an exact search cannot run are refused whole, not by every
+    batch, and the receipt records what was read. The exact searches first (the words, then a
+    configuration stored sparse, ADR-D72): they refuse a declared space by name
+    (``embedding_transform``) with every other option they cannot run, so an exact run never
+    reaches the space's refusals, which speak of dense vectors.
     """
-    words = residue_words_search(session, p, config)
-    if words is not None:
-        return None, words
+    exact = residue_words_search(session, p, config) or stored_sparse_search(session, p, config)
+    if exact is not None:
+        return None, exact
     space = search_space(session, p)
     if space is not None:
         space.apply(np.empty((0, space.d), dtype=np.float32))
@@ -200,9 +211,12 @@ def _new_prediction_set(
     queries: int,
     parent_job_id: UUID,
     space: SearchSpace | None = None,
-    words: WordsSearch | None = None,
+    exact: ExactRun | None = None,
 ) -> PredictionSet:
-    """The set this run writes into: its inputs, its receipt, what it is and who made it."""
+    """The set this run writes into: its inputs, its receipt, what it is and who made it.
+
+    An exact run's search (``exact``) adds its receipt's block and its description's sentence.
+    """
     embedding_config_id, annotation_set_id, ontology_snapshot_id = ids
     return PredictionSet(
         embedding_config_id=embedding_config_id,
@@ -211,12 +225,12 @@ def _new_prediction_set(
         query_set_id=uuid.UUID(p.query_set_id) if p.query_set_id else None,
         limit_per_entry=p.limit_per_entry,
         distance_threshold=p.distance_threshold,
-        meta={**run_receipt(p, parent_job_id, space), **receipt_block(words)},
+        meta={**run_receipt(p, parent_job_id, space), **receipt_block(exact)},
         description=(
             f"Nearest-neighbour transfer from embedding configuration {embedding_config_id} "
             f"over annotation set {annotation_set_id}, {queries} queries, at most "
             f"{p.limit_per_entry} per entry.{_donor_sentences(p)}{_space_sentence(space)}"
-            f"{description_sentence(words)}"
+            f"{description_sentence(exact)}"
         ),
         job_id=parent_job_id,
         producer_git_sha=code_revision(),
@@ -302,7 +316,7 @@ class PredictGOTermsOperation:
             self._validate_inputs(session, p)
         )
         _refuse_donors_the_cut_does_not_declare(session, p)
-        space, words = _what_the_search_reads(session, p, config)
+        space, exact = _what_the_search_reads(session, p, config)
         self._emit_start(emit, p, config.model_name)
         dispatch = _RerankerDispatch(
             single=self._resolve_reranker_binding(session, p, emit),
@@ -310,7 +324,7 @@ class PredictGOTermsOperation:
         )
 
         query_accessions = self._load_query_accessions(
-            session, p, embedding_config_id, emit, words=words is not None
+            session, p, embedding_config_id, emit, words=isinstance(exact, WordsSearch)
         )
         if not query_accessions:
             emit("predict_go_terms.no_queries", None, {}, "warning")
@@ -318,7 +332,7 @@ class PredictGOTermsOperation:
 
         ids = (embedding_config_id, annotation_set_id, ontology_snapshot_id)
         prediction_set = _new_prediction_set(
-            p, ids, len(query_accessions), parent_job_id, space, words
+            p, ids, len(query_accessions), parent_job_id, space, exact
         )
         session.add(prediction_set)
         session.flush()
@@ -569,7 +583,8 @@ class PredictGOTermsOperation:
         """Load accessions for query proteins that have an embedding, IN ORDER.
 
         Under a configuration of the standardised residue words (``words``), which stores
-        no vector, the proteins that have a sequence (``with_what_the_search_reads``).
+        no vector, the proteins that have a sequence (``with_what_the_search_reads``). A
+        configuration stored sparse keeps a row for each protein it covers, as a dense one does.
 
         ORDERED FOR THE SAME REASON THE BANK IS. Without an ``ORDER BY`` the
         plan decides the order, ``_dispatch_batches`` slices it into batches,

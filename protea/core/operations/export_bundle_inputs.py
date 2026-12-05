@@ -173,6 +173,7 @@ from protea.core.operations._supervised_head_inputs import supervised_head_input
 from protea.core.operations.predict_go_terms._aspect_rows import read_admitted_rows
 from protea.core.operations.run_method import scratch_root
 from protea.core.utils import contract_payload
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
@@ -509,6 +510,7 @@ def retrieval_of(
 
 def embedded(session: Session, config_id: uuid.UUID, md5s: set[str]) -> dict[str, Any]:
     """The configuration's vector of each sequence that has one, by md5, in half precision."""
+    refuse_sparse_configuration(session, config_id, "export_bundle_inputs", BundleRefused)
     wanted, found = sorted(md5s), {}
     for start in range(0, len(wanted), _EMBEDDED_CHUNK):
         rows = session.execute(

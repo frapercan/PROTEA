@@ -20,6 +20,7 @@ The tests prove:
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -136,6 +137,11 @@ class _FakeSession:
 
     def connection(self) -> _FakeConnection:
         return _FakeConnection(self._raw)
+
+    def execute(self, _statement: Any) -> Any:
+        """The configuration's storage, which the reader checks first (ADR-D72): none is held
+        here, so none is stored sparse."""
+        return SimpleNamespace(one_or_none=lambda: None)
 
 
 def _as_pairs(preds: list[ClassifierPrediction]) -> set[tuple[str, str, float]]:

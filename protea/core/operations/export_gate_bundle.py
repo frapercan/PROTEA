@@ -46,6 +46,7 @@ from protea.core.contracts.operation import (
     ProteaPayload,
 )
 from protea.core.utils import contract_payload
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.protein.protein import Protein
 from protea.infrastructure.storage import get_artifact_store
 
@@ -246,6 +247,7 @@ class ExportGateBundleOperation(Operation):
         self, session: Session, payload: dict[str, Any], *, emit: EmitFn
     ) -> OperationResult:
         p = ExportGateBundlePayload.model_validate(contract_payload(payload))
+        refuse_sparse_configuration(session, p.embedding_config_id, "export_gate_bundle")
         emit("bundle.start", f"freezing {p.embedding_config_id}",
              {"queries": len(p.queries), "ref_n": p.ref_n}, "info")
 

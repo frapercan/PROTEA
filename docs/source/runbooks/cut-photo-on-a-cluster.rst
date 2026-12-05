@@ -485,6 +485,76 @@ exists, naming the revision it needs. Check the venv before submitting:
    took 131 seconds and 9.5 GB above the process, and the second, of 1,024 queries
    over the counted pool, 55 seconds.
 
+The lexicon theme mass, stored sparse
+-------------------------------------
+
+The lexicon theme mass (``protea.core.lexicon_theme_mass``, backend
+``lexicon-theme-mass``, ADR-D72) is a label-free bank read from a lexicon bank instead of
+the sequences: each protein's theme mass under the lexicon, the share of its length each
+theme explains, as the lexicon bank's ``mass`` pass wrote it. It is stored as it is, in
+``sequence_embedding.sparse_embedding`` (``sparsevec``), and searched by the exact cosine
+of the masses. It runs where the fingerprint runs: on the processors of a machine with
+PROTEA installed, over a copy of the photos' bank folder that holds the lexicon bank in
+``lexicon/<name>/``, and not on a cluster node (the module is not among the files
+``builder_files.txt`` ships).
+
+**Before the first load, the schema.** The sparse column comes with the migration
+``505c5f2ea47b``, which needs pgvector 0.7.0 or later in the database (it stops, changing
+nothing, otherwise, naming ``ALTER EXTENSION vector UPDATE``) and rewrites no row: it adds
+the columns, drops ``embedding``'s NOT NULL and validates the one-vector check with one
+read of the table's heap (0.22 to 0.24 seconds measured on 1.7 GB of heap held in memory;
+the development store's heap is 17 GB). Its first statement locks the table until it
+commits, so it runs at a pause: on the development platform, the deploy step ``alembic
+upgrade head`` (``deploy/dev/README.md``, "The schema"), then every unit restarted; on the
+public instance, its follower stops at a migration that touches a table over 1 GiB and
+waits for the author's word (ADR-D68). The workers search with protea-method ``4d47a66e``
+or later, as the standardised residue words do.
+
+1. **The bank**: one shard per population shard, holding each protein's mass as the mass
+   pass wrote it: ``md5``, ``themes`` (int32, strictly ascending) and ``shares`` (float32,
+   the pass's half-precision values converted exactly). The configuration is one per
+   lexicon (``model_name`` ``lexicon-theme-mass/<sha256>``, the sha256 of its
+   declaration: the lexicon's sha256, the theme count ``--themes``, 32,768, and the mass
+   pass's definition). A protein without mass keeps a row with no entry, which the
+   manifest's block counts and names (``without_mass``)::
+
+     python -m protea.core.lexicon_theme_mass --bank BANK_DIR \
+       --lexicon-bank NAME --lexicon-bank-sha256 LEXICON_BANK_MANIFEST_SHA256 \
+       --run-id RUN_ID --revision REVISION [--first FIRST --last LAST]
+
+   Before anything is written, the run refuses (exit 2) a population that is not the
+   one ``prepare.json`` records, and a lexicon bank whose ``lexicon-bank.json`` does not
+   hash to the named sha256, is not complete, covers other photos or another
+   population, does not hold every shard of ``shards.json`` in its mass pass with its
+   rows, or has a mass shard that is missing or does not hash as recorded. A mass shard
+   whose md5s are not its bank shard's, whose themes and shares do not pair up, that
+   names a theme outside the theme count, or that holds what a ``sparsevec`` cannot
+   (themes that do not ascend strictly, a share that is not positive and finite, more
+   than 16,000 themes in one protein) stops the run there (exit 2). Each shard's record
+   names the mass shard it read and the run's record the lexicon bank, so the manifest
+   is refused (exit 3) when a shard or a run read another lexicon bank than the named
+   one, or wrote under another declaration or theme count. A range writes its shards
+   and skips the shards done, and the run that leaves no shard missing writes
+   ``bank-<config>.json``, with ``vector_storage`` ``sparse``.
+2. **Register and load**: ``POST /embeddings/configs`` with the body
+   ``lexicon_theme_mass.configuration(lexicon_sha256, themes)`` returns (the lexicon's
+   sha256 as the lexicon bank's manifest names it; ``vector_storage`` ``sparse``),
+   whose id is the bank's ``<config>``, then ``load_embedding_bank`` with the manifest's
+   sha256, as for any bank. The loader refuses a bank whose storage is not its
+   configuration's, and copies each shard into ``sparse_embedding`` in pgvector's binary
+   form, so the store returns the shards' entries bit for bit.
+3. **Search**: ``predict_go_terms`` with that configuration, with
+   ``aspect_separated_knn`` false, ``metric`` ``cosine``, ``search_backend`` ``numpy``
+   and neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator
+   refuses anything else before the prediction set exists. The batch worker reads the
+   pool once per process, 8 bytes per stored entry (about 200 MB for lexico-93k's
+   24,913,654), and ranks the donors with protea-method's ``SparseCosine``; each batch's
+   ``predict_go_terms_batch.stored_sparse`` event counts its queries without mass
+   (``queries_with_an_empty_vector``), which get the first ``k`` donors at distance 1.
+   Every other reader of stored vectors (the space statistics, the exports, a learned
+   encoder, a supervised head, the classifier, the ProtST transfer) refuses the
+   configuration by name.
+
 The run at 211, measured
 ------------------------
 

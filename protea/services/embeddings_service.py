@@ -163,6 +163,8 @@ def config_to_dict(c: EmbeddingConfig, embedding_count: int | None = None) -> di
         "display_name": c.display_name,
         "family": c.family,
         "kind": c.kind,
+        # Which column holds the vectors, dense or sparse (ADR-D72).
+        "vector_storage": c.vector_storage,
         "derived_from_embedding_config_id": (
             str(c.derived_from_embedding_config_id) if c.derived_from_embedding_config_id else None
         ),

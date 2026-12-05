@@ -41,6 +41,7 @@ from protea.core.operations._encoder_artifact import (
     resolve_training_cut,
 )
 from protea.core.utils import contract_payload
+from protea.core.vector_storage import refuse_sparse_configuration
 from protea.infrastructure.orm.models.embedding.embedding_config import (
     UNCHUNKED,
     EmbeddingConfig,
@@ -679,6 +680,7 @@ class ApplyLearnedEncoderOperation:
     def execute(self, session: Session, payload: dict[str, Any], *, emit: EmitFn) -> OperationResult:
         p = ApplyLearnedEncoderPayload.model_validate(contract_payload(payload))
         src_id = uuid.UUID(p.source_embedding_config_id)
+        refuse_sparse_configuration(session, src_id, "apply_learned_encoder")
         artifact = resolve_encoder_artifact(p.encoder_artifact_path, p.encoder_artifact_uri)
         apply, meta = _load_encoder(artifact, top_k=p.top_k)
         if int(meta["in_dim"]) <= 0:

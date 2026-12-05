@@ -403,9 +403,10 @@ class TestThePoolAdmitsThroughAPositiveRow:
             assert "_restrict_annotations(" in source, reader.__qualname__
             for own_spelling in own_spellings:
                 assert own_spelling not in source, (reader.__qualname__, own_spelling)
-        # The pool's query and the aspect build read through the two above.
+        # The pool's query (the dense pool's and a configuration stored sparse's) and the
+        # aspect build read through the two above.
         for caller, reads in (
-            (_batch_op_reference._ReferenceMixin._reference_pool_query, "_admitted_donors("),
+            (_batch_op_reference.reference_pool_query, "_admitted_donors("),
             (
                 _batch_op_reference._ReferenceMixin._collect_aspect_annotations,
                 "read_admitted_rows(",
