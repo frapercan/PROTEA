@@ -118,16 +118,16 @@ def read_verdict(row: dict[str, Any], frame: Frame | None) -> tuple[str | None, 
     if row.get("backend") is None:
         return None, None
     try:
-        cut = encoding_training_cut(
+        encoding = encoding_training_cut(
             row["backend"], str(row.get("model")), release_ordinal(row.get("config_release"))
         )
     except LeakageRefusal:
         # The guard refuses an encoding it cannot certify; the page shows no verdict for it.
         return None, None
     verdict = training_cut_verdict(
-        fitted=cut.fitted, training_release=cut.training_release, frame=frame
+        fitted=encoding.fitted, training_release=encoding.training_release, frame=frame
     )
-    return verdict, cut.training_release
+    return verdict, encoding.training_release
 
 
 def _cells(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
