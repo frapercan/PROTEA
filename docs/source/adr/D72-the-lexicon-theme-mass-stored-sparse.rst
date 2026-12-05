@@ -63,7 +63,11 @@ Decision
    (2,520,000 rows, 1.7 GB of heap, 6.3 GB in all), the upgrade took 0.22 to 0.24
    seconds, the downgrade 0.23 to 0.27. The upgrade reads the database's type first and
    stops, changing nothing, when ``sparsevec`` is missing; the downgrade refuses while a
-   configuration declares sparse storage.
+   configuration declares sparse storage. Each direction first sets ``lock_timeout`` to ten
+   seconds for its transaction: behind a lock held elsewhere (a transaction left open and
+   idle, a ``pg_dump``, an autovacuum that prevents wraparound) the migration fails and
+   rolls back with the revision unchanged, rather than wait with the table's every query
+   queued behind it. The check is still validated in this migration.
 
 4. **The bank holds the mass pass as it is.** ``python -m
    protea.core.lexicon_theme_mass`` writes, per population shard, ``md5``, ``themes``
@@ -87,7 +91,8 @@ Decision
    carries the declaration's digest. It copies each shard in pgvector's binary form,
    whose indices count from zero as the shard's do (the text form counts from one) and
    whose values are single precision, so what the store returns equals the shards
-   exactly.
+   exactly. Before anything is written it refuses, by name, a shard holding a null among
+   its themes or shares, which no binary row could carry.
 
 6. **The predict path searches it through the exact cosine path.** ADR-D71's words path
    is generalised into one exact cosine path that takes a source of rows and its
@@ -113,22 +118,39 @@ Decision
    frozen bundle export script), the readers that apply a fitted model to stored vectors
    (a learned encoder's source, the classifier's features and the two-tower classifier's,
    the ProtST text transfer), and the writer of the dense column (``compute_embeddings``).
-   The quick annotation path never picks a sparse configuration. The counts of rows (a
-   configuration's coverage, the API's listings, the store's statistics) count a sparse
-   configuration's rows as any other's.
+   The readers of a bank's ``vector`` column on disk refuse a sparse bank from its
+   manifest, with the same message (:mod:`protea.core.embedding_bank.vector_storage`, which
+   imports the standard library alone, so a cluster node trains a head with it): the
+   weighted cosine fusion's parts and a supervised head's training. The method runtime
+   image reads no bank manifest: its bundles' vectors are exported by readers that refuse
+   a sparse configuration first. The quick annotation path never picks a sparse
+   configuration. The counts of rows (a configuration's coverage, the API's listings, the
+   store's statistics) count a sparse configuration's rows as any other's.
 
 Consequences
 ~~~~~~~~~~~~
 
 - The theme mass is searched exactly: a window's reading with it is the cosine of the
   masses the lexicon gives, the same for every block size and worker count.
-- The pool of a sparse configuration takes 8 bytes per stored entry on the batch worker
-  (about 200 MB for lexico-93k's 24,913,654), twice that while it is packed, and is kept
-  in the process cache as a dense pool is, never on disk.
-- The schema moves on every instance by the migration. On the development platform the
-  deploy step ``alembic upgrade head`` runs it at a pause, and every unit restarts; on
-  the public instance its follower stops at a migration that touches a table over 1 GiB
-  (ADR-D68), and ``sequence_embedding`` is one, so it waits for the author's word.
+- The pool of a sparse configuration is kept in the process cache as a dense pool is,
+  never on disk. Measured in review on lexico-93k's whole mass pass through
+  ``stored_sparse_rows`` (2,523,987 proteins, 24,913,654 entries): the CSR takes
+  199.7 MB and the list of accessions 196 MB; the process keeps 495 MB more after the
+  build and peaks 725 MB above its start, in 11 seconds. At a cut's 1.1 to 1.5 million
+  donors that is about 0.3 GB kept and 0.45 GB at the peak.
+- The schema moves on every instance by the migration. On the development platform, at
+  a pause, the API and every worker are stopped, the deploy step ``alembic upgrade head``
+  runs it, and every unit starts again: a unit left running could hold a lock past the
+  migration's ten seconds and fail it. On the public instance its follower (ADR-D68;
+  agent-farm's ``protea-follow-develop-checks.py``, check ``migrations``) stops for two
+  reasons, so the hop waits for the author's word: the migration touches
+  ``sequence_embedding``, a table over 1 GiB, and runs SQL its audit cannot read, the
+  ``sparsevec`` guard's ``op.get_context()`` and its two reads of the catalog. The
+  audit also rates the downgrade unsafe (its count of the configurations stored sparse is
+  SQL it cannot read), so a deploy that fails after the migration does not downgrade the
+  schema by itself. That is harmless: the previous code runs on the new schema, since
+  the server default fills ``vector_storage`` and a dense row satisfies the one-vector
+  check.
 - A reader that meets a sparse configuration and is not listed in decision 7 reads NULL
   vectors: a new reader of ``embedding`` has to call the guard or handle the sparse
   column.

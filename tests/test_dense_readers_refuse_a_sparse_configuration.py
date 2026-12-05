@@ -72,6 +72,20 @@ def test_the_guard_passes_a_dense_configuration_and_one_the_store_lacks() -> Non
     assert vector_storage.is_sparse(_SparseStore().get(None, CONFIG))
 
 
+def test_a_banks_manifest_says_where_its_vectors_are() -> None:
+    """The readers of a bank's shards on disk refuse from its manifest, with the same message."""
+    from protea.core.embedding_bank.vector_storage import refuse_sparse_bank, vector_storage_of
+
+    dense = {"config_id": str(CONFIG), "recipe": {"model_name": NAME}}
+    assert vector_storage_of(dense) == "dense"
+    refuse_sparse_bank(dense, "a reader")
+    refuse_sparse_bank({**dense, "vector_storage": "dense"}, "a reader")
+    with pytest.raises(SparseVectorsRefused) as refused:
+        refuse_sparse_bank({**dense, "vector_storage": "sparse"}, "a reader")
+    said = str(refused.value)
+    assert said == vector_storage.refusal_message("a reader", CONFIG, NAME)
+
+
 def test_the_embedding_space_statistics() -> None:
     from protea.core.operations.compute_embedding_space_statistics import (
         EmbeddingSpaceStatisticsRefused,

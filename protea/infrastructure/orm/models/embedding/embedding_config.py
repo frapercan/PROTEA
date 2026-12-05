@@ -27,6 +27,7 @@ from protea.core import (
     standardised_residue_words,
     weighted_cosine_fusion,
 )
+from protea.core.embedding_bank.vector_storage import DENSE_STORAGE, SPARSE_STORAGE
 from protea.core.embedding_identity import IDENTITY_FIELDS, derive_embedding_config_id
 from protea.infrastructure.orm.base import Base
 
@@ -73,9 +74,9 @@ LEXICON_THEME_MASS_BACKEND = lexicon_theme_mass.BACKEND
 #: language model's, is ``embedding`` (``halfvec``); ``sparse`` is ``sparse_embedding``
 #: (``sparsevec``: the indices and single-precision values of the non-zero entries). Not an
 #: identity field: the storage follows from the producer, so it names no other vectors, and an
-#: identity field added now would give every configuration a new id.
-DENSE_STORAGE = "dense"
-SPARSE_STORAGE = "sparse"
+#: identity field added now would give every configuration a new id. The two names come from
+#: :mod:`protea.core.embedding_bank.vector_storage`, which a bank's readers on a cluster node
+#: read without this table.
 VALID_VECTOR_STORAGE: frozenset[str] = frozenset({DENSE_STORAGE, SPARSE_STORAGE})
 #: The producers whose vectors are stored sparse, and only theirs: a configuration of one of
 #: these backends declares ``sparse`` and any other ``dense``, so the declaration and the

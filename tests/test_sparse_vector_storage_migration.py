@@ -1,12 +1,14 @@
 """The migration that lets a vector be stored sparse (505c5f2ea47b), and the check it adds.
 
 Two halves. Without a database: the migration follows the head it was written on, installs
-the models' CHECK texts, adds the one-vector check NOT VALID before validating it, writes no
-row, and stops with the extension's update named when the database's pgvector has no
-``sparsevec``. Against Postgres (``--with-postgres``, CI): a downgrade and an upgrade keep
-every dense bank's rows, bit for bit; the upgraded table refuses a row with both vectors or
-with neither and keeps one with either; and the downgrade refuses while a configuration is
-stored sparse.
+the models' CHECK texts, bounds its wait for a lock first in each direction, adds the
+one-vector check NOT VALID before validating it, writes no row, and stops with the
+extension's update named when the database's pgvector has no ``sparsevec``. Against Postgres
+(``--with-postgres``, CI): a downgrade and an upgrade keep every dense bank's rows, bit for
+bit; the upgraded table refuses a row with both vectors or with neither and keeps one with
+either; the downgrade refuses while a configuration is stored sparse; and an upgrade run by
+alembic behind a transaction that holds a lock on the table fails after ten seconds with the
+schema and the revision as they were, and runs once the lock is released.
 
 The live half applies THIS migration's ``upgrade`` and ``downgrade`` on a schema built from
 the models, as the other migration tests do, rather than walking the whole chain.
@@ -17,7 +19,10 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import time
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -27,7 +32,8 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from pgvector import HalfVector, SparseVector
 from sqlalchemy import CheckConstraint, create_engine, inspect, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
@@ -39,6 +45,7 @@ from tests.helpers.short_name_widening import VERSIONS, load_revision
 
 MIGRATION = load_revision("505c5f2ea47b")
 SOURCE = VERSIONS / "505c5f2ea47b_a_vector_can_be_stored_sparse.py"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _model_check(table: str, name: str) -> str:
@@ -120,14 +127,40 @@ def test_the_upgrade_stops_before_any_change_without_sparsevec(
         add_column=lambda *a, **k: changed.append("add_column"),
         alter_column=lambda *a, **k: changed.append("alter_column"),
         create_check_constraint=lambda *a, **k: changed.append("check"),
-        execute=lambda *a, **k: changed.append("execute"),
+        execute=lambda statement, *a, **k: changed.append(str(statement)),
     )
     monkeypatch.setattr(MIGRATION, "op", stub)
     with pytest.raises(
         RuntimeError, match=r"pgvector is 0\.6\.2: run ALTER EXTENSION vector UPDATE"
     ):
         MIGRATION.upgrade()
-    assert changed == []
+    # The lock timeout alone ran, and it changes nothing.
+    assert changed == [MIGRATION.SET_LOCK_TIMEOUT]
+
+
+def test_each_direction_first_bounds_its_wait_for_a_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert MIGRATION.SET_LOCK_TIMEOUT == "SET LOCAL lock_timeout = '10s'"
+    assert _offline("upgrade").lstrip().startswith(f"{MIGRATION.SET_LOCK_TIMEOUT};")
+    calls: list[str] = []
+    no_sparse_configuration = SimpleNamespace(
+        execute=lambda _statement: SimpleNamespace(scalar_one=lambda: 0)
+    )
+
+    def bind() -> Any:
+        calls.append("read the configurations")
+        return no_sparse_configuration
+
+    stub = SimpleNamespace(
+        execute=lambda statement, *a, **k: calls.append(str(statement)),
+        get_bind=bind,
+        drop_constraint=lambda *a, **k: calls.append("drop_constraint"),
+        alter_column=lambda *a, **k: calls.append("alter_column"),
+        drop_column=lambda *a, **k: calls.append("drop_column"),
+    )
+    monkeypatch.setattr(MIGRATION, "op", stub)
+    MIGRATION.downgrade()
+    assert calls[:2] == [MIGRATION.SET_LOCK_TIMEOUT, "read the configurations"]
+    assert calls.count(MIGRATION.SET_LOCK_TIMEOUT) == 1
 
 
 # --------------------------------------------------------------- against Postgres
@@ -296,3 +329,82 @@ def test_the_downgrade_refuses_while_a_configuration_is_stored_sparse(pg_engine:
     with pytest.raises(RuntimeError, match="1 embedding configurations store their vectors sparse"):
         _migrate(pg_engine, "downgrade")
     assert "sparse_embedding" in _columns(pg_engine, "sequence_embedding")
+
+
+@pytest.fixture()
+def own_database(postgres_url: str) -> Iterator[str]:
+    """A database of this test's own, created empty and dropped afterwards.
+
+    The session's database is shared, and the revision this test stamps would reach the
+    other tests' ``alembic upgrade``; ``tests/test_method_tables.py`` does the same.
+    """
+    base = make_url(postgres_url)
+    name = f"sparse_storage_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{name}"'))
+    try:
+        yield base.set(database=name).render_as_string(hide_password=False)
+    finally:
+        with admin.connect() as connection:
+            connection.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                    " WHERE datname = :name AND pid <> pg_backend_pid()"
+                ),
+                {"name": name},
+            )
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+        admin.dispose()
+
+
+def _revision(engine: Any) -> str:
+    with engine.connect() as connection:
+        return str(connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one())
+
+
+@pytest.mark.integration
+def test_a_held_lock_fails_the_upgrade_with_the_schema_and_the_revision_unchanged(
+    own_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An idle transaction that read ``sequence_embedding`` holds the upgrade's lock: the
+    upgrade fails after its ten seconds, rolls back, and runs once the transaction ends."""
+    from alembic import command
+    from alembic.config import Config
+
+    # env.py reads the database from the platform's settings; a statement that waited past
+    # a minute would fail too, so a missing lock timeout fails this test instead of hanging it.
+    monkeypatch.setenv("PROTEA_DB_URL", own_database)
+    monkeypatch.setenv("PGOPTIONS", "-c statement_timeout=60000")
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", own_database)
+    engine = create_engine(own_database, future=True)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        Base.metadata.create_all(engine)
+        _dense_banks(engine)
+        _migrate(engine, "downgrade")
+        command.stamp(config, MIGRATION.down_revision)
+
+        idle = engine.connect()
+        idle.execute(text("SELECT count(*) FROM sequence_embedding"))  # its transaction stays open
+        started = time.monotonic()
+        with pytest.raises(OperationalError, match="lock timeout"):
+            command.upgrade(config, MIGRATION.revision)
+        waited = time.monotonic() - started
+        assert 9.5 < waited < 30
+        idle.rollback()
+        idle.close()
+
+        assert _revision(engine) == MIGRATION.down_revision
+        assert "vector_storage" not in _columns(engine, "embedding_config")
+        assert "sparse_embedding" not in _columns(engine, "sequence_embedding")
+        assert _columns(engine, "sequence_embedding")["embedding"] is False
+
+        command.upgrade(config, MIGRATION.revision)
+        assert _revision(engine) == MIGRATION.revision
+        assert _one_vector_check_is_valid(engine)
+    finally:
+        engine.dispose()

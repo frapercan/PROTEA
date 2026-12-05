@@ -25,6 +25,14 @@ rather than read NULLs or a column of another shape:
 - the writer of the dense column (``compute_embeddings``), which has no model for a
   producer's configuration.
 
+The readers of a bank's shards on disk refuse a sparse bank from its manifest, with the same
+message, before they read a shard: the weighted cosine fusion's parts
+(``protea.core.weighted_cosine_fusion.part_manifests``) and a supervised head's training
+(``protea.core.heads.train.bank_vectors``). That refusal, the message and the two storage
+names live in :mod:`protea.core.embedding_bank.vector_storage`, which imports nothing beyond
+the standard library, so a cluster node trains a head without the platform's database
+dependencies; this module takes them from there.
+
 The quick annotation path (``protea.api.routers.annotate``) never picks a sparse
 configuration.
 
@@ -40,6 +48,12 @@ from typing import Any
 
 from sqlalchemy import select
 
+from protea.core.embedding_bank.vector_storage import (
+    SPARSE_STORAGE,
+    SparseVectorsRefused,
+    refusal_message,
+)
+
 __all__ = [
     "SparseVectorsRefused",
     "is_sparse",
@@ -49,24 +63,9 @@ __all__ = [
 ]
 
 
-class SparseVectorsRefused(ValueError):
-    """A reader of dense vectors was handed a configuration whose vectors are stored sparse."""
-
-
 def is_sparse(config: Any) -> bool:
     """Whether a configuration's vectors are stored sparse (``vector_storage`` ``sparse``)."""
-    from protea.infrastructure.orm.models.embedding.embedding_config import SPARSE_STORAGE
-
     return config is not None and getattr(config, "vector_storage", None) == SPARSE_STORAGE
-
-
-def refusal_message(reader: str, config_id: Any, model_name: Any) -> str:
-    """Why ``reader`` refuses a configuration stored sparse, naming both."""
-    return (
-        f"{reader} reads dense vectors, and embedding configuration {config_id} ({model_name}) "
-        "stores its vectors sparse (vector_storage sparse, in sequence_embedding."
-        "sparse_embedding); predict_go_terms searches it by its exact cosine"
-    )
 
 
 def refuse_sparse(
@@ -85,10 +84,7 @@ def refuse_sparse_configuration(
     ``bind`` is a session or a connection. A configuration the store does not hold passes:
     its reader finds no row and says so itself.
     """
-    from protea.infrastructure.orm.models.embedding.embedding_config import (
-        SPARSE_STORAGE,
-        EmbeddingConfig,
-    )
+    from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 
     named = uuid.UUID(str(config_id))
     found = bind.execute(

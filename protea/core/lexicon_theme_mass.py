@@ -79,6 +79,7 @@ import pyarrow.parquet as pq
 
 from protea.core import file_stage
 from protea.core.embedding_bank.build import BankRefused, checked_population, write_bank_manifest
+from protea.core.embedding_bank.vector_storage import SPARSE_STORAGE
 from protea.core.embedding_identity import derive_embedding_config_id
 from protea.core.file_stage import file_sha256, read_record, write_record
 from protea.core.lexicon_bank.build import lexicon_dir
@@ -117,7 +118,7 @@ BACKEND = "lexicon-theme-mass"
 THEMES = 32_768
 #: Which column of ``sequence_embedding`` holds the masses: the configuration's and the
 #: manifest's ``vector_storage``, ``sparse`` (``sparse_embedding``, ADR-D72).
-VECTOR_STORAGE = "sparse"
+VECTOR_STORAGE = SPARSE_STORAGE
 #: The most themes a protein's row can hold: a ``sparsevec`` stores at most 16,000 non-zero
 #: entries. lexico-93k's proteins hold at most 196.
 MOST_THEMES = 16_000

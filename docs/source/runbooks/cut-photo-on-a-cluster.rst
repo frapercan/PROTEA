@@ -503,12 +503,19 @@ PROTEA installed, over a copy of the photos' bank folder that holds the lexicon 
 nothing, otherwise, naming ``ALTER EXTENSION vector UPDATE``) and rewrites no row: it adds
 the columns, drops ``embedding``'s NOT NULL and validates the one-vector check with one
 read of the table's heap (0.22 to 0.24 seconds measured on 1.7 GB of heap held in memory;
-the development store's heap is 17 GB). Its first statement locks the table until it
-commits, so it runs at a pause: on the development platform, the deploy step ``alembic
-upgrade head`` (``deploy/dev/README.md``, "The schema"), then every unit restarted; on the
-public instance, its follower stops at a migration that touches a table over 1 GiB and
-waits for the author's word (ADR-D68). The workers search with protea-method ``4d47a66e``
-or later, as the standardised residue words do.
+the development store's heap is 17 GB). Its first statement on the table locks it until
+it commits, and each direction waits ten seconds at most for a lock (``SET LOCAL
+lock_timeout = '10s'``): past that it fails and rolls back, the revision unchanged, and runs
+again once the lock is free. So it runs at a pause, with nothing holding the table: on the
+development platform, stop the API and every worker, then the deploy step ``alembic upgrade
+head`` (``deploy/dev/README.md``, "The schema"), then start every unit again. On the public
+instance, its follower (ADR-D68) stops for the author's word on two counts: the migration
+touches ``sequence_embedding``, a table over 1 GiB, and runs SQL the follower's audit
+cannot read (the ``sparsevec`` guard's ``op.get_context()`` and its two reads of the
+catalog). The audit also rates the downgrade unsafe, so a deploy that fails after the
+migration leaves the new schema in place; the previous code runs on it (the server default
+fills ``vector_storage``, and a dense row satisfies the one-vector check). The workers
+search with protea-method ``4d47a66e`` or later, as the standardised residue words do.
 
 1. **The bank**: one shard per population shard, holding each protein's mass as the mass
    pass wrote it: ``md5``, ``themes`` (int32, strictly ascending) and ``shares`` (float32,
@@ -541,19 +548,24 @@ or later, as the standardised residue words do.
    sha256 as the lexicon bank's manifest names it; ``vector_storage`` ``sparse``),
    whose id is the bank's ``<config>``, then ``load_embedding_bank`` with the manifest's
    sha256, as for any bank. The loader refuses a bank whose storage is not its
-   configuration's, and copies each shard into ``sparse_embedding`` in pgvector's binary
-   form, so the store returns the shards' entries bit for bit.
+   configuration's and a shard holding a null among its themes or shares, and copies each
+   shard into ``sparse_embedding`` in pgvector's binary form, so the store returns the
+   shards' entries bit for bit.
 3. **Search**: ``predict_go_terms`` with that configuration, with
    ``aspect_separated_knn`` false, ``metric`` ``cosine``, ``search_backend`` ``numpy``
    and neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator
    refuses anything else before the prediction set exists. The batch worker reads the
-   pool once per process, 8 bytes per stored entry (about 200 MB for lexico-93k's
-   24,913,654), and ranks the donors with protea-method's ``SparseCosine``; each batch's
+   pool once per process and ranks the donors with protea-method's ``SparseCosine``.
+   Measured on all of lexico-93k's mass pass (2,523,987 proteins, 24,913,654 entries), a
+   process holds 495 MB more once the pool is built (the CSR 199.7 MB, the accessions
+   196 MB) and peaks 725 MB above its start while it builds it, in 11 seconds: about
+   0.3 GB kept and 0.45 GB at the peak at a cut's 1.1 to 1.5 million donors. Each batch's
    ``predict_go_terms_batch.stored_sparse`` event counts its queries without mass
    (``queries_with_an_empty_vector``), which get the first ``k`` donors at distance 1.
    Every other reader of stored vectors (the space statistics, the exports, a learned
    encoder, a supervised head, the classifier, the ProtST transfer) refuses the
-   configuration by name.
+   configuration by name, and the readers of a bank's ``vector`` column on disk (the
+   weighted cosine fusion's parts, a supervised head's training) refuse the bank.
 
 The run at 211, measured
 ------------------------

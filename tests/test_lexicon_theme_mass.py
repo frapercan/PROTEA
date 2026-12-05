@@ -8,8 +8,10 @@ written from it on the processors: its shards hold the mass pass's themes and sh
 and it is checked the way the platform's loader checks a bank (the manifest, the shards, the
 recipe the configuration's id derives from, the storage, and the descriptors it is stored
 under). Every refusal is covered: before anything is written, while a shard is written, and at
-the manifest. With Postgres, the platform loads it into ``sparse_embedding`` and reads back the
-shards' entries bit for bit.
+the manifest. The loader refuses a shard holding a null, and the readers of a bank's ``vector``
+column (the weighted cosine fusion, a supervised head's training) refuse the sparse bank by
+name. With Postgres, the platform loads it into ``sparse_embedding`` and reads back the shards'
+entries bit for bit.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from protea.core import lexicon_theme_mass as mass
+from protea.core import weighted_cosine_fusion as fusion
 from protea.core._evaluation_leakage import FITTED_BACKENDS
 from protea.core.embedding_bank.build import prepare_pass
 from protea.core.embedding_identity import derive_embedding_config_id
@@ -590,6 +593,31 @@ class TestTheLoadersChecks:
         with pytest.raises(loader.EmbeddingBankRefused, match="of a sparse bank of 64 dimensions"):
             loader.check_shards(bank, tampered)
 
+    @pytest.mark.parametrize(
+        ("column", "said"),
+        [("themes", "a row whose themes are null"), ("shares", "a null among a row's shares")],
+        ids=["a-null-list", "a-null-entry"],
+    )
+    def test_a_sparse_shard_holding_a_null_is_refused_by_name(
+        self, tmp_path: Path, fake_decoder: None, column: str, said: str
+    ) -> None:
+        bank, sha = _banks(tmp_path)
+        assert _run(bank, sha) == 0
+        manifest = read_record(bank / f"bank-{_config()}.json")
+        path = bank / "vectors" / _config() / "shard-00000.parquet"
+        table = pq.read_table(path)
+        rows = table.column(column).to_pylist()
+        held = next(i for i, row in enumerate(rows) if row)
+        # A null list of themes; or one share null, the row's lengths still paired.
+        rows[held] = None if column == "themes" else [None, *rows[held][1:]]
+        index = table.schema.get_field_index(column)
+        kind = table.schema.field(column).type
+        pq.write_table(table.set_column(index, column, pa.array(rows, kind)), path)
+        recorded = {**manifest["shards"][0], "sha256": file_sha256(path)}
+        tampered = {**manifest, "shards": [recorded, *manifest["shards"][1:]]}
+        with pytest.raises(loader.EmbeddingBankRefused, match=f"shard-00000.parquet holds {said}"):
+            loader.check_shards(bank, tampered)
+
     def test_a_vector_keeps_the_entries_it_is_given_and_their_order(self) -> None:
         vector = loader.sparse_vector(
             8, np.array([5, 1], np.int32), np.array([0.25, 1 / 3], np.float32)
@@ -601,6 +629,47 @@ class TestTheLoadersChecks:
         )
         empty = loader.sparse_vector(8, np.zeros(0, np.int32), np.zeros(0, np.float32))
         assert (empty.dimensions(), empty.indices(), empty.values()) == (8, [], [])
+
+
+class TestTheReadersOfABanksVectorColumn:
+    """A reader of a bank's ``vector`` column refuses the sparse bank by name, from its manifest."""
+
+    @staticmethod
+    def _refusal(said: str, reader: str, bank: Path) -> None:
+        recipe = read_record(bank / f"bank-{_config()}.json")["recipe"]
+        assert said.startswith(f"{reader} reads dense vectors, and embedding configuration")
+        assert _config() in said and recipe["model_name"] in said and "sparse_embedding" in said
+
+    def test_the_weighted_cosine_fusion(self, tmp_path: Path, fake_decoder: None) -> None:
+        bank, sha = _banks(tmp_path)
+        assert _run(bank, sha) == 0
+        manifest = file_sha256(bank / f"bank-{_config()}.json")
+        dense = "5a1e0000-0000-0000-0000-000000000072"
+        run = fusion.FusionRun(
+            bank,
+            (fusion.Part(_config(), 0.5), fusion.Part(dense, 0.5)),
+            (manifest, "0" * 64),
+        )
+        with pytest.raises(fusion.FusionRefused) as refused:
+            fusion.part_manifests(run)
+        self._refusal(str(refused.value), fusion.FUSION_READER, bank)
+
+    def test_a_supervised_heads_training(self, tmp_path: Path, fake_decoder: None) -> None:
+        from protea.core.heads import train
+        from protea.core.heads.files import HeadInputsRefused
+
+        bank, sha = _banks(tmp_path)
+        assert _run(bank, sha) == 0
+        manifest = file_sha256(bank / f"bank-{_config()}.json")
+        named = {
+            "embedding": {
+                "embedding_config_id": _config(),
+                "bank": {"manifest_sha256": manifest, "dim": THEMES},
+            }
+        }
+        with pytest.raises(HeadInputsRefused) as refused:
+            train.bank_vectors(bank, named, [_md5(SEQUENCES["P01"])])
+        self._refusal(str(refused.value), train.TRAINING_READER, bank)
 
 
 @pytest.mark.integration

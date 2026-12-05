@@ -28,7 +28,18 @@ validation 0.002 and the validation the rest; the downgrade 0.23 to 0.27. The he
 memory, so the development store's 17 GB of heap is about two seconds read from memory, and
 otherwise its sequential read from disk. The first statement on ``sequence_embedding`` takes
 its ACCESS EXCLUSIVE lock, which holds the table's reads too until the upgrade's transaction
-commits, so it runs at a pause.
+commits, so it runs at a pause, with the API and the workers stopped first.
+
+THE WAIT FOR A LOCK IS BOUNDED. Each direction's first statement is ``SET LOCAL lock_timeout =
+'10s'`` (``SET_LOCK_TIMEOUT``). Without it, a transaction holding any lock on either table (one
+a worker or the API left open and idle, a ``pg_dump``, an autovacuum that prevents wraparound,
+which unlike an ordinary one is not cancelled) would hold the upgrade waiting for its ACCESS
+EXCLUSIVE lock, and every later query on the table would queue behind the waiting upgrade.
+With it, a statement that waits ten seconds for a lock fails, the transaction rolls back with
+nothing changed and the revision where it was, and the upgrade can be run again. An ordinary
+autovacuum is cancelled once the upgrade has waited ``deadlock_timeout`` (one second by
+default), well inside the ten. ``SET LOCAL`` lasts to the end of the transaction, and alembic
+runs one upgrade in one, so the later revisions of the same run wait ten seconds at most too.
 
 ``sparsevec`` came with pgvector 0.7.0 (April 2024). The upgrade reads the database's type first
 and stops, changing nothing, when it is missing, naming the extension's update. The images the
@@ -67,6 +78,10 @@ ONE_VECTOR_CHECK = "(embedding IS NULL) <> (sparse_embedding IS NULL)"
 
 #: The first pgvector with ``sparsevec``.
 SPARSEVEC_SINCE = "0.7.0"
+#: The first statement of each direction: a statement that waits more than ten seconds for a
+#: lock fails, and the migration rolls back with nothing changed. A literal, so the public
+#: instance's follower reads it as it audits a migration's SQL.
+SET_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '10s'"
 
 
 def _refuse_without_sparsevec() -> None:
@@ -93,6 +108,7 @@ def _refuse_without_sparsevec() -> None:
 
 def upgrade() -> None:
     """Upgrade schema: the storage column, the sparse column and the one-vector check."""
+    op.execute(SET_LOCK_TIMEOUT)
     _refuse_without_sparsevec()
     op.add_column(
         "embedding_config",
@@ -117,6 +133,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema: refused while a configuration is stored sparse, else what upgrade added."""
+    op.execute(SET_LOCK_TIMEOUT)
     configs = sa.table("embedding_config", sa.column("vector_storage"))
     sparse = (
         op.get_bind()

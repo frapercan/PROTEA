@@ -56,6 +56,7 @@ from protea.core._evaluation_leakage import FITTED_BACKENDS
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.contracts.short_name import SHORT_NAME_MAX
+from protea.core.embedding_bank.vector_storage import vector_storage_of
 from protea.core.embedding_identity import derive_embedding_config_id, recipe_of
 from protea.core.operations._bank_population import population_gaps
 from protea.core.source_guards import SourceGuardError
@@ -63,7 +64,6 @@ from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.embedding_config import (
-    DENSE_STORAGE,
     LEXICON_THEME_MASS_BACKEND,
     OWN_ENCODER_BACKEND,
     RESIDUE_WORD_FINGERPRINT_BACKEND,
@@ -171,11 +171,6 @@ def check_fusion_parts(manifest: dict[str, Any]) -> None:
         raise EmbeddingBankRefused(f"the fusion's parts {fitted} are fitted: a fusion fits nothing")
 
 
-def vector_storage_of(manifest: dict[str, Any]) -> str:
-    """Where a bank's vectors go: the manifest's ``vector_storage``, ``dense`` when it names none."""
-    return str(manifest.get("vector_storage", DENSE_STORAGE))
-
-
 def checked_config(session: Session, manifest: dict[str, Any]) -> EmbeddingConfig:
     """The stored configuration, refused unless the manifest's recipe is it, field for field,
     and its vectors are stored where the bank's go."""
@@ -236,9 +231,25 @@ def _width_problem(handle: pq.ParquetFile, manifest: dict[str, Any]) -> str | No
     return None if width == int(manifest["dim"]) else f"vectors of {width} dimensions"
 
 
+def _null_in_a_sparse_shard(handle: pq.ParquetFile) -> str | None:
+    """Where a sparse shard holds a null, or None: a row whose themes or shares are null, or a
+    null among a row's entries. Neither has a value the binary copy could send: a null list
+    has no length to pair, and a null entry fails the copy's conversion."""
+    for batch in handle.iter_batches(batch_size=BATCH_ROWS, columns=list(SPARSE_COLUMNS)):
+        for name in SPARSE_COLUMNS:
+            column = batch.column(name)
+            if column.null_count:
+                return f"a row whose {name} are null"
+            if column.flatten().null_count:
+                return f"a null among a row's {name}"
+    return None
+
+
 def check_shards(bank_dir: Path, manifest: dict[str, Any]) -> None:
-    """Every shard hashes as recorded and holds its rows, its vectors the manifest's kind and width."""
+    """Every shard hashes as recorded and holds its rows, its vectors the manifest's kind and
+    width; a sparse shard, no null among its themes and shares."""
     config_id = uuid.UUID(manifest["config_id"])
+    sparse = vector_storage_of(manifest) == SPARSE_STORAGE
     total = 0
     for shard in manifest["shards"]:
         path = shard_path(bank_dir, config_id, int(shard["shard"]))
@@ -251,6 +262,11 @@ def check_shards(bank_dir: Path, manifest: dict[str, Any]) -> None:
                 f"{path.name} holds {handle.metadata.num_rows} rows ({problem or 'as recorded'}), "
                 f"the manifest {shard['rows']} of {manifest['dim']} dimensions "
                 f"({vector_storage_of(manifest)})"
+            )
+        null = _null_in_a_sparse_shard(handle) if sparse else None
+        if null is not None:
+            raise EmbeddingBankRefused(
+                f"{path.name} holds {null}: a sparse row holds its themes and shares, no null"
             )
         total += int(shard["rows"])
     if total != int(manifest["sequences"]):
