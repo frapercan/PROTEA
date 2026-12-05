@@ -64,6 +64,9 @@ from protea.core.operations.compute_embeddings import (
 from protea.core.operations.compute_information_accretion import (
     ComputeInformationAccretionOperation,
 )
+from protea.core.operations.compute_residue_word_statistics import (
+    ComputeResidueWordStatisticsOperation,
+)
 from protea.core.operations.count_backend_parameters import (
     CountBackendParametersOperation,
 )
@@ -420,6 +423,13 @@ _REPRESENTATION: tuple[_Row, ...] = (
     ),
     # The bank computed on the cluster (ADR-D62), loaded where the database is.
     (LoadEmbeddingBankOperation, replace(_REPRESENTATION_JOB, implements=("embedding_bank",))),
+    # The word statistics of a photo's member sequences, streamed from the store in
+    # bounded memory, and the declaration of the standardised residue words over them
+    # (ADR-D71): artifacts in the store, no table.
+    (
+        ComputeResidueWordStatisticsOperation,
+        replace(_REPRESENTATION_JOB, implements=("residue_word_fingerprint",)),
+    ),
     # The label-free statistics of a bank's space at a cut, read from its shards on the
     # node that holds them; one at a time, like the other long reads of protea.training.
     (

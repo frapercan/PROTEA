@@ -83,6 +83,9 @@ TODAY: dict[str, str] = {
     # worker's 8G holds and the general queue's 2G does not.
     "place_window_targets": queues.EVALUATIONS,
     "load_embedding_bank": queues.JOBS,
+    # Its pull request (ADR-D71): it streams a photo's member sequences in batches of 16,384,
+    # 0.7 GB above its process at the photo of cut 211, within the general queue's 2G.
+    "compute_residue_word_statistics": queues.JOBS,
     "declare_member_taxa": queues.JOBS,
     # Its pull request: the general queue, whose one consumer runs it apart from the loads.
     "store_evidence_channels": queues.JOBS,
@@ -329,7 +332,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 93
+    assert len(CATALOG) == len(registry._ops) == 94
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",

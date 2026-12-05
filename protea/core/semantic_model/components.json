@@ -203,6 +203,9 @@
    "operation:upload_residue_shard",
    "table:residue_code"
   ],
+  "residue_word_fingerprint": [
+   "operation:compute_residue_word_statistics"
+  ],
   "segment_encoder": [
    "operation:export_segment_encoder_inputs"
   ],
@@ -560,6 +563,24 @@
    "name": "compute_information_accretion",
    "spec": {
     "domain": "universe",
+    "family": null,
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "residue_word_fingerprint"
+   ],
+   "defined_in": "protea.core.operations.compute_residue_word_statistics",
+   "kind": "operation",
+   "name": "compute_residue_word_statistics",
+   "spec": {
+    "domain": "representation",
     "family": null,
     "kind": "job",
     "publishes_to": [],

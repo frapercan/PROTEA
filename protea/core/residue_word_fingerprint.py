@@ -17,6 +17,9 @@ decision 10). A protein without any word (shorter than three residues, or with n
 three of the 20) keeps a zero vector, which the search's cosine reads as similar to nothing.
 So does a protein whose words' signed counts cancel in every dimension of the folding. Its
 bank counts and names the two apart (``without_words`` and ``folded_to_zero``).
+:func:`word_counts` takes a word length, three unless another is named: the word statistics
+(:mod:`protea.core.residue_word_statistics`) and the standardised residue words
+(:mod:`protea.core.standardised_residue_words`) count words of five with it.
 
 ONE CONFIGURATION PER FOLDING. The configuration's ``model_name`` is
 ``residue-word-fingerprint/<sha256 of the folding table>`` (:func:`folding_sha256`: the
@@ -147,6 +150,13 @@ def _letter_codes() -> np.ndarray:
 _CODES = _letter_codes()
 
 
+def _words_of_length(word_length: int) -> int:
+    """How many words of ``word_length`` residues of the 20 there are."""
+    if word_length < 1:
+        raise ValueError(f"a word holds at least one residue, not {word_length}")
+    return len(ALPHABET) ** word_length
+
+
 def folding_table(width: int = WIDTH, seed: int = SEED) -> tuple[np.ndarray, np.ndarray]:
     """Each word's dimension (int64) and sign (float32), drawn once from the seeded generator."""
     if width < 1:
@@ -172,29 +182,33 @@ def folding_sha256(width: int = WIDTH, seed: int = SEED) -> str:
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
-def word_counts(sequences: Sequence[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def word_counts(
+    sequences: Sequence[str], word_length: int = WORD_LENGTH
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Every (protein, word, count) with a count above zero, words of the 20 residues only.
 
-    A word's code reads its residues as digits in base 20, first residue first. A word
-    never spans two proteins, and one with a letter outside :data:`ALPHABET` is skipped.
+    A word is ``word_length`` consecutive residues, three unless another length is named.
+    Its code reads its residues as digits in base 20, first residue first. A word never
+    spans two proteins, and one with a letter outside :data:`ALPHABET` is skipped.
     """
+    words = _words_of_length(word_length)
     lengths = np.fromiter((len(s) for s in sequences), np.int64, len(sequences))
     text = "".join(sequences).encode("ascii", errors="replace")
     letters = _CODES[np.frombuffer(text, np.uint8)]
-    starts = len(letters) - WORD_LENGTH + 1
+    starts = len(letters) - word_length + 1
     if starts <= 0:
         empty = np.zeros(0, np.int64)
         return empty, empty, np.zeros(0, np.float64)
     protein = np.repeat(np.arange(len(sequences)), lengths)
-    whole = protein[:starts] == protein[WORD_LENGTH - 1 :]
+    whole = protein[:starts] == protein[word_length - 1 :]
     code = np.zeros(starts, np.int64)
-    for offset in range(WORD_LENGTH):
+    for offset in range(word_length):
         part = letters[offset : offset + starts]
         whole &= part < len(ALPHABET)
         code = code * len(ALPHABET) + part
-    key = protein[:starts][whole] * WORDS + code[whole]
+    key = protein[:starts][whole] * words + code[whole]
     found, counts = np.unique(key, return_counts=True)
-    return found // WORDS, found % WORDS, counts.astype(np.float64)
+    return found // words, found % words, counts.astype(np.float64)
 
 
 def _folded(sequences: Sequence[str], width: int, seed: int) -> tuple[np.ndarray, np.ndarray]:

@@ -83,6 +83,9 @@ from protea.core.operations.compute_embeddings import (
 from protea.core.operations.compute_information_accretion import (
     ComputeInformationAccretionPayload,
 )
+from protea.core.operations.compute_residue_word_statistics import (
+    ComputeResidueWordStatisticsPayload,
+)
 from protea.core.operations.count_backend_parameters import (
     CountBackendParametersPayload,
 )
@@ -505,6 +508,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "embedding_config_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
             "cut_photo_id": "photo-211",
         },
+        ("cut_photo_id",),
+    ),
+    # The word statistics of a photo's member sequences name the photo by id (ADR-D71).
+    (
+        "compute_residue_word_statistics",
+        ComputeResidueWordStatisticsPayload,
+        {"cut_photo_id": "photo-211"},
         ("cut_photo_id",),
     ),
     # A set of photo members is chosen by the four admission flags and nothing else.
