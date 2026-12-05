@@ -440,6 +440,41 @@ must hash to the sha256 its record, ``prepare.json``, names for each.
    then ``load_embedding_bank`` with the manifest's sha256, as for any bank; the
    loader refuses a fusion whose manifest names a fitted part.
 
+The standardised residue words, counted at search time
+------------------------------------------------------
+
+The standardised residue words (ADR-D71) have no bank: nothing runs on the cluster or
+over a bank folder. A photo's word statistics are computed inside the platform once,
+and every search counts the words of its donors and queries from their sequences.
+
+1. **The statistics of the photo**: submit ``compute_residue_word_statistics`` with the
+   photo whose members are the population (``{"cut_photo_id": "<photo>"}``, a job on
+   ``protea.jobs``). It streams the photo's distinct member sequences from the store in
+   the order of their length and then their md5, checks each against its md5, sums
+   them in batches of 16,384, and puts in the artifact store the statistics and their
+   record (``residue-word-statistics/<sha256>/``) and the declaration of the
+   configuration over them (``standardised-residue-words/<sha256>/declaration.json``).
+   Asking again for the same photo writes nothing new. Measured at the photo of cut
+   211 loaded in a test database (1,530,992 members, 1,331,813 member sequences,
+   3,177,713 population words): 80 seconds and 0.7 GB above the process, and the
+   sha256 the photo's files give
+   (``e1e3ae2f682e41d567a3dfbc3070bd2d247c659d55ef69cb24d596779693077c``).
+2. **Register the configuration** through ``POST /embeddings/configs`` with the job's
+   ``configuration`` (backend ``standardised-residue-words``, kind ``pretrained``, no
+   training release); the platform derives the id the job names
+   (``embedding_config_id``).
+3. **Search**: ``predict_go_terms`` with that configuration over an annotation set the
+   same photo loaded, with ``aspect_separated_knn`` false, ``metric`` ``cosine``,
+   ``search_backend`` ``numpy`` and neither ``embedding_transform`` nor
+   ``compute_v6_features``; the coordinator refuses anything else before the
+   prediction set exists. The batch worker counts the pool's words once per process
+   and keeps them as it keeps a dense pool: 12 bytes per (protein, population word)
+   entry. Measured at the photo of cut 211 loaded in a test database, every member
+   with a sequence a donor (1,530,979 donors, 755,773,640 entries), with 2,100 queries
+   in three batches: the pool was counted in 65 seconds into 8.6 GB, the first batch
+   took 131 seconds and 9.5 GB above the process, and the second, of 1,024 queries
+   over the counted pool, 55 seconds.
+
 The run at 211, measured
 ------------------------
 
