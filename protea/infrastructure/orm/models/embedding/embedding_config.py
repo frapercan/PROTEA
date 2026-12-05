@@ -277,6 +277,12 @@ class EmbeddingConfig(Base):
 #: :func:`_derive_id_from_recipe`.
 _DEFAULT_MAX_LENGTH = 1022
 
+#: The standard recipe's cut, ADR-D48's ``max_length`` 1022 (tokens with the specials;
+#: residues on esm3c), the one an omitted ``max_length`` means. A bank of a protein language
+#: model cut any other way says so in its name
+#: (``protea.core.operations.load_embedding_bank.descriptors``).
+STANDARD_MAX_LENGTH = _DEFAULT_MAX_LENGTH
+
 #: The chunk fields of a configuration whose rows are never chunked. There
 #: ``chunk_size`` and ``chunk_overlap`` describe nothing, but they are identity
 #: fields, so they still need a value. These are the column defaults, so an
