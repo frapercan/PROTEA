@@ -159,9 +159,9 @@ Consequences
   entry that runs them from given neighbours, or a ``pipeline.predict`` that takes
   retrieval components, with ``fused_unified_knn`` exported: a follow-up before the
   fused retrieval (step 4).
-- The names this record adds wait for the semantic model's next release (ADR-D67,
-  decision 16). The model's card ``residue_word_fingerprint`` is the folded words of
-  three in a bank; the standardised words of five, counted at the search and stored
-  nowhere, are proposed as a concept of their own (``standardised_residue_words``),
-  and ``compute_residue_word_statistics`` waits in ``AWAITING_A_CONCEPT`` until a
-  release holds it.
+- The names this record adds were accepted by the author on 2026-12-05 and are
+  recorded by the semantic model from its version 0.2.18 (ADR-D67, decision 16). The
+  model's card ``residue_word_fingerprint`` is the folded words of three in a bank;
+  the standardised words of five, counted at the search and stored nowhere, are a
+  concept of their own, the card ``standardised_residue_words``, which
+  ``compute_residue_word_statistics`` declares.

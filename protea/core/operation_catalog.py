@@ -425,9 +425,11 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (LoadEmbeddingBankOperation, replace(_REPRESENTATION_JOB, implements=("embedding_bank",))),
     # The word statistics of a photo's member sequences, streamed from the store in
     # bounded memory, and the declaration of the standardised residue words over them
-    # (ADR-D71): artifacts in the store, no table. Its concept, the standardised residue
-    # words, is a proposal to the author (declarations.AWAITING_A_CONCEPT).
-    (ComputeResidueWordStatisticsOperation, _REPRESENTATION_JOB),
+    # (ADR-D71): artifacts in the store, no table.
+    (
+        ComputeResidueWordStatisticsOperation,
+        replace(_REPRESENTATION_JOB, implements=("standardised_residue_words",)),
+    ),
     # The label-free statistics of a bank's space at a cut, read from its shards on the
     # node that holds them; one at a time, like the other long reads of protea.training.
     (

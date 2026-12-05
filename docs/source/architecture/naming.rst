@@ -88,13 +88,13 @@ the documentation's build refuse anything it finds.
 nothing and waits in ``AWAITING_A_CONCEPT``, with the concept proposed for it
 (``PROPOSED_CONCEPTS``: its recommended name and its definition). It empties as the
 author decides: once a release of the model holds the proposed concept and the pin is
-bumped, the check asks each of its pieces to declare it and leave the allowance. The
-six concepts proposed for its first 27 pieces are cards of the model from version
-0.2.10, and the job system's probe ``ping`` stays outside the model with the job tables
-(``OPERATIONS_OUTSIDE_THE_MODEL``). It holds one piece today: the operation that
-computes the word statistics of the standardised residue words,
-``compute_residue_word_statistics`` (ADR-D71), whose concept,
-``standardised_residue_words``, is proposed.
+bumped, the check asks each of its pieces to declare it and leave the allowance. It is
+empty today: the six concepts proposed for its first 27 pieces are cards of the model
+from version 0.2.10, and the job system's probe ``ping`` stays outside the model with
+the job tables (``OPERATIONS_OUTSIDE_THE_MODEL``). The concept proposed for the
+operation that computes the word statistics of the standardised residue words,
+``compute_residue_word_statistics`` (ADR-D71), is a card of the model from version
+0.2.18, ``standardised_residue_words``, and the operation declares it.
 
 **The labels the web shows.** A concept that public pages show carries a label in each of the
 five locales of the user interface (``label_en``, ``label_es``, ``label_de``, ``label_pt`` and
