@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,14 @@ from tests.test_embedding_bank_build import _photo
 #: The digest of the folding the bank uses (1,024 dimensions, seed 0). Pinned: a numpy
 #: whose generator drew another table would give other vectors under the same name.
 FOLDING_1024_SEED_0 = "a1b1a5cdfd741bce625dd5ec71a7584c90cc067e401d7b8f6f42502d5c9cbdde"
+#: The configuration the triples' bank is loaded under (1,024 dimensions, seed 0), and the
+#: sha256 of the half-precision vectors (what a bank stores) the code before words of other
+#: lengths were counted gave this module's sequences at 64 and 1,024 dimensions.
+TRIPLES_CONFIGURATION = uuid.UUID("1a2bae80-06f0-5ce6-93ab-75126a9f0b19")
+TRIPLES_HALF_VECTORS = {
+    64: "2eb18427e3f734e075170cc31fb95ad4305d3a7bdac07a66db968986bf89181a",
+    1024: "a240a1e0720d90342890c86b5a5544972db0bc6729236a7fdd4d074a50f93ca9",
+}
 
 
 def _words(sequence: str) -> dict[str, int]:
@@ -185,6 +194,21 @@ class TestTheFolding:
     def test_a_folding_needs_a_dimension(self) -> None:
         with pytest.raises(ValueError, match="at least one dimension"):
             fingerprint.folding_table(0, 0)
+
+    def test_the_words_of_three_keep_their_configuration_their_folding_and_their_vectors(
+        self,
+    ) -> None:
+        """Counting words of other lengths changed nothing of the triples' configuration 1a2bae80."""
+        assert fingerprint.configuration_id() == TRIPLES_CONFIGURATION
+        assert fingerprint.folding_sha256() == FOLDING_1024_SEED_0
+        sequences = list(SEQUENCES.values())
+        for default, three in zip(
+            fingerprint.word_counts(sequences), fingerprint.word_counts(sequences, 3), strict=True
+        ):
+            assert np.array_equal(default, three)
+        for width, digest in TRIPLES_HALF_VECTORS.items():
+            half = fingerprint.fingerprints(sequences, width, 0).astype(np.float16)
+            assert hashlib.sha256(half.tobytes()).hexdigest() == digest
 
 
 class TestTheConfiguration:
