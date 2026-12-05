@@ -65,9 +65,16 @@ class TestThePlatformDeclaresItsConcepts:
         }
         assert set(AWAITING_A_CONCEPT) == undeclared - outside
 
-    def test_the_allowance_is_empty_once_the_author_has_decided(self) -> None:
-        """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out."""
-        assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
+    def test_the_allowance_holds_only_what_waits_for_the_author(self) -> None:
+        """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out.
+
+        One proposal waits: the standardised residue words (ADR-D71), for the operation that
+        computes their statistics.
+        """
+        assert dict(AWAITING_A_CONCEPT) == {
+            "operation:compute_residue_word_statistics": "standardised_residue_words"
+        }
+        assert set(PROPOSED_CONCEPTS) == {"standardised_residue_words"}
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 
     def test_every_proposal_waits_for_a_concept_the_model_does_not_hold_yet(self) -> None:

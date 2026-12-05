@@ -203,9 +203,6 @@
    "operation:upload_residue_shard",
    "table:residue_code"
   ],
-  "residue_word_fingerprint": [
-   "operation:compute_residue_word_statistics"
-  ],
   "segment_encoder": [
    "operation:export_segment_encoder_inputs"
   ],
@@ -573,9 +570,7 @@
    }
   },
   {
-   "concepts": [
-    "residue_word_fingerprint"
-   ],
+   "concepts": [],
    "defined_in": "protea.core.operations.compute_residue_word_statistics",
    "kind": "operation",
    "name": "compute_residue_word_statistics",
