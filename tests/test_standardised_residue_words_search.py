@@ -403,7 +403,6 @@ def test_the_refusals_name_what_the_words_cannot_run(
         "compute_v6_features=True": {"compute_v6_features": True},
         "embedding_transform='whiten'": {"embedding_transform": "whiten"},
         "embedding_transform='center'": {"embedding_transform": "center"},
-        "aspect_separated_knn=True": {"aspect_separated_knn": True},
         "metric='l2'": {"metric": "l2"},
     }
     for message, options in refusals.items():

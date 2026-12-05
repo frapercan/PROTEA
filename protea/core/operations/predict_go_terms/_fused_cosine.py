@@ -27,8 +27,12 @@ be searched without that input, so the run is refused before its set exists
 batch that reads the pools. A donor a component holds beyond the pool is not read. The queries
 are the batch's that have a row in every component; the others are reported as without vector.
 
+ASPECT-SEPARATED RETRIEVAL (``aspect_separated_knn``) is one fused search per GO aspect, among
+the pool's donors that hold a term of it, with every component's rows of them
+(:mod:`._exact_aspects`), as the dense path searches each aspect.
+
 WHAT IT REFUSES, at the coordinator before the prediction set exists and in every batch:
-aspect-separated retrieval, a metric other than ``cosine``, a ``faiss`` search, a declared
+a metric other than ``cosine``, a ``faiss`` search, a declared
 search space (``embedding_transform``) and ``compute_v6_features``, as every exact search; a
 declaration the store lacks, that does not hash to its name or is not canonical; a component
 whose configuration is missing, is itself fused (this backend or ``weighted-cosine-fusion``),
@@ -116,9 +120,6 @@ _DECLARATIONS: dict[str, dict[str, Any]] = {}
 
 #: Why a fused run refuses each option an exact search does not run.
 _WHY_NOT = {
-    "aspect_separated_knn": (
-        "its components are one search over the whole pool; set aspect_separated_knn to false"
-    ),
     "metric": "its components are ranked by their exact cosines",
     "search_backend": "its components are searched exactly",
     "embedding_transform": "a declared search space maps one configuration's dense vectors",

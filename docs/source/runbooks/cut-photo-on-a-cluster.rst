@@ -475,16 +475,17 @@ exists, naming the revision it needs. Check the venv before submitting:
    training release); the platform derives the id the job names
    (``embedding_config_id``).
 3. **Search**: ``predict_go_terms`` with that configuration over an annotation set the
-   same photo loaded, with ``aspect_separated_knn`` false, ``metric`` ``cosine``,
-   ``search_backend`` ``numpy`` and neither ``embedding_transform`` nor
-   ``compute_v6_features``; the coordinator refuses anything else before the
-   prediction set exists. The batch worker counts the pool's words once per process
-   and keeps them as it keeps a dense pool: 12 bytes per (protein, population word)
-   entry. Measured at the photo of cut 211 loaded in a test database, every member
-   with a sequence a donor (1,530,979 donors, 755,773,640 entries), with 2,100 queries
-   in three batches: the pool was counted in 65 seconds into 8.6 GB, the first batch
-   took 131 seconds and 9.5 GB above the process, and the second, of 1,024 queries
-   over the counted pool, 55 seconds.
+   same photo loaded, with ``metric`` ``cosine``, ``search_backend`` ``numpy`` and
+   neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator refuses
+   anything else before the prediction set exists. ``aspect_separated_knn`` true runs
+   one search per GO aspect among the donors that hold a term of it, as the dense path's
+   aspect-separated retrieval (ADR-D73, decision 9). The batch worker counts the pool's
+   words once per process and keeps them as it keeps a dense pool: 12 bytes per
+   (protein, population word) entry. Measured at the photo of cut 211 loaded in a test
+   database, every member with a sequence a donor (1,530,979 donors, 755,773,640
+   entries), with 2,100 queries in three batches: the pool was counted in 65 seconds
+   into 8.6 GB, the first batch took 131 seconds and 9.5 GB above the process, and the
+   second, of 1,024 queries over the counted pool, 55 seconds.
 
 The lexicon theme mass, stored sparse
 -------------------------------------
@@ -554,15 +555,16 @@ search with protea-method ``f29816af`` or later, as the standardised residue wor
    configuration's and a shard holding a null among its themes or shares, and copies each
    shard into ``sparse_embedding`` in pgvector's binary form, so the store returns the
    shards' entries bit for bit.
-3. **Search**: ``predict_go_terms`` with that configuration, with
-   ``aspect_separated_knn`` false, ``metric`` ``cosine``, ``search_backend`` ``numpy``
-   and neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator
-   refuses anything else before the prediction set exists. The batch worker reads the
-   pool once per process and ranks the donors with protea-method's ``SparseCosine``.
-   Measured on all of lexico-93k's mass pass (2,523,987 proteins, 24,913,654 entries), a
-   process holds 495 MB more once the pool is built (the CSR 199.7 MB, the accessions
-   196 MB) and peaks 725 MB above its start while it builds it, in 11 seconds: about
-   0.3 GB kept and 0.45 GB at the peak at a cut's 1.1 to 1.5 million donors. Each batch's
+3. **Search**: ``predict_go_terms`` with that configuration, with ``metric`` ``cosine``,
+   ``search_backend`` ``numpy`` and neither ``embedding_transform`` nor
+   ``compute_v6_features``; the coordinator refuses anything else before the prediction
+   set exists, and ``aspect_separated_knn`` true searches each GO aspect among its own
+   donors (ADR-D73, decision 9). The batch worker reads the pool once per process and
+   ranks the donors with protea-method's ``SparseCosine``. Measured on all of
+   lexico-93k's mass pass (2,523,987 proteins, 24,913,654 entries), a process holds 495
+   MB more once the pool is built (the CSR 199.7 MB, the accessions 196 MB) and peaks
+   725 MB above its start while it builds it, in 11 seconds: about 0.3 GB kept and 0.45
+   GB at the peak at a cut's 1.1 to 1.5 million donors. Each batch's
    ``predict_go_terms_batch.stored_sparse`` event counts its queries without mass
    (``queries_with_an_empty_vector``), which get the first ``k`` donors at distance 1.
    Every other reader of stored vectors (the space statistics, the exports, a learned
@@ -605,11 +607,12 @@ later.
    Load the missing rows (a bank's missing shards, ``compute_embeddings``) and submit
    again.
 3. **Search**: ``predict_go_terms`` with the fused configuration and the options every
-   exact search takes (``aspect_separated_knn`` false, ``metric`` ``cosine``,
-   ``search_backend`` ``numpy``, neither ``embedding_transform`` nor
-   ``compute_v6_features``). Each batch's ``predict_go_terms_batch.fused_exact_cosine``
-   event counts each component's queries with a zero vector, and the pool's event gives
-   each component's megabytes.
+   exact search takes (``metric`` ``cosine``, ``search_backend`` ``numpy``, neither
+   ``embedding_transform`` nor ``compute_v6_features``), over the whole pool or, with
+   ``aspect_separated_knn`` true (the reference Ankh base reading's setting), one fused
+   search per GO aspect among the donors that hold a term of it. Each batch's
+   ``predict_go_terms_batch.fused_exact_cosine`` event counts each component's queries
+   with a zero vector, and the pool's event gives each component's megabytes.
 
 Measured on 2026-12-05 at the photo of cut 211 (1,502,103 donors under the ladder's donor
 policy), on copies of the development store's data read without writing, with Ankh base
@@ -621,7 +624,13 @@ drawn from the pool (a window's query set holds 2,095 to 2,153): the pools take
 entries, in 26 seconds, no donor without a row). The search took 194 seconds (23
 minutes of processor time) and the process peaked at 14.1 GB, so it fits the batch
 worker's 44 GB cap without streaming beyond protea-method's blocks. The words dominate
-both the memory and the time.
+both the memory and the time. Aspect by aspect, over the same pools and queries (each
+aspect's donors the dense path's own per-aspect indices of the Ankh base pool: F
+1,097,436, P 1,163,168, C 1,175,354), the three searches took 185, 227 and 200 seconds,
+and each aspect's rows, 7.8 to 8.6 GB, were copied from the pool's in 2 to 29 seconds:
+648 seconds in all, about 2.7 times the unified search, with the process at 22.8 GB at
+its peak, the pools and one aspect's copy. Keeping the three aspects' copies would hold
+about 25 GB more, which is why an aspect's rows are copied for each batch and let go.
 
 The run at 211, measured
 ------------------------

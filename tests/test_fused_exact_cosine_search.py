@@ -43,6 +43,8 @@ from protea.core.operations.predict_go_terms._sequence_identity import (
     load_sequence_identities,
 )
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.go_term import GOTerm
+from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
@@ -70,6 +72,8 @@ DENSE_DIMENSIONS = 16
 DENSE_ZERO = "Q02"
 #: Each kind's zero rows among the searched members: no word, no mass, a zero dense vector.
 ZERO_ROWS = {fused.DENSE: 1, fused.WORDS: 2, fused.STORED_SPARSE: 2}
+#: Rows besides the photo's one per member: two donors in a second aspect, and a NOT row.
+SECOND_ROWS = (("P10", "C", None), ("P31", "F", None), ("P20", "C", "NOT"))
 
 
 def _dense_vectors() -> dict[str, np.ndarray]:
@@ -130,6 +134,7 @@ class _Fixture:
         scene = _scene(pg, tmp_path)
         self.pg, self.store, self.photo = pg, store, scene.photo
         self.words = scene.config
+        self._second_aspects()
         self.dense = self._stored(
             EmbeddingConfig(model_name="dense-fixture", model_backend="esm", layer_indices=[0]),
             {s: HalfVector(v.tolist()) for s, v in DENSE.items()},
@@ -142,6 +147,29 @@ class _Fixture:
                 for s, (themes, shares) in MASSES.items()
             },
         )
+
+    def _second_aspects(self) -> None:
+        """Rows that put donors in a second aspect, and a NOT row that must not.
+
+        The photo gives each member one positive row; here two members also hold a term of
+        another aspect and one holds a NOT row of a third, which admits it to no aspect.
+        """
+        snapshot = self.photo.ontology_snapshot_id
+        terms = {
+            term.aspect: term.id
+            for term in self.pg.query(GOTerm).filter_by(ontology_snapshot_id=snapshot)
+        }
+        for accession, aspect, qualifier in SECOND_ROWS:
+            self.pg.add(
+                ProteinGOAnnotation(
+                    annotation_set_id=self.photo.annotation_set_id,
+                    protein_accession=accession,
+                    go_term_id=terms[aspect],
+                    evidence_code="EXP",
+                    qualifier=qualifier,
+                )
+            )
+        self.pg.flush()
 
     def _stored(self, config: EmbeddingConfig, vectors: dict[str, Any]) -> uuid.UUID:
         self.pg.add(config)
@@ -211,7 +239,10 @@ Lists = dict[str, list[tuple[str, float]]]
 def _run(
     pg: Session, payloads: list[dict[str, Any]], path: Any, emit: Any = _quiet
 ) -> tuple[list[dict[str, Any]], Lists]:
-    """The rows and the neighbour lists one path finds, batch by batch."""
+    """The rows and the neighbour lists one path finds, batch by batch.
+
+    A list is keyed by its query, or by ``aspect:query`` when the run searched each aspect.
+    """
     op = PredictGOTermsBatchOperation()
     rows: list[dict[str, Any]] = []
     lists: Lists = {}
@@ -225,7 +256,9 @@ def _run(
         rows += found.prediction_dicts
         for record in found.neighbourhoods:
             pairs = zip(record["neighbour_accessions"], record["neighbour_distances"], strict=True)
-            lists[record["protein_accession"]] = list(pairs)
+            query = record["protein_accession"]
+            separated = record["aspect"] in ("F", "P", "C")
+            lists[f"{record['aspect']}:{query}" if separated else query] = list(pairs)
     return rows, lists
 
 
@@ -244,13 +277,20 @@ def _vectors(kind: str) -> dict[str, np.ndarray]:
     return {a: _standardised(str(MEMBERS[a]), table) for a in SEARCHED}
 
 
-def _expected(weights: dict[str, float], rule: str = "sequence") -> Lists:
-    """Every query's k nearest donors by a direct float64 weighted sum of cosines, after the exclusion."""
+def _expected(
+    weights: dict[str, float], rule: str = "sequence", donors: frozenset[str] | None = None
+) -> Lists:
+    """Every query's k nearest donors by a direct float64 weighted sum of cosines, after the exclusion.
+
+    Among ``donors`` alone when given, in the pool's order; a query left without a donor has no list.
+    """
     vectors = {kind: _vectors(kind) for kind in weights}
     found: Lists = {}
     for query in SEARCHED:
         distances = []
         for position, donor in enumerate(SEARCHED):
+            if donors is not None and donor not in donors:
+                continue
             excluded = donor == query if rule == "accession" else MEMBERS[donor] == MEMBERS[query]
             if excluded:
                 continue
@@ -259,7 +299,34 @@ def _expected(weights: dict[str, float], rule: str = "sequence") -> Lists:
                 for kind, w in weights.items()
             )
             distances.append((1.0 - similarity, position, donor))
-        found[query] = [(donor, d) for d, _, donor in sorted(distances)[:K]]
+        if distances or donors is None:
+            found[query] = [(donor, d) for d, _, donor in sorted(distances)[:K]]
+    return found
+
+
+def _aspect_donors(pg: Session) -> dict[str, frozenset[str]]:
+    """Each aspect's donors, read here: the searched members with a positive row of its terms."""
+    rows = (
+        pg.query(
+            ProteinGOAnnotation.protein_accession, GOTerm.aspect, ProteinGOAnnotation.qualifier
+        )
+        .join(ProteinGOAnnotation.go_term)
+        .all()
+    )
+    held: dict[str, set[str]] = {"F": set(), "P": set(), "C": set()}
+    for accession, aspect, qualifier in rows:
+        if accession in SEARCHED and "NOT" not in (qualifier or ""):
+            held[aspect].add(accession)
+    return {aspect: frozenset(donors) for aspect, donors in held.items()}
+
+
+def _expected_by_aspect(pg: Session, weights: dict[str, float], rule: str = "sequence") -> Lists:
+    """Each aspect's lists by the direct float64 sum, among that aspect's donors, keyed ``aspect:query``."""
+    found: Lists = {}
+    for aspect, donors in _aspect_donors(pg).items():
+        for query, hits in _expected(weights, rule, donors).items():
+            if hits:
+                found[f"{aspect}:{query}"] = hits
     return found
 
 
@@ -330,6 +397,73 @@ def test_one_dense_component_of_weight_one_gives_the_dense_paths_rows(scene: _Fi
     rows, lists = _run(scene.pg, scene.batches(alone), fused_path.run_fused_path)
     dense_rows, dense_lists = _run(scene.pg, scene.batches(scene.dense), None)
 
+    _same_lists(lists, dense_lists, atol=1e-6)
+    _same_rows(_without_set(rows), _without_set(dense_rows))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "weights",
+    [
+        {fused.DENSE: 1.0},
+        {fused.STORED_SPARSE: 1.0},
+        {fused.WORDS: 1.0},
+        {fused.DENSE: 0.5, fused.WORDS: 0.3, fused.STORED_SPARSE: 0.2},
+    ],
+    ids=["dense", "stored-sparse", "words", "all-three"],
+)
+@pytest.mark.parametrize("rule", ["sequence", "accession"])
+def test_each_aspect_is_a_direct_float64_weighted_sum_among_its_own_donors(
+    scene: _Fixture, weights: dict[str, float], rule: str
+) -> None:
+    """Aspect-separated retrieval: per aspect, only the donors with a positive row of its terms."""
+    payloads = scene.batches(scene.fused(weights), self_exclusion=rule, aspect_separated_knn=True)
+    rows, lists = _run(scene.pg, payloads, fused_path.run_fused_path)
+
+    aspects = _aspect_donors(scene.pg)
+    assert "P10" in aspects["C"] and "P31" in aspects["F"] and "P20" not in aspects["C"]
+    _same_lists(lists, _expected_by_aspect(scene.pg, weights, rule))
+    assert len(rows) > 0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("kind", "own"),
+    [
+        (fused.WORDS, words_path.run_residue_words_path),
+        (fused.STORED_SPARSE, stored_path.run_stored_sparse_path),
+    ],
+    ids=["words", "theme-mass"],
+)
+def test_the_words_and_the_theme_mass_search_each_aspect_among_its_own_donors(
+    scene: _Fixture, kind: str, own: Any
+) -> None:
+    """Their own paths, aspect by aspect: the direct float64 lists, and the fused path's rows."""
+    config = scene.words if kind == fused.WORDS else scene.mass
+    rows, lists = _run(scene.pg, scene.batches(config, aspect_separated_knn=True), own)
+    alone = scene.fused({kind: 1.0})
+    fused_rows, fused_lists = _run(
+        scene.pg, scene.batches(alone, aspect_separated_knn=True), fused_path.run_fused_path
+    )
+
+    _same_lists(lists, _expected_by_aspect(scene.pg, {kind: 1.0}))
+    assert lists == fused_lists
+    assert _without_set(rows) == _without_set(fused_rows)
+    assert len(rows) > 0
+
+
+@pytest.mark.integration
+def test_one_dense_component_gives_the_dense_paths_aspect_separated_rows(scene: _Fixture) -> None:
+    """The dense path's aspect-separated retrieval and votes: the same lists and rows, floats within 1e-6."""
+    alone = scene.fused({fused.DENSE: 1.0})
+    rows, lists = _run(
+        scene.pg, scene.batches(alone, aspect_separated_knn=True), fused_path.run_fused_path
+    )
+    dense_rows, dense_lists = _run(
+        scene.pg, scene.batches(scene.dense, aspect_separated_knn=True), None
+    )
+
+    assert any(key.startswith("C:") for key in lists)
     _same_lists(lists, dense_lists, atol=1e-6)
     _same_rows(_without_set(rows), _without_set(dense_rows))
 
@@ -433,10 +567,9 @@ def _refused(scene: _Fixture, config: uuid.UUID, message: str, **options: Any) -
         {"search_backend": "faiss"},
         {"compute_v6_features": True},
         {"embedding_transform": "whiten"},
-        {"aspect_separated_knn": True},
         {"metric": "l2"},
     ],
-    ids=["faiss", "v6", "space", "aspects", "l2"],
+    ids=["faiss", "v6", "space", "l2"],
 )
 def test_what_an_exact_search_cannot_run_is_refused_by_name(
     scene: _Fixture, options: dict[str, Any]

@@ -27,7 +27,9 @@ same for all three:
   components: the self exclusion's margin, the search at ``k`` plus the margin with the
   distance threshold, the alignment check and the exclusion's drop, as ``unified_knn`` runs
   them for a dense pool, on the batch worker, :data:`SEARCH_WORKERS` reference blocks at a
-  time;
+  time. Under ``aspect_separated_knn`` it is one such search per GO aspect, over the pool's
+  donors that hold a term of the aspect, as the dense path's aspect-separated retrieval
+  searches (:mod:`._exact_aspects`);
 - the votes and the rows are protea-method's own, from the same lists and the GO map the
   search returned (``pipeline.predict_from_neighbours``, the public entry ``pipeline.predict``
   runs after its own search, given the votes' configuration, whose ``sequence_keys`` cover the
@@ -61,10 +63,12 @@ from protea.core.contracts.operation import EmitFn
 from protea.core.operations._neighbourhood_record import neighbourhood_rows
 from protea.core.operations._predict_go_terms_adapter import (
     AdapterInputs,
+    _build_pair_features_from_aspect_neighbors,
     _build_pair_features_from_neighbors,
     _build_predict_config,
 )
 from protea.core.operations.predict_go_terms._common import _UnifiedPredictContext
+from protea.core.operations.predict_go_terms._exact_aspects import aspect_lists, aspect_members
 from protea.core.operations.predict_go_terms._self_exclusion import (
     exclusion_view,
     needs_sequence_keys,
@@ -108,9 +112,9 @@ PROTEA_METHOD_NEEDED = "f29816af"
 #: with one.
 SEARCH_WORKERS = 4
 #: The payload options an exact search reads, each with the value it runs (any other is
-#: refused by :func:`refuse_what_an_exact_search_cannot_run`).
+#: refused by :func:`refuse_what_an_exact_search_cannot_run`). ``aspect_separated_knn`` runs
+#: either way (:mod:`._exact_aspects`).
 EXACT_OPTIONS = (
-    "aspect_separated_knn",
     "metric",
     "search_backend",
     "embedding_transform",
@@ -165,12 +169,11 @@ def exact_search(searched: str = "a configuration without dense vectors") -> Exa
 def refuse_what_an_exact_search_cannot_run(p: Any, searched: str, why: Mapping[str, str]) -> None:
     """Refuse the payload's options an exact search does not run, each by its name and ``why``.
 
-    One search over the whole pool (``aspect_separated_knn`` false), by the cosine, exactly
-    (``search_backend`` ``numpy``), in the configuration's own space and without the v6
-    features, which read dense vectors.
+    By the cosine, exactly (``search_backend`` ``numpy``), in the configuration's own space
+    and without the v6 features, which read dense vectors; over the whole pool or aspect by
+    aspect.
     """
     wrong = {
-        "aspect_separated_knn": bool(p.aspect_separated_knn),
         "metric": p.metric != "cosine",
         "search_backend": p.search_backend != "numpy",
         "embedding_transform": getattr(p, "embedding_transform", None) is not None,
@@ -277,8 +280,9 @@ def cached_pool(
     """The pool of this process, read on its first use and kept in ``cache`` as a dense pool is.
 
     Keyed by the source's tag, the configuration, the annotation set and the donor policy, so a
-    dense pool's key, which starts with the configuration, never names it. Returned with
-    whether this call read it.
+    dense pool's key, which starts with the configuration, never names it. An aspect-separated
+    run also finds each aspect's donors in it, read with its first such run
+    (:func:`._exact_aspects.aspect_members`). Returned with whether this call read the pool.
     """
     from protea.config.tuning import get_tuning
     from protea.core.operations.predict_go_terms._batch_op_reference import _request_for
@@ -295,7 +299,10 @@ def cached_pool(
         while cache and len(cache) >= get_tuning().worker.ref_cache_max:
             del cache[next(iter(cache))]
         cache[key] = _read_pool(session, request, source, emit)
-    return cache[key], read
+    pool = cache[key]
+    if ctx.p.aspect_separated_knn and "aspects" not in pool:
+        pool["aspects"] = aspect_members(session, request, pool["accessions"], emit)
+    return pool, read
 
 
 def _neighbours(
@@ -307,7 +314,9 @@ def _neighbours(
 ) -> tuple[dict[str, list[list[tuple[str, float]]]], dict[str, Any]]:
     """Every query's neighbours by the source's exact cosine, through the method's exclusion.
 
-    Returned with the GO map the search returned, which ``predict_from_neighbours`` takes as it is.
+    One search over the pool, keyed by ``""``, or under ``aspect_separated_knn`` one per aspect
+    over its donors, keyed by ``F``, ``P`` and ``C``. Returned with the GO map the search
+    returned, which ``predict_from_neighbours`` takes as it is.
     """
     accessions, rows = queries
     method = exact_search()
@@ -318,17 +327,23 @@ def _neighbours(
         prediction_set_id=ctx.prediction_set_id,
         sequence_keys=keys,
     )
-    found: tuple[dict[str, list[list[tuple[str, float]]]], dict[str, Any]] = (
-        method.fused_unified_knn(
+
+    def search(donors: list[str], donor_rows: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        found: tuple[dict[str, Any], dict[str, Any]] = method.fused_unified_knn(
             query_accessions=accessions,
-            components=source.components(method, rows, pool["rows"]),
-            reference_accessions=pool["accessions"],
+            components=source.components(method, rows, donor_rows),
+            reference_accessions=donors,
             annotations={},
             cfg=cfg,
             blocking=method.blocking(workers=SEARCH_WORKERS),
         )
-    )
-    return found
+        return found
+
+    if ctx.p.aspect_separated_knn:
+        return aspect_lists(
+            pool["accessions"], pool["rows"], pool["aspects"], len(accessions), search
+        )
+    return search(pool["accessions"], pool["rows"])
 
 
 def _emit_read(
@@ -463,7 +478,8 @@ def _votes(
     """
     accessions = searched[0]
     neighbours, go_map = found
-    donors = {ref for hits in neighbours[""] for ref, _ in hits}
+    separated = bool(ctx.p.aspect_separated_knn)
+    donors = {ref for lists in neighbours.values() for hits in lists for ref, _ in hits}
     identities = (
         keys
         if keys is not None
@@ -474,9 +490,14 @@ def _votes(
     cfg = _build_predict_config(
         ctx.p,
         use_cos=True,
-        aspect_separated=False,
+        aspect_separated=separated,
         prediction_set_id=ctx.prediction_set_id,
         sequence_keys=identities,
+    )
+    pairs = (
+        _build_pair_features_from_aspect_neighbors(inputs, neighbours)
+        if separated
+        else _build_pair_features_from_neighbors(inputs, neighbours[""])
     )
     predictions: list[dict[str, Any]] = method.predict_from_neighbours(
         query_accessions=accessions,
@@ -486,6 +507,6 @@ def _votes(
         go_id_map=inputs.go_id_map,
         go_aspect_map=inputs.go_aspect_map,
         config=cfg,
-        pair_features=_build_pair_features_from_neighbors(inputs, neighbours[""]),
+        pair_features=pairs,
     )
     return predictions, neighbourhood_rows(accessions, neighbours, identities)

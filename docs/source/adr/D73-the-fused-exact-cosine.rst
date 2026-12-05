@@ -98,9 +98,8 @@ Decision
    are those with a row in every component (and a sequence, with the words); the others
    are reported as without vector.
 
-7. **What a run refuses, by name, before its set exists and in every batch:**
-   aspect-separated retrieval, a metric other than cosine, ``faiss``, a declared search
-   space and the v6 features; a declaration the store lacks or that does not verify; a
+7. **What a run refuses, by name, before its set exists and in every batch:** a
+   metric other than cosine, ``faiss``, a declared search space and the v6 features; a declaration the store lacks or that does not verify; a
    component whose configuration is missing, is itself fused (this backend or
    ``weighted-cosine-fusion``), is fitted, names the words by configuration, or is
    stored otherwise than its kind says; words with no configuration, or several, of the
@@ -118,6 +117,34 @@ Decision
    ``predict_go_terms_batch.fused_exact_cosine_pool``, gives its references, its
    megabytes and each component's.
 
+9. **Aspect-separated retrieval, on every exact search.** The reference Ankh base
+   reading (the ladder's rung 3) searches each GO aspect apart (``aspect_separated_knn``
+   true) at ``k`` 1, and a single search over the whole pool loses there: the nearest
+   donor often holds no term of an aspect, which then gets no prediction. Ankh base
+   (``52f3d682``) at cut 160, Fmax weighted (coverage weighted), measured on the
+   development platform on 2026-12-05:
+
+   ============  ====================  ====================
+   Cell          aspect-separated      one unified search
+   ============  ====================  ====================
+   NK:MFO        0.484 (1.0)           0.448 (0.75)
+   LK:MFO        0.544 (0.997)         0.311 (0.38)
+   LK:BPO        0.312 (1.0)           0.226 (0.57)
+   ============  ====================  ====================
+
+   So the exact cosine path, the fused search, the words and the theme mass alike, runs
+   the dense path's aspect-separated retrieval: for each aspect, one
+   ``fused_unified_knn`` over the pool's donors that hold a term of the aspect (a row the
+   donor policy admits, positive, naming a term of that aspect, as the dense path's
+   per-aspect banks are built), in the pool's order, with every component's rows of
+   them; the same self exclusion (its margin measured on the aspect's donors), ``k``
+   and distance threshold; and the lists, keyed ``F``, ``P`` and ``C``, go to
+   ``predict_from_neighbours`` with ``aspect_separated`` true. The aspects' donors are
+   read once per process with the pool (one read of the admitted rows' accession and
+   aspect), and an aspect's rows are copied from the pool's for each batch and let go
+   after its search, so at most one aspect's copy sits beside the pool. protea-method's
+   public search suffices, called once per aspect; it needs no change.
+
 Consequences
 ~~~~~~~~~~~~
 
@@ -125,12 +152,14 @@ Consequences
   every block size and worker count, and a fused configuration of one component of
   weight one returns that component's own exact path's rows exactly (the words, the
   theme mass). A dense component alone returns the dense path's rows within its float32
-  arithmetic, since the dense path adds 1e-9 to each norm.
+  arithmetic, since the dense path adds 1e-9 to each norm, unified or aspect by aspect.
 - A zero row in one component adds 0 for that query, and its other components rank the
   donors.
 - Memory on the batch worker is the sum of the components' pools, kept in the process
   cache: at the photo of cut 211 with Ankh base, the words and the theme mass, measured
-  on copies of the development store's data, see the runbook's section.
+  on copies of the development store's data: 10.64 GB of pools, 2,100 queries in 194
+  seconds and a peak of 14.1 GB over one search; aspect by aspect, 648 seconds and a peak
+  of 22.8 GB, the pools and one aspect's copy (the runbook's section).
 - The weights are picked after this record's pull request merges: a grid on the
   weights' simplex, read by F on the three fitting windows from cached component
   similarities (the pull request's plan). The pick writes its record to the store, and

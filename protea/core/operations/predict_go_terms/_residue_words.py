@@ -28,9 +28,11 @@ of rows:
   the pair features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
   (``prediction_neighbourhood``).
 
+ASPECT-SEPARATED RETRIEVAL (``aspect_separated_knn``) searches each GO aspect among the donors
+that hold a term of it, as the dense path does (:mod:`._exact_aspects`).
+
 WHAT IT REFUSES, at the coordinator before the prediction set exists and in every batch:
-aspect-separated retrieval (the words are one search over the whole pool, ``aspect_separated_knn``
-must be false); a metric other than ``cosine``; a ``faiss`` search; a declared search space
+a metric other than ``cosine``; a ``faiss`` search; a declared search space
 (``embedding_transform``) and ``compute_v6_features``, which read vectors; an annotation set no
 photo loaded, and a photo other than the statistics' (each window is standardised on its own t0
 photo); and statistics or a declaration the store lacks or that do not hash to their name.
@@ -181,9 +183,6 @@ def _words_of(name: str) -> ResidueWords:
 
 #: Why a words run refuses each option an exact search does not run.
 _WHY_NOT = {
-    "aspect_separated_knn": (
-        "the words are one search over the whole pool; set aspect_separated_knn to false"
-    ),
     "metric": "the words are ranked by their exact cosine",
     "search_backend": "the words are searched exactly",
     "embedding_transform": (
