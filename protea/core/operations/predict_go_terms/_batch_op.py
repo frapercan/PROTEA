@@ -380,13 +380,14 @@ class PredictGOTermsBatchOperation(
         """The batch's pool, its neighbours and their votes, and when the search began.
 
         A configuration of the standardised residue words searches the sequences by their
-        exact cosine (:mod:`._residue_words`) and has no pool of vectors; any other loads its
-        pool and its queries' vectors and runs the KNN path. None for the neighbours when no
-        query can be searched or the pool is empty.
+        exact cosine (:mod:`._residue_words`) and has no pool of vectors; its search begins
+        once its pool and its queries are counted, as any other's begins once its pool and
+        its queries' vectors are loaded before the KNN path runs. None for the neighbours
+        when no query can be searched or the pool is empty.
         """
         if _words.is_residue_words(session.get(EmbeddingConfig, ctx.embedding_config_id)):
-            started = time.perf_counter()
-            return None, _words.run_residue_words_path(self, session, ctx, emit), started
+            knn_result, started = _words.run_residue_words_path(self, session, ctx, emit)
+            return None, knn_result, started
         ref_data = self._ensure_reference_cache(session, ctx, emit)
         query_embeddings, valid_accessions = self._load_query_embeddings(
             session, ctx.p.query_accessions, ctx.embedding_config_id, ctx.p, emit

@@ -181,12 +181,17 @@ def _what_the_search_reads(
     Once here, so a space the search cannot run (or a transform its statistics cannot
     build), and words whose declaration or statistics are missing, do not hash to their
     names or are of another photo, are refused whole, not by every batch, and the receipt
-    records what was read.
+    records what was read. The words first: they refuse a declared space by name
+    (``embedding_transform``) with every other option they cannot run, so a words run never
+    reaches the space's refusals, which speak of a configuration's vectors.
     """
+    words = residue_words_search(session, p, config)
+    if words is not None:
+        return None, words
     space = search_space(session, p)
     if space is not None:
         space.apply(np.empty((0, space.d), dtype=np.float32))
-    return space, residue_words_search(session, p, config)
+    return space, None
 
 
 def _new_prediction_set(

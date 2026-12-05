@@ -190,7 +190,7 @@ _IDENTITY_META: tuple[str, ...] = (
     "scoring",
     "search_backend",
     "self_exclusion",
-    "standardised_residue_words",
+    "standardised_residue_words",  # ADR-D71: other statistics or photo, another method
 )
 
 #: Columns that are NOT method identity, each with why. An exclusion put wrong
