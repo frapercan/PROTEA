@@ -13,8 +13,9 @@ ADR-D62: The embedding bank of the photos: every member sequence, eight models, 
        not cut at the standard 1022 tokens carries its cut in the ADR-D58 short
        descriptor, after the model (``bank-<model>-full-length-cuts-<cuts>`` when
        nothing is cut, ``bank-<model>-max-length-<n>-cuts-<cuts>`` otherwise), so
-       two configurations of one model over the same photos load as two banks.
-       The standard cut's banks keep ``bank-<model>-cuts-<cuts>``.
+       two configurations of one model that differ in their cut load as two banks
+       over the same photos. The standard cut's banks keep
+       ``bank-<model>-cuts-<cuts>``.
 :Author: Francisco Miguel Perez Canales
 :Phase: platform refactor, phase 4 (representations)
 :Depends on: ADR-D48 (the eight stage-1 configurations and their software

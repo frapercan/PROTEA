@@ -481,11 +481,14 @@ class LoadEmbeddingBankOperation:
             return existing, manifest
         check_population(session, bank_dir, manifest, photos)
         short_name, _ = descriptors(manifest)
-        taken = session.execute(
-            select(EmbeddingBank.id).where(EmbeddingBank.short_name == short_name)
+        holder = session.execute(
+            select(EmbeddingBank.embedding_config_id).where(EmbeddingBank.short_name == short_name)
         ).scalar_one_or_none()
-        if taken is not None:
-            raise EmbeddingBankRefused(f"another bank is already called {short_name}")
+        if holder is not None:
+            raise EmbeddingBankRefused(
+                f"another bank is already called {short_name}: the bank of configuration "
+                f"{holder}, which the name does not tell apart from {p.config_id}"
+            )
         uri = store_manifest(bank_dir, p.config_id, p.manifest_sha256)
         bank = _new_bank(manifest, p.manifest_sha256, uri, payload)
         session.add(bank)

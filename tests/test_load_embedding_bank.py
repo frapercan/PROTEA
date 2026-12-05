@@ -156,6 +156,41 @@ class TestALoadedBank:
         assert _run(db, bank, sha)["skipped"] is True
         assert db.execute(select(func.count(EmbeddingBank.id))).scalar_one() == 1
 
+    def test_a_namesake_of_another_recipe_field_is_refused_and_names_its_holder(
+        self, db: Session, tmp_path: Path, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        photo_dir, photo_sha = build_photo(tmp_path)
+        _load(db, photo_dir, photo_sha)
+        pooled = {**RECIPE, "pooling": "max"}
+        pooled_id = str(derive_embedding_config_id(pooled))
+        db.add_all([EmbeddingConfig(**RECIPE), EmbeddingConfig(**pooled)])
+        db.commit()
+        bank = tmp_path / "bank"
+        prepare_pass([photo_dir], bank, 8)
+        configs = [{"id": CONFIG_ID, "recipe": RECIPE}, {"id": pooled_id, "recipe": pooled}]
+        (bank / "recipes.json").write_text(json.dumps({"configs": configs}), encoding="utf-8")
+        run = {"first": 0, "last": 999, "token_budget": 64, "device": "cpu", "stop_after": None}
+        shas = {}
+        for config_id in (CONFIG_ID, pooled_id):
+            embed_pass(bank, config_id, {**run, "run_id": f"job-{config_id[:8]}"})
+            manifest_pass(bank, config_id, "builder-revision")
+            shas[config_id] = _sha256(bank / f"bank-{config_id}.json")
+        _run(db, bank, shas[CONFIG_ID])
+        stored: list[str] = []
+        monkeypatch.setattr(loader, "store_manifest", lambda _d, cfg, sha: stored.append(sha))
+        payload = {
+            "bank_dir": str(bank),
+            "embedding_config_id": pooled_id,
+            "manifest_sha256": shas[pooled_id],
+        }
+        with pytest.raises(loader.EmbeddingBankRefused) as refused:
+            LoadEmbeddingBankOperation().execute(db, payload, emit=lambda *a, **k: None)
+        db.rollback()
+        assert "already called bank-fake-model-cuts-211" in str(refused.value)
+        assert CONFIG_ID in str(refused.value) and pooled_id in str(refused.value)
+        assert db.execute(select(func.count(EmbeddingBank.id))).scalar_one() == 1
+        assert stored == []
+
     def test_two_cuts_of_one_model_over_the_same_photos_load_as_two_banks(
         self, db: Session, tmp_path: Path, backend: _Backend
     ) -> None:
@@ -379,6 +414,13 @@ class TestTheSchema:
         short, long = loader.descriptors(self._ankh(2048))
         assert short == "bank-ankh-base-max-length-2048-cuts-160-177-194-205-211-227"
         assert "max_length 2048" in long
+
+    def test_a_long_name_falls_back_to_the_first_and_last_cut_and_keeps_its_cut(self) -> None:
+        manifest = self._ankh(2048)
+        manifest["recipe"]["model_name"] = "Rostlab/prot_t5_xl_half_uniref50-enc"
+        short, _ = loader.descriptors(manifest)
+        assert short == "bank-prot-t5-xl-half-uniref50-enc-max-length-2048-cuts-160-to-227"
+        assert len(short) <= SHORT_NAME_MAX
 
     def test_an_omitted_cut_is_the_standard_one(self) -> None:
         manifest = self._ankh(None)
