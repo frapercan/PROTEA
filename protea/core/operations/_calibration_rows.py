@@ -18,6 +18,18 @@ about its rows, at the window's opening cut:
 A row the restoration added (an ancestor the source left out, such as an aspect's
 root) takes the donor of the descendant that raised it, the highest-scoring one.
 
+**A fit reads them as columns.** A fit's rows are held as integer codes for the
+proteins and the terms (:class:`Vocabulary`, one per fit), the scores as float64 (the
+isotonic maps' block starts are the scores themselves, so a narrower type would change
+the maps) and the attributes as codes into a few strings; a window is read and restored
+in batches of whole targets of about :data:`ROWS_PER_BATCH` stored rows
+(:func:`stored_score_batches`), and a batch's route and band are read as columns
+(:mod:`protea.core.operations._calibration_attribute_columns`). A restoration is the same per protein whatever else its
+table holds, and its output is ordered by protein, so the batches of a window, read in
+protein order, give the rows and the counts one read of the window gives. The applies
+read a set's rows as lists (:func:`restored`, :func:`row_attributes`), and those are the
+reference the columns are tested against.
+
 The route is a member's admission route at the photo, its first flag in the order
 truth, superset, curated, neighbour. The identity is local (MMseqs2's ``fident``)
 or global (``nident / max(qlen, slen)``) as the fit declares.
@@ -28,13 +40,14 @@ from __future__ import annotations
 import io
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -76,6 +89,15 @@ def set_row(session: Session, prediction_set_id: str) -> dict[str, Any]:
     return row
 
 
+#: About how many stored rows a fit reads, restores and keys at once: a window is read in
+#: batches of whole targets sized from the rows per target read so far, so no copy a fit
+#: makes of a window's rows grows with the window.
+ROWS_PER_BATCH = 1 << 19
+
+#: The targets of a window's first batch, before any row per target is known.
+FIRST_BATCH_TARGETS = 64
+
+
 def stored_scores(session: Session, prediction_set_id: str, targets: Sequence[str]) -> pa.Table:
     """``(protein_accession, go_id, score)`` of the set for ``targets``, as the evaluator reads it."""
     key = uuid.UUID(str(prediction_set_id))
@@ -84,6 +106,97 @@ def stored_scores(session: Session, prediction_set_id: str, targets: Sequence[st
     if rows["method_score"].null_count:
         raise CalibrationRefused(f"prediction set {prediction_set_id} stores rows without a score")
     return rows.rename_columns(["protein_accession", "go_id", "score"])
+
+
+def stored_score_batches(
+    session: Session, prediction_set_id: str, targets: Sequence[str]
+) -> Iterator[pa.Table]:
+    """The set's stored scores for ``targets``, in batches of whole targets in protein order.
+
+    Each batch is what :func:`stored_scores` reads for its targets; the targets are
+    taken in sorted order, so batch after batch the rows are those of one read, and a
+    batch holds about :data:`ROWS_PER_BATCH` rows (the next batch's targets are sized by
+    the rows per target read so far).
+    """
+    key = uuid.UUID(str(prediction_set_id))
+    refuse_unless_scored(session, key)
+    ordered = sorted(set(targets))
+    start, size, read = 0, FIRST_BATCH_TARGETS, 0
+    while start < len(ordered):
+        batch = ordered[start : start + size]
+        rows = method_rows(session, WritePredictionsContext(key, set(batch), ""))
+        if rows["method_score"].null_count:
+            raise CalibrationRefused(
+                f"prediction set {prediction_set_id} stores rows without a score"
+            )
+        start += len(batch)
+        read += rows.num_rows
+        size = max(1, int(ROWS_PER_BATCH * start / max(read, 1)))
+        yield rows.rename_columns(["protein_accession", "go_id", "score"])
+
+
+def protein_batches(table: pa.Table) -> Iterator[pa.Table]:
+    """``table``'s rows in batches of whole proteins, in protein order, about
+    :data:`ROWS_PER_BATCH` rows each (a lower level's out-of-fold rows on a window)."""
+    if table.num_rows == 0:
+        return
+    order = pc.sort_indices(table, sort_keys=[("protein_accession", "ascending")])
+    table = table.take(order)
+    proteins = table["protein_accession"].combine_chunks()
+    changes = np.flatnonzero(
+        np.asarray(pc.not_equal(proteins[1:], proteins[:-1]).to_numpy(zero_copy_only=False))
+    )
+    starts = np.concatenate(([0], changes + 1, [table.num_rows]))
+    begin = 0
+    for at in range(1, starts.size):
+        end = int(starts[at])
+        if end - begin >= ROWS_PER_BATCH or at == starts.size - 1:
+            yield table.slice(begin, end - begin)
+            begin = end
+
+
+@dataclass
+class Vocabulary:
+    """Strings coded as integers in order of first appearance: one fit's proteins or terms.
+
+    Only the distinct strings are Python objects; every row holds its code.
+    """
+
+    values: list[str] = field(default_factory=list)
+    code_of: dict[str, int] = field(default_factory=dict)
+    _array: pa.Array | None = field(default=None, repr=False)
+
+    def __len__(self) -> int:
+        return len(self.values)
+
+    def code(self, value: str) -> int:
+        """The code of ``value``, coded now when new."""
+        found = self.code_of.get(value)
+        if found is None:
+            found = len(self.values)
+            self.code_of[value] = found
+            self.values.append(value)
+            self._array = None
+        return found
+
+    def codes(self, column: pa.Array | pa.ChunkedArray) -> np.ndarray:
+        """Each value's code, as int32; values first seen here are coded in order, a null -1."""
+        if len(column) == 0:
+            return np.zeros(0, dtype=np.int32)
+        distinct = pc.unique(column)
+        local = pc.index_in(column, value_set=distinct)
+        mapped = np.fromiter(
+            (-1 if v is None else self.code(str(v)) for v in distinct.to_pylist()),
+            dtype=np.int32,
+            count=len(distinct),
+        )
+        return mapped[np.asarray(local.to_numpy(zero_copy_only=False), dtype=np.int64)]
+
+    def strings(self, codes: np.ndarray) -> pa.Array:
+        """The values of ``codes``, as an arrow string array."""
+        if self._array is None or len(self._array) != len(self.values):
+            self._array = pa.array(self.values, pa.string())
+        return self._array.take(pa.array(np.asarray(codes, dtype=np.int64)))
 
 
 @dataclass(frozen=True)
@@ -163,17 +276,22 @@ class AttributeReader:
                 self._members.md5.setdefault(accession, None)
         return self._members
 
-    def placement_bands(self, proteins: Sequence[str]) -> list[str]:
-        """Each target's placement band, the same for every method on the window."""
+    def placement(self) -> dict[str, Any]:
+        """The window's placements, read once."""
         if self._placement is None:
             self._placement = placement_of_window(self.session, str(self.side.window.id))
-        missing = sorted({p for p in proteins if p not in self._placement})
+        return self._placement
+
+    def placement_bands(self, proteins: Sequence[str]) -> list[str]:
+        """Each target's placement band, the same for every method on the window."""
+        placement = self.placement()
+        missing = sorted({p for p in proteins if p not in placement})
         if missing:
             raise CalibrationRefused(
                 f"{len(missing)} targets of window {self.side.window.id} have no placement "
                 f"(first {missing[:3]}), so no identity band"
             )
-        return [band_of(self._placement[p].identity) for p in proteins]
+        return [band_of(placement[p].identity) for p in proteins]
 
     def lengths(self, md5s: Sequence[str]) -> dict[str, int]:
         wanted = sorted(set(md5s) - set(self._lengths))
@@ -375,15 +493,25 @@ def undeclared_attributes(rows: RestoredRows) -> tuple[list[str], list[str]]:
     return [UNDECLARED] * rows.size, [UNDECLARED] * rows.size
 
 
+# ---------------------------------------------------------------------------
+# The route and band of a fit's rows, as columns
+# ---------------------------------------------------------------------------
+
+
 __all__ = [
     "AttributeReader",
+    "FIRST_BATCH_TARGETS",
+    "ROWS_PER_BATCH",
     "RestoredRows",
+    "Vocabulary",
     "donor_attributes",
+    "protein_batches",
     "inherited",
     "restored",
     "restored_scores",
     "row_attributes",
     "set_row",
+    "stored_score_batches",
     "stored_scores",
     "undeclared_attributes",
 ]

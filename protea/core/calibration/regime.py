@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 import numpy as np
@@ -43,7 +44,14 @@ from protea.core.calibration.venn_abers import out_of_fold_widths
 
 @dataclass(frozen=True)
 class SourceFrame:
-    """One source's scoring rows on the fitting windows, aligned arrays."""
+    """One source's scoring rows on the fitting windows, aligned arrays.
+
+    The arrays may be compact: ``key_index``, ``folds`` and ``proteins`` (codes, one
+    per protein) any integer type, ``labels`` boolean; ``scores`` are float64, the
+    precision the maps' block starts are written in. Every computation reads the labels
+    as 0 and 1 in float64 (a sum of them is exact), so a frame of booleans and one of
+    floats fit the same maps.
+    """
 
     label: str
     keys: tuple[StratumKey, ...]
@@ -67,7 +75,7 @@ class SourceFrame:
             keys=self.keys,
             key_index=self.key_index[keep],
             scores=self.scores[keep],
-            labels=self.labels[keep].astype(np.float64),
+            labels=self.labels[keep],
             folds=self.folds[keep],
         )
 
@@ -90,8 +98,18 @@ class StrataMaps:
 
     def apply(self, key_texts: Sequence[str], scores: np.ndarray) -> tuple[np.ndarray, int]:
         """Each row mapped by its stratum's map, and how many rows the source's map took."""
-        scores = np.asarray(scores, dtype=np.float64)
         strata = np.array([self._where.get(k, -1) for k in key_texts], dtype=np.int64)
+        return self._mapped(strata, scores)
+
+    def apply_keys(
+        self, keys: Sequence[StratumKey], key_index: np.ndarray, scores: np.ndarray
+    ) -> tuple[np.ndarray, int]:
+        """:meth:`apply` for rows given as indices into ``keys``: a key's stratum is read once."""
+        per_key = np.array([self._where.get(key.text(), -1) for key in keys], dtype=np.int64)
+        return self._mapped(per_key[np.asarray(key_index, dtype=np.int64)], scores)
+
+    def _mapped(self, strata: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, int]:
+        scores = np.asarray(scores, dtype=np.float64)
         out = np.empty(scores.shape[0], dtype=np.float64)
         for s in np.unique(strata):
             rows = strata == s
@@ -142,45 +160,100 @@ def fit_maps(table: StratumRows, rows: np.ndarray, plan: MergePlan) -> StrataMap
 
 @dataclass(frozen=True)
 class RegimeFit:
-    """A source's nested fit, its out-of-fold calibrated scores and its records."""
+    """A source's nested fit, its frame and its records; its rows scored out of fold on demand.
+
+    :meth:`scores_of` scores a span of the frame's rows (a window's), each by the model
+    of its own fold, so a fit's out-of-fold scores are made one window at a time; a
+    row's score depends on its own key, score and fold only, so a span's scores are the
+    same rows' scores of :attr:`out_of_fold`, which scores every row at once.
+    """
 
     label: str
     nested: NestedFit[StrataMaps]
-    out_of_fold: np.ndarray
-    source_mapped: int
+    frame: SourceFrame
     record: dict[str, Any]
 
     @property
     def full(self) -> StrataMaps:
         return self.nested.full_model
 
+    def scores_of(self, start: int, stop: int) -> tuple[np.ndarray, int]:
+        """The out-of-fold calibrated scores of rows ``[start, stop)``, and how many of them
+        the source's map scored (their key unseen by their fold's model)."""
+        frame = self.frame
+        keys = frame.key_index[start:stop]
+        scores = frame.scores[start:stop]
+        mapped = [0]
 
-def _stratum_census(frame: SourceFrame, members: np.ndarray) -> dict[str, int]:
-    rows = np.flatnonzero(frame.fitting & members)
-    return {
-        "rows": int(rows.size),
-        "positives": int(frame.labels[rows].sum()),
-        "proteins": int(np.unique(frame.proteins[rows]).size),
-    }
+        def score(model: StrataMaps, rows: np.ndarray) -> np.ndarray:
+            values, fallback = model.apply_keys(frame.keys, keys[rows], scores[rows])
+            mapped[0] += fallback
+            return values
+
+        return self.nested.out_of_fold(frame.folds[start:stop], score), mapped[0]
+
+    @cached_property
+    def _every_row(self) -> tuple[np.ndarray, int]:
+        return self.scores_of(0, int(self.frame.key_index.shape[0]))
+
+    @property
+    def out_of_fold(self) -> np.ndarray:
+        """Every scoring row's out-of-fold calibrated score."""
+        return self._every_row[0]
+
+    @property
+    def source_mapped(self) -> int:
+        """How many scoring rows the source's map scored."""
+        return self._every_row[1]
 
 
-def _records(frame: SourceFrame, nested: NestedFit[StrataMaps], count: int) -> dict[str, Any]:
-    """The tree before and after merging, the maps, the Venn-Abers widths and the nested choices."""
-    table = frame.fitting_rows()
+def _census(
+    key_index: np.ndarray, labels: np.ndarray, proteins: np.ndarray, size: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per key, its fitting rows, their positives and their distinct proteins."""
+    key_index = np.asarray(key_index, dtype=np.int64)
+    rows = np.bincount(key_index, minlength=size)
+    positives = np.bincount(key_index, weights=np.asarray(labels, dtype=np.float64), minlength=size)
+    if key_index.size:
+        codes = np.unique(np.asarray(proteins), return_inverse=True)[1].reshape(-1)
+        width = np.int64(int(codes.max()) + 1)
+        pairs = np.unique(key_index * width + codes)
+        distinct = np.bincount(pairs // width, minlength=size)
+    else:
+        distinct = np.zeros(size, dtype=np.int64)
+    return rows, positives, distinct
+
+
+def _records(
+    frame: SourceFrame, table: StratumRows, nested: NestedFit[StrataMaps], count: int
+) -> dict[str, Any]:
+    """The tree before and after merging, the maps, the Venn-Abers widths and the nested choices.
+
+    The census of a stratum counts its fitting rows (``table``), their positives and
+    their distinct proteins.
+    """
+    proteins = frame.proteins[np.flatnonzero(frame.fitting)]
+    rows, positives, distinct = _census(table.key_index, table.labels, proteins, len(frame.keys))
     before = [
-        {"stratum": key.text(), **_stratum_census(frame, frame.key_index == k)}
+        {
+            "stratum": key.text(),
+            "rows": int(rows[k]),
+            "positives": int(positives[k]),
+            "proteins": int(distinct[k]),
+        }
         for k, key in enumerate(frame.keys)
-        if (frame.fitting & (frame.key_index == k)).any()
+        if rows[k]
     ]
     after = []
     full = nested.full_model
     for s, group in enumerate(full.plan.strata):
-        members = np.isin(frame.key_index, np.asarray(group, dtype=np.int64))
         mine = np.isin(table.key_index, np.asarray(group, dtype=np.int64))
         after.append(
             {
                 "keys": [frame.keys[k].text() for k in group],
-                **_stratum_census(frame, members),
+                "rows": int(mine.sum()),
+                "positives": int(np.asarray(table.labels[mine], dtype=np.float64).sum()),
+                "proteins": int(np.unique(proteins[mine]).size),
                 "map": full.maps[s].document(),
                 "venn_abers": out_of_fold_widths(
                     table.scores[mine], table.labels[mine], table.folds[mine], count
@@ -211,21 +284,11 @@ def fit_source(frame: SourceFrame, count: int) -> RegimeFit:
         return fit_maps(table, rows, plan)
 
     nested = nested_cross_validated(table.folds, choose, fit, count=count)
-    texts = np.array([key.text() for key in frame.keys], dtype=object)[frame.key_index]
-    mapped = [0]
-
-    def score(model: StrataMaps, rows: np.ndarray) -> np.ndarray:
-        values, fallback = model.apply(list(texts[rows]), frame.scores[rows])
-        mapped[0] += fallback
-        return values
-
-    out_of_fold = nested.out_of_fold(frame.folds, score)
     return RegimeFit(
         label=frame.label,
         nested=nested,
-        out_of_fold=out_of_fold,
-        source_mapped=mapped[0],
-        record=_records(frame, nested, count),
+        frame=frame,
+        record=_records(frame, table, nested, count),
     )
 
 

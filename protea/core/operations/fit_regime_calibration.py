@@ -126,25 +126,31 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import refuse_late_reads, refuse_uncertifiable_encoding
-from protea.core.calibration.artifacts import artifact_bytes
+from protea.core.calibration.artifacts import ordered_artifact_bytes
 from protea.core.calibration.calibration_stratum import UNDECLARED
-from protea.core.calibration.folds import refuse_other_assignment
+from protea.core.calibration.folds import FoldAssignment, refuse_other_assignment
 from protea.core.calibration.regime import RegimeFit, fit_source, seen_values
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations import _calibration_records as records
+from protea.core.operations._calibration_attribute_columns import WindowAttributes
 from protea.core.operations._calibration_fit import (
-    SourceSlices,
-    artifact_rows,
-    attributes_of,
-    benchmark_rows,
+    ASPECT_CODES,
+    ArtifactPiece,
+    FitCodes,
+    SourceColumns,
+    SourceRows,
+    StratumKeys,
+    WindowLookups,
+    WindowSpan,
     coverage_record,
-    covered_pairs,
-    lower_level_rows,
-    scoring_slice,
+    restored_piece,
+    scoring_columns,
     window_record,
 )
 from protea.core.operations._calibration_frame import (
@@ -164,10 +170,9 @@ from protea.core.operations._calibration_provenance import refuse_other_arms
 from protea.core.operations._calibration_records import document_labels
 from protea.core.operations._calibration_rows import (
     AttributeReader,
-    restored,
-    restored_scores,
+    protein_batches,
     set_row,
-    stored_scores,
+    stored_score_batches,
 )
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -228,10 +233,13 @@ def refuse_lower(
 
 @dataclass(frozen=True)
 class LowerLevel:
-    """A lower level a source reads: its weights and document, and its out-of-fold rows."""
+    """A lower level a source reads: its weights and document, and its out-of-fold rows.
+
+    The rows are the checked artifact, read one source and window at a time.
+    """
 
     registered: records.Registered
-    artifact: pa.Table
+    artifact: records.OutOfFoldRows
 
 
 def lower_levels(
@@ -249,7 +257,7 @@ def lower_levels(
             continue
         lower = records.read_fit(session, store, weights_id, LOWER_KINDS)
         refuse_lower(lower, source, fitting_window_ids, instance)
-        found[source.label] = LowerLevel(lower, records.out_of_fold_rows(store, lower))
+        found[source.label] = LowerLevel(lower, records.out_of_fold_artifact(store, lower))
     return found
 
 
@@ -259,7 +267,8 @@ class FitContext:
 
     ``readers`` holds one attribute reader per window, shared by every source, so a
     cut's homology hits are streamed once per window; ``information_accretion_sets``
-    what the fit records of each window's information-accretion set.
+    what the fit records of each window's information-accretion set; ``codes`` the
+    fit's vocabularies, which every source's rows are coded by.
     """
 
     p: FitRegimeCalibrationPayload
@@ -268,32 +277,89 @@ class FitContext:
     lower: dict[str, LowerLevel]
     readers: dict[str, AttributeReader]
     information_accretion_sets: dict[str, dict[str, Any]]
+    codes: FitCodes
 
 
-def source_slices(session: Session, ctx: FitContext, source: SourceDeclaration) -> SourceSlices:
-    """One source's scoring rows on every fitting window."""
+def lower_scores(lower: LowerLevel, label: str, window: str) -> pa.Table:
+    """A lower level's out-of-fold rows of ``label`` on one window, as a table of scores."""
+    mine = lower.artifact.rows(label, window)
+    return pa.table(
+        {"protein_accession": mine["accession"], "go_id": mine["term"], "score": mine["score"]}
+    )
+
+
+def _restoration(counts: list[Any]) -> dict[str, int]:
+    return {
+        "rows_in": sum(c.rows_in for c in counts),
+        "rows_out": sum(c.rows_out for c in counts),
+        "raised": sum(c.raised for c in counts),
+        "added": sum(c.added for c in counts),
+    }
+
+
+def source_rows(session: Session, ctx: FitContext, source: SourceDeclaration) -> SourceRows:
+    """One source's scoring rows on every fitting window, read as columns.
+
+    Window by window and batch by batch of whole targets: a batch's scores (a set's
+    stored scores, or a lower level's out-of-fold rows) are restored under the
+    window's ancestry, kept on the window's benchmark pairs with their fitting flag,
+    label, route and band, and keyed; a batch's rows are freed once its columns are
+    kept. The restoration counts are the window's (a restoration counts per protein).
+    """
     p = ctx.p
-    slices = SourceSlices(source.label)
+    codes = ctx.codes
     channel = source.channel if "channel" in p.strata and source.channel else UNDECLARED
+    columns = SourceColumns(
+        source.label, StratumKeys(source.label, channel, codes, codes.categories)
+    )
+    label = str(source.fit_inputs.label_in_weights)
+    if source.fit_inputs.prediction_sets is None:
+        ctx.lower[source.label].artifact.refuse_unless_held(label)
     for fit in ctx.fits:
         window = str(fit.window.id)
-        reader = ctx.readers[window]
         row: dict[str, Any] | None = None
         if source.fit_inputs.prediction_sets is not None:
             set_id = source.fit_inputs.prediction_sets[window]
             row = set_row(session, set_id)
-            rows = restored(stored_scores(session, set_id, fit.side.targets), fit.side)
+            batches = stored_score_batches(session, set_id, fit.side.targets)
         else:
-            label = str(source.fit_inputs.label_in_weights)
-            rows = lower_level_rows(ctx.lower[source.label].artifact, label, window, fit)
-        kept = benchmark_rows(fit, rows)
-        attributes = attributes_of(reader, source.kind, row, kept[0], p.strata)
-        slices.slices.append(scoring_slice(fit, kept, attributes, (source.label, channel)))
-    return slices
+            batches = protein_batches(lower_scores(ctx.lower[source.label], label, window))
+        lookups = WindowLookups(fit, codes, codes.categories)
+        attributes = WindowAttributes(
+            ctx.readers[window],
+            (source.kind, row, p.strata),
+            (codes.proteins, codes.terms),
+            codes.words,
+        )
+        start = columns.rows
+        counts: list[Any] = []
+        pairs: set[tuple[str, str]] = set()
+        for batch in batches:
+            restored, moved = restore_with_counts(batch, fit.side.ancestry)
+            counts.append(moved)
+            found = scoring_columns(lookups, restored)
+            del restored
+            routes, bands = attributes.columns((found.proteins, found.terms, found.scores))
+            columns.add(found, columns.keys.indices(found, routes, bands))
+            covered = np.unique(_pair_codes(found.proteins, found.aspects))
+            pairs.update(
+                (codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered
+            )
+        attributes.finish()
+        columns.windows.append(WindowSpan(fit, start, columns.rows, _restoration(counts), pairs))
+    return columns.rows_of(ctx.instance.folds, codes)
+
+
+def _pair_codes(proteins: np.ndarray, aspects: np.ndarray) -> np.ndarray:
+    return (np.asarray(proteins, dtype=np.int64) << 2) | np.asarray(aspects, dtype=np.int64)
 
 
 def source_document(
-    source: SourceDeclaration, fitted: RegimeFit, slices: SourceSlices, thresholds: dict[str, Any]
+    source: SourceDeclaration,
+    fitted: RegimeFit,
+    rows: SourceRows,
+    thresholds: dict[str, Any],
+    mapped: int,
 ) -> dict[str, Any]:
     """One source's entry of the weights document."""
     return {
@@ -303,33 +369,54 @@ def source_document(
         **thresholds,
         "maps": fitted.full.document(),
         "record": fitted.record,
-        "coverage": coverage_record(slices),
-        "stratum_values": seen_values(k for piece in slices.slices for k in piece.keys),
-        "restoration": {s.window: s.restoration for s in slices.slices},
-        "rows_scored_by_the_source_map": fitted.source_mapped,
+        "coverage": coverage_record(rows),
+        "stratum_values": seen_values(rows.frame.keys),
+        "restoration": {span.window: span.restoration for span in rows.windows},
+        "rows_scored_by_the_source_map": mapped,
     }
 
 
 def fit_one(
-    ctx: FitContext, source: SourceDeclaration, slices: SourceSlices, workdir: Path
-) -> tuple[dict[str, Any], list[pa.Table]]:
-    """One source fitted; its thresholds declared on its restored out-of-fold scores."""
-    by_window = {str(f.window.id): f for f in ctx.fits}
-    folds = ctx.instance.folds
-    fitted = fit_source(slices.frame(folds), ctx.p.folds.count)
-    scores: dict[str, pa.Table] = {}
-    tables: list[pa.Table] = []
-    start = 0
-    for s in slices.slices:
-        end = start + len(s.proteins)
-        table, _ = restored_scores(
-            by_window[s.window].side, s.proteins, s.terms, fitted.out_of_fold[start:end]
+    ctx: FitContext, source: SourceDeclaration, rows: SourceRows, workdir: Path
+) -> tuple[dict[str, Any], list[ArtifactPiece]]:
+    """One source fitted; its thresholds declared on its restored out-of-fold scores.
+
+    The fit reads every window's rows (the folds span the windows); then one window at
+    a time, its rows are scored out of fold, restored, kept as a piece of the
+    out-of-fold artifact and evaluated to the window's panels, which the declared
+    thresholds pool.
+    """
+    fitted = fit_source(rows.frame, ctx.p.folds.count)
+    panels: dict[str, Any] = {}
+    pieces: list[ArtifactPiece] = []
+    mapped = 0
+    for span in rows.windows:
+        values, taken = fitted.scores_of(span.start, span.stop)
+        mapped += taken
+        window = slice(span.start, span.stop)
+        piece = restored_piece(
+            span.fit,
+            source.label,
+            ctx.codes,
+            (rows.frame.proteins[window], rows.terms[window], values),
         )
-        scores[s.window] = table
-        tables.append(artifact_rows(by_window[s.window], source.label, table, folds))
-        start = end
-    pooled = records.declared_thresholds(ctx.fits, scores, workdir / source.label)
-    return source_document(source, fitted, slices, records.threshold_document(pooled)), tables
+        del values
+        panels[span.window] = records.window_panels(
+            span.fit, piece.batches(ctx.codes), workdir / source.label
+        )
+        pieces.append(piece)
+    pooled = records.pooled_thresholds(panels)
+    entry = source_document(source, fitted, rows, records.threshold_document(pooled), mapped)
+    return entry, pieces
+
+
+def artifact_of(pieces: list[ArtifactPiece], codes: FitCodes, folds: FoldAssignment) -> bytes:
+    """The out-of-fold artifact's bytes from every source's pieces, written in the artifact's order."""
+    fold_of = folds.folds_of(codes.proteins.values)
+    ordered = sorted(pieces, key=lambda piece: (piece.source, piece.window))
+    return ordered_artifact_bytes(
+        table for piece in ordered for table in piece.tables(codes, fold_of)
+    )
 
 
 def recipe(p: FitRegimeCalibrationPayload, instance: Instance) -> dict[str, Any]:
@@ -420,19 +507,25 @@ class FitRegimeCalibrationOperation:
             readers = {
                 str(f.window.id): AttributeReader(session, f.side, p.identity, store) for f in fits
             }
-            ctx = FitContext(p, fits, instance, lower, readers, accretion)
-            slices = [source_slices(session, ctx, s) for s in p.sources]
+            ctx = FitContext(p, fits, instance, lower, readers, accretion, FitCodes())
             sources: dict[str, Any] = {}
-            tables: list[pa.Table] = []
-            for source, slice_set in zip(p.sources, slices, strict=True):
-                sources[source.label], found = fit_one(ctx, source, slice_set, root / "grids")
-                tables += found
+            pieces: list[ArtifactPiece] = []
+            covered: dict[str, set[tuple[str, str]]] = {str(f.window.id): set() for f in fits}
+            for source in p.sources:
+                rows = source_rows(session, ctx, source)
+                for span in rows.windows:
+                    covered[span.window] |= span.pairs
+                sources[source.label], found = fit_one(ctx, source, rows, root / "grids")
+                del rows
+                pieces += found
                 emit("fit_regime_calibration.source", None, {"label": source.label}, "info")
-            windows_record = [
-                window_record(f, covered_pairs(slices, str(f.window.id))) for f in fits
-            ]
+            windows_record = [window_record(f, covered[str(f.window.id)]) for f in fits]
         registered = records.register_fit(
-            session, store, KIND, document(ctx, sources, windows_record), artifact_bytes(tables)
+            session,
+            store,
+            KIND,
+            document(ctx, sources, windows_record),
+            artifact_of(pieces, ctx.codes, instance.folds),
         )
         method = records.fitted_method(session, registered)
         result = {
@@ -454,8 +547,10 @@ __all__ = [
     "KIND",
     "LOWER_KINDS",
     "FitRegimeCalibrationOperation",
+    "artifact_of",
     "certify_inputs",
     "lower_levels",
     "recipe",
     "refuse_lower",
+    "source_rows",
 ]

@@ -50,29 +50,35 @@ keeps them as ``recipe.sub_sources``), ``rule``, ``folds``, ``information_accret
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pyarrow as pa
-import pyarrow.compute as pc
 from sqlalchemy.orm import Session
 
-from protea.core.calibration.artifacts import artifact_bytes, rows_of
 from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_NEIGHBOUR
 from protea.core.calibration.maximum import (
     CombinationFit,
+    CombinationRows,
     fit_out_of_fold,
     maximum_of,
     no_runner_up_shares,
     runner_up_shares,
-    subset_rows,
     winner_shares,
 )
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
-from protea.core.operations._calibration_fit import artifact_rows, window_record
+from protea.core.operations._calibration_fit import (
+    ASPECT_CODES,
+    ArtifactPiece,
+    FitCodes,
+    WindowLookups,
+    restored_piece,
+    row_targets,
+    window_record,
+)
 from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     FitWindow,
@@ -83,11 +89,24 @@ from protea.core.operations._calibration_frame import (
     information_accretion_sets,
 )
 from protea.core.operations._calibration_payload import FitCalibratedMaximumPayload
-from protea.core.operations._calibration_rows import AttributeReader, restored_scores
-from protea.core.operations._comparator_features import comparator_features, per_row
-from protea.core.operations._maximum_rows import SideBySide, side_by_side, stacked, with_features
-from protea.core.operations.fit_regime_calibration import LOWER_KINDS, LowerLevel, refuse_lower
-from protea.core.term_frequency import ROOTS
+from protea.core.operations._calibration_rows import AttributeReader
+from protea.core.operations._comparator_features import (
+    ComparatorFeatures,
+    comparator_features,
+    per_row,
+)
+from protea.core.operations._maximum_rows import (
+    CodedSideBySide,
+    coded_side_by_side,
+    stacked,
+    with_coded_features,
+)
+from protea.core.operations.fit_regime_calibration import (
+    LOWER_KINDS,
+    LowerLevel,
+    artifact_of,
+    refuse_lower,
+)
 from protea.core.utils import contract_payload
 
 #: The weights kind this operation registers.
@@ -105,7 +124,12 @@ def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
 def sub_sources(
     session: Session, store: Any, p: FitCalibratedMaximumPayload, instance: Instance
 ) -> dict[str, LowerLevel]:
-    """Each sub-source's calibration, checked against this fit, and its out-of-fold rows."""
+    """Each sub-source's calibration, checked against this fit, and its out-of-fold artifact.
+
+    The artifact is kept as its checked bytes and read one window at a time
+    (:func:`sub_source_columns`); a calibration that holds no row of the label the
+    sub-source names is refused here.
+    """
     found: dict[str, LowerLevel] = {}
     for source in p.sub_sources:
         lower = records.read_fit(
@@ -119,28 +143,18 @@ def sub_sources(
                 f"source {source.label!r} is declared {source.kind!r} and its calibration fitted "
                 f"{label!r} as {declared_kind!r}"
             )
-        artifact = rows_of(records.out_of_fold_rows(store, lower), label)
+        artifact = records.out_of_fold_artifact(store, lower)
+        artifact.refuse_unless_held(label)
         found[source.label] = LowerLevel(lower, artifact)
     return found
 
 
-def window_scores(artifact: pa.Table, window: str) -> dict[tuple[str, str], float]:
-    """One window's ``(accession, term) -> probability`` of a sub-source's artifact."""
-    mine = artifact.filter(pc.equal(artifact["window"], window))
-    return {
-        (str(p), str(t)): float(s)
-        for p, t, s in zip(
-            mine["accession"].to_pylist(),
-            mine["term"].to_pylist(),
-            mine["score"].to_pylist(),
-            strict=True,
-        )
-    }
-
-
 @dataclass(frozen=True)
 class MaximumContext:
-    """What every step of one rung-8 fit reads, and what it records of each accretion set."""
+    """What every step of one rung-8 fit reads, and what it records of each accretion set.
+
+    ``codes`` holds the fit's vocabularies, which every window's rows are coded by.
+    """
 
     p: FitCalibratedMaximumPayload
     fits: list[FitWindow]
@@ -148,6 +162,20 @@ class MaximumContext:
     subs: dict[str, LowerLevel]
     store: Any
     information_accretion_sets: dict[str, dict[str, Any]]
+    codes: FitCodes
+
+
+def sub_source_columns(
+    ctx: MaximumContext, label: str, window: str
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """One sub-source's out-of-fold rows on one window: protein and term codes, probabilities."""
+    inner = str(next(s for s in ctx.p.sub_sources if s.label == label).fit_inputs.label_in_weights)
+    mine = ctx.subs[label].artifact.rows(inner, window)
+    return (
+        ctx.codes.proteins.codes(mine["accession"]),
+        ctx.codes.terms.codes(mine["term"]),
+        np.asarray(mine["score"].to_numpy(zero_copy_only=False), dtype=np.float64),
+    )
 
 
 def homology_set(ctx: MaximumContext, window: str) -> str:
@@ -166,29 +194,29 @@ def homology_set(ctx: MaximumContext, window: str) -> str:
     return str(inputs[window])
 
 
-def window_rows(session: Session, ctx: MaximumContext, fit: FitWindow) -> SideBySide:
-    """One fitting window's rows side by side, within its benchmark pairs, with their features."""
+def coded_features(
+    features: ComparatorFeatures, proteins: np.ndarray, words: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's protein's comparator features (:func:`per_row`), read once per protein."""
+    distinct, at = np.unique(proteins, return_inverse=True)
+    idbar, evalue = per_row(features, [words[int(code)] for code in distinct])
+    at = np.asarray(at).reshape(-1)
+    return idbar[at], evalue[at]
+
+
+def window_rows(session: Session, ctx: MaximumContext, fit: FitWindow) -> CodedSideBySide:
+    """One fitting window's rows side by side, as codes, with their features."""
     window = str(fit.window.id)
     labels = sorted(s.label for s in ctx.p.sub_sources)
-    scores = {label: window_scores(ctx.subs[label].artifact, window) for label in labels}
-    found = side_by_side(fit.side, scores, labels)
+    columns = {label: sub_source_columns(ctx, label, window) for label in labels}
+    words = (ctx.codes.proteins.values, ctx.codes.terms.values)
+    found = coded_side_by_side(fit.side, columns, labels, words)
+    del columns
     if ctx.p.rule in ("identity_weighted_mix", "homology_then_neighbour_cascade"):
         reader = AttributeReader(session, fit.side, "global", ctx.store)
         features = comparator_features(session, reader, homology_set(ctx, window))
-        found = with_features(found, per_row(features, found.proteins))
+        found = with_coded_features(found, coded_features(features, found.proteins, words[0]))
     return found
-
-
-def targets_of(fit: FitWindow, found: SideBySide) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Each row's label, fitting flag and benchmark membership on a fitting window."""
-    labels, fitting, inside = [], [], []
-    for p, t, a in zip(found.proteins, found.terms, found.aspects, strict=True):
-        category = fit.benchmark.get((p, a))
-        inside.append(category is not None)
-        labels.append(t in fit.gains.get(p, frozenset()))
-        known = category == "PK" and t in fit.pk_known.get(p, frozenset())
-        fitting.append(category is not None and t in fit.toi and t not in ROOTS and not known)
-    return np.array(labels, float), np.array(fitting, bool), np.array(inside, bool)
 
 
 def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[str, Any]:
@@ -223,53 +251,103 @@ def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[s
 
 @dataclass(frozen=True)
 class WindowPart:
-    """One fitting window's rows, labels, fitting flags and folds."""
+    """One fitting window's span of the stacked rows, and the benchmark pairs its rows cover."""
 
     fit: FitWindow
-    found: SideBySide
+    start: int
+    stop: int
+    pairs: set[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class MaximumRows:
+    """Every fitting window's rows inside its benchmark pairs, stacked in window order.
+
+    The combination's input, each row's protein and term codes, label (0 or 1),
+    fitting flag and fold, and each window's span.
+    """
+
+    rows: CombinationRows
+    proteins: np.ndarray
+    terms: np.ndarray
     labels: np.ndarray
     fitting: np.ndarray
     folds: np.ndarray
+    parts: list[WindowPart]
 
 
-def window_part(session: Session, ctx: MaximumContext, fit: FitWindow) -> WindowPart:
-    """A fitting window's rows inside its benchmark pairs, with their labels and folds."""
-    found = window_rows(session, ctx, fit)
-    labels, fitting, inside = targets_of(fit, found)
-    keep = np.flatnonzero(inside)
-    kept = SideBySide(
-        [found.proteins[i] for i in keep],
-        [found.terms[i] for i in keep],
-        [found.aspects[i] for i in keep],
-        subset_rows(found.rows, keep),
-    )
-    return WindowPart(
-        fit, kept, labels[keep], fitting[keep], ctx.instance.folds.folds_of(kept.proteins)
-    )
+def maximum_rows(session: Session, ctx: MaximumContext) -> MaximumRows:
+    """Each fitting window's rows inside its benchmark pairs, with their targets, stacked.
 
-
-def fit_rule(ctx: MaximumContext, parts: list[WindowPart], workdir: Path) -> tuple[Any, ...]:
-    """The rule fitted out of fold, its scores restored per window, the thresholds declared."""
-    rows = stacked([part.found for part in parts])
-    labels = np.concatenate([part.labels for part in parts])
-    fitting = np.concatenate([part.fitting for part in parts])
-    folds = np.concatenate([part.folds for part in parts])
-    fitted = fit_out_of_fold(
-        ctx.p.rule, rows, (labels, folds, fitting), labels_by_kind(ctx.p), ctx.p.folds.count
-    )
-    scores: dict[str, pa.Table] = {}
-    tables: list[pa.Table] = []
+    A window's rows are kept as codes and its combination input stacked as soon as
+    every window is read; each row's fold is its protein's, read once per protein.
+    """
+    codes = ctx.codes
+    found: list[CodedSideBySide] = []
+    labels: list[np.ndarray] = []
+    fitting: list[np.ndarray] = []
+    parts: list[WindowPart] = []
     start = 0
-    for part in parts:
-        end = start + len(part.found.proteins)
-        table, _ = restored_scores(
-            part.fit.side, part.found.proteins, part.found.terms, fitted.out_of_fold[start:end]
+    for fit in ctx.fits:
+        rows = window_rows(session, ctx, fit)
+        label, fits, inside = row_targets(
+            WindowLookups(fit, codes, codes.categories), rows.proteins, rows.terms
         )
-        scores[str(part.fit.window.id)] = table
-        tables.append(artifact_rows(part.fit, KIND, table, ctx.instance.folds))
-        start = end
-    pooled = records.declared_thresholds(ctx.fits, scores, workdir)
-    return fitted, rows, fitting, records.threshold_document(pooled), tables
+        keep = np.flatnonzero(inside)
+        kept = rows.subset(keep)
+        del rows
+        found.append(kept)
+        labels.append(label[keep])
+        fitting.append(fits[keep])
+        covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
+        pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
+        parts.append(WindowPart(fit, start, start + int(keep.size), pairs))
+        start += int(keep.size)
+    proteins = np.concatenate([part.proteins for part in found])
+    fold_of = ctx.instance.folds.folds_of(codes.proteins.values)
+    return MaximumRows(
+        rows=stacked(found),
+        proteins=proteins,
+        terms=np.concatenate([part.terms for part in found]),
+        labels=np.concatenate(labels),
+        fitting=np.concatenate(fitting),
+        folds=fold_of[proteins],
+        parts=parts,
+    )
+
+
+def fit_rule(
+    ctx: MaximumContext, stacked_rows: MaximumRows, workdir: Path
+) -> tuple[CombinationFit, dict[str, Any], list[ArtifactPiece]]:
+    """The rule fitted out of fold, its scores restored per window, the thresholds declared.
+
+    After the fit, one window at a time: its rows' out-of-fold scores are restored, kept
+    as a piece of the out-of-fold artifact and evaluated to the window's panels, which
+    the declared thresholds pool.
+    """
+    fitted = fit_out_of_fold(
+        ctx.p.rule,
+        stacked_rows.rows,
+        (stacked_rows.labels, stacked_rows.folds, stacked_rows.fitting),
+        labels_by_kind(ctx.p),
+        ctx.p.folds.count,
+    )
+    panels: dict[str, Any] = {}
+    pieces: list[ArtifactPiece] = []
+    for part in stacked_rows.parts:
+        window = slice(part.start, part.stop)
+        piece = restored_piece(
+            part.fit,
+            KIND,
+            ctx.codes,
+            (stacked_rows.proteins[window], stacked_rows.terms[window], fitted.out_of_fold[window]),
+        )
+        panels[str(part.fit.window.id)] = records.window_panels(
+            part.fit, piece.batches(ctx.codes), workdir
+        )
+        pieces.append(piece)
+    pooled = records.pooled_thresholds(panels)
+    return fitted, records.threshold_document(pooled), pieces
 
 
 def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
@@ -356,18 +434,17 @@ class FitCalibratedMaximumOperation:
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
-            ctx = MaximumContext(p, fits, instance, subs, store, accretion)
-            parts = [window_part(session, ctx, fit) for fit in fits]
-            fitted, rows, fitting, block, tables = fit_rule(ctx, parts, root / "grids")
-            windows_record = [
-                window_record(
-                    part.fit, set(zip(part.found.proteins, part.found.aspects, strict=True))
-                )
-                for part in parts
-            ]
-        record = {**records_of(fitted, rows, fitting), "windows": windows_record}
+            ctx = MaximumContext(p, fits, instance, subs, store, accretion, FitCodes())
+            rows = maximum_rows(session, ctx)
+            fitted, block, pieces = fit_rule(ctx, rows, root / "grids")
+            windows_record = [window_record(part.fit, part.pairs) for part in rows.parts]
+        record = {**records_of(fitted, rows.rows, rows.fitting), "windows": windows_record}
         registered = records.register_fit(
-            session, store, KIND, document(ctx, block, record), artifact_bytes(tables)
+            session,
+            store,
+            KIND,
+            document(ctx, block, record),
+            artifact_of(pieces, ctx.codes, instance.folds),
         )
         method = records.fitted_method(session, registered)
         result = {
@@ -382,4 +459,12 @@ class FitCalibratedMaximumOperation:
         return OperationResult(result=result)
 
 
-__all__ = ["KIND", "FitCalibratedMaximumOperation", "labels_by_kind", "sub_sources"]
+__all__ = [
+    "KIND",
+    "FitCalibratedMaximumOperation",
+    "MaximumRows",
+    "labels_by_kind",
+    "maximum_rows",
+    "sub_source_columns",
+    "sub_sources",
+]
