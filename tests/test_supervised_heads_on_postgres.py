@@ -414,7 +414,7 @@ def test_a_bank_named_among_several_is_the_one_read(pg: Session, world: HeadWorl
 @pytest.mark.parametrize("kind", d.HEAD_KINDS)
 @pytest.mark.integration
 def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
-    kind: str, pg: Session, world: HeadWorld, tmp_path: Path
+    kind: str, pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, head = _fitted(pg, world, tmp_path, kind)
     loaded = _load(pg, head)
@@ -453,7 +453,32 @@ def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
         apply.HEAD_ROLE: [f"model_weights:{row.id}"],
         apply.BANK_ROLE: [f"embedding_bank:{world.bank.id}"],
     }
-    assert _apply(pg, world, loaded["model_weights_id"])["skipped"] is True
+    assert _apply(pg, world, loaded["model_weights_id"]) == {
+        "prediction_set_id": applied["prediction_set_id"],
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
+    # Under another revision of the code the head scores the targets again, the same rows,
+    # and the new set names the one it did not reuse.
+    earlier = method_write.running_revisions()["code_revision"]
+    monkeypatch.setattr(method_write, "code_revision", lambda: "b" * 40)
+    rerun = _apply(pg, world, loaded["model_weights_id"])
+    assert rerun["prediction_set_id"] != applied["prediction_set_id"]
+    assert rerun["sets_not_reused"] == [
+        {
+            "prediction_set_id": applied["prediction_set_id"],
+            "differs_in": ["code_revision"],
+            "code_revision": earlier,
+        }
+    ]
+    written = pg.get(PredictionSet, uuid.UUID(rerun["prediction_set_id"]))
+    assert written.meta["code_revision"] == "b" * 40
+    first = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    assert written.meta.keys() == first.meta.keys()
+    scored_again = _stored_rows(pg, rerun["prediction_set_id"])
+    assert scored_again.keys() == stored.keys()
+    for key, score in stored.items():
+        assert scored_again[key] == pytest.approx(score, abs=1e-12)
 
 
 def _another_digest(pg: Session, world: HeadWorld, head: Path, training: Path) -> tuple[Path, str]:

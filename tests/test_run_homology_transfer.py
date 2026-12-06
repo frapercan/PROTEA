@@ -170,7 +170,11 @@ def test_the_top_hit_reads_the_local_identity_with_the_twin_at_one(
     assert pset.method.family == "explainable-units"
     method_identity(whole_row(pg, pset.id))
     again = _run(pg, world, rule="top_hit_identity", identity="local", donor_policy=TRUTH)
-    assert again == {"prediction_set_id": result["prediction_set_id"], "skipped": True}
+    assert again == {
+        "prediction_set_id": result["prediction_set_id"],
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
 
 
 @pytest.mark.integration

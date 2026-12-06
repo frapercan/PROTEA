@@ -4,7 +4,8 @@ The heavy reads (the state at the cut, the members' sequences, the bank's units)
 are replaced by a small cut; everything the operation writes goes to Postgres:
 the ``count_map`` weights in a local store, the ``method`` row derived from its
 spec, one prediction set with ``method_score`` rows and one explanation per row.
-A second run over the same window is a no-op. A set read on a window's declared
+A second run over the same window hands back the set the running code wrote; under other
+code it writes again, on the map's weights row reused. A set read on a window's declared
 sample names that query set and no digest, the window's truth never read, and the
 method seal reads it whole.
 """
@@ -176,7 +177,11 @@ def test_the_same_method_over_the_same_window_is_a_no_op(
     eset_id = _scenario(pg, tmp_path, monkeypatch)
     first = _run(pg, eset_id)
     again = _run(pg, eset_id)
-    assert again == {"prediction_set_id": first["prediction_set_id"], "skipped": True}
+    assert again == {
+        "prediction_set_id": first["prediction_set_id"],
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
     assert pg.execute(select(func.count(PredictionSet.id))).scalar_one() == 1
     assert (
         pg.execute(
@@ -184,6 +189,46 @@ def test_the_same_method_over_the_same_window_is_a_no_op(
         ).scalar_one()
         == 1
     )
+
+
+@pytest.mark.integration
+def test_under_other_code_the_same_method_writes_again_on_the_map_registered(
+    pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eset_id = _scenario(pg, tmp_path, monkeypatch)
+    libraries = {"protea-x": "c" * 40}
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: dict(libraries))
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    first = _run(pg, eset_id)
+    monkeypatch.setattr(method_write, "code_revision", lambda: "b" * 40)
+    again = _run(pg, eset_id)
+    # The map fitted again holds the same bytes: the weights row registered for them and
+    # the method pinning it are reused, and the set is written again by the running code.
+    assert again["method_id"] == first["method_id"]
+    assert again["prediction_set_id"] != first["prediction_set_id"]
+    assert again["sets_not_reused"] == [
+        {
+            "prediction_set_id": first["prediction_set_id"],
+            "differs_in": ["code_revision"],
+            "code_revision": "a" * 40,
+        }
+    ]
+    pset = pg.get(PredictionSet, uuid.UUID(again["prediction_set_id"]))
+    assert pset.meta["code_revision"] == pset.producer_git_sha == "b" * 40
+    earlier = pg.get(PredictionSet, uuid.UUID(first["prediction_set_id"]))
+    assert pset.meta.keys() == earlier.meta.keys()
+    method_identity(dict(pg.execute(_WHOLE_ROW, {"p": pset.id}).mappings().one()))
+    assert (
+        pg.execute(
+            select(func.count(ModelWeights.id)).where(ModelWeights.kind == "count_map")
+        ).scalar_one()
+        == 1
+    )
+    assert _run(pg, eset_id) == {
+        "prediction_set_id": again["prediction_set_id"],
+        "same_revision": {"code_revision": "b" * 40, "dependency_revisions": libraries},
+        "skipped": True,
+    }
 
 
 def _query_set(session: Session, kind: str, window: uuid.UUID, accessions: list[str]) -> uuid.UUID:

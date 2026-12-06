@@ -347,7 +347,11 @@ def test_the_apply_reads_the_declared_targets_and_never_the_truth(
     assert pset.meta["evaluation_set_id"] == str(selection.id)
     method_identity(whole_row(pg, pset.id))
     again = _apply(pg, selection, weights, {"term-frequency": source})
-    assert again["sets"]["term-frequency"] == {"prediction_set_id": pset_id, "skipped": True}
+    assert again["sets"]["term-frequency"] == {
+        "prediction_set_id": pset_id,
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
 
 
 @pytest.mark.integration

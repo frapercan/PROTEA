@@ -23,7 +23,10 @@ which must be a window of LAFA's frame:
    ``evidence_artifact``; what was counted and written is its ``written_counts``.
 
 It reads labels at t0 and nothing later and fits nothing, so it names no training
-window; the same method over the same window again is a no-op.
+window; the same method over the same window again hands back the set the running
+code wrote (the same ``code_revision`` and ``dependency_revisions``, ``same_revision``
+in the result), and under other code writes a new set, its result naming the set it did
+not reuse (``sets_not_reused``).
 
 Scores every target of a window of LAFA's frame by how often each term is held at t0:
 term frequency, the CAFA Naive, rung 0 of the literature ladder and a native method of
@@ -61,8 +64,9 @@ every term id is checked against the window's t0 snapshot before one is written
 (``protea.core.method_write.copy_scores``). The count table (every counted term, its
 proteins, its aspect's denominator and its score) goes to the store as the set's
 ``evidence_artifact``; the branch taken, the denominators, the cap and the naming
-counts are its ``written_counts``. The same method over the same window again is a
-no-op.
+counts are its ``written_counts``. The same method over the same window again hands
+back the set the running code wrote, and writes again under other code
+(``sets_not_reused``).
 
 .. rubric:: Payload fields
 
@@ -102,6 +106,7 @@ from protea.core.method_write import (
     SetContext,
     artifact_store,
     copy_scores,
+    decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -122,7 +127,6 @@ from protea.core.term_frequency import (
 from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
-from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
 Population = Literal["reviewed_experimental", "experimental"]
 Variant = Literal["direct", "propagated"]
@@ -366,17 +370,10 @@ class RunTermFrequencyOperation:
         p = RunTermFrequencyPayload.model_validate(contract_payload(payload))
         eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, TermFrequencyRefused)
         method = ensure_method(session, method_spec(photo, p))
-        done = session.execute(
-            select(PredictionSet).where(
-                PredictionSet.method_id == method.id,
-                PredictionSet.meta["evaluation_set_id"].astext == str(eset.id),
-            )
-        ).scalar_one_or_none()
-        if done is not None:
-            emit(
-                "run_term_frequency.already_read", None, {"prediction_set_id": str(done.id)}, "info"
-            )
-            return OperationResult(result={"prediction_set_id": str(done.id), "skipped": True})
+        reuse = decide_reuse_on_window(session, method.id, eset.id)
+        if reuse.reused is not None:
+            emit("run_term_frequency.already_read", None, reuse.reuse_record(), "info")
+            return OperationResult(result=reuse.reuse_result())
         counted = count_terms(session, eset, photo, p)
         targets, declared = window_targets(session, eset)
         emit(
@@ -386,7 +383,7 @@ class RunTermFrequencyOperation:
             "info",
         )
         return self._write(
-            session, (eset, photo, method, counted, targets, declared), p, payload, emit
+            session, (eset, photo, method, counted, targets, declared, reuse), p, payload, emit
         )
 
     @staticmethod
@@ -397,7 +394,7 @@ class RunTermFrequencyOperation:
         payload: dict[str, Any],
         emit: EmitFn,
     ) -> OperationResult:
-        eset, photo, method, counted, targets, declared = run
+        eset, photo, method, counted, targets, declared, reuse = run
         ids = pivot_ids(session, eset, counted.scores, TermFrequencyRefused)
         terms = len(counted.scores)
         evidence = store_evidence(
@@ -444,6 +441,7 @@ class RunTermFrequencyOperation:
             "terms": terms,
             "targets": len(targets),
             "evidence_artifact": evidence,
+            **reuse.rerun_record(),
         }
         emit("run_term_frequency.done", f"{written} rows", result, "info")
         return OperationResult(result=result)

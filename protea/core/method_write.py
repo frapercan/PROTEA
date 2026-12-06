@@ -27,6 +27,18 @@ a full window's ``evaluation_targets`` set) names them by that query set, which
 the set records as its ``query_set_id``; a window that declares none is asked
 about its truth's targets, recorded by their digest (``query_population``) as
 before.
+
+A STORED SET IS HANDED BACK ONLY WHEN THE RUNNING CODE WROTE IT. A writer asked
+again for what it already wrote (the same method on the same window, from the same
+inputs) hands the stored set back only when its ``code_revision`` and
+``dependency_revisions`` equal the running code's: the fields the method seal
+compares, compared as it compares them (:func:`decide_reuse`). Otherwise it runs
+again and writes a set that records the running revision, and its job result names
+the sets it did not reuse (``sets_not_reused``). A set handed back under other code
+carries a revision the running code never had, and the seal refuses every comparison
+of it with the sets the running code wrote: on 2026-12-06 a calibration's apply
+handed back a set written six days earlier under another revision, and every
+comparison of that ladder stage against it was refused.
 """
 
 from __future__ import annotations
@@ -36,7 +48,7 @@ import json
 import math
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -124,8 +136,7 @@ def new_prediction_set(session: Session, method: Method, context: SetContext) ->
             # code and libraries that wrote the rows, as a retrieval's receipt
             # records them, and the proteins asked about. A comparison refuses a
             # set that does not say all three (protea.core.method_seal).
-            "code_revision": code_revision(),
-            "dependency_revisions": dependency_revisions(),
+            **running_revisions(),
             **({"query_population": context.population} if context.population else {}),
         },
         job_id=context.job_id,
@@ -134,6 +145,124 @@ def new_prediction_set(session: Session, method: Method, context: SetContext) ->
     session.add(row)
     session.flush()
     return row
+
+
+#: The fields a set records for the code that wrote it (:func:`new_prediction_set`): the
+#: repository's revision and the commit of each pinned sibling
+#: (:mod:`protea.core.code_revision`). The method seal holds both equal across a comparison and
+#: refuses a set that does not record them (``protea.core.method_seal``: method identity in
+#: ``MUST_BE_RECORDED``); :func:`decide_reuse` holds them equal before it hands a set back.
+REVISION_FIELDS: tuple[str, ...] = ("code_revision", "dependency_revisions")
+
+
+def running_revisions() -> dict[str, Any]:
+    """The revisions a set written now records (:func:`new_prediction_set`), by the seal's names.
+
+    The repository's revision this process loaded and the commit of each pinned
+    sibling, under :data:`REVISION_FIELDS`.
+    """
+    running = {"code_revision": code_revision(), "dependency_revisions": dependency_revisions()}
+    return {name: running[name] for name in REVISION_FIELDS}
+
+
+def revisions_of(pset: PredictionSet) -> dict[str, Any]:
+    """The revisions a stored set recorded, by the seal's names; None where it recorded none."""
+    meta = pset.meta or {}
+    return {name: meta.get(name) for name in REVISION_FIELDS}
+
+
+@dataclass(frozen=True)
+class ReuseDecision:
+    """What a memoized writer may hand back for its request, and what it may not.
+
+    ``reused`` is the oldest stored set of the request that the running code wrote,
+    or None. ``not_reused`` names, oldest first, every stored set of the request that
+    another code wrote: its ``prediction_set_id``, the revision fields it differs in
+    (``differs_in``) and the value it recorded for each of them, under the field's own
+    name.
+    """
+
+    reused: PredictionSet | None
+    not_reused: tuple[dict[str, Any], ...] = ()
+
+    def reuse_record(self) -> dict[str, Any]:
+        """What a reuse records: the set handed back and the revision it shares with the
+        running code (``same_revision``)."""
+        if self.reused is None:
+            raise ValueError("no stored set of this request was written by the running code")
+        return {
+            "prediction_set_id": str(self.reused.id),
+            "same_revision": revisions_of(self.reused),
+        }
+
+    def reuse_result(self) -> dict[str, Any]:
+        """A reuse's job result: :meth:`reuse_record`, ``skipped`` as every memoized writer
+        says it."""
+        return {**self.reuse_record(), "skipped": True}
+
+    def rerun_record(self) -> dict[str, Any]:
+        """What the job result of a set written instead records: the stored sets of the
+        request it did not reuse and why (``sets_not_reused``); nothing when there were none.
+        The set itself records the running revision, as any set does."""
+        if not self.not_reused:
+            return {}
+        return {"sets_not_reused": [dict(entry) for entry in self.not_reused]}
+
+
+def decide_reuse(found: Iterable[PredictionSet]) -> ReuseDecision:
+    """Reuse a stored set only when the running code wrote it.
+
+    ``found`` are the stored sets of one request (the same method on the same window,
+    from the same inputs), oldest first. A set is the running code's when each field of
+    :data:`REVISION_FIELDS` it recorded equals the value the running code records
+    (:func:`running_revisions`), compared as the method seal compares two sets; a set
+    that recorded none of them is never the running code's. The oldest such set is
+    reused. Every other set is named with the fields it differs in and the values it
+    recorded, and the writer runs again: the set it writes records the running
+    revision, so the seal compares it with every set the running code wrote.
+    """
+    running = running_revisions()
+    reused: PredictionSet | None = None
+    not_reused: list[dict[str, Any]] = []
+    for pset in found:
+        recorded = revisions_of(pset)
+        differs = [name for name in REVISION_FIELDS if recorded[name] != running[name]]
+        if not differs:
+            if reused is None:
+                reused = pset
+            continue
+        not_reused.append(
+            {
+                "prediction_set_id": str(pset.id),
+                "differs_in": differs,
+                **{name: recorded[name] for name in differs},
+            }
+        )
+    return ReuseDecision(reused, tuple(not_reused))
+
+
+def decide_reuse_on_window(
+    session: Session,
+    method_id: uuid.UUID,
+    window_id: uuid.UUID | str,
+    same_request: Callable[[PredictionSet], bool] | None = None,
+) -> ReuseDecision:
+    """What method ``method_id`` already wrote on window ``window_id`` for this request,
+    as a reuse.
+
+    The sets the method wrote on the window (``meta.evaluation_set_id``), oldest
+    first, those for which ``same_request`` holds (the same inputs, the same receipt;
+    every set when it is None), decided by :func:`decide_reuse`.
+    """
+    found = session.execute(
+        select(PredictionSet)
+        .where(
+            PredictionSet.method_id == method_id,
+            PredictionSet.meta["evaluation_set_id"].astext == str(window_id),
+        )
+        .order_by(PredictionSet.created_at, PredictionSet.id)
+    ).scalars()
+    return decide_reuse(pset for pset in found if same_request is None or same_request(pset))
 
 
 def _raw(session: Session) -> Any:
@@ -338,17 +467,23 @@ def store_evidence(
 
 
 __all__ = [
+    "REVISION_FIELDS",
     "DeclaredTargets",
     "NativeWriteRefused",
+    "ReuseDecision",
     "SetContext",
     "artifact_store",
     "copy_explanations",
     "copy_predictions",
     "copy_scores",
+    "decide_reuse",
+    "decide_reuse_on_window",
     "declared_targets",
     "ensure_method",
     "new_prediction_set",
     "population_spelling",
+    "revisions_of",
+    "running_revisions",
     "store_evidence",
     "window_targets",
 ]

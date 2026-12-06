@@ -30,7 +30,10 @@ reaches it, with no top-N cap, written on the window's pivot. The method is the 
 code at the cut (``per-term-logistic`` or ``multilayer-perceptron``), its instance the
 cut and no training window, pinning the head's weights (``supervised-head``) and the bank
 its vectors come from (``embedding-bank``). The set's evidence artifact names the model
-that scored each target. The same head on the same window again is a no-op.
+that scored each target. The same head on the same window again hands back the set the
+running code wrote (the same ``code_revision`` and ``dependency_revisions``,
+``same_revision`` in the result); under other code it scores the targets again, and the
+result names the set it did not reuse (``sets_not_reused``).
 
 Applies a supervised head (rung 10) to the targets a window declares, the window opening
 at the cut the head was fitted at, by the cross-fitting rule: a training member by the
@@ -86,9 +89,11 @@ from protea.core.count_map.reading import GRID_FLOOR
 from protea.core.heads import definitions
 from protea.core.heads.apply import Head, floor_rows
 from protea.core.method_write import (
+    ReuseDecision,
     SetContext,
     artifact_store,
     copy_scores,
+    decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -215,14 +220,10 @@ def evidence_table(models: dict[str, str]) -> pa.Table:
     )
 
 
-def applied_set(session: Session, method: Method, eset: Any) -> PredictionSet | None:
-    """The set this head's method already wrote on the window, if it did."""
-    return session.execute(
-        select(PredictionSet).where(
-            PredictionSet.method_id == method.id,
-            PredictionSet.meta["evaluation_set_id"].astext == str(eset.id),
-        )
-    ).scalar_one_or_none()
+def applied_set(session: Session, method: Method, eset: Any) -> ReuseDecision:
+    """What this head's method already wrote on the window, as a reuse: a stored set is
+    handed back only when the running code wrote it (:func:`decide_reuse_on_window`)."""
+    return decide_reuse_on_window(session, method.id, eset.id)
 
 
 def set_context(
@@ -313,11 +314,10 @@ class ApplySupervisedHeadOperation:
         refuse_another_space(row, p)
         declared = declared_window_targets(session, eset, SupervisedHeadRefused)
         method = head_method(session, method_spec(row, photo))
-        done = applied_set(session, method, eset)
-        if done is not None:
-            found = {"prediction_set_id": str(done.id)}
-            emit("apply_supervised_head.already_applied", None, found, "info")
-            return OperationResult(result={**found, "skipped": True})
+        reuse = applied_set(session, method, eset)
+        if reuse.reused is not None:
+            emit("apply_supervised_head.already_applied", None, reuse.reuse_record(), "info")
+            return OperationResult(result=reuse.reuse_result())
         assignment = recorded_assignment(session, store, row.meta["folds"], what="the head")
         checked = refuse_other_member_folds(arrays, assignment)
         head = Head.of(arrays)
@@ -354,6 +354,7 @@ class ApplySupervisedHeadOperation:
             "method": method.short_name,
             **{k: counts[k] for k in ("rows", "targets", "targets_without_a_vector", "models")},
             "evidence_artifact": evidence,
+            **reuse.rerun_record(),
         }
         emit("apply_supervised_head.done", f"{written} rows", result, "info")
         return OperationResult(result=result)
