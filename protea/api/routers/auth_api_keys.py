@@ -16,7 +16,10 @@ role its creator gives it (``viewer`` when none is given), bounded by
 :func:`protea.api.roles.may_grant`: a role above ``viewer`` is granted by
 an admin only, and never above the creator's own role. The first
 operator key of a database is minted outside this router, by
-``scripts/bootstrap_operator_key.py`` (:mod:`protea.api.auth.bootstrap`).
+``scripts/bootstrap_operator_key.py`` (:mod:`protea.api.auth.bootstrap`),
+and so is the one additional operator key of a second principal on an
+instance with no admin (its ``--second-principal`` mode, ADR-D37's note of
+2026-12-06).
 """
 
 from __future__ import annotations

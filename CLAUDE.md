@@ -255,7 +255,7 @@ Key ADRs that affect ongoing development. Full catalog at `docs/source/adr/`.
 - **D34** (Accepted): Selective rerank resurrection (recompute on v226, not archaeology)
 - **D35** (Accepted): Canonical 8-PLM embedding config IDs and orphan classification
 - **D36** (Accepted): PLM axis explicit in dataset naming (bench-v1-K{k}-v{band}-lineage-{plm})
-- **D37** (Proposed): Single auth system, manual approvals, multi-instance (FEAT-AUTH); supersedes D6
+- **D37** (Proposed): Single auth system, manual approvals, multi-instance (FEAT-AUTH); supersedes D6. Note 2026-12-06: on an instance with one operator key and no admin, `scripts/bootstrap_operator_key.py --second-principal --name <name> --reason <why> --out <file>` mints exactly one more operator key (an exploration's launcher; `dev-launcher` on dev), audited with its reason, written to a mode-600 file and never printed
 - **D40** (Accepted): Leakage-free temporal evaluation protocol (rolling-origin TRAIN/VALID/TEST); adds a nullable `window_role` marker on `EvaluationSet`
 - **D46** (Accepted): Information Accretion is a corpus artifact, not an ontology attribute; adds `information_accretion_set` (snapshot x corpus x evidence regime) and the `compute_information_accretion` operation
 - **D47** (Accepted): Archive the OBO behind every snapshot; adds `obo_uri` / `obo_sha256` and the `archive_ontology_snapshot` operation with a congruence gate against the loaded term set

@@ -314,6 +314,26 @@ step announced to him before it runs.
          > ~/.secrets/protea-dev/operator-key )
    ```
 
+   An exploration is launched by a principal other than its proposer, and a
+   principal is a key's name. The second principal, `dev-launcher`, is minted
+   by the same script's `--second-principal` mode (ADR-D37's note of
+   2026-12-06): exactly one more operator key, refused on a database without
+   its first key, on one that already has a second, and under a name an
+   unrevoked key carries. Its audit row records the reason. The key is never
+   printed: it is written once to the `--out` file, created with mode 600 (an
+   existing file is refused):
+
+   ```bash
+   ( set -a; . ~/.secrets/protea-dev.env; set +a
+     cd ~/protea-dev/deploy/PROTEA
+     ~/protea-dev/venv/bin/python scripts/bootstrap_operator_key.py --second-principal \
+         --name dev-launcher \
+         --reason "launches explorations proposed by dev-operator" \
+         --out ~/.secrets/protea-dev/launcher-key )
+   ```
+
+   A lost or leaked key is revoked (`revoked_at`) before the mode is run again.
+
 4. The rest. The API says at start that its prewarm is off, which the
    environment file asks for:
 

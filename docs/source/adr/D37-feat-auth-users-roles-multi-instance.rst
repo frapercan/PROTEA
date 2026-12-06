@@ -341,3 +341,32 @@ A security event's row is written fire-and-forget, so that a failed write never 
 (``audit_event``). This row is part of the action instead: ``record_audit_event`` raises, and
 the correction rolls back with it. The row names the user of a session, or a key by its name
 and prefix (a key belongs to no user), or says that authentication was off.
+
+Note (2026-12-06): a second principal on an instance with one operator key and no admin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Decision 5's bootstrap modes for the first admin are not implemented. An instance is started
+with one operator key, minted by ``scripts/bootstrap_operator_key.py``, and no admin, so
+``POST /auth/api-keys`` (admin only) cannot mint another key. An exploration is launched by a
+principal other than its proposer (``protea.services.explorations_service.launch``), and a
+principal is a key's name, so such an instance can propose an exploration and never launch it.
+
+The author decided (2026-12-06) on a narrow mode of the same bootstrap rather than a
+break-glass admin: ``scripts/bootstrap_operator_key.py --second-principal --name <name> --reason
+<why> --out <file>`` (``protea.api.auth.bootstrap.mint_second_principal_key``). It mints exactly
+one more operator key, and refuses:
+
+- when no unrevoked operator or admin key exists (there is no first principal: the first key is
+  the plain bootstrap's);
+- when two or more exist (the instance already has its second principal; an admin mints any
+  further key through ``POST /auth/api-keys``);
+- under a name an unrevoked key already carries (the name is the principal).
+
+Its ``api_key_mint`` audit row names the mode (``second_principal``) and the stated reason, and
+is part of the mint: it is written with ``record_audit_event``, so a mint whose row cannot be
+written rolls back. The key is never printed. It is written once to the file ``--out`` names,
+created with mode 600 before the transaction (an existing file is refused, never overwritten)
+and filled only after the commit; on a refusal or a failed commit the file is removed. The
+database URL comes from the environment only, as for the first key. On the dev instance the
+second principal is ``dev-launcher``, its key at ``~/.secrets/protea-dev/launcher-key``
+(``deploy/dev/README.md``).
