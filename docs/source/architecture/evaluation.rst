@@ -862,6 +862,29 @@ of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze 
 cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
 fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
 
+**How a fit holds its rows.** A fit's rows are columns: each row is a protein code and a
+term code (one vocabulary of each per fit), its score in float64 (the precision the maps'
+block starts are written in), its fitting flag and label as booleans and the index of its
+stratum key, numbered in order of first appearance as a list of keys would number them;
+no row is a Python object. A source is read window by window, in batches of whole targets
+(a raw set, about half a million rows a batch) or of whole proteins (a lower level's
+out-of-fold artifact, read one source and window at a time from its checked bytes), and
+each batch is restored, kept on the window's benchmark pairs and keyed before the next is
+read; a homology source's routes and bands are read batch by batch. The fit itself needs
+every window's rows at once, because the folds are drawn by protein over the windows and a
+map pools every fold's rows; everything after it is done one window at a time: the
+window's rows are scored out of fold, restored and evaluated batch by batch (the
+evaluator's prediction file written batch by batch, and removed once read), and kept as
+codes until the out-of-fold artifact is written in its order, row group by row group.
+An isotonic map pools the ties of 0 and 1 labels by counting, on one sorted copy of the
+scores (the label sums are the positive rows' counts, exact in float64), so the largest
+map, the source's on every training row, needs two arrays as long as its rows, not six.
+None of this changes a number: the documents and artifacts are byte-identical to those of
+the row-object code (``tests/test_calibration_operations.py``, a fit read in batches of a
+few rows is the fit read whole). On a fit shaped like stage S6's term-frequency reading
+(9,283,424 stored rows) the peak resident memory is 1.61 GB, 116 bytes per stored row
+above the process's baseline; the row-object code needed 7.03 GB.
+
 **Thresholds are a set's own.** A set is read at a declared threshold (a reading, a
 comparison at a fixed point, the coverage guarantee) only when the threshold is its own:
 the calibration it was applied from (its method pins the weights as the weights it

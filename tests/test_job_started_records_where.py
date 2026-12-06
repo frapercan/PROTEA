@@ -1,5 +1,9 @@
 """``job.started`` says where the job runs: the machine, the interpreter, the revision.
 
+It also names the claiming process (pid, start time, kernel boot, pid namespace), so a
+worker that finds the job RUNNING can tell when that process is gone
+(``tests/test_a_job_whose_worker_died_fails_at_once.py``).
+
 ADR-D55's receipt records, for every job, where it ran, and its checklist
 refuses a heavy step on the server. Until this, the start event carried the
 worker's name alone, so two machines serving one queue left their jobs
@@ -16,6 +20,7 @@ from protea.core.code_revision import code_revision
 from protea.core.provenance import where_it_runs
 from protea.infrastructure.orm.models.job import JobEvent
 from protea.workers.base_worker import BaseWorker, WorkerConfig
+from protea.workers.worker_process import this_process
 
 
 def test_it_answers_without_shelling_out() -> None:
@@ -42,4 +47,4 @@ def test_the_start_event_carries_it() -> None:
         if isinstance(call.args[0], JobEvent) and call.args[0].event == "job.started"
     ]
     assert len(started) == 1
-    assert started[0].fields == {"worker": "node", **where_it_runs()}
+    assert started[0].fields == {"worker": "node", **where_it_runs(), **this_process().fields()}

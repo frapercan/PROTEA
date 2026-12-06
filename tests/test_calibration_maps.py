@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from protea.core.calibration import isotonic
 from protea.core.calibration.isotonic import (
     StepFunction,
     brier,
@@ -88,6 +89,25 @@ class TestIsotonic:
         assert counts.tolist() == [2.0, 1.0]
         fitted = fit_isotonic(np.array([0.2, 0.2, 0.5]), np.array([1.0, 0.0, 1.0]))
         assert fitted(np.array([0.2])).tolist() == [0.5]
+
+    @pytest.mark.parametrize("kind", [bool, np.float64, np.int64])
+    def test_ties_of_binary_labels_are_pooled_by_counting_as_by_weights(self, kind: type) -> None:
+        rng = np.random.default_rng(11)
+        scores = np.round(rng.random(20_000), 3)  # many ties, and scores no positive holds
+        labels = (rng.random(20_000) < scores**3).astype(kind)
+        counted = pooled_ties(scores, labels)
+        weighted = isotonic._pooled_by_inverse(scores, labels)
+        for mine, theirs in zip(counted, weighted, strict=True):
+            assert mine.dtype == theirs.dtype == np.float64
+            assert mine.tobytes() == theirs.tobytes()
+        assert np.flatnonzero(counted[1] == 0).size > 0
+        fitted = fit_isotonic(scores, labels).document()
+        assert fitted == fit_isotonic(scores, labels.astype(np.float64)).document()
+
+    def test_labels_other_than_zero_and_one_are_pooled_by_weights(self) -> None:
+        unique, sums, counts = pooled_ties(np.array([0.2, 0.2, 0.5]), np.array([0.5, 0.25, 2.0]))
+        assert unique.tolist() == [0.2, 0.5] and sums.tolist() == [0.75, 2.0]
+        assert counts.tolist() == [2.0, 1.0]
 
     def test_the_step_function_reads_between_and_outside_its_blocks(self) -> None:
         step = StepFunction(np.array([0.1, 0.4, 0.8]), np.array([0.0, 0.3, 0.9]))

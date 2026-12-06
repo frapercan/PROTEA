@@ -152,6 +152,46 @@ Fix
       # Watch reaper log for "Reaped N stale job(s)." or "Reaper skipped live job."
       tail -f logs/worker-reaper.log
 
+A worker killed while it runs a job
+-----------------------------------
+
+A worker the kernel kills (its unit's ``MemoryMax`` reached, the out-of-memory
+killer) or that receives ``SIGKILL`` records nothing: its job stays RUNNING and the
+broker redelivers the unacknowledged message to the worker systemd restarts. That
+worker's claim finds the job RUNNING; it then reads the job's latest ``job.started``
+event, which names the claiming process (``pid``, ``process_start_ticks``,
+``boot_id``, ``pid_namespace``; ``protea/workers/worker_process.py``), and when that
+process is known to be gone (the same kernel boot and pid namespace, and no process
+with that pid and start time) it fails the job at once
+(``protea/workers/worker_died.py``):
+
+- ``error_code = 'worker_died'``, event ``job.worker_died`` (level ``error``), its
+  message naming the worker, its pid and host and the likely memory limit;
+- the job is **not** run again (an operation that does not fit would only die again at
+  the same limit), and a parent whose children all ended without a success fails as
+  after a child's failure.
+
+A job whose claiming process cannot be judged from the worker that receives the
+message (claimed on another machine, before a reboot, in another pid namespace or
+before these fields were recorded), a deferred coordinator (its lease cleared on
+purpose) and a job whose claiming process still runs are left as they were, to the
+reaper above.
+
+Read such failures with:
+
+.. code-block:: sql
+
+   SELECT j.id, j.operation, j.finished_at, e.message
+   FROM job j
+   JOIN job_event e ON e.job_id = j.id AND e.event = 'job.worker_died'
+   WHERE j.error_code = 'worker_died'
+   ORDER BY j.finished_at DESC;
+
+and confirm the kill in the worker unit's journal (``journalctl --user -u
+<worker unit> | grep -i -e oom -e "out of memory"``; ``systemctl --user show
+<worker unit> -p MemoryMax -p MemoryPeak``). To run the job again, give the worker
+more memory or the job less to hold, and submit it anew.
+
 Prevention
 ----------
 

@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 import signal
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
@@ -109,17 +109,38 @@ def render_scores(table: pa.Table) -> pa.Table:
     )
 
 
+#: How a rendered table is written for cafaeval: tab-separated, no header, nothing quoted.
+_PREDICTION_FILE = pcsv.WriteOptions(include_header=False, delimiter="\t", quoting_style="none")
+
+
 def write_prediction_file(table: pa.Table, path: str | Path) -> int:
     """Write a rendered table as cafaeval's ``protein\\tgo_id\\tscore``; how many rows went out."""
-    if table.num_rows == 0:
+    return write_prediction_batches([table], path)
+
+
+def write_prediction_batches(tables: Iterable[pa.Table], path: str | Path) -> int:
+    """Write rendered tables one after the other as one prediction file; how many rows went out.
+
+    Every line is one row, so the tables of a sorted table's consecutive rows write the
+    bytes that table writes (:func:`write_prediction_file` is this with one table); a
+    file without a row is empty.
+    """
+    written = 0
+    writer: pcsv.CSVWriter | None = None
+    try:
+        for table in tables:
+            if table.num_rows == 0:
+                continue
+            if writer is None:
+                writer = pcsv.CSVWriter(str(path), table.schema, write_options=_PREDICTION_FILE)
+            writer.write_table(table)
+            written += int(table.num_rows)
+    finally:
+        if writer is not None:
+            writer.close()
+    if writer is None:
         Path(path).write_text("")
-        return 0
-    pcsv.write_csv(
-        table,
-        str(path),
-        write_options=pcsv.WriteOptions(include_header=False, delimiter="\t", quoting_style="none"),
-    )
-    return int(table.num_rows)
+    return written
 
 
 @dataclass(frozen=True)
@@ -330,13 +351,34 @@ def evaluate_to_grid(
     the file and the inputs' parse of the ontology) and flattened to its grid
     (:func:`~protea.core.operations._evaluate_prediction_set_grid_artifact.grid_rows_from_sink`).
     """
+    return evaluate_batches_to_grid([scores], inputs, workdir, ancestry=ancestry, settings=settings)
+
+
+def evaluate_batches_to_grid(
+    batches: Iterable[pa.Table],
+    inputs: EvaluatorInputs,
+    workdir: str | Path,
+    *,
+    ancestry: Ancestry | None,
+    settings: Sequence[str] = SETTINGS,
+) -> GridEvaluation:
+    """:func:`evaluate_to_grid` for scores given in batches of whole proteins, in protein order.
+
+    Each batch is restored and rendered on its own and appended to the prediction file;
+    a restoration and a rendering of whole proteins are those proteins' rows of the
+    whole table's, and both order by protein first, so the file is the one
+    :func:`evaluate_to_grid` writes for the batches' rows as one table, while only one
+    batch's rendered rows are held at a time.
+    """
     if ancestry is not None:
         from protea.core.operating_point.hierarchy import restore
 
-        scores = restore(scores, ancestry)
+        batches = (restore(batch, ancestry) for batch in batches)
     pred_dir = Path(workdir) / "predictions"
     pred_dir.mkdir(parents=True, exist_ok=True)
-    write_prediction_file(render_scores(scores), pred_dir / "predictions.tsv")
+    write_prediction_batches(
+        (render_scores(batch) for batch in batches), pred_dir / "predictions.tsv"
+    )
     read_once: dict[str, Any] = {}
     evaluated = {s: evaluate_setting(inputs, s, str(pred_dir), read_once) for s in settings}
     grids = {s: grid_rows_from_sink(evaluated[s].sink) for s in settings}
@@ -585,6 +627,7 @@ __all__ = [
     "cell_panels",
     "default_signals_where_possible",
     "evaluate_setting",
+    "evaluate_batches_to_grid",
     "evaluate_to_grid",
     "extremum",
     "invoke_evaluator",
@@ -594,5 +637,6 @@ __all__ = [
     "pooled_threshold",
     "render_scores",
     "score_table",
+    "write_prediction_batches",
     "write_prediction_file",
 ]
