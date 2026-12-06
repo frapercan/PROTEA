@@ -208,7 +208,7 @@ def _what_the_search_reads(
     are of another photo, and what an exact search cannot run are refused whole, not by every
     batch, and the receipt records what was read. The exact searches first (the words, a
     configuration stored sparse, ADR-D72, then a fused exact cosine, ADR-D73, whose components
-    must cover its pool's donors): they refuse a declared space by name
+    must hold exactly its pool's donors, both ways): they refuse a declared space by name
     (``embedding_transform``) with every other option they cannot run, so an exact run never
     reaches the space's refusals, which speak of dense vectors.
     """

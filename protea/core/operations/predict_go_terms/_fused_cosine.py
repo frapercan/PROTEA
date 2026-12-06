@@ -20,12 +20,13 @@ source of rows:
 
 ONE POOL. Every component holds the same donors in the same order, as protea-method requires.
 The pool is the first dense component's (else the first stored sparse one's, else the words'):
-the donors the dense path admits for it, in its order. Every other component must cover them,
-under the feature coverage parity rule (PROTEA #1394): a donor missing from one component would
-be searched without that input, so the run is refused before its set exists
-(:func:`refuse_uncovered_donors`, the donors' count and the first of them), and again by the
-batch that reads the pools. A donor a component holds beyond the pool is not read. The queries
-are the batch's that have a row in every component; the others are reported as without vector.
+the donors the dense path admits for it, in its order. Every other component must hold
+exactly those donors, both ways, under the feature coverage parity rule (PROTEA #1394): a donor
+missing from one component would be searched without that input, and a donor one component
+holds beyond the pool would make a subset of the components search another pool. Either way the
+run is refused before its set exists (:func:`refuse_uncovered_donors`, the donors' count and the
+first of them), and again by the batch that reads the pools. The queries are the batch's that
+have a row in every component; the others are reported as without vector.
 
 ASPECT-SEPARATED RETRIEVAL (``aspect_separated_knn``) is one fused search per GO aspect, among
 the pool's donors that hold a term of it, with every component's rows of them
@@ -37,10 +38,13 @@ search space (``embedding_transform``) and ``compute_v6_features``, as every exa
 declaration the store lacks, that does not hash to its name or is not canonical; a component
 whose configuration is missing, is itself fused (this backend or ``weighted-cosine-fusion``),
 is fitted (a backend of the leakage guard's ``FITTED_BACKENDS`` or kind ``learned``: the guard
-reads the fused configuration's backend alone, so it could not certify a fitted part) or is
-stored otherwise than its kind says; words with no configuration, or more than one, of the
-run's photo (each window is standardised on its own t0 photo), and an annotation set no photo
-loaded; and a component whose pool does not cover the pool's donors.
+reads the fused configuration's backend alone, so it could not certify a fitted part), is
+embedded in chunks (``use_chunking``) or is stored otherwise than its kind says; words with no
+configuration, or more than one, of the run's photo (each window is standardised on its own t0
+photo), and an annotation set no photo loaded; a component whose admitted donors are not
+exactly the pool's, both ways; and, at the coordinator, pools whose estimate exceeds their share
+of the batch worker's memory (``operation.exact_pool_memory_share`` of
+``operation.batch_worker_memory_gigabytes``).
 
 A ZERO ROW in one component (a protein without any population word, a theme mass with no
 entry, a dense vector of zeros) adds 0 to every donor's fused similarity for that query, and its

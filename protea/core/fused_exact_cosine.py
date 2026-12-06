@@ -49,8 +49,9 @@ weight that is not a positive finite number; weights whose sum lies farther than
 never rescaled, so they must be declared normalised); a configuration named twice; more than one
 words component; words of another alphabet, length or offset than the platform's. What needs the
 store's tables (a component that is itself fused, a fitted component, a component of another
-storage than its kind, words of another photo than the run's cut, a component whose pool does not
-cover the donors of the pool the search reads) is refused by the predict path before a set
+storage than its kind or embedded in chunks, words of another photo than the run's cut, a
+component whose admitted donors are not exactly the donors of the pool the search reads, both
+ways, and pools that would not fit the batch worker) is refused by the predict path before a set
 exists (``predict_go_terms._fused_cosine``).
 """
 
