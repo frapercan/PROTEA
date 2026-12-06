@@ -16,7 +16,7 @@ standardised residue words take (:mod:`._exact_cosine`); this module is its sour
   stored vectors, as a dense configuration's cosine ranks its vectors.
 
 WHAT IT REFUSES, at the coordinator before the prediction set exists and in every batch, as the
-words do: aspect-separated retrieval, a metric other than ``cosine``, a ``faiss`` search, a
+words do: a metric other than ``cosine``, a ``faiss`` search, a
 declared search space (``embedding_transform``) and ``compute_v6_features``, whose readers are
 dense.
 
@@ -74,9 +74,6 @@ BATCH_KEYS = BatchKeys("queries_with_an_empty_vector", "pool_read", "reading_sec
 
 #: Why a run of a configuration stored sparse refuses each option an exact search does not run.
 _WHY_NOT = {
-    "aspect_separated_knn": (
-        "its vectors are one search over the whole pool; set aspect_separated_knn to false"
-    ),
     "metric": "its vectors are ranked by their exact cosine",
     "search_backend": "its vectors are searched exactly",
     "embedding_transform": "a declared search space maps dense vectors",
@@ -181,8 +178,11 @@ class _StoredSparseSource:
     def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
         return _batch_queries(session, ctx, emit)
 
-    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
-        return method.sparse_cosine(queries, pool)
+    size = staticmethod(_exact.csr_size)
+    zero_rows = staticmethod(_exact.csr_zero_rows)
+
+    def components(self, method: ExactSearch, queries: Any, pool: Any) -> list[tuple[float, Any]]:
+        return [(1.0, method.sparse_cosine(queries, pool))]
 
 
 def run_stored_sparse_path(

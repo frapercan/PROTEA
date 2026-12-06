@@ -18,20 +18,21 @@ of rows:
   cut, by accession (``COLLATE "C"``, the accession being unique among a photo's members);
 - the queries are the dense path's: a query set's entries with their sequences, or the photo's
   members with theirs (:func:`with_what_the_search_reads`);
-- the search is ``protea_method._knn_step.fused_unified_knn``: the self exclusion's margin,
+- the search is ``protea_method.fused_cosine.fused_unified_knn``: the self exclusion's margin,
   the search at ``k`` plus the margin with the distance threshold, the alignment check and the
   exclusion's drop, as ``unified_knn`` runs them for a dense pool; one search, not the dense
   path's pre-search and second search, since the votes, the pair features and the record all
   read its lists;
-- the votes and the rows are protea-method's own, from the same lists (``pipeline``'s
-  ``_build_row_context`` and ``_accumulate_votes``, which ``pipeline.predict`` runs after its
-  search: protea-method has no public entry for neighbours found elsewhere yet), the pair
-  features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
+- the votes and the rows are protea-method's own, from the same lists
+  (``pipeline.predict_from_neighbours``, the steps ``pipeline.predict`` runs after its search),
+  the pair features PROTEA's (``_predict_go_terms_adapter``) and the record the batch's
   (``prediction_neighbourhood``).
 
+ASPECT-SEPARATED RETRIEVAL (``aspect_separated_knn``) searches each GO aspect among the donors
+that hold a term of it, as the dense path does (:mod:`._exact_aspects`).
+
 WHAT IT REFUSES, at the coordinator before the prediction set exists and in every batch:
-aspect-separated retrieval (the words are one search over the whole pool, ``aspect_separated_knn``
-must be false); a metric other than ``cosine``; a ``faiss`` search; a declared search space
+a metric other than ``cosine``; a ``faiss`` search; a declared search space
 (``embedding_transform``) and ``compute_v6_features``, which read vectors; an annotation set no
 photo loaded, and a photo other than the statistics' (each window is standardised on its own t0
 photo); and statistics or a declaration the store lacks or that do not hash to their name.
@@ -62,10 +63,11 @@ set exists, naming the revision it needs.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from protea.core.contracts.operation import EmitFn
 from protea.core.operations.predict_go_terms import _exact_cosine as _exact
@@ -105,6 +107,7 @@ __all__ = [
     "PROTEA_METHOD_NEEDED",
     "RECEIPT_KEY",
     "SEARCH_WORKERS",
+    "SearchReads",
     "ExactSearch",
     "WordsSearch",
     "description_sentence",
@@ -180,9 +183,6 @@ def _words_of(name: str) -> ResidueWords:
 
 #: Why a words run refuses each option an exact search does not run.
 _WHY_NOT = {
-    "aspect_separated_knn": (
-        "the words are one search over the whole pool; set aspect_separated_knn to false"
-    ),
     "metric": "the words are ranked by their exact cosine",
     "search_backend": "the words are searched exactly",
     "embedding_transform": (
@@ -237,21 +237,32 @@ def description_sentence(search: WordsSearch | None) -> str:
     return _exact.description_sentence(search)
 
 
-def with_what_the_search_reads(
-    query: Any, sequence_id: Any, embedding_config_id: Any, words: bool
-) -> Any:
-    """``query`` restricted to the proteins the search can read: a vector of the configuration, or a sequence.
+class SearchReads(NamedTuple):
+    """What a run's search reads of a query: a row of each configuration, and its sequence.
 
-    A configuration's search reads its vectors, and a words configuration's reads sequences,
-    so its queries are those whose sequence the store holds.
+    A configuration's search reads its vectors, a words configuration's reads sequences, and a
+    fused exact cosine's reads a row of each stored component and, with the words, a sequence.
     """
-    if words:
-        return query.join(Sequence, Sequence.id == sequence_id)
-    return query.join(
-        SequenceEmbedding,
-        (SequenceEmbedding.sequence_id == sequence_id)
-        & (SequenceEmbedding.embedding_config_id == embedding_config_id),
-    )
+
+    configurations: tuple[Any, ...]
+    sequence: bool = False
+
+    @classmethod
+    def of(cls, embedding_config_id: Any, words: bool = False) -> SearchReads:
+        """A configuration's own: its vectors, or the sequence under the words."""
+        return cls((), True) if words else cls((embedding_config_id,))
+
+
+def with_what_the_search_reads(query: Any, sequence_id: Any, reads: SearchReads) -> Any:
+    """``query`` restricted to the proteins the search can read: a row of each configuration it reads, and a sequence if it reads one."""
+    if reads.sequence:
+        query = query.join(Sequence, Sequence.id == sequence_id)
+    for config_id in reads.configurations:
+        row = aliased(SequenceEmbedding) if len(reads.configurations) > 1 else SequenceEmbedding
+        query = query.join(
+            row, (row.sequence_id == sequence_id) & (row.embedding_config_id == config_id)
+        )
+    return query
 
 
 def _query_sequences(session: Session, ctx: Any, search: WordsSearch) -> dict[str, str]:
@@ -272,10 +283,24 @@ def _query_sequences(session: Session, ctx: Any, search: WordsSearch) -> dict[st
     return {accession: residues for accession, (_, residues) in at_cut.items()}
 
 
+class DonorsBeyondThePool(ValueError):
+    """The words' pool holds donors a fused search's pool lacks: how many, and the first of them."""
+
+    def __init__(self, count: int, first: list[str]) -> None:
+        super().__init__(f"the words hold {count:,} donors beyond the pool (the first: {first})")
+        self.count = count
+        self.first = first
+
+
 def _counted_pool(
-    session: Session, request: Any, search: WordsSearch
+    session: Session, request: Any, search: WordsSearch, keep: Collection[str] | None = None
 ) -> tuple[list[str], Any, dict[str, Any]]:
-    """The pool's accessions and their rows of frequencies, counted from the streamed sequences."""
+    """The pool's accessions and their rows of frequencies, counted from the streamed sequences.
+
+    ``keep``, when given, counts only those donors (a fused search's pool, :mod:`._fused_rows`),
+    and refuses a pool that does not hold exactly them: one without a row for one of them, and
+    one holding a donor beyond them (:class:`DonorsBeyondThePool`). Their rows are never copied.
+    """
     from protea.config.tuning import get_tuning
     from protea.core.operations.predict_go_terms._batch_op_reference import (
         residue_word_pool_query,
@@ -284,11 +309,16 @@ def _counted_pool(
 
     query = residue_word_pool_query(session, request, search.photo_id)
     rows, bound = residue_word_pool_size(session, query, search.words.statistics.word_length)
+    rows = rows if keep is None else len(keep)
     counted = FrequencyRows(search.words.statistics, rows, bound)
     accessions: list[str] = []
+    beyond: list[str] = []
     pending: list[str] = []
     residues = 0
     for accession, sequence in query.yield_per(get_tuning().operation.stream_chunk_size):
+        if keep is not None and accession not in keep:
+            beyond.append(accession)
+            continue
         accessions.append(accession)
         pending.append(sequence)
         residues += len(sequence)
@@ -296,6 +326,13 @@ def _counted_pool(
             counted.add(pending)
             pending, residues = [], 0
     counted.add(pending)
+    if beyond:
+        raise DonorsBeyondThePool(len(beyond), beyond[:5])
+    if len(accessions) != rows:
+        raise ValueError(
+            f"the words of the photo hold {len(accessions):,} of the pool's {rows:,} donors: "
+            "a fused search reads every component for every donor"
+        )
     return accessions, counted.matrix(), {"statistics_sha256": search.words.statistics_sha256}
 
 
@@ -329,11 +366,19 @@ class _WordsSource:
     def queries(self, session: Session, ctx: Any, emit: EmitFn) -> tuple[list[str], Any]:
         return _batch_queries(session, ctx, self.search, emit)
 
-    def component(self, method: ExactSearch, queries: Any, pool: Any) -> Any:
+    size = staticmethod(_exact.csr_size)
+    zero_rows = staticmethod(_exact.csr_zero_rows)
+
+    def components(self, method: ExactSearch, queries: Any, pool: Any) -> list[tuple[float, Any]]:
         statistics = self.search.words.statistics
-        return method.standardised_sparse_cosine(
-            queries, pool, statistics.mean, statistics.standard_deviation
-        )
+        return [
+            (
+                1.0,
+                method.standardised_sparse_cosine(
+                    queries, pool, statistics.mean, statistics.standard_deviation
+                ),
+            )
+        ]
 
 
 def run_residue_words_path(

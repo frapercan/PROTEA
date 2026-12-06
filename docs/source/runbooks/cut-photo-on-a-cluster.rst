@@ -448,14 +448,15 @@ over a bank folder. A photo's word statistics are computed inside the platform o
 and every search counts the words of its donors and queries from their sequences.
 
 **Before the first words run, the workers' protea-method.** The words search with
-protea-method ``4d47a66e`` or later (``protea_method.fused_cosine`` and
-``protea_method._knn_step.fused_unified_knn``), the revision ``pyproject.toml`` pins.
+protea-method ``f29816af`` (0.4.0) or later (``protea_method.fused_cosine.fused_unified_knn``
+and ``protea_method.pipeline.predict_from_neighbours``, its public names), the revision
+``pyproject.toml`` pins.
 The workers' venv must take it before they restart: ``scripts/deploy.sh`` carries on
 when ``poetry install`` fails (a network error, for example) and restarts the stack on
 the venv it had. A worker on an older protea-method still imports the operation catalog
 and runs every other configuration; it refuses a words run, before its prediction set
 exists, naming the revision it needs. Check the venv before submitting:
-``python -c "import protea_method.fused_cosine"``.
+``python -c "from protea_method.pipeline import predict_from_neighbours"``.
 
 1. **The statistics of the photo**: submit ``compute_residue_word_statistics`` with the
    photo whose members are the population (``{"cut_photo_id": "<photo>"}``, a job on
@@ -474,16 +475,17 @@ exists, naming the revision it needs. Check the venv before submitting:
    training release); the platform derives the id the job names
    (``embedding_config_id``).
 3. **Search**: ``predict_go_terms`` with that configuration over an annotation set the
-   same photo loaded, with ``aspect_separated_knn`` false, ``metric`` ``cosine``,
-   ``search_backend`` ``numpy`` and neither ``embedding_transform`` nor
-   ``compute_v6_features``; the coordinator refuses anything else before the
-   prediction set exists. The batch worker counts the pool's words once per process
-   and keeps them as it keeps a dense pool: 12 bytes per (protein, population word)
-   entry. Measured at the photo of cut 211 loaded in a test database, every member
-   with a sequence a donor (1,530,979 donors, 755,773,640 entries), with 2,100 queries
-   in three batches: the pool was counted in 65 seconds into 8.6 GB, the first batch
-   took 131 seconds and 9.5 GB above the process, and the second, of 1,024 queries
-   over the counted pool, 55 seconds.
+   same photo loaded, with ``metric`` ``cosine``, ``search_backend`` ``numpy`` and
+   neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator refuses
+   anything else before the prediction set exists. ``aspect_separated_knn`` true runs
+   one search per GO aspect among the donors that hold a term of it, as the dense path's
+   aspect-separated retrieval (ADR-D73, decision 9). The batch worker counts the pool's
+   words once per process and keeps them as it keeps a dense pool: 12 bytes per
+   (protein, population word) entry. Measured at the photo of cut 211 loaded in a test
+   database, every member with a sequence a donor (1,530,979 donors, 755,773,640
+   entries), with 2,100 queries in three batches: the pool was counted in 65 seconds
+   into 8.6 GB, the first batch took 131 seconds and 9.5 GB above the process, and the
+   second, of 1,024 queries over the counted pool, 55 seconds.
 
 The lexicon theme mass, stored sparse
 -------------------------------------
@@ -515,7 +517,7 @@ cannot read (the ``sparsevec`` guard's ``op.get_context()`` and its two reads of
 catalog). The audit also rates the downgrade unsafe, so a deploy that fails after the
 migration leaves the new schema in place; the previous code runs on it (the server default
 fills ``vector_storage``, and a dense row satisfies the one-vector check). The workers
-search with protea-method ``4d47a66e`` or later, as the standardised residue words do.
+search with protea-method ``f29816af`` or later, as the standardised residue words do.
 
 1. **The bank**: one shard per population shard, holding each protein's mass as the mass
    pass wrote it: ``md5``, ``themes`` (int32, strictly ascending) and ``shares`` (float32,
@@ -553,21 +555,95 @@ search with protea-method ``4d47a66e`` or later, as the standardised residue wor
    configuration's and a shard holding a null among its themes or shares, and copies each
    shard into ``sparse_embedding`` in pgvector's binary form, so the store returns the
    shards' entries bit for bit.
-3. **Search**: ``predict_go_terms`` with that configuration, with
-   ``aspect_separated_knn`` false, ``metric`` ``cosine``, ``search_backend`` ``numpy``
-   and neither ``embedding_transform`` nor ``compute_v6_features``; the coordinator
-   refuses anything else before the prediction set exists. The batch worker reads the
-   pool once per process and ranks the donors with protea-method's ``SparseCosine``.
-   Measured on all of lexico-93k's mass pass (2,523,987 proteins, 24,913,654 entries), a
-   process holds 495 MB more once the pool is built (the CSR 199.7 MB, the accessions
-   196 MB) and peaks 725 MB above its start while it builds it, in 11 seconds: about
-   0.3 GB kept and 0.45 GB at the peak at a cut's 1.1 to 1.5 million donors. Each batch's
+3. **Search**: ``predict_go_terms`` with that configuration, with ``metric`` ``cosine``,
+   ``search_backend`` ``numpy`` and neither ``embedding_transform`` nor
+   ``compute_v6_features``; the coordinator refuses anything else before the prediction
+   set exists, and ``aspect_separated_knn`` true searches each GO aspect among its own
+   donors (ADR-D73, decision 9). The batch worker reads the pool once per process and
+   ranks the donors with protea-method's ``SparseCosine``. Measured on all of
+   lexico-93k's mass pass (2,523,987 proteins, 24,913,654 entries), a process holds 495
+   MB more once the pool is built (the CSR 199.7 MB, the accessions 196 MB) and peaks
+   725 MB above its start while it builds it, in 11 seconds: about 0.3 GB kept and 0.45
+   GB at the peak at a cut's 1.1 to 1.5 million donors. Each batch's
    ``predict_go_terms_batch.stored_sparse`` event counts its queries without mass
    (``queries_with_an_empty_vector``), which get the first ``k`` donors at distance 1.
    Every other reader of stored vectors (the space statistics, the exports, a learned
    encoder, a supervised head, the classifier, the ProtST transfer) refuses the
    configuration by name, and the readers of a bank's ``vector`` column on disk (the
    weighted cosine fusion's parts, a supervised head's training) refuse the bank.
+
+The fused exact cosine
+----------------------
+
+The fused exact cosine (``protea.core.fused_exact_cosine``, backend ``fused-exact-cosine``,
+ADR-D73) stores no vector: a run ranks every donor by the weighted sum of its components'
+exact cosines, ``sum_i w_i * cosine_i``, in one pass of protea-method's
+``fused_cosine.fused_unified_knn``, and votes with ``pipeline.predict_from_neighbours``. Its
+components are configurations already in the store (``dense`` ones, such as Ankh base, and
+``stored-sparse`` ones, such as the lexicon theme mass) and the standardised residue words,
+named by their kind and resolved to the words configuration of the run's photo. It runs on
+the batch worker, as the words and the theme mass do, with protea-method ``f29816af`` or
+later.
+
+1. **The declaration**: the components and their weights, positive, finite and summing
+   to one within 1e-9 (they are never rescaled)::
+
+     python -m protea.core.fused_exact_cosine \
+       --component dense=0.5@ANKH_BASE_CONFIG_ID \
+       --component standardised-residue-words=0.3 \
+       --component stored-sparse=0.2@THEME_MASS_CONFIG_ID \
+       [--pick-record-sha256 SHA256 --last-release-read RELEASE]
+
+   It writes ``fused-exact-cosine/<sha256>/declaration.json`` into the artifact store and
+   prints the body of ``POST /embeddings/configs`` (``model_name``
+   ``fused-exact-cosine/<sha256>``, kind ``pretrained``). Weights picked by F on the
+   fitting windows name the pick's record and the last release whose labels it read; the
+   leakage guard then holds the configuration as fitted on that release (picked through
+   211: scored on 211->227, refused on 194->211), and the window summary shows the same
+   verdict. Weights declared by hand name no pick, and must not be copied from a pick:
+   a declaration without a pick whose weights were read off a pick's grid would carry
+   the pick's labels past the guard. Until the pick's record lands, its sha256 is
+   checked for its form only; then the declaration and the guard verify that the store
+   holds the record, that it hashes to its name, and that the last release read is at
+   least its windows' latest end. A declaration the store holds in any bytes other than
+   its canonical form is refused.
+2. **Before a run**: when the declaration includes the words, every window's photo
+   needs its words configuration (the words section above). Every component must hold
+   exactly the donors of the pool, the first dense component's (else the first stored
+   sparse one's, else the words'), both ways: the coordinator writes the pool's donors
+   once and counts the donors a component has no row for and the admitted donors it
+   holds that the pool lacks, and refuses the run on either, naming how many and the
+   first, before the prediction set exists. Load the missing rows (a bank's missing
+   shards, ``compute_embeddings``) and submit again; a dense component embedded in
+   chunks is refused. It then estimates the pools (twice over for an aspect-separated
+   run) and refuses an estimate above ``operation.exact_pool_memory_share`` (0.8) of
+   ``operation.batch_worker_memory_gigabytes`` (44, the batch worker's cap): raise the
+   cap only with the unit's ``MemoryMax``.
+3. **Search**: ``predict_go_terms`` with the fused configuration and the options every
+   exact search takes (``metric`` ``cosine``, ``search_backend`` ``numpy``, neither
+   ``embedding_transform`` nor ``compute_v6_features``), over the whole pool or, with
+   ``aspect_separated_knn`` true (the reference Ankh base reading's setting), one fused
+   search per GO aspect among the donors that hold a term of it. Each batch's
+   ``predict_go_terms_batch.fused_exact_cosine`` event counts each component's queries
+   with a zero vector, and the pool's event gives each component's megabytes.
+
+Measured on 2026-12-05 at the photo of cut 211 (1,502,103 donors under the ladder's donor
+policy), on copies of the development store's data read without writing, with Ankh base
+(half precision, 768 dimensions), the words of the photo (3,177,713 population words) and
+lexico-93k's theme mass, weights 0.5, 0.3 and 0.2, ``k`` 30, four workers, 2,100 queries
+drawn from the pool (a window's query set holds 2,095 to 2,153): the pools take
+10.64 GB (Ankh base 2.15 GB, read from the disk cache in 2 seconds; the words 8.38 GB,
+749,636,848 entries, counted in 104 seconds; the theme mass 0.11 GB, 13,496,817
+entries, in 26 seconds, no donor without a row). The search took 194 seconds (23
+minutes of processor time) and the process peaked at 14.1 GB, so it fits the batch
+worker's 44 GB cap without streaming beyond protea-method's blocks. The words dominate
+both the memory and the time. Aspect by aspect, over the same pools and queries (each
+aspect's donors the dense path's own per-aspect indices of the Ankh base pool: F
+1,097,436, P 1,163,168, C 1,175,354), the three searches took 185, 227 and 200 seconds,
+and each aspect's rows, 7.8 to 8.6 GB, were copied from the pool's in 2 to 29 seconds:
+648 seconds in all, about 2.7 times the unified search, with the process at 22.8 GB at
+its peak, the pools and one aspect's copy. Keeping the three aspects' copies would hold
+about 25 GB more, which is why an aspect's rows are copied for each batch and let go.
 
 The run at 211, measured
 ------------------------

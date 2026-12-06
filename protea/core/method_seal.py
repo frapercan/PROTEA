@@ -151,11 +151,10 @@ _IDENTITY_META: tuple[str, ...] = (
     # (protea.core.denials): it changes which candidates exist.
     "denials",
     "donor_policy",
-    # The space the neighbour search ran in (predict_go_terms._search_space): the
-    # transform and the statistics that define it, by id and sha256. Neighbours
-    # near in the whitened space are not the raw space's, so it is the method.
-    # Written only by a run in a declared space; two absences agree, as two runs
-    # in the configuration's own space do.
+    # The space the neighbour search ran in (predict_go_terms._search_space): the transform and
+    # the statistics that define it, by id and sha256. Neighbours near in the whitened space are
+    # not the raw space's, so it is the method. Written only by a run in a declared space; two
+    # absences agree, as two runs in the configuration's own space do.
     "embedding_transform",
     # The window a native method read its inputs from (run_own_annotations,
     # run_count_map): its targets, its cut's state and its frame's rules, the
@@ -165,6 +164,7 @@ _IDENTITY_META: tuple[str, ...] = (
     "expand_votes_to_ancestors",
     "faiss",
     "features",
+    "fused_exact_cosine",  # ADR-D73: other components, weights or words, another method
     # What an apply step applied its fitted method to (rungs 5, 7, 8 and the
     # coverage guarantee): each input label with the sha256 of its set's method
     # identity (identity_digest). One fitted method applied to other inputs is
