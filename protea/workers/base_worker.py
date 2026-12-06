@@ -20,6 +20,8 @@ from protea.core.retry import RetryPolicy, is_retryable, with_retry
 from protea.core.utils import utcnow
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.queue.publisher import publish_job, publish_operation
+from protea.workers.worker_died import after_a_lost_claim
+from protea.workers.worker_process import this_process
 
 logger = logging.getLogger(__name__)
 
@@ -116,16 +118,16 @@ class BaseWorker:
         self._amqp_url = amqp_url
 
     def handle_job(self, job_id: UUID) -> None:
-        """
-        Claim and execute a single job identified by ``job_id``.
+        """Claim and execute a single job identified by ``job_id``.
 
-        Silently returns if the job does not exist or is not in QUEUED status.
-        Transient infrastructure failures (Postgres deadlocks, brief
-        connection resets) are retried up to 3 times with exponential
-        backoff before the job is marked FAILED. Re-raises any exception
-        from the operation after recording FAILED status.
+        A job missing or not QUEUED is not run, unless a dead worker left it RUNNING and
+        ``worker_died.after_a_lost_claim`` re-queued it; transient failures are retried 3
+        times before FAILED, and an operation's exception is re-raised once FAILED is recorded.
         """
-        if not self._claim_job(job_id):
+        if not self._claim_job(job_id) and not (
+            after_a_lost_claim(self._factory, job_id, self._maybe_fail_parent)
+            and self._claim_job(job_id)
+        ):
             return
         try:
             with_retry(
@@ -199,7 +201,7 @@ class BaseWorker:
                 job_id,
                 "job.started",
                 None,
-                {"worker": self._config.worker_name, **where_it_runs()},
+                {"worker": self._config.worker_name, **where_it_runs(), **this_process().fields()},
                 level="info",
             )
             session.commit()

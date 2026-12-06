@@ -116,10 +116,34 @@ LEASE_REQUEUE_EVENT = "job.lease_expired_requeue"
 #: Event written when the reaper gives up after exhausting requeue attempts.
 LEASE_EXPIRED_FAILED_EVENT = "job.lease_expired"
 
+#: Event written when a worker's claim finds that the process running the job ended
+#: (:mod:`protea.workers.worker_died`): a re-queue, or the job's failure. Its re-queues
+#: count against ``max_lease_requeues`` with the reaper's own (:func:`lease_requeue_attempts`).
+WORKER_DIED_EVENT = "job.worker_died"
+
 #: Event written each time the reaper re-publishes a job orphaned in QUEUED
 #: (DB row QUEUED but no live broker message, e.g. a delayed-retry message
 #: lost when a worker was killed). Counted to honour ``max_queue_requeues``.
 QUEUE_STALL_REQUEUE_EVENT = "job.queue_stall_requeue"
+
+
+def lease_requeue_attempts(session: Session, job_id) -> int:
+    """The job's re-queues so far against ``max_lease_requeues``: one budget for both kinds.
+
+    The reaper's lease-expiry re-queues (:data:`LEASE_REQUEUE_EVENT`) and the re-queues of
+    a worker that found the job's worker process ended (:data:`WORKER_DIED_EVENT`), so a
+    job is not re-queued more often by the two together than by either alone.
+    """
+    count = (
+        session.query(func.count(JobEvent.id))
+        .filter(
+            JobEvent.job_id == job_id,
+            JobEvent.event.in_((LEASE_REQUEUE_EVENT, WORKER_DIED_EVENT)),
+        )
+        .scalar()
+        or 0
+    )
+    return int(count)
 
 
 def _by_queue(jobs: list[Job]) -> dict[str, list[Job]]:
@@ -505,14 +529,8 @@ class StaleJobReaper:
         )
 
     def _lease_requeue_attempts(self, session: Session, job_id) -> int:
-        """Count prior lease-expiry re-enqueues for ``job_id``."""
-        count = (
-            session.query(func.count(JobEvent.id))
-            .filter(JobEvent.job_id == job_id, JobEvent.event == LEASE_REQUEUE_EVENT)
-            .scalar()
-            or 0
-        )
-        return int(count)
+        """Count prior re-enqueues for ``job_id`` (:func:`lease_requeue_attempts`)."""
+        return lease_requeue_attempts(session, job_id)
 
     def _can_requeue(self, prior_requeues: int) -> bool:
         """Return True when re-enqueue should be tried for this attempt.

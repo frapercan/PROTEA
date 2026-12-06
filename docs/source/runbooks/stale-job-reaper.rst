@@ -152,6 +152,77 @@ Fix
       # Watch reaper log for "Reaped N stale job(s)." or "Reaper skipped live job."
       tail -f logs/worker-reaper.log
 
+A worker process that ends while it runs a job
+-----------------------------------------------
+
+A worker the kernel kills (its unit's ``MemoryMax`` reached), that receives
+``SIGKILL`` or whose interpreter crashes records nothing: its job stays RUNNING and the
+broker redelivers the unacknowledged message, most often to the worker systemd
+restarts. That worker's claim finds the job RUNNING. If the job holds a lease (a
+deferred coordinator clears its lease on purpose and is left alone), the worker reads
+the job's latest ``job.started``, which names the claiming process (``pid``,
+``process_start_ticks``, ``boot_id``, ``pid_namespace``;
+``protea/workers/worker_process.py``), and settles the job at once
+(``protea/workers/worker_died.py``):
+
+- **Killed at a memory cgroup's limit.** The claiming process is gone and this boot's
+  kernel log holds the out-of-memory killer's line for its pid with
+  ``constraint=CONSTRAINT_MEMCG`` (read with ``journalctl --dmesg`` from the job's
+  start on). The job fails with ``error_code = 'worker_died'``, event
+  ``job.worker_died`` (level ``error``), a message naming the worker, its pid and host
+  and the cgroup (the unit) whose limit it met, and it is **not** run again: it would
+  only meet the same limit. A parent whose children all ended without a success fails
+  as after a child's failure.
+- **Ended otherwise** (``SIGKILL``, a crash, a kill the kernel log does not show, the
+  kernel's log unreadable). What the reaper would do 45 minutes later, done now: the
+  job is re-queued (event ``job.worker_died``, level ``warning``, "re-queued at once,
+  attempt n of m") and the worker that received the message claims and runs it. These
+  re-queues and the reaper's own count against one budget, ``max_lease_requeues``
+  (``lease_requeue_attempts``); past it the job fails with ``worker_died``, saying how
+  many times it was re-queued.
+- **The claiming process still runs** (a duplicate delivery, a claimer whose broker
+  connection dropped): the message is handed back once, after ``LOOK_AGAIN_SECONDS``
+  (5 s, through the consumer's delayed re-publish), so a claimer that was dying is
+  looked at again; the next delivery is acknowledged as before. The wait is shorter
+  than the lease heartbeat's interval and the shutdown grace, so it never renews a
+  lease it does not hold and never meets the shutdown watchdog.
+- **Nothing can be known**, and the message is acknowledged as before, leaving the job
+  to the reaper above: a claim recorded on another host, before a reboot, in another
+  pid namespace, before these fields were recorded, or by a process in another time
+  namespace; a ``/proc`` mounted with ``hidepid``.
+
+**Why the kernel's line.** It is the one record that names the process killed and says
+it was killed at a memory cgroup's limit, and it outlives the restart: the restarted
+unit's ``Result`` property is reset to ``success`` and its new cgroup's
+``memory.events`` starts from zero, while the slice's counters add every unit's kills
+and name no process. The systemd journal line of the unit ("The kernel OOM killer
+killed some processes in this unit", message id ``fe6faa94e7774663a0da52717891d8ef``)
+names the unit but not the process. Reading the kernel's messages needs a user in the
+``systemd-journal``, ``adm`` or ``wheel`` group; a worker that cannot read them sees no memory-limit
+kill, and its jobs take the re-queue path.
+
+**Containers.** The check needs the claiming process and the worker that receives the
+message on one host, kernel boot, pid namespace and time namespace, with a ``/proc``
+that belongs to that pid namespace: a process whose ``/proc/self`` does not name its own
+pid records no process fields at all. Workers in separate containers (separate pid
+namespaces) cannot see each other's processes, and a container without ``journalctl``
+or the host's kernel log never identifies a memory-limit kill; their jobs are left to
+the reaper as before.
+
+Read what was settled with:
+
+.. code-block:: sql
+
+   SELECT j.id, j.operation, j.status, e.level, e.ts, e.message
+   FROM job j
+   JOIN job_event e ON e.job_id = j.id AND e.event = 'job.worker_died'
+   ORDER BY e.ts DESC;
+
+and confirm a memory-limit kill in the kernel log (``journalctl --dmesg --grep
+'oom-kill:constraint=CONSTRAINT_MEMCG'``) and the unit's limit (``systemctl --user show
+<worker unit> -p MemoryMax -p MemoryPeak``). To run such a job again, give the worker
+more memory or the job less to hold, and submit it anew.
+
 Prevention
 ----------
 

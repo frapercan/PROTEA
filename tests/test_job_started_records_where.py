@@ -16,6 +16,7 @@ from protea.core.code_revision import code_revision
 from protea.core.provenance import where_it_runs
 from protea.infrastructure.orm.models.job import JobEvent
 from protea.workers.base_worker import BaseWorker, WorkerConfig
+from protea.workers.worker_process import this_process
 
 
 def test_it_answers_without_shelling_out() -> None:
@@ -42,4 +43,4 @@ def test_the_start_event_carries_it() -> None:
         if isinstance(call.args[0], JobEvent) and call.args[0].event == "job.started"
     ]
     assert len(started) == 1
-    assert started[0].fields == {"worker": "node", **where_it_runs()}
+    assert started[0].fields == {"worker": "node", **where_it_runs(), **this_process().fields()}
