@@ -25,6 +25,7 @@ wrote (``written_counts``), with the window's declared target set as its populat
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
@@ -33,10 +34,12 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protea.core.calibration.artifacts import read_artifact
+from protea.core.calibration.artifacts import read_artifact, read_artifact_schema
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin, TrainingWindow
 from protea.core.method_seal import identity_digest
 from protea.core.method_write import (
@@ -51,7 +54,7 @@ from protea.core.operating_point import CELLS, canonical_document, declared_bloc
 from protea.core.operating_point.grid import (
     PooledThreshold,
     cell_panels,
-    evaluate_to_grid,
+    evaluate_batches_to_grid,
     pooled_threshold,
 )
 from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow, WindowSide
@@ -100,13 +103,35 @@ def declared_thresholds(
     ``scores`` holds each window's restored scores by window id; the evaluator
     restores again (a no-op on a consistent set), renders and grids them.
     """
+    return pooled_thresholds(
+        {
+            str(fit.window.id): window_panels(fit, [scores[str(fit.window.id)]], workdir)
+            for fit in windows
+        }
+    )
+
+
+def window_panels(fit: FitWindow, batches: Iterable[pa.Table], workdir: Path) -> dict[str, Any]:
+    """One window's per-cell panels of its out-of-fold scores, given in batches of whole proteins.
+
+    The scores are restored again by the evaluator (a no-op on a consistent set),
+    rendered and gridded under ``workdir / <window>``
+    (:func:`~protea.core.operating_point.grid.evaluate_batches_to_grid`); the prediction
+    file is removed once read, since the grid is all a declared threshold reads.
+    """
+    key = str(fit.window.id)
+    evaluation = evaluate_batches_to_grid(
+        batches, fit.inputs, workdir / key, ancestry=fit.side.ancestry
+    )
+    (workdir / key / "predictions" / "predictions.tsv").unlink(missing_ok=True)
+    return cell_panels(evaluation)
+
+
+def pooled_thresholds(panels: Mapping[str, Mapping[str, Any]]) -> dict[str, PooledThreshold]:
+    """Each cell's declared threshold pooled over the windows' panels (window id to cell panels)."""
     by_cell: dict[str, dict[str, Any]] = {}
-    for fit in windows:
-        key = str(fit.window.id)
-        evaluation = evaluate_to_grid(
-            scores[key], fit.inputs, workdir / key, ancestry=fit.side.ancestry
-        )
-        for cell, arrays in cell_panels(evaluation).items():
+    for key, cells in panels.items():
+        for cell, arrays in cells.items():
             by_cell.setdefault(cell, {})[key] = arrays
     grid = tau_grid_for(TH_STEP)
     return {cell: pooled_threshold(by_cell[cell], grid) for cell in CELLS if cell in by_cell}
@@ -237,8 +262,7 @@ def read_fit(session: Session, store: Any, weights_id: str, kinds: Iterable[str]
     return Registered(weights, json.loads(blob))
 
 
-def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
-    """A fit's out-of-fold artifact, its bytes checked against the sha256 its document names."""
+def _checked_artifact(store: Any, registered: Registered) -> bytes:
     named = registered.document.get("out_of_fold_artifact") or {}
     blob = store.get(named["uri"])
     if hashlib.sha256(blob).hexdigest() != named.get("sha256"):
@@ -246,7 +270,61 @@ def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
             f"the out-of-fold artifact of weights {registered.weights.id} does not hash to the "
             "sha256 its document names"
         )
-    return read_artifact(blob)
+    return blob
+
+
+def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
+    """A fit's out-of-fold artifact, its bytes checked against the sha256 its document names."""
+    return read_artifact(_checked_artifact(store, registered))
+
+
+@dataclass(frozen=True)
+class OutOfFoldRows:
+    """A fit's out-of-fold artifact kept as its checked bytes, read one source and window at a time.
+
+    The artifact is ordered by source and window, so a read of one (source, window)
+    decompresses only the row groups that hold it.
+    """
+
+    blob: bytes
+
+    def sources(self) -> list[str]:
+        """The source labels the artifact holds, read one row group at a time.
+
+        Only the source column of one row group is read at a time, as a dictionary (each
+        label once, and a small code per row), so the column is never held whole.
+        """
+        parquet = pq.ParquetFile(io.BytesIO(self.blob), read_dictionary=["source"])
+        held: set[str] = set()
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=["source"]).column("source")
+            for chunk in column.chunks:
+                held.update(
+                    str(v) for v in chunk.dictionary.take(pc.unique(chunk.indices)).to_pylist()
+                )
+        return sorted(held)
+
+    def rows(self, source: str, window: str) -> pa.Table:
+        """The artifact's rows of ``source`` on ``window``, in the artifact's order."""
+        return pq.read_table(
+            io.BytesIO(self.blob),
+            filters=[("source", "=", source), ("window", "=", window)],
+        )
+
+    def refuse_unless_held(self, source: str) -> None:
+        """Refuse a source the artifact holds no row of (as :func:`rows_of` does)."""
+        held = self.sources()
+        if source not in held:
+            raise ValueError(
+                f"the out-of-fold artifact holds no source {source!r}; it holds {held}"
+            )
+
+
+def out_of_fold_artifact(store: Any, registered: Registered) -> OutOfFoldRows:
+    """A fit's out-of-fold artifact as :class:`OutOfFoldRows`, its bytes checked first."""
+    blob = _checked_artifact(store, registered)
+    read_artifact_schema(blob)
+    return OutOfFoldRows(blob)
 
 
 # ---------------------------------------------------------------------------
@@ -414,9 +492,13 @@ __all__ = [
     "input_record",
     "method_code",
     "named_method",
+    "OutOfFoldRows",
+    "out_of_fold_artifact",
     "out_of_fold_rows",
+    "pooled_thresholds",
     "read_fit",
     "register_fit",
     "threshold_document",
+    "window_panels",
     "write_applied",
 ]

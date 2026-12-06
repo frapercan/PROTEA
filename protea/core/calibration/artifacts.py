@@ -15,7 +15,7 @@ by their sha256 inside the fit's document, so the weights' digest covers them.
 from __future__ import annotations
 
 import io
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 import pyarrow as pa
@@ -83,13 +83,62 @@ def artifact_bytes(tables: Sequence[pa.Table]) -> bytes:
     return buffer.getvalue()
 
 
+#: The rows of a row group of the artifact: pyarrow's default for ``pq.write_table``, which
+#: :func:`artifact_bytes` writes with, so :func:`ordered_artifact_bytes` cuts the same groups.
+ROW_GROUP_ROWS = 1024 * 1024
+
+
+def ordered_artifact_bytes(tables: Iterable[pa.Table]) -> bytes:
+    """The artifact's bytes from tables already in its order, without joining them.
+
+    ``tables`` come in the artifact's order (by source, window, accession and term, each
+    table's rows in it), as many as the caller makes at once. The rows are cut into row
+    groups of :data:`ROW_GROUP_ROWS`, each written from one contiguous chunk, which is
+    how :func:`artifact_bytes` writes its one sorted table: the bytes are the same, and
+    only one row group's rows are held at a time.
+    """
+    pending: list[pa.Table] = []
+    held = 0
+    buffer = io.BytesIO()
+    writer: pq.ParquetWriter | None = None
+
+    def flush(final: bool) -> None:
+        nonlocal pending, held, writer
+        while held >= ROW_GROUP_ROWS or (final and held):
+            joined = pa.concat_tables(pending).combine_chunks()
+            take = min(ROW_GROUP_ROWS, joined.num_rows)
+            if writer is None:
+                writer = pq.ParquetWriter(buffer, OUT_OF_FOLD_SCHEMA, compression="zstd")
+            writer.write_table(joined.slice(0, take), row_group_size=ROW_GROUP_ROWS)
+            rest = joined.slice(take)
+            pending = [rest] if rest.num_rows else []
+            held = rest.num_rows
+
+    for table in tables:
+        if table.num_rows:
+            pending.append(table.select(list(OUT_OF_FOLD_COLUMNS)).cast(OUT_OF_FOLD_SCHEMA))
+            held += table.num_rows
+            flush(final=False)
+    flush(final=True)
+    if writer is None:
+        return artifact_bytes([])
+    writer.close()
+    return buffer.getvalue()
+
+
 def read_artifact(blob: bytes) -> pa.Table:
     """The artifact's rows, refusing a file without its columns."""
-    table = pq.read_table(io.BytesIO(blob))
-    missing = [c for c in OUT_OF_FOLD_COLUMNS if c not in table.column_names]
+    read_artifact_schema(blob)
+    return pq.read_table(io.BytesIO(blob))
+
+
+def read_artifact_schema(blob: bytes) -> pa.Schema:
+    """The artifact's schema, refusing a file without its columns (no row is read)."""
+    schema = pq.read_schema(io.BytesIO(blob))
+    missing = [c for c in OUT_OF_FOLD_COLUMNS if c not in schema.names]
     if missing:
         raise ValueError(f"an out-of-fold artifact without {missing} is not one")
-    return table
+    return schema
 
 
 def rows_of(table: pa.Table, source: str) -> pa.Table:
@@ -104,8 +153,11 @@ def rows_of(table: pa.Table, source: str) -> pa.Table:
 __all__ = [
     "OUT_OF_FOLD_COLUMNS",
     "OUT_OF_FOLD_SCHEMA",
+    "ROW_GROUP_ROWS",
     "artifact_bytes",
+    "ordered_artifact_bytes",
     "out_of_fold_table",
     "read_artifact",
+    "read_artifact_schema",
     "rows_of",
 ]
