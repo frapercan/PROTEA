@@ -27,6 +27,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -497,6 +498,27 @@ def test_a_job_its_live_claimer_runs_is_handed_back_once_and_stays_running(
     assert job.status == JobStatus.RUNNING
     assert [e.event for e in events] == ["job.started"]
     assert operation.runs == 0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("grace", "wait"), [(30, LOOK_AGAIN_SECONDS), (3, 2), (1, 0)])
+def test_the_wait_ends_before_the_shutdown_grace(
+    factory: sessionmaker[Session],
+    sleeper: subprocess.Popen[bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    grace: int,
+    wait: int,
+) -> None:
+    # a shutdown watchdog armed during the wait acts on the job the consumer tracks
+    tuning = SimpleNamespace(
+        worker=SimpleNamespace(worker_shutdown_grace_seconds=grace, max_lease_requeues=3)
+    )
+    monkeypatch.setattr(worker_died, "get_tuning", lambda: tuning)
+    job_id = _running(factory, _started(sleeper.pid))
+    worker, _ = _worker(factory)
+    with pytest.raises(RetryLaterError) as looked:
+        worker.handle_job(job_id)
+    assert looked.value.delay_seconds == wait
 
 
 @pytest.mark.integration

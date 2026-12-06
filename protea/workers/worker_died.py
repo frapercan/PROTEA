@@ -20,7 +20,7 @@ claiming process from the job's latest ``job.started``
   re-queued (event :data:`WORKER_DIED_EVENT`, level ``warning``) and this delivery claims
   it, while the re-queues the reaper and this module made of it stay below
   ``max_lease_requeues``; past that it fails with :data:`WORKER_DIED`, saying so;
-- **the claimer still runs**: the message is handed back once, after
+- **the claimer still runs**: the message is handed back once, after at most
   :data:`LOOK_AGAIN_SECONDS` (the consumer's delayed re-publish), so a claimer that was
   dying is looked at again; the next time it is acknowledged as before;
 - **nothing is known** (another host, boot or namespace, a start recorded before the
@@ -52,10 +52,8 @@ logger = logging.getLogger(__name__)
 #: The error code of a job whose worker process ended while it ran the job.
 WORKER_DIED = "worker_died"
 
-#: How long a message whose claimer still runs waits before it is looked at again. Shorter
-#: than the lease heartbeat's interval and the worker's shutdown grace (30 s each by
-#: default), so the wait never renews a lease this worker does not hold and never meets
-#: the shutdown watchdog.
+#: How long a message whose claimer still runs waits before it is looked at again, at most
+#: (:func:`_look_again_seconds` ends the wait before the worker's shutdown grace).
 LOOK_AGAIN_SECONDS = 5
 
 #: How long reading the kernel log may take.
@@ -91,6 +89,7 @@ def memory_limit_kill(pid: int, since: datetime) -> str | None:
             ],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=_JOURNAL_SECONDS,
             check=False,
         )
@@ -117,6 +116,19 @@ def _latest_start(session: Session, job_id: UUID) -> dict[str, Any] | None:
 def _claimer(started: Mapping[str, Any]) -> dict[str, Any]:
     """The claiming process as ``job.started`` named it, under the names it used there."""
     return {k: started.get(k) for k in ("worker", "host", *PROCESS_FIELDS)}
+
+
+def _look_again_seconds() -> int:
+    """The wait before a message whose claimer still runs is looked at again.
+
+    :data:`LOOK_AGAIN_SECONDS`, cut to end before the worker's shutdown grace. The
+    consumer tracks the job while it waits, and a shutdown watchdog armed during the wait
+    re-queues or fails the job it tracks once the grace runs out: here a job another
+    process runs. A lease renewal by the waiting consumer (every 5 s at the least, 30 s by
+    default) would only repeat the live claimer's own.
+    """
+    grace = get_tuning().worker.worker_shutdown_grace_seconds
+    return max(0, min(LOOK_AGAIN_SECONDS, grace - 1))
 
 
 def _who(started: Mapping[str, Any]) -> str:
@@ -212,10 +224,11 @@ def _after_a_lost_claim(
             _looked_at_once.discard(job_id)
             return False
         _looked_at_once.add(job_id)
+        wait = _look_again_seconds()
         raise RetryLaterError(
             f"the process that claimed job {job_id} still runs ({_who(started)}); "
-            f"its message is looked at again once, in {LOOK_AGAIN_SECONDS} s",
-            delay_seconds=LOOK_AGAIN_SECONDS,
+            f"its message is looked at again once, in {wait} s",
+            delay_seconds=wait,
         )
     claimer = _claimer(started)
     since = job.started_at

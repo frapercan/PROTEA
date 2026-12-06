@@ -183,9 +183,10 @@ the job's latest ``job.started``, which names the claiming process (``pid``,
 - **The claiming process still runs** (a duplicate delivery, a claimer whose broker
   connection dropped): the message is handed back once, after ``LOOK_AGAIN_SECONDS``
   (5 s, through the consumer's delayed re-publish), so a claimer that was dying is
-  looked at again; the next delivery is acknowledged as before. The wait is shorter
-  than the lease heartbeat's interval and the shutdown grace, so it never renews a
-  lease it does not hold and never meets the shutdown watchdog.
+  looked at again; the next delivery is acknowledged as before. The wait ends before
+  the worker's shutdown grace (it is cut below a grace of 5 s or less), so a shutdown
+  watchdog armed during it never acts on a job another process runs; a lease renewal by
+  the waiting consumer could only repeat the live claimer's own.
 - **Nothing can be known**, and the message is acknowledged as before, leaving the job
   to the reaper above: a claim recorded on another host, before a reboot, in another
   pid namespace, before these fields were recorded, or by a process in another time
