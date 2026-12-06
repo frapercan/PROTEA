@@ -12,180 +12,470 @@ fold. Only a fit reads a window's truth, and only a fitting window's.
 After the fit, each window's out-of-fold calibrated scores are restored under the
 window's ancestry, kept as the out-of-fold artifact, and evaluated to declare the
 thresholds (:mod:`protea.core.operations._calibration_records`).
+
+**The rows are columns.** A source's rows are read window by window and batch by batch
+(:mod:`protea.core.operations._calibration_rows`) and kept as integer codes and numbers
+(:class:`ScoringColumns`): a row is its protein and term codes, its score (float64), its
+fitting flag, its label and its stratum key's index, about 22 bytes, with no Python
+object of its own. The keys are numbered in order of first appearance over the rows, as
+a list of keys per row numbered them. The fit needs every window's rows at once (the
+folds are drawn by protein over the windows, and a map pools every fold's rows), so the
+frame holds every window's columns; everything after the fit (the out-of-fold scores,
+their restoration, the out-of-fold artifact and the threshold's grid) is done one window
+at a time, its restored rows kept as an :class:`ArtifactPiece` of codes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.compute as pc
 
-from protea.core.calibration.artifacts import out_of_fold_table, rows_of
-from protea.core.calibration.calibration_stratum import UNDECLARED, StratumKey, cell_of
+from protea.core.calibration.artifacts import OUT_OF_FOLD_SCHEMA, out_of_fold_table
+from protea.core.calibration.calibration_stratum import StratumKey, cell_of
 from protea.core.calibration.folds import FoldAssignment
 from protea.core.calibration.regime import SourceFrame
 from protea.core.domain.aspect import Aspect
+from protea.core.hierarchy_restoration import restore
+from protea.core.operations._calibration_attribute_columns import AttributeWords
 from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow
-from protea.core.operations._calibration_rows import (
-    AttributeReader,
-    RestoredRows,
-    restored,
-    row_attributes,
-    undeclared_attributes,
-)
+from protea.core.operations._calibration_rows import ROWS_PER_BATCH, Vocabulary
 from protea.core.t0_category import disagreement_table
 from protea.core.term_frequency import ROOTS
 
 #: An aspect code to the CAFA aspect a cell is spelled with.
 THREE_LETTER_CODE_OF: dict[str, str] = {aspect.code: aspect.three_letter_code for aspect in Aspect}
 
+#: The aspect codes, in the order a row's aspect is coded by.
+ASPECT_CODES: tuple[str, ...] = tuple(THREE_LETTER_CODE_OF)
+
+#: The partial-knowledge bucket of a benchmark pair, whose known terms are not fitted on.
+_PARTIAL_KNOWLEDGE = "PK"
+
 
 @dataclass
-class WindowSlice:
-    """One source's scoring rows on one window, as aligned lists."""
+class FitCodes:
+    """One fit's vocabularies: its proteins, its terms, its t0 categories, its routes and bands."""
 
-    window: str
-    proteins: list[str]
-    terms: list[str]
-    aspects: list[str]
+    proteins: Vocabulary = field(default_factory=Vocabulary)
+    terms: Vocabulary = field(default_factory=Vocabulary)
+    categories: Vocabulary = field(default_factory=Vocabulary)
+    words: AttributeWords = field(default_factory=AttributeWords)
+
+
+def _pair_keys(proteins: np.ndarray, terms: np.ndarray) -> np.ndarray:
+    return (np.asarray(proteins, dtype=np.int64) << 32) | np.asarray(terms, dtype=np.int64)
+
+
+class WindowLookups:
+    """What a window's rows are filtered, labelled and keyed by, per term code and per protein.
+
+    Filled as codes appear: a term's aspect and whether the evaluator scores it (in the
+    terms of interest, not a root); a protein's benchmark bucket and t0 category per
+    aspect, and its gains and known terms as row keys.
+    """
+
+    def __init__(self, fit: FitWindow, codes: FitCodes, categories: Vocabulary) -> None:
+        self.fit = fit
+        self.codes = codes
+        self.categories = categories
+        self.buckets = Vocabulary()
+        self._aspect = np.zeros(0, dtype=np.int8)
+        self._scored = np.zeros(0, dtype=bool)
+
+    def terms_of(self, terms: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Each row's aspect index (-1 for a term without one) and whether its term is scored."""
+        known = self._aspect.size
+        size = len(self.codes.terms)
+        if size > known:
+            words = self.codes.terms.values[known:size]
+            aspect_of, toi = self.fit.side.aspect_of, self.fit.toi
+            index = {code: i for i, code in enumerate(ASPECT_CODES)}
+            self._aspect = np.concatenate(
+                (self._aspect, np.array([index.get(aspect_of.get(t), -1) for t in words], np.int8))
+            )
+            self._scored = np.concatenate(
+                (self._scored, np.array([t in toi and t not in ROOTS for t in words], dtype=bool))
+            )
+        return self._aspect[terms], self._scored[terms]
+
+    def proteins_of(self, proteins: np.ndarray) -> tuple[np.ndarray, ...]:
+        """For each of ``proteins`` (distinct codes) and each aspect: the benchmark bucket's code
+        (-1 outside the benchmark) and the t0 category's code; and the gains and the
+        partial-knowledge known terms of the proteins as row keys."""
+        fit, words = self.fit, self.codes
+        bucket = np.full((proteins.size, len(ASPECT_CODES)), -1, dtype=np.int32)
+        category = np.full((proteins.size, len(ASPECT_CODES)), -1, dtype=np.int32)
+        gains: list[int] = []
+        known: list[int] = []
+        for i, code in enumerate(proteins.tolist()):
+            name = words.proteins.values[code]
+            for j, aspect in enumerate(ASPECT_CODES):
+                found = fit.benchmark.get((name, aspect))
+                if found is not None:
+                    bucket[i, j] = self.buckets.code(found)
+                    category[i, j] = self.categories.code(fit.side.t0.category(name, aspect).code)
+            for into, terms in (
+                (gains, fit.gains.get(name, ())),
+                (known, fit.pk_known.get(name, ())),
+            ):
+                for term in terms:
+                    t = words.terms.code_of.get(term)
+                    if t is not None:
+                        into.append((code << 32) | t)
+        return bucket, category, np.asarray(gains, np.int64), np.asarray(known, np.int64)
+
+
+@dataclass(frozen=True)
+class ScoringColumns:
+    """Scoring rows as columns: protein and term codes, aspect index, score, flags, t0 category."""
+
+    proteins: np.ndarray
+    terms: np.ndarray
+    aspects: np.ndarray
     scores: np.ndarray
     fitting: np.ndarray
     labels: np.ndarray
-    keys: list[StratumKey]
-    restoration: dict[str, int]
+    categories: np.ndarray
+
+    @property
+    def size(self) -> int:
+        return int(self.proteins.shape[0])
 
 
-def benchmark_rows(fit: FitWindow, rows: RestoredRows) -> tuple[RestoredRows, list[str]]:
-    """The rows of the window's benchmark pairs, and each one's aspect code."""
-    keep: list[int] = []
-    aspects: list[str] = []
-    for i, (protein, term) in enumerate(zip(rows.proteins, rows.terms, strict=True)):
-        aspect = fit.side.aspect_of.get(term)
-        if aspect is not None and (protein, aspect) in fit.benchmark:
-            keep.append(i)
-            aspects.append(aspect)
-    kept = RestoredRows(
-        proteins=[rows.proteins[i] for i in keep],
-        terms=[rows.terms[i] for i in keep],
-        scores=rows.scores[keep],
-        restoration=rows.restoration,
-    )
-    return kept, aspects
+def scoring_columns(lookups: WindowLookups, table: pa.Table) -> ScoringColumns:
+    """A batch's restored rows kept on the window's benchmark pairs, with their flags.
 
-
-def scoring_slice(
-    fit: FitWindow,
-    rows: tuple[RestoredRows, list[str]],
-    attributes: tuple[list[str], list[str]],
-    key_parts: tuple[str, str],
-) -> WindowSlice:
-    """The scoring rows of one window, each with its fitting flag, label and stratum key.
-
-    ``rows`` are :func:`benchmark_rows`'s; ``attributes`` each row's route and band;
-    ``key_parts`` the source's label and channel.
+    The rows of :func:`benchmark rows <scoring_columns>` in their order: a row is kept
+    when its term has an aspect and its (protein, aspect) is a benchmark pair; it is a
+    fitting row when its term is in the terms of interest, is not a root, and is not a
+    partial-knowledge known term of its pair; its label is whether the term is among
+    its protein's gains.
     """
-    kept, aspects = rows
-    label, channel = key_parts
-    routes, bands = attributes
-    pairs = list(zip(kept.proteins, kept.terms, aspects, strict=True))
-    fitting = np.array(
-        [
-            t in fit.toi
-            and t not in ROOTS
-            and not (fit.benchmark[(p, a)] == "PK" and t in fit.pk_known.get(p, frozenset()))
-            for p, t, a in pairs
-        ],
-        dtype=bool,
+    codes = lookups.codes
+    proteins = codes.proteins.codes(table["protein_accession"])
+    terms = codes.terms.codes(table["go_id"])
+    scores = np.asarray(table["score"].to_numpy(zero_copy_only=False), dtype=np.float64)
+    aspects, scored = lookups.terms_of(terms)
+    distinct, at = np.unique(proteins, return_inverse=True)
+    bucket, category, gains, known = lookups.proteins_of(distinct)
+    at = np.asarray(at).reshape(-1)
+    pair_bucket = np.where(aspects >= 0, bucket[at, np.maximum(aspects, 0)], -1)
+    rows = np.flatnonzero(pair_bucket >= 0)
+    keys = _pair_keys(proteins[rows], terms[rows])
+    partial = lookups.buckets.code_of.get(_PARTIAL_KNOWLEDGE, -2)
+    held = (pair_bucket[rows] == partial) & np.isin(keys, known)
+    return ScoringColumns(
+        proteins=proteins[rows],
+        terms=terms[rows],
+        aspects=aspects[rows],
+        scores=scores[rows],
+        fitting=scored[rows] & ~held,
+        labels=np.isin(keys, gains),
+        categories=category[at[rows], aspects[rows]],
     )
-    labels = np.array([t in fit.gains.get(p, frozenset()) for p, t, _ in pairs], dtype=bool)
-    keys = [
-        StratumKey(
-            fit.side.t0.category(p, a).code, THREE_LETTER_CODE_OF[a], label, channel, route, band
+
+
+def row_targets(
+    lookups: WindowLookups, proteins: np.ndarray, terms: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each row's label (0 or 1, float64), fitting flag and benchmark membership, rows as codes.
+
+    The flags :func:`scoring_columns` keeps, read on every row: a row is inside the
+    benchmark when its term has an aspect and its (protein, aspect) is a benchmark pair;
+    it is a fitting row when it is inside, its term is scored and it is not a
+    partial-knowledge known term of its pair; its label is whether the term is among
+    its protein's gains.
+    """
+    aspects, scored = lookups.terms_of(terms)
+    distinct, at = np.unique(proteins, return_inverse=True)
+    bucket, _, gains, known = lookups.proteins_of(distinct)
+    at = np.asarray(at).reshape(-1)
+    pair_bucket = np.where(aspects >= 0, bucket[at, np.maximum(aspects, 0)], -1)
+    inside = pair_bucket >= 0
+    keys = _pair_keys(proteins, terms)
+    partial = lookups.buckets.code_of.get(_PARTIAL_KNOWLEDGE, -2)
+    held = (pair_bucket == partial) & np.isin(keys, known)
+    return np.isin(keys, gains).astype(np.float64), inside & scored & ~held, inside
+
+
+class StratumKeys:
+    """One source's stratum keys, numbered in order of first appearance over its rows."""
+
+    def __init__(self, label: str, channel: str, codes: FitCodes, categories: Vocabulary) -> None:
+        self.label = label
+        self.channel = channel
+        self.codes = codes
+        self.categories = categories
+        self.keys: list[StratumKey] = []
+        self.index_of: dict[StratumKey, int] = {}
+
+    def indices(self, columns: ScoringColumns, routes: np.ndarray, bands: np.ndarray) -> np.ndarray:
+        """Each row's key index; keys first seen here are numbered in row order."""
+        composite = (
+            (columns.categories.astype(np.int64) << 40)
+            | (columns.aspects.astype(np.int64) << 36)
+            | (routes.astype(np.int64) << 18)
+            | bands.astype(np.int64)
         )
-        for (p, _, a), route, band in zip(pairs, routes, bands, strict=True)
-    ]
-    counts = kept.restoration
-    return WindowSlice(
-        window=str(fit.window.id),
-        proteins=kept.proteins,
-        terms=kept.terms,
-        aspects=aspects,
-        scores=kept.scores,
-        fitting=fitting,
-        labels=labels,
-        keys=keys,
-        restoration={
-            "rows_in": counts.rows_in,
-            "rows_out": counts.rows_out,
-            "raised": counts.raised,
-            "added": counts.added,
-        },
-    )
+        if composite.size == 0:
+            return np.zeros(0, dtype=np.int32)
+        distinct, first, inverse = np.unique(composite, return_index=True, return_inverse=True)
+        index = np.empty(distinct.size, dtype=np.int32)
+        words = self.codes.words
+        for i in np.argsort(first, kind="stable").tolist():
+            value = int(distinct[i])
+            key = StratumKey(
+                self.categories.values[value >> 40],
+                THREE_LETTER_CODE_OF[ASPECT_CODES[(value >> 36) & 0xF]],
+                self.label,
+                self.channel,
+                words.routes.values[(value >> 18) & 0x3FFFF],
+                words.bands.values[value & 0x3FFFF],
+            )
+            found = self.index_of.get(key)
+            if found is None:
+                found = self.index_of[key] = len(self.keys)
+                self.keys.append(key)
+            index[i] = found
+        return index[np.asarray(inverse).reshape(-1)]
 
 
 @dataclass
-class SourceSlices:
-    """One source's slices over the fitting windows, and how to join them into a frame."""
+class WindowSpan:
+    """One window's rows in a source's frame, and what reading them recorded."""
+
+    fit: FitWindow
+    start: int
+    stop: int
+    restoration: dict[str, int]
+    pairs: set[tuple[str, str]]
+
+    @property
+    def window(self) -> str:
+        return str(self.fit.window.id)
+
+
+@dataclass
+class SourceRows:
+    """One source's scoring rows on every fitting window: the frame, each row's term, the spans."""
+
+    frame: SourceFrame
+    terms: np.ndarray
+    windows: list[WindowSpan]
+
+
+@dataclass
+class SourceColumns:
+    """One source's columns as they are read, batch after batch, before the frame joins them."""
 
     label: str
-    slices: list[WindowSlice] = field(default_factory=list)
+    keys: StratumKeys
+    proteins: list[np.ndarray] = field(default_factory=list)
+    terms: list[np.ndarray] = field(default_factory=list)
+    scores: list[np.ndarray] = field(default_factory=list)
+    fitting: list[np.ndarray] = field(default_factory=list)
+    labels: list[np.ndarray] = field(default_factory=list)
+    key_index: list[np.ndarray] = field(default_factory=list)
+    windows: list[WindowSpan] = field(default_factory=list)
+    rows: int = 0
 
-    def frame(self, folds: FoldAssignment) -> SourceFrame:
-        keys: dict[StratumKey, int] = {}
-        index = [keys.setdefault(k, len(keys)) for s in self.slices for k in s.keys]
-        proteins = [p for s in self.slices for p in s.proteins]
-        if not proteins:
+    def add(self, columns: ScoringColumns, key_index: np.ndarray) -> None:
+        self.proteins.append(columns.proteins)
+        self.terms.append(columns.terms)
+        self.scores.append(columns.scores)
+        self.fitting.append(columns.fitting)
+        self.labels.append(columns.labels)
+        self.key_index.append(key_index)
+        self.rows += columns.size
+
+    def rows_of(self, folds: FoldAssignment, codes: FitCodes) -> SourceRows:
+        """The frame the fit reads: every window's columns joined, each list freed as it joins.
+
+        Each row's fold is its protein's (:meth:`FoldAssignment.fold_of`, read once per
+        protein); every code is held in the smallest integer type its values fit in.
+        """
+        if self.rows == 0:
             raise CalibrationRefused(
                 f"source {self.label!r} has no row in any benchmark pair of the fitting windows"
             )
-        return SourceFrame(
+
+        def joined(parts: list[np.ndarray], size: int | None = None) -> np.ndarray:
+            out = np.concatenate(parts)
+            parts.clear()
+            return out.astype(np.min_scalar_type(max(size - 1, 0))) if size is not None else out
+
+        proteins = joined(self.proteins, len(codes.proteins))
+        terms = joined(self.terms, len(codes.terms))
+        fold_of = folds.folds_of(codes.proteins.values)
+        fold_type = np.min_scalar_type(max(int(fold_of.max(initial=0)), 0))
+        frame = SourceFrame(
             label=self.label,
-            keys=tuple(keys),
-            key_index=np.asarray(index, dtype=np.int64),
-            scores=np.concatenate([s.scores for s in self.slices]),
-            folds=folds.folds_of(proteins),
-            fitting=np.concatenate([s.fitting for s in self.slices]),
-            labels=np.concatenate([s.labels for s in self.slices]).astype(np.float64),
-            proteins=np.asarray(proteins, dtype=object),
+            keys=tuple(self.keys.keys),
+            key_index=joined(self.key_index, len(self.keys.keys)),
+            scores=joined(self.scores),
+            folds=fold_of.astype(fold_type)[proteins],
+            fitting=joined(self.fitting),
+            labels=joined(self.labels),
+            proteins=proteins,
+        )
+        return SourceRows(frame, terms, self.windows)
+
+
+def coverage_record(rows: SourceRows) -> dict[str, Any]:
+    """Per window, the share of a source's fitting rows in each channel, route and band."""
+    frame = rows.frame
+    keys = frame.keys
+    out: dict[str, Any] = {}
+    for span in rows.windows:
+        window = slice(span.start, span.stop)
+        counts = np.bincount(
+            frame.key_index[window][frame.fitting[window]], minlength=len(keys)
+        ).tolist()
+        present = [k for k, n in enumerate(counts) if n]
+        fitting_rows = int(sum(counts))
+        total = max(fitting_rows, 1)
+        out[span.window] = {
+            part: {
+                value: sum(counts[k] for k in present if getattr(keys[k], part) == value) / total
+                for value in sorted({getattr(keys[k], part) for k in present})
+            }
+            for part in ("channel", "route", "band")
+        }
+        out[span.window]["fitting_rows"] = fitting_rows
+        out[span.window]["cells"] = sorted(
+            {cell_of(keys[k].category, keys[k].aspect) for k in present}
+        )
+    return out
+
+
+@dataclass(frozen=True)
+class ArtifactPiece:
+    """One source's restored out-of-fold rows on one window, as codes and scores.
+
+    The rows are in the artifact's order within the piece (by accession, then term, as
+    the restoration orders them); :meth:`tables` writes them as artifact rows.
+    """
+
+    window: str
+    source: str
+    fit: FitWindow
+    proteins: np.ndarray
+    terms: np.ndarray
+    scores: np.ndarray
+
+    @property
+    def size(self) -> int:
+        return int(self.proteins.shape[0])
+
+    def scores_table(self, codes: FitCodes, start: int, stop: int) -> pa.Table:
+        """Rows ``[start, stop)`` as a table of scores (``protein_accession``, ``go_id``, ``score``)."""
+        return pa.table(
+            {
+                "protein_accession": codes.proteins.strings(self.proteins[start:stop]),
+                "go_id": codes.terms.strings(self.terms[start:stop]),
+                "score": pa.array(self.scores[start:stop], pa.float64()),
+            }
         )
 
+    def batches(self, codes: FitCodes) -> Iterator[pa.Table]:
+        """The rows as tables of scores, in batches of whole proteins."""
+        for start, stop in protein_spans(self.proteins, ROWS_PER_BATCH):
+            yield self.scores_table(codes, start, stop)
 
-def attributes_of(
-    reader: AttributeReader,
-    kind: str,
-    row: dict[str, Any] | None,
-    rows: RestoredRows,
-    strata: Sequence[str],
-) -> tuple[list[str], list[str]]:
-    """Each row's route and band when the fit declares either key, else the undeclared value."""
-    if "route" not in strata and "identity_band" not in strata:
-        return undeclared_attributes(rows)
-    routes, bands = row_attributes(reader, kind, row or {}, rows)
-    return (
-        routes if "route" in strata else [UNDECLARED] * rows.size,
-        bands if "identity_band" in strata else [UNDECLARED] * rows.size,
+    def tables(self, codes: FitCodes, folds: np.ndarray) -> Iterator[pa.Table]:
+        """The rows as artifact rows (:func:`artifact_rows`'s columns), in batches.
+
+        ``folds`` is each protein code's fold.
+        """
+        aspect_of = self.fit.side.aspect_of
+        for start, stop in protein_spans(self.proteins, ROWS_PER_BATCH):
+            terms = self.terms[start:stop]
+            distinct, at = np.unique(terms, return_inverse=True)
+            aspects = pa.array(
+                [
+                    THREE_LETTER_CODE_OF.get(aspect_of.get(codes.terms.values[t], ""), "")
+                    for t in distinct.tolist()
+                ],
+                pa.string(),
+            ).take(pa.array(np.asarray(at).reshape(-1)))
+            n = stop - start
+            yield pa.table(
+                {
+                    "window": pa.repeat(pa.scalar(self.window, pa.string()), n),
+                    "accession": codes.proteins.strings(self.proteins[start:stop]),
+                    "aspect": aspects,
+                    "term": codes.terms.strings(terms),
+                    "score": pa.array(self.scores[start:stop], pa.float64()),
+                    "fold": pa.array(folds[self.proteins[start:stop]].astype(np.int16), pa.int16()),
+                    "source": pa.repeat(pa.scalar(self.source, pa.string()), n),
+                },
+                schema=OUT_OF_FOLD_SCHEMA,
+            )
+
+
+def protein_spans(proteins: np.ndarray, rows: int) -> Iterator[tuple[int, int]]:
+    """Consecutive ``[start, stop)`` spans of whole proteins of about ``rows`` rows each.
+
+    ``proteins`` holds each protein's rows together (rows in protein order).
+    """
+    n = int(proteins.shape[0])
+    if n == 0:
+        return
+    changes = np.flatnonzero(proteins[1:] != proteins[:-1]) + 1
+    bounds = np.concatenate((changes, [n]))
+    start = 0
+    while start < n:
+        at = int(np.searchsorted(bounds, start + rows, side="left"))
+        stop = int(bounds[min(at, bounds.size - 1)])
+        if stop <= start:
+            stop = int(bounds[np.searchsorted(bounds, start, side="right")])
+        yield start, stop
+        start = stop
+
+
+def restored_piece(
+    fit: FitWindow,
+    source: str,
+    codes: FitCodes,
+    rows: tuple[np.ndarray, np.ndarray, np.ndarray],
+) -> ArtifactPiece:
+    """A window's out-of-fold scores restored under its ancestry, batch by batch.
+
+    ``rows`` are the window's scoring rows' protein and term codes, in protein order,
+    and their out-of-fold scores. The restoration of each batch of whole proteins is
+    the window's restoration of those proteins (:func:`~protea.core.hierarchy_restoration.restore`).
+    """
+    proteins, terms, scores = rows
+    parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for start, stop in protein_spans(proteins, ROWS_PER_BATCH):
+        table = pa.table(
+            {
+                "protein_accession": codes.proteins.strings(proteins[start:stop]),
+                "go_id": codes.terms.strings(terms[start:stop]),
+                "score": pa.array(np.asarray(scores[start:stop], dtype=np.float64), pa.float64()),
+            }
+        )
+        out = restore(table, fit.side.ancestry)
+        parts.append(
+            (
+                codes.proteins.codes(out["protein_accession"]),
+                codes.terms.codes(out["go_id"]),
+                np.asarray(out["score"].to_numpy(zero_copy_only=False), dtype=np.float64),
+            )
+        )
+    joined = [np.concatenate([p[i] for p in parts]) if parts else np.zeros(0) for i in range(3)]
+    return ArtifactPiece(
+        window=str(fit.window.id),
+        source=source,
+        fit=fit,
+        proteins=joined[0].astype(np.int32),
+        terms=joined[1].astype(np.int32),
+        scores=joined[2].astype(np.float64),
     )
-
-
-def artifact_scores(table: pa.Table, window: str) -> pa.Table:
-    """One window's rows of a lower level's out-of-fold artifact, as a table of scores."""
-    mine = table.filter(pc.equal(table["window"], window))
-    return pa.table(
-        {
-            "protein_accession": mine["accession"],
-            "go_id": mine["term"],
-            "score": mine["score"],
-        }
-    )
-
-
-def lower_level_rows(artifact: pa.Table, label: str, window: str, fit: FitWindow) -> RestoredRows:
-    """A source read through a lower level's out-of-fold artifact on one window."""
-    return restored(artifact_scores(rows_of(artifact, label), window), fit.side)
 
 
 def artifact_rows(fit: FitWindow, label: str, scores: pa.Table, folds: FoldAssignment) -> pa.Table:
@@ -206,17 +496,6 @@ def artifact_rows(fit: FitWindow, label: str, scores: pa.Table, folds: FoldAssig
     )
 
 
-def covered_pairs(sources: Sequence[SourceSlices], window: str) -> set[tuple[str, str]]:
-    """The (protein, aspect) pairs of a window some source proposes for."""
-    return {
-        (p, a)
-        for source in sources
-        for s in source.slices
-        if s.window == window
-        for p, a in zip(s.proteins, s.aspects, strict=True)
-    }
-
-
 def window_record(fit: FitWindow, covered: set[tuple[str, str]]) -> dict[str, Any]:
     """A fitting window's record: its pairs, the recall gap, the t0 categories' disagreement."""
     pairs = [(p, a, c) for (p, a), c in sorted(fit.benchmark.items())]
@@ -228,35 +507,22 @@ def window_record(fit: FitWindow, covered: set[tuple[str, str]]) -> dict[str, An
     }
 
 
-def coverage_record(source: SourceSlices) -> dict[str, Any]:
-    """Per window, the share of a source's fitting rows in each channel, route and band."""
-    out: dict[str, Any] = {}
-    for s in source.slices:
-        keys = [k for k, f in zip(s.keys, s.fitting, strict=True) if f]
-        total = max(len(keys), 1)
-        out[s.window] = {
-            part: {
-                value: sum(1 for k in keys if getattr(k, part) == value) / total
-                for value in sorted({getattr(k, part) for k in keys})
-            }
-            for part in ("channel", "route", "band")
-        }
-        out[s.window]["fitting_rows"] = len(keys)
-        out[s.window]["cells"] = sorted({cell_of(k.category, k.aspect) for k in keys})
-    return out
-
-
 __all__ = [
+    "ASPECT_CODES",
     "THREE_LETTER_CODE_OF",
-    "SourceSlices",
-    "WindowSlice",
+    "ArtifactPiece",
+    "FitCodes",
+    "ScoringColumns",
+    "SourceColumns",
+    "SourceRows",
+    "StratumKeys",
+    "WindowLookups",
+    "WindowSpan",
     "artifact_rows",
-    "artifact_scores",
-    "attributes_of",
-    "benchmark_rows",
     "coverage_record",
-    "covered_pairs",
-    "lower_level_rows",
-    "scoring_slice",
+    "protein_spans",
+    "restored_piece",
+    "row_targets",
+    "scoring_columns",
     "window_record",
 ]

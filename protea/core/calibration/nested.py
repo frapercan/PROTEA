@@ -360,7 +360,9 @@ def nested_cross_validated[Model, Choice](
     (:class:`EmptyFoldModel`).
     """
     layout = FoldLayout(count)
-    folds = np.asarray(folds, dtype=np.int64)
+    folds = np.asarray(folds)
+    if not np.issubdtype(folds.dtype, np.integer):
+        folds = folds.astype(np.int64)
     fits: list[FoldFit[Model]] = []
     for outer in layout.all:
         training = layout.outer_training(outer)

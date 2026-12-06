@@ -1157,6 +1157,70 @@ def test_the_calibration_identity_is_picked_once_on_the_maximums_image(
         pick({"local": maxima["local"], "again": maxima["local"]})
 
 
+@pytest.mark.integration
+def test_a_fit_read_in_batches_of_a_few_rows_is_the_fit_read_whole(
+    pg: Session, world: CalibrationWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fit reads each source window by window in batches of whole proteins, restores and
+    evaluates each window's out-of-fold scores batch by batch, and writes its artifact in
+    order: a batch boundary between every two proteins changes no number of the regime
+    calibration (every key, so the homology's routes and bands are read batch by batch)
+    or of the maximum over it, and no byte of either out-of-fold artifact."""
+    from protea.core.operations import _calibration_fit as fit_rows
+    from protea.core.operations import _calibration_rows as rows
+
+    raw = {
+        "homology-truth": _on_every_window(world, lambda w: _homology(pg, w)),
+        "term-frequency": _on_every_window(world, lambda w: _term_frequency(pg, w)),
+    }
+    both = ("homology-truth", "term-frequency")
+
+    def stack(name: str) -> tuple[records.Registered, records.Registered]:
+        sources = [
+            {
+                "label": "homology-truth",
+                "kind": "homology_vote",
+                "channel": "truth",
+                "fit_inputs": {"prediction_sets": _fitting(world, raw["homology-truth"])},
+            },
+            {
+                "label": "term-frequency",
+                "kind": "prior",
+                "channel": "truth",
+                "fit_inputs": {"prediction_sets": _fitting(world, raw["term-frequency"])},
+            },
+        ]
+        every_key = ["cell", "source", "channel", "route", "identity_band"]
+        regime = _fit(pg, world, sources, every_key, f"toy-regime-{name}")["weights_id"]
+        maximum = _maximum_of_calibrations(
+            pg, world, dict.fromkeys(both, regime), f"toy-maximum-{name}"
+        )
+        return tuple(  # type: ignore[return-value]
+            records.read_fit(pg, world.store, weights, kinds)
+            for weights, kinds in (
+                (regime, ("regime_calibration",)),
+                (maximum, ("calibrated_maximum",)),
+            )
+        )
+
+    whole = stack("whole")
+    monkeypatch.setattr(rows, "ROWS_PER_BATCH", 2)
+    monkeypatch.setattr(rows, "FIRST_BATCH_TARGETS", 1)
+    monkeypatch.setattr(fit_rows, "ROWS_PER_BATCH", 2)
+    batched = stack("batched")
+    for before, after in zip(whole, batched, strict=True):
+        for part in ("sources", "windows", "declared_thresholds", "record"):
+            assert after.document.get(part) == before.document.get(part), part
+        assert (
+            after.document["out_of_fold_artifact"]["sha256"]
+            == (before.document["out_of_fold_artifact"]["sha256"])
+        )
+    entry = whole[0].document["sources"]["homology-truth"]
+    assert {row["stratum"] for row in entry["record"]["before"]} == {
+        "NK:BPO|homology-truth|truth|experimental|60-90"
+    }
+
+
 def _homology_source(world: CalibrationWorld, sets: dict[str, str]) -> dict[str, Any]:
     return {
         "label": "homology-truth",
