@@ -190,10 +190,18 @@ Consequences
   weights' simplex, read by F on the three fitting windows from cached component
   similarities (the pull request's plan). The pick writes its record to the store, and
   its fused configuration declares it.
-- The author accepts the names this record adds before the merge (ADR-D67, decision 16):
-  the backend tag ``fused-exact-cosine``, the declaration's keys (``components``,
-  ``weights_pick``, ``kind``, ``weight``, ``embedding_config_id``, ``alphabet``,
-  ``word_length``, ``standard_deviation_offset``, ``record_sha256``,
+- The names this record adds were accepted by the author on 2026-12-06 and are recorded
+  by the semantic model from its version 0.2.19 (ADR-D67, decision 16), on the card
+  ``weighted_cosine_fusion``, whose review note asks whether the fused exact cosine
+  takes a card of its own: the backend tag ``fused-exact-cosine``, the declaration's
+  keys (``components``, ``weights_pick``, ``kind``, ``weight``, ``embedding_config_id``,
+  ``alphabet``, ``word_length``, ``standard_deviation_offset``, ``record_sha256``,
   ``last_release_read``), the kinds (``dense``, ``stored-sparse``,
-  ``standardised-residue-words``), the store folder ``fused-exact-cosine/``, the receipt
-  key ``fused_exact_cosine`` and its keys, and the two batch events with their fields.
+  ``standardised-residue-words``), the store folders ``fused-exact-cosine/`` and
+  ``fused-exact-cosine-weight-pick/``, the receipt key ``fused_exact_cosine`` and its
+  keys, the two batch events with their fields, the tuning fields
+  ``operation.batch_worker_memory_gigabytes`` and ``operation.exact_pool_memory_share``,
+  the code names, and the command line's three flags (``--component``,
+  ``--pick-record-sha256``, ``--last-release-read``), accepted the same day after the
+  list. The fused exact cosine adds no operation and no table, so it declares no
+  concept.
