@@ -117,9 +117,11 @@ def _scenario(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> s
     return str(eset.id)
 
 
-def _run(pg: Session, eset_id: str) -> dict:
+def _run(pg: Session, eset_id: str, seen: list | None = None) -> dict:
+    """The count map run on the window; the events it emits go to ``seen`` when given."""
     payload = {"evaluation_set_id": eset_id, "lexicon_bank_id": str(uuid.uuid4()), "top": 5}
-    result = op.RunCountMapOperation().execute(pg, payload, emit=lambda *a, **k: None)
+    events = seen if seen is not None else []
+    result = op.RunCountMapOperation().execute(pg, payload, emit=lambda *e: events.append(e))
     pg.commit()
     return result.result
 
@@ -174,6 +176,10 @@ def test_a_run_writes_its_method_weights_predictions_and_witnesses(
 def test_the_same_method_over_the_same_window_is_a_no_op(
     pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     eset_id = _scenario(pg, tmp_path, monkeypatch)
     first = _run(pg, eset_id)
     again = _run(pg, eset_id)
@@ -224,11 +230,13 @@ def test_under_other_code_the_same_method_writes_again_on_the_map_registered(
         ).scalar_one()
         == 1
     )
-    assert _run(pg, eset_id) == {
+    seen: list = []
+    same = {
         "prediction_set_id": again["prediction_set_id"],
         "same_revision": {"code_revision": "b" * 40, "dependency_revisions": libraries},
-        "skipped": True,
     }
+    assert _run(pg, eset_id, seen) == {**same, "skipped": True}
+    assert seen[-1] == ("run_count_map.already_read", None, same, "info")
 
 
 def _query_set(session: Session, kind: str, window: uuid.UUID, accessions: list[str]) -> uuid.UUID:

@@ -201,8 +201,8 @@ class ApplyCoverageGuaranteeOperation:
         store = records.calibration_store()
         with tempfile.TemporaryDirectory(prefix="protea_guarantee_") as tmp:
             side, declared = apply_side(session, p.evaluation_set_id, Path(tmp))
-            result = self._apply(session, p, (side, declared, store), payload)
-        emit("apply_coverage_guarantee.done", None, result, "info")
+            result, said = self._apply(session, p, (side, declared, store), payload)
+        emit("apply_coverage_guarantee.done", said, result, "info")
         return OperationResult(result=result)
 
     @staticmethod
@@ -227,7 +227,9 @@ class ApplyCoverageGuaranteeOperation:
         p: ApplyCoverageGuaranteePayload,
         opened: tuple[WindowSide, Any, Any],
         payload: dict[str, Any],
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], str | None]:
+        """The completed set's result, the one the running code wrote or a new one, and the
+        message of the event that reports it."""
         side, declared, store = opened
         registered = records.read_fit(session, store, p.declared_threshold_id, FINAL_KINDS)
         spec = guarantee_spec(registered.weights, registered.document)
@@ -236,9 +238,9 @@ class ApplyCoverageGuaranteeOperation:
             "prediction_set": p.prediction_set_id,
             "reserve_prediction_set": p.reserve_prediction_set_id,
         }
-        reuse = records.already_applied(session, method, str(side.window.id), inputs)
+        reuse = records.already_applied(session, method, str(side.window.id), declared, inputs)
         if reuse.reused is not None:
-            return reuse.reuse_result()
+            return reuse.reuse_result(), None
         rows = self._inputs(session, p, side)
         thresholds = load_declared_threshold_for(
             session,
@@ -263,12 +265,13 @@ class ApplyCoverageGuaranteeOperation:
         pset = records.write_applied(
             session, method, side, declared, applied, job_id_from_payload(payload)
         )
-        return {
+        result = {
             "prediction_set_id": str(pset.id),
             "method_id": str(method.id),
             **applied.meta["written_counts"],
             **reuse.rerun_record(),
         }
+        return result, reuse.rerun_message()
 
 
 __all__ = [

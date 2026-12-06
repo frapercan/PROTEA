@@ -370,12 +370,12 @@ class RunTermFrequencyOperation:
         p = RunTermFrequencyPayload.model_validate(contract_payload(payload))
         eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, TermFrequencyRefused)
         method = ensure_method(session, method_spec(photo, p))
-        reuse = decide_reuse_on_window(session, method.id, eset.id)
+        targets, declared = window_targets(session, eset)
+        reuse = decide_reuse_on_window(session, method.id, eset.id, declared)
         if reuse.reused is not None:
             emit("run_term_frequency.already_read", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
         counted = count_terms(session, eset, photo, p)
-        targets, declared = window_targets(session, eset)
         emit(
             "run_term_frequency.inputs",
             None,
@@ -443,7 +443,7 @@ class RunTermFrequencyOperation:
             "evidence_artifact": evidence,
             **reuse.rerun_record(),
         }
-        emit("run_term_frequency.done", f"{written} rows", result, "info")
+        emit("run_term_frequency.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

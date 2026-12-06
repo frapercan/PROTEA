@@ -202,14 +202,20 @@ def _load(pg: Session, head: Path, digest: str | None = None) -> dict[str, Any]:
     return result.result
 
 
-def _apply(pg: Session, world: HeadWorld, weights: str, **changes: Any) -> dict[str, Any]:
+def _apply(
+    pg: Session,
+    world: HeadWorld,
+    weights: str,
+    emit: Callable[..., None] = _quiet,
+    **changes: Any,
+) -> dict[str, Any]:
     payload = {
         "model_weights_id": weights,
         "evaluation_set_id": str(world.window.id),
         "embedding_config_id": str(world.config.id),
         **changes,
     }
-    result = apply.ApplySupervisedHeadOperation().execute(pg, payload, emit=_quiet)
+    result = apply.ApplySupervisedHeadOperation().execute(pg, payload, emit=emit)
     pg.commit()
     return result.result
 
@@ -416,6 +422,10 @@ def test_a_bank_named_among_several_is_the_one_read(pg: Session, world: HeadWorl
 def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
     kind: str, pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     _, head = _fitted(pg, world, tmp_path, kind)
     loaded = _load(pg, head)
     assert loaded["skipped"] is False and loaded["name"] == f"{d.METHOD_CODE[kind]}-211"
@@ -453,11 +463,14 @@ def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
         apply.HEAD_ROLE: [f"model_weights:{row.id}"],
         apply.BANK_ROLE: [f"embedding_bank:{world.bank.id}"],
     }
-    assert _apply(pg, world, loaded["model_weights_id"]) == {
+    seen: list[tuple[Any, ...]] = []
+    again = _apply(pg, world, loaded["model_weights_id"], emit=lambda *event: seen.append(event))
+    same = {
         "prediction_set_id": applied["prediction_set_id"],
         "same_revision": method_write.running_revisions(),
-        "skipped": True,
     }
+    assert again == {**same, "skipped": True}
+    assert seen == [("apply_supervised_head.already_applied", None, same, "info")]
     # Under another revision of the code the head scores the targets again, the same rows,
     # and the new set names the one it did not reuse.
     earlier = method_write.running_revisions()["code_revision"]

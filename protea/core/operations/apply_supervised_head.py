@@ -89,6 +89,7 @@ from protea.core.count_map.reading import GRID_FLOOR
 from protea.core.heads import definitions
 from protea.core.heads.apply import Head, floor_rows
 from protea.core.method_write import (
+    DeclaredTargets,
     ReuseDecision,
     SetContext,
     artifact_store,
@@ -220,10 +221,13 @@ def evidence_table(models: dict[str, str]) -> pa.Table:
     )
 
 
-def applied_set(session: Session, method: Method, eset: Any) -> ReuseDecision:
-    """What this head's method already wrote on the window, as a reuse: a stored set is
-    handed back only when the running code wrote it (:func:`decide_reuse_on_window`)."""
-    return decide_reuse_on_window(session, method.id, eset.id)
+def applied_set(
+    session: Session, method: Method, eset: Any, declared: DeclaredTargets
+) -> ReuseDecision:
+    """What this head's method already wrote on the window's declared targets, as a reuse: a
+    stored set is handed back only when the running code wrote it
+    (:func:`decide_reuse_on_window`)."""
+    return decide_reuse_on_window(session, method.id, eset.id, declared)
 
 
 def set_context(
@@ -314,7 +318,7 @@ class ApplySupervisedHeadOperation:
         refuse_another_space(row, p)
         declared = declared_window_targets(session, eset, SupervisedHeadRefused)
         method = head_method(session, method_spec(row, photo))
-        reuse = applied_set(session, method, eset)
+        reuse = applied_set(session, method, eset, declared)
         if reuse.reused is not None:
             emit("apply_supervised_head.already_applied", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
@@ -356,7 +360,7 @@ class ApplySupervisedHeadOperation:
             "evidence_artifact": evidence,
             **reuse.rerun_record(),
         }
-        emit("apply_supervised_head.done", f"{written} rows", result, "info")
+        emit("apply_supervised_head.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

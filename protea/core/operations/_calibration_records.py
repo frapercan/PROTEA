@@ -410,9 +410,14 @@ def input_record(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def already_applied(
-    session: Session, method: Method, window_id: str, inputs: Mapping[str, str]
+    session: Session,
+    method: Method,
+    window_id: str,
+    declared: DeclaredTargets,
+    inputs: Mapping[str, str],
 ) -> ReuseDecision:
-    """What this method already wrote on this window from these inputs, as a reuse.
+    """What this method already wrote on this window's declared targets from these inputs,
+    as a reuse.
 
     A stored set is handed back only when the running code wrote it; a set another
     code wrote is named in the decision, and the apply writes a new one
@@ -422,6 +427,7 @@ def already_applied(
         session,
         method.id,
         window_id,
+        declared,
         lambda pset: dict((pset.meta or {}).get("input_sets") or {}) == dict(inputs),
     )
 

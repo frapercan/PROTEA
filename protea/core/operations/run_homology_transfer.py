@@ -71,7 +71,8 @@ are compact and their term ids checked; the evidence of every row (the best vote
 identity, alignment and bit score, the vote's numerator and denominator, the voters
 and the target's total weight) is the set's ``evidence_artifact``, and what was read,
 voted and left out its ``written_counts``. The same method over the same window, donors
-and exclusion again is a no-op.
+and exclusion again hands back the set the running code wrote, and writes again under
+other code (``sets_not_reused``).
 
 .. rubric:: Payload fields
 
@@ -129,6 +130,7 @@ from protea.core.homology.transfer import (
     score_all,
 )
 from protea.core.method_write import (
+    DeclaredTargets,
     ReuseDecision,
     SetContext,
     artifact_store,
@@ -378,11 +380,11 @@ class RunHomologyTransferOperation:
         p = RunHomologyTransferPayload.model_validate(contract_payload(payload))
         src = resolve(session, p)
         method = ensure_method(session, method_spec(src, p))
-        reuse = self._already_written(session, method.id, src.eset, p)
+        targets, declared = window_targets(session, src.eset)
+        reuse = self._already_written(session, method.id, src.eset, declared, p)
         if reuse.reused is not None:
             emit("run_homology_transfer.already_read", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
-        targets, declared = window_targets(session, src.eset)
         data = gather(session, src, p, targets)
         emit(
             "run_homology_transfer.inputs",
@@ -400,15 +402,20 @@ class RunHomologyTransferOperation:
 
     @staticmethod
     def _already_written(
-        session: Session, method_id: uuid.UUID, eset: EvaluationSet, p: RunHomologyTransferPayload
+        session: Session,
+        method_id: uuid.UUID,
+        eset: EvaluationSet,
+        declared: DeclaredTargets | None,
+        p: RunHomologyTransferPayload,
     ) -> ReuseDecision:
-        """What this method already wrote on this window with these donors, as a reuse: a
-        stored set is handed back only when the running code wrote it."""
+        """What this method already wrote on this window's targets with these donors, as a
+        reuse: a stored set is handed back only when the running code wrote it."""
         mine = receipt(p)
         return decide_reuse_on_window(
             session,
             method_id,
             eset.id,
+            declared,
             lambda pset: all((pset.meta or {}).get(key) == value for key, value in mine.items()),
         )
 
@@ -469,7 +476,7 @@ class RunHomologyTransferOperation:
             "written_counts": counts,
             **reuse.rerun_record(),
         }
-        emit("run_homology_transfer.done", f"{written} rows", result, "info")
+        emit("run_homology_transfer.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

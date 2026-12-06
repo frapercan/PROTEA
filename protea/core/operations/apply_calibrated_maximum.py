@@ -140,7 +140,7 @@ class ApplyCalibratedMaximumOperation:
                     f"and the apply names {sorted(p.inputs)}"
                 )
             window = str(ctx.side.window.id)
-            reuse = records.already_applied(session, ctx.method, window, p.inputs)
+            reuse = records.already_applied(session, ctx.method, window, ctx.declared, p.inputs)
             if reuse.reused is not None:
                 return OperationResult(result=reuse.reuse_result())
             found, rows, dropped = combined_rows(session, ctx, p.inputs)
@@ -175,7 +175,7 @@ class ApplyCalibratedMaximumOperation:
             **counts,
             **reuse.rerun_record(),
         }
-        emit("apply_calibrated_maximum.done", None, result, "info")
+        emit("apply_calibrated_maximum.done", reuse.rerun_message(), result, "info")
         return OperationResult(result=result)
 
 

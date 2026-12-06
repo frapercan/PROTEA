@@ -332,10 +332,11 @@ the first element of the evaluator's grid, with no top-N cap. A target without a
 gets no rows and is counted. The method is the head's code at the cut, its instance the
 cut, pinning the head's weights (``supervised-head``) and the bank its vectors come from
 (``embedding-bank``); the set's evidence artifact names the model that scored each
-target. The same head on the same window again hands back the set the running code wrote
-(the same ``code_revision`` and ``dependency_revisions``, ``same_revision`` in the result);
-under other code it is applied again, and the job result names the set it did not reuse
-(``sets_not_reused``).
+target. The same head on the same window's declared targets again hands back the set the
+running code wrote (the same ``code_revision`` and ``dependency_revisions``,
+``same_revision`` in the result); under other code, or code that names no revision
+(``unknown``, a tree with uncommitted changes), it is applied again, and the job result
+names the sets it did not reuse (``sets_not_reused``).
 
 Through the method runtime image
 --------------------------------

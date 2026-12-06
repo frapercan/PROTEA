@@ -475,7 +475,7 @@ class RunCountMapOperation:
         name = f"{map_code(src, p)}-{src.photo.cut_release}"
         weights = register_map(session, store, src, results, name)
         method = ensure_method(session, method_spec(src, weights, p))
-        reuse = decide_reuse_on_window(session, method.id, src.eset.id)
+        reuse = decide_reuse_on_window(session, method.id, src.eset.id, data.declared)
         if reuse.reused is not None:
             emit("run_count_map.already_read", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
@@ -528,7 +528,7 @@ class RunCountMapOperation:
             "explanations": explained,
             **reuse.rerun_record(),
         }
-        emit("run_count_map.done", f"{written} rows", result, "info")
+        emit("run_count_map.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

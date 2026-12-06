@@ -137,8 +137,11 @@ def test_every_variant_has_a_code_that_fits_a_short_name(
 
 @pytest.mark.integration
 def test_the_top_hit_reads_the_local_identity_with_the_twin_at_one(
-    pg: Session, world: World
+    pg: Session, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
     result = _run(pg, world, rule="top_hit_identity", identity="local", donor_policy=TRUTH)
     scores = _scores(pg, result["prediction_set_id"], world)
     assert scores["T1"] == pytest.approx(

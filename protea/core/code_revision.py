@@ -183,8 +183,8 @@ def revisions_conflict(recorded: str | None, running: str | None) -> bool:
 _SIBLING_PREFIX = "protea-"
 
 
-def dependency_revisions() -> dict[str, str]:
-    """The resolved commit of each sibling package that is installed from git.
+def _read_dependency_revisions() -> dict[str, str]:
+    """The resolved commit of each sibling package installed from git, as the installer says now.
 
     A sibling installed from anything else (a path, a release) has no commit to
     report and is left out rather than given a placeholder, because a
@@ -213,6 +213,23 @@ def _commit_of(dist: metadata.Distribution) -> str | None:
         return (json.loads(raw).get("vcs_info") or {}).get("commit_id")
     except (ValueError, AttributeError):
         return None
+
+
+#: Stamped once, at import, for the reason the repository's revision is
+#: (:data:`_REVISION_AT_IMPORT`): the siblings this process imported. A sibling
+#: reinstalled under a running worker changes what the installer's records say,
+#: not the code the worker loaded, and a set records the code that wrote it.
+_DEPENDENCIES_AT_IMPORT: dict[str, str] = _read_dependency_revisions()
+
+
+def dependency_revisions() -> dict[str, str]:
+    """The resolved commit of each sibling package this process loaded, stamped at import.
+
+    Only siblings installed from git, with the commit their installer recorded
+    (:func:`_read_dependency_revisions`). A copy: a caller that edits it changes
+    nothing another caller reads.
+    """
+    return dict(_DEPENDENCIES_AT_IMPORT)
 
 
 def dependency_conflicts(

@@ -120,6 +120,7 @@ from protea.core.method_write import (
     copy_explanations,
     copy_predictions,
     decide_reuse_on_window,
+    declared_targets,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -501,7 +502,8 @@ class RunOwnAnnotationsOperation:
         p = RunOwnAnnotationsPayload.model_validate(contract_payload(payload))
         eset, photo = resolve(session, p.evaluation_set_id)
         method = ensure_method(session, method_spec(photo, eset.truth_profile, p.evidence_channels))
-        reuse = decide_reuse_on_window(session, method.id, eset.id)
+        # The declared target set alone: the truth's targets are read with the rows (read_own).
+        reuse = decide_reuse_on_window(session, method.id, eset.id, declared_targets(session, eset))
         if reuse.reused is not None:
             emit("run_own_annotations.already_read", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
@@ -559,7 +561,7 @@ class RunOwnAnnotationsOperation:
             "evidence_artifact": evidence,
             **reuse.rerun_record(),
         }
-        emit("run_own_annotations.done", f"{written} rows", result, "info")
+        emit("run_own_annotations.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

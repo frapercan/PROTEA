@@ -24,7 +24,6 @@ from protea.core import evaluation, method_write
 from protea.core._binding_rule import DESCENDANTS_STEP
 from protea.core._evaluation_graph import _load_parents_by_go_id
 from protea.core._own_graph_frame_data import EndOntology
-from protea.core.code_revision import code_revision
 from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.marks import MARK_RELEASE
 from protea.core.method_seal import method_identity
@@ -185,6 +184,9 @@ def test_a_run_writes_its_method_rows_and_explanations_once(
 ) -> None:
     # Whatever this environment installed its siblings from, the set records them.
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
     monkeypatch.setattr(op, "artifact_store", lambda: LocalFsArtifactStore(tmp_path / "store"))
     eset = _window_with_rows(pg)
     photo = SimpleNamespace(
@@ -210,7 +212,7 @@ def test_a_run_writes_its_method_rows_and_explanations_once(
     assert pset.meta["evaluation_set_id"] == str(eset.id)
     # It was asked about the window's targets, with or without a term, and says so.
     assert pset.meta["query_population"] == population_of(["P1", "P2"])
-    assert pset.meta["code_revision"] == code_revision()
+    assert pset.meta["code_revision"] == pset.producer_git_sha == "a" * 40
     # The channel record of its rows is its evidence, by sha256.
     assert pset.meta["evidence_artifact"]["rows"] == 2
     # And the seal can read it whole: nothing unclassified, nothing unrecorded.
