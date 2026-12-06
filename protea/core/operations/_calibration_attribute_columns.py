@@ -278,7 +278,10 @@ class WindowAttributes:
         n = batch[0].shape[0]
         routes = np.full(n, self.undeclared[0], dtype=np.int32)
         bands = np.full(n, self.undeclared[1], dtype=np.int32)
-        if not self.read or n == 0:
+        if not self.read:
+            return routes, bands
+        self._read_window()
+        if n == 0:
             return routes, bands
         if self.kind in ("homology_vote", "nearest_neighbour"):
             read_routes, read_bands = self._donor_columns(batch)
@@ -292,10 +295,25 @@ class WindowAttributes:
 
     def finish(self) -> None:
         """Refuse what the window's rows lacked, as one read of the window does."""
+        if self.read:
+            self._read_window()
         if self._missing_donors:
             raise _refused_donors(self.row, self._missing_donors)
         if self._missing_placement:
             raise _refused_placement(self.reader.side.window.id, sorted(self._missing_placement))
+
+    def _read_window(self) -> None:
+        """What one read of the window reads whatever rows it holds, so that it refuses the same.
+
+        A homology vote's evidence artifact (refused when the set records none) and, for
+        a source without donors, the window's placements (refused for a window never
+        placed): one read of the window reads them even when it holds no row.
+        """
+        if self.kind == "homology_vote":
+            if self._evidence is None:
+                self._evidence = homology_evidence(self.reader, self.row, self.proteins, self.terms)
+        elif self.kind != "nearest_neighbour":
+            self.reader.placement()
 
     def _per_protein(self, proteins: np.ndarray, values: dict[int, int]) -> np.ndarray:
         distinct, inverse = np.unique(proteins, return_inverse=True)
@@ -326,9 +344,7 @@ class WindowAttributes:
         proteins, terms, _ = batch
         n = proteins.shape[0]
         record = np.full(n, -1, dtype=np.int64)
-        if self.kind == "homology_vote":
-            if self._evidence is None:
-                self._evidence = homology_evidence(self.reader, self.row, self.proteins, self.terms)
+        if self._evidence is not None:
             evidence = self._evidence
             record = _lookup(evidence.keys, evidence.rows, _pair_keys(proteins, terms))
             donor = np.where(record >= 0, evidence.donors[np.maximum(record, 0)], -1)

@@ -39,9 +39,15 @@ from protea.core.operating_point.grid import (
     write_prediction_batches,
     write_prediction_file,
 )
+from protea.core.operations._calibration_attribute_columns import (
+    AttributeWords,
+    WindowAttributes,
+)
 from protea.core.operations._calibration_fit import protein_spans
+from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_records import OutOfFoldRows
 from protea.core.operations._calibration_rows import Vocabulary
+from protea.core.window_placement import WindowNotPlacedError
 
 
 def _artifact_tables(seed: int, sources: int = 2, windows: int = 3) -> list[pa.Table]:
@@ -130,6 +136,97 @@ class TestALowerLevelIsReadOneSourceAndWindowAtATime:
         with pytest.raises(ValueError) as now:
             OutOfFoldRows(blob).refuse_unless_held("absent")
         assert str(now.value) == str(before.value)
+
+    def test_its_sources_are_read_one_row_group_at_a_time(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tables = _artifact_tables(seed=6, sources=5, windows=2)
+        reference = io.BytesIO()
+        whole = pa.concat_tables(_in_artifact_order(tables)).combine_chunks()
+        pq.write_table(whole, reference, compression="zstd", row_group_size=97)
+        blob = reference.getvalue()
+        groups = pq.ParquetFile(io.BytesIO(blob)).metadata.num_row_groups
+        held = sorted(set(whole["source"].to_pylist()))
+        # a row group holding three sources: one of them is in no row group's statistics
+        assert any(
+            len(set(whole["source"][g * 97 : (g + 1) * 97].to_pylist())) >= 3 for g in range(groups)
+        )
+        read: list[int] = []
+        read_row_group = pq.ParquetFile.read_row_group
+
+        def one_group(self: pq.ParquetFile, group: int, columns: list[str]) -> pa.Table:
+            assert columns == ["source"]
+            read.append(group)
+            return read_row_group(self, group, columns=columns)
+
+        def no_whole_read(*args: object, **kwargs: object) -> pa.Table:
+            raise AssertionError("the whole artifact was read")
+
+        monkeypatch.setattr(pq.ParquetFile, "read_row_group", one_group)
+        monkeypatch.setattr(pq, "read_table", no_whole_read)
+        assert OutOfFoldRows(blob).sources() == held
+        assert read == list(range(groups))
+        OutOfFoldRows(blob).refuse_unless_held(held[2])
+        with pytest.raises(ValueError, match="holds no source 'absent'"):
+            OutOfFoldRows(blob).refuse_unless_held("absent")
+
+    def test_an_empty_artifact_holds_no_source(self) -> None:
+        assert OutOfFoldRows(artifact_bytes([])).sources() == []
+
+
+class TestAWindowWithoutRowsRefusesAsOneReadOfItDoes:
+    """What one read of a window refuses whatever rows it holds is refused with no row too.
+
+    The reads the fit made before reading in batches read the window once, rows or not:
+    a homology vote's evidence artifact, a source's placements. A window none of whose
+    batches holds a row (or that has no batch) must refuse the same.
+    """
+
+    _EMPTY = (np.zeros(0, np.int32), np.zeros(0, np.int32), np.zeros(0, np.float64))
+
+    @staticmethod
+    def _attributes(kind: str, row: dict | None, strata: list[str], reader: object) -> object:
+        return WindowAttributes(
+            reader,  # type: ignore[arg-type]
+            (kind, row, strata),
+            (Vocabulary(), Vocabulary()),
+            AttributeWords(),
+        )
+
+    @pytest.mark.parametrize("batches", [0, 1, 2])
+    @pytest.mark.parametrize("strata", [["route"], ["identity_band"]])
+    def test_a_homology_vote_without_its_evidence_artifact_is_refused(
+        self, batches: int, strata: list[str]
+    ) -> None:
+        reader = SimpleNamespace(side=SimpleNamespace(window=SimpleNamespace(id="w-0")))
+        attributes = self._attributes("homology_vote", {"id": "set-1", "meta": {}}, strata, reader)
+        with pytest.raises(CalibrationRefused, match="records no evidence artifact"):
+            for _ in range(batches):
+                attributes.columns(self._EMPTY)  # type: ignore[attr-defined]
+            attributes.finish()  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize("batches", [0, 1])
+    @pytest.mark.parametrize("kind", ["own_annotations", "term_frequency"])
+    def test_a_window_never_placed_is_refused_for_a_source_without_donors(
+        self, batches: int, kind: str
+    ) -> None:
+        def placement() -> dict:
+            raise WindowNotPlacedError("window w-0 has not been placed")
+
+        reader = SimpleNamespace(placement=placement)
+        attributes = self._attributes(kind, None, ["route"], reader)
+        with pytest.raises(WindowNotPlacedError):
+            for _ in range(batches):
+                attributes.columns(self._EMPTY)  # type: ignore[attr-defined]
+            attributes.finish()  # type: ignore[attr-defined]
+
+    def test_a_source_declaring_neither_key_reads_nothing(self) -> None:
+        attributes = self._attributes(
+            "homology_vote", {"id": "set-1", "meta": {}}, ["cell"], SimpleNamespace()
+        )
+        routes, bands = attributes.columns(self._EMPTY)  # type: ignore[attr-defined]
+        attributes.finish()  # type: ignore[attr-defined]
+        assert routes.size == bands.size == 0
 
 
 class TestStringsAreCodedOnce:

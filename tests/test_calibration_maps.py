@@ -10,6 +10,8 @@ insertion; one source's nested regime fit, its out-of-fold scores and its record
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -103,6 +105,36 @@ class TestIsotonic:
         assert np.flatnonzero(counted[1] == 0).size > 0
         fitted = fit_isotonic(scores, labels).document()
         assert fitted == fit_isotonic(scores, labels.astype(np.float64)).document()
+
+    @pytest.mark.parametrize("kind", [bool, np.float64, np.int64, "weights"])
+    def test_both_signed_zeros_pool_into_one_score_written_zero(self, kind: object) -> None:
+        rng = np.random.default_rng(3)
+        zeros = rng.choice([0.0, -0.0], 50_000)
+        scores = np.where(rng.random(50_000) < 0.2, zeros, np.round(rng.random(50_000), 3))
+        scores[:7] = [0.0, -0.0, 0.5, -0.0, 0.0, 0.5, 0.25]
+        hits = rng.random(50_000) < 0.4
+        labels = hits * rng.random(50_000) if kind == "weights" else hits.astype(kind)
+        canonical = np.where(scores == 0.0, 0.0, scores)  # every -0.0 made 0.0
+        # the pooling this replaced (np.unique's inverse and weighted counts), on canonical zeros
+        unique, inverse = np.unique(canonical, return_inverse=True)
+        weights = np.asarray(labels, dtype=np.float64)
+        before = (
+            unique,
+            np.bincount(inverse, weights=weights, minlength=unique.size),
+            np.bincount(inverse, minlength=unique.size).astype(np.float64),
+        )
+        pooled = pooled_ties(scores, labels)
+        for mine, theirs in zip(pooled, before, strict=True):
+            assert mine.tobytes() == theirs.tobytes()
+        assert np.flatnonzero(pooled[0] == 0.0).size == 1 and not np.signbit(pooled[0]).any()
+        written = json.dumps(fit_isotonic(scores, labels).document(), sort_keys=True)
+        assert written == json.dumps(fit_isotonic(canonical, labels).document(), sort_keys=True)
+        assert "-0.0" not in written
+
+    def test_a_score_of_minus_zero_alone_is_written_zero(self) -> None:
+        unique, sums, counts = pooled_ties(np.array([-0.0, -0.0, 0.5]), np.array([0, 1, 1]))
+        assert unique.tobytes() == np.array([0.0, 0.5]).tobytes()
+        assert sums.tolist() == [1.0, 1.0] and counts.tolist() == [2.0, 1.0]
 
     def test_labels_other_than_zero_and_one_are_pooled_by_weights(self) -> None:
         unique, sums, counts = pooled_ties(np.array([0.2, 0.2, 0.5]), np.array([0.5, 0.25, 2.0]))

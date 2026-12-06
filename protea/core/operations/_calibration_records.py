@@ -289,9 +289,20 @@ class OutOfFoldRows:
     blob: bytes
 
     def sources(self) -> list[str]:
-        """The source labels the artifact holds."""
-        column = pq.read_table(io.BytesIO(self.blob), columns=["source"])["source"]
-        return sorted(str(v) for v in pc.unique(column).to_pylist())
+        """The source labels the artifact holds, read one row group at a time.
+
+        Only the source column of one row group is read at a time, as a dictionary (each
+        label once, and a small code per row), so the column is never held whole.
+        """
+        parquet = pq.ParquetFile(io.BytesIO(self.blob), read_dictionary=["source"])
+        held: set[str] = set()
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=["source"]).column("source")
+            for chunk in column.chunks:
+                held.update(
+                    str(v) for v in chunk.dictionary.take(pc.unique(chunk.indices)).to_pylist()
+                )
+        return sorted(held)
 
     def rows(self, source: str, window: str) -> pa.Table:
         """The artifact's rows of ``source`` on ``window``, in the artifact's order."""

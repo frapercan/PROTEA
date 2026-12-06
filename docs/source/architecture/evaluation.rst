@@ -878,10 +878,13 @@ evaluator's prediction file written batch by batch, and removed once read), and 
 codes until the out-of-fold artifact is written in its order, row group by row group.
 An isotonic map pools the ties of 0 and 1 labels by counting, on one sorted copy of the
 scores (the label sums are the positive rows' counts, exact in float64), so the largest
-map, the source's on every training row, needs two arrays as long as its rows, not six.
-None of this changes a number: the documents and artifacts are byte-identical to those of
-the row-object code (``tests/test_calibration_operations.py``, a fit read in batches of a
-few rows is the fit read whole). On a fit shaped like stage S6's term-frequency reading
+map, the source's on every training row, needs two arrays as long as its rows, not six;
+-0.0 and 0.0 pool as one score, written 0.0 (the row-object code wrote whichever its sort
+met first, the same number). None of this changes a number: the documents and artifacts
+are byte-identical to those of the row-object code (``tests/test_calibration_operations.py``,
+a fit read in batches of a few rows is the fit read whole; and
+``tests/test_calibration_columns_match_the_row_code.py``, each columnar piece beside the
+row code it replaces on random inputs). On a fit shaped like stage S6's term-frequency reading
 (9,283,424 stored rows) the peak resident memory is 1.61 GB, 116 bytes per stored row
 above the process's baseline; the row-object code needed 7.03 GB.
 

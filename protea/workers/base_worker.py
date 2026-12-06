@@ -20,8 +20,6 @@ from protea.core.retry import RetryPolicy, is_retryable, with_retry
 from protea.core.utils import utcnow
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.queue.publisher import publish_job, publish_operation
-from protea.workers.worker_died import fail_if_its_worker_died
-from protea.workers.worker_process import this_process
 
 logger = logging.getLogger(__name__)
 
@@ -118,16 +116,16 @@ class BaseWorker:
         self._amqp_url = amqp_url
 
     def handle_job(self, job_id: UUID) -> None:
-        """Claim and execute a single job identified by ``job_id``.
+        """
+        Claim and execute a single job identified by ``job_id``.
 
-        Returns if the job does not exist or is not in QUEUED status, after failing a RUNNING
-        job whose worker died while running it (:mod:`protea.workers.worker_died`).
-        Transient infrastructure failures (Postgres deadlocks, brief connection resets) are
-        retried up to 3 times with exponential backoff before the job is marked FAILED.
-        Re-raises any exception from the operation after recording FAILED status.
+        Silently returns if the job does not exist or is not in QUEUED status.
+        Transient infrastructure failures (Postgres deadlocks, brief
+        connection resets) are retried up to 3 times with exponential
+        backoff before the job is marked FAILED. Re-raises any exception
+        from the operation after recording FAILED status.
         """
         if not self._claim_job(job_id):
-            fail_if_its_worker_died(self._factory, self._config, job_id, self._maybe_fail_parent)
             return
         try:
             with_retry(
@@ -201,7 +199,7 @@ class BaseWorker:
                 job_id,
                 "job.started",
                 None,
-                {"worker": self._config.worker_name, **where_it_runs(), **this_process().fields()},
+                {"worker": self._config.worker_name, **where_it_runs()},
                 level="info",
             )
             session.commit()
