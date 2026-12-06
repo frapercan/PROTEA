@@ -77,6 +77,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Give pipx a home the job owns
+        # pipx 1.19.3 refuses the runner image's shared /opt/pipx ("Cannot write the
+        # shared pip path", "Another account can change /opt/pipx/venvs"), so poetry is
+        # installed under the job's own home; its command lands in ~/.local/bin, which a
+        # later step puts on PATH.
+        run: |
+          echo "PIPX_HOME=$HOME/.local/pipx" >> "$GITHUB_ENV"
+          echo "PIPX_SHARED_LIBS=$HOME/.local/pipx/shared" >> "$GITHUB_ENV"
+          echo "PIPX_BIN_DIR=$HOME/.local/bin" >> "$GITHUB_ENV"
+
       - uses: abatilo/actions-poetry@v3
         with:
           poetry-version: ${{ matrix.poetry-version }}
