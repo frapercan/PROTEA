@@ -156,41 +156,74 @@ A worker process that ends while it runs a job
 -----------------------------------------------
 
 A worker the kernel kills (its unit's ``MemoryMax`` reached), that receives
-``SIGKILL`` or whose interpreter crashes records nothing: its job stays RUNNING and the
-broker redelivers the unacknowledged message, most often to the worker systemd
-restarts. That worker's claim finds the job RUNNING. If the job holds a lease (a
-deferred coordinator clears its lease on purpose and is left alone), the worker reads
-the job's latest ``job.started``, which names the claiming process (``pid``,
-``process_start_ticks``, ``boot_id``, ``pid_namespace``;
-``protea/workers/worker_process.py``), and settles the job at once
-(``protea/workers/worker_died.py``):
+``SIGKILL`` or whose interpreter crashes records nothing: its job stays RUNNING with a
+lease nobody renews. The broker redelivers the unacknowledged message, most often to
+the worker systemd restarts, whose claim finds the job RUNNING and acknowledges the
+message without running it, as before.
 
-- **Killed at a memory cgroup's limit.** The claiming process is gone and this boot's
-  kernel log holds the out-of-memory killer's line for its pid with
-  ``constraint=CONSTRAINT_MEMCG`` (read with ``journalctl --dmesg`` from the job's
-  start on). The job fails with ``error_code = 'worker_died'``, event
-  ``job.worker_died`` (level ``error``), a message naming the worker, its pid and host
-  and the cgroup (the unit) whose limit it met, and it is **not** run again: it would
-  only meet the same limit. A parent whose children all ended without a success fails
-  as after a child's failure.
-- **Ended otherwise** (``SIGKILL``, a crash, a kill the kernel log does not show, the
-  kernel's log unreadable). What the reaper would do 45 minutes later, done now: the
-  job is re-queued (event ``job.worker_died``, level ``warning``, "re-queued at once,
-  attempt n of m") and the worker that received the message claims and runs it. These
-  re-queues and the reaper's own count against one budget, ``max_lease_requeues``
-  (``lease_requeue_attempts``); past it the job fails with ``worker_died``, saying how
-  many times it was re-queued.
-- **The claiming process still runs** (a duplicate delivery, a claimer whose broker
-  connection dropped): the message is handed back once, after ``LOOK_AGAIN_SECONDS``
-  (5 s, through the consumer's delayed re-publish), so a claimer that was dying is
-  looked at again; the next delivery is acknowledged as before. The wait ends before
-  the worker's shutdown grace (it is cut below a grace of 5 s or less), so a shutdown
-  watchdog armed during it never acts on a job another process runs; a lease renewal by
-  the waiting consumer could only repeat the live claimer's own.
-- **Nothing can be known**, and the message is acknowledged as before, leaving the job
-  to the reaper above: a claim recorded on another host, before a reboot, in another
-  pid namespace, before these fields were recorded, or by a process in another time
-  namespace; a ``/proc`` mounted with ``hidepid``.
+``job.started`` records the claiming process: ``pid``, ``process_start_ticks``,
+``boot_id`` and ``pid_namespace`` (``protea/workers/worker_process.py``; all four are
+empty when the process's ``/proc/self`` does not name its own pid). Every pass (60 s),
+the reaper reads the latest ``job.started`` of each RUNNING job that holds a lease (a
+deferred coordinator clears its lease on purpose and is not judged) and judges that
+claimer. It judges only a claimer that ran on the reaper's own host, kernel boot and
+pid namespace and recorded its pid, start ticks and boot id. Any other claim is
+*unknown*, and the job keeps the lease path above. The judgment:
+
+- ``kill(pid, 0)`` fails with ``ESRCH``: no process holds the pid, and the claimer is
+  **gone**. ``EPERM`` means a process holds it (another user's). Whether a pid is held
+  is never inferred from ``/proc``, where a ``hidepid`` mount hides other users'
+  processes.
+- The process holding the pid has exited (state ``Z``) and ``/proc/<pid>/task`` holds no
+  task but its leader: **gone**. A process whose leader thread exited while other
+  threads run also shows ``Z``, and it is judged by its start ticks.
+- Its start ticks (``/proc/<pid>/stat``, field 22) equal the recorded ones: the claimer
+  **runs**, and the job keeps the lease path.
+- Other start ticks: the pid was handed out again and the claimer is **gone**, provided
+  the process holding it shares the reaper's time namespace. ``/proc`` shifts start
+  times by the reader's time namespace, so otherwise the result is *unknown*. The time
+  namespace matters only when the start ticks differ.
+- A stat file or task list the reaper cannot read for a pid that exists (another user's
+  process under ``hidepid``) is *unknown*.
+
+A claimer that is gone settles the job at that pass (``protea/workers/worker_died.py``,
+event ``job.worker_died``):
+
+- **Killed at its memory limit.** This boot's kernel log, from the job's ``started_at``
+  on, holds the out-of-memory killer's line for the claimer's pid under a memory
+  cgroup: the summary ``oom-kill:constraint=CONSTRAINT_MEMCG,...,pid=<pid>,uid=<uid>``
+  (the pid is the last ``,pid=`` before ``,uid=``, since a task's name may itself hold
+  ``,pid=``) or the victim's line ``Memory cgroup out of memory: Killed process <pid>
+  (<name>)``. The job fails at once with ``error_code = 'worker_died'``, level
+  ``error``, and a message naming the worker, its pid and host and the cgroup whose
+  limit it met. It is **not** run again: it would only meet the same limit. A parent
+  whose children all ended without a success fails, as after any child's failure.
+- **Any other end** (``SIGKILL``, a crash, a kill the kernel log does not show). The
+  job's first death (no earlier ``job.worker_died`` or lease re-queue) is re-queued at
+  that pass with a neutral message ("re-queued, attempt n of m", level ``warning``). A
+  later death waits until the job's last event is older than ``event_grace_seconds``
+  (45 minutes), the lease path's spacing, so a job that kills its worker every time
+  cannot restart the worker's unit into systemd's start limit (``StartLimitBurst=3`` in
+  ``StartLimitIntervalSec=900``, with ``RestartSec=30``). These re-queues and the lease
+  path's share ``max_lease_requeues``, and both events count
+  (``lease_requeue_attempts``). Past the budget the job fails with ``worker_died``, a
+  neutral message saying how many times it was re-queued, and the same parent rule. A
+  reaper without a broker fails the job the same way.
+
+The kernel log is read with ``journalctl --dmesg``, and only when the reaper runs in the
+initial pid namespace: the kernel's log names a process by its pid there, which is the
+pid a worker in that namespace records. When ``journalctl`` is missing, exits non-zero,
+or cannot read the kernel's messages (a user outside the ``systemd-journal``, ``adm``
+and ``wheel`` groups reads only his own journal), the reaper says so in one log line per
+process, and every death takes the re-queue of any other end.
+
+**Every write is conditional.** The reaper moves a RUNNING job only as it read it,
+``UPDATE job ... WHERE id = :id AND status = 'running' AND started_at = <the value
+read>``, on this path and on the lease path alike. A worker that settles the job
+between the reaper's read and its write (it succeeds, it is re-queued on shutdown, a new
+claim starts it) wins: no row matches, and the reaper records and publishes nothing. A
+re-queued job is published after the pass commits; a publish that fails leaves the row
+QUEUED for the orphaned-QUEUED sweep.
 
 **Why the kernel's line.** It is the one record that names the process killed and says
 it was killed at a memory cgroup's limit, and it outlives the restart: the restarted
@@ -198,17 +231,13 @@ unit's ``Result`` property is reset to ``success`` and its new cgroup's
 ``memory.events`` starts from zero, while the slice's counters add every unit's kills
 and name no process. The systemd journal line of the unit ("The kernel OOM killer
 killed some processes in this unit", message id ``fe6faa94e7774663a0da52717891d8ef``)
-names the unit but not the process. Reading the kernel's messages needs a user in the
-``systemd-journal``, ``adm`` or ``wheel`` group; a worker that cannot read them sees no memory-limit
-kill, and its jobs take the re-queue path.
+names the unit but not the process.
 
-**Containers.** The check needs the claiming process and the worker that receives the
-message on one host, kernel boot, pid namespace and time namespace, with a ``/proc``
-that belongs to that pid namespace: a process whose ``/proc/self`` does not name its own
-pid records no process fields at all. Workers in separate containers (separate pid
-namespaces) cannot see each other's processes, and a container without ``journalctl``
-or the host's kernel log never identifies a memory-limit kill; their jobs are left to
-the reaper as before.
+**Containers.** A job is judged only when its claimer ran on the reaper's host, kernel
+boot and pid namespace, so workers in containers with pid namespaces of their own keep
+the lease path. A reaper in a container without ``journalctl`` or the host's kernel log
+never identifies a memory-limit kill, and every death it finds takes the re-queue of
+any other end.
 
 Read what was settled with:
 

@@ -36,6 +36,30 @@ is still treated as ALIVE when it emitted any ``JobEvent`` within the wider
 re-publish path.  The ``max_lease_requeues`` / ``max_queue_requeues`` budgets
 stay the real backstop for jobs that have genuinely stopped emitting.
 
+A claimer that is gone
+----------------------
+Every pass also judges the process that claimed each RUNNING job holding a
+lease, from the job's latest ``job.started``
+(:func:`~protea.workers.worker_process.claimer_state`), whether or not the lease
+has expired. A claimer that is gone is settled at once
+(:mod:`protea.workers.worker_died`, event ``job.worker_died``): failed with
+``error_code`` ``worker_died`` when the kernel killed it at a memory cgroup's
+limit; otherwise re-queued, the first time at this pass and later only once the
+job's last event is older than ``event_grace_seconds``, within the
+``max_lease_requeues`` budget the lease path shares, and failed past it. A
+claimer that runs, or one that cannot be judged here (another host, boot or pid
+namespace, a start recorded before the process fields, other start ticks seen
+from another time namespace), keeps the lease path above.
+
+Every write is conditional
+--------------------------
+The reaper moves a RUNNING job only as it read it: ``UPDATE ... WHERE id = :id
+AND status = 'running' AND started_at = <the value read>``. A worker that
+settled the job between the reaper's read and its write (it succeeded, it was
+re-queued on shutdown, a new claim started it) wins: no row matches, and the
+reaper records and publishes nothing. A re-queued job is published only once
+the pass has committed.
+
 Usage::
 
     reaper = StaleJobReaper(session_factory, timeout_seconds=21600)
@@ -50,13 +74,27 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
 
 from sqlalchemy import func
+from sqlalchemy import update as sa_update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.core.utils import utcnow
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.queue.publisher import pending_message_count, publish_job
+from protea.workers.base_worker import fail_parent_if_no_child_succeeded
+from protea.workers.worker_died import (
+    WORKER_DIED_EVENT,
+    KernelLog,
+    MemoryLimitKills,
+    kernel_log_since,
+    latest_start,
+    outcome_of_a_worker_death,
+)
+from protea.workers.worker_process import Claimer, claimer_state
 
 logger = logging.getLogger(__name__)
 
@@ -116,10 +154,10 @@ LEASE_REQUEUE_EVENT = "job.lease_expired_requeue"
 #: Event written when the reaper gives up after exhausting requeue attempts.
 LEASE_EXPIRED_FAILED_EVENT = "job.lease_expired"
 
-#: Event written when a worker's claim finds that the process running the job ended
-#: (:mod:`protea.workers.worker_died`): a re-queue, or the job's failure. Its re-queues
-#: count against ``max_lease_requeues`` with the reaper's own (:func:`lease_requeue_attempts`).
-WORKER_DIED_EVENT = "job.worker_died"
+# ``WORKER_DIED_EVENT`` (``job.worker_died``, imported above from
+# :mod:`protea.workers.worker_died`) is written when the reaper finds the process that
+# claimed a RUNNING job gone. Its re-queues count against ``max_lease_requeues`` with the
+# lease path's own (:func:`lease_requeue_attempts`).
 
 #: Event written each time the reaper re-publishes a job orphaned in QUEUED
 #: (DB row QUEUED but no live broker message, e.g. a delayed-retry message
@@ -130,9 +168,9 @@ QUEUE_STALL_REQUEUE_EVENT = "job.queue_stall_requeue"
 def lease_requeue_attempts(session: Session, job_id) -> int:
     """The job's re-queues so far against ``max_lease_requeues``: one budget for both kinds.
 
-    The reaper's lease-expiry re-queues (:data:`LEASE_REQUEUE_EVENT`) and the re-queues of
-    a worker that found the job's worker process ended (:data:`WORKER_DIED_EVENT`), so a
-    job is not re-queued more often by the two together than by either alone.
+    The lease path's re-queues (:data:`LEASE_REQUEUE_EVENT`) and those of a job whose
+    claimer was found gone (:data:`WORKER_DIED_EVENT`), so a job is not re-queued more
+    often by the two together than by either alone.
     """
     count = (
         session.query(func.count(JobEvent.id))
@@ -144,6 +182,43 @@ def lease_requeue_attempts(session: Session, job_id) -> int:
         or 0
     )
     return int(count)
+
+
+def _moved(session: Session, job: Job, values: dict[str, Any]) -> bool:
+    """Write ``values`` to a RUNNING job as the reaper read it, and say whether it matched.
+
+    ``WHERE id = :id AND status = 'running' AND started_at = <the value read>``: a job a
+    worker settled or started again since the read is not matched, and the caller records
+    and publishes nothing. The session's copy of the job is left as it was read.
+    """
+    moved: CursorResult[Any] = session.execute(  # type: ignore[assignment]
+        sa_update(Job)
+        .where(Job.id == job.id, Job.status == JobStatus.RUNNING, Job.started_at == job.started_at)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    return moved.rowcount == 1
+
+
+def _last_event_ts(session: Session, job_id: UUID) -> datetime | None:
+    return session.query(func.max(JobEvent.ts)).filter(JobEvent.job_id == job_id).scalar()
+
+
+def _publish_all(amqp_url: str | None, requeued: list[tuple[str, UUID]]) -> None:
+    """Publish the jobs a pass re-queued, once their QUEUED rows are committed."""
+    if amqp_url is None:
+        return
+    for queue_name, job_id in requeued:
+        try:
+            publish_job(amqp_url, queue_name, job_id)
+        except Exception as exc:
+            # The row stays QUEUED: the orphaned-QUEUED sweep re-publishes it once its
+            # queue is drained, and a sibling consumer that holds a message recovers it.
+            logger.error(
+                "Re-publish of a re-queued job failed; its row stays QUEUED. job_id=%s error=%s",
+                job_id,
+                exc,
+            )
 
 
 def _by_queue(jobs: list[Job]) -> dict[str, list[Job]]:
@@ -206,6 +281,7 @@ class StaleJobReaper:
         session_factory: sessionmaker[Session],
         amqp_url: str | None = None,
         config: StaleJobReaperConfig | None = None,
+        kernel_log: KernelLog | None = None,
     ) -> None:
         self._factory = session_factory
         self._amqp_url = amqp_url
@@ -219,6 +295,10 @@ class StaleJobReaper:
         self._deferred_stall = timedelta(seconds=cfg.deferred_stall_seconds)
         self._max_lease_requeues = max(0, int(cfg.max_lease_requeues))
         self._max_queue_requeues = max(0, int(cfg.max_queue_requeues))
+        #: Reads the kernel's log for a claimer's memory-limit kill; tests give their own.
+        self._memory_limit_kills = MemoryLimitKills(kernel_log or kernel_log_since)
+        #: The jobs this pass re-queued, published once it commits.
+        self._to_publish: list[tuple[str, UUID]] = []
         self._stop = False
 
     def run(self, interval_seconds: int = 60) -> None:
@@ -249,31 +329,31 @@ class StaleJobReaper:
         now = utcnow()
         cutoff = now - self._timeout
         stall_cutoff = now - self._stall
+        self._to_publish = []
         session = self._factory()
         try:
-            # F-OPS-JOBS.1: liveness is tracked by the lease heartbeat
-            # column. A RUNNING job whose lease is in the future is
-            # treated as alive even if started_at is older than the
-            # global timeout (long exports legitimately heartbeat for
-            # many hours). Legacy rows that pre-date the leasing column
-            # (leased_until IS NULL) still fall back to the started_at
-            # cutoff so the reaper keeps recovering them.
-            candidates = (
+            # Every RUNNING job holding a lease, for its claimer's judgment, and the
+            # legacy rows past the cutoff. F-OPS-JOBS.1: liveness is tracked by the
+            # lease heartbeat column. A RUNNING job whose lease is in the future is
+            # treated as alive even if started_at is older than the global timeout
+            # (long exports legitimately heartbeat for many hours). Legacy rows that
+            # pre-date the leasing column (leased_until IS NULL) still fall back to
+            # the started_at cutoff so the reaper keeps recovering them.
+            running = (
                 session.query(Job)
                 .filter(
                     Job.status == JobStatus.RUNNING,
-                    ((Job.leased_until.isnot(None)) & (Job.leased_until < now))
-                    | ((Job.leased_until.is_(None)) & (Job.started_at < cutoff)),
+                    (Job.leased_until.isnot(None)) | (Job.started_at < cutoff),
                 )
                 .all()
             )
             reaped = sum(
-                self._reap_one_candidate(session, job, now, stall_cutoff) for job in candidates
+                self._reap_running(session, job, now, cutoff, stall_cutoff) for job in running
             )
             reaped += self._reap_orphaned_queued(session, now)
             session.commit()
-            return reaped
         except Exception:
+            self._to_publish = []
             try:
                 session.rollback()
             except Exception:
@@ -281,6 +361,62 @@ class StaleJobReaper:
             raise
         finally:
             session.close()
+        requeued, self._to_publish = self._to_publish, []
+        _publish_all(self._amqp_url, requeued)
+        return reaped
+
+    def _reap_running(
+        self, session: Session, job: Job, now: datetime, cutoff: datetime, stall_cutoff: datetime
+    ) -> int:
+        """One RUNNING job: its claimer judged when it holds a lease, then the lease path.
+
+        A deferred coordinator clears its lease on purpose once its own part is done, so
+        whoever claimed it is not judged; nor is a legacy row.
+        """
+        if job.leased_until is not None:
+            started = latest_start(session, job.id)
+            if started is not None and claimer_state(started) is Claimer.GONE:
+                return self._after_its_claimer_died(session, job, started, now)
+            if job.leased_until >= now:
+                return 0
+        elif job.started_at is None or job.started_at >= cutoff:
+            return 0
+        return self._reap_one_candidate(session, job, now, stall_cutoff)
+
+    def _after_its_claimer_died(
+        self, session: Session, job: Job, started: dict[str, Any], now: datetime
+    ) -> int:
+        """Settle a RUNNING job whose claimer is gone (:mod:`protea.workers.worker_died`).
+
+        A memory-limit kill since the job started fails it at once. Any other end
+        re-queues it: the first time at this pass, later once its last event is older than
+        the event grace (the lease path's spacing, so a job that kills its worker every
+        time cannot restart the unit into systemd's start limit). Past the budget it fails.
+        """
+        since = job.started_at
+        kill = None if since is None else self._memory_limit_kills.of(int(started["pid"]), since)
+        prior = self._lease_requeue_attempts(session, job.id)
+        if kill is None and prior > 0 and self._can_requeue(prior):
+            last_event_ts = _last_event_ts(session, job.id)
+            if last_event_ts is not None and last_event_ts > now - self._event_grace:
+                return 0
+        can_publish = self._amqp_url is not None
+        budget = self._max_lease_requeues
+        outcome = outcome_of_a_worker_death(started, kill, prior, budget, can_publish, now)
+        if not _moved(session, job, outcome.values):
+            return 0
+        session.add(outcome.event(job.id))
+        if outcome.requeues:
+            self._to_publish.append((job.queue_name, job.id))
+        elif job.parent_job_id is not None:
+            fail_parent_if_no_child_succeeded(session, job.parent_job_id)
+        logger.warning(
+            "A RUNNING job's worker process is gone; job %s. job_id=%s operation=%s",
+            "re-queued" if outcome.requeues else "failed",
+            job.id,
+            job.operation,
+        )
+        return 1
 
     def _reap_one_candidate(
         self,
@@ -289,7 +425,7 @@ class StaleJobReaper:
         now: datetime,
         stall_cutoff: datetime,
     ) -> int:
-        """Recover one stalled candidate. Returns 1 if recovered, 0 if alive."""
+        """Recover one stalled candidate. Returns 1 if recovered, 0 if alive or moved since."""
         last_event_ts = (
             session.query(func.max(JobEvent.ts)).filter(JobEvent.job_id == job.id).scalar()
         )
@@ -337,10 +473,10 @@ class StaleJobReaper:
 
         prior_requeues = self._lease_requeue_attempts(session, job.id)
         if self._can_requeue(prior_requeues):
-            self._requeue_lease_expired(session, job, now, prior_requeues, last_event_ts)
-            return 1
-        self._fail_lease_expired(session, job, now, prior_requeues, last_event_ts)
-        return 1
+            moved = self._requeue_lease_expired(session, job, now, prior_requeues, last_event_ts)
+        else:
+            moved = self._fail_lease_expired(session, job, now, prior_requeues, last_event_ts)
+        return 1 if moved else 0
 
     def _reap_orphaned_queued(self, session: Session, now: datetime) -> int:
         """Re-publish jobs orphaned in QUEUED with no live broker message.
@@ -553,9 +689,15 @@ class StaleJobReaper:
         now: datetime,
         prior_requeues: int,
         last_event_ts: datetime | None,
-    ) -> None:
-        """Flip a lease-expired job back to QUEUED and re-publish it."""
+    ) -> bool:
+        """Flip a lease-expired job back to QUEUED, published once the pass commits.
+
+        Whether it did: a job that moved since the reaper read it is left as it is.
+        """
         assert self._amqp_url is not None  # guarded by ``_can_requeue``
+        values = {"status": JobStatus.QUEUED, "started_at": None, "leased_until": None}
+        if not _moved(session, job, values):
+            return False
         session.add(
             JobEvent(
                 job_id=job.id,
@@ -572,9 +714,6 @@ class StaleJobReaper:
                 level="warning",
             )
         )
-        job.status = JobStatus.QUEUED
-        job.started_at = None
-        job.leased_until = None
         logger.warning(
             "Re-enqueuing lease-expired job. job_id=%s operation=%s queue=%s attempt=%d/%d",
             job.id,
@@ -583,19 +722,8 @@ class StaleJobReaper:
             prior_requeues + 1,
             self._max_lease_requeues,
         )
-        try:
-            publish_job(self._amqp_url, job.queue_name, job.id)
-        except Exception as exc:
-            logger.error(
-                "Re-publish after lease expiry failed; leaving row QUEUED "
-                "for a subsequent reaper cycle. job_id=%s error=%s",
-                job.id,
-                exc,
-            )
-            # The row stays QUEUED with no leased_until; the next reaper
-            # cycle will see ``Job.status == QUEUED`` and skip it (only
-            # RUNNING is candidate). A manual ``publish_job`` call or a
-            # sibling consumer that already had the message will recover.
+        self._to_publish.append((job.queue_name, job.id))
+        return True
 
     def _fail_lease_expired(
         self,
@@ -604,21 +732,29 @@ class StaleJobReaper:
         now: datetime,
         prior_requeues: int,
         last_event_ts: datetime | None,
-    ) -> None:
-        """Mark a job FAILED with ``lease_expired`` after the requeue budget is spent."""
-        job.status = JobStatus.FAILED
-        job.finished_at = now
-        job.error_code = "lease_expired"
-        job.error_message = (
+    ) -> bool:
+        """Mark a job FAILED with ``lease_expired`` after the requeue budget is spent.
+
+        Whether it did: a job that moved since the reaper read it is left as it is.
+        """
+        message = (
             f"Lease expired after {prior_requeues} re-enqueue attempt(s) "
             f"(max={self._max_lease_requeues}); no heartbeat in "
             f"{self._timeout.total_seconds():.0f}s window."
         )
+        values = {
+            "status": JobStatus.FAILED,
+            "finished_at": now,
+            "error_code": "lease_expired",
+            "error_message": message,
+        }
+        if not _moved(session, job, values):
+            return False
         session.add(
             JobEvent(
                 job_id=job.id,
                 event=LEASE_EXPIRED_FAILED_EVENT,
-                message=job.error_message,
+                message=message,
                 fields={
                     "prior_requeues": prior_requeues,
                     "max_requeues": self._max_lease_requeues,
@@ -636,3 +772,4 @@ class StaleJobReaper:
             job.started_at,
             last_event_ts,
         )
+        return True

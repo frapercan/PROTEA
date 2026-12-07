@@ -2,19 +2,20 @@
 
 A worker killed while it runs a job (the kernel's out-of-memory killer at the unit's
 ``MemoryMax``, a ``SIGKILL``, a crash of the interpreter) records nothing: its job stays
-RUNNING, and the broker redelivers the unacknowledged message, most often to the same
-unit's restarted worker, whose claim finds the job RUNNING. ``job.started`` records the
-claiming process so that worker can tell what became of it (:func:`this_process`): its
-pid, its start time in clock ticks since boot (``/proc/<pid>/stat``, field 22: a pid the
-kernel hands out again later starts at another time), the kernel's boot id and the pid
-namespace.
+RUNNING with a lease nobody renews. ``job.started`` records the claiming process
+(:func:`this_process`): its pid, its start time in clock ticks since boot
+(``/proc/<pid>/stat``, field 22: a pid the kernel hands out again later starts at another
+time), the kernel's boot id and the pid namespace. The stale job reaper reads it back
+every pass and judges the claimer (:func:`claimer_state`).
 
-What can be known from here (:func:`claimer_state`) is known only for a claimer on the
-same host, the same kernel boot and the same pid namespace, through a ``/proc`` that
-belongs to that pid namespace; and a start time read here is compared with the recorded
-one only for a process in this process's time namespace, since ``/proc`` shifts start
-times by the reader's. Anything else (another machine or container, a reboot, a start
-recorded before these fields, ``/proc`` mounted with ``hidepid``) is not known.
+The claimer is judged only on the reaper's own host, kernel boot and pid namespace, and
+only when its pid, start ticks and boot id were recorded. Whether a process holds the pid
+is asked of the kernel (``kill(pid, 0)``: ``ESRCH`` says none does, ``EPERM`` says one does
+and belongs to another user), never inferred from ``/proc``, where a ``hidepid`` mount
+hides another user's processes. ``/proc`` is read only for a process that exists: its
+state, its threads and its start time. What cannot be read there is not known, and a start
+time read there is compared with the recorded one only within one time namespace, since
+``/proc`` shifts start times by the reader's.
 
 Nothing here shells out or raises: a file that cannot be read is an answer of ``None``.
 """
@@ -88,32 +89,29 @@ def _boot_id() -> str | None:
     return (text.strip() or None) if text is not None else None
 
 
-def _proc_hides_processes() -> bool:
-    """Whether ``/proc`` is mounted with ``hidepid``, so another user's process may not show."""
-    text = _read("/proc/self/mountinfo")
-    if text is None:
+def _holds_a_process(pid: int) -> bool | None:
+    """Whether a process holds ``pid`` in this pid namespace, as ``kill(pid, 0)`` answers.
+
+    ``ESRCH``: none does. ``EPERM``: one does, and this process may not signal it. None when
+    the kernel answers anything else.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
         return True
-    for line in text.splitlines():
-        mount, _, source = line.partition(" - ")
-        if mount.split()[4:5] != ["/proc"] or not source.startswith("proc "):
-            continue
-        options = source.split()[-1].split(",")
-        hidden = [o.split("=", 1)[1] for o in options if o.startswith("hidepid=")]
-        return any(value not in ("0", "off") for value in hidden)
+    except OSError:
+        return None
     return True
 
 
-def _only_its_leader_left(pid: int) -> bool:
-    """Whether process ``pid`` has no task but its leader thread (or none at all).
-
-    A process whose leader thread exited while other threads run shows the leader as a
-    zombie in its stat file, yet it runs: it is gone only when no other task is left.
-    """
+def _tasks(pid: int) -> set[str] | None:
+    """The thread ids under ``/proc/<pid>/task``; None when they cannot be listed."""
     try:
-        tasks = os.listdir(f"/proc/{pid}/task")
+        return set(os.listdir(f"/proc/{pid}/task"))
     except OSError:
-        return True
-    return set(tasks) <= {str(pid)}
+        return None
 
 
 def _same_time_namespace(pid: int) -> bool:
@@ -165,41 +163,56 @@ def _is_count(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _judged_here(started: Mapping[str, Any], here: WorkerProcess) -> bool:
+    """Whether the claimer ``started`` records can be judged from process ``here``.
+
+    Only when the claimer recorded its pid, start ticks and boot id, and ran on the host,
+    kernel boot and pid namespace of ``here``, which must be able to read them for itself.
+    """
+    pid, ticks = started.get("pid"), started.get("process_start_ticks")
+    if not _is_count(pid) or pid <= 0 or not _is_count(ticks) or started.get("boot_id") is None:
+        return False
+    if here.boot_id is None or here.pid_namespace is None:
+        return False
+    return (
+        started.get("host") == compute_host()
+        and started.get("boot_id") == here.boot_id
+        and started.get("pid_namespace") == here.pid_namespace
+    )
+
+
 def claimer_state(started: Mapping[str, Any]) -> Claimer:
     """What became of the process a ``job.started`` event recorded, as far as this one can tell.
 
-    Known only when this process can read itself in ``/proc`` (:func:`this_process`) and
-    the claimer ran on the same host, kernel boot and pid namespace. Then the claimer is
-    gone when no process holds its pid (and ``/proc`` hides nobody), when the process
-    holding it has exited with no task left, or when that process, in this time
-    namespace, started at another time (the pid was handed out again); it runs when the
-    process holding its pid started when it did. Anything else is
-    :attr:`Claimer.UNKNOWN`: an event written before these fields, another host, boot or
-    namespace, a process in another time namespace, ``/proc`` mounted with ``hidepid``.
+    :attr:`Claimer.UNKNOWN` unless the claimer can be judged here (:func:`_judged_here`).
+    Then it is gone when the kernel says no process holds its pid (``ESRCH``), when the
+    process holding it has exited (a zombie) and ``/proc/<pid>/task`` holds no task but its
+    leader, or when that process, in this time namespace, started at another time (the pid
+    was handed out again). It runs when the process holding its pid started when it did.
+    Anything else is :attr:`Claimer.UNKNOWN`: a kernel answer other than ``ESRCH`` or
+    ``EPERM``, a stat file or a task list this process cannot read for a pid that exists,
+    a process in another time namespace whose start time differs.
     """
-    here = this_process()
-    pid, ticks = started.get("pid"), started.get("process_start_ticks")
-    if here.process_start_ticks is None or here.boot_id is None or here.pid_namespace is None:
+    if not _judged_here(started, this_process()):
         return Claimer.UNKNOWN
-    if not _is_count(pid) or not _is_count(ticks):
+    pid, ticks = int(started["pid"]), started["process_start_ticks"]
+    holds = _holds_a_process(pid)
+    if holds is None:
         return Claimer.UNKNOWN
-    if (
-        started.get("host") != compute_host()
-        or started.get("boot_id") != here.boot_id
-        or started.get("pid_namespace") != here.pid_namespace
-    ):
-        return Claimer.UNKNOWN
-    if pid == here.pid:
-        return Claimer.RUNS if ticks == here.process_start_ticks else Claimer.GONE
+    if not holds:
+        return Claimer.GONE
     status = _status(pid)
     if status is None:
-        if os.path.exists(f"/proc/{pid}") or _proc_hides_processes():
+        return Claimer.UNKNOWN
+    state, start = status
+    if state in _EXITED_STATES:
+        # a leader thread that exited while other threads run shows as a zombie, and runs
+        tasks = _tasks(pid)
+        if tasks is None:
             return Claimer.UNKNOWN
-        return Claimer.GONE
-    state, now = status
-    if state in _EXITED_STATES and _only_its_leader_left(pid):
-        return Claimer.GONE
-    if now == ticks:
+        if tasks <= {str(pid)}:
+            return Claimer.GONE
+    if start == ticks:
         return Claimer.RUNS
     return Claimer.GONE if _same_time_namespace(pid) else Claimer.UNKNOWN
 

@@ -298,6 +298,24 @@ class TestBaseWorkerHandleJob:
 # ---------------------------------------------------------------------------
 
 
+def _reaper_session() -> MagicMock:
+    """A session whose UPDATE matches one row, as the reaper's conditional write needs."""
+    session = MagicMock()
+    session.execute.return_value.rowcount = 1
+    return session
+
+
+def _reaper_moved(session: MagicMock, job: Job) -> dict[str, object]:
+    """What the reaper's one conditional UPDATE set (bare keys) and required (``*_1``)."""
+    (call,) = session.execute.call_args_list
+    params = call.args[0].compile().params
+    # the row as the reaper read it: this job, RUNNING, under the start it read
+    assert params["id_1"] == job.id
+    assert params["status_1"] == JobStatus.RUNNING
+    assert params["started_at_1"] == job.started_at
+    return params
+
+
 class TestStaleJobReaper:
     def test_reaps_stale_running_jobs(self):
         """Legacy rows (leased_until IS NULL) past the timeout with no recent
@@ -312,7 +330,7 @@ class TestStaleJobReaper:
         stale_job.leased_until = None
         stale_job.queue_name = "protea.jobs"
 
-        session = MagicMock()
+        session = _reaper_session()
         session.query.return_value.filter.return_value.all.return_value = [stale_job]
         # No recent events → scalar() returns None → job qualifies for reaping.
         session.query.return_value.filter.return_value.scalar.return_value = None
@@ -330,9 +348,35 @@ class TestStaleJobReaper:
         count = reaper._reap()
 
         assert count == 1
-        assert stale_job.status == JobStatus.FAILED
-        assert stale_job.error_code == "lease_expired"
+        moved = _reaper_moved(session, stale_job)
+        assert moved["status"] == JobStatus.FAILED
+        assert moved["error_code"] == "lease_expired"
         session.add.assert_called_once()  # JobEvent
+        session.commit.assert_called_once()
+
+    def test_a_job_that_moved_since_it_was_read_is_left_as_it_is(self):
+        """The reaper's write matches only the row it read (RUNNING, its start): when a
+        worker settled the job in between, no row matches, and nothing is recorded."""
+        stale_job = MagicMock(spec=Job)
+        stale_job.id = uuid4()
+        stale_job.status = JobStatus.RUNNING
+        stale_job.operation = "compute_embeddings"
+        stale_job.started_at = datetime.now(UTC) - timedelta(hours=2)
+        stale_job.leased_until = None
+        stale_job.queue_name = "protea.jobs"
+
+        session = MagicMock()
+        session.execute.return_value.rowcount = 0
+        session.query.return_value.filter.return_value.all.return_value = [stale_job]
+        session.query.return_value.filter.return_value.scalar.return_value = None
+        session.query.return_value.filter.return_value.first.return_value = None
+        factory = MagicMock(return_value=session)
+
+        count = StaleJobReaper(factory)._reap()
+
+        assert count == 0
+        session.execute.assert_called_once()
+        session.add.assert_not_called()
         session.commit.assert_called_once()
 
     def test_reaper_skips_legacy_job_with_recent_activity(self):
@@ -383,7 +427,7 @@ class TestStaleJobReaper:
         stalled_job.leased_until = None
         stalled_job.queue_name = "protea.jobs"
 
-        session = MagicMock()
+        session = _reaper_session()
         session.query.return_value.filter.return_value.all.return_value = [stalled_job]
         # First scalar() returns the (stale) last_event_ts; second returns 0
         # because no prior requeue attempt has been recorded.
@@ -407,8 +451,9 @@ class TestStaleJobReaper:
         count = reaper._reap()
 
         assert count == 1
-        assert stalled_job.status == JobStatus.FAILED
-        assert stalled_job.error_code == "lease_expired"
+        moved = _reaper_moved(session, stalled_job)
+        assert moved["status"] == JobStatus.FAILED
+        assert moved["error_code"] == "lease_expired"
 
     def test_no_stale_jobs_returns_zero(self):
         """When no jobs are stale, reaper does nothing."""
@@ -1714,7 +1759,7 @@ class TestStaleJobReaperLeaseRequeue:
         """First reap on a lease-expired job re-publishes it instead of
         marking it FAILED."""
         stale = self._stale_job()
-        session = MagicMock()
+        session = _reaper_session()
         # First call to all() is for RUNNING candidates in _reap
         # Second call to all() is for QUEUED candidates in _reap_orphaned_queued
         session.query.return_value.filter.return_value.all.side_effect = [[stale], []]
@@ -1734,16 +1779,17 @@ class TestStaleJobReaperLeaseRequeue:
             count = reaper._reap()
 
         assert count == 1
-        assert stale.status == JobStatus.QUEUED
-        assert stale.started_at is None
-        assert stale.leased_until is None
+        moved = _reaper_moved(session, stale)
+        assert moved["status"] == JobStatus.QUEUED
+        assert moved["started_at"] is None
+        assert moved["leased_until"] is None
         mock_publish.assert_called_once_with("amqp://test/", "protea.jobs", stale.id)
 
     def test_lease_expiry_fails_after_max_requeues_exhausted(self):
         """Once ``max_lease_requeues`` requeues are recorded, the next
         lease miss flips the job to FAILED with ``error_code=lease_expired``."""
         stale = self._stale_job()
-        session = MagicMock()
+        session = _reaper_session()
         # First call to all() is for RUNNING candidates in _reap
         # Second call to all() is for QUEUED candidates in _reap_orphaned_queued
         session.query.return_value.filter.return_value.all.side_effect = [[stale], []]
@@ -1763,8 +1809,9 @@ class TestStaleJobReaperLeaseRequeue:
             count = reaper._reap()
 
         assert count == 1
-        assert stale.status == JobStatus.FAILED
-        assert stale.error_code == "lease_expired"
+        moved = _reaper_moved(session, stale)
+        assert moved["status"] == JobStatus.FAILED
+        assert moved["error_code"] == "lease_expired"
         mock_publish.assert_not_called()
 
     def test_no_amqp_url_skips_requeue_path(self):
@@ -1772,7 +1819,7 @@ class TestStaleJobReaperLeaseRequeue:
         back to the legacy "mark FAILED" behaviour even if requeue budget
         is available — there is nowhere to republish."""
         stale = self._stale_job()
-        session = MagicMock()
+        session = _reaper_session()
         # First call to all() is for RUNNING candidates in _reap
         # Second call to all() is for QUEUED candidates in _reap_orphaned_queued
         session.query.return_value.filter.return_value.all.side_effect = [[stale], []]
@@ -1791,16 +1838,18 @@ class TestStaleJobReaperLeaseRequeue:
             count = reaper._reap()
 
         assert count == 1
-        assert stale.status == JobStatus.FAILED
-        assert stale.error_code == "lease_expired"
+        moved = _reaper_moved(session, stale)
+        assert moved["status"] == JobStatus.FAILED
+        assert moved["error_code"] == "lease_expired"
         mock_publish.assert_not_called()
 
     def test_publish_failure_leaves_row_queued_for_next_cycle(self):
         """A failed re-publish is logged but does not propagate; the row
         stays QUEUED (no leased_until) so the next reaper cycle skips it
-        and a sibling consumer or manual re-dispatch recovers."""
+        and a sibling consumer or manual re-dispatch recovers. The publish
+        comes after the commit, so the row is QUEUED by the time it fails."""
         stale = self._stale_job()
-        session = MagicMock()
+        session = _reaper_session()
         # First call to all() is for RUNNING candidates in _reap
         # Second call to all() is for QUEUED candidates in _reap_orphaned_queued
         session.query.return_value.filter.return_value.all.side_effect = [[stale], []]
@@ -1824,7 +1873,8 @@ class TestStaleJobReaperLeaseRequeue:
         # We still consider the row "handled" this cycle (status flipped),
         # but it is left QUEUED so the next reaper cycle will not see it.
         assert count == 1
-        assert stale.status == JobStatus.QUEUED
+        assert _reaper_moved(session, stale)["status"] == JobStatus.QUEUED
+        session.commit.assert_called_once()
 
 
 class TestStaleJobReaperEventGrace:
@@ -1878,7 +1928,7 @@ class TestStaleJobReaperEventGrace:
         """A leased-expired job whose last event is OLDER than the event grace
         is genuinely stalled and gets requeued (budget available)."""
         job = self._leased_expired_job()
-        session = MagicMock()
+        session = _reaper_session()
         session.query.return_value.filter.return_value.all.side_effect = [[job], []]
         # last_event_ts = 90 min ago (past event_grace=45min); then requeue
         # attempt count = 0.
@@ -1901,14 +1951,14 @@ class TestStaleJobReaperEventGrace:
             count = reaper._reap()
 
         assert count == 1
-        assert job.status == JobStatus.QUEUED
+        assert _reaper_moved(session, job)["status"] == JobStatus.QUEUED
         mock_publish.assert_called_once()
 
     def test_no_events_leased_job_is_requeued(self):
         """A leased-expired job that never emitted any event (last_event_ts is
         None) is genuinely dead and flows through the requeue path."""
         job = self._leased_expired_job()
-        session = MagicMock()
+        session = _reaper_session()
         session.query.return_value.filter.return_value.all.side_effect = [[job], []]
         session.query.return_value.filter.return_value.scalar.side_effect = [None, 0]
         factory = MagicMock(return_value=session)
@@ -1926,7 +1976,7 @@ class TestStaleJobReaperEventGrace:
             count = reaper._reap()
 
         assert count == 1
-        assert job.status == JobStatus.QUEUED
+        assert _reaper_moved(session, job)["status"] == JobStatus.QUEUED
         mock_publish.assert_called_once()
 
     def test_orphaned_queued_with_recent_event_not_republished(self):
