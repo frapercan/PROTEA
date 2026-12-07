@@ -18,8 +18,9 @@ M5                                MF, F_B
 
 n: BP 4, P_A 3, P_B 1, P_C 1, P_D 1; MF 4, F_A 2, F_B 2; CC 2, C_A 2. The prior's
 denominators are P 4, F 4, C 2, so the priors are P_A 3/4, P_B, P_C and P_D 1/4, F_A
-and F_B 1/2, C_A 1. A brute-force reading of the formula, term by term, checks the
-apply's pruning and its counts on a seeded random ontology.
+and F_B 1/2, C_A 1. A brute-force reading of the formula, term by term and with its own
+reading of the leaves, checks the apply's pruning and its counts on a seeded random
+ontology.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from protea.core import term_frequency
-from protea.core.co_annotation import (
+from protea.core.co_annotation_counts import (
     count_population,
     cycle_components,
     known_leaves,
@@ -153,7 +154,7 @@ def test_the_category_is_the_t0_categorys() -> None:
     knowledge = _knowledge()
     expected = categories_of(TARGETS, TARGETS)
     for (target, aspect), category in expected.items():
-        got = runtime.t0_category(knowledge.get(target, Knowledge()), aspect)
+        got = runtime.knowledge_category(knowledge.get(target, Knowledge()), aspect)
         assert got == category.code, (target, aspect)
 
 
@@ -180,14 +181,26 @@ def test_the_counts_hold_the_terms_their_holders_and_the_pairs_the_leaves_read()
         }
         for aspect, block in counts.pairs.items()
     }
-    # Never to a root or to the leaf itself; a leaf without a pair has no row.
+    # Never to a root or to the leaf itself.
     assert pairs == {
         "P": {(P_A, P_C): 1, (P_A, P_D): 1, (P_C, P_A): 1},
         "F": {(P_A, F_A): 2, (P_A, F_B): 1},
         "C": {(P_A, C_A): 1, (P_B, C_A): 1},
     }
+    # Every leaf read is counted, one without a pair or held by no member (P_E) included,
+    # with the members holding it and a term of the aspect: n(k) for a leaf of the aspect.
+    counted_leaves = {
+        aspect: dict(zip(block.leaves, block.in_aspect.tolist(), strict=True))
+        for aspect, block in counts.pairs.items()
+    }
+    assert counted_leaves == {
+        "P": {P_A: 3, P_B: 1, P_C: 1, P_E: 0},
+        "F": {P_A: 3, P_E: 0, F_B: 2},
+        "C": {P_A: 1, P_B: 1, P_C: 0, P_E: 0, F_B: 0},
+    }
+    assert counted.record["leaves_read"] == {"P": 4, "F": 3, "C": 5}
+    assert counted.record["leaves_with_pairs"] == {"P": 2, "F": 1, "C": 2}
     assert counted.record["pairs"] == {"P": 3, "F": 2, "C": 2}
-    assert counted.record["leaves_read"] == {"P": 2, "F": 1, "C": 2}
 
 
 def _coordinates(matrix: object) -> tuple[list[int], list[int], list[int]]:
@@ -207,31 +220,37 @@ def test_the_prior_is_the_term_frequencys_propagated_prior() -> None:
 def test_the_counts_go_to_a_table_and_come_back_unchanged() -> None:
     counts = count_population(POPULATION, _knowledge()).counts
     table = counts_table(counts, {"population": "experimental"})
-    assert table.num_rows == len(counts.terms) + 7
+    # A row per term, per leaf counted (4 in P, 3 in F, 5 in C) and per pair.
+    assert table.num_rows == len(counts.terms) + 12 + 7
     assert table.schema.metadata[b"population"] == b"experimental"
     buffer = io.BytesIO()
     pq.write_table(table, buffer, compression="zstd")
     again = read_counts(pq.read_table(io.BytesIO(buffer.getvalue())))
     assert again.same_as(counts)
     assert read_counts(table).same_as(counts)
-    # An aspect whose leaves hold no pair has no block, on either side of the table.
+    # An aspect whose leaves hold no pair keeps its leaves, on either side of the table.
     lean = count_population(POPULATION, {"T_TWO": _knowledge()["T_TWO"]}).counts
-    assert set(lean.pairs) == {"P", "C"}
+    assert lean.pairs["F"].leaves == (F_B,) and lean.pairs["F"].counts.nnz == 0
     assert read_counts(counts_table(lean)).same_as(lean)
 
 
-def test_a_count_table_that_repeats_a_name_or_a_pair_is_refused() -> None:
+def test_a_count_table_that_repeats_a_name_or_puts_a_row_out_of_place_is_refused() -> None:
     counts = count_population(POPULATION, _knowledge()).counts
     rows = counts_table(counts).to_pylist()
-    twice = pa.Table.from_pylist([*rows, rows[0]])
-    with pytest.raises(BundleRefused, match="own row twice"):
-        read_counts(twice)
-    pair = next(r for r in rows if r["known_go_id"] is not None)
-    with pytest.raises(BundleRefused, match="twice"):
-        read_counts(pa.Table.from_pylist([*rows, pair]))
-    stray = {**pair, "go_id": "GO:9999999"}
-    with pytest.raises(BundleRefused, match="no row of its own"):
-        read_counts(pa.Table.from_pylist([*rows, stray]))
+    assert read_counts(pa.Table.from_pylist(rows)).same_as(counts)
+
+    def refused(extra: dict, why: str) -> None:
+        with pytest.raises(BundleRefused, match=why):
+            read_counts(pa.Table.from_pylist([*rows, extra]))
+
+    refused(rows[0], "own row twice")
+    leaf = next(r for r in rows if r["known_go_id"] is not None and r["go_id"] is None)
+    pair = next(r for r in rows if r["known_go_id"] is not None and r["go_id"] is not None)
+    refused(leaf, "counts a leaf in . twice")
+    refused(pair, "lists a pair read in . twice")
+    refused({**pair, "go_id": "GO:9999999"}, "not a counted term of the aspect")
+    refused({**pair, "known_go_id": P_D}, "has no leaf row there")
+    refused({**leaf, "known_go_id": None}, "neither a leaf nor a term")
 
 
 # The apply -------------------------------------------------------------------------------
@@ -343,6 +362,27 @@ def test_counts_out_of_order_are_refused() -> None:
         Counts((F_A, P_A), ("F", "P"), np.ones(2, np.int64), {}, {})
 
 
+def test_a_target_whose_leaf_the_counts_did_not_count_is_refused(tmp_path: Path) -> None:
+    knowledge = _knowledge()
+    # Counted for T_PK alone: its leaf P_A, in every aspect.
+    counts = count_population(POPULATION, {"T_PK": knowledge["T_PK"]}).counts
+    reading = Reading("noisy_or", 1.0)
+    # A target that reads the same leaves, or nothing, is scored.
+    read = list(co_annotation_rows(counts, knowledge, ["T_PK", "T_DENIED", "T_NK"], reading))
+    assert {target for target, *_ in read} == {"T_PK", "T_DENIED"}
+    # T_TWO reads P_C and P_B, which these counts never counted: refused, not read from the
+    # prior alone.
+    refused = r"T_TWO reads the leaves \['GO:0000011', 'GO:0000012'\] in P"
+    with pytest.raises(BundleRefused, match=refused):
+        list(co_annotation_rows(counts, knowledge, ["T_TWO"], reading))
+    # The same through a bundle whose count table was counted for other targets.
+    code = "co-annotation-noisy-or-shrinkage-1-experimental"
+    pq.write_table(counts_table(counts), tmp_path / COUNT_TABLE)
+    write_co_annotation_inputs(tmp_path, code, reading, knowledge, counts)
+    with pytest.raises(BundleRefused, match="did not count"):
+        list(predict(tmp_path, {"T_TWO": "MSEQ"}, native_code=code))
+
+
 # Against the formula, term by term ------------------------------------------------------
 
 
@@ -394,10 +434,40 @@ def _below(rng: random.Random, by_aspect: dict, parents: dict) -> set[str]:
     return found
 
 
+def _above(term: str, parents: Mapping[str, frozenset[str]]) -> set[str]:
+    """Every term above ``term``, walked edge by edge."""
+    seen: set[str] = set()
+    stack = list(parents.get(term, ()))
+    while stack:
+        up = stack.pop()
+        if up not in seen:
+            seen.add(up)
+            stack.extend(parents.get(up, ()))
+    return seen
+
+
+def _leaves_by_definition(known: set[str], parents: Mapping[str, frozenset[str]]) -> set[str]:
+    """The known terms no other known term lies strictly under, read from the ancestors alone."""
+    above = {term: _above(term, parents) for term in known}
+    return {k for k in known if not any(k in above[j] and j not in above[k] for j in known - {k})}
+
+
+def test_the_oracles_leaves_are_the_definitions() -> None:
+    # Its own reading of the leaves agrees with the hand-worked ones, a cycle included.
+    assert _leaves_by_definition({BP, P_A, P_C, P_B}, PARENTS) == {P_C, P_B}
+    x, y, z = "GO:0000101", "GO:0000102", "GO:0000103"
+    cyclic = {x: frozenset({BP, y}), y: frozenset({x}), z: frozenset({x})}
+    assert _leaves_by_definition({BP, x, y}, cyclic) == {x, y}
+    assert _leaves_by_definition({BP, x, y, z}, cyclic) == {z}
+
+
 def _by_the_formula(
     world: tuple[dict, dict, dict, dict], reading: Reading
 ) -> dict[str, dict[str, float]]:
-    """Every candidate of every target, scored from the definition with no pruning."""
+    """Every candidate of every target, scored from the definition with no pruning.
+
+    It reads the leaves itself (:func:`_leaves_by_definition`), not with the code under test.
+    """
     parents, population, targets, negatives = world
     holders: dict[str, set[str]] = {}
     with_terms = {a: 0 for a in "PFC"}
@@ -408,15 +478,14 @@ def _by_the_formula(
             for term in terms:
                 holders.setdefault(term, set()).add(member)
     aspect_of = {t: a for m in population.values() for a, terms in m.items() for t in terms}
-    cycles = cycle_components(parents)
     found: dict[str, dict[str, float]] = {}
     for target, state in targets.items():
         known = {a: t for a, t in state.items() if t}
         for aspect in "PFC":
             if aspect in known:
-                leaves = known_leaves(known[aspect], parents, cycles)
+                leaves = _leaves_by_definition(known[aspect], parents)
             elif known:
-                leaves = set().union(*(known_leaves(t, parents, cycles) for a, t in known.items()))
+                leaves = set().union(*(_leaves_by_definition(t, parents) for t in known.values()))
             else:
                 continue
             m = reading.shrinkage

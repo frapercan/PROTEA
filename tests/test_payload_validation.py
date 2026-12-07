@@ -633,7 +633,7 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         (),
     ),
     # A co-annotation joins its leaves by noisy-OR or by the maximum, and shrinks by a number
-    # at or above 0 that its method code spells exactly.
+    # at or above 0 that its method code spells exactly in at most nine characters.
     (
         "run_co_annotation",
         RunCoAnnotationPayload,
@@ -653,6 +653,17 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "population": "experimental",
             "join": "max",
             "shrinkage": -1.0,
+        },
+        ("shrinkage",),
+    ),
+    (
+        "run_co_annotation",
+        RunCoAnnotationPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "population": "experimental",
+            "join": "max",
+            "shrinkage": 0.000012345,
         },
         ("shrinkage",),
     ),

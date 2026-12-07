@@ -688,7 +688,7 @@ the read window against the fitting windows', each flag with its reason.
    :members:
    :show-inheritance:
 
-.. automodule:: protea.core.co_annotation
+.. automodule:: protea.core.co_annotation_counts
    :members:
    :show-inheritance:
 

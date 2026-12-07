@@ -50,10 +50,10 @@ from protea.core.operations import (
     load_segment_families,
     place_window_targets,
 )
+from protea.core.operations import run_co_annotation as co_annotation
 from protea.core.operations import run_count_map as count_map
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_own_annotations as own
-from protea.core.operations import run_co_annotation as co_annotation
 from protea.core.operations import run_term_frequency as frequency
 from protea.core.segment_families.build import SCOPES
 from protea.infrastructure.orm.base import Base
@@ -150,8 +150,8 @@ def _term_frequencies() -> Iterator[str]:
 
 
 def _co_annotations() -> Iterator[str]:
-    """Every join and population, at the widest shrinkage a payload admits: six digits and an
-    exponent of three, spelled ``1p23457e-100``."""
+    """Every join and population, at the widest shrinkage a payload admits: nine characters,
+    spelled ``123456789``."""
     for join, population in itertools.product(
         typing.get_args(co_annotation.Join), typing.get_args(frequency.Population)
     ):
@@ -160,7 +160,7 @@ def _co_annotations() -> Iterator[str]:
                 "evaluation_set_id": WINDOW,
                 "population": population,
                 "join": join,
-                "shrinkage": 1.23457e-100,
+                "shrinkage": 123456789.0,
             }
         )
         yield co_annotation.method_code(payload)

@@ -11,11 +11,11 @@ by ``evaluation_set_id`` (t0 -> t1), which must be a window of LAFA's frame:
 2. Each target's known terms are its own closed state at t0, by the same frame, whether
    or not it is a member of the population; its known leaves are the known terms no
    other known term lies under in t0's ontology, and its denied terms are its NOT terms
-   at the cut and everything under them (:mod:`protea.core.co_annotation`).
+   at the cut and everything under them (:mod:`protea.core.co_annotation_counts`).
 3. The counts: every term a member holds, the members holding it, and, for each known
    leaf the targets read, the members holding both the leaf and each term of the aspect
    it is read in: its own aspect for partial knowledge, the other aspects for limited
-   knowledge (:func:`protea.core.co_annotation.count_population`).
+   knowledge (:func:`protea.core.co_annotation_counts.count_population`).
 4. The scores: each candidate term t of an aspect, from each known leaf k the target
    reads there, P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m), with prior(t) the
    term frequency's propagated prior and m the ``shrinkage``, joined by noisy-OR or by
@@ -25,8 +25,9 @@ by ``evaluation_set_id`` (t0 -> t1), which must be a window of LAFA's frame:
 5. The rows are compact (``prediction_score``, one per target), every score whose
    four-decimal rendering is at or above the first threshold of the evaluator's grid,
    and every term id is checked against the window's t0 snapshot before one is
-   written. The counts go to the store as the set's ``evidence_artifact``; what was
-   counted and written is its ``written_counts``.
+   written. The counts go to the store as the set's ``evidence_artifact`` before the
+   scores are computed, so a window's rows never sit in memory beside the table being
+   written; what was counted and written is its ``written_counts``.
 
 It reads labels at t0 and nothing later and fits nothing, so it names no training
 window; the stage driver picks the join and the shrinkage on the fitting windows. The
@@ -68,8 +69,9 @@ running code wrote, and writes again under other code (``sets_not_reused``).
    * - ``join``
      - ``noisy_or`` or ``max``: how the evidence of several known leaves is joined.
    * - ``shrinkage``
-     - m, a number at or above 0 of at most six significant digits: the weight of the
-       prior in each leaf's estimate (0 reads the counts alone).
+     - m, a number at or above 0 that the method's code spells in at most nine
+       characters (positional decimals, ``p`` for the point): the weight of the prior in
+       each leaf's estimate (0 reads the counts alone).
 """
 
 from __future__ import annotations
@@ -77,15 +79,15 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import numpy as np
 from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
 
-from protea.core._cut_state import own_graph_cut_state
-from protea.core._own_graph_frame_data import load_end_ontology
-from protea.core.co_annotation import Counted, count_population, target_knowledge
+from protea.core._cut_state import own_graph_cut_state_with_ontology
+from protea.core.co_annotation_counts import Counted, count_population, target_knowledge
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.method_runtime.co_annotation import (
@@ -93,8 +95,8 @@ from protea.core.method_runtime.co_annotation import (
     Knowledge,
     Reading,
     counts_table,
+    knowledge_category,
     scored,
-    t0_category,
 )
 from protea.core.method_write import (
     SetContext,
@@ -124,8 +126,10 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 
 Join = Literal["noisy_or", "max"]
 
-#: The most significant digits a shrinkage has, so the method's code spells it exactly.
-SHRINKAGE_DIGITS = 6
+#: The most characters a method's code spends on the shrinkage, so the widest code,
+#: ``co-annotation-noisy-or-shrinkage-123456789-reviewed-experimental``, holds the 64
+#: characters a compartment's key gives a code.
+SHRINKAGE_CHARACTERS = 9
 #: The targets whose rows go to the store at once: one ``copy_scores`` call each.
 TARGETS_PER_WRITE = 1000
 
@@ -143,8 +147,9 @@ class CoAnnotationRefused(SourceGuardError):
 class RunCoAnnotationPayload(ProteaPayload, frozen=True):
     """The window to read, the population counted, the join and the shrinkage.
 
-    ``shrinkage`` is m, at or above 0, with at most six significant digits so the
-    method's code spells it exactly (:func:`shrinkage_word`); a negative zero reads as 0.
+    ``shrinkage`` is m, at or above 0, which the method's code spells exactly in at most
+    :data:`SHRINKAGE_CHARACTERS` characters (:func:`shrinkage_word`); a negative zero
+    reads as 0.
     """
 
     evaluation_set_id: str
@@ -159,23 +164,30 @@ class RunCoAnnotationPayload(ProteaPayload, frozen=True):
 
     @field_validator("shrinkage")
     @classmethod
-    def spelled_exactly_in_the_code(cls, v: float) -> float:
+    def fits_the_code(cls, v: float) -> float:
         v = v + 0.0
-        if float(f"{v:.{SHRINKAGE_DIGITS}g}") != v:
+        word = shrinkage_word(v)
+        if len(word) > SHRINKAGE_CHARACTERS:
             raise ValueError(
-                f"a shrinkage has at most {SHRINKAGE_DIGITS} significant digits, so the "
-                f"method's code spells it exactly; {v!r} has more"
+                f"the method's code spells a shrinkage in at most {SHRINKAGE_CHARACTERS} "
+                f"characters, and {v!r} takes {len(word)} ({word})"
             )
         return v
 
 
-def shrinkage_word(shrinkage: float) -> str:
-    """The shrinkage as the method's code spells it: ``%g`` at six digits, the point as ``p``.
+def _positional(shrinkage: float) -> str:
+    """The shrinkage in positional decimals: its shortest exact digits, no exponent."""
+    return format(Decimal(repr(float(shrinkage))).normalize(), "f")
 
-    ``0`` is ``0``, ``10`` is ``10``, ``2.5`` is ``2p5`` and ``0.00001`` is ``1e-05``; two
-    shrinkages a payload admits never share a spelling.
+
+def shrinkage_word(shrinkage: float) -> str:
+    """The shrinkage as the method's code spells it: positional decimals, the point as ``p``.
+
+    ``0`` is ``0``, ``10`` is ``10``, ``2.5`` is ``2p5`` and ``0.00001`` is ``0p00001``: the
+    shortest digits that give the number back, so two shrinkages never share a spelling,
+    and no hyphen or sign inside a code.
     """
-    return f"{shrinkage:.{SHRINKAGE_DIGITS}g}".replace(".", "p").replace("+", "")
+    return _positional(shrinkage).replace(".", "p")
 
 
 def method_code(p: RunCoAnnotationPayload) -> str:
@@ -226,11 +238,10 @@ def _read_t0(
     """
     eset, photo = window
     members = population_accessions(session, photo, population)
-    state = own_graph_cut_state(session, eset)
-    parents = load_end_ontology(session, eset.old_native_snapshot_id).parents
-    knowledge = target_knowledge(targets, state.positives, state.negatives, parents)
+    state, t0 = own_graph_cut_state_with_ontology(session, eset)
+    knowledge = target_knowledge(targets, state.positives, state.negatives, t0.parents)
     states = {a: s for a, s in state.positives.items() if a in members}
-    del state
+    del state, t0
     return knowledge, count_population(states, knowledge)
 
 
@@ -238,7 +249,9 @@ def _categories(targets: Sequence[str], knowledge: dict[str, Knowledge]) -> dict
     """How many targets are of each t0 category, by aspect."""
     found: dict[str, Any] = {}
     for aspect in ASPECTS:
-        found[aspect] = Counter(t0_category(knowledge.get(t, Knowledge()), aspect) for t in targets)
+        found[aspect] = Counter(
+            knowledge_category(knowledge.get(t, Knowledge()), aspect) for t in targets
+        )
     return {aspect: dict(sorted(counts.items())) for aspect, counts in found.items()}
 
 
@@ -342,26 +355,28 @@ class RunCoAnnotationOperation:
             {"targets": len(targets), "categories": found, **counted.record},
             "info",
         )
+        # The counts go to the store first: a window's scored rows are never held beside
+        # the table being written.
+        evidence = _store_counts(counted, p.population, method.short_name, eset.id)
         rows = _Scored(counted, knowledge, targets, Reading(p.join, p.shrinkage))
         run = (eset, photo, method, counted, targets, declared, reuse)
-        return self._write(session, run, (rows, found), p, payload, emit)
+        return self._write(session, run, (rows, found, evidence), p, payload, emit)
 
     @staticmethod
     def _write(
         session: Session,
         run: tuple[Any, ...],
-        written: tuple[_Scored, dict[str, Any]],
+        written: tuple[_Scored, dict[str, Any], dict[str, Any]],
         p: RunCoAnnotationPayload,
         payload: dict[str, Any],
         emit: EmitFn,
     ) -> OperationResult:
         eset, photo, method, counted, targets, declared, reuse = run
-        rows, found = written
+        rows, found, evidence = written
         terms = counted.counts.terms
         written_terms = [terms[i] for i in rows.terms.tolist()]
         known = pivot_ids(session, eset, written_terms, CoAnnotationRefused)
         ids = np.asarray([known.get(term, -1) for term in terms], dtype=np.int64)
-        evidence = _store_counts(counted, p.population, method.short_name, eset.id)
         pset = new_prediction_set(
             session,
             method,
@@ -370,7 +385,8 @@ class RunCoAnnotationOperation:
                 ontology_snapshot_id=eset.pivot_snapshot_id,
                 limit_per_entry=max(rows.most, 1),
                 description=(
-                    f"Co-annotation from known terms ({p.join}, shrinkage {p.shrinkage:g}) over "
+                    f"Co-annotation from known terms ({p.join}, shrinkage "
+                    f"{_positional(p.shrinkage)}) over "
                     f"the {p.population} population at cut {photo.cut_release}: "
                     f"{rows.total:,} rows for {len(rows.rows):,} of the {len(targets):,} "
                     f"targets of window {eset.id}."

@@ -1,20 +1,23 @@
-"""Co-annotation from known terms, counted at t0: the targets' knowledge, the population's counts.
+"""The counts a co-annotation from known terms scores from, at t0: the targets' knowledge, the pairs.
 
 The native writer (:mod:`protea.core.operations.run_co_annotation`) reads a window's t0
 side and hands it here; the apply that scores from what this module counts is
 :mod:`protea.core.method_runtime.co_annotation`, the one the runtime image calls too.
-Pure: numpy and scipy's sparse matrices, no database.
+Pure: numpy and scipy's sparse matrices, no database. (The own-annotation ranker's
+co-annotation features, :mod:`protea.core.own_annotation_ranker.coannotation`, are another
+reading of term pairs, not this one.)
 
 - :func:`target_knowledge`: each target's closed state at t0 by aspect, its known leaves
   (the known terms no other known term lies under, a cycle of the ontology read as one
   term) and its denied terms.
 - :func:`count_population`: over the population's closed states, every held term with
-  the members holding it, the members holding a term of each aspect, and the pairs the
-  targets' leaves read: for each aspect a leaf is read in, the members holding both the
-  leaf and each term of that aspect. The pairs of an aspect are one sparse product, the
-  population's incidence on the leaves' columns by its incidence on the aspect's
-  columns, so the memory grows with the pairs that exist between the leaves read and the
-  terms, never with the square of the vocabulary.
+  the members holding it, the members holding a term of each aspect, and the leaves the
+  targets read: for each aspect a leaf is read in, every such leaf (one no member holds
+  included), the members holding it and a term of that aspect, and the members holding
+  both the leaf and each term of that aspect. The pairs of an aspect are one sparse
+  product, the population's incidence on the leaves' columns by its incidence on the
+  aspect's columns, so the memory grows with the pairs that exist between the leaves read
+  and the terms, never with the square of the vocabulary.
 """
 
 from __future__ import annotations
@@ -169,28 +172,38 @@ def _pairs_read_in(
     incidence: _Incidence,
     by_column: sp.csc_matrix,
     vocabulary: tuple[dict[str, int], tuple[int, int]],
-) -> AspectPairs | None:
-    """n(k, t) from each leaf read in ``aspect`` to the aspect's terms, roots and itself out."""
+) -> AspectPairs:
+    """Every leaf read in ``aspect`` with n(k, aspect) and n(k, t), roots and itself out.
+
+    A leaf no member holds is listed with no member and no pair, so the counts name every
+    leaf they were counted for.
+    """
     column, (lo, hi) = vocabulary
-    held = [leaf for leaf in sorted(leaves) if leaf in column]
-    if not held:
-        return None
-    at = np.asarray([column[leaf] for leaf in held], dtype=np.int64)
-    block = (by_column[:, at].T.tocsr() @ incidence.matrix[:, lo:hi]).tocsr()
+    ordered = sorted(leaves)
+    at = np.asarray([column.get(leaf, -1) for leaf in ordered], dtype=np.int64)
+    held = np.flatnonzero(at >= 0)
+    terms = incidence.matrix[:, lo:hi]
+    picked = by_column[:, at[held]].T.tocsr()
+    block = (picked @ terms).tocsr()
+    # n(k, aspect): the members holding the leaf that hold a term of the aspect.
+    annotated = (np.diff(terms.tocsr().indptr) > 0).astype(np.int64)
+    in_aspect = np.zeros(len(ordered), dtype=np.int64)
+    in_aspect[held] = picked @ annotated
     # A leaf of another aspect (read for limited knowledge) has no column of its own here.
-    own = np.where((at >= lo) & (at < hi), at - lo, -1)
-    leaf_of = np.repeat(np.arange(len(held), dtype=np.int32), np.diff(block.indptr))
+    own = np.where((at[held] >= lo) & (at[held] < hi), at[held] - lo, -1)
+    leaf_of = np.repeat(np.arange(len(held), dtype=np.int64), np.diff(block.indptr))
     drop = block.indices == own[leaf_of]
     roots = [column[root] - lo for root in ROOTS if lo <= column.get(root, -1) < hi]
     drop |= np.isin(block.indices, roots)
     block.data[drop] = 0
     block.eliminate_zeros()
-    kept = np.flatnonzero(np.diff(block.indptr) > 0)
-    if not len(kept):
-        return None
-    block = block[kept]
-    block.sort_indices()
-    return AspectPairs(tuple(held[i] for i in kept.tolist()), block)
+    # Spread over every leaf: a leaf no member holds keeps an empty row.
+    lengths = np.zeros(len(ordered), dtype=np.int64)
+    lengths[held] = np.diff(block.indptr)
+    indptr = np.concatenate([np.zeros(1, np.int64), np.cumsum(lengths)])
+    counts = sp.csr_matrix((block.data, block.indices, indptr), shape=(len(ordered), hi - lo))
+    counts.sort_indices()
+    return AspectPairs(tuple(ordered), in_aspect, counts)
 
 
 def count_population(states: Mapping[str, State], knowledge: Mapping[str, Knowledge]) -> Counted:
@@ -206,11 +219,10 @@ def count_population(states: Mapping[str, State], knowledge: Mapping[str, Knowle
     denominators = {a: incidence.with_terms[a] for a in ASPECTS if incidence.with_terms.get(a)}
     shell = Counts(tuple(terms), tuple(aspects), holders, denominators, {})
     by_column = incidence.matrix.tocsc()
-    pairs: dict[str, AspectPairs] = {}
-    for aspect, leaves in needed_leaves(knowledge).items():
-        block = _pairs_read_in(aspect, leaves, incidence, by_column, (column, shell.span(aspect)))
-        if block is not None:
-            pairs[aspect] = block
+    pairs = {
+        aspect: _pairs_read_in(aspect, leaves, incidence, by_column, (column, shell.span(aspect)))
+        for aspect, leaves in needed_leaves(knowledge).items()
+    }
     del by_column
     counts = Counts(shell.terms, shell.aspects, holders, denominators, pairs)
     record = {
@@ -218,6 +230,9 @@ def count_population(states: Mapping[str, State], knowledge: Mapping[str, Knowle
         "terms_counted": len(terms),
         "denominators": denominators,
         "leaves_read": {aspect: len(block.leaves) for aspect, block in pairs.items()},
+        "leaves_with_pairs": {
+            aspect: int((np.diff(block.counts.indptr) > 0).sum()) for aspect, block in pairs.items()
+        },
         "pairs": {aspect: int(block.counts.nnz) for aspect, block in pairs.items()},
     }
     return Counted(counts, incidence.members, record)
