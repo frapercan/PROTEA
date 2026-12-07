@@ -236,12 +236,18 @@ def test_the_counts_go_to_a_table_and_come_back_unchanged() -> None:
 
 def test_a_count_table_that_repeats_a_name_or_puts_a_row_out_of_place_is_refused() -> None:
     counts = count_population(POPULATION, _knowledge()).counts
-    rows = counts_table(counts).to_pylist()
-    assert read_counts(pa.Table.from_pylist(rows)).same_as(counts)
+    table = counts_table(counts)
+    rows = table.to_pylist()
+
+    def rebuilt(*extra: dict) -> pa.Table:
+        # Row by row, with the denominators the schema's metadata holds.
+        return pa.Table.from_pylist([*rows, *extra]).replace_schema_metadata(table.schema.metadata)
+
+    assert read_counts(rebuilt()).same_as(counts)
 
     def refused(extra: dict, why: str) -> None:
         with pytest.raises(BundleRefused, match=why):
-            read_counts(pa.Table.from_pylist([*rows, extra]))
+            read_counts(rebuilt(extra))
 
     refused(rows[0], "own row twice")
     leaf = next(r for r in rows if r["known_go_id"] is not None and r["go_id"] is None)
