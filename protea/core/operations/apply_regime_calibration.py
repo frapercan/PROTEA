@@ -18,8 +18,11 @@ label), an input whose channel, route or band value no row of the fitting window
 inputs that are not exactly the fit's sources, and a window without a declared target
 set.
 A row whose stratum combination the fit never saw is mapped by the source's own map
-and counted. The same calibration on the same input and window again is a no-op. An
-apply on one of the fit's own fitting windows is refused unless the payload declares
+and counted. The same calibration on the same input and window again hands back the
+set it wrote when the running code wrote it (the same ``code_revision`` and
+``dependency_revisions``, ``same_revision`` in the result); under other code it is
+applied again, and the result names the set it did not reuse (``sets_not_reused``).
+An apply on one of the fit's own fitting windows is refused unless the payload declares
 it a check against the fit (``fitting_window_check``), which ``written_counts`` records.
 
 Applies ``regime_calibration`` weights to a window: one calibrated set per source. A job on
@@ -35,7 +38,8 @@ saw is mapped by the source's own map and counted. A set of another arm than the
 source was fitted on is refused (its sets at the fitting windows and the set given are
 held to one arm), as is a calibrated input not applied from the lower level the fit read
 under its label, and a set the coverage guarantee wrote. The same calibration on the
-same input and window again is a no-op. On one of the fit's own fitting windows the
+same input and window again hands back the set the running code wrote, and applies
+again under other code (``sets_not_reused``). On one of the fit's own fitting windows the
 apply is refused unless the payload declares it a check against the fit, which ``written_counts``
 records; such a set is never scored there.
 
@@ -53,6 +57,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.calibration.regime import StrataMaps, apply_maps, seen_values, unseen_values
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.method_write import ReuseDecision
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import (
     ApplyContext,
@@ -87,14 +92,12 @@ def refuse_other_inputs(document: dict[str, Any], inputs: dict[str, str]) -> Non
 
 
 def apply_one(
-    session: Session, ctx: ApplyContext, label: str, set_id: str, job_id: Any
+    session: Session, ctx: ApplyContext, label: str, set_id: str, job_id: Any, reuse: ReuseDecision
 ) -> dict[str, Any]:
-    """One source's calibrated set on the window, or the set it already wrote."""
+    """One source's calibrated set on the window, written by the running code: ``reuse`` found
+    none it wrote (``records.already_applied``), and the result names the sets it did not reuse."""
     document = ctx.registered.document
     window = str(ctx.side.window.id)
-    existing = records.already_applied(session, ctx.method, window, {label: set_id})
-    if existing is not None:
-        return {"prediction_set_id": str(existing.id), "skipped": True}
     row = input_row(session, ctx.side, set_id)
     entry = document["sources"][label]
     fit_inputs = entry["fit_inputs"]
@@ -143,7 +146,7 @@ def apply_one(
     pset = records.write_applied(
         session, ctx.method, ctx.side, ctx.declared, applied_rows(table, description, meta), job_id
     )
-    return {"prediction_set_id": str(pset.id), "rows": table.num_rows, **counts}
+    return {"prediction_set_id": str(pset.id), **counts, **reuse.rerun_record()}
 
 
 class ApplyRegimeCalibrationOperation:
@@ -178,17 +181,27 @@ class ApplyRegimeCalibrationOperation:
                 p.fitting_window_check,
             )
             refuse_other_inputs(ctx.registered.document, p.inputs)
-            written = {
-                label: apply_one(session, ctx, label, set_id, job_id_from_payload(payload))
-                for label, set_id in sorted(p.inputs.items())
-            }
+            job_id = job_id_from_payload(payload)
+            written: dict[str, Any] = {}
+            notes: list[str] = []
+            for label, set_id in sorted(p.inputs.items()):
+                reuse = records.already_applied(
+                    session, ctx.method, str(ctx.side.window.id), ctx.declared, {label: set_id}
+                )
+                if reuse.reused is not None:
+                    written[label] = reuse.reuse_result()
+                    continue
+                written[label] = apply_one(session, ctx, label, set_id, job_id, reuse)
+                note = reuse.rerun_message()
+                if note:
+                    notes.append(f"source {label}: {note}")
         result = {
             "weights_id": str(ctx.registered.weights.id),
             "method_id": str(ctx.method.id),
             "evaluation_set_id": str(ctx.side.window.id),
             "sets": written,
         }
-        emit("apply_regime_calibration.done", None, result, "info")
+        emit("apply_regime_calibration.done", "; ".join(notes) or None, result, "info")
         return OperationResult(result=result)
 
 

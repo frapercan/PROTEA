@@ -47,7 +47,10 @@ it as its query set; any other window is read on its truth's targets, named by
 their digest, as before.
 
 It reads labels at t0 and nothing later and fits nothing, so it needs no
-training window; the same method over the same window again is a no-op.
+training window; the same method over the same window again hands back the set
+the running code wrote (the same ``code_revision`` and ``dependency_revisions``,
+``same_revision`` in the result), and under other code writes a new set, its result
+naming the set it did not reuse (``sets_not_reused``).
 
 Reads a window's targets from their own non-experimental annotations at t0
 (democafa's ``goa_nonexp`` baseline, rung 1 of the literature ladder), a native method
@@ -116,6 +119,8 @@ from protea.core.method_write import (
     artifact_store,
     copy_explanations,
     copy_predictions,
+    decide_reuse_on_window,
+    declared_targets,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -127,7 +132,6 @@ from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
-from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
 #: Codes that are not knowledge about the protein: no biological data available.
 NOT_KNOWLEDGE = ("ND",)
@@ -498,28 +502,19 @@ class RunOwnAnnotationsOperation:
         p = RunOwnAnnotationsPayload.model_validate(contract_payload(payload))
         eset, photo = resolve(session, p.evaluation_set_id)
         method = ensure_method(session, method_spec(photo, eset.truth_profile, p.evidence_channels))
-        done = session.execute(
-            select(PredictionSet).where(
-                PredictionSet.method_id == method.id,
-                PredictionSet.meta["evaluation_set_id"].astext == str(eset.id),
-            )
-        ).scalar_one_or_none()
-        if done is not None:
-            emit(
-                "run_own_annotations.already_read",
-                None,
-                {"prediction_set_id": str(done.id)},
-                "info",
-            )
-            return OperationResult(result={"prediction_set_id": str(done.id), "skipped": True})
+        # The declared target set alone: the truth's targets are read with the rows (read_own).
+        reuse = decide_reuse_on_window(session, method.id, eset.id, declared_targets(session, eset))
+        if reuse.reused is not None:
+            emit("run_own_annotations.already_read", None, reuse.reuse_record(), "info")
+            return OperationResult(result=reuse.reuse_result())
         read = read_own(session, eset, photo, p.evidence_channels)
-        return self._write(session, (eset, photo, method, read), payload, emit)
+        return self._write(session, (eset, photo, method, read, reuse), payload, emit)
 
     @staticmethod
     def _write(
         session: Session, run: tuple[Any, ...], payload: dict[str, Any], emit: EmitFn
     ) -> OperationResult:
-        eset, photo, method, read = run
+        eset, photo, method, read, reuse = run
         rows, targets = read.rows, read.targets
         covered = len({r[0] for r in rows})
         emit(
@@ -564,8 +559,9 @@ class RunOwnAnnotationsOperation:
             "explanations": explained,
             "targets_with_a_term": covered,
             "evidence_artifact": evidence,
+            **reuse.rerun_record(),
         }
-        emit("run_own_annotations.done", f"{written} rows", result, "info")
+        emit("run_own_annotations.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

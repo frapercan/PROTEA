@@ -16,8 +16,11 @@ each applied from the calibration the fit read for it (its method pins those wei
 the label the fit read; any other set, and a set the coverage guarantee wrote, is
 refused. Every (target, term) a sub-source proposes is combined by the fit's rule,
 recalibrated by the cell's map, restored and written as one compact set recording every
-input. Payload fields: ``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and
-``fitting_window_check``, as ``apply_regime_calibration``'s.
+input. The same identity gate on the same inputs and window again hands back the set the
+running code wrote (``same_revision``) and applies again under other code
+(``sets_not_reused``), as ``apply_regime_calibration`` does. Payload fields:
+``calibration_weights_id``, ``evaluation_set_id``, ``inputs`` and ``fitting_window_check``,
+as ``apply_regime_calibration``'s.
 """
 
 from __future__ import annotations
@@ -137,11 +140,9 @@ class ApplyCalibratedMaximumOperation:
                     f"and the apply names {sorted(p.inputs)}"
                 )
             window = str(ctx.side.window.id)
-            existing = records.already_applied(session, ctx.method, window, p.inputs)
-            if existing is not None:
-                return OperationResult(
-                    result={"prediction_set_id": str(existing.id), "skipped": True}
-                )
+            reuse = records.already_applied(session, ctx.method, window, ctx.declared, p.inputs)
+            if reuse.reused is not None:
+                return OperationResult(result=reuse.reuse_result())
             found, rows, dropped = combined_rows(session, ctx, p.inputs)
             combination = Combination.from_document(entry["record"]["combination"])
             table, moved = restored_scores(
@@ -168,8 +169,13 @@ class ApplyCalibratedMaximumOperation:
             applied_rows(table, description, meta),
             job_id_from_payload(payload),
         )
-        result = {"prediction_set_id": str(pset.id), "method_id": str(ctx.method.id), **counts}
-        emit("apply_calibrated_maximum.done", None, result, "info")
+        result = {
+            "prediction_set_id": str(pset.id),
+            "method_id": str(ctx.method.id),
+            **counts,
+            **reuse.rerun_record(),
+        }
+        emit("apply_calibrated_maximum.done", reuse.rerun_message(), result, "info")
         return OperationResult(result=result)
 
 

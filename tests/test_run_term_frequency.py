@@ -12,7 +12,8 @@ Against Postgres (``--with-postgres``), on the small cut of
   set's evidence and what was counted as its written counts, and the method seal
   reads the set whole;
 - a window with a declared sample is read on the sample, which the set names as its
-  query set; the same method over the same window again is a no-op.
+  query set; the same method over the same window again hands back the set the running
+  code wrote.
 """
 
 from __future__ import annotations
@@ -118,8 +119,11 @@ def test_the_literal_variant_without_a_database() -> None:
 
 @pytest.mark.integration
 def test_the_literal_is_the_reference_naive_on_the_reviewed_experimental_rows(
-    pg: Session, world: World
+    pg: Session, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
     result = _run(pg, world, "direct")
     scores = _scores(pg, result["prediction_set_id"], world)
     vector = {"GO:0000001": 2 / 3, "GO:0000002": 2 / 3, "GO:0000006": 1.0, "GO:0000004": 1.0}
@@ -145,7 +149,11 @@ def test_the_literal_is_the_reference_naive_on_the_reviewed_experimental_rows(
     assert evidence["rows"] == 4
     method_identity(whole_row(pg, pset.id))
     again = _run(pg, world, "direct")
-    assert again == {"prediction_set_id": result["prediction_set_id"], "skipped": True}
+    assert again == {
+        "prediction_set_id": result["prediction_set_id"],
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
 
 
 @pytest.mark.integration
