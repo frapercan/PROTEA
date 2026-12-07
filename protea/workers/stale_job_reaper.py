@@ -41,15 +41,16 @@ A claimer that is gone
 Every pass also judges the process that claimed each RUNNING job holding a
 lease, from the job's latest ``job.started``
 (:func:`~protea.workers.worker_process.claimer_state`), whether or not the lease
-has expired. A claimer that is gone is settled at once
-(:mod:`protea.workers.worker_died`, event ``job.worker_died``): failed with
-``error_code`` ``worker_died`` when the kernel killed it at a memory cgroup's
-limit; otherwise re-queued, the first time at this pass and later only once the
-job's last event is older than ``event_grace_seconds``, within the
-``max_lease_requeues`` budget the lease path shares, and failed past it. A
-claimer that runs, or one that cannot be judged here (another host, boot or pid
-namespace, a start recorded before the process fields, other start ticks seen
-from another time namespace), keeps the lease path above.
+has expired. A claimer that is gone is settled (:mod:`protea.workers.worker_died`,
+event ``job.worker_died``): failed with ``error_code`` ``worker_died`` at once
+when the kernel killed it at its own memory cgroup's limit (its log read once per
+claim); otherwise re-queued, within the ``max_lease_requeues`` budget the lease
+path shares, and failed past it. A job's first death is re-queued at that pass
+unless its queue re-queued another first death within ``event_grace_seconds``;
+that one, and any later death, waits until the job's last event is older than
+the grace. A claimer that runs, or one that cannot be judged here (another host,
+boot or pid namespace, a start recorded before the process fields, other start
+ticks seen from another time namespace), keeps the lease path above.
 
 Every write is conditional
 --------------------------
@@ -58,7 +59,7 @@ AND status = 'running' AND started_at = <the value read>``. A worker that
 settled the job between the reaper's read and its write (it succeeded, it was
 re-queued on shutdown, a new claim started it) wins: no row matches, and the
 reaper records and publishes nothing. A re-queued job is published only once
-the pass has committed.
+the pass has committed, and the orphaned-QUEUED sweep of that pass leaves it be.
 
 Usage::
 
@@ -90,6 +91,7 @@ from protea.workers.worker_died import (
     WORKER_DIED_EVENT,
     KernelLog,
     MemoryLimitKills,
+    first_death_requeues_since,
     kernel_log_since,
     latest_start,
     outcome_of_a_worker_death,
@@ -202,6 +204,23 @@ def _moved(session: Session, job: Job, values: dict[str, Any]) -> bool:
 
 def _last_event_ts(session: Session, job_id: UUID) -> datetime | None:
     return session.query(func.max(JobEvent.ts)).filter(JobEvent.job_id == job_id).scalar()
+
+
+def _waits_for_the_grace(session: Session, job: Job, prior: int, grace_cutoff: datetime) -> bool:
+    """Whether a job whose claimer ended, not at its own memory limit, waits for its re-queue.
+
+    A job's first death (``prior`` 0) is re-queued at once, unless its queue re-queued
+    another first death since ``grace_cutoff`` (:func:`first_death_requeues_since`); that
+    one, and any later death, waits until the job's last event is older than the grace, the
+    lease path's spacing. A worker unit restarts on each death, and systemd stops restarting
+    it past its start limit (``StartLimitBurst=3`` in 900 s): two jobs of a queue that each
+    kill their worker every time die three times before they wait, and both re-queued at
+    once they would make the fourth start.
+    """
+    if prior == 0 and first_death_requeues_since(session, job.queue_name, grace_cutoff) == 0:
+        return False
+    last_event_ts = _last_event_ts(session, job.id)
+    return last_event_ts is not None and last_event_ts > grace_cutoff
 
 
 def _publish_all(amqp_url: str | None, requeued: list[tuple[str, UUID]]) -> None:
@@ -330,6 +349,7 @@ class StaleJobReaper:
         cutoff = now - self._timeout
         stall_cutoff = now - self._stall
         self._to_publish = []
+        self._memory_limit_kills.new_pass()
         session = self._factory()
         try:
             # Every RUNNING job holding a lease, for its claimer's judgment, and the
@@ -353,7 +373,6 @@ class StaleJobReaper:
             reaped += self._reap_orphaned_queued(session, now)
             session.commit()
         except Exception:
-            self._to_publish = []
             try:
                 session.rollback()
             except Exception:
@@ -388,17 +407,15 @@ class StaleJobReaper:
     ) -> int:
         """Settle a RUNNING job whose claimer is gone (:mod:`protea.workers.worker_died`).
 
-        A memory-limit kill since the job started fails it at once. Any other end
-        re-queues it: the first time at this pass, later once its last event is older than
-        the event grace (the lease path's spacing, so a job that kills its worker every
-        time cannot restart the unit into systemd's start limit). Past the budget it fails.
+        A kill at its own memory limit since the job started fails it at once (the kernel's
+        log is read once per claim). Any other end re-queues it once
+        :func:`_waits_for_the_grace` lets it, and past the budget fails it.
         """
         since = job.started_at
-        kill = None if since is None else self._memory_limit_kills.of(int(started["pid"]), since)
+        kill = None if since is None else self._memory_limit_kills.of_claim(job.id, started, since)
         prior = self._lease_requeue_attempts(session, job.id)
-        if kill is None and prior > 0 and self._can_requeue(prior):
-            last_event_ts = _last_event_ts(session, job.id)
-            if last_event_ts is not None and last_event_ts > now - self._event_grace:
+        if kill is None and self._can_requeue(prior):
+            if _waits_for_the_grace(session, job, prior, now - self._event_grace):
                 return 0
         can_publish = self._amqp_url is not None
         budget = self._max_lease_requeues
@@ -503,6 +520,10 @@ class StaleJobReaper:
             .filter(Job.status == JobStatus.QUEUED, Job.created_at < queued_cutoff)
             .all()
         )
+        # A job this pass re-queued reads QUEUED here, before the commit, and its new event
+        # may not be visible (no autoflush): it is published once the pass commits.
+        requeued_here = {job_id for _, job_id in self._to_publish}
+        candidates = [job for job in candidates if job.id not in requeued_here]
         recovered = 0
         for queue_name, jobs in _by_queue(candidates).items():
             if not _queue_is_drained(self._amqp_url, queue_name, len(jobs)):

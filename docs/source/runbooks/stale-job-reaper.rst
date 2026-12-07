@@ -189,28 +189,49 @@ pid namespace and recorded its pid, start ticks and boot id. Any other claim is
 A claimer that is gone settles the job at that pass (``protea/workers/worker_died.py``,
 event ``job.worker_died``):
 
-- **Killed at its memory limit.** This boot's kernel log, from the job's ``started_at``
-  on, holds the out-of-memory killer's line for the claimer's pid under a memory
-  cgroup: the summary ``oom-kill:constraint=CONSTRAINT_MEMCG,...,pid=<pid>,uid=<uid>``
-  (the pid is the last ``,pid=`` before ``,uid=``, since a task's name may itself hold
-  ``,pid=``) or the victim's line ``Memory cgroup out of memory: Killed process <pid>
-  (<name>)``. The job fails at once with ``error_code = 'worker_died'``, level
-  ``error``, and a message naming the worker, its pid and host and the cgroup whose
-  limit it met. It is **not** run again: it would only meet the same limit. A parent
-  whose children all ended without a success fails, as after any child's failure.
-- **Any other end** (``SIGKILL``, a crash, a kill the kernel log does not show). The
-  job's first death (no earlier ``job.worker_died`` or lease re-queue) is re-queued at
-  that pass with a neutral message ("re-queued, attempt n of m", level ``warning``). A
-  later death waits until the job's last event is older than ``event_grace_seconds``
-  (45 minutes), the lease path's spacing, so a job that kills its worker every time
-  cannot restart the worker's unit into systemd's start limit (``StartLimitBurst=3`` in
-  ``StartLimitIntervalSec=900``, with ``RestartSec=30``). These re-queues and the lease
-  path's share ``max_lease_requeues``, and both events count
-  (``lease_requeue_attempts``). Past the budget the job fails with ``worker_died``, a
-  neutral message saying how many times it was re-queued, and the same parent rule. A
-  reaper without a broker fails the job the same way.
+- **Killed at its own memory limit.** This boot's kernel log, from the job's
+  ``started_at`` on, holds the out-of-memory killer's summary for the claimer's pid,
+  ``oom-kill:constraint=CONSTRAINT_MEMCG,...,oom_memcg=<cgroup>,task_memcg=<cgroup>,
+  task=<name>,pid=<pid>,uid=<uid>``, and its two cgroups are the same: the cgroup whose
+  limit was met is the one the worker ran in, its unit (the pid is the last ``,pid=``
+  before ``,uid=``, since a task's name may itself hold ``,pid=``). The job fails at
+  once with ``error_code = 'worker_died'``, level ``error``, and a message naming the
+  worker, its pid and host and that cgroup ("killed at its own memory limit"). It is
+  **not** run again: it would only meet the same limit. A parent whose children all
+  ended without a success fails, as after any child's failure.
+- **Any other end** (``SIGKILL``, a crash, a kill the kernel log does not show, a kill
+  at an ancestor's limit, a victim's line without its summary). The job is re-queued
+  with a neutral message ("re-queued, attempt n of m", level ``warning``). Its first
+  death (no earlier ``job.worker_died`` or lease re-queue) is re-queued at that pass,
+  unless the same queue re-queued another job's first death within
+  ``event_grace_seconds`` (45 minutes): **per queue**, at most one first death is
+  re-queued at once within the grace. That one, and any later death, waits until the
+  job's last event is older than the grace, the lease path's spacing. A worker's unit
+  restarts after each death, and systemd stops restarting it past its start limit
+  (``StartLimitBurst=3`` in ``StartLimitIntervalSec=900``, with ``RestartSec=30``). A job
+  that kills its worker every time dies twice, then waits. Two such jobs in one queue
+  die three times, the first claim of each and one re-queue, and the other re-queue
+  waits: re-queued at once, it would be the fourth start. The per-queue count is read
+  from the stored ``job.worker_died`` events of the queue's jobs inside the grace (level
+  ``warning``, ``prior_requeues`` 0), the pass's own included; no field or setting of
+  its own. These re-queues and the lease path's share ``max_lease_requeues``, and both
+  events count (``lease_requeue_attempts``). Past the budget the job fails with
+  ``worker_died``, a neutral message saying how many times it was re-queued, and the
+  same parent rule. A reaper without a broker fails the job the same way.
 
-The kernel log is read with ``journalctl --dmesg``, and only when the reaper runs in the
+**Only the unit's own limit fails the job at once.** A slice can hold less than its
+units together: the dev slice has ``MemoryMax=50G`` over workers capped at 44G, 16G and
+16G. When a slice meets its limit, the kernel kills a task in one of its units, and the
+summary names the slice as ``oom_memcg`` and the worker's unit as ``task_memcg``. That
+job may well fit its own unit, so its death is an ordinary one. The victim's line,
+``Memory cgroup out of memory: Killed process <pid> (<name>)``, names no cgroup, and the
+kernel limits the rate of the summary and not of the victim's line: a victim's line
+without its summary is an ordinary death too.
+
+The kernel log is read with ``journalctl --dmesg``, once per claim: at the pass that
+first finds the claimer gone. The answer is kept in the reaper's memory, by job, pid and
+start ticks, for as long as each pass asks for it again (a later death waiting for the
+grace); a restarted reaper reads again. It is read only when the reaper runs in the
 initial pid namespace: the kernel's log names a process by its pid there, which is the
 pid a worker in that namespace records. When ``journalctl`` is missing, exits non-zero,
 or cannot read the kernel's messages (a user outside the ``systemd-journal``, ``adm``
@@ -222,11 +243,15 @@ process, and every death takes the re-queue of any other end.
 read>``, on this path and on the lease path alike. A worker that settles the job
 between the reaper's read and its write (it succeeds, it is re-queued on shutdown, a new
 claim starts it) wins: no row matches, and the reaper records and publishes nothing. A
-re-queued job is published after the pass commits; a publish that fails leaves the row
-QUEUED for the orphaned-QUEUED sweep.
+re-queued job is published once, after the pass commits. The orphaned-QUEUED sweep of
+the same pass leaves the jobs that pass re-queued: their rows read QUEUED before the
+commit, and under the sessions production gives the reaper (no autoflush) their new
+events are not visible to the sweep yet. A publish that fails leaves the row QUEUED for
+the sweep of a later pass.
 
-**Why the kernel's line.** It is the one record that names the process killed and says
-it was killed at a memory cgroup's limit, and it outlives the restart: the restarted
+**Why the kernel's summary.** It is the one record that names the process killed, the
+cgroup whose limit was met and the cgroup the process ran in, and it outlives the
+restart: the restarted
 unit's ``Result`` property is reset to ``success`` and its new cgroup's
 ``memory.events`` starts from zero, while the slice's counters add every unit's kills
 and name no process. The systemd journal line of the unit ("The kernel OOM killer
@@ -249,8 +274,9 @@ Read what was settled with:
    ORDER BY e.ts DESC;
 
 and confirm a memory-limit kill in the kernel log (``journalctl --dmesg --grep
-'oom-kill:constraint=CONSTRAINT_MEMCG'``) and the unit's limit (``systemctl --user show
-<worker unit> -p MemoryMax -p MemoryPeak``). To run such a job again, give the worker
+'oom-kill:constraint=CONSTRAINT_MEMCG'``: ``oom_memcg`` and ``task_memcg`` both the
+worker's unit) and the unit's limit (``systemctl --user show <worker unit> -p MemoryMax
+-p MemoryPeak``). To run such a job again, give the worker
 more memory or the job less to hold, and submit it anew.
 
 Prevention

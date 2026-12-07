@@ -8,14 +8,17 @@ RUNNING, waiting for the reaper's lease path (its lease, then the 45-minute even
 
 ``job.started`` now records the claiming process (pid, start ticks, kernel boot, pid
 namespace), and every reaper pass judges the claimer of each RUNNING job that holds a
-lease. A claimer the kernel killed at a memory cgroup's limit fails the job at once; any
-other end re-queues it, the first time at once and later after the event grace, within
-the ``max_lease_requeues`` budget the lease path shares. Every reaper write is
-conditional on the row it read, and a re-queued job is published after the commit.
+lease. A claimer the kernel killed at its own memory cgroup's limit fails the job at once
+(the kernel's log is read once per claim); any other end re-queues it within the
+``max_lease_requeues`` budget the lease path shares: a job's first death at once, unless
+its queue re-queued another first death within the event grace, and any other death once
+the job's last event is older than the grace. Every reaper write is conditional on the
+row it read, and a re-queued job is published once, after the commit.
 
 The first tests pin the process check against real processes and the kernel's lines; the
-rest run the reaper on Postgres, one of them after a real worker process killed by
-``SIGKILL`` mid-operation. No test reads the host's journal: the reader is injected.
+rest run the reaper on Postgres, on the sessions production gives it (no autoflush), one
+of them after a real worker process killed by ``SIGKILL`` mid-operation. No test reads
+the host's journal: the reader is injected.
 """
 
 from __future__ import annotations
@@ -34,7 +37,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from protea.core import queues
@@ -45,20 +47,24 @@ from protea.core.operation_spec import OperationSpec
 from protea.core.utils import utcnow
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
+from protea.infrastructure.session import build_session_factory
 from protea.workers import stale_job_reaper, worker_died, worker_process
 from protea.workers.base_worker import BaseWorker, WorkerConfig
 from protea.workers.stale_job_reaper import (
     LEASE_EXPIRED_FAILED_EVENT,
     LEASE_REQUEUE_EVENT,
+    QUEUE_STALL_REQUEUE_EVENT,
     StaleJobReaper,
     StaleJobReaperConfig,
     lease_requeue_attempts,
 )
 from protea.workers.worker_died import (
+    INITIAL_PID_NAMESPACE,
     WORKER_DIED,
     WORKER_DIED_EVENT,
+    MemoryLimitKills,
     kernel_log_since,
-    killed_at_a_memory_limit,
+    killed_at_its_own_memory_limit,
 )
 from protea.workers.worker_process import (
     Claimer,
@@ -71,15 +77,22 @@ ROOT = Path(__file__).resolve().parents[1]
 _PING_SPEC = OperationSpec("infrastructure", "job", queues.PING, "database", "cpu")
 _SLEEPER = [sys.executable, "-c", "import time; time.sleep(120)"]
 
-#: The kernel's summary line for a process killed at a memory cgroup's limit (from a real
-#: kill on this kind of machine, the pid and the cgroup changed).
+#: The kernel's summary line for a process killed at its own unit's memory limit (from a
+#: real kill on this kind of machine, the pid and the unit changed).
 _SUMMARY_LINE = (
     "oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,"
     "oom_memcg=/user.slice/user-1000.slice/user@1000.service/app.slice/{unit},"
     "task_memcg=/user.slice/user-1000.slice/user@1000.service/app.slice/{unit},"
     "task=python,pid={pid},uid=1000"
 )
-#: The kernel's line for the same kill, naming its victim.
+#: The dev slice, whose ``MemoryMax`` (50G) is below the sum of its workers' (44G, 16G, 16G).
+_SLICE = "/user.slice/user-1000.slice/user@1000.service/protea.slice/protea-dev.slice"
+#: The summary of a kill at the slice's limit: the kernel chose a task in one of its units.
+_ANCESTOR_LINE = (
+    "oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,"
+    f"oom_memcg={_SLICE},task_memcg={_SLICE}/{{unit}},task=python,pid={{pid}},uid=1000"
+)
+#: The kernel's line for either kill, naming its victim and no cgroup.
 _VICTIM_LINE = (
     "Memory cgroup out of memory: Killed process {pid} (python) total-vm:1351392kB, "
     "anon-rss:405376kB, file-rss:46592kB, shmem-rss:0kB, UID:1000 pgtables:1024kB "
@@ -344,54 +357,77 @@ def test_a_reaper_that_cannot_read_its_pid_namespace_compares_no_claimer(
 # ---------------------------------------------------------------------------
 
 
+_OWN = _SUMMARY_LINE.format(unit="w.service", pid=4242)
+#: The summary of a kill for the machine as a whole: no cgroup met a limit.
+_GLOBAL = _OWN.replace("_MEMCG", "_NONE").replace(
+    "oom_memcg=/user.slice/user-1000.slice/user@1000.service/app.slice/w.service", "global_oom"
+)
+
+
 @pytest.mark.parametrize(
     ("line", "pid"),
     [
-        (_SUMMARY_LINE.format(unit="w.service", pid=4242), 4242),
-        (_VICTIM_LINE.format(pid=4242), 4242),
-        ("  " + _SUMMARY_LINE.format(unit="w.service", pid=4242) + "  ", 4242),
-        (_SUMMARY_LINE.format(unit="w.service", pid=4242).replace("_MEMCG", "_NONE"), None),
+        (_OWN, 4242),
+        ("  " + _OWN + "  ", 4242),
+        (_ANCESTOR_LINE.format(unit="w.service", pid=4242), None),
+        (_VICTIM_LINE.format(pid=4242), None),
+        (_GLOBAL, None),
+        (_OWN.replace("_MEMCG", "_NONE"), None),
         (_VICTIM_LINE.format(pid=4242).replace("Memory cgroup out", "Out"), None),
         ("oom_reaper: reaped process 4242 (python), now anon-rss:0kB, file-rss:0kB", None),
         ("python invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0", None),
-        (_SUMMARY_LINE.format(unit="w.service", pid=4242).replace(",uid=1000", ""), None),
+        (_OWN.replace(",uid=1000", ""), None),
+        (_OWN.replace("oom_memcg=", "x=").replace("task_memcg=", "y="), None),
+        (_OWN.replace("w.service", "w,1.service"), None),
     ],
     ids=[
-        "the summary line",
-        "the victim's line",
+        "the summary of a kill at the unit's own limit",
         "padded",
-        "a kill for the whole machine",
+        "the summary of a kill at an ancestor's limit",
+        "the victim's line, which names no cgroup",
+        "the summary of a kill for the whole machine",
+        "another constraint, naming cgroups",
         "the victim of a kill for the whole machine",
         "the reaper's line",
         "the killer's first line",
         "a summary without its uid",
+        "a summary without its cgroups",
+        "a cgroup with a comma",
     ],
 )
-def test_both_kernel_lines_name_the_process_killed_at_a_memory_limit(
-    line: str, pid: int | None
-) -> None:
-    assert killed_at_a_memory_limit(line) == pid
+def test_only_a_kill_at_the_tasks_own_limit_names_its_pid(line: str, pid: int | None) -> None:
+    assert killed_at_its_own_memory_limit(line) == pid
 
 
 @pytest.mark.parametrize(
     ("line", "pid"),
     [
         (
-            "oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/x.service,"
+            "oom-kill:constraint=CONSTRAINT_MEMCG,oom_memcg=/x.service,task_memcg=/x.service,"
             "task=a,pid=4242,,pid=999999,uid=1000",
             999999,
         ),
         (
-            "oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/x.service,"
+            "oom-kill:constraint=CONSTRAINT_MEMCG,oom_memcg=/x.service,task_memcg=/x.service,"
             "task=x,uid=7,pid=4242,uid=1000",
             4242,
         ),
-        ("Memory cgroup out of memory: Killed process 999999 (a) 4242 () total-vm:1kB", 999999),
+        (  # a kill at the slice's limit; the task named itself ",task_memcg=/s" (14 bytes)
+            "oom-kill:constraint=CONSTRAINT_MEMCG,oom_memcg=/s,task_memcg=/s/x.service,"
+            "task=,task_memcg=/s,pid=4242,uid=1000",
+            None,
+        ),
     ],
-    ids=["a pid in the task's name", "a uid in the task's name", "a pid in the victim's name"],
+    ids=["a pid in the task's name", "a uid in the task's name", "a cgroup in the task's name"],
 )
-def test_a_task_name_cannot_pass_for_the_pid(line: str, pid: int) -> None:
-    assert killed_at_a_memory_limit(line) == pid
+def test_a_task_name_cannot_pass_for_the_pid_or_the_cgroup(line: str, pid: int | None) -> None:
+    assert killed_at_its_own_memory_limit(line) == pid
+
+
+def test_the_initial_pid_namespace_is_the_kernels_own() -> None:
+    # PROC_PID_INIT_INO (include/linux/proc_ns.h). The name was imported before any fixture
+    # ran: the autouse fixture above patches the module's attribute, not this name.
+    assert INITIAL_PID_NAMESPACE == f"pid:[{0xEFFFFFFC}]" == "pid:[4026531836]"
 
 
 class _Journalctl:
@@ -462,10 +498,15 @@ def test_a_kernel_log_that_cannot_be_read_is_none(
 
 @pytest.fixture()
 def factory(postgres_url: str) -> Iterator[sessionmaker[Session]]:
-    engine = create_engine(postgres_url, future=True)
+    """The sessions production gives the reaper and the workers (``build_session_factory``).
+
+    Without autoflush: what a pass adds is not seen by its own later queries.
+    """
+    sessions = build_session_factory(postgres_url)
+    engine = sessions.kw["bind"]
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, future=True, expire_on_commit=False)
+    yield sessions
     Base.metadata.drop_all(engine)
     engine.dispose()
 
@@ -544,8 +585,10 @@ def _running(
     age: timedelta = timedelta(0),
     parent: uuid.UUID | None = None,
     prior: tuple[str, ...] = (),
+    queue: str = queues.PING,
 ) -> uuid.UUID:
-    """A RUNNING job claimed ``age`` ago by the processes ``starts`` name, the last one now.
+    """A RUNNING job of ``queue`` created and claimed ``age`` ago by the processes ``starts``
+    name, the last one now.
 
     Its events, ``prior`` and then one ``job.started`` per start, are ``age`` old or older.
     """
@@ -556,9 +599,10 @@ def _running(
         leased_until = now - timedelta(seconds=60) if expired else now + timedelta(seconds=120)
     job = Job(
         operation="ping",
-        queue_name=queues.PING,
+        queue_name=queue,
         status=JobStatus.RUNNING,
         payload={},
+        created_at=began,
         started_at=began,
         leased_until=leased_until,
         parent_job_id=parent,
@@ -601,11 +645,55 @@ _REAPER_EVENTS = (WORKER_DIED_EVENT, LEASE_REQUEUE_EVENT, LEASE_EXPIRED_FAILED_E
 
 
 def _kill(
-    started: dict[str, Any], *, ago: timedelta = timedelta(0), victim: bool = False
+    started: dict[str, Any], *, ago: timedelta = timedelta(0), line: str = _SUMMARY_LINE
 ) -> tuple[datetime, str]:
-    """The kernel's line for the claimer ``started`` killed at its memory limit ``ago``."""
-    line = (_VICTIM_LINE if victim else _SUMMARY_LINE).format(unit=_UNIT, pid=started["pid"])
-    return utcnow() - ago, line
+    """The kernel's ``line`` for the claimer ``started``, killed ``ago`` (by default, at its
+    unit's own memory limit)."""
+    return utcnow() - ago, line.format(unit=_UNIT, pid=started["pid"])
+
+
+def _settled_before(
+    factory: sessionmaker[Session],
+    *,
+    queue: str,
+    ago: timedelta,
+    prior: int = 0,
+    level: str = "warning",
+) -> None:
+    """A job of ``queue`` the reaper settled ``ago`` when its claimer died: its event only.
+
+    Level ``warning`` with ``prior`` 0 is a re-queue at the job's first death.
+    """
+    with factory() as session:
+        job = Job(operation="ping", queue_name=queue, status=JobStatus.SUCCEEDED, payload={})
+        session.add(job)
+        session.flush()
+        fields = {"prior_requeues": prior, "max_requeues": 3}
+        session.add(
+            JobEvent(
+                job_id=job.id,
+                event=WORKER_DIED_EVENT,
+                level=level,
+                fields=fields,
+                ts=utcnow() - ago,
+            )
+        )
+        session.commit()
+
+
+def _orphaned(factory: sessionmaker[Session]) -> uuid.UUID:
+    """A job QUEUED an hour ago whose message was lost: the orphaned-QUEUED sweep's own."""
+    with factory() as session:
+        job = Job(
+            operation="ping",
+            queue_name=queues.PING,
+            status=JobStatus.QUEUED,
+            payload={},
+            created_at=utcnow() - timedelta(hours=1),
+        )
+        session.add(job)
+        session.commit()
+        return job.id
 
 
 _WORKER = """
@@ -689,24 +777,61 @@ def test_a_worker_killed_mid_operation_is_requeued_at_the_next_pass_and_run(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("victim", [False, True], ids=["the summary line", "the victim's line"])
-def test_a_memory_limit_kill_fails_the_job_at_once(
-    factory: sessionmaker[Session], broker: _Broker, victim: bool
+def test_a_kill_at_the_units_own_memory_limit_fails_the_job_at_once(
+    factory: sessionmaker[Session], broker: _Broker
 ) -> None:
     started = _killed_child()
     job_id = _running(factory, started)
-    journal = _Journal(_kill(started, victim=victim))
+    journal = _Journal(_kill(started), _kill(started, line=_VICTIM_LINE))
     assert _reap(factory, journal) == 1
     job, events = _read(factory, job_id)
     assert journal.asked == [job.started_at]
     assert job.status == JobStatus.FAILED and job.error_code == WORKER_DIED
-    assert "killed at its memory limit" in job.error_message
+    assert "killed at its own memory limit" in job.error_message
     assert f"pid {started['pid']}" in job.error_message
-    assert (_UNIT in job.error_message) is not victim  # only the summary names the cgroup
+    unit = f"/user.slice/user-1000.slice/user@1000.service/app.slice/{_UNIT}"
+    assert f"at the limit of {unit}, the memory cgroup it ran in" in job.error_message
     (died,) = _named(events, WORKER_DIED_EVENT)
     assert died.level == "error" and died.fields["error_code"] == WORKER_DIED
     assert set(died.fields) <= _KNOWN_FIELDS
     assert broker.published == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "lines",
+    [(_ANCESTOR_LINE, _VICTIM_LINE), (_VICTIM_LINE,)],
+    ids=["a kill at the slice's limit", "the victim's line without its summary"],
+)
+def test_any_other_memory_kill_is_an_ordinary_death(
+    factory: sessionmaker[Session], broker: _Broker, lines: tuple[str, ...]
+) -> None:
+    first, later = _killed_child(), _killed_child()
+    first_id = _running(factory, first)
+    later_id = _running(factory, later, prior=(WORKER_DIED_EVENT,), age=timedelta(minutes=10))
+    journal = _Journal(*(_kill(started, line=line) for started in (first, later) for line in lines))
+    assert _reap(factory, journal) == 1
+    job, events = _read(factory, first_id)
+    assert job.status == JobStatus.QUEUED  # a first death, at the next pass
+    assert "memory" not in _named(events, WORKER_DIED_EVENT)[0].message
+    waiting, events = _read(factory, later_id)
+    assert waiting.status == JobStatus.RUNNING  # a later one, after the grace
+    assert len(_named(events, WORKER_DIED_EVENT)) == 1
+    assert broker.published == [(first_id, JobStatus.QUEUED)]
+
+
+@pytest.mark.integration
+def test_another_processs_kill_is_not_the_claimers(
+    factory: sessionmaker[Session], broker: _Broker
+) -> None:
+    started = _killed_child()
+    another = {**started, "pid": started["pid"] + 1}
+    job_id = _running(factory, started)
+    journal = _Journal(_kill(another), _kill(another, line=_VICTIM_LINE))
+    assert _reap(factory, journal) == 1
+    job, events = _read(factory, job_id)
+    assert len(journal.asked) == 1 and job.status == JobStatus.QUEUED
+    assert "memory" not in _named(events, WORKER_DIED_EVENT)[0].message
 
 
 @pytest.mark.integration
@@ -742,10 +867,11 @@ def test_a_kernel_log_that_cannot_be_read_identifies_nothing_and_is_said_once(
     factory: sessionmaker[Session], broker: _Broker, caplog: pytest.LogCaptureFixture
 ) -> None:
     reaper = _reaper(factory, _Journal(readable=False), "amqp://t/")
-    jobs = [_running(factory, _killed_child()) for _ in range(2)]
+    # first deaths, each in a queue of its own: each is re-queued at once
+    jobs = [_running(factory, _killed_child(), queue=queue) for queue in (queues.PING, queues.JOBS)]
     with caplog.at_level(logging.WARNING, logger=worker_died.__name__):
         assert reaper._reap() == 2
-        jobs.append(_running(factory, _killed_child()))
+        jobs.append(_running(factory, _killed_child(), queue=queues.EMBEDDINGS))
         assert reaper._reap() == 1
     assert [_read(factory, job_id)[0].status for job_id in jobs] == [JobStatus.QUEUED] * 3
     said = [r for r in caplog.records if "kernel log cannot be read" in r.getMessage()]
@@ -772,6 +898,118 @@ def test_the_first_death_is_requeued_at_once_and_a_later_one_after_the_grace(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("silent", [10, 44], ids=["10 minutes", "44 minutes"])
+@pytest.mark.parametrize("earlier", [WORKER_DIED_EVENT, LEASE_REQUEUE_EVENT])
+def test_a_later_death_waits_while_the_jobs_last_event_is_inside_the_grace(
+    factory: sessionmaker[Session], broker: _Broker, silent: int, earlier: str
+) -> None:
+    job_id = _running(factory, _killed_child(), prior=(earlier,), age=timedelta(minutes=silent))
+    assert _reap(factory, _Journal()) == 0
+    job, events = _read(factory, job_id)
+    assert job.status == JobStatus.RUNNING and broker.published == []
+    assert len(_named(events, WORKER_DIED_EVENT)) == (earlier == WORKER_DIED_EVENT)
+
+
+@pytest.mark.integration
+def test_a_queue_requeues_one_first_death_at_once_within_the_grace(
+    factory: sessionmaker[Session], broker: _Broker
+) -> None:
+    pair = [_running(factory, _killed_child()) for _ in range(2)]
+    other = _running(factory, _killed_child(), queue=queues.PREDICTIONS_BATCH)
+    reaper = _reaper(factory, _Journal(), "amqp://t/")
+    assert reaper._reap() == 2  # one pass: its own re-queue counts, though not yet committed
+    status = {job_id: _read(factory, job_id)[0].status for job_id in [*pair, other]}
+    (requeued,) = [job_id for job_id in pair if status[job_id] == JobStatus.QUEUED]
+    (waiting,) = [job_id for job_id in pair if status[job_id] == JobStatus.RUNNING]
+    assert status[other] == JobStatus.QUEUED  # a queue of its own
+    assert sorted(broker.published) == sorted(
+        [(requeued, JobStatus.QUEUED), (other, JobStatus.QUEUED)]
+    )
+    assert reaper._reap() == 0  # the next pass: its last event is still inside the grace
+    assert _read(factory, waiting)[0].status == JobStatus.RUNNING
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("before", "waits"),
+    [
+        ({"ago": timedelta(minutes=10)}, True),
+        ({"ago": timedelta(minutes=44)}, True),
+        ({"ago": timedelta(minutes=46)}, False),
+        ({"ago": timedelta(minutes=10), "queue": queues.PREDICTIONS_BATCH}, False),
+        ({"ago": timedelta(minutes=10), "prior": 1}, False),
+        ({"ago": timedelta(minutes=10), "level": "error"}, False),
+    ],
+    ids=[
+        "a first death re-queued 10 minutes before",
+        "44 minutes before",
+        "46 minutes before, past the grace",
+        "in another queue",
+        "a later death re-queued",
+        "a first death failed for want of a broker",
+    ],
+)
+def test_a_first_death_waits_when_its_queue_requeued_another_within_the_grace(
+    factory: sessionmaker[Session], broker: _Broker, before: dict[str, Any], waits: bool
+) -> None:
+    _settled_before(factory, **{"queue": queues.PING, **before})
+    job_id = _running(factory, _killed_child())
+    assert _reap(factory, _Journal()) == (0 if waits else 1)
+    job, _ = _read(factory, job_id)
+    assert job.status == (JobStatus.RUNNING if waits else JobStatus.QUEUED)
+
+
+@pytest.mark.integration
+def test_a_first_death_that_waited_the_grace_is_requeued(
+    factory: sessionmaker[Session], broker: _Broker
+) -> None:
+    _settled_before(factory, queue=queues.PING, ago=timedelta(minutes=10))
+    job_id = _running(factory, _killed_child(), age=timedelta(minutes=46))
+    assert _reap(factory, _Journal()) == 1
+    job, events = _read(factory, job_id)
+    assert job.status == JobStatus.QUEUED
+    assert "attempt 1 of 3" in _named(events, WORKER_DIED_EVENT)[0].message
+
+
+@pytest.mark.integration
+def test_the_kernel_log_is_read_once_per_claim_and_again_by_a_restarted_reaper(
+    factory: sessionmaker[Session], broker: _Broker
+) -> None:
+    job_id = _running(
+        factory, _killed_child(), prior=(WORKER_DIED_EVENT,), age=timedelta(minutes=10)
+    )
+    journal = _Journal()
+    reaper = _reaper(factory, journal, "amqp://t/")
+    assert reaper._reap() == 0 and reaper._reap() == 0  # a later death, waiting for the grace
+    assert len(journal.asked) == 1
+    with factory() as session:  # a new claim of the job, by another process gone too
+        job = session.get(Job, job_id)
+        assert job is not None
+        job.started_at = claimed = utcnow()
+        session.add(JobEvent(job_id=job_id, event="job.started", fields=_killed_child()))
+        session.commit()
+    assert reaper._reap() == 0 and reaper._reap() == 0
+    assert journal.asked[1:] == [claimed]
+    assert _reaper(factory, journal, "amqp://t/")._reap() == 0  # a restarted reaper
+    assert journal.asked[1:] == [claimed, claimed]
+
+
+def test_a_claim_no_pass_asks_for_is_forgotten() -> None:
+    since = utcnow()
+    journal = _Journal((since, _OWN))
+    kills, job_id = MemoryLimitKills(journal), uuid.uuid4()
+    started = {"pid": 4242, "process_start_ticks": 7}
+    for _ in range(2):  # asked at two passes in a row: read at the first
+        kills.new_pass()
+        assert kills.of_claim(job_id, started, since) == _OWN
+    assert len(journal.asked) == 1
+    kills.new_pass()  # a pass that does not ask for it: the claim was settled
+    kills.new_pass()
+    assert kills.of_claim(job_id, started, since) == _OWN
+    assert len(journal.asked) == 2
+
+
+@pytest.mark.integration
 def test_a_memory_limit_kill_does_not_wait_for_the_grace(
     factory: sessionmaker[Session], broker: _Broker
 ) -> None:
@@ -779,7 +1017,7 @@ def test_a_memory_limit_kill_does_not_wait_for_the_grace(
     job_id = _running(factory, started, prior=(WORKER_DIED_EVENT,))
     assert _reap(factory, _Journal(_kill(started))) == 1
     job, _ = _read(factory, job_id)
-    assert job.status == JobStatus.FAILED and "killed at its memory limit" in job.error_message
+    assert job.status == JobStatus.FAILED and "killed at its own memory limit" in job.error_message
 
 
 @pytest.mark.integration
@@ -1016,6 +1254,31 @@ def test_a_worker_that_moves_the_job_between_the_reapers_read_and_write_wins(
         assert job.status == JobStatus.RUNNING and job.started_at != before.started_at
     else:
         assert job.status == JobStatus.SUCCEEDED
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("path", ["the lease path", "a claimer that is gone"])
+def test_the_sweep_of_a_drained_queue_leaves_the_jobs_its_pass_requeued(
+    factory: sessionmaker[Session],
+    broker: _Broker,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+) -> None:
+    # the broker holds nothing, so the orphaned-QUEUED sweep of the same pass runs
+    monkeypatch.setattr(stale_job_reaper, "pending_message_count", lambda url, queue: 0)
+    if path == "the lease path":
+        elsewhere = {**_killed_child(), "host": "another-machine"}  # not judged here
+        job_id = _running(factory, elsewhere, expired=True, age=timedelta(hours=2))
+    else:  # silent past the grace: only the pass's own re-queue tells the sweep to leave it
+        job_id = _running(factory, _killed_child(), age=timedelta(minutes=50))
+    orphan = _orphaned(factory)
+    assert _reap(factory, _Journal()) == 2
+    job, events = _read(factory, job_id)
+    assert job.status == JobStatus.QUEUED and _named(events, QUEUE_STALL_REQUEUE_EVENT) == []
+    assert [p for p in broker.published if p[0] == job_id] == [(job_id, JobStatus.QUEUED)]
+    _, events = _read(factory, orphan)  # the sweep still re-publishes what is orphaned
+    assert len(_named(events, QUEUE_STALL_REQUEUE_EVENT)) == 1
+    assert (orphan, JobStatus.QUEUED) in broker.published and len(broker.published) == 2
 
 
 @pytest.mark.integration
