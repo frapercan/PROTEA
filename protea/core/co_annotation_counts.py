@@ -9,7 +9,8 @@ reading of term pairs, not this one.)
 
 - :func:`target_knowledge`: each target's closed state at t0 by aspect, its known leaves
   (the known terms no other known term lies under, a cycle of the ontology read as one
-  term) and its denied terms.
+  term), its denied terms, and whether it is a member of the population counted, which
+  the apply leaves out of its own evidence.
 - :func:`count_population`: over the population's closed states, every held term with
   the members holding it, the members holding a term of each aspect, and the leaves the
   targets read: for each aspect a leaf is read in, every such leaf (one no member holds
@@ -79,12 +80,14 @@ def target_knowledge(
     positives: Mapping[str, State],
     negatives: Mapping[str, Iterable[str]],
     parents: Mapping[str, Iterable[str]],
+    members: Collection[str] = frozenset(),
 ) -> dict[str, Knowledge]:
     """What each target that holds a term at t0 knows: its state, its leaves and its denials.
 
     ``positives`` and ``negatives`` are the window's t0 state as the frame states it
-    (:func:`protea.core._cut_state.own_graph_cut_state`), ``parents`` t0's ontology. A
-    target that holds nothing knows nothing and is left out.
+    (:func:`protea.core._cut_state.own_graph_cut_state`), ``parents`` t0's ontology and
+    ``members`` the population :func:`count_population` counts, so a target among them is
+    marked a member. A target that holds nothing knows nothing and is left out.
     """
     cycles = cycle_components(parents)
     found: dict[str, Knowledge] = {}
@@ -96,6 +99,7 @@ def target_knowledge(
             known=known,
             leaves={a: known_leaves(t, parents, cycles) for a, t in known.items()},
             denied=frozenset(negatives.get(target, ())),
+            member=target in members,
         )
     return found
 

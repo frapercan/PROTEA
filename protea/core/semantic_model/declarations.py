@@ -109,10 +109,12 @@ PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
         "co_annotation_from_known_terms": ProposedConcept(
             name="co-annotation from known terms",
             definition=(
-                "Per aspect, a target's known leaves at t0 read as evidence for its new "
-                "terms: P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m) over the population's "
-                "closed states at t0, joined by noisy-OR or by the maximum; partial knowledge "
-                "reads the leaves of its own aspect, limited knowledge those of the others."
+                "Per aspect Y, a target's known leaves at t0 read as evidence for its new "
+                "terms: P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m) over the "
+                "population's closed states at t0, the target left out of its own counts, "
+                "joined by the maximum or by noisy-OR with the prior as its leak; partial "
+                "knowledge reads the leaves of its own aspect, limited knowledge those of the "
+                "others."
             ),
         )
     }

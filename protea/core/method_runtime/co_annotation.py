@@ -12,20 +12,31 @@ its category in an aspect is the t0 category's (:mod:`protea.core.t0_category`):
   of the aspect is scored from its known leaves in the other aspects;
 - **no knowledge** where it holds nothing: no row.
 
-A known leaf k gives a term t the probability
+A known leaf k gives a term t of the aspect Y scored the probability
 
-    P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m)
+    P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m)
 
-where n(k) counts the members of the population holding k at t0, n(k, t) those holding
-both, prior(t) is the term frequency's propagated prior (the members holding t over those
-holding a term of its aspect, :func:`protea.core.term_frequency.propagated`) and m is the
-shrinkage. The leaves' evidence is joined by noisy-OR, 1 - prod(1 - P(t | k)), or by its
-maximum. A leaf no member holds gives the prior when m is positive and nothing when m is
-zero. The candidates of an aspect are the terms of it some member holds, without the
-target's known terms, the three roots and the terms it is denied at the cut (its NOT
-terms and everything under them). A row is written when its score, rendered with four
-decimals as the evaluator reads it, is at or above the first threshold of the
-evaluator's grid (:data:`protea.core.count_map.reading.FLOOR_CUT`).
+where n(k, Y) counts the members of the population holding k and a term of Y at t0 (n(k)
+itself when k is of Y), n(k, t) those holding both k and t, prior(t) is the term
+frequency's propagated prior (the members holding t over those holding a term of Y,
+:func:`protea.core.term_frequency.propagated`) and m is the shrinkage. A target that is
+itself a member of the population is left out of its own evidence: in an aspect it holds
+terms of, n(k, Y) and the prior's denominator count one member less (n(k, t) and n(t) do
+not change, as the target holds no candidate), and in an aspect it holds none of, it was
+never counted. The leaves are joined by the maximum, max_k P(t | k), or by noisy-OR with
+the prior as its leak,
+
+    1 - (1 - prior(t)) prod_k (1 - q_k),   q_k = max(0, (P(t | k) - prior(t)) / (1 - prior(t))),
+
+so the prior enters once: one leaf gives max(P(t | k), prior(t)), a large m gives the
+prior whatever the number of leaves, and a term every member of the aspect holds scores
+1. A leaf no member holds with a term of Y says nothing when m is zero; under noisy-OR a
+target whose leaves all say nothing still has the leak. The candidates of an aspect are
+the terms of it some member holds, without the target's known terms, the three roots and
+the terms it is denied at the cut (its NOT terms and everything under them). A row is
+written when its score, rendered with four decimals as the evaluator reads it, is at or
+above the first threshold of the evaluator's grid
+(:data:`protea.core.count_map.reading.FLOOR_CUT`).
 
 THE COUNTS (:class:`Counts`). Every term some member holds, with its aspect and n(t);
 the members holding a term of each aspect (the prior's denominators); and, for each
@@ -44,17 +55,18 @@ THE APPLY. :func:`scored` gives each target its rows as term indices and scores,
 :func:`scored` to write its set and :func:`predict` calls :func:`co_annotation_rows` on
 the files a bundle holds, so the image and the native operation write the same rows. A
 target's rows depend on that target alone. A term that co-occurs with none of the
-target's leaves scores from the shrinkage only, and is scored only where that can lift
-it to the floor: below ``FLOOR_CUT / sum(m / (n(k) + m))`` for noisy-OR, or ``FLOOR_CUT
-/ max(m / (n(k) + m))`` for the maximum, no such term reaches it, so the bound skips none
-that does.
+target's leaves scores its prior under noisy-OR and its prior times
+``max(m / (n(k, Y) + m))`` under the maximum, and is scored only where that can reach the
+floor: below ``FLOOR_CUT``, or ``FLOOR_CUT / max(m / (n(k, Y) + m))``, no such term
+reaches it, so the bound skips none that does.
 
 A BUNDLE holds four files: the count table (:data:`COUNT_TABLE`), the reading
 (:data:`READING_FILE`: the join, the shrinkage and the native method code it
-reproduces), each target's known terms with its leaves marked (:data:`KNOWN_TERMS_FILE`)
-and its denied terms among the counted ones (:data:`DENIALS_FILE`), for the targets of
-the window the bundle was built for; a query the bundle does not name knows nothing and
-receives no row. No image-run method declares it yet: its code names the join and the
+reproduces), each target's known terms with its leaves marked and whether it is a
+member of the population (:data:`KNOWN_TERMS_FILE`), and its denied terms among the
+counted ones (:data:`DENIALS_FILE`), for the targets of the window the bundle was built
+for; a query the bundle does not name knows nothing, is never a member and receives no
+row. No image-run method declares it yet: its code names the join and the
 shrinkage, which the stage driver picks on the fitting windows, and until one does the
 image does not copy this module (``apps/method_runtime/Dockerfile``).
 
@@ -100,6 +112,8 @@ KNOWN_TERMS_FILE = "known-terms.parquet"
 DENIALS_FILE = "denials.parquet"
 #: The bundle's files, in the order a bundle lists them.
 FILES: tuple[str, ...] = (COUNT_TABLE, READING_FILE, KNOWN_TERMS_FILE, DENIALS_FILE)
+#: The bundle's true-or-false columns.
+_FLAGS = frozenset({"leaf", "member"})
 
 #: One row: the target, the GO id, its aspect and the score.
 Row = tuple[str, str, str, float]
@@ -128,12 +142,14 @@ class Knowledge:
 
     ``known`` maps each aspect it holds terms of to its closed state there; ``leaves`` the
     same aspects to the known terms no other known term lies under; ``denied`` holds its
-    NOT terms at the cut and everything under them.
+    NOT terms at the cut and everything under them; ``member`` says whether the target is
+    itself a member of the population counted, so that it is left out of its own evidence.
     """
 
     known: Mapping[str, frozenset[str]] = field(default_factory=dict)
     leaves: Mapping[str, frozenset[str]] = field(default_factory=dict)
     denied: frozenset[str] = frozenset()
+    member: bool = False
 
 
 def knowledge_category(knowledge: Knowledge, aspect: str) -> str:
@@ -258,10 +274,6 @@ class _Index:
             order = columns[np.argsort(-self.prior[columns], kind="stable")]
             self.by_prior[aspect] = (order, -self.prior[order])
 
-    def holders_of(self, go_id: str) -> float:
-        found = self.term.get(go_id)
-        return 0.0 if found is None else float(self.counts.holders[found])
-
     def at_least(self, aspect: str, bound: float) -> np.ndarray:
         """The non-root terms of ``aspect`` whose prior is at or above ``bound``, ascending."""
         order, negated = self.by_prior[aspect]
@@ -275,39 +287,91 @@ class _Index:
 _EMPTY = (np.zeros(0, np.int64), np.zeros(0, np.float64))
 
 
-def _background(index: _Index, aspect: str, carried: np.ndarray, reading: Reading) -> np.ndarray:
-    """The terms co-occurring with no leaf that the shrinkage could still lift to the floor."""
-    m = reading.shrinkage
-    if m == 0:
+def _background(
+    index: _Index, aspect: str, carried: np.ndarray, reading: Reading, population: float
+) -> np.ndarray:
+    """The terms co-occurring with no read leaf that can still reach the floor.
+
+    Such a term scores its prior under noisy-OR (the leak) and its prior times
+    ``max(m / (n(k, Y) + m))`` under the maximum. ``population`` is the prior's
+    denominator for this target, the members holding a term of the aspect without it.
+    """
+    whole = index.counts.denominators.get(aspect, 0)
+    if population <= 0 or whole <= 0:
         return _EMPTY[0]
-    lift = (m / carried).sum() if reading.join == "noisy_or" else (m / carried).max()
-    return index.at_least(aspect, FLOOR_CUT / lift * (1 - BOUND_MARGIN))
+    m = reading.shrinkage
+    if reading.join == "noisy_or":
+        lift = 1.0
+    elif m > 0 and len(carried):
+        lift = float((m / carried).max())
+    else:
+        return _EMPTY[0]
+    # n(t) / population reaches the bound where the stored prior n(t) / whole reaches
+    # the bound times population / whole.
+    return index.at_least(aspect, FLOOR_CUT / lift * (1 - BOUND_MARGIN) * population / whole)
+
+
+def _joined(p: np.ndarray, held: np.ndarray, population: float, join: str) -> np.ndarray:
+    """Each candidate's leaf estimates ``p`` (a row per leaf) joined into its score.
+
+    The maximum, or noisy-OR with the prior as its leak: ``room`` is 1 - prior(t), taken
+    from the counts so that a term every member of the aspect holds has none and scores 1,
+    and ``(1 - P(t | k)) / room``, at most 1, is each leaf's 1 - q_k.
+    """
+    if join == "max":
+        return p.max(axis=0)
+    room = (population - held) / population
+    some = room > 0
+    kept = np.where(some, np.clip((1.0 - p) / np.where(some, room, 1.0), 0.0, 1.0), 1.0)
+    return 1.0 - room * np.prod(kept, axis=0)
+
+
+def _left_out(knowledge: Knowledge, aspect: str) -> int:
+    """1 where a target that is a member was counted in ``aspect``: it holds terms of it."""
+    return int(knowledge.member and bool(knowledge.known.get(aspect)))
 
 
 def _aspect_scores(
-    index: _Index, aspect: str, knowledge: Knowledge, leaves: Sequence[str], reading: Reading
+    index: _Index,
+    target: str,
+    knowledge: Knowledge,
+    aspect: str,
+    leaves: Sequence[str],
+    reading: Reading,
 ) -> tuple[np.ndarray, np.ndarray]:
     """One aspect's rows for one target from its counted ``leaves``: term indices and scores."""
-    m = reading.shrinkage
-    # A leaf no member holds says nothing without the prior.
-    read = [k for k in leaves if index.holders_of(k) + m > 0]
-    if not read:
+    if not leaves:
         return _EMPTY
-    carried = np.asarray([index.holders_of(k) + m for k in read], dtype=np.float64)
+    block = index.counts.pairs[aspect]
+    at = np.asarray([index.leaf[aspect][k] for k in leaves], dtype=np.int64)
+    own = _left_out(knowledge, aspect)
+    in_aspect = block.in_aspect[at].astype(np.float64) - own
+    population = float(index.counts.denominators.get(aspect, 0) - own)
+    if own and (population < 0 or (in_aspect < 0).any()):
+        raise BundleRefused(
+            f"{target} is a member of the population that holds terms of {aspect}, and these "
+            "counts cannot have counted it there"
+        )
+    m = reading.shrinkage
+    # A leaf no member holds with a term of the aspect says nothing without the prior.
+    read = in_aspect + m > 0
+    carried = in_aspect[read] + m
+    if reading.join == "max" and not read.any():
+        return _EMPTY
     lo, _ = index.span[aspect]
-    rows = index.leaf[aspect]
-    block = index.counts.pairs[aspect].counts[[rows[k] for k in read]]
-    found = np.unique(block.indices).astype(np.int64) + lo
-    candidates = np.union1d(found, _background(index, aspect, carried, reading))
+    pairs = block.counts[at[read]]
+    found = np.unique(pairs.indices).astype(np.int64) + lo
+    candidates = np.union1d(found, _background(index, aspect, carried, reading, population))
     out = np.union1d(
         index.indices(knowledge.known.get(aspect, frozenset()) | knowledge.denied), index.roots
     )
     candidates = candidates[~np.isin(candidates, out)]
-    if not len(candidates):
+    if not len(candidates) or population <= 0:
         return _EMPTY
-    both = block[:, candidates - lo].toarray().astype(np.float64)
-    p = (both + m * index.prior[candidates]) / carried[:, None]
-    scores = 1.0 - np.prod(1.0 - p, axis=0) if reading.join == "noisy_or" else p.max(axis=0)
+    held = index.counts.holders[candidates].astype(np.float64)
+    both = pairs[:, candidates - lo].toarray().astype(np.float64)
+    p = (both + m * held / population) / carried[:, None]
+    scores = _joined(p, held, population, reading.join)
     passed = scores >= FLOOR_CUT
     return candidates[passed], scores[passed]
 
@@ -335,14 +399,21 @@ def scored(
     """Each target, in order, with its rows as indices into ``counts.terms`` and scores: the apply.
 
     A target ``knowledge`` does not name knows nothing and receives no row. A target that
-    reads a leaf the counts did not count is refused (:class:`AspectPairs`).
+    reads a leaf the counts did not count is refused (:class:`AspectPairs`), and so is a
+    member these counts cannot have counted: one with a leaf no counted member holds in an
+    aspect it holds terms of.
     """
     index = _Index(counts)
     for target in targets:
         state = knowledge.get(target, Knowledge())
         parts = [
             _aspect_scores(
-                index, aspect, state, _counted_leaves(index, target, aspect, state), reading
+                index,
+                target,
+                state,
+                aspect,
+                _counted_leaves(index, target, aspect, state),
+                reading,
             )
             for aspect in ASPECTS
         ]
@@ -546,14 +617,15 @@ def write_co_annotation_inputs(
 ) -> dict[str, Path]:
     """A bundle's files besides its count table, sorted so the same inputs write the same bytes.
 
-    Each target's known terms (``accession``, ``go_id``, ``aspect``, ``leaf``), and its
-    denied terms that are counted, the only ones a candidate can be (``accession``,
-    ``go_id``, ``aspect``).
+    Each target's known terms (``accession``, ``go_id``, ``aspect``, ``leaf``, and
+    ``member``, whether the target is a member of the population counted), and its denied
+    terms that are counted, the only ones a candidate can be (``accession``, ``go_id``,
+    ``aspect``).
     """
     folder.mkdir(parents=True, exist_ok=True)
     write_record(folder / READING_FILE, reading_document(native_code, reading))
     known = sorted(
-        (target, go_id, aspect, go_id in state.leaves.get(aspect, frozenset()))
+        (target, go_id, aspect, go_id in state.leaves.get(aspect, frozenset()), state.member)
         for target, state in knowledge.items()
         for aspect, terms in state.known.items()
         for go_id in terms
@@ -565,14 +637,14 @@ def write_co_annotation_inputs(
         for go_id in state.denied
         if go_id in aspect_of
     )
-    _write(folder / KNOWN_TERMS_FILE, ("accession", "go_id", "aspect", "leaf"), known)
+    _write(folder / KNOWN_TERMS_FILE, ("accession", "go_id", "aspect", "leaf", "member"), known)
     _write(folder / DENIALS_FILE, ("accession", "go_id", "aspect"), denied)
     return {name: folder / name for name in (READING_FILE, KNOWN_TERMS_FILE, DENIALS_FILE)}
 
 
 def _write(path: Path, names: Sequence[str], rows: Sequence[tuple[Any, ...]]) -> None:
     columns = {
-        name: pa.array([r[i] for r in rows], pa.bool_() if name == "leaf" else pa.string())
+        name: pa.array([r[i] for r in rows], pa.bool_() if name in _FLAGS else pa.string())
         for i, name in enumerate(names)
     }
     pq.write_table(pa.table(columns), path, compression="zstd")
@@ -590,20 +662,23 @@ def read_reading(bundle: Path, native_code: str) -> Reading:
 
 
 def read_knowledge(bundle: Path, wanted: Iterable[str]) -> dict[str, Knowledge]:
-    """The known terms, leaves and denials of each wanted target the bundle names."""
+    """The known terms, leaves, denials and membership of each wanted target the bundle names."""
     keep = pa.array(sorted(set(wanted)), pa.string())
     known: dict[str, dict[str, set[str]]] = {}
     leaves: dict[str, dict[str, set[str]]] = {}
     denied: dict[str, set[str]] = {}
+    members: set[str] = set()
     table = pq.read_table(bundle / KNOWN_TERMS_FILE)
     table = table.filter(pc.is_in(table.column("accession"), value_set=keep))
-    for target, go_id, aspect, leaf in zip(
-        *(table.column(n).to_pylist() for n in ("accession", "go_id", "aspect", "leaf")),
-        strict=True,
+    names = ("accession", "go_id", "aspect", "leaf", "member")
+    for target, go_id, aspect, leaf, member in zip(
+        *(table.column(n).to_pylist() for n in names), strict=True
     ):
         known.setdefault(target, {}).setdefault(aspect, set()).add(go_id)
         if leaf:
             leaves.setdefault(target, {}).setdefault(aspect, set()).add(go_id)
+        if member:
+            members.add(target)
     table = pq.read_table(bundle / DENIALS_FILE)
     table = table.filter(pc.is_in(table.column("accession"), value_set=keep))
     for target, go_id in zip(
@@ -615,6 +690,7 @@ def read_knowledge(bundle: Path, wanted: Iterable[str]) -> dict[str, Knowledge]:
             {a: frozenset(t) for a, t in known.get(target, {}).items()},
             {a: frozenset(t) for a, t in leaves.get(target, {}).items()},
             frozenset(denied.get(target, set())),
+            target in members,
         )
         for target in sorted(known.keys() | denied.keys())
     }

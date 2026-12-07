@@ -18,9 +18,11 @@ M5                                MF, F_B
 
 n: BP 4, P_A 3, P_B 1, P_C 1, P_D 1; MF 4, F_A 2, F_B 2; CC 2, C_A 2. The prior's
 denominators are P 4, F 4, C 2, so the priors are P_A 3/4, P_B, P_C and P_D 1/4, F_A
-and F_B 1/2, C_A 1. A brute-force reading of the formula, term by term and with its own
-reading of the leaves, checks the apply's pruning and its counts on a seeded random
-ontology.
+and F_B 1/2, C_A 1. A leaf's denominator in the aspect Y scored is n(k, Y), the members
+holding it and a term of Y: in P, n(k) itself; in F, P_A 3 (M1, M2, M3); in C, P_A 1
+(M3), P_B 1 (M4), P_C and F_B 0. A brute-force reading of the formula, term by term,
+with its own reading of the leaves and a member target counted without itself, checks
+the apply's pruning and its counts on a seeded random ontology.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from protea.core.count_map.reading import FLOOR_CUT
 from protea.core.method_runtime import co_annotation as runtime
 from protea.core.method_runtime.co_annotation import (
     COUNT_TABLE,
+    JOINS,
     Counts,
     Knowledge,
     Reading,
@@ -262,38 +265,80 @@ def test_a_count_table_that_repeats_a_name_or_puts_a_row_out_of_place_is_refused
 # The apply -------------------------------------------------------------------------------
 
 
-def test_the_counts_alone_when_the_shrinkage_is_zero() -> None:
-    expected = {
-        "T_PK": {P_C: 1 / 3, P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 3, C_A: 1 / 3},
-        # Two leaves in P give nothing new without the prior; C reads P's and F's leaves.
+UNHELD = {P_A: 0.75, P_B: 0.25, P_C: 0.25, P_D: 0.25, F_A: 0.5, F_B: 0.5, C_A: 1.0}
+
+
+def test_the_shrinkage_at_zero() -> None:
+    # The maximum reads the counts alone. C reads P_A over n(P_A, C) = 1, and T_TWO's C
+    # reads P_B alone, the one leaf of the three with a holder in C.
+    best = {
+        "T_PK": {P_C: 1 / 3, P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 3, C_A: 1.0},
         "T_TWO": {C_A: 1.0},
-        "T_DENIED": {P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 3, C_A: 1 / 3},
+        "T_DENIED": {P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 3, C_A: 1.0},
         # No knowledge, and a leaf no member holds read without the prior: no row.
     }
-    for join in ("noisy_or", "max"):
+    # Noisy-OR keeps its leak: one leaf gives the larger of its estimate and the prior.
+    noisy = {
+        "T_PK": {P_B: 1 / 4, P_C: 1 / 3, P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 2, C_A: 1.0},
+        "T_TWO": {P_D: 1 / 4, F_A: 1 / 2, C_A: 1.0},
+        "T_DENIED": {P_B: 1 / 4, P_D: 1 / 3, F_A: 2 / 3, F_B: 1 / 2, C_A: 1.0},
+        # Leaves that all say nothing leave the leak alone.
+        "T_UNHELD": UNHELD,
+    }
+    for join, expected in (("max", best), ("noisy_or", noisy)):
         found = _read(join, 0.0)
-        assert found.keys() == expected.keys()
+        assert found.keys() == expected.keys(), join
         for target, scores in expected.items():
             assert found[target] == pytest.approx(scores, rel=1e-12), (join, target)
 
 
 def test_both_joins_with_the_prior() -> None:
     noisy, best = _read("noisy_or", 1.0), _read("max", 1.0)
-    assert noisy["T_TWO"] == pytest.approx({P_D: 15 / 64, F_A: 1 / 6, C_A: 1.0})
+    # No leaf of T_TWO shares a member with P_D or F_A: each leaf's estimate,
+    # (0 + 1/4) / (1 + 1) and (0 + 1/2) / (2 + 1), is under the prior, the leak.
+    assert noisy["T_TWO"] == pytest.approx({P_D: 1 / 4, F_A: 1 / 2, C_A: 1.0})
     assert best["T_TWO"] == pytest.approx({P_D: 1 / 8, F_A: 1 / 6, C_A: 1.0})
     # A leaf no member holds gives the prior when m is positive.
-    unheld = {P_A: 0.75, P_B: 0.25, P_C: 0.25, P_D: 0.25, F_A: 0.5, F_B: 0.5, C_A: 1.0}
-    assert noisy["T_UNHELD"] == pytest.approx(unheld)
-    assert best["T_UNHELD"] == pytest.approx(unheld)
+    assert noisy["T_UNHELD"] == pytest.approx(UNHELD)
+    assert best["T_UNHELD"] == pytest.approx(UNHELD)
 
 
-def test_a_large_shrinkage_reads_the_prior_from_every_leaf() -> None:
-    noisy, best = _read("noisy_or", 1e9), _read("max", 1e9)
-    assert noisy["T_PK"] == pytest.approx(
-        {P_B: 0.25, P_C: 0.25, P_D: 0.25, F_A: 0.5, F_B: 0.5, C_A: 1.0}, rel=1e-6
-    )
-    assert noisy["T_TWO"][P_D] == pytest.approx(1 - 0.75**2, rel=1e-6)
-    assert best["T_TWO"][P_D] == pytest.approx(0.25, rel=1e-6)
+def _priors(counts: Counts) -> dict[str, float]:
+    return {
+        term: held / counts.denominators[aspect]
+        for term, aspect, held in zip(counts.terms, counts.aspects, counts.holders, strict=True)
+    }
+
+
+def test_a_large_shrinkage_reads_the_prior_whatever_the_number_of_leaves() -> None:
+    # Every leaf's estimate tends to the prior, and the leak takes the prior once: one leaf
+    # or several, both joins tend to it (T_TWO reads two leaves in P, three in C).
+    prior = _priors(count_population(POPULATION, _knowledge()).counts)
+    for join in JOINS:
+        found = _read(join, 1e9)
+        assert found["T_TWO"][P_D] == pytest.approx(0.25, rel=1e-6)
+        assert set(found["T_PK"]) == {P_B, P_C, P_D, F_A, F_B, C_A}
+        for target, scores in found.items():
+            for go_id, score in scores.items():
+                assert score == pytest.approx(prior[go_id], rel=1e-6), (join, target, go_id)
+
+
+@pytest.mark.parametrize("shrinkage", [0.0, 0.5, 3.0])
+def test_one_leaf_gives_the_larger_of_its_estimate_and_the_prior(shrinkage: float) -> None:
+    # T_PK reads one leaf in every aspect, P_A: the maximum gives its estimate, noisy-OR the
+    # larger of that and the prior. Every prior here is above the floor.
+    knowledge = {"T_PK": _knowledge()["T_PK"]}
+    counts = count_population(POPULATION, knowledge).counts
+    prior = _priors(counts)
+
+    def read(join: str) -> dict[str, float]:
+        rows = co_annotation_rows(counts, knowledge, ["T_PK"], Reading(join, shrinkage))
+        return {go_id: score for _, go_id, _, score in rows}
+
+    noisy, best = read("noisy_or"), read("max")
+    assert set(noisy) == {P_B, P_C, P_D, F_A, F_B, C_A}
+    for go_id, score in noisy.items():
+        assert score == pytest.approx(max(best.get(go_id, 0.0), prior[go_id]), rel=1e-12)
 
 
 def test_nothing_known_and_nothing_denied_is_ever_written() -> None:
@@ -389,6 +434,61 @@ def test_a_target_whose_leaf_the_counts_did_not_count_is_refused(tmp_path: Path)
         list(predict(tmp_path, {"T_TWO": "MSEQ"}, native_code=code))
 
 
+# A target that is a member --------------------------------------------------------------
+
+K, X, W, Z = "GO:0000301", "GO:0000302", "GO:0000303", "GO:0000304"
+
+
+def _member_world() -> tuple[dict, dict, dict, dict[str, Knowledge]]:
+    """T and M hold K, only M holds X and N holds W; T is a member, U has T's state."""
+    parents = {term: frozenset({BP}) for term in (K, X, W, Z)}
+    population = {"T": {"P": {BP, K}}, "M": {"P": {BP, K, X}}, "N": {"P": {BP, W}}}
+    targets = {"T": population["T"], "U": population["T"]}
+    knowledge = target_knowledge(targets, targets, {}, parents, members={"T"})
+    return parents, population, targets, knowledge
+
+
+def test_a_member_target_is_left_out_of_its_own_evidence(tmp_path: Path) -> None:
+    parents, population, targets, knowledge = _member_world()
+    assert (knowledge["T"].member, knowledge["U"].member) == (True, False)
+    counts = count_population(population, knowledge).counts
+    # U reads n(K) = 2, so X scores 1/2 at m = 0; T, left out, reads n(K) = 1 and X scores
+    # 1. The prior's denominator is 3 for U and 2 for T, so W's leak is 1/3 against 1/2.
+    expected = {
+        "max": {"T": {X: 1.0}, "U": {X: 0.5}},
+        "noisy_or": {"T": {X: 1.0, W: 0.5}, "U": {X: 0.5, W: 1 / 3}},
+    }
+    for join, scores in expected.items():
+        reading = Reading(join, 0.0)
+        found: dict[str, dict[str, float]] = {}
+        for target, go_id, _, score in co_annotation_rows(counts, knowledge, targets, reading):
+            found.setdefault(target, {})[go_id] = score
+        assert found.keys() == scores.keys()
+        oracle = _by_the_formula((parents, population, targets, {}), reading)
+        for target, wanted in scores.items():
+            assert found[target] == pytest.approx(wanted, rel=1e-12), (join, target)
+            assert oracle[target] == pytest.approx(wanted, rel=1e-12), (join, target)
+    # The bundle carries the membership; a query it does not name is never a member.
+    code = "co-annotation-noisy-or-shrinkage-0-experimental"
+    reading = Reading("noisy_or", 0.0)
+    pq.write_table(counts_table(counts), tmp_path / COUNT_TABLE)
+    write_co_annotation_inputs(tmp_path, code, reading, knowledge, counts)
+    bundled = runtime.read_knowledge(tmp_path, ["T", "U", "NEW"])
+    assert {target: state.member for target, state in bundled.items()} == {"T": True, "U": False}
+    queries = {target: "MSEQ" for target in ("T", "U", "NEW")}
+    native = list(co_annotation_rows(counts, knowledge, queries, reading))
+    assert list(predict(tmp_path, queries, native_code=code)) == native
+
+
+def test_a_member_the_counts_do_not_count_is_refused() -> None:
+    parents, population, _, knowledge = _member_world()
+    # V holds Z, which no member counted holds: marked a member, it was not counted.
+    stray = target_knowledge(["V"], {"V": {"P": {BP, Z}}}, {}, parents, members={"V"})
+    counts = count_population(population, {**knowledge, **stray}).counts
+    with pytest.raises(BundleRefused, match="V is a member of the population"):
+        list(co_annotation_rows(counts, stray, ["V"], Reading("max", 1.0)))
+
+
 # Against the formula, term by term ------------------------------------------------------
 
 
@@ -467,25 +567,42 @@ def test_the_oracles_leaves_are_the_definitions() -> None:
     assert _leaves_by_definition({BP, x, y, z}, cyclic) == {z}
 
 
+def _counted(population: Mapping[str, Mapping[str, set[str]]]) -> tuple[dict, dict]:
+    """Each term's holders, and the members holding a term of each aspect, as sets."""
+    holders: dict[str, set[str]] = {}
+    with_terms: dict[str, set[str]] = {a: set() for a in "PFC"}
+    for member, state in population.items():
+        for a, terms in state.items():
+            if terms:
+                with_terms[a].add(member)
+            for term in terms:
+                holders.setdefault(term, set()).add(member)
+    return holders, with_terms
+
+
+def _leak(p: list[float], prior: float) -> float:
+    """Noisy-OR with the prior as its leak, from its definition."""
+    if prior >= 1:
+        return 1.0
+    q = [max(0.0, (v - prior) / (1 - prior)) for v in p]
+    return 1 - (1 - prior) * float(np.prod([1 - x for x in q]))
+
+
 def _by_the_formula(
     world: tuple[dict, dict, dict, dict], reading: Reading
 ) -> dict[str, dict[str, float]]:
     """Every candidate of every target, scored from the definition with no pruning.
 
-    It reads the leaves itself (:func:`_leaves_by_definition`), not with the code under test.
+    It reads the leaves itself (:func:`_leaves_by_definition`), not with the code under
+    test, and leaves a target that is a member out of its own evidence by counting the
+    population without it.
     """
     parents, population, targets, negatives = world
-    holders: dict[str, set[str]] = {}
-    with_terms = {a: 0 for a in "PFC"}
-    for member, state in population.items():
-        for a, terms in state.items():
-            if terms:
-                with_terms[a] += 1
-            for term in terms:
-                holders.setdefault(term, set()).add(member)
-    aspect_of = {t: a for m in population.values() for a, terms in m.items() for t in terms}
+    m = reading.shrinkage
+    aspect_of = {t: a for state in population.values() for a, terms in state.items() for t in terms}
     found: dict[str, dict[str, float]] = {}
     for target, state in targets.items():
+        holders, with_terms = _counted({a: s for a, s in population.items() if a != target})
         known = {a: t for a, t in state.items() if t}
         for aspect in "PFC":
             if aspect in known:
@@ -494,20 +611,22 @@ def _by_the_formula(
                 leaves = set().union(*(_leaves_by_definition(t, parents) for t in known.values()))
             else:
                 continue
-            m = reading.shrinkage
-            leaves = [k for k in sorted(leaves) if len(holders.get(k, ())) + m > 0]
+            # n(k, Y): the members holding the leaf and a term of the aspect scored.
+            within = {k: len(holders.get(k, set()) & with_terms[aspect]) for k in leaves}
+            read = [k for k in sorted(leaves) if within[k] + m > 0]
             out = known.get(aspect, set()) | negatives.get(target, set()) | runtime.ROOTS
-            for term in sorted(t for t, a in aspect_of.items() if a == aspect and t not in out):
-                prior = len(holders[term]) / with_terms[aspect]
+            for term in sorted(t for t in holders if aspect_of[t] == aspect and t not in out):
+                prior = len(holders[term]) / len(with_terms[aspect])
                 p = [
-                    (len(holders.get(k, set()) & holders[term]) + m * prior)
-                    / (len(holders.get(k, ())) + m)
-                    for k in leaves
+                    (len(holders.get(k, set()) & holders[term]) + m * prior) / (within[k] + m)
+                    for k in read
                 ]
-                if not p:
+                if reading.join == "noisy_or":
+                    score = _leak(p, prior)
+                elif p:
+                    score = max(p)
+                else:
                     continue
-                joined = 1 - float(np.prod([1 - v for v in p]))
-                score = joined if reading.join == "noisy_or" else max(p)
                 if float(SCORE_RENDERING % score) >= term_frequency.GRID_FLOOR:
                     found.setdefault(target, {})[term] = score
     return found
@@ -518,15 +637,18 @@ READINGS = [("noisy_or", 0.0), ("noisy_or", 0.5), ("noisy_or", 40.0), ("max", 0.
 
 @pytest.mark.parametrize(("join", "shrinkage"), READINGS)
 def test_the_apply_scores_every_candidate_the_formula_does(join: str, shrinkage: float) -> None:
-    world = _random_world(seed=211)
-    parents, population, targets, negatives = world
+    parents, population, targets, negatives = _random_world(seed=211)
+    # Ten targets are members of the population as well, with their own states.
+    members = set(sorted(targets)[:10])
+    population = {**population, **{target: targets[target] for target in members}}
     reading = Reading(join, shrinkage)
-    knowledge = target_knowledge(targets, targets, negatives, parents)
+    knowledge = target_knowledge(targets, targets, negatives, parents, members)
+    assert sum(state.member for state in knowledge.values()) >= 5
     counts = count_population(population, knowledge).counts
     found: dict[str, dict[str, float]] = {}
     for target, go_id, _, score in co_annotation_rows(counts, knowledge, targets, reading):
         found.setdefault(target, {})[go_id] = score
-    expected = _by_the_formula(world, reading)
+    expected = _by_the_formula((parents, population, targets, negatives), reading)
     assert found.keys() == expected.keys()
     for target, scores in expected.items():
         assert found[target] == pytest.approx(scores, rel=1e-12), target

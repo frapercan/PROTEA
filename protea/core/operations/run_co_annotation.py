@@ -13,15 +13,19 @@ by ``evaluation_set_id`` (t0 -> t1), which must be a window of LAFA's frame:
    other known term lies under in t0's ontology, and its denied terms are its NOT terms
    at the cut and everything under them (:mod:`protea.core.co_annotation_counts`).
 3. The counts: every term a member holds, the members holding it, and, for each known
-   leaf the targets read, the members holding both the leaf and each term of the aspect
-   it is read in: its own aspect for partial knowledge, the other aspects for limited
-   knowledge (:func:`protea.core.co_annotation_counts.count_population`).
-4. The scores: each candidate term t of an aspect, from each known leaf k the target
-   reads there, P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m), with prior(t) the
-   term frequency's propagated prior and m the ``shrinkage``, joined by noisy-OR or by
-   the maximum (``join``); a target with no knowledge gets no row. They are the rows of
-   :func:`protea.core.method_runtime.co_annotation.scored`, the one apply the runtime
-   image's ``predict`` also calls on the counts a bundle holds (ADR-D70).
+   leaf the targets read, the members holding the leaf and a term of the aspect it is
+   read in, and those holding both the leaf and each term of that aspect: its own aspect
+   for partial knowledge, the other aspects for limited knowledge
+   (:func:`protea.core.co_annotation_counts.count_population`).
+4. The scores: each candidate term t of an aspect Y, from each known leaf k the target
+   reads there, P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m), with n(k, Y) the
+   members holding k and a term of Y, prior(t) the term frequency's propagated prior and
+   m the ``shrinkage``; a target that is a member of the population is left out of its
+   own evidence, so in an aspect it holds terms of, n(k, Y) and the prior's denominator
+   count one member less. The leaves are joined by the maximum or by noisy-OR with the
+   prior as its leak (``join``); a target with no knowledge gets no row. They are the
+   rows of :func:`protea.core.method_runtime.co_annotation.scored`, the one apply the
+   runtime image's ``predict`` also calls on the counts a bundle holds (ADR-D70).
 5. The rows are compact (``prediction_score``, one per target), every score whose
    four-decimal rendering is at or above the first threshold of the evaluator's grid,
    and every term id is checked against the window's t0 snapshot before one is
@@ -40,12 +44,13 @@ Scores every target of a window of LAFA's frame from the terms it already holds 
 co-annotation from known terms, a source for partial and limited knowledge and a
 native method of the explainable-units family. A job on ``protea.training``.
 
-Each candidate term t is scored from each known leaf k of the target as P(t | k) =
-(n(k, t) + m prior(t)) / (n(k) + m) over the population's closed states at t0, prior(t)
-being the term frequency's propagated prior and m the shrinkage, and the leaves are
-joined by noisy-OR or by the maximum. Partial knowledge in an aspect reads the leaves of
-that aspect, limited knowledge the leaves of the other aspects; no knowledge gets no
-row. The candidates are the terms some member holds, without the target's known terms,
+Each candidate term t of an aspect Y is scored from each known leaf k of the target as
+P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m) over the population's closed states at
+t0, n(k, Y) being the members holding k and a term of Y, prior(t) the term frequency's
+propagated prior and m the shrinkage, a target that is a member of the population left
+out of its own counts; the leaves are joined by the maximum or by noisy-OR with the
+prior as its leak. Partial knowledge in an aspect reads the leaves of that aspect,
+limited knowledge the leaves of the other aspects; no knowledge gets no row. The candidates are the terms some member holds, without the target's known terms,
 the roots and the terms it is denied at the cut. The rows are compact, every score
 whose four-decimal rendering is at or above 0.01, and every term id is checked against
 the window's t0 snapshot (``protea.core.method_write.copy_scores``). The counts (every
@@ -67,7 +72,8 @@ running code wrote, and writes again under other code (``sets_not_reused``).
    * - ``population``
      - ``reviewed_experimental`` or ``experimental``, the term frequency's populations.
    * - ``join``
-     - ``noisy_or`` or ``max``: how the evidence of several known leaves is joined.
+     - ``noisy_or`` (noisy-OR with the prior as its leak) or ``max``: how the evidence of
+       several known leaves is joined.
    * - ``shrinkage``
      - m, a number at or above 0 that the method's code spells in at most nine
        characters (positional decimals, ``p`` for the point): the weight of the prior in
@@ -135,7 +141,9 @@ TARGETS_PER_WRITE = 1000
 
 #: Each join in words, as the recipe says it.
 JOINS_IN_WORDS: dict[str, str] = {
-    "noisy_or": "noisy-OR, 1 - prod_k (1 - P(t | k))",
+    "noisy_or": "noisy-OR with the prior as its leak, 1 - (1 - prior(t)) prod_k (1 - q_k) with "
+    "q_k = max(0, (P(t | k) - prior(t)) / (1 - prior(t))), so a term every member of the "
+    "aspect holds scores 1",
     "max": "the maximum, max_k P(t | k)",
 }
 
@@ -210,9 +218,12 @@ def method_spec(photo: CutPhoto, p: RunCoAnnotationPayload) -> MethodSpec:
         "term no other known term lies under in t0's ontology, a cycle read as one term",
         "candidates": "the terms of the aspect some member holds, without the target's known "
         "terms, the three roots and its NOT terms at the cut with everything under them",
-        "score": "P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m): n(k) the members holding the "
-        "leaf k, n(k, t) those holding k and t, prior(t) the term frequency's propagated prior "
-        "(the members holding t over those holding a term of its aspect)",
+        "score": "P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m) for a term t of the aspect "
+        "Y: n(k, Y) the members holding the leaf k and a term of Y (n(k) when k is of Y), "
+        "n(k, t) those holding k and t, prior(t) the term frequency's propagated prior (the "
+        "members holding t over those holding a term of Y); a target that is a member of the "
+        "population is left out of its own evidence, so in an aspect it holds terms of, "
+        "n(k, Y) and the prior's denominator count one member less",
         "join": JOINS_IN_WORDS[p.join],
         "shrinkage": p.shrinkage,
         "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
@@ -239,7 +250,7 @@ def _read_t0(
     eset, photo = window
     members = population_accessions(session, photo, population)
     state, t0 = own_graph_cut_state_with_ontology(session, eset)
-    knowledge = target_knowledge(targets, state.positives, state.negatives, t0.parents)
+    knowledge = target_knowledge(targets, state.positives, state.negatives, t0.parents, members)
     states = {a: s for a, s in state.positives.items() if a in members}
     del state, t0
     return knowledge, count_population(states, knowledge)
@@ -324,9 +335,10 @@ class RunCoAnnotationOperation:
     description = (
         "Score every target of a window of LAFA's frame from the terms it already holds at t0 "
         "(co-annotation from known terms): each candidate term from each known leaf over the "
-        "population's closed states, shrunk toward the term frequency's prior and joined by "
-        "noisy-OR or by the maximum, as a native method's compact prediction set with its "
-        "counts (explainable-units family)."
+        "population's closed states, the target left out of its own counts, shrunk toward the "
+        "term frequency's prior and joined by the maximum or by noisy-OR with the prior as its "
+        "leak, as a native method's compact prediction set with its counts (explainable-units "
+        "family)."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:

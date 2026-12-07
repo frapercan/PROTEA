@@ -2,7 +2,7 @@
 
 Against Postgres (``--with-postgres``), on the small cut of
 ``tests/helpers/native_methods.py``, whose window here closes on a t1 of its own: another
-ontology snapshot, where GO:0000001 also lies under GO:0000005, and rows on it, t0's and
+ontology snapshot, where GO:0000005 also lies under GO:0000001, and rows on it, t0's and
 :data:`T1_ROWS` (T1, T2 and T3 learn a term each and D1 comes to hold GO:0000005). Every
 expected number is t0's: t1's rows, or states closed under t1's ontology, would move
 those of the small cut's tests. Its t0 state, worked out by hand:
@@ -14,15 +14,19 @@ those of the small cut's tests. Its t0 state, worked out by hand:
   population adds D2, which holds GO:0000005 (P);
 - the window's targets are its truth's, T1, T2 and T3, and only T1 knows anything at
   t0: partial knowledge in P (leaf GO:0000001) and in C (leaf GO:0000004), limited
-  knowledge in F (both leaves);
-- over the reviewed experimental members, n(GO:0000001) = 3 and n(GO:0000001,
-  GO:0000002) = 2, so GO:0000002 scores 2/3 without shrinkage; in F, D1 holds
-  GO:0000003 and GO:0000006 beside GO:0000001, and GO:0000004's one holder (T1) holds no
-  F term, so each scores 1/3; in C, T1 already holds every term a member holds.
+  knowledge in F (both leaves). T1 is a member of both populations, so it is left out of
+  its own evidence in P and C, the aspects it holds terms of; it holds no F term and is
+  not counted in F;
+- over the reviewed experimental members without T1, GO:0000001's holders (TW and D1)
+  both hold GO:0000002, whose prior is then 2/2, so it scores 1; in F, GO:0000001's one
+  holder with an F term (D1) holds GO:0000003 and GO:0000006, each of prior 1/1, and
+  GO:0000004 has no holder with an F term, so each scores 1; in C, T1 holds every term a
+  member holds.
 
-:func:`test_the_operation_reads_t0_alone` adds two rows to T1 at t0, a second known leaf
-that t1's edge would put above GO:0000001 and a NOT whose descendant would otherwise
-score, so that t1's edges and a dropped denial would move its number as well.
+:func:`test_the_operation_reads_t0_alone` adds two rows to T1 at t0: a second known leaf,
+GO:0000005, which t1's edge would put under GO:0000001, so that GO:0000001 would no longer
+be a leaf, and a NOT whose descendant would otherwise score; t1's edges and a dropped
+denial would move its number as well.
 """
 
 from __future__ import annotations
@@ -67,8 +71,9 @@ BP = "GO:0008150"
 
 #: A row: (protein, term, code, qualifier, reference).
 Row = tuple[str, str, str, str | None, str | None]
-#: The edge t1's ontology adds to t0's: GO:0000001 also lies under GO:0000005.
-T1_EDGE = ("GO:0000001", "GO:0000005")
+#: The edge t1's ontology adds to t0's, as (child, parent): GO:0000005 also lies under
+#: GO:0000001.
+T1_EDGE = ("GO:0000005", "GO:0000001")
 #: The rows t1 holds beside t0's: T1, T2 and T3 each learn a term, D1 comes to hold
 #: GO:0000005.
 T1_ROWS: list[Row] = [
@@ -247,9 +252,7 @@ def test_the_counts_alone_on_the_small_cut(
     result = _run(pg, world, seen=seen)
     scores = _scores(pg, result["prediction_set_id"], world)
     assert scores.keys() == {"T1"}
-    assert scores["T1"] == pytest.approx(
-        {"GO:0000002": 2 / 3, "GO:0000003": 1 / 3, "GO:0000006": 1 / 3}
-    )
+    assert scores["T1"] == pytest.approx({"GO:0000002": 1.0, "GO:0000003": 1.0, "GO:0000006": 1.0})
     pset = pg.get(PredictionSet, uuid.UUID(result["prediction_set_id"]))
     assert pset.method.short_name == "co-annotation-noisy-or-shrinkage-0-reviewed-experimental-211"
     assert pset.limit_per_entry == 3 and pset.query_set_id is None
@@ -303,14 +306,16 @@ def test_the_shrinkage_and_the_join_over_the_experimental_population(
     pg: Session, world: World
 ) -> None:
     noisy = _run(pg, world, ("noisy_or", 1.0), "experimental")
-    # P: the prior over four members; GO:0000005 shares no member with GO:0000001 and is
-    # lifted by the prior alone, 1/4 over 3 + 1. F: each leaf gives 1/2, joined.
+    # P, T1 left out: three members, GO:0000002's prior 2/3 and GO:0000005's 1/3; from
+    # GO:0000001 (n = 2, both holding GO:0000002, neither GO:0000005) they get
+    # (2 + 2/3) / 3 = 8/9 and (0 + 1/3) / 3 = 1/9, under its prior, which the leak keeps.
+    # F: one member, D1, holds GO:0000003 and GO:0000006, each of prior 1.
     assert _scores(pg, noisy["prediction_set_id"], world)["T1"] == pytest.approx(
-        {"GO:0000002": 0.625, "GO:0000005": 0.0625, "GO:0000003": 0.75, "GO:0000006": 0.75}
+        {"GO:0000002": 8 / 9, "GO:0000005": 1 / 3, "GO:0000003": 1.0, "GO:0000006": 1.0}
     )
     best = _run(pg, world, ("max", 1.0), "experimental")
     assert _scores(pg, best["prediction_set_id"], world)["T1"] == pytest.approx(
-        {"GO:0000002": 0.625, "GO:0000005": 0.0625, "GO:0000003": 0.5, "GO:0000006": 0.5}
+        {"GO:0000002": 8 / 9, "GO:0000005": 1 / 9, "GO:0000003": 1.0, "GO:0000006": 1.0}
     )
     assert best["method"] == "co-annotation-max-shrinkage-1-experimental-211"
 
@@ -321,22 +326,24 @@ def test_the_operation_reads_t0_alone(pg: Session, world: World) -> None:
     # t1 is another ontology, with an edge t0 lacks, and holds rows t0 does not.
     t0 = load_end_ontology(pg, window.old_native_snapshot_id)
     t1 = load_end_ontology(pg, window.new_native_snapshot_id)
-    assert t0.parents["GO:0000001"] == {BP}
-    assert t1.parents["GO:0000001"] == {BP, "GO:0000005"}
+    assert t0.parents["GO:0000005"] == {BP}
+    assert t1.parents["GO:0000005"] == {BP, "GO:0000001"}
     at_t1, _ = load_end_rows(pg, window.new_annotation_set_id, True)
     assert "GO:0000005" in at_t1["D1"] and "GO:0000006" in at_t1["T1"]
     pg.add_all(_annotations(world.photo.annotation_set_id, world.term_ids, T0_ROWS))
     pg.commit()
     result = _run(pg, world, ("noisy_or", 1.0), "experimental")
-    # At t0 T1 holds GO:0000001 and GO:0000005 in P, two leaves (t1's edge would leave one),
-    # and is denied GO:0000003 and GO:0000006 (F). Over the experimental members (T1, TW,
-    # D1, D2), GO:0000002's prior is 2/4: from GO:0000001 (n = 3, two holders of both) it
-    # gets (2 + 1/2) / 4 and from GO:0000005 (n = 2, none) (0 + 1/2) / 3, so
-    # 1 - (3/8)(5/6) = 0.6875. Without the denials F would score 5/6 twice; with t1's rows
-    # D1 would hold GO:0000005 beside GO:0000002, and T2 and T3 would know something.
+    # At t0 T1 holds GO:0000001 and GO:0000005 in P, two leaves (t1's edge would leave
+    # GO:0000005 alone), and is denied GO:0000003 and GO:0000006 (F). Over the experimental
+    # members without T1 (TW, D1, D2), GO:0000002's prior is 2/3: from GO:0000001 (n = 2,
+    # both holding it) it gets (2 + 2/3) / 3 = 8/9, so q = (8/9 - 2/3) / (1/3) = 2/3, and
+    # from GO:0000005 (n = 1, D2) (0 + 2/3) / 2 = 1/3, under the prior, so q = 0: the
+    # score is 1 - (1/3)(1/3) = 8/9. From GO:0000005 alone it would be the prior, 2/3;
+    # without the denials F would score 1 twice; with t1's rows T2 and T3 would know
+    # something.
     scores = _scores(pg, result["prediction_set_id"], world)
     assert scores.keys() == {"T1"}
-    assert scores["T1"] == pytest.approx({"GO:0000002": 0.6875})
+    assert scores["T1"] == pytest.approx({"GO:0000002": 8 / 9})
     pset = pg.get(PredictionSet, uuid.UUID(result["prediction_set_id"]))
     written = pset.meta["written_counts"]
     assert written["leaves_read"] == {"P": 2, "F": 3, "C": 1}
