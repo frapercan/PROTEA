@@ -1677,6 +1677,22 @@
    }
   },
   {
+   "concepts": [],
+   "defined_in": "protea.core.operations.run_co_annotation",
+   "kind": "operation",
+   "name": "run_co_annotation",
+   "spec": {
+    "domain": "method",
+    "family": "explainable-units",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
    "concepts": [
     "count_map"
    ],

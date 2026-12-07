@@ -203,6 +203,7 @@ from protea.core.operations.resolve_protein_sequences import (
 from protea.core.operations.retire_evaluation_sets import (
     RetireEvaluationSetsPayload,
 )
+from protea.core.operations.run_co_annotation import RunCoAnnotationPayload
 from protea.core.operations.run_count_map import RunCountMapPayload
 from protea.core.operations.run_homology_transfer import RunHomologyTransferPayload
 from protea.core.operations.run_interproscan_batch import (
@@ -630,6 +631,30 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "variant": "lafa_direct",
         },
         (),
+    ),
+    # A co-annotation joins its leaves by noisy-OR or by the maximum, and shrinks by a number
+    # at or above 0 that its method code spells exactly.
+    (
+        "run_co_annotation",
+        RunCoAnnotationPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "population": "experimental",
+            "join": "mean",
+            "shrinkage": 1.0,
+        },
+        ("join",),
+    ),
+    (
+        "run_co_annotation",
+        RunCoAnnotationPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "population": "experimental",
+            "join": "max",
+            "shrinkage": -1.0,
+        },
+        ("shrinkage",),
     ),
     # A homology rule is one of three, and a vote names its denominator.
     (

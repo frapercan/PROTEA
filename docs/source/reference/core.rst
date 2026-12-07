@@ -158,6 +158,11 @@ so the image needs nothing of the database side;
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: protea.core.method_runtime.co_annotation
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. automodule:: protea.core.method_runtime.own_annotations
    :members:
    :undoc-members:
@@ -680,6 +685,10 @@ the read window against the fitting windows', each flag with its reason.
    :show-inheritance:
 
 .. automodule:: protea.core.t0_category
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.co_annotation
    :members:
    :show-inheritance:
 

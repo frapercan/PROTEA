@@ -1,0 +1,579 @@
+"""Co-annotation from known terms: a target's known leaves, read as evidence for its new terms.
+
+A source for partial knowledge after King, Foulger, Dwight, White and Roth (2003),
+"Predicting gene function from patterns of annotation", Genome Research 13: 896-904,
+read under the own-graph frame. A target's known terms are its closed state at t0, and
+its category in an aspect is the t0 category's (:mod:`protea.core.t0_category`):
+
+- **partial knowledge** where it holds terms of the aspect: each term of the aspect it
+  does not hold is scored from its known leaves in that aspect, the known terms no other
+  known term lies under;
+- **limited knowledge** where it holds none of the aspect and some of another: each term
+  of the aspect is scored from its known leaves in the other aspects;
+- **no knowledge** where it holds nothing: no row.
+
+A known leaf k gives a term t the probability
+
+    P(t | k) = (n(k, t) + m prior(t)) / (n(k) + m)
+
+where n(k) counts the members of the population holding k at t0, n(k, t) those holding
+both, prior(t) is the term frequency's propagated prior (the members holding t over those
+holding a term of its aspect, :func:`protea.core.term_frequency.propagated`) and m is the
+shrinkage. The leaves' evidence is joined by noisy-OR, 1 - prod(1 - P(t | k)), or by its
+maximum. A leaf no member holds gives the prior when m is positive and nothing when m is
+zero. The candidates of an aspect are the terms of it some member holds, without the
+target's known terms, the three roots and the terms it is denied at the cut (its NOT
+terms and everything under them). A row is written when its score, rendered with four
+decimals as the evaluator reads it, is at or above the first threshold of the
+evaluator's grid (:data:`protea.core.count_map.reading.FLOOR_CUT`).
+
+THE COUNTS (:class:`Counts`). Every term some member holds, with its aspect and n(t);
+the members holding a term of each aspect (the prior's denominators); and, for each
+aspect a leaf is read in, n(k, t) from each known leaf k read there to the terms of
+that aspect (:class:`AspectPairs`), never to a root or to the leaf itself. Only the
+leaves the window's targets read are counted, so no term-by-term matrix is ever built.
+:func:`counts_table` writes the counts as one table and :func:`read_counts` reads it
+back unchanged: the native writer's evidence artifact, and the count table a bundle
+holds.
+
+THE APPLY. :func:`scored` gives each target its rows as term indices and scores, and
+:func:`co_annotation_rows` the same rows spelled as GO ids. ``run_co_annotation`` calls
+:func:`scored` to write its set and :func:`predict` calls :func:`co_annotation_rows` on
+the files a bundle holds, so the image and the native operation write the same rows. A
+target's rows depend on that target alone. A term that co-occurs with none of the
+target's leaves scores from the shrinkage only, and is scored only where that can lift
+it to the floor: below ``FLOOR_CUT / sum(m / (n(k) + m))`` for noisy-OR, or ``FLOOR_CUT
+/ max(m / (n(k) + m))`` for the maximum, no such term reaches it, so the bound skips none
+that does.
+
+A BUNDLE holds four files: the count table (:data:`COUNT_TABLE`), the reading
+(:data:`READING_FILE`: the join, the shrinkage and the native method code it
+reproduces), each target's known terms with its leaves marked (:data:`KNOWN_TERMS_FILE`)
+and its denied terms among the counted ones (:data:`DENIALS_FILE`), for the targets of
+the window the bundle was built for; a query the bundle does not name knows nothing and
+receives no row. No image-run method declares it yet: its code names the join and the
+shrinkage, which the stage driver picks on the fitting windows, and until one does the
+image does not copy this module (``apps/method_runtime/Dockerfile``).
+
+Needs numpy, scipy and pyarrow, which the image installs, and nothing of the platform's
+database side: the roots are restated here, and a test holds them equal to the term
+frequency's.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+import scipy.sparse as sp
+
+from protea.core.count_map.reading import FLOOR_CUT
+from protea.core.domain.category import Category
+from protea.core.file_stage import read_record, write_record
+from protea.core.method_runtime.contract import BundleRefused
+
+#: The aspects, in the order the counts list their terms.
+ASPECTS: tuple[str, ...] = ("P", "F", "C")
+#: The three roots, never a candidate: :data:`protea.core.term_frequency.ROOTS`, restated
+#: so the image need not hold the platform's term frequency (the module docstring).
+ROOTS: frozenset[str] = frozenset({"GO:0008150", "GO:0003674", "GO:0005575"})
+#: How the leaves' evidence is joined.
+JOINS: tuple[str, ...] = ("noisy_or", "max")
+#: The relative margin under the bound that skips terms co-occurring with no leaf: a score
+#: computed in floating point stays within 1e-14 of its exact value, far inside it.
+BOUND_MARGIN = 1e-9
+
+COUNT_TABLE = "co-annotation-counts.parquet"
+READING_FILE = "co-annotation.json"
+KNOWN_TERMS_FILE = "known-terms.parquet"
+DENIALS_FILE = "denials.parquet"
+#: The bundle's files, in the order a bundle lists them.
+FILES: tuple[str, ...] = (COUNT_TABLE, READING_FILE, KNOWN_TERMS_FILE, DENIALS_FILE)
+
+#: One row: the target, the GO id, its aspect and the score.
+Row = tuple[str, str, str, float]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """How the leaves are read: the join and the shrinkage m."""
+
+    join: str
+    shrinkage: float
+
+    def __post_init__(self) -> None:
+        if self.join not in JOINS:
+            raise BundleRefused(f"the join {self.join!r} is not one of {JOINS}")
+        m = self.shrinkage
+        if isinstance(m, bool) or not isinstance(m, (int, float)) or not math.isfinite(m) or m < 0:
+            raise BundleRefused(f"the shrinkage {m!r} is not a finite number at or above 0")
+        # A negative zero reads as zero.
+        object.__setattr__(self, "shrinkage", float(m) + 0.0)
+
+
+@dataclass(frozen=True)
+class Knowledge:
+    """What a target knows at t0: its closed state and its known leaves by aspect, its denials.
+
+    ``known`` maps each aspect it holds terms of to its closed state there; ``leaves`` the
+    same aspects to the known terms no other known term lies under; ``denied`` holds its
+    NOT terms at the cut and everything under them.
+    """
+
+    known: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    leaves: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    denied: frozenset[str] = frozenset()
+
+
+def t0_category(knowledge: Knowledge, aspect: str) -> str:
+    """The target's category in ``aspect`` from its state at t0 alone (``NK``, ``LK`` or ``PK``)."""
+    if knowledge.known.get(aspect):
+        return Category.PARTIAL_KNOWLEDGE.code
+    if any(knowledge.known.values()):
+        return Category.LIMITED_KNOWLEDGE.code
+    return Category.NO_KNOWLEDGE.code
+
+
+def evidence_leaves(knowledge: Knowledge, aspect: str) -> frozenset[str]:
+    """The known leaves the target's terms of ``aspect`` are scored from (none if it knows none)."""
+    category = t0_category(knowledge, aspect)
+    if category == Category.PARTIAL_KNOWLEDGE.code:
+        return frozenset(knowledge.leaves.get(aspect, frozenset()))
+    if category == Category.LIMITED_KNOWLEDGE.code:
+        others = (knowledge.leaves.get(a, frozenset()) for a in ASPECTS if a != aspect)
+        return frozenset().union(*others)
+    return frozenset()
+
+
+@dataclass(frozen=True, eq=False)
+class AspectPairs:
+    """The pairs read in one aspect: its known leaves, ascending, and n(k, t) for each.
+
+    ``counts`` has a row per leaf and a column per term of the aspect, in the order
+    :class:`Counts` lists them; a leaf is listed when it holds at least one pair.
+    """
+
+    leaves: tuple[str, ...]
+    counts: sp.csr_matrix
+
+
+@dataclass(frozen=True, eq=False)
+class Counts:
+    """What a co-annotation scores from (the module docstring).
+
+    ``terms`` lists every counted term in aspect order (:data:`ASPECTS`) then GO id order,
+    ``aspects`` their aspects and ``holders`` their n(t); ``denominators`` the members
+    holding a term of each aspect; ``pairs`` the pairs read in each aspect.
+    """
+
+    terms: tuple[str, ...]
+    aspects: tuple[str, ...]
+    holders: np.ndarray
+    denominators: Mapping[str, int]
+    pairs: Mapping[str, AspectPairs]
+
+    def __post_init__(self) -> None:
+        ranked = [(ASPECTS.index(a), t) for t, a in zip(self.terms, self.aspects, strict=True)]
+        if ranked != sorted(set(ranked)):
+            raise BundleRefused("the counted terms are not unique in aspect then GO id order")
+        if self.holders.shape != (len(self.terms),):
+            raise BundleRefused("the counts give n(t) for another number of terms")
+        for aspect, block in self.pairs.items():
+            lo, hi = self.span(aspect)
+            shape = (len(block.leaves), hi - lo)
+            if list(block.leaves) != sorted(set(block.leaves)) or block.counts.shape != shape:
+                raise BundleRefused(
+                    f"the pairs read in {aspect} are not one row per leaf, ascending, by the "
+                    "aspect's terms"
+                )
+
+    def span(self, aspect: str) -> tuple[int, int]:
+        """Where the terms of ``aspect`` lie in :attr:`terms`."""
+        if aspect not in ASPECTS:
+            raise BundleRefused(f"{aspect!r} is not an aspect")
+        ranks = np.asarray([ASPECTS.index(a) for a in self.aspects], dtype=np.int64)
+        rank = ASPECTS.index(aspect)
+        return int(np.searchsorted(ranks, rank)), int(np.searchsorted(ranks, rank, "right"))
+
+    def same_as(self, other: Counts) -> bool:
+        """Whether two counts hold the same terms, numbers and pairs."""
+        if (self.terms, self.aspects) != (other.terms, other.aspects):
+            return False
+        if dict(self.denominators) != dict(other.denominators):
+            return False
+        if not np.array_equal(self.holders, other.holders) or set(self.pairs) != set(other.pairs):
+            return False
+        return all(_same_block(self.pairs[a], other.pairs[a]) for a in self.pairs)
+
+
+def _same_block(mine: AspectPairs, theirs: AspectPairs) -> bool:
+    if mine.leaves != theirs.leaves or mine.counts.shape != theirs.counts.shape:
+        return False
+    a, b = mine.counts.tocsr(), theirs.counts.tocsr()
+    a.sort_indices()
+    b.sort_indices()
+    return all(
+        np.array_equal(getattr(a, part), getattr(b, part)) for part in ("indptr", "indices", "data")
+    )
+
+
+class _Index:
+    """What scoring looks up in the counts, built once: positions, spans and the prior."""
+
+    def __init__(self, counts: Counts) -> None:
+        self.counts = counts
+        self.term = {t: i for i, t in enumerate(counts.terms)}
+        self.span = {a: counts.span(a) for a in ASPECTS}
+        self.leaf = {a: {k: r for r, k in enumerate(b.leaves)} for a, b in counts.pairs.items()}
+        denominator = np.asarray(
+            [counts.denominators.get(a, 0) for a in counts.aspects], dtype=np.float64
+        )
+        held = counts.holders.astype(np.float64)
+        self.prior = np.divide(held, denominator, out=np.zeros_like(held), where=denominator > 0)
+        self.roots = np.asarray(sorted(self.term[r] for r in ROOTS if r in self.term), np.int64)
+        self.by_prior: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for aspect, (lo, hi) in self.span.items():
+            columns = np.setdiff1d(np.arange(lo, hi, dtype=np.int64), self.roots)
+            order = columns[np.argsort(-self.prior[columns], kind="stable")]
+            self.by_prior[aspect] = (order, -self.prior[order])
+
+    def holders_of(self, go_id: str) -> float:
+        found = self.term.get(go_id)
+        return 0.0 if found is None else float(self.counts.holders[found])
+
+    def at_least(self, aspect: str, bound: float) -> np.ndarray:
+        """The non-root terms of ``aspect`` whose prior is at or above ``bound``, ascending."""
+        order, negated = self.by_prior[aspect]
+        return np.sort(order[: int(np.searchsorted(negated, -bound, side="right"))])
+
+    def indices(self, go_ids: Iterable[str]) -> np.ndarray:
+        """The counted ones among ``go_ids``, as term indices, ascending."""
+        return np.asarray(sorted({self.term[t] for t in go_ids if t in self.term}), np.int64)
+
+
+_EMPTY = (np.zeros(0, np.int64), np.zeros(0, np.float64))
+
+
+def _background(index: _Index, aspect: str, carried: np.ndarray, reading: Reading) -> np.ndarray:
+    """The terms co-occurring with no leaf that the shrinkage could still lift to the floor."""
+    m = reading.shrinkage
+    if m == 0:
+        return _EMPTY[0]
+    lift = (m / carried).sum() if reading.join == "noisy_or" else (m / carried).max()
+    return index.at_least(aspect, FLOOR_CUT / lift * (1 - BOUND_MARGIN))
+
+
+def _aspect_scores(
+    index: _Index, aspect: str, knowledge: Knowledge, reading: Reading
+) -> tuple[np.ndarray, np.ndarray]:
+    """One aspect's rows for one target: term indices ascending and their scores."""
+    m = reading.shrinkage
+    leaves = [k for k in sorted(evidence_leaves(knowledge, aspect)) if index.holders_of(k) + m > 0]
+    if not leaves:
+        return _EMPTY
+    carried = np.asarray([index.holders_of(k) + m for k in leaves], dtype=np.float64)
+    lo, _ = index.span[aspect]
+    rows = index.leaf.get(aspect, {})
+    with_pairs = [(i, rows[k]) for i, k in enumerate(leaves) if k in rows]
+    block = index.counts.pairs[aspect].counts[[r for _, r in with_pairs]] if with_pairs else None
+    found = np.unique(block.indices).astype(np.int64) + lo if block is not None else _EMPTY[0]
+    candidates = np.union1d(found, _background(index, aspect, carried, reading))
+    out = np.union1d(
+        index.indices(knowledge.known.get(aspect, frozenset()) | knowledge.denied), index.roots
+    )
+    candidates = candidates[~np.isin(candidates, out)]
+    if not len(candidates):
+        return _EMPTY
+    both = np.zeros((len(leaves), len(candidates)), dtype=np.float64)
+    if block is not None:
+        both[[i for i, _ in with_pairs]] = block[:, candidates - lo].toarray()
+    p = (both + m * index.prior[candidates]) / carried[:, None]
+    scores = 1.0 - np.prod(1.0 - p, axis=0) if reading.join == "noisy_or" else p.max(axis=0)
+    passed = scores >= FLOOR_CUT
+    return candidates[passed], scores[passed]
+
+
+def scored(
+    counts: Counts,
+    knowledge: Mapping[str, Knowledge],
+    targets: Iterable[str],
+    reading: Reading,
+) -> Iterator[tuple[str, np.ndarray, np.ndarray]]:
+    """Each target, in order, with its rows as indices into ``counts.terms`` and scores: the apply.
+
+    A target ``knowledge`` does not name knows nothing and receives no row.
+    """
+    index = _Index(counts)
+    for target in targets:
+        state = knowledge.get(target, Knowledge())
+        parts = [_aspect_scores(index, aspect, state, reading) for aspect in ASPECTS]
+        yield target, np.concatenate([t for t, _ in parts]), np.concatenate([s for _, s in parts])
+
+
+def co_annotation_rows(
+    counts: Counts,
+    knowledge: Mapping[str, Knowledge],
+    targets: Iterable[str],
+    reading: Reading,
+) -> Iterator[Row]:
+    """Every target's rows, in the targets' order, then by term: :func:`scored` spelled out."""
+    for target, terms, scores in scored(counts, knowledge, targets, reading):
+        for i, score in zip(terms.tolist(), scores.tolist(), strict=True):
+            yield target, counts.terms[i], counts.aspects[i], float(score)
+
+
+# The count table ------------------------------------------------------------------------
+
+
+def _names(codes: np.ndarray, dictionary: pa.Array, null: np.ndarray | None = None) -> pa.Array:
+    """Positions into ``dictionary`` as a dictionary-encoded column, null where ``null`` says."""
+    return pa.DictionaryArray.from_arrays(pa.array(codes, mask=null), dictionary)
+
+
+def counts_table(counts: Counts, metadata: Mapping[str, str] | None = None) -> pa.Table:
+    """The counts as one table: a row per counted term, then a row per pair, by aspect read.
+
+    ``known_go_id`` is the leaf k of a pair and null on a term's own row; ``go_id`` the
+    term t and ``aspect`` its aspect, the aspect a pair is read in; ``proteins`` n(t) on a
+    term's row and n(k, t) on a pair's. The denominators go to the schema's metadata
+    beside ``metadata``. Names are dictionary encoded and the numbers are 32-bit, so a
+    pair takes thirteen bytes in memory.
+    """
+    terms = pa.array(counts.terms, pa.string())
+    position = {t: i for i, t in enumerate(counts.terms)}
+    own = np.arange(len(counts.terms), dtype=np.int32)
+    known, term, proteins = [np.zeros(len(own), np.int32)], [own], [counts.holders]
+    for aspect in ASPECTS:
+        block = counts.pairs.get(aspect)
+        if block is None:
+            continue
+        pairs = block.counts.tocsr()
+        pairs.sort_indices()
+        leaf_at = np.asarray([position[k] for k in block.leaves], dtype=np.int32)
+        known.append(np.repeat(leaf_at, np.diff(pairs.indptr)))
+        term.append(pairs.indices.astype(np.int32) + np.int32(counts.span(aspect)[0]))
+        proteins.append(pairs.data)
+    every = np.concatenate(term)
+    is_term = np.zeros(len(every), dtype=bool)
+    is_term[: len(own)] = True
+    aspect_of = np.asarray([ASPECTS.index(a) for a in counts.aspects], dtype=np.int8)
+    table = pa.table(
+        {
+            "known_go_id": _names(np.concatenate(known), terms, is_term),
+            "go_id": _names(every, terms),
+            "aspect": _names(aspect_of[every], pa.array(ASPECTS)),
+            "proteins": pa.array(np.concatenate(proteins).astype(np.int32)),
+        }
+    )
+    about = {**(metadata or {}), "denominators": json.dumps(dict(counts.denominators))}
+    return table.replace_schema_metadata(about)
+
+
+def _positions(column: pa.ChunkedArray, names: pa.Array) -> np.ndarray:
+    """Each value's position in ``names``, -1 where it is null or not there, chunk by chunk."""
+    parts = []
+    for chunk in column.chunks:
+        if pa.types.is_dictionary(chunk.type):
+            where = pc.index_in(chunk.dictionary.cast(pa.string()), value_set=names)
+            mapped = np.append(np.asarray(where.fill_null(-1), dtype=np.int64), -1)
+            found = mapped[np.asarray(chunk.indices.fill_null(-1), dtype=np.int64)]
+        else:
+            found = np.asarray(pc.index_in(chunk, value_set=names).fill_null(-1), np.int64)
+        found[np.asarray(chunk.is_null())] = -1
+        parts.append(found)
+    return np.concatenate(parts) if parts else np.zeros(0, np.int64)
+
+
+def read_counts(table: pa.Table) -> Counts:
+    """The counts :func:`counts_table` wrote; a name given twice or a stray pair is refused."""
+    is_term = np.asarray(table.column("known_go_id").is_null())
+    own = table.filter(pa.array(is_term))
+    names = own.column("go_id").cast(pa.string()).to_pylist()
+    if len(set(names)) != len(names):
+        raise BundleRefused(f"{COUNT_TABLE} gives a term its own row twice")
+    aspect_named = own.column("aspect").cast(pa.string()).to_pylist()
+    if not set(aspect_named) <= set(ASPECTS):
+        raise BundleRefused(f"{COUNT_TABLE} names an aspect that is not one of {ASPECTS}")
+    order = sorted(range(len(names)), key=lambda i: (ASPECTS.index(aspect_named[i]), names[i]))
+    terms = pa.array([names[i] for i in order], pa.string())
+    known = _positions(table.column("known_go_id"), terms)[~is_term]
+    term = _positions(table.column("go_id"), terms)[~is_term]
+    if (known < 0).any() or (term < 0).any():
+        raise BundleRefused(f"{COUNT_TABLE} has a pair whose leaf or term has no row of its own")
+    denominators = json.loads((table.schema.metadata or {}).get(b"denominators", b"{}"))
+    counted = Counts(
+        terms=tuple(terms.to_pylist()),
+        aspects=tuple(aspect_named[i] for i in order),
+        holders=np.asarray(own.column("proteins"), dtype=np.int64)[order],
+        denominators={str(a): int(n) for a, n in denominators.items()},
+        pairs={},
+    )
+    proteins = np.asarray(table.column("proteins"), dtype=np.int64)[~is_term]
+    blocks = {a: _block(counted, a, (known, term, proteins)) for a in ASPECTS}
+    return Counts(
+        terms=counted.terms,
+        aspects=counted.aspects,
+        holders=counted.holders,
+        denominators=counted.denominators,
+        pairs={a: block for a, block in blocks.items() if block is not None},
+    )
+
+
+def _block(
+    counts: Counts, aspect: str, pairs: tuple[np.ndarray, np.ndarray, np.ndarray]
+) -> AspectPairs | None:
+    """The pairs read in ``aspect``, from the table's pair rows (leaf, term, proteins)."""
+    known, term, proteins = pairs
+    lo, hi = counts.span(aspect)
+    inside = (term >= lo) & (term < hi)
+    if not inside.any():
+        return None
+    leaf_rows, leaf_of = np.unique(known[inside], return_inverse=True)
+    matrix = sp.csr_matrix(
+        (proteins[inside], (leaf_of, term[inside] - lo)), shape=(len(leaf_rows), hi - lo)
+    )
+    if matrix.nnz != int(inside.sum()):
+        raise BundleRefused(f"{COUNT_TABLE} lists a pair read in {aspect} twice")
+    leaves = [counts.terms[i] for i in leaf_rows.tolist()]
+    order = sorted(range(len(leaves)), key=leaves.__getitem__)
+    return AspectPairs(tuple(leaves[i] for i in order), matrix[order])
+
+
+# The bundle -----------------------------------------------------------------------------
+
+
+def reading_document(native_code: str, reading: Reading) -> dict[str, Any]:
+    """What :data:`READING_FILE` holds."""
+    return {"native_code": native_code, "join": reading.join, "shrinkage": reading.shrinkage}
+
+
+def write_co_annotation_inputs(
+    folder: Path,
+    native_code: str,
+    reading: Reading,
+    knowledge: Mapping[str, Knowledge],
+    counts: Counts,
+) -> dict[str, Path]:
+    """A bundle's files besides its count table, sorted so the same inputs write the same bytes.
+
+    Each target's known terms (``accession``, ``go_id``, ``aspect``, ``leaf``), and its
+    denied terms that are counted, the only ones a candidate can be (``accession``,
+    ``go_id``, ``aspect``).
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    write_record(folder / READING_FILE, reading_document(native_code, reading))
+    known = sorted(
+        (target, go_id, aspect, go_id in state.leaves.get(aspect, frozenset()))
+        for target, state in knowledge.items()
+        for aspect, terms in state.known.items()
+        for go_id in terms
+    )
+    aspect_of = {t: a for t, a in zip(counts.terms, counts.aspects, strict=True)}
+    denied = sorted(
+        (target, go_id, aspect_of[go_id])
+        for target, state in knowledge.items()
+        for go_id in state.denied
+        if go_id in aspect_of
+    )
+    _write(folder / KNOWN_TERMS_FILE, ("accession", "go_id", "aspect", "leaf"), known)
+    _write(folder / DENIALS_FILE, ("accession", "go_id", "aspect"), denied)
+    return {name: folder / name for name in (READING_FILE, KNOWN_TERMS_FILE, DENIALS_FILE)}
+
+
+def _write(path: Path, names: Sequence[str], rows: Sequence[tuple[Any, ...]]) -> None:
+    columns = {
+        name: pa.array([r[i] for r in rows], pa.bool_() if name == "leaf" else pa.string())
+        for i, name in enumerate(names)
+    }
+    pq.write_table(pa.table(columns), path, compression="zstd")
+
+
+def read_reading(bundle: Path, native_code: str) -> Reading:
+    """The bundle's reading, refused unless it reproduces ``native_code``."""
+    document = read_record(bundle / READING_FILE)
+    if document.get("native_code") != native_code:
+        raise BundleRefused(
+            f"the bundle reads the co-annotation of {document.get('native_code')!r}, and its "
+            f"method reproduces {native_code!r}"
+        )
+    return Reading(str(document.get("join")), document.get("shrinkage"))  # type: ignore[arg-type]
+
+
+def read_knowledge(bundle: Path, wanted: Iterable[str]) -> dict[str, Knowledge]:
+    """The known terms, leaves and denials of each wanted target the bundle names."""
+    keep = pa.array(sorted(set(wanted)), pa.string())
+    known: dict[str, dict[str, set[str]]] = {}
+    leaves: dict[str, dict[str, set[str]]] = {}
+    denied: dict[str, set[str]] = {}
+    table = pq.read_table(bundle / KNOWN_TERMS_FILE)
+    table = table.filter(pc.is_in(table.column("accession"), value_set=keep))
+    for target, go_id, aspect, leaf in zip(
+        *(table.column(n).to_pylist() for n in ("accession", "go_id", "aspect", "leaf")),
+        strict=True,
+    ):
+        known.setdefault(target, {}).setdefault(aspect, set()).add(go_id)
+        if leaf:
+            leaves.setdefault(target, {}).setdefault(aspect, set()).add(go_id)
+    table = pq.read_table(bundle / DENIALS_FILE)
+    table = table.filter(pc.is_in(table.column("accession"), value_set=keep))
+    for target, go_id in zip(
+        table.column("accession").to_pylist(), table.column("go_id").to_pylist(), strict=True
+    ):
+        denied.setdefault(target, set()).add(go_id)
+    return {
+        target: Knowledge(
+            {a: frozenset(t) for a, t in known.get(target, {}).items()},
+            {a: frozenset(t) for a, t in leaves.get(target, {}).items()},
+            frozenset(denied.get(target, set())),
+        )
+        for target in sorted(known.keys() | denied.keys())
+    }
+
+
+def predict(bundle: Path, queries: Mapping[str, str], *, native_code: str) -> Iterator[Row]:
+    """The predict path: each query's rows from the bundle's counts and its knowledge at t0.
+
+    ``native_code`` is the native method the image-run method reproduces, which the
+    bundle's reading must name. A query is read by its accession.
+    """
+    reading = read_reading(bundle, native_code)
+    counts = read_counts(pq.read_table(bundle / COUNT_TABLE))
+    knowledge = read_knowledge(bundle, queries)
+    return co_annotation_rows(counts, knowledge, queries, reading)
+
+
+__all__ = [
+    "ASPECTS",
+    "BOUND_MARGIN",
+    "COUNT_TABLE",
+    "DENIALS_FILE",
+    "FILES",
+    "JOINS",
+    "KNOWN_TERMS_FILE",
+    "READING_FILE",
+    "ROOTS",
+    "AspectPairs",
+    "Counts",
+    "Knowledge",
+    "Reading",
+    "Row",
+    "co_annotation_rows",
+    "counts_table",
+    "evidence_leaves",
+    "predict",
+    "read_counts",
+    "read_knowledge",
+    "read_reading",
+    "reading_document",
+    "scored",
+    "t0_category",
+    "write_co_annotation_inputs",
+]
