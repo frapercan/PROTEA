@@ -31,8 +31,11 @@ For the window named by ``evaluation_set_id`` (t0 -> t1):
    declares them when one does, by their digest otherwise.
 
 It reads GO labels at t0 and nothing later, so its instance is the cut and it
-names no training window. The same method over the same window again is a
-no-op. Every run needs the author's word (ADR-D64, decision 6).
+names no training window. The same method over the same window again hands back
+the set the running code wrote (the same ``code_revision`` and
+``dependency_revisions``, ``same_revision`` in the result); under other code it
+writes a new set, its result naming the set it did not reuse
+(``sets_not_reused``). Every run needs the author's word (ADR-D64, decision 6).
 """
 
 from __future__ import annotations
@@ -69,6 +72,7 @@ from protea.core.method_write import (
     SetContext,
     copy_explanations,
     copy_predictions,
+    decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -80,7 +84,6 @@ from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.lexicon_bank import LexiconBank
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
-from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.segment_families import SegmentFamilies
 from protea.infrastructure.settings import load_settings
 from protea.infrastructure.storage import get_artifact_store
@@ -472,16 +475,11 @@ class RunCountMapOperation:
         name = f"{map_code(src, p)}-{src.photo.cut_release}"
         weights = register_map(session, store, src, results, name)
         method = ensure_method(session, method_spec(src, weights, p))
-        done = session.execute(
-            select(PredictionSet).where(
-                PredictionSet.method_id == method.id,
-                PredictionSet.meta["evaluation_set_id"].astext == str(src.eset.id),
-            )
-        ).scalar_one_or_none()
-        if done is not None:
-            emit("run_count_map.already_read", None, {"prediction_set_id": str(done.id)}, "info")
-            return OperationResult(result={"prediction_set_id": str(done.id), "skipped": True})
-        return self._write(session, (src, data, results, method), p, payload, emit)
+        reuse = decide_reuse_on_window(session, method.id, src.eset.id, data.declared)
+        if reuse.reused is not None:
+            emit("run_count_map.already_read", None, reuse.reuse_record(), "info")
+            return OperationResult(result=reuse.reuse_result())
+        return self._write(session, (src, data, results, method, reuse), p, payload, emit)
 
     @staticmethod
     def _write(
@@ -491,7 +489,7 @@ class RunCountMapOperation:
         payload: dict[str, Any],
         emit: EmitFn,
     ) -> OperationResult:
-        src, data, results, method = run
+        src, data, results, method, reuse = run
         pset = new_prediction_set(
             session,
             method,
@@ -528,8 +526,9 @@ class RunCountMapOperation:
             "method": method.short_name,
             "rows": written,
             "explanations": explained,
+            **reuse.rerun_record(),
         }
-        emit("run_count_map.done", f"{written} rows", result, "info")
+        emit("run_count_map.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 

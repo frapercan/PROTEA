@@ -44,9 +44,11 @@ from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin, T
 from protea.core.method_seal import identity_digest
 from protea.core.method_write import (
     DeclaredTargets,
+    ReuseDecision,
     SetContext,
     artifact_store,
     copy_scores,
+    decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
 )
@@ -408,19 +410,26 @@ def input_record(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def already_applied(
-    session: Session, method: Method, window_id: str, inputs: Mapping[str, str]
-) -> PredictionSet | None:
-    """The set this method already wrote on this window from these inputs, if any."""
-    found = session.execute(
-        select(PredictionSet).where(
-            PredictionSet.method_id == method.id,
-            PredictionSet.meta["evaluation_set_id"].astext == str(window_id),
-        )
-    ).scalars()
-    for pset in found:
-        if dict((pset.meta or {}).get("input_sets") or {}) == dict(inputs):
-            return pset
-    return None
+    session: Session,
+    method: Method,
+    window_id: str,
+    declared: DeclaredTargets,
+    inputs: Mapping[str, str],
+) -> ReuseDecision:
+    """What this method already wrote on this window's declared targets from these inputs,
+    as a reuse.
+
+    A stored set is handed back only when the running code wrote it; a set another
+    code wrote is named in the decision, and the apply writes a new one
+    (:func:`protea.core.method_write.decide_reuse`).
+    """
+    return decide_reuse_on_window(
+        session,
+        method.id,
+        window_id,
+        declared,
+        lambda pset: dict((pset.meta or {}).get("input_sets") or {}) == dict(inputs),
+    )
 
 
 @dataclass(frozen=True)

@@ -313,6 +313,9 @@ def test_a_reading_is_fitted_on_the_fitting_windows_and_records_what_it_read(
 def test_the_apply_reads_the_declared_targets_and_never_the_truth(
     pg: Session, world: CalibrationWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A clean revision that names its code: one that names none (a dirty tree, unknown) is
+    # handed nothing back, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
     sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
     weights = _reading(pg, world, sets, "term-frequency", "toy-reading-frequency")["weights_id"]
     selection = world.selection
@@ -347,7 +350,11 @@ def test_the_apply_reads_the_declared_targets_and_never_the_truth(
     assert pset.meta["evaluation_set_id"] == str(selection.id)
     method_identity(whole_row(pg, pset.id))
     again = _apply(pg, selection, weights, {"term-frequency": source})
-    assert again["sets"]["term-frequency"] == {"prediction_set_id": pset_id, "skipped": True}
+    assert again["sets"]["term-frequency"] == {
+        "prediction_set_id": pset_id,
+        "same_revision": method_write.running_revisions(),
+        "skipped": True,
+    }
 
 
 @pytest.mark.integration

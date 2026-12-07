@@ -33,7 +33,10 @@ The donor policy and the self exclusion are written in the set's meta as a
 retrieval's receipt spells them, so a native arm and a predicted arm with the
 same donors agree on them; the rule and its variants are the method's recipe. It
 reads labels at t0 and nothing later and fits nothing; the same method over the
-same window, donors and exclusion again is a no-op.
+same window, donors and exclusion again hands back the set the running code wrote
+(the same ``code_revision`` and ``dependency_revisions``, ``same_revision`` in the
+result), and under other code writes a new set, its result naming the set it did not
+reuse (``sets_not_reused``).
 
 Scores the targets of a window of LAFA's frame from the donors their sequences hit in
 the cut's homology table: rungs 2a and 2b of the literature ladder, a native method of
@@ -68,7 +71,8 @@ are compact and their term ids checked; the evidence of every row (the best vote
 identity, alignment and bit score, the vote's numerator and denominator, the voters
 and the target's total weight) is the set's ``evidence_artifact``, and what was read,
 voted and left out its ``written_counts``. The same method over the same window, donors
-and exclusion again is a no-op.
+and exclusion again hands back the set the running code wrote, and writes again under
+other code (``sets_not_reused``).
 
 .. rubric:: Payload fields
 
@@ -126,9 +130,12 @@ from protea.core.homology.transfer import (
     score_all,
 )
 from protea.core.method_write import (
+    DeclaredTargets,
+    ReuseDecision,
     SetContext,
     artifact_store,
     copy_scores,
+    decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
     population_spelling,
@@ -155,7 +162,6 @@ from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.homology_self_scores import HomologySelfScores
 from protea.infrastructure.orm.models.annotation.homology_table import HomologyTable
-from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.settings import load_settings
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -374,16 +380,11 @@ class RunHomologyTransferOperation:
         p = RunHomologyTransferPayload.model_validate(contract_payload(payload))
         src = resolve(session, p)
         method = ensure_method(session, method_spec(src, p))
-        done = self._already_written(session, method.id, src.eset, p)
-        if done is not None:
-            emit(
-                "run_homology_transfer.already_read",
-                None,
-                {"prediction_set_id": str(done.id)},
-                "info",
-            )
-            return OperationResult(result={"prediction_set_id": str(done.id), "skipped": True})
         targets, declared = window_targets(session, src.eset)
+        reuse = self._already_written(session, method.id, src.eset, declared, p)
+        if reuse.reused is not None:
+            emit("run_homology_transfer.already_read", None, reuse.reuse_record(), "info")
+            return OperationResult(result=reuse.reuse_result())
         data = gather(session, src, p, targets)
         emit(
             "run_homology_transfer.inputs",
@@ -397,24 +398,26 @@ class RunHomologyTransferOperation:
             },
             "info",
         )
-        return self._write(session, (src, method, data, declared), p, payload, emit)
+        return self._write(session, (src, method, data, declared, reuse), p, payload, emit)
 
     @staticmethod
     def _already_written(
-        session: Session, method_id: uuid.UUID, eset: EvaluationSet, p: RunHomologyTransferPayload
-    ) -> PredictionSet | None:
-        """The set this method already wrote on this window with these donors, if any."""
-        written = session.execute(
-            select(PredictionSet).where(
-                PredictionSet.method_id == method_id,
-                PredictionSet.meta["evaluation_set_id"].astext == str(eset.id),
-            )
-        ).scalars()
+        session: Session,
+        method_id: uuid.UUID,
+        eset: EvaluationSet,
+        declared: DeclaredTargets | None,
+        p: RunHomologyTransferPayload,
+    ) -> ReuseDecision:
+        """What this method already wrote on this window's targets with these donors, as a
+        reuse: a stored set is handed back only when the running code wrote it."""
         mine = receipt(p)
-        for pset in written:
-            if all(pset.meta.get(key) == value for key, value in mine.items()):
-                return pset
-        return None
+        return decide_reuse_on_window(
+            session,
+            method_id,
+            eset.id,
+            declared,
+            lambda pset: all((pset.meta or {}).get(key) == value for key, value in mine.items()),
+        )
 
     @staticmethod
     def _write(
@@ -424,7 +427,7 @@ class RunHomologyTransferOperation:
         payload: dict[str, Any],
         emit: EmitFn,
     ) -> OperationResult:
-        src, method, data, declared = run
+        src, method, data, declared, reuse = run
         ids = pivot_ids(session, src.eset, data.states.go_ids, HomologyTransferRefused)
         scored, counts = rows_of(score_all(data, p.rule_of(), p.self_exclusion), data)
         evidence = store_evidence(
@@ -471,8 +474,9 @@ class RunHomologyTransferOperation:
             "targets_with_a_term": covered,
             "evidence_artifact": evidence,
             "written_counts": counts,
+            **reuse.rerun_record(),
         }
-        emit("run_homology_transfer.done", f"{written} rows", result, "info")
+        emit("run_homology_transfer.done", reuse.rerun_message(f"{written} rows"), result, "info")
         return OperationResult(result=result)
 
 
