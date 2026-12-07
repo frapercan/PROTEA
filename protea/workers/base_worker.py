@@ -20,6 +20,7 @@ from protea.core.retry import RetryPolicy, is_retryable, with_retry
 from protea.core.utils import utcnow
 from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.queue.publisher import publish_job, publish_operation
+from protea.workers.worker_process import this_process
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,52 @@ def _discard_failed_work(session: Session, job_id: UUID) -> None:
             job_id,
             exc,
         )
+
+
+def fail_parent_if_no_child_succeeded(session: Session, parent_job_id: UUID) -> None:
+    """Mark parent FAILED if all its children are in terminal states and none succeeded.
+
+    Applied after a child's failure: by the worker when the child's operation fails, and by
+    the stale job reaper when it fails a child whose worker process died. Caller owns the
+    commit.
+    """
+    _TERMINAL = (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED)
+    non_terminal = (
+        session.query(func.count(Job.id))
+        .filter(Job.parent_job_id == parent_job_id, Job.status.not_in(_TERMINAL))
+        .scalar()
+    )
+    if non_terminal and non_terminal > 0:
+        return  # still children running/queued
+
+    succeeded = (
+        session.query(func.count(Job.id))
+        .filter(Job.parent_job_id == parent_job_id, Job.status == JobStatus.SUCCEEDED)
+        .scalar()
+    )
+    if succeeded and succeeded > 0:
+        return  # at least one child succeeded: parent handled by _update_parent_progress
+
+    # All children terminal, none succeeded: fail the parent
+    session.execute(
+        sa_update(Job)
+        .where(Job.id == parent_job_id, Job.status == JobStatus.RUNNING)
+        .values(
+            status=JobStatus.FAILED,
+            finished_at=utcnow(),
+            error_code="AllChildrenFailed",
+            error_message="All child jobs failed or were cancelled",
+        )
+    )
+    session.add(
+        JobEvent(
+            job_id=parent_job_id,
+            event="job.failed",
+            message="All child jobs failed or were cancelled",
+            fields={"reason": "all_children_failed"},
+            level="error",
+        )
+    )
 
 
 class BaseWorker:
@@ -199,7 +246,7 @@ class BaseWorker:
                 job_id,
                 "job.started",
                 None,
-                {"worker": self._config.worker_name, **where_it_runs()},
+                {"worker": self._config.worker_name, **where_it_runs(), **this_process().fields()},
                 level="info",
             )
             session.commit()
@@ -517,42 +564,7 @@ class BaseWorker:
 
     def _maybe_fail_parent(self, session: Session, parent_job_id: UUID) -> None:
         """Mark parent FAILED if all its children are in terminal states and none succeeded."""
-        _TERMINAL = (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED)
-        non_terminal = (
-            session.query(func.count(Job.id))
-            .filter(Job.parent_job_id == parent_job_id, Job.status.not_in(_TERMINAL))
-            .scalar()
-        )
-        if non_terminal and non_terminal > 0:
-            return  # still children running/queued
-
-        succeeded = (
-            session.query(func.count(Job.id))
-            .filter(Job.parent_job_id == parent_job_id, Job.status == JobStatus.SUCCEEDED)
-            .scalar()
-        )
-        if succeeded and succeeded > 0:
-            return  # at least one child succeeded — parent handled by _update_parent_progress
-
-        # All children terminal, none succeeded → fail the parent
-        session.execute(
-            sa_update(Job)
-            .where(Job.id == parent_job_id, Job.status == JobStatus.RUNNING)
-            .values(
-                status=JobStatus.FAILED,
-                finished_at=utcnow(),
-                error_code="AllChildrenFailed",
-                error_message="All child jobs failed or were cancelled",
-            )
-        )
-        self._emit(
-            session,
-            parent_job_id,
-            "job.failed",
-            "All child jobs failed or were cancelled",
-            {"reason": "all_children_failed"},
-            level="error",
-        )
+        fail_parent_if_no_child_succeeded(session, parent_job_id)
 
     @staticmethod
     def _rebind_job(session: Session, job: Job, job_id: UUID) -> Job:
