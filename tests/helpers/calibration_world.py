@@ -21,6 +21,12 @@ On the fitting photos every target hits ``D1`` and ``D2`` at 80 % identity over 
 residues, and ``N1`` (a UniRef neighbour with no row, a donor of nothing) at 95 %; on the
 selection photo it hits ``D1`` at 95 % and ``D2`` at 30 %, identity bands no fitting window
 holds.
+
+Built ``knowing``, every target also holds :data:`KNOWN_AT_T0` at every cut, a term of
+molecular function and one of cellular component, as a truth member (every protein with
+an experimental row is one): its gains in biological process are then of limited
+knowledge, the only cell scored, so a source that reads what a target already knows,
+such as co-annotation from known terms, has rows to calibrate.
 """
 
 from __future__ import annotations
@@ -96,6 +102,9 @@ ROWS: tuple[tuple[str, str, str], ...] = (
     ("D3", "GO:0000004", "IDA"),
 )
 
+#: What every target holds at every cut in a world built ``knowing``: (term, code).
+KNOWN_AT_T0: tuple[tuple[str, str], ...] = (("GO:0000006", "IDA"), ("GO:0000004", "IDA"))
+
 #: Each target's gains between the cuts of every window, in biological process only:
 #: the odd ones gain GO:0000005, the even ones GO:0000002 and its parent.
 GAINS: dict[str, set[str]] = {
@@ -148,12 +157,14 @@ class CalibrationWorld:
         return {window: self.accretion[window] for window in self.fit_window_ids()}
 
 
-def _members() -> list[Any]:
-    flags = {**dict.fromkeys(TARGETS, "s"), **dict.fromkeys(DONORS, "ts"), NEIGHBOUR: "n"}
+def _members(knowing: bool) -> list[Any]:
+    targets = "ts" if knowing else "s"
+    flags = {**dict.fromkeys(TARGETS, targets), **dict.fromkeys(DONORS, "ts"), NEIGHBOUR: "n"}
     return [member(a, flags[a], residues=SEQUENCES[a]) for a in (*TARGETS, *DONORS, NEIGHBOUR)]
 
 
-def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int]) -> None:
+def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int], knowing: bool) -> None:
+    known = [(t, go_id, code) for t in TARGETS for go_id, code in KNOWN_AT_T0] if knowing else []
     session.add_all(
         ProteinGOAnnotation(
             annotation_set_id=photo.annotation_set_id,
@@ -163,7 +174,7 @@ def _corpus_rows(session: Session, photo: CutPhoto, ids: dict[str, int]) -> None
             qualifier=None,
             db_reference="PMID:1",
         )
-        for protein, go_id, code in ROWS
+        for protein, go_id, code in (*ROWS, *known)
     )
     session.flush()
     # The rows carry their channel at the cut, as a photo's load writes it.
@@ -260,14 +271,14 @@ def _homology(
     return table
 
 
-def _truth() -> EvaluationData:
-    return EvaluationData(
-        nk={target: set(gains) for target, gains in GAINS.items()},
-        lk={},
-        pk={},
-        known={},
-        pk_known={},
-    )
+def _truth(knowing: bool) -> EvaluationData:
+    gains = {target: set(terms) for target, terms in GAINS.items()}
+    if not knowing:
+        return EvaluationData(nk=gains, lk={}, pk={}, known={}, pk_known={})
+    # A target that knows another aspect gains in biological process with limited
+    # knowledge; its known terms are its rows at the window's start.
+    known = {target: {go_id for go_id, _ in KNOWN_AT_T0} for target in TARGETS}
+    return EvaluationData(nk={}, lk=gains, pk={}, known=known, pk_known={})
 
 
 def _window(
@@ -277,6 +288,7 @@ def _window(
     role: str,
     store: LocalFsArtifactStore,
     root: Path,
+    knowing: bool,
 ) -> EvaluationSet:
     closing = AnnotationSet(
         source="goa", source_version=str(end), ontology_snapshot_id=photo.ontology_snapshot_id
@@ -300,7 +312,9 @@ def _window(
     )
     session.add(window)
     session.flush()
-    local = serialize_evaluation_data_to_parquet(_truth(), root / f"truth-{window.id}.parquet")
+    local = serialize_evaluation_data_to_parquet(
+        _truth(knowing), root / f"truth-{window.id}.parquet"
+    )
     window.groundtruth_uri = store.put(groundtruth_key_for(window.id), local)
     window.groundtruth_sha256 = _sha256(local.read_bytes())
     return window
@@ -401,8 +415,14 @@ def add_accretion_set(
     return row
 
 
-def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
-    """Every photo, window, table, placement and target set, committed."""
+def make_calibration_world(
+    session: Session, root: Path, *, knowing: bool = False
+) -> CalibrationWorld:
+    """Every photo, window, table, placement and target set, committed.
+
+    ``knowing`` gives every target :data:`KNOWN_AT_T0` at every cut, so its gains are of
+    limited knowledge.
+    """
     store = LocalFsArtifactStore(root / "store")
     session.add_all(Protein(accession=a, canonical_accession=a) for a in SEQUENCES)
     session.flush()
@@ -410,9 +430,9 @@ def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
     term_ids: dict[int, dict[str, int]] = {}
     tables: dict[int, HomologyTable] = {}
     for cut in sorted({start for start, _ in (*FITTING, SELECTION)}):
-        photo = make_photo(session, _members(), cut=cut)
+        photo = make_photo(session, _members(knowing), cut=cut)
         term_ids[cut] = _ontology(session, photo)
-        _corpus_rows(session, photo, term_ids[cut])
+        _corpus_rows(session, photo, term_ids[cut], knowing)
         hits = SELECTION_HITS if cut == SELECTION[0] else FITTING_HITS
         tables[cut] = _homology(session, photo, store, hits)
         photos[cut] = photo
@@ -421,7 +441,7 @@ def make_calibration_world(session: Session, root: Path) -> CalibrationWorld:
     for start, end in (*FITTING, SELECTION):
         role = "validation" if (start, end) == SELECTION else "training"
         photo = photos[start]
-        window = _window(session, photo, end, role, store, root)
+        window = _window(session, photo, end, role, store, root, knowing)
         _declare_targets(session, window)
         identity = 95.0 if (start, end) == SELECTION else 80.0
         _place(session, window, photo, tables[start], identity)
@@ -443,6 +463,7 @@ __all__ = [
     "FITTING_HITS",
     "FOLDS",
     "GAINS",
+    "KNOWN_AT_T0",
     "ROWS",
     "SEED",
     "SELECTION",

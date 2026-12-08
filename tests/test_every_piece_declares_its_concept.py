@@ -69,7 +69,8 @@ class TestThePlatformDeclaresItsConcepts:
         """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out.
 
         The standardised residue words proposed in #1401 are accepted too (model 0.2.18), and
-        the operation that computes their statistics declares them.
+        the operation that computes their statistics declares them; so is co-annotation from
+        known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares.
         """
         assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}

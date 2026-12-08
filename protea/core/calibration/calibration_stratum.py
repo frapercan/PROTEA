@@ -68,6 +68,7 @@ SOURCE_KINDS: tuple[str, ...] = (
     "own_annotations_ranked",
     "supervised_head",
     "count_map",
+    "co_annotation",
 )
 
 

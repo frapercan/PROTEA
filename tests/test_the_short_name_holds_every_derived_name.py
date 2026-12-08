@@ -15,6 +15,7 @@ The widest input of each family:
 * every homology transfer rule and variant, its hit cap at 299, the most a payload
   admits;
 * every term frequency variant, and every image-run code the method runtime declares;
+* every co-annotation join and population, at the widest shrinkage a payload admits;
 * a fitted calibration of the widest weights kind the column holds;
 * the loaders' names, a photo's, its channel table's, its homology tables', a window's
   placement and the banks', whose loaders cut a longer name to the limit.
@@ -49,6 +50,7 @@ from protea.core.operations import (
     load_segment_families,
     place_window_targets,
 )
+from protea.core.operations import run_co_annotation as co_annotation
 from protea.core.operations import run_count_map as count_map
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_own_annotations as own
@@ -147,6 +149,23 @@ def _term_frequencies() -> Iterator[str]:
         yield frequency.method_code(payload)
 
 
+def _co_annotations() -> Iterator[str]:
+    """Every join and population, at the widest shrinkage a payload admits: nine characters,
+    spelled ``123456789``."""
+    for join, population in itertools.product(
+        typing.get_args(co_annotation.Join), typing.get_args(frequency.Population)
+    ):
+        payload = co_annotation.RunCoAnnotationPayload.model_validate(
+            {
+                "evaluation_set_id": WINDOW,
+                "population": population,
+                "join": join,
+                "shrinkage": 123456789.0,
+            }
+        )
+        yield co_annotation.method_code(payload)
+
+
 def _calibrations() -> Iterator[str]:
     """A fitted calibration's code: its weights kind, as wide as the column holds, and a digest."""
     yield calibration.method_code("k" * ModelWeights.__table__.c.kind.type.length, "0" * 64)
@@ -158,6 +177,7 @@ METHOD_CODES: dict[str, list[str]] = {
     "count map": list(_count_maps()),
     "homology transfer": list(_homology_transfers()),
     "term frequency": list(_term_frequencies()),
+    "co-annotation": list(_co_annotations()),
     "image run": sorted(DECLARED),
     "calibration": list(_calibrations()),
 }

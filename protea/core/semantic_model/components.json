@@ -22,6 +22,9 @@
    "table:window_placement",
    "table:window_placement_target"
   ],
+  "co_annotation_from_known_terms": [
+   "operation:run_co_annotation"
+  ],
   "count_map": [
    "operation:run_count_map"
   ],
@@ -1674,6 +1677,24 @@
     "queue": "protea.jobs",
     "resource": "cpu",
     "status": "review"
+   }
+  },
+  {
+   "concepts": [
+    "co_annotation_from_known_terms"
+   ],
+   "defined_in": "protea.core.operations.run_co_annotation",
+   "kind": "operation",
+   "name": "run_co_annotation",
+   "spec": {
+    "domain": "method",
+    "family": "explainable-units",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
    }
   },
   {

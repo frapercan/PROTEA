@@ -61,6 +61,7 @@ from protea.core.method_write import (
     new_prediction_set,
     running_revisions,
 )
+from protea.core.operations import run_co_annotation as co_annotation
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_own_annotations as own_annotations
 from protea.core.operations import run_term_frequency as term_frequency
@@ -575,6 +576,10 @@ NATIVE_WRITERS: dict[str, tuple[Any, dict[str, Any]]] = {
         term_frequency.RunTermFrequencyOperation,
         {"population": "reviewed_experimental", "variant": "direct"},
     ),
+    "co_annotation": (
+        co_annotation.RunCoAnnotationOperation,
+        {"population": "reviewed_experimental", "join": "noisy_or", "shrinkage": 1.0},
+    ),
 }
 
 
@@ -606,7 +611,7 @@ def native_world(
     add_self_scores(pg, built)
     pg.commit()
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
-    for module in (homology, own_annotations, term_frequency):
+    for module in (homology, own_annotations, term_frequency, co_annotation):
         monkeypatch.setattr(module, "artifact_store", lambda: built.store)
     monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
     return built

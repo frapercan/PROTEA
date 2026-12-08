@@ -95,6 +95,7 @@ TODAY: dict[str, str] = {
     "run_own_annotations": queues.TRAINING,
     "run_term_frequency": queues.TRAINING,
     "run_homology_transfer": queues.TRAINING,
+    "run_co_annotation": queues.TRAINING,
     "compute_embedding_space_statistics": queues.TRAINING,
     # A method's bundle for the runtime image (ADR-D70): CLAUDE.md's queue routing list.
     "build_method_bundle": queues.TRAINING,
@@ -332,7 +333,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 94
+    assert len(CATALOG) == len(registry._ops) == 95
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",
