@@ -924,13 +924,13 @@ comparison of an adoption role of it, either way round, is refused. The
 calibration identity of a regime calibration of several sources is one choice, picked on
 the image of rung 8's calibrated maximum fitted under each identity. The regime
 calibration declares two more choices: ``co_annotation_reading``, the reading of
-co-annotation from known terms (its join and its shrinkage, ``run_co_annotation``),
-picked among the calibrations of each reading's sets; and ``order_within_blocks``, a
-calibration whose maps keep the raw order within their blocks
-(``keep_raw_order_within_blocks``) against the plain one. Both take the pick's general
-path, which checks that the candidates were fitted on the same windows, folds, grid and
-accretion sets, and not, as the identity's path does, that they differ in the choice
-alone.
+co-annotation from known GO terms (its join and its shrinkage,
+``run_co_annotation``), picked among the calibrations of each reading's sets; and
+``order_within_blocks``, a calibration whose maps keep the raw order within their
+blocks (``keep_raw_order_within_blocks``) against the plain one. Both take the pick's
+general path, which checks that the candidates were fitted on the same windows, folds,
+grid and accretion sets, and not, as the identity's path does, that they differ in the
+choice alone.
 
 **The gate through a reading.** ``compare_paired_panels`` takes ``method_gate``:
 ``direct`` holds the two sets to the declared axis; ``through_reading`` holds two readings

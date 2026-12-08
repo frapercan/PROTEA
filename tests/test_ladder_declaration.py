@@ -387,7 +387,7 @@ class TestTheRegimeCalibrationsChoices:
     """The regime calibration declares three choices, each picked and confirmed on its rung.
 
     The calibration identity (local or global); the reading of co-annotation from known
-    terms (its join and its shrinkage); and the order within the maps' blocks, a
+    GO terms (its join and its shrinkage); and the order within the maps' blocks, a
     calibration that keeps the raw order within each block against the plain one.
     """
 
