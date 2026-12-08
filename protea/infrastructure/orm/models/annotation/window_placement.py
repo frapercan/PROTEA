@@ -11,6 +11,14 @@ on the window is stratified on the same placement.
 table it was read from, the rule, the counts, the job and the revision, and ADR-D58's
 two descriptors. ``window_placement_target`` holds one row per target. Both are
 written only by ``place_window_targets``, append-only: a window has one placement.
+
+Beside each target's placement the window keeps one fact of its truth, read at the
+window's end rather than its start: the aspects in which the target is a
+partial-knowledge target whose every gain the ontology alone made
+(``graph_only_aspects``, the ``gain_origin`` axis of :mod:`protea.core.strata`). It
+joined after the first windows were placed, so a placement written before it holds
+``NULL`` there until ``place_window_targets`` is asked for that window again, which
+then writes that one column of its rows and nothing else.
 """
 
 from __future__ import annotations
@@ -48,6 +56,12 @@ COUNTS_CHECK = (
 #: A target is placed by an identical sequence under another accession (a twin, at
 #: identity 100 and with no alignment), by a hit of the homology table (with its
 #: alignment), or by nothing at all (no identity, no alignment).
+#: The aspect codes a target can be graph-only in, in the canonical order P, F, C: any
+#: subset of the three, the empty one included ("kept, and graph-only in none").
+GRAPH_ONLY_ASPECTS_CHECK = (
+    "graph_only_aspects IS NULL OR graph_only_aspects IN "
+    "('', 'P', 'F', 'C', 'PF', 'PC', 'FC', 'PFC')"
+)
 CLOSEST_CHECK = (
     "(closest_by IS NULL AND closest_identity IS NULL AND closest_md5 IS NULL "
     "AND bits IS NULL) "
@@ -109,6 +123,15 @@ class WindowPlacementTarget(Base):
 
     ``closest_identity`` is a percentage. For a hit it is MMseqs2's ``fident`` times
     100, and ``bits``, ``evalue``, ``alnlen``, ``qcov`` and ``tcov`` are that hit's.
+
+    ``graph_only_aspects`` is a fact of the window's truth, not of the target's
+    sequence: the aspects, as the codes ``P``, ``F`` and ``C`` in that order, in which
+    the target is a partial-knowledge target whose every gain the ontology alone made
+    (:func:`protea.core.own_graph_frame.graph_only_aspects`). Empty when it is
+    graph-only in none, ``NULL`` when the window keeps no such fact: its placement
+    was written before the column, or its truth is not the own-graph frame's, whose
+    rule this is. It reads t1, so the evaluation's strata read it and a method never
+    does.
     """
 
     __tablename__ = "window_placement_target"
@@ -116,6 +139,9 @@ class WindowPlacementTarget(Base):
     __table_args__ = (
         CheckConstraint("residues > 0", name="ck_window_placement_target_residues"),
         CheckConstraint(CLOSEST_CHECK, name="ck_window_placement_target_closest"),
+        CheckConstraint(
+            GRAPH_ONLY_ASPECTS_CHECK, name="ck_window_placement_target_graph_only_aspects"
+        ),
     )
 
     placement_id: Mapped[uuid.UUID] = mapped_column(
@@ -134,3 +160,4 @@ class WindowPlacementTarget(Base):
     alnlen: Mapped[int | None] = mapped_column(Integer, nullable=True)
     qcov: Mapped[float | None] = mapped_column(Float, nullable=True)
     tcov: Mapped[float | None] = mapped_column(Float, nullable=True)
+    graph_only_aspects: Mapped[str | None] = mapped_column(String(3), nullable=True)

@@ -194,12 +194,20 @@ def micro_cells(
 def project(stratum: Any, axes: Sequence[str]) -> tuple:
     """The stratum restricted to ``axes``, for tables that report a face of it.
 
-    Crossing all seven axes leaves most cells empty; a report usually wants
+    Crossing all nine axes leaves most cells empty; a report usually wants
     two or three. Projecting here rather than at each call site keeps the
     axis names in one place and makes an unknown axis an error instead of a
     silently missing column.
+
+    An axis the stratum holds as ``None`` was not read for it (a
+    partial-knowledge target's gain origin before
+    :func:`protea.core.strata.with_gain_origin`), and asking for it is refused:
+    a cell keyed by ``None`` would publish "not read" as a band.
     """
     unknown = [a for a in axes if a not in stratum._fields]
     if unknown:
         raise ValueError(f"unknown stratum axes {unknown}; known are {list(stratum._fields)}")
+    unread = [a for a in axes if getattr(stratum, a) is None]
+    if unread:
+        raise ValueError(f"the stratum {stratum} was not placed on the axes {unread}")
     return tuple(getattr(stratum, a) for a in axes)

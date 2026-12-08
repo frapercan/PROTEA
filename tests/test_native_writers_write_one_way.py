@@ -72,9 +72,10 @@ def test_a_set_names_its_proteins_one_way() -> None:
     }
 
 
-#: Every meta key the three native writers of the ladder emit.
+#: Every meta key the native writers of the ladder emit.
 WRITERS_META = {
     "run_term_frequency": {"evaluation_set_id", "evidence_artifact", "written_counts"},
+    "run_co_annotation": {"evaluation_set_id", "evidence_artifact", "written_counts"},
     "run_homology_transfer": {
         "evaluation_set_id",
         "donor_policy",

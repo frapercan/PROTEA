@@ -53,6 +53,7 @@ __all__ = [
     "AspectRows",
     "AspectsWithThePool",
     "_pin_annotation_order",
+    "_pin_donor_annotation_order",
     "aspects_absent_on_disk",
     "read_admitted_rows",
 ]
@@ -79,17 +80,33 @@ def _pin_annotation_order(
     Sorted here rather than with an ORDER BY because the query that fills these
     scans 11.160.704 rows for release 219, and a sort that size on this Postgres
     is the ``work_mem`` spill pathology. These lists hold tens of entries each,
-    so this is linear in rows already in memory.
+    so this is linear in rows already in memory. The order is
+    :func:`_pin_donor_annotation_order`'s, the one every path reads a donor's
+    annotations in.
     """
     for asp_map in aspect_to_go_map.values():
-        for anns in asp_map.values():
-            anns.sort(
-                key=lambda a: (
-                    a["go_term_id"],
-                    a["evidence_code"] or "",
-                    a["qualifier"] or "",
-                )
+        _pin_donor_annotation_order(asp_map)
+
+
+def _pin_donor_annotation_order(go_map: dict[str, list[dict[str, Any]]]) -> None:
+    """Sort each donor's annotation list in place: by term, then evidence code, then qualifier.
+
+    The one order every predict path reads a donor's annotations in: the aspect-separated
+    pool (:func:`_pin_annotation_order`) and the loader of the unified, exact and fused
+    paths (``_FeatureLoadingMixin._load_annotations_for``). A candidate shows, and a scoring
+    configuration's evidence weights read, the first row of its nearest donor's term, so a
+    donor holding a term under several evidence codes or qualifiers shows the same row on
+    every path, whatever order the database returned its rows in. Codes and qualifiers
+    compare as strings by code point, a missing one first.
+    """
+    for anns in go_map.values():
+        anns.sort(
+            key=lambda a: (
+                a["go_term_id"],
+                a["evidence_code"] or "",
+                a["qualifier"] or "",
             )
+        )
 
 
 def read_admitted_rows(

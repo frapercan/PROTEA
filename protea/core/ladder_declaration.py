@@ -39,6 +39,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from protea.core import earlier_names
+from protea.core.calibration.calibration_stratum import SOURCE_KINDS
 from protea.core.cut_photo.channels import CHANNELS
 
 #: The rung cards of the semantic model, in ladder order (their ``ladder_order``).
@@ -136,10 +137,7 @@ _NONE = LabelRule()
 #: kinds labels are built from.
 _LEVELS = "(experimental|experimental_or_reviewed|plus_curated_inference|every_member)"
 _CHANNELS = f"({'|'.join(CHANNELS)})"
-_SOURCE_KINDS = (
-    "(own_annotations|homology_vote|nearest_neighbour|prior|own_annotations_ranked"
-    "|supervised_head|count_map)"
-)
+_SOURCE_KINDS = f"({'|'.join(SOURCE_KINDS)})"
 #: A label read from an embedding configuration's model name: lowercase, other characters as underscores.
 _MODEL_LABEL = "[a-z0-9]+(_[a-z0-9]+)*"
 _PRESETS = "(embedding_only|vote_fraction|similarity_vote|kernel_fraction)"

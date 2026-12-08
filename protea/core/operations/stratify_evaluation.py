@@ -45,7 +45,7 @@ from __future__ import annotations
 import json
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
@@ -74,9 +74,14 @@ from protea.core.strata import (
     Category,
     Stratum,
     stratum_for,
+    with_gain_origin,
 )
 from protea.core.utils import contract_payload, job_id_from_payload
-from protea.core.window_placement import TargetPlacement, placement_of_window
+from protea.core.window_placement import (
+    TargetPlacement,
+    kept_graph_only_aspects,
+    placement_of_window,
+)
 
 #: cafaeval reports the long namespace; the strata vocabulary speaks CAFA codes.
 _ASPECT_FOR_NAMESPACE: dict[str, Aspect] = {
@@ -127,9 +132,10 @@ class StratifyEvaluationPayload(ProteaPayload):
         Field(
             default_factory=lambda: ["category", "aspect", "length", "homology"],
             description=(
-                "stratum fields to cross: the window's category, aspect, length, homology and "
-                "coverage, and the retrieval's donor_evidence, taxonomy and propagation; all "
-                "eight leave most cells empty"
+                "stratum fields to cross: the window's category, aspect, length, homology, "
+                "coverage and gain_origin (read from the graph-only aspects the window keeps "
+                "beside its placement), and the retrieval's donor_evidence, taxonomy and "
+                "propagation; all nine leave most cells empty"
             ),
         ),
     ]
@@ -260,9 +266,10 @@ def _rows_at_published_tau(
 class _SettingWork(NamedTuple):
     """Everything pooling one setting needs, named.
 
-    Seven values threaded through one call. They travel together because every
+    Eight values threaded through one call. They travel together because every
     one of them is read for every setting, and a signature taking them loose is
-    a signature somebody can call with six.
+    a signature somebody can call with seven. ``graph_only`` is ``None`` unless the
+    run crosses the gain origin.
     """
 
     root: Path
@@ -272,6 +279,7 @@ class _SettingWork(NamedTuple):
     store: Any
     placement: dict[str, TargetPlacement]
     neighbourhoods: dict[str, Any]
+    graph_only: Mapping[str, frozenset[str]] | None = None
 
 
 def _setting_rows(work: _SettingWork, emit: EmitFn) -> list[dict[str, Any]] | None:
@@ -314,13 +322,17 @@ def _strata_for_rows(
     placement: dict[str, TargetPlacement],
     neighbourhoods: dict[str, Any],
     axes: Sequence[str],
+    graph_only: Mapping[str, frozenset[str]] | None = None,
 ) -> dict[int, Stratum]:
     """Index of row position -> stratum.
 
     The length, the homology and the coverage come from the window's placement, so
     every method evaluated on the window places a protein in the same bands. A row whose
     protein the placement does not hold is refused: every protein the evaluation
-    scored is a target of its window, so the two disagree about the window.
+    scored is a target of its window, so the two disagree about the window. The gain
+    origin comes from the graph-only aspects the window keeps beside it, read per
+    row's category and aspect when ``graph_only`` is given; without them a
+    partial-knowledge row is left off that axis (``None``), and asking for it is refused.
 
     A missing donor neighbourhood is only disqualifying when the run asks for a
     retrieval axis. It used to disqualify unconditionally, which meant a run
@@ -354,7 +366,30 @@ def _strata_for_rows(
             coverage=where.coverage,
             retrieval=retrieval,
         )
+        if graph_only is not None:
+            placed[i] = with_gain_origin(placed[i], graph_only.get(acc))
     return placed
+
+
+def _place_rows(
+    rows: list[dict[str, Any]], category: Category, work: _SettingWork, axes: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Each row the run places on ``axes``, with its stratum riding on it as ``_stratum``.
+
+    The stratum rides on the row rather than being looked up by position: resolving
+    it per row through list.index would be quadratic and would compare dicts by
+    value, which is both slow and wrong when two proteins happen to score
+    identically.
+    """
+    placed = _strata_for_rows(
+        rows,
+        category=category,
+        placement=work.placement,
+        neighbourhoods=work.neighbourhoods,
+        axes=axes,
+        graph_only=work.graph_only,
+    )
+    return [{**rows[i], "_stratum": st} for i, st in placed.items()]
 
 
 #: The table cafaeval writes with the threshold it reports each namespace at.
@@ -478,8 +513,11 @@ def _resolve_source(
 
 #: The axes a reader takes one at a time: the window panel's profiles
 #: (``/annotations/evaluation-sets/{id}/summary``) are pooled along each. They are
-#: the placement's axes, which place every protein whatever the run crossed.
+#: the placement's axes, which place every protein whatever the run crossed. The gain
+#: origin is pooled beside them when the run crosses it, the one window axis read only
+#: when asked (:data:`ASKED_PROFILE_AXES`).
 PROFILE_AXES = ("homology", "length", "coverage")
+ASKED_PROFILE_AXES = ("gain_origin",)
 
 
 def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) -> dict[str, Any]:
@@ -512,7 +550,8 @@ def profiles(placed_rows: list[dict[str, Any]], p: StratifyEvaluationPayload) ->
         aspect: {"placed": pack(cell)}
         for aspect, cell in micro_cells(placed_rows, aspect_of, columns).items()
     }
-    for axis in PROFILE_AXES:
+    asked = tuple(axis for axis in ASKED_PROFILE_AXES if axis in p.axes)
+    for axis in PROFILE_AXES + asked:
 
         def key(row: dict[str, Any], axis: str = axis) -> tuple[str, str]:
             band = getattr(row["_stratum"], axis)
@@ -613,6 +652,7 @@ class StratifyEvaluationOperation(Operation):
         p = StratifyEvaluationPayload.model_validate(contract_payload(payload))
         window = _window_of(session, p)
         placement = placement_of_window(session, window)
+        graph_only = kept_graph_only_aspects(session, window) if "gain_origin" in p.axes else None
         root, store, tmp = _resolve_source(p, emit)
         neighbourhoods = (
             neighbourhoods_for(session, p.prediction_set_id)
@@ -638,6 +678,7 @@ class StratifyEvaluationOperation(Operation):
                     store=store,
                     placement=placement,
                     neighbourhoods=neighbourhoods,
+                    graph_only=graph_only,
                 ),
                 emit,
             )
@@ -686,32 +727,18 @@ class StratifyEvaluationOperation(Operation):
         rows = _setting_rows(work, emit)
         if rows is None:
             return None
-        placed = _strata_for_rows(
-            rows,
-            category=category,
-            placement=work.placement,
-            neighbourhoods=work.neighbourhoods,
-            axes=p.axes,
-        )
-        # The stratum rides on the row rather than being looked up by
-        # position: resolving it per row through list.index would be
-        # quadratic and would compare dicts by value, which is both slow
-        # and wrong when two proteins happen to score identically.
-        placed_rows = [{**rows[i], "_stratum": st} for i, st in placed.items()]
+        placed_rows = _place_rows(rows, category, work, p.axes)
         cells = micro_cells(
             placed_rows,
             lambda row: project(row["_stratum"], p.axes),
             VARIANT_COLUMNS[p.variant],
         )
-        written = self._write(setting_dir, cells, p, emit, len(rows), len(placed))
+        written = self._write(setting_dir, cells, p, emit, len(rows), len(placed_rows))
         # The profiles pool the window's population: every protein its placement places,
         # also those a crossed retrieval axis left out of the cells for want of a donor.
         everyone = placed_rows
         if NEIGHBOURHOOD_AXES & set(p.axes):
-            window = _strata_for_rows(
-                rows, category=category, placement=work.placement, neighbourhoods={}, axes=()
-            )
-            everyone = [{**rows[i], "_stratum": st} for i, st in window.items()]
+            everyone = _place_rows(rows, category, work._replace(neighbourhoods={}), ())
         written["profiles"] = profiles(everyone, p)
         if work.store is not None and p.evaluation_result_id:
             key = eval_artifact_key(

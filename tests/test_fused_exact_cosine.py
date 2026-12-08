@@ -2,8 +2,9 @@
 
 Without a database: the declaration's canonical order and every refusal it makes, its sha256
 and the store's round trip, the body of ``POST /embeddings/configs`` the endpoint accepts, the
-command that writes a declaration, and the guard holding picked weights to the last release
-their pick read. The search itself is tested on Postgres (``test_fused_exact_cosine_search``).
+command that writes a declaration and names its stored components by the names a database
+holds, and the guard holding picked weights to the last release their pick read. The search
+itself, and the read of the names, are tested on Postgres (``test_fused_exact_cosine_search``).
 """
 
 from __future__ import annotations
@@ -49,6 +50,39 @@ def _three(weights: tuple[float, float, float] = (0.5, 0.3, 0.2)) -> list[dict[s
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalFsArtifactStore:
     found = LocalFsArtifactStore(tmp_path / "store")
     monkeypatch.setattr(fused, "_store", lambda: found)
+    return found
+
+
+#: The names the database holds for the two stored components.
+NAMES = {
+    DENSE_ID: "ElnaggarLab/ankh-base",
+    MASS_ID: f"lexicon-theme-mass/{hashlib.sha256(b'a mass').hexdigest()}",
+}
+
+
+class _Database:
+    """A session on a database whose ``embedding_config`` holds ``names``: a read returns them.
+
+    The query itself, by primary key, is read on Postgres (``test_fused_exact_cosine_search``).
+    """
+
+    def __init__(self, names: dict[str, str]) -> None:
+        self.names = names
+
+    def __enter__(self) -> _Database:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def execute(self, _statement: Any) -> list[tuple[uuid.UUID, str]]:
+        return [(uuid.UUID(config_id), name) for config_id, name in self.names.items()]
+
+
+@pytest.fixture()
+def database(monkeypatch: pytest.MonkeyPatch) -> _Database:
+    found = _Database(dict(NAMES))
+    monkeypatch.setattr(fused, "_database", lambda: found)
     return found
 
 
@@ -251,7 +285,10 @@ class TestTheConfiguration:
                 fused.read_declaration(store, digest)
 
     def test_the_command_writes_the_declaration_and_prints_its_body(
-        self, store: LocalFsArtifactStore, capsys: pytest.CaptureFixture[str]
+        self,
+        store: LocalFsArtifactStore,
+        database: _Database,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         argv = [
             "--component",
@@ -274,6 +311,51 @@ class TestTheConfiguration:
 
         assert fused.main(["--component", f"dense=0.5@{DENSE_ID}"]) == 2
         assert "never rescaled" in capsys.readouterr().err
+
+    def test_the_command_names_each_stored_component_by_the_name_the_database_holds(
+        self,
+        store: LocalFsArtifactStore,
+        database: _Database,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        third = "0.3333333333333333"
+        argv = [
+            "--component",
+            f"dense={third}@{DENSE_ID}",
+            "--component",
+            f"stored-sparse={third}@{MASS_ID}",
+            "--component",
+            f"standardised-residue-words={third}",
+        ]
+        assert fused.main(argv) == 0
+        described = json.loads(capsys.readouterr().out)["configuration"]["description"]
+        assert f"{third} x dense configuration {DENSE_ID} (ElnaggarLab/ankh-base)" in described
+        assert f"{third} x stored-sparse configuration {MASS_ID} ({NAMES[MASS_ID]})" in described
+        assert "unnamed" not in described
+
+        # Only a component whose configuration the database does not hold has no name to give.
+        del database.names[MASS_ID]
+        assert fused.main(argv) == 0
+        described = json.loads(capsys.readouterr().out)["configuration"]["description"]
+        assert f"stored-sparse configuration {MASS_ID} (unnamed)" in described
+        assert described.count("unnamed") == 1 and "(ElnaggarLab/ankh-base)" in described
+
+    def test_nothing_is_written_when_the_names_cannot_be_read(
+        self, store: LocalFsArtifactStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Unreachable(_Database):
+            def execute(self, _statement: Any) -> list[tuple[uuid.UUID, str]]:
+                raise ConnectionError("the database cannot be reached")
+
+        monkeypatch.setattr(fused, "_database", lambda: Unreachable({}))
+        with pytest.raises(ConnectionError):
+            fused.main(["--component", f"dense=1@{DENSE_ID}"])
+        declared = fused.declaration([fused.component(fused.DENSE, 1.0, DENSE_ID)])
+        assert not store.exists(fused.declaration_key(fused.declaration_sha256(declared)))
+
+    def test_the_words_alone_read_no_name(self) -> None:
+        declared = fused.declaration([fused.component(fused.WORDS, 1.0)])
+        assert fused.stored_names(_Database(dict(NAMES)), declared) == {}
 
 
 def _certify(config: EmbeddingConfig, frame: Frame) -> None:

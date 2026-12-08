@@ -297,13 +297,13 @@ _EXECUTION_META: Mapping[str, str] = {
         "predictions_sha256, which is identity"
     ),
     # The two keys every native writer of the literature ladder adds
-    # (run_term_frequency, run_homology_transfer, run_own_annotations).
+    # (run_term_frequency, run_homology_transfer, run_own_annotations, run_co_annotation).
     "evidence_artifact": (
         "the uri and sha256 of a parquet of the facts behind a native set's rows: a "
         "homology vote's donors, a term frequency's counts, the channels of an own "
-        "annotation. They follow from the method's inputs and recipe, which are "
-        "identity, and the same facts written again under a new job land on the same "
-        "sha256"
+        "annotation, the pair counts of a co-annotation. They follow from the method's "
+        "inputs and recipe, which are identity, and the same facts written again under a "
+        "new job land on the same sha256"
     ),
     "written_counts": (
         "what a native writer read, wrote, forced or left out: targets, rows, hits, "
@@ -340,10 +340,10 @@ _EXECUTION_WHEN_A_METHOD_IS_NAMED: Mapping[str, str] = {
     "limit_per_entry": (
         "on a set a method produced it is not a retrieval depth: a native writer "
         "records the largest number of rows any target received (run_own_annotations, "
-        "run_homology_transfer, the length of run_term_frequency's vector) and the "
-        "count map three times its depth. What the method writes is its recipe, which "
-        "method_id carries. On a set without a method it is the retrieval depth and "
-        "stays identity"
+        "run_homology_transfer, run_co_annotation, the length of run_term_frequency's "
+        "vector) and the count map three times its depth. What the method writes is its "
+        "recipe, which method_id carries. On a set without a method it is the retrieval "
+        "depth and stays identity"
     ),
 }
 
@@ -661,9 +661,8 @@ METHOD_GATES: tuple[str, ...] = ("direct", "through_reading")
 #: per-stratum calibration of a source against its per-cell reading).
 READING_AXIS = "reading"
 
-#: The recipe keys two readings must share unless the axis names :data:`READING_AXIS`:
-#: the calibrator, the strata, the identity, the merge rule, the folds and the fitting
-#: windows. The fitted maps follow from the inputs and are not compared.
+#: The recipe keys two readings must share unless the axis names :data:`READING_AXIS` (a recipe
+#: without the order kept in blocks keeps none); the fitted maps follow and are not compared.
 READING_RECIPE_KEYS: tuple[str, ...] = (
     "calibrator",
     "strata",
@@ -671,6 +670,7 @@ READING_RECIPE_KEYS: tuple[str, ...] = (
     "merge",
     "folds",
     "fitting_windows",
+    "keep_raw_order_within_blocks",
 )
 
 #: The fields two readings of different inputs may differ in by construction: the

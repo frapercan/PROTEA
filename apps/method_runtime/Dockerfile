@@ -91,11 +91,14 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 
 # The import closure of the entry point inside protea/, and nothing else: no module
 # that needs a database. tests/test_method_runtime_image.py fails when these lines
-# and the closure disagree. Outside protea/ the closure needs pyarrow, installed above,
-# for the bundles' parquet files, numpy and scipy for the count map's reading and a
-# regime calibration's maps, LightGBM for the own-annotation ranker, and torch for the
-# supervised heads, which embed a sequence their bundle does not hold through the
-# embedding bank's builder and the protea-backends plugin the bundle names.
+# and the closure disagree. The runtime's own modules are copied one by one too, so a
+# predict path no declared method reaches yet stays out of the image: the co-annotation's,
+# until the stage driver picks its join and shrinkage and its image-run code is declared.
+# Outside protea/ the closure needs pyarrow, installed above, for the bundles' parquet
+# files, numpy and scipy for the count map's reading and a regime calibration's maps,
+# LightGBM for the own-annotation ranker, and torch for the supervised heads, which embed
+# a sequence their bundle does not hold through the embedding bank's builder and the
+# protea-backends plugin the bundle names.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
 COPY protea/core/calibration/__init__.py /app/protea/core/calibration/__init__.py
@@ -125,7 +128,21 @@ COPY protea/core/hierarchy_restoration.py /app/protea/core/hierarchy_restoration
 COPY protea/core/homology/__init__.py /app/protea/core/homology/__init__.py
 COPY protea/core/homology/transfer.py /app/protea/core/homology/transfer.py
 COPY protea/core/marks.py /app/protea/core/marks.py
-COPY protea/core/method_runtime/ /app/protea/core/method_runtime/
+COPY protea/core/method_runtime/__init__.py /app/protea/core/method_runtime/__init__.py
+COPY protea/core/method_runtime/__main__.py /app/protea/core/method_runtime/__main__.py
+COPY protea/core/method_runtime/bundle.py /app/protea/core/method_runtime/bundle.py
+COPY protea/core/method_runtime/contract.py /app/protea/core/method_runtime/contract.py
+COPY protea/core/method_runtime/count_map.py /app/protea/core/method_runtime/count_map.py
+COPY protea/core/method_runtime/homology_transfer.py /app/protea/core/method_runtime/homology_transfer.py
+COPY protea/core/method_runtime/methods.py /app/protea/core/method_runtime/methods.py
+COPY protea/core/method_runtime/own_annotation_ranker.py /app/protea/core/method_runtime/own_annotation_ranker.py
+COPY protea/core/method_runtime/own_annotations.py /app/protea/core/method_runtime/own_annotations.py
+COPY protea/core/method_runtime/parity.py /app/protea/core/method_runtime/parity.py
+COPY protea/core/method_runtime/regime_calibration.py /app/protea/core/method_runtime/regime_calibration.py
+COPY protea/core/method_runtime/segment_encoder.py /app/protea/core/method_runtime/segment_encoder.py
+COPY protea/core/method_runtime/supervised_head.py /app/protea/core/method_runtime/supervised_head.py
+COPY protea/core/method_runtime/term_frequency.py /app/protea/core/method_runtime/term_frequency.py
+COPY protea/core/method_runtime/verbs.py /app/protea/core/method_runtime/verbs.py
 COPY protea/core/model_licences.py /app/protea/core/model_licences.py
 COPY protea/core/own_annotation_ranker/__init__.py /app/protea/core/own_annotation_ranker/__init__.py
 COPY protea/core/own_annotation_ranker/apply.py /app/protea/core/own_annotation_ranker/apply.py

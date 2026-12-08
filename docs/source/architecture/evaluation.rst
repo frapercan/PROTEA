@@ -374,6 +374,54 @@ crosses a retrieval axis leaves the proteins with no aligned donor out of its
 cells, and its profiles keep them, so every arm's profiles pool the same
 proteins.
 
+What made a partial-knowledge target's gains: the gain origin
+-------------------------------------------------------------
+
+The own-graph frame closes each end of a window under its own ontology
+(:mod:`protea.core.own_graph_frame`), so an edit to the ontology between the two
+ends can make a partial-knowledge gain no new annotation explains: a term the
+protein's unchanged annotations reach only through an edge the later ontology
+added. The evaluator propagates under the window's pivot, so nothing the protein
+already held implies such a gain, and only a method that names the term itself can
+hit it. On the toy window 211 -> 227, 547 of the 1,503 partial-knowledge pairs of
+target and aspect with information-accretion weight gained only such terms
+(molecular function 209 of 479, biological process 248 of 608, cellular component
+90 of 416). A partial-knowledge cell that pools them with the rest reads a
+retrieval failure where there is a graph edit, so the strata carry a window axis
+that separates them, the gain origin (:class:`protea.core.strata.GainOrigin`):
+
+- ``graph_only``: a partial-knowledge target whose every gain in the aspect the
+  ontology alone made. A gain is explained when it is an ancestor, under the t1
+  ontology, of a direct term the protein holds at t1 and did not hold at t0; the
+  rule is the one the window's ``own_graph_pk_proteins_made_by_the_ontology`` count
+  reads, written once (``_made_by_the_ontology_alone``).
+- ``new_annotation``: a partial-knowledge target with at least one gain in the
+  aspect a new direct annotation explains.
+- ``not_partial_knowledge``: every no-knowledge and limited-knowledge target. The
+  rule is about gains new against known terms, so these are placed in a band of
+  their own, never dropped and never folded into the other two.
+
+``place_window_targets`` reads it once per window and keeps it beside the
+placement, in ``window_placement_target.graph_only_aspects``: the aspect codes, in
+the order P, F, C, in which the target is graph-only, empty when it is graph-only
+in none, and ``NULL`` when the window keeps none (its truth is built by another
+profile). Each gain's aspect is the pivot's, the cell the evaluator scores it in,
+and the frame's inputs are its own: each end's rows of the window's
+partial-knowledge targets, named under that end's ontology, with the ``NOT`` rows of
+both ends taken out by the window's ``not_codes``. A placement written before the
+column is completed when ``place_window_targets`` is asked for its window again:
+it writes that one column of the window's rows and nothing else.
+
+Unlike the placement's three axes, the gain origin is read from the window's END,
+since it needs the annotations at t1. It is an evaluation stratum, kept out of
+``placement_of_window`` (which a method's calibration reads) and read through its
+own reader, ``kept_graph_only_aspects``, by ``stratify_evaluation``,
+``read_operating_point``, a paired comparison restricted to a stratum and the
+strata comparison route. Each reads it only when the axis is asked for, and keeps
+its default crossing. A paired comparison reads it per panel, from the panel's
+category and aspect, so a restriction to ``graph_only`` leaves the no-knowledge and
+limited-knowledge panels empty, and each says so.
+
 Data model
 ----------
 
@@ -854,7 +902,14 @@ only key. ``apply_regime_calibration`` applies the full maps to a window's decla
 targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
 of the fit's own fitting windows only as a declared check against the fit. One calibration is one
 method, whatever its name: the method's code is its weights kind with its content
-digest, and its weights are registered once per content.
+digest, and its weights are registered once per content. A fit may declare
+``keep_raw_order_within_blocks`` (off by default): its merges and maps are the plain
+fit's, each map also records its blocks' ends, and every read of the maps, out of fold
+and on an apply, keeps the source's order within a merged block, each score moved inside
+a band centred on its block's level by its place between the block's start and end
+(:mod:`protea.core.calibration.isotonic`). The recipe records the key only when it is on,
+and a comparison through the reading between a fit with it and one without declares the
+reading.
 
 **The identity gate (rung 8).** ``fit_calibrated_maximum`` combines the sub-sources'
 calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one

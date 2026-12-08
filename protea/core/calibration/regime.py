@@ -19,13 +19,19 @@ A row whose stratum the model never saw (its key absent from the training rows o
 fold, or from every fitting row for the full model) is scored by the source's own map,
 fitted on the same rows with every stratum pooled, and counted: :class:`StrataMaps`
 says how many.
+
+A fit that keeps the raw order within blocks (``keep_raw_order_within_blocks``) fits
+the same merges and the same maps, and records each map's block ends, so every map,
+the fold models' and the full model's, reads a score keeping the raw order within its
+blocks (:mod:`protea.core.calibration.isotonic`): the out-of-fold scores and every apply
+of the full model read it so. The merges compare plain maps either way.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any
 
 import numpy as np
@@ -162,22 +168,29 @@ class StrataMaps:
         )
 
 
-def fit_maps(table: StratumRows, rows: np.ndarray, plan: MergePlan) -> StrataMaps:
+def fit_maps(
+    table: StratumRows,
+    rows: np.ndarray,
+    plan: MergePlan,
+    *,
+    keep_raw_order_within_blocks: bool = False,
+) -> StrataMaps:
     """An isotonic map per final stratum on ``rows`` (indices into ``table``), and the source's.
 
     A model with no training row knows nothing and is refused (:class:`EmptyFoldModel`);
-    a stratum without a training row of its own is mapped by the source's map.
+    a stratum without a training row of its own is mapped by the source's map. With
+    ``keep_raw_order_within_blocks`` every map records its block ends and keeps the raw
+    order within its blocks.
     """
     rows = np.asarray(rows, dtype=np.int64)
     if rows.size == 0:
         raise EmptyFoldModel("a map is fitted on at least one training row, and none was given")
-    source_map = fit_isotonic(table.scores[rows], table.labels[rows])
+    fit = partial(fit_isotonic, keep_raw_order_within_blocks=keep_raw_order_within_blocks)
+    source_map = fit(table.scores[rows], table.labels[rows])
     maps: list[StepFunction] = []
     for group in plan.strata:
         mine = rows[np.isin(table.key_index[rows], np.asarray(group, dtype=np.int64))]
-        maps.append(
-            fit_isotonic(table.scores[mine], table.labels[mine]) if mine.size else source_map
-        )
+        maps.append(fit(table.scores[mine], table.labels[mine]) if mine.size else source_map)
     return StrataMaps(plan=plan, maps=tuple(maps), source_map=source_map)
 
 
@@ -292,8 +305,14 @@ def _records(
     }
 
 
-def fit_source(frame: SourceFrame, count: int) -> RegimeFit:
-    """The nested regime calibration of one source, and its out-of-fold calibrated scores."""
+def fit_source(
+    frame: SourceFrame, count: int, *, keep_raw_order_within_blocks: bool = False
+) -> RegimeFit:
+    """The nested regime calibration of one source, and its out-of-fold calibrated scores.
+
+    With ``keep_raw_order_within_blocks`` the merges and the maps are the same, and every
+    map keeps the raw order within its blocks.
+    """
     table = frame.fitting_rows()
     if table.key_index.size == 0:
         raise ValueError(f"source {frame.label} has no fitting row on the fitting windows")
@@ -304,7 +323,9 @@ def fit_source(frame: SourceFrame, count: int) -> RegimeFit:
         return choose_merges(table, training, layout.training_parts(training))
 
     def fit(rows: np.ndarray, plan: MergePlan) -> StrataMaps:
-        return fit_maps(table, rows, plan)
+        return fit_maps(
+            table, rows, plan, keep_raw_order_within_blocks=keep_raw_order_within_blocks
+        )
 
     nested = nested_cross_validated(table.folds, choose, fit, count=count)
     return RegimeFit(

@@ -163,6 +163,28 @@ class TestNamespacesMapToAspects:
 
 
 class TestPlacingRows:
+    def test_a_partial_knowledge_row_is_placed_on_the_gain_origin_of_its_aspect(self) -> None:
+        rows = [_row("Q1", "molecular_function"), _row("Q1", "biological_process")]
+        placed = _strata_for_rows(
+            rows,
+            category=Category.PARTIAL_KNOWLEDGE,
+            placement={"Q1": _AT},
+            neighbourhoods={},
+            axes=["gain_origin"],
+            graph_only={"Q1": frozenset("P")},
+        )
+        assert [str(placed[i].gain_origin) for i in (0, 1)] == ["new_annotation", "graph_only"]
+        unread = _strata_for_rows(
+            rows,
+            category=Category.PARTIAL_KNOWLEDGE,
+            placement={"Q1": _AT},
+            neighbourhoods={},
+            axes=["category"],
+        )
+        assert unread[0].gain_origin is None
+        with pytest.raises(ValueError, match="not placed on the axes"):
+            project(unread[0], ["gain_origin"])
+
     def test_a_complete_row_gets_a_stratum(self) -> None:
         placed = _strata_for_rows(
             [_row("Q1", "molecular_function")],
@@ -280,15 +302,21 @@ class _FakeSession:
     """Answers the operation's reads by what they ask, not by their order.
 
     The window's placement is always read; the neighbourhoods only when a
-    retrieval axis is asked for.
+    retrieval axis is asked for, and the graph-only aspects the window keeps only
+    when the gain origin is: a session given none refuses that read.
     """
 
-    def __init__(self, neighbourhood_rows, placement_rows):
+    def __init__(self, neighbourhood_rows, placement_rows, graph_only_rows=None):
         self._neighbourhoods = neighbourhood_rows
         self._placement = placement_rows
+        self._graph_only = graph_only_rows
 
     def execute(self, statement, *_a, **_k):
         sql = str(statement)
+        if "graph_only_aspects" in sql and self._graph_only is not None:
+            return _FakeResult(self._graph_only)
+        if "graph_only_aspects" in sql:
+            raise AssertionError("a run that does not cross the gain origin read it")
         if "window_placement" in sql:
             return _FakeResult(self._placement)
         if "go_prediction" in sql:
@@ -470,6 +498,50 @@ class TestTheOperationEndToEnd:
             ("30-60", ">80"),
             ("<=30", "<=50"),
         ]
+
+    def test_a_run_that_crosses_the_gain_origin_splits_partial_knowledge(self, tmp_path) -> None:
+        """Q1 gained in F only what the ontology made, Q2 a new annotation: two PK cells.
+
+        The same proteins under no knowledge sit in a band of their own, and the
+        profiles pool the axis beside the placement's.
+        """
+        rows = [
+            _row("Q1", "molecular_function", tp=1.0, pred=2.0, n_gt=4.0),
+            _row("Q2", "molecular_function", tp=3.0, pred=5.0, n_gt=6.0),
+        ]
+        root = _grid(tmp_path, rows, setting="PK")
+        _grid(tmp_path, rows, setting="NK")
+        session = _FakeSession(
+            [],
+            [("Q1", 300, 45.0, "hit", 0.95), ("Q2", 300, 20.0, "hit", 0.42)],
+            graph_only_rows=[("Q1", "F"), ("Q2", "P")],
+        )
+        out = StratifyEvaluationOperation().execute(
+            session,
+            self._payload(root, axes=["category", "aspect", "gain_origin"], min_population=1),
+            emit=lambda *a, **k: None,
+        )
+        pk = pd.read_parquet(root / "PK" / "strata.parquet")
+        assert sorted(zip(pk.gain_origin, pk.n_proteins, pk.tp, strict=True)) == [
+            ("graph_only", 1, 1.0),
+            ("new_annotation", 1, 3.0),
+        ]
+        nk = pd.read_parquet(root / "NK" / "strata.parquet")
+        assert nk[["gain_origin", "n_proteins"]].values.tolist() == [["not_partial_knowledge", 2]]
+        f = out.result["settings"]["PK"]["profiles"]["F"]
+        assert f["gain_origin"]["graph_only"][:4] == [1, 1.0, 2.0, 4.0]
+        assert f["gain_origin"]["new_annotation"][:4] == [1, 3.0, 5.0, 6.0]
+        assert "gain_origin" not in self._profiled(tmp_path / "again")
+
+    def _profiled(self, root) -> dict:
+        """A run that does not cross the gain origin: its profiles hold none."""
+        _grid(root, [_row("Q1", "molecular_function")], setting="PK")
+        out = StratifyEvaluationOperation().execute(
+            self._session(),
+            self._payload(root, axes=["category", "aspect"], min_population=1),
+            emit=lambda *a, **k: None,
+        )
+        return out.result["settings"]["PK"]["profiles"]["F"]
 
     def test_a_local_run_records_nothing_on_a_result(self, tmp_path) -> None:
         """No result id, no row to write on: the fake session refuses any other query."""

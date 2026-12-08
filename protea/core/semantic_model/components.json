@@ -22,6 +22,9 @@
    "table:window_placement",
    "table:window_placement_target"
   ],
+  "co_annotation_from_known_terms": [
+   "operation:run_co_annotation"
+  ],
   "count_map": [
    "operation:run_count_map"
   ],
@@ -1678,6 +1681,24 @@
   },
   {
    "concepts": [
+    "co_annotation_from_known_terms"
+   ],
+   "defined_in": "protea.core.operations.run_co_annotation",
+   "kind": "operation",
+   "name": "run_co_annotation",
+   "spec": {
+    "domain": "method",
+    "family": "explainable-units",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
     "count_map"
    ],
    "defined_in": "protea.core.operations.run_count_map",
@@ -2550,10 +2571,10 @@
   }
  },
  "model": {
-  "commit": "4a39e594ffc6b4fb7202c2d7daf53cf1408c3edb",
+  "commit": "8383c84179657ea25eca6df0ecfe6235b8a5c885",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.21",
-  "version": "0.2.21"
+  "tag": "v0.2.22",
+  "version": "0.2.22"
  },
  "outside_the_model": {
   "operations": [

@@ -40,6 +40,14 @@ Each percentage is rounded to one decimal, which is the printed value exactly.
 alignment with that member covers (MMseqs2's ``qcov``, the target being the query)
 places the coverage axis (:class:`~protea.core.strata.CoverageBand`); a twin covers
 the target whole, and a target with no closest member has no coverage.
+
+**One fact of the window's end is kept beside it.** The gain origin axis
+(:class:`~protea.core.strata.GainOrigin`) reads, per target, the aspects in which it
+is a partial-knowledge target whose every gain the ontology alone made. That is read
+from the window's truth at t1, not from the opening cut, so it is kept in its own
+column and read by its own reader, :func:`kept_graph_only_aspects`, never by
+:func:`placement_of_window`: the placement is what a method may read of a target,
+and this is not.
 """
 
 from __future__ import annotations
@@ -234,6 +242,81 @@ def placement_of_window(session: Any, evaluation_set_id: str) -> dict[str, Targe
     return placement
 
 
+class GraphOnlyAspectsNotKeptError(WindowNotPlacedError):
+    """A placement that keeps no graph-only aspects: its window cannot be read on the gain origin.
+
+    A subclass of the unplaced window's error, so every reader that answers an
+    unplaced window (a 409, a refused reading) answers this one the same way.
+    """
+
+
+#: Each target's graph-only aspects in one window: the same indexed join as the placement's.
+_GRAPH_ONLY_ASPECTS_OF_WINDOW = """
+SELECT t.accession, t.graph_only_aspects
+FROM window_placement p
+JOIN window_placement_target t ON t.placement_id = p.id
+WHERE p.evaluation_set_id = CAST(:window AS uuid)
+"""
+
+
+def kept_graph_only_aspects(session: Any, evaluation_set_id: str) -> dict[str, frozenset[str]]:
+    """Each target's graph-only aspects as its window keeps them, refusing a window that keeps none.
+
+    The aspects, as codes (``P``, ``F``, ``C``), in which the target is a
+    partial-knowledge target whose every gain the ontology alone made; empty for
+    every other target. Kept beside the placement by ``place_window_targets``
+    (:func:`protea.core.own_graph_frame.graph_only_aspects`), so every reader of the
+    gain origin axis (:class:`protea.core.strata.GainOrigin`) comes through here and
+    two readers of one window cannot place a target in two bands.
+
+    It is a fact of the window's truth, read at t1: the evaluation's strata read it,
+    and nothing a method reads may.
+    """
+    from sqlalchemy import text
+
+    rows = session.execute(text(_GRAPH_ONLY_ASPECTS_OF_WINDOW), {"window": str(evaluation_set_id)})
+    kept: dict[str, frozenset[str]] = {}
+    unkept = 0
+    for accession, aspects in rows:
+        if aspects is None:
+            unkept += 1
+        else:
+            kept[str(accession)] = frozenset(str(aspects))
+    if not kept and not unkept:
+        raise WindowNotPlacedError(
+            f"window {evaluation_set_id} has no placement, so its targets have no gain origin "
+            "band. Run place_window_targets on it."
+        )
+    if unkept:
+        raise GraphOnlyAspectsNotKeptError(
+            f"window {evaluation_set_id} keeps no graph-only aspects for {unkept} of its "
+            f"{unkept + len(kept)} targets, so they have no gain origin band: "
+            f"{_why_not_kept(session, evaluation_set_id)}."
+        )
+    return kept
+
+
+def _why_not_kept(session: Any, evaluation_set_id: str) -> str:
+    """Why a placement keeps no graph-only aspects, by its window's truth profile."""
+    from sqlalchemy import text
+
+    from protea.core.own_graph_frame import PROFILE
+
+    profile = session.execute(
+        text("SELECT truth_profile FROM evaluation_set WHERE id = CAST(:window AS uuid)"),
+        {"window": str(evaluation_set_id)},
+    ).scalar_one_or_none()
+    if profile is None or profile == PROFILE:
+        return (
+            "its placement was written before the window kept them; run place_window_targets "
+            "on it again, which writes them and nothing else"
+        )
+    return (
+        f"its truth is built by the {profile!r} profile, and the graph-only gains are the "
+        "own-graph frame's rule"
+    )
+
+
 def _coverage_of(accession: str, closest_by: str | None, qcov: float | None) -> float | None:
     """The coverage a placement row records, by how its closest member was found.
 
@@ -272,10 +355,12 @@ __all__ = [
     "Placement",
     "TargetPlacement",
     "DamagedPlacementError",
+    "GraphOnlyAspectsNotKeptError",
     "WindowNotPlacedError",
     "best_truth_hits",
     "coverage_percent",
     "identity_percent",
+    "kept_graph_only_aspects",
     "needs_a_hit",
     "place",
     "placement_of_window",

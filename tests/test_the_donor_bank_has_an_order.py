@@ -312,6 +312,55 @@ class TestTheCollectorActuallyPinsTheOrder:
         assert set(go_map["P"]) == {"A0A001", "B0B002"}
 
 
+class TestTheLoaderOfTheOtherPathsPinsTheSameOrder:
+    """The unified, exact and fused paths read a donor's annotations through
+    ``_load_annotations_for``, whose chunk query has no ``ORDER BY``.
+
+    A donor holding a term under two evidence codes showed the row the database
+    returned first there, and the first by code on the aspect-separated pool: one
+    donor and term, IEA on the fused path and IDA on the dense one (stage S6b,
+    3,419 rows of Ankh base on window 194->211). The loader pins the pool's order.
+    """
+
+    #: (accession, term, qualifier, code), in the order the database returned them.
+    ROWS = [
+        ("A0A001", 9, None, "IDA"),
+        ("A0A001", 2, "involved_in", "IEA"),
+        ("A0A001", 2, "involved_in", "IDA"),
+        ("A0A001", 2, "acts_upstream_of_or_within", "IDA"),
+        ("B0B002", 4, None, "IMP"),
+    ]
+
+    def test_the_lists_come_back_in_the_order_the_pool_pins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from protea.core.operations.predict_go_terms._batch_op import (
+            PredictGOTermsBatchOperation,
+        )
+
+        def fetch(_self, _session, _set, chunk, _aspect, _policy=None):
+            return [row for row in self.ROWS if row[0] in chunk]
+
+        monkeypatch.setattr(PredictGOTermsBatchOperation, "_fetch_annotation_chunk", fetch)
+        loaded = PredictGOTermsBatchOperation()._load_annotations_for(
+            MagicMock(), ANN, {"A0A001", "B0B002"}
+        )
+
+        pool: dict = {"P": {}}
+        for accession, term, qualifier, code in self.ROWS:
+            pool["P"].setdefault(accession, []).append(
+                {"go_term_id": term, "qualifier": qualifier, "evidence_code": code}
+            )
+        aspect_rows._pin_annotation_order(pool)
+        assert loaded == pool["P"]
+        assert [(a["evidence_code"], a["qualifier"]) for a in loaded["A0A001"]] == [
+            ("IDA", "acts_upstream_of_or_within"),
+            ("IDA", "involved_in"),
+            ("IEA", "involved_in"),
+            ("IDA", None),
+        ]
+
+
 def test_a_photos_pool_is_ordered_by_the_members_accession(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

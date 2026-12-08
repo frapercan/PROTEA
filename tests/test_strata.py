@@ -1,4 +1,4 @@
-"""The eight axes, and the refusal to report a number that names no stratum."""
+"""The nine axes, and the refusal to report a number that names no stratum."""
 
 from __future__ import annotations
 
@@ -7,8 +7,12 @@ import pytest
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
 from protea.core.strata import (
+    AXIS_BANDS,
+    NEIGHBOURHOOD_AXES,
+    WINDOW_AXES,
     CoverageBand,
     DonorEvidence,
+    GainOrigin,
     HomologyBand,
     LengthBand,
     Neighbourhood,
@@ -19,6 +23,8 @@ from protea.core.strata import (
     all_strata,
     assert_stratified,
     coverage_band_for,
+    gain_origin_for,
+    gain_origin_in_cell,
     homology_band_for,
     length_band_for,
     pooled_mean,
@@ -27,6 +33,7 @@ from protea.core.strata import (
     reportable_strata,
     stratum_for,
     taxonomy_band_for,
+    with_gain_origin,
 )
 
 
@@ -235,7 +242,21 @@ class TestPlacingAnObservation:
             coverage=100.0,
             retrieval=Neighbourhood(best_identity=95.0, donor_is_experimental=False),
         )
-        assert str(s) == "PK/C/<=512/>90/>80/other/none/none"
+        assert str(s) == "PK/C/<=512/>90/>80/unread/other/none/none"
+        assert str(with_gain_origin(s, frozenset("C"))) == (
+            "PK/C/<=512/>90/>80/graph_only/other/none/none"
+        )
+
+    def test_a_target_that_is_not_partial_knowledge_names_its_gain_origin_band(self) -> None:
+        s = stratum_for(
+            category="NK",
+            aspect="F",
+            residues=100,
+            identity=None,
+            coverage=None,
+            retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+        )
+        assert str(s) == "NK/F/<=512/none/none/not_partial_knowledge/none/none/none"
 
 
 class TestTheGridIsDerivedNotEnumerated:
@@ -259,16 +280,18 @@ class TestTheGridIsDerivedNotEnumerated:
         assert {s.length for s in grid} == set(LengthBand)
         assert {s.homology for s in grid} == set(HomologyBand)
         assert {s.coverage for s in grid} == set(CoverageBand)
+        assert {s.gain_origin for s in grid} == set(GainOrigin)
+        assert {s.donor_evidence for s in grid} == set(DonorEvidence)
         assert {s.taxonomy for s in grid} == set(TaxonomyBand)
         assert {s.propagation for s in grid} == set(PropagationBand)
 
     def test_the_size_is_what_the_axes_imply(self) -> None:
         """3 categories x 3 aspects x 4 lengths x 5 homology bands x 4 coverage
-        bands x 3 donor evidences x 6 taxonomy bands x 5 propagation bands. Large
-        on purpose: it is an ordering key, and ``reportable_strata`` says what is
-        occupied.
+        bands x 3 gain origins x 3 donor evidences x 6 taxonomy bands x 5
+        propagation bands. Large on purpose: it is an ordering key, and
+        ``reportable_strata`` says what is occupied.
         """
-        assert len(all_strata()) == 3 * 3 * 4 * 5 * 4 * 3 * 6 * 5
+        assert len(all_strata()) == 3 * 3 * 4 * 5 * 4 * 3 * 3 * 6 * 5
 
     def test_the_docstring_quotes_the_count_the_grid_produces(self) -> None:
         """The defect this guards against was prose, so the prose is asserted.
@@ -278,9 +301,10 @@ class TestTheGridIsDerivedNotEnumerated:
         code reads a docstring. This reads it.
         """
         doc = all_strata.__doc__ or ""
-        assert len(all_strata()) == 64800
-        assert "64,800" in doc
+        assert len(all_strata()) == 194400
+        assert "194,400" in doc
         assert "1,080" not in doc and "9,720" not in doc and "16,200" not in doc
+        assert "64,800" not in doc
 
     def test_a_placed_observation_is_in_the_grid(self) -> None:
         s = stratum_for(
@@ -296,6 +320,122 @@ class TestTheGridIsDerivedNotEnumerated:
     def test_report_order_is_stable(self) -> None:
         sample = list(all_strata()[:10])
         assert report_order(list(reversed(sample))) == tuple(sample)
+
+    def test_report_order_is_the_grids_order_across_every_axis(self) -> None:
+        """The order is read off each axis's bands, so it is the grid's whatever the sample."""
+        grid = all_strata()
+        sample = [grid[i] for i in range(0, len(grid), 997)]
+        assert report_order(list(reversed(sample))) == tuple(sample)
+
+    def test_a_stratum_not_yet_placed_on_the_gain_origin_still_sorts(self) -> None:
+        """A partial-knowledge stratum holds no gain origin until its window's is read."""
+        unread = stratum_for(
+            category="PK",
+            aspect="P",
+            residues=100,
+            identity=50.0,
+            coverage=100.0,
+            retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+        )
+        placed = with_gain_origin(unread, frozenset())
+        assert unread.gain_origin is None and unread not in set(all_strata())
+        assert placed in set(all_strata())
+        assert report_order([placed, unread]) == (unread, placed)
+
+
+class TestTheAxesAreOneVocabulary:
+    def test_every_axis_has_its_bands_in_field_order(self) -> None:
+        assert tuple(AXIS_BANDS) == Stratum._fields
+
+    def test_every_axis_is_the_windows_or_a_retrievals(self) -> None:
+        assert WINDOW_AXES | NEIGHBOURHOOD_AXES == set(Stratum._fields)
+        assert not WINDOW_AXES & NEIGHBOURHOOD_AXES
+        assert "gain_origin" in WINDOW_AXES
+
+
+class TestTheGainOriginIsReadFromTheWindowsEnd:
+    """Partial knowledge split by what made its gains; the rest in a band of their own."""
+
+    @pytest.mark.parametrize("category", [Category.NO_KNOWLEDGE, Category.LIMITED_KNOWLEDGE])
+    def test_a_target_that_is_not_partial_knowledge_needs_no_graph_only_aspects(
+        self, category: Category
+    ) -> None:
+        for graph_only in (None, frozenset(), frozenset("PFC")):
+            got = gain_origin_for(category, Aspect.BIOLOGICAL_PROCESS, graph_only)
+            assert got is GainOrigin.NOT_PARTIAL_KNOWLEDGE
+
+    def test_a_partial_knowledge_target_is_graph_only_in_the_aspects_its_window_keeps(
+        self,
+    ) -> None:
+        graph_only = frozenset("P")
+        pk = Category.PARTIAL_KNOWLEDGE
+        assert gain_origin_for(pk, Aspect.BIOLOGICAL_PROCESS, graph_only) is GainOrigin.GRAPH_ONLY
+        assert (
+            gain_origin_for(pk, Aspect.MOLECULAR_FUNCTION, graph_only) is GainOrigin.NEW_ANNOTATION
+        )
+        assert gain_origin_for(pk, Aspect.CELLULAR_COMPONENT, frozenset()) is (
+            GainOrigin.NEW_ANNOTATION
+        )
+
+    def test_a_partial_knowledge_target_with_nothing_read_is_refused(self) -> None:
+        """Reading "not read" as "no graph-only aspect" would file every one as new."""
+        with pytest.raises(ValueError, match="none were read"):
+            gain_origin_for(Category.PARTIAL_KNOWLEDGE, Aspect.MOLECULAR_FUNCTION, None)
+
+    @pytest.mark.parametrize(
+        ("cell", "expected"),
+        [
+            ("PK:BPO", GainOrigin.GRAPH_ONLY),
+            ("PK:MFO", GainOrigin.NEW_ANNOTATION),
+            ("PK:CCO", GainOrigin.GRAPH_ONLY),
+            ("NK:BPO", GainOrigin.NOT_PARTIAL_KNOWLEDGE),
+            ("LK:CCO", GainOrigin.NOT_PARTIAL_KNOWLEDGE),
+        ],
+    )
+    def test_an_evaluator_cell_names_the_category_and_the_aspect(
+        self, cell: str, expected: GainOrigin
+    ) -> None:
+        assert gain_origin_in_cell(cell, frozenset("PC")) is expected
+
+    def test_the_category_alone_places_every_target_but_partial_knowledge(self) -> None:
+        def placed(category: str) -> Stratum:
+            return stratum_for(
+                category=category,
+                aspect="F",
+                residues=300,
+                identity=95.0,
+                coverage=100.0,
+                retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+            )
+
+        assert placed("NK").gain_origin is GainOrigin.NOT_PARTIAL_KNOWLEDGE
+        assert placed("LK").gain_origin is GainOrigin.NOT_PARTIAL_KNOWLEDGE
+        assert placed("PK").gain_origin is None
+        assert with_gain_origin(placed("PK"), frozenset("F")).gain_origin is GainOrigin.GRAPH_ONLY
+        assert with_gain_origin(placed("PK"), frozenset("P")).gain_origin is (
+            GainOrigin.NEW_ANNOTATION
+        )
+        assert with_gain_origin(placed("NK"), None).gain_origin is (
+            GainOrigin.NOT_PARTIAL_KNOWLEDGE
+        )
+
+    def test_a_table_that_asks_for_an_axis_not_read_is_refused(self) -> None:
+        from protea.core.operations._evaluate_prediction_set_strata import project
+
+        s = stratum_for(
+            category="PK",
+            aspect="F",
+            residues=300,
+            identity=95.0,
+            coverage=100.0,
+            retrieval=Neighbourhood(best_identity=None, donor_is_experimental=None),
+        )
+        assert project(s, ["category", "length"]) == (Category.PARTIAL_KNOWLEDGE, LengthBand.SHORT)
+        with pytest.raises(ValueError, match="not placed on the axes"):
+            project(s, ["category", "gain_origin"])
+        assert project(with_gain_origin(s, frozenset()), ["gain_origin"]) == (
+            GainOrigin.NEW_ANNOTATION,
+        )
 
 
 class TestPoolingIsRefusedRatherThanDiscouraged:
@@ -427,9 +567,9 @@ def test_the_docstring_counts_the_axes_it_names() -> None:
 
     from protea.core.strata import Stratum
 
-    words = {"six": 6, "seven": 7, "eight": 8}
+    words = {"six": 6, "seven": 7, "eight": 8, "nine": 9}
     doc = Stratum.__doc__ or ""
-    match = re.search(r"\b(six|seven|eight)\b\s+axes", doc)
+    match = re.search(r"\b(six|seven|eight|nine)\b\s+axes", doc)
     assert match, f"the Stratum docstring no longer states how many axes it has: {doc[:80]!r}"
     assert words[match.group(1)] == len(Stratum._fields), (
         f"the docstring says {match.group(1)} axes and the tuple has "

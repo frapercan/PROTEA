@@ -62,7 +62,7 @@ from protea.core.operations.generate_evaluation_set import (
     _identity_fields,
     window_description,
 )
-from protea.core.operations.place_window_targets import window_targets
+from protea.core.operations.place_window_targets import window_targets, window_truth
 from protea.core.query_population import population_of
 from protea.core.window_declarations import OWN_GRAPH_FRAME
 from protea.infrastructure.orm.base import Base
@@ -413,7 +413,7 @@ def test_the_readers_of_a_windows_targets_read_the_sample(
         EvaluationSet, uuid.UUID(_generate(pg, _request(parent, sample))["evaluation_set_id"])
     )
     assert toy is not None
-    assert window_targets(pg, toy) == set(_entries(pg, sample))
+    assert window_targets(window_truth(pg, toy)) == set(_entries(pg, sample))
     from protea.core.operations.run_own_annotations import read_own, resolve
 
     # The native writer's reader resolves alternative ids at t0: give the graph one.

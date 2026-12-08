@@ -183,6 +183,7 @@ from protea.core.operations.resolve_protein_sequences import (
 from protea.core.operations.retire_evaluation_sets import (
     RetireEvaluationSetsOperation,
 )
+from protea.core.operations.run_co_annotation import RunCoAnnotationOperation
 from protea.core.operations.run_count_map import RunCountMapOperation
 from protea.core.operations.run_homology_transfer import RunHomologyTransferOperation
 from protea.core.operations.run_interproscan_batch import RunInterProScanBatchOperation
@@ -577,6 +578,17 @@ _METHOD: tuple[_Row, ...] = (
             queue=queues.TRAINING,
             family="explainable-units",
             implements=("top_hit_identity", "homology_vote"),
+        ),
+    ),
+    # A source for partial knowledge beside the term frequency: a target's known GO terms
+    # at t0 read as evidence for its new ones (co-annotation from known GO terms).
+    (
+        RunCoAnnotationOperation,
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("co_annotation_from_known_terms",),
         ),
     ),
     # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows

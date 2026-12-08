@@ -1,7 +1,7 @@
-"""The five axes every result is reported along, and the refusal to pool them.
+"""The six axes every result is reported along, and the refusal to pool them.
 
 No number in this campaign is reported for a population as a whole. Results are
-reported per stratum, and a stratum is a point on five axes, the same for every
+reported per stratum, and a stratum is a point on six axes, the same for every
 method evaluated on a window:
 
 1. **category**, the prior-knowledge partition, from :mod:`protea.core.domain.category`
@@ -11,9 +11,13 @@ method evaluated on a window:
    window opened, see :class:`HomologyBand`
 5. **coverage band**, how much of the target the alignment with that same
    closest protein covers, see :class:`CoverageBand`
+6. **gain origin**, whether a partial-knowledge target gained anything a new
+   annotation explains or only what the ontology's own edits made, see
+   :class:`GainOrigin`
 
 The length, the identity and the coverage are the window's placement of the
-target (:mod:`protea.core.window_placement`), read once per window. Three more axes,
+target (:mod:`protea.core.window_placement`), read once per window. The gain
+origin is a fact of the window's truth, kept beside the placement. Three more axes,
 :class:`DonorEvidence`, :class:`TaxonomyBand` and :class:`PropagationBand`,
 describe one method's retrieval rather than the target, and are read from that
 method's neighbours when asked for.
@@ -33,18 +37,21 @@ the easiest. This has been reported wrongly before, which is why
 
 from __future__ import annotations
 
-import functools
-from collections.abc import Mapping, Sequence
+import itertools
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum
+from types import MappingProxyType
 from typing import NamedTuple
 
 from protea.core.domain.aspect import Aspect
 from protea.core.domain.category import Category
 
 __all__ = [
+    "AXIS_BANDS",
     "CoverageBand",
     "DonorEvidence",
+    "GainOrigin",
     "HomologyBand",
     "LengthBand",
     "Stratum",
@@ -55,6 +62,8 @@ __all__ = [
     "all_strata",
     "assert_stratified",
     "coverage_band_for",
+    "gain_origin_for",
+    "gain_origin_in_cell",
     "homology_band_for",
     "length_band_for",
     "pooled_mean",
@@ -65,6 +74,7 @@ __all__ = [
     "NEIGHBOURHOOD_AXES",
     "WINDOW_AXES",
     "taxonomy_band_for",
+    "with_gain_origin",
 ]
 
 
@@ -234,6 +244,77 @@ def coverage_band_for(coverage: float | None) -> CoverageBand:
         if interval.contains(coverage):
             return band
     raise AssertionError("the bands are exhaustive")  # pragma: no cover
+
+
+class GainOrigin(StrEnum):
+    """What made a target's gains in one aspect: a new annotation, or the ontology alone.
+
+    The window's truth closes each end under its own ontology
+    (:mod:`protea.core.own_graph_frame`), so an edit to the ontology between the
+    two ends can make a partial-knowledge gain that no new annotation explains:
+    a term the protein's unchanged annotations reach only through an edge the
+    later ontology added. The evaluator propagates under the window's pivot, so
+    nothing the protein already held implies such a gain, and only a method
+    that names the term itself can hit it. Measured on the toy window 211 -> 227,
+    547 of its 1,503 partial-knowledge pairs of target and aspect with
+    information-accretion weight gained only such terms, and a cell that pools
+    them with the rest reads a retrieval failure where there is a graph edit.
+    This axis separates them.
+
+    - ``GRAPH_ONLY``: a partial-knowledge target every gain of which, in this
+      aspect, the ontology alone made: none is a direct term the protein holds
+      at t1 and did not hold at t0, nor an ancestor of one under the t1
+      ontology (the frame's rule, :func:`protea.core.own_graph_frame.graph_only_aspects`).
+    - ``NEW_ANNOTATION``: a partial-knowledge target with at least one gain in
+      this aspect that a new direct annotation explains.
+    - ``NOT_PARTIAL_KNOWLEDGE``: a no-knowledge or limited-knowledge target. The
+      rule is the frame's for partial knowledge, whose known terms a gain is new
+      against; these targets are placed in a band of their own, never dropped and
+      never folded into either of the other two.
+
+    Like the category, and unlike the placement's axes, it is read from the
+    window's END: it needs the annotations at t1, so it is an evaluation stratum
+    and nothing a method may key by.
+    """
+
+    NEW_ANNOTATION = "new_annotation"
+    GRAPH_ONLY = "graph_only"
+    NOT_PARTIAL_KNOWLEDGE = "not_partial_knowledge"
+
+
+def gain_origin_for(
+    category: Category, aspect: Aspect, graph_only_aspects: Collection[str] | None
+) -> GainOrigin:
+    """Return the gain origin of a target in one cell of category and aspect.
+
+    ``graph_only_aspects`` are the aspect codes in which the target is
+    graph-only, as its window keeps them
+    (:func:`protea.core.window_placement.kept_graph_only_aspects`). A target that
+    is not partial knowledge in the cell is placed by its category alone. A
+    partial-knowledge target needs them, and ``None`` (not read, or not kept for
+    its window) is refused rather than read as "no graph-only aspect", which
+    would file every graph-only target under a new annotation.
+    """
+    if category is not Category.PARTIAL_KNOWLEDGE:
+        return GainOrigin.NOT_PARTIAL_KNOWLEDGE
+    if graph_only_aspects is None:
+        raise ValueError(
+            "a partial-knowledge target is placed on the gain origin axis by its window's "
+            "graph-only aspects, and none were read for it"
+        )
+    return GainOrigin.GRAPH_ONLY if aspect.code in graph_only_aspects else GainOrigin.NEW_ANNOTATION
+
+
+def gain_origin_in_cell(cell: str, graph_only_aspects: Collection[str] | None) -> GainOrigin:
+    """Return the gain origin of a target in an evaluator cell, spelled ``"PK:BPO"``.
+
+    The cell names the category and the aspect (:mod:`protea.core.domain.cell`);
+    the rest is :func:`gain_origin_for`'s.
+    """
+    setting, _, aspect = cell.partition(":")
+    return gain_origin_for(
+        Category.from_code(setting), Aspect.from_three_letter_code(aspect), graph_only_aspects
+    )
 
 
 class DonorEvidence(StrEnum):
@@ -418,18 +499,25 @@ class Neighbourhood(NamedTuple):
 
 
 class Stratum(NamedTuple):
-    """One point on the eight axes. The unit every result is reported for.
+    """One point on the nine axes. The unit every result is reported for.
 
     Said explicitly because this docstring once read "six" while the tuple
     carried seven fields, and ``__str__`` printed all seven. The definition of the
     unit every result is reported for miscounted what it names, which is the
     defect this class exists to prevent applied to the class itself.
 
-    The eight are not interchangeable, and :data:`NEIGHBOURHOOD_AXES` records the
-    split that matters: the five :data:`WINDOW_AXES` are properties of the target
+    The nine are not interchangeable, and :data:`NEIGHBOURHOOD_AXES` records the
+    split that matters: the six :data:`WINDOW_AXES` are properties of the target
     in its window, the same for every method, and the other three are properties
     of one method's RETRIEVAL, so they need an aligned donor before they can be
     read.
+
+    ``gain_origin`` is ``None`` on a partial-knowledge stratum whose window's
+    graph-only aspects were not read: :func:`stratum_for` places a target on that
+    axis by its category alone, which settles every target but a partial-knowledge
+    one, and :func:`with_gain_origin` completes it. ``None`` says "not read", and
+    :func:`protea.core.operations._evaluate_prediction_set_strata.project` refuses
+    to report it.
     """
 
     category: Category
@@ -437,15 +525,17 @@ class Stratum(NamedTuple):
     length: LengthBand
     homology: HomologyBand
     coverage: CoverageBand
+    gain_origin: GainOrigin | None
     donor_evidence: DonorEvidence
     taxonomy: TaxonomyBand
     propagation: PropagationBand
 
     def __str__(self) -> str:
+        origin = "unread" if self.gain_origin is None else self.gain_origin.value
         return (
             f"{self.category.code}/{self.aspect.code}/{self.length.value}/"
-            f"{self.homology.value}/{self.coverage.value}/{self.donor_evidence.value}/"
-            f"{self.taxonomy.value}/{self.propagation.value}"
+            f"{self.homology.value}/{self.coverage.value}/{origin}/"
+            f"{self.donor_evidence.value}/{self.taxonomy.value}/{self.propagation.value}"
         )
 
 
@@ -461,15 +551,35 @@ class Stratum(NamedTuple):
 #: set is where that is written down.
 NEIGHBOURHOOD_AXES = frozenset({"donor_evidence", "taxonomy", "propagation"})
 
-#: The other five, read off the window: the category and the aspect from its
-#: truth, the length, the homology and the coverage from its placement. Kept as a
-#: name so the split is checkable against ``Stratum._fields`` rather than trusted.
-WINDOW_AXES = frozenset({"category", "aspect", "length", "homology", "coverage"})
+#: The other six, read off the window: the category, the aspect and the gain
+#: origin from its truth, the length, the homology and the coverage from its
+#: placement. Kept as a name so the split is checkable against ``Stratum._fields``
+#: rather than trusted.
+WINDOW_AXES = frozenset({"category", "aspect", "length", "homology", "coverage", "gain_origin"})
+
+#: Every axis's closed vocabulary, by its :class:`Stratum` field, in field order.
+#: One place for all of them: the grid (:func:`all_strata`), its order
+#: (:func:`report_order`) and the validation of a paired comparison's restriction
+#: read them here, so a band added to an axis reaches all three, and a reader
+#: keeping its own copy would keep passing after the enums moved on.
+AXIS_BANDS: Mapping[str, type[Enum]] = MappingProxyType(
+    {
+        "category": Category,
+        "aspect": Aspect,
+        "length": LengthBand,
+        "homology": HomologyBand,
+        "coverage": CoverageBand,
+        "gain_origin": GainOrigin,
+        "donor_evidence": DonorEvidence,
+        "taxonomy": TaxonomyBand,
+        "propagation": PropagationBand,
+    }
+)
 
 #: The neighbourhood of a query whose donors were never aligned, as opposed to
 #: one whose donors were aligned and turned out to be distant. Every field is
 #: ``None``, which :func:`stratum_for` reads as the ``none`` band of each
-#: retrieval axis: they say "not read", and the five window axes still place.
+#: retrieval axis: they say "not read", and the window axes still place.
 #:
 #: It lives here, beside the split it depends on, because two callers need the
 #: same sentinel and a second copy of it is the defect this campaign exists to
@@ -487,7 +597,7 @@ def stratum_for(
     coverage: float | None,
     retrieval: Neighbourhood,
 ) -> Stratum:
-    """Place one observation on the eight axes.
+    """Place one observation on the nine axes.
 
     ``residues``, ``identity`` and ``coverage`` are the target's placement in its
     window (:mod:`protea.core.window_placement`): its length when the window
@@ -509,6 +619,9 @@ def stratum_for(
     caller that passes distances including the self hit places almost every
     protein in the same bands, and the axes report the protocol rather than the
     neighbourhood.
+
+    The gain origin is read off the category alone, which places every target but a
+    partial-knowledge one; :func:`with_gain_origin` places that one.
     """
     if (identity is None) != (coverage is None):
         raise ValueError(
@@ -521,20 +634,42 @@ def stratum_for(
             "the retrieval's donor identity and its evidence disagree about whether a "
             f"donor exists: identity={r.best_identity!r}, evidence={r.donor_is_experimental!r}"
         )
-    if r.donor_is_experimental is None:
-        evidence = DonorEvidence.NONE
-    else:
-        evidence = DonorEvidence.EXPERIMENTAL if r.donor_is_experimental else DonorEvidence.OTHER
+    category = Category.from_code(category) if isinstance(category, str) else category
     return Stratum(
-        category=Category.from_code(category) if isinstance(category, str) else category,
+        category=category,
         aspect=Aspect.from_code(aspect) if isinstance(aspect, str) else aspect,
         length=length_band_for(residues),
         homology=homology_band_for(identity),
         coverage=coverage_band_for(coverage),
-        donor_evidence=evidence,
+        gain_origin=_gain_origin_of_category(category),
+        donor_evidence=_donor_evidence_for(r.donor_is_experimental),
         taxonomy=taxonomy_band_for(r.taxonomic_relation),
         propagation=propagation_band_for(r.nearest_any, r.nearest_experimental),
     )
+
+
+def _gain_origin_of_category(category: Category) -> GainOrigin | None:
+    """The gain origin the category alone places: every target's but a partial-knowledge one's."""
+    return None if category is Category.PARTIAL_KNOWLEDGE else GainOrigin.NOT_PARTIAL_KNOWLEDGE
+
+
+def _donor_evidence_for(donor_is_experimental: bool | None) -> DonorEvidence:
+    """The donor-evidence band of a retrieval's most homologous donor; ``NONE`` with no donor."""
+    if donor_is_experimental is None:
+        return DonorEvidence.NONE
+    return DonorEvidence.EXPERIMENTAL if donor_is_experimental else DonorEvidence.OTHER
+
+
+def with_gain_origin(stratum: Stratum, graph_only_aspects: Collection[str] | None) -> Stratum:
+    """``stratum`` placed on the gain origin axis by its target's graph-only aspects.
+
+    ``graph_only_aspects`` are the ones the target's window keeps
+    (:func:`protea.core.window_placement.kept_graph_only_aspects`), ``None`` for a
+    target the window keeps none for: refused for a partial-knowledge stratum by
+    :func:`gain_origin_for`, and needed by no other.
+    """
+    origin = gain_origin_for(stratum.category, stratum.aspect, graph_only_aspects)
+    return stratum._replace(gain_origin=origin)
 
 
 def all_strata() -> tuple[Stratum, ...]:
@@ -543,38 +678,18 @@ def all_strata() -> tuple[Stratum, ...]:
     Derived from the axes rather than written out, so adding a band cannot
     leave a report silently covering fewer strata than it claims to.
 
-    This is an ordering key and not a reporting frame. The eight axes cross to
-    64,800 strata: 9 category-aspect pairs times 4 lengths, 5 homology bands,
-    4 coverage bands, 3 donor-evidence values, 6 taxonomy bands and 5
-    propagation bands. A window holds some tens of thousands of targets, and
-    length, homology, coverage, taxonomy and propagation covary strongly, so most
-    of these can never be occupied and the cross is not a claim that they should
-    be. Report from
-    :func:`reportable_strata`, which enumerates what the data actually holds, and
-    use this only to sort what that returns.
+    This is an ordering key and not a reporting frame. The nine axes cross to
+    194,400 strata: 9 category-aspect pairs times 4 lengths, 5 homology bands,
+    4 coverage bands, 3 gain origins, 3 donor-evidence values, 6 taxonomy bands
+    and 5 propagation bands. A window holds some tens of thousands of targets, and
+    length, homology, coverage, taxonomy and propagation covary strongly, while a
+    gain origin other than ``not_partial_knowledge`` is partial knowledge's alone,
+    so most of these can never be occupied and the cross is not a claim that they
+    should be. Report from :func:`reportable_strata`, which enumerates what the data
+    actually holds, and use this only to sort what that returns.
     """
-    out: list[Stratum] = []
-    for category in Category:
-        for aspect in Aspect:
-            for length in LengthBand:
-                for homology in HomologyBand:
-                    for coverage in CoverageBand:
-                        for evidence in DonorEvidence:
-                            for taxonomy in TaxonomyBand:
-                                for propagation in PropagationBand:
-                                    out.append(
-                                        Stratum(
-                                            category,
-                                            aspect,
-                                            length,
-                                            homology,
-                                            coverage,
-                                            evidence,
-                                            taxonomy,
-                                            propagation,
-                                        )
-                                    )
-    return tuple(out)
+    vocabularies = [AXIS_BANDS[axis] for axis in Stratum._fields]
+    return tuple(Stratum._make(bands) for bands in itertools.product(*vocabularies))
 
 
 def reportable_strata(
@@ -591,7 +706,7 @@ def reportable_strata(
     thin ones are named as withheld rather than printed at the same weight, and
     both halves are returned so a caller can say how much of the population it
     is not showing. Dropping them silently is the failure this replaces: with
-    eight axes most of the cross is empty, and a frame that only prints what
+    nine axes most of the cross is empty, and a frame that only prints what
     survived looks identical to a frame that covered everything.
     """
     if min_population < 1:
@@ -647,12 +762,25 @@ def pooled_mean(
 
 
 def report_order(strata: Sequence[Stratum]) -> tuple[Stratum, ...]:
-    """Return ``strata`` in the canonical axis order, for stable tables."""
-    index = _canonical_positions()
-    return tuple(sorted(strata, key=lambda s: index[s]))
+    """Return ``strata`` in the canonical axis order, for stable tables.
+
+    The order of :func:`all_strata`, read axis by axis: each field's place in its
+    own vocabulary, in field order, which is where the grid's nested product puts
+    it. A partial-knowledge stratum not yet placed on the gain origin axis sorts
+    before its placed siblings.
+    """
+    return tuple(sorted(strata, key=_canonical_position))
 
 
-@functools.cache
-def _canonical_positions() -> dict[Stratum, int]:
-    """Each stratum's place in :func:`all_strata`, built once: the cross is 64,800 tuples."""
-    return {stratum: i for i, stratum in enumerate(all_strata())}
+#: Each band's place in its axis's vocabulary, by axis.
+_BAND_POSITIONS: Mapping[str, Mapping[Enum, int]] = MappingProxyType(
+    {axis: {band: i for i, band in enumerate(bands)} for axis, bands in AXIS_BANDS.items()}
+)
+
+
+def _canonical_position(stratum: Stratum) -> tuple[int, ...]:
+    """A stratum's place in :func:`all_strata`, as the tuple of its bands' places."""
+    return tuple(
+        -1 if band is None else _BAND_POSITIONS[axis][band]
+        for axis, band in zip(Stratum._fields, stratum, strict=True)
+    )
