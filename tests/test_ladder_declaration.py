@@ -139,6 +139,18 @@ class TestTheVocabularyIsTheModels:
             assert role not in ADOPTION_ROLES
             assert not _declare(rung="segment_encoder", role=role).adopts
 
+    def test_every_choice_is_a_label_its_card_accepts(self) -> None:
+        """Every choice a rung declares is an accepted choice label of the adoption rule's card.
+
+        The names gate reads constants, enums and ``Literal`` aliases, not the ladder
+        declaration's labels, so this holds the choices to the semantic model.
+        """
+        card = semantic_model.load().concepts["fitting_window_image_of_the_adoption_rule"]
+        (accepted,) = [
+            use.names for use in card.current_names if "calibration_identity" in use.names
+        ]
+        assert set(CHOICE_RUNGS) <= set(accepted)
+
 
 def _declare(**fields: Any) -> LadderDeclaration:
     return LadderDeclaration.model_validate(fields)
