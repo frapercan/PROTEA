@@ -86,6 +86,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import text
@@ -515,7 +516,7 @@ class ComparePairedPanelsOperation(Operation):
             loader = _threshold_loader(session, reads)
             cfg = self._config(sides, p, declared_tau_indices(p, sides, loader))
             keep = (
-                stratum_population(session, p.restrict_to_stratum, prov_b, emit)
+                stratum_population(session, p.restrict_to_stratum, prov_b, emit, p.panels)
                 if p.restrict_to_stratum
                 else None
             )
@@ -643,19 +644,19 @@ class ComparePairedPanelsOperation(Operation):
         p: ComparePairedPanelsPayload,
         cfg: PanelConfig,
         emit: EmitFn,
-        keep: frozenset[str] | None = None,
+        keep: Mapping[str, frozenset[str]] | None = None,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
         """Every panel's answer, and the family's record when they share one stream.
 
         The reported name carries the restriction, so a stratum's delta and the
         whole panel's delta cannot be filed under one key and later read as two
-        measurements of the same thing.
+        measurements of the same thing. ``keep`` holds each panel's members.
         """
         rule = (p.population_rule, p.min_jaccard)
         reported = {key: stratum_label(key, p.restrict_to_stratum) for key in p.panels}
 
         def narrow(key: str) -> Restriction | None:
-            return Restriction(keep, reported[key]) if keep is not None else None
+            return Restriction(keep[key], reported[key]) if keep is not None else None
 
         out: dict[str, dict[str, Any]] = {}
         if cfg.family != "simultaneous":

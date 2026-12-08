@@ -304,6 +304,13 @@ class _Coordinates:
     coverage: str | None = Query(
         default=None, description="Stratum coordinate on the coverage axis."
     )
+    gain_origin: str | None = Query(
+        default=None,
+        description=(
+            "Stratum coordinate on the gain origin axis: graph_only, new_annotation or "
+            "not_partial_knowledge. Only a run that crossed it has cells there."
+        ),
+    )
 
     def where(self) -> dict[str, str]:
         """Only the axes actually pinned; an unset axis is not a filter."""
@@ -315,6 +322,7 @@ class _Coordinates:
                 ("length", self.length),
                 ("homology", self.homology),
                 ("coverage", self.coverage),
+                ("gain_origin", self.gain_origin),
             )
             if value is not None
         }

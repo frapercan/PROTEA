@@ -2149,6 +2149,7 @@ class TestRestrictingThePanelToOneStratum:
         [
             ({"longitud": "<=512"}, "unknown stratum axes"),
             ({"length": "0-100"}, "is not one of"),
+            ({"gain_origin": "graph"}, "is not one of"),
             ({}, "omit restrict_to_stratum"),
         ],
     )
@@ -2174,6 +2175,7 @@ class TestRestrictingThePanelToOneStratum:
             ("length", "<=512"),
             ("homology", "<=30"),
             ("coverage", ">80"),
+            ("gain_origin", "graph_only"),
             ("donor_evidence", "exp"),
             ("category", "NK"),
             ("aspect", "F"),
@@ -2192,10 +2194,9 @@ class TestRestrictingThePanelToOneStratum:
 
     def test_every_axis_of_the_stratum_has_its_bands(self) -> None:
         """An axis the stratum gains and the validator does not know is a KeyError, not a 422."""
-        from protea.core.operations._paired_panels_stratum import _BAND_TYPE
-        from protea.core.strata import Stratum
+        from protea.core.strata import AXIS_BANDS, Stratum
 
-        assert set(_BAND_TYPE) == set(Stratum._fields)
+        assert set(AXIS_BANDS) == set(Stratum._fields)
 
     def test_omitting_the_restriction_is_the_whole_panel(self) -> None:
         """Every result published before this field existed was unrestricted, so
@@ -2610,7 +2611,8 @@ class TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected:
         from protea.core.operations import compare_paired_panels as operation
 
         keep = frozenset(f"P{i:03d}" for i in range(0, self.N, 2))
-        monkeypatch.setattr(operation, "stratum_population", lambda *args: keep)
+        members = dict.fromkeys(operation.ALL_PANELS, keep)
+        monkeypatch.setattr(operation, "stratum_population", lambda *args: members)
         result = _run(
             tmp_path, session=self._published(tmp_path), restrict_to_stratum={"length": "<=512"}
         )
