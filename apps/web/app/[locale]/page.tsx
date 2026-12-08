@@ -13,8 +13,8 @@ import {
   LADDER_STATUS,
   SEMANTIC_MODEL,
   revisionUrl,
-  rungsReadIn,
   shortRevision,
+  type LatestStage,
 } from "@/lib/ladderStatus";
 
 /**
@@ -30,6 +30,12 @@ import {
  * lib/ladderStatus.json, and the live figures and the log of changes stream in
  * behind their own Suspense boundaries, so a cold API after a restart slows
  * neither the story nor the way in.
+ *
+ * The last stage whose board is published is summarised from the same file
+ * (`latestStage`, written by the ladder driver's board generator from the stage's
+ * verified records): its counts, its revisions and three readings' weighted Fmax
+ * with n, linked to the board. A toy figure decides nothing (the author approved
+ * showing them, 2026-12-07).
  */
 
 const LINK =
@@ -75,23 +81,12 @@ const ENTRY_POINTS = ["annotate", "evaluation", "proteins", "docs", "api", "code
 const PROTOCOL = ["windows", "instance211", "instance227", "instrument", "toy"] as const;
 const SEEDS = ["product", "docs", "thesis", "ontology", "abstraction"] as const;
 const NEXT = ["toy", "build", "corpus", "release"] as const;
+const SETTINGS = ["NK", "LK", "PK"] as const;
 
 export default async function FrontPage() {
-  const [t, tn, tModel, locale] = await Promise.all([
-    getTranslations("landing"),
-    getTranslations("nav"),
-    getTranslations("model"),
-    getLocale(),
-  ]);
+  const [t, tn, locale] = await Promise.all([getTranslations("landing"), getTranslations("nav"), getLocale()]);
   const toy = LADDER_STATUS.toyReading;
-  // The last stage read, named with the rungs the table says it read, as the model names them.
-  const latestRungs = toy.latest
-    ? new Intl.ListFormat(locale, { type: "conjunction" }).format(
-        rungsReadIn(LADDER_STATUS.rungs, toy.latest.stage).map((rung) =>
-          t("read.latestRung", { position: rung.position, name: tModel(rung.concept) }),
-        ),
-      )
-    : "";
+  const latest = LADDER_STATUS.latestStage;
 
   const entryHref: Record<(typeof ENTRY_POINTS)[number], { href: string; external?: boolean }> = {
     annotate: { href: `/${locale}/annotate` },
@@ -255,14 +250,9 @@ export default async function FrontPage() {
           <li className="border-l-2 border-[var(--success)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
             {t("read.comparison")}
           </li>
-          {toy.latest ? (
+          {latest ? (
             <li className="border-l-2 border-[var(--success)] pl-4 text-[15px] leading-relaxed text-[var(--foreground)]">
-              {t.rich("read.latest", {
-                stage: toy.latest.stage,
-                rungs: latestRungs,
-                revision: shortRevision(toy.latest.revision),
-                link: revisionLink(toy.latest.revision),
-              })}
+              <LatestStageReading latest={latest} locale={locale} />
             </li>
           ) : null}
           {/* Only a stage declared running; the file cannot know what runs now. */}
@@ -344,4 +334,111 @@ export default async function FrontPage() {
       </nav>
     </div>
   );
+}
+
+/**
+ * The last stage whose board is published: what it read and how many comparisons and
+ * refusals it holds, the revisions it ran at, and three readings' weighted Fmax with n,
+ * n-weighted over the window and each setting, the flat mean labelled flat.
+ */
+async function LatestStageReading({ latest, locale }: { latest: LatestStage; locale: string }) {
+  const t = await getTranslations("landing");
+  const number = new Intl.NumberFormat(locale);
+  const revisionLink = (sha: string) => {
+    function RevisionLink(chunks: React.ReactNode) {
+      return (
+        <a href={revisionUrl(sha)} target="_blank" rel="noopener noreferrer" className={`${LINK} font-mono text-[0.92em]`}>
+          {chunks}
+        </a>
+      );
+    }
+    return RevisionLink;
+  };
+  // The column heads give the n of the window and of each setting, the same for every reading.
+  const heads = latest.headline[0]?.fmax_w;
+  return (
+    <>
+      <p>
+        {t("read.stageBoard.summary", {
+          stage: latest.stage,
+          first: latest.rungs[0],
+          last: latest.rungs[latest.rungs.length - 1],
+          window: latest.window.label,
+          readings: latest.readings,
+          comparisons: latest.comparisons.read,
+          for: latest.comparisons.for ?? 0,
+          against: latest.comparisons.against ?? 0,
+          underpowered: latest.comparisons.underpowered ?? 0,
+          belowEffect: latest.comparisons.below_effect ?? 0,
+          refusals: latest.refusals,
+        })}
+      </p>
+      <p className="mt-1 text-[13px] text-[var(--muted)]">
+        {latest.parts.map((part, i) => (
+          <span key={part.part}>
+            {i > 0 ? " " : ""}
+            {t.rich(part.part === latest.stage ? "read.stageBoard.ranStage" : "read.stageBoard.ranFollowUp", {
+              stage: latest.stage,
+              revision: shortRevision(part.revision),
+              link: revisionLink(part.revision),
+            })}
+          </span>
+        ))}
+      </p>
+      {heads ? (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[34rem] border-collapse text-left text-[13.5px] tabular-nums">
+            <caption className="mb-2 text-left text-[12.5px] leading-relaxed text-[var(--muted)]">
+              {t("read.stageBoard.caption")}
+            </caption>
+            <thead>
+              <tr className="border-b border-[var(--border-strong)] text-[12px] text-[var(--muted)]">
+                <th scope="col" className="py-1.5 pr-3 font-semibold">
+                  {t("read.stageBoard.columns.reading")}
+                </th>
+                <th scope="col" className="py-1.5 pr-3 text-right font-semibold">
+                  {t("read.stageBoard.columns.all", { n: heads.all.n })}
+                </th>
+                {SETTINGS.map((s) => (
+                  <th key={s} scope="col" className="py-1.5 pr-3 text-right font-semibold">
+                    {t("read.stageBoard.columns.setting", { setting: s, n: heads[s].n })}
+                  </th>
+                ))}
+                <th scope="col" className="py-1.5 text-right font-semibold">
+                  {t("read.stageBoard.columns.flat")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {latest.headline.map((h) => (
+                <tr key={h.role} className="border-b border-[var(--border)]">
+                  <th scope="row" className="py-1.5 pr-3 font-normal">
+                    <Link href={`/${locale}/ladder/stages/${latest.board}/readings/${h.slug}`} className={LINK}>
+                      {t(`read.stageBoard.roles.${h.role}`)}
+                    </Link>
+                  </th>
+                  <td className="py-1.5 pr-3 text-right font-mono font-semibold">{format3(h.fmax_w.all.mean)}</td>
+                  {SETTINGS.map((s) => (
+                    <td key={s} className="py-1.5 pr-3 text-right font-mono">
+                      {format3(h.fmax_w[s].mean)}
+                    </td>
+                  ))}
+                  <td className="py-1.5 text-right font-mono text-[var(--muted)]">{format3(h.fmax_w.flatMean)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      <p className="mt-3">
+        <Link href={`/${locale}/ladder/stages/${latest.board}`} className={LINK}>
+          {t("read.stageBoard.link", { stage: latest.stage, comparisons: number.format(latest.comparisons.read) })}
+        </Link>
+      </p>
+    </>
+  );
+}
+
+function format3(value: number | null): string {
+  return value === null ? "-" : value.toFixed(3);
 }

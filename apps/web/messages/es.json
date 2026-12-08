@@ -129,7 +129,10 @@
       "adminUsers": "Aprobar registros, cambiar roles, desactivar cuentas",
       "experimentRuns": "Las ejecuciones de la campaña: hipótesis, configuración y hallazgos"
     },
-    "paletteOpenLabel": "Abrir la paleta de comandos"
+    "paletteOpenLabel": "Abrir la paleta de comandos",
+    "literatureLadder": "Escalera de la literatura",
+    "stageBoards": "Tableros de etapa",
+    "stageReadings": "Lecturas"
   },
   "home": {
     "annotateTitle": "Tus secuencias",
@@ -1272,7 +1275,8 @@
       "targets": "{count, number} objetivos",
       "unknownEnds": "versiones desconocidas",
       "unknownTargets": "objetivos sin contar"
-    }
+    },
+    "stageBoards": "Lo que la escalera de la literatura ha leído sobre la muestra se publica etapa por etapa, generado a partir de los registros verificados del almacén de desarrollo: <link>los tableros de etapa</link>. Una lectura de la muestra no decide nada."
   },
   "receipt": {
     "title": "Con qué se midió",
@@ -2950,11 +2954,27 @@
       "oracles": "Allí donde existe una implementación publicada, su propio código se ejecutó como referencia independiente en cada ventana. La frecuencia de términos GO y la identidad del mejor acierto coinciden con ella (diferencia máxima {difference}). Las anotaciones propias se apartan de ella en {fewest, number} a {most, number} de unos {pairsFewest, number} a {pairsMost, number} pares de proteína y término por ventana, por diseño: la plataforma retira los términos NOT experimentales de una proteína y sus descendientes, mientras que el código publicado solo descarta las filas NOT.",
       "reproduced": "Un nuevo despliegue y una nueva ejecución desde cero reprodujeron exactamente las {readings, number} lecturas, en dos revisiones del código (<fromLink>{from}</fromLink> y <toLink>{to}</toLink>).",
       "comparison": "La comparación pareada sobre las nueve celdas, con sus intervalos simultáneos, funcionó de principio a fin: el voto por homología frente a las anotaciones propias.",
-      "latest": "Etapas posteriores leyeron más peldaños sobre la muestra, cada uno marcado con su etapa en la tabla de arriba; la última, {stage}, leyó {rungs} en la revisión <link>{revision}</link>.",
-      "latestRung": "el peldaño {position} ({name})",
-      "running": "La etapa {stage}, peldaños {first} a {last}, se está ejecutando ahora sobre la muestra."
+      "running": "La etapa {stage}, peldaños {first} a {last}, se está ejecutando ahora sobre la muestra.",
+      "stageBoard": {
+        "summary": "La etapa {stage} leyó los peldaños {first} a {last} sobre la ventana de la muestra {window}: {readings, number} lecturas, {comparisons, number} comparaciones pareadas ({for, number} a favor, {against, number} en contra, {underpowered, number} sin potencia suficiente, {belowEffect, number} por debajo del tamaño de efecto) y {refusals, number} rechazos, mostrados como rechazos.",
+        "ranStage": "La etapa {stage} se ejecutó en la revisión <link>{revision}</link>.",
+        "ranFollowUp": "Su continuación se ejecutó en la revisión <link>{revision}</link>.",
+        "caption": "Fmax ponderado (fmax_w) sobre la ventana de la muestra: medias ponderadas por n sobre sus objetivos y sobre cada categoría, con su n; la media plana cuenta una vez cada una de las nueve celdas y se rotula como plana. Muestra: no decide nada.",
+        "columns": {
+          "reading": "Lectura",
+          "all": "Todas (n {n, number})",
+          "setting": "{setting} (n {n, number})",
+          "flat": "Media plana"
+        },
+        "roles": {
+          "ours": "La nuestra: el vecino más cercano sobre Ankh base (peldaño 3)",
+          "calibratedMaximum": "Peldaño 8: el máximo calibrado (versión 1)",
+          "coverageGuarantee": "Peldaño 8: el máximo calibrado con la garantía de cobertura"
+        },
+        "link": "El tablero de la etapa {stage}: cada lectura con sus nueve celdas y estratos, las {comparisons} comparaciones y la revisión de fallos"
+      }
     },
-    "readNote": "Los números de la muestra no deciden nada (ADR-D67, decisión 14), así que aquí no se cita ninguno. Esas lecturas viven en el almacén de desarrollo, que no es público.",
+    "readNote": "Las cifras de la muestra no deciden nada (ADR-D67, decisión 14): se muestran con su n y no se adopta nada a partir de ellas. Las lecturas de la muestra viven en el almacén de desarrollo, que no es público; el tablero de cada etapa se genera a partir de sus registros verificados.",
     "seedsTitle": "Las cinco semillas",
     "seedsIntro": "Cada cambio se juzga frente a ellas.",
     "seeds": {
@@ -2966,7 +2986,7 @@
     },
     "nextTitle": "Qué viene",
     "next": {
-      "toy": "Terminar la muestra: la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324, el 7 a través de la imagen desde #1400, y la etapa S7 lee el peldaño 9, construido por #1383 a #1385. Las dos cabezas del peldaño 10 ya se leyeron por separado en S8; después S8 las lee en la versión 2 de la pila. El peldaño 11a todavía no está construido.",
+      "toy": "Lo siguiente sobre la muestra: la etapa S8 lee los peldaños de calibración 7 y 8 en la versión 2, que añade a las fuentes de la versión 1 el mapa de conteos, la coanotación (los términos que una proteína ya tiene como evidencia de los nuevos), el ordenador de anotaciones propias del peldaño 9 y las dos cabezas supervisadas del peldaño 10. La etapa S7, prevista para el peldaño 9, se pliega en S8. S8 empieza cuando esté listo cada elemento del próximo despliegue de desarrollo, previsto para el miércoles 9 de diciembre. Después, la etapa S10 lee el peldaño 11a, que todavía no está construido.",
       "build": "Construir el peldaño 11a: el reordenador sobre las fuentes.",
       "corpus": "Leer cada peldaño sobre el corpus completo de 211->227, en el almacén público.",
       "release": "Después, la instancia 227 y su única prueba reservada, y los métodos elegidos servidos aquí, sobre tus secuencias, con su documentación en PyPI."
@@ -3006,9 +3026,12 @@
       "notBuilt": "todavía no",
       "read": "leído ({stage})",
       "running": "en marcha ({stage})",
-      "notStarted": "todavía no"
+      "notStarted": "todavía no",
+      "readWithoutStage": "leído"
     },
-    "notes": {},
+    "notes": {
+      "headsReadAlone": "Sus dos cabezas se leyeron cada una por separado, antes de los tableros de etapa; la etapa S8 las lee en la versión 2 de los peldaños 7 y 8."
+    },
     "families": {
       "explainable-units": "unidades explicables",
       "embedding-reranker": "embeddings y reordenador",
@@ -3017,10 +3040,10 @@
   },
   "history": {
     "metaTitle": "Historia",
-    "metaDescription": "La historia que contó PROTEA antes de la escalera de la literatura, conservada tal como se publicó: el argumento en cuatro capítulos, el tablero sellado, el escaparate en vivo y la portada que ponía primero la anotación.",
+    "metaDescription": "La historia que contó PROTEA antes de la escalera de la literatura, conservada tal como se publicó: el argumento en cuatro capítulos, el tablero sellado, el escaparate en vivo, la portada que ponía primero la anotación, y los resultados, brazos y líneas de portada guardados como registro.",
     "eyebrow": "Historia",
     "title": "Lo que contaba PROTEA antes de la escalera de la literatura",
-    "lede": "Esta página conserva la historia que contó el sitio antes de la escalera de la literatura, tal como se publicó: el argumento en cuatro capítulos, el tablero sellado, el escaparate en vivo y la portada que ponía primero la anotación, por este orden.",
+    "lede": "Esta página conserva la historia que contó el sitio antes de la escalera de la literatura, tal como se publicó: el argumento en cuatro capítulos, el tablero sellado, el escaparate en vivo y la portada que ponía primero la anotación, por este orden; después, los resultados y brazos que el almacén público guarda de antes del protocolo de la escalera y las líneas de la portada sobre la muestra de antes de los tableros de etapa.",
     "notice": "Esto es un registro, no una afirmación actual. Las cifras que siguen se midieron en marcos que el protocolo actual no usa, varias se retiraron cuando se encontraron defectos y ninguna es una lectura de la escalera de la literatura. La historia actual está en la <front>portada</front>.",
     "contentsLabel": "En esta página",
     "chaptersTitle": "El argumento en cuatro capítulos",
@@ -3037,6 +3060,220 @@
     "annotationFirstPlans": "Qué venía",
     "annotationFirstPlansSuperseded": "Estos planes quedaron superados el 28 de noviembre de 2026 por la escalera de la literatura.",
     "backLabel": "Volver",
-    "back": "Volver a la portada"
+    "back": "Volver a la portada",
+    "mark": "Historia",
+    "markTitle": "Se conserva como registro de antes del protocolo de la escalera de la literatura: no es una lectura de la escalera.",
+    "windowNotice": "{count, plural, one {# resultado de esta ventana se calculó} other {# resultados de esta ventana se calcularon}} entre el 24 y el 27 de noviembre de 2026, antes del protocolo de la escalera de la literatura, y {count, plural, one {se conserva} other {se conservan}} como Historia: un registro, no una lectura de la escalera. <link>Qué son</link>.",
+    "keptResultsTitle": "Resultados y brazos de antes del protocolo de la escalera",
+    "keptResultsBody": "El almacén público guarda {results, number} resultados sobre la ventana {window}, calculados entre el {first} y el {last} mientras se reconstruía la plataforma, antes del protocolo de la escalera de la literatura (ADR-D67), y {arms, number} brazos de laboratorio sobre los candidatos del vecino más cercano de Ankh base, ingeridos como configuraciones de embeddings. Siguen visibles como registro. Ninguno es una lectura de la escalera y ninguna afirmación actual se apoya en ellos.",
+    "keptResultsMarked": "Allí donde se listan (en la página de evaluación, en la página de la ventana y entre las configuraciones de embeddings) llevan la marca Historia y enlazan aquí. Los resultados que se calculen después sobre esa ventana no se marcan.",
+    "keptResultsWindow": "La ventana {window} y sus resultados",
+    "keptResultsArms": "Las configuraciones de embeddings",
+    "toyLinesTitle": "Las líneas de la portada sobre la muestra antes de los tableros de etapa",
+    "toyLinesIntro": "Desde el {from} hasta que se publicó el primer tablero de etapa, la portada llevaba las dos líneas siguientes. La etapa que llaman S8 eran las dos cabezas supervisadas del peldaño 10, cada una leída por separado en la revisión <link>{revision}</link>. En el plan que siguió, S8 es la etapa que lee los peldaños 7 y 8 en la versión 2, así que la tabla de la escalera dice ahora cómo se leyó el peldaño 10 en lugar de nombrar una etapa.",
+    "toyLinesNext": "Qué venía",
+    "toyLinesLatest": "La última etapa leída"
+  },
+  "stageBoard": {
+    "indexMetaTitle": "Tableros de etapa de la escalera de la literatura",
+    "indexMetaDescription": "Lo que cada etapa de la escalera de la literatura leyó sobre las ventanas de la muestra: cada lectura con sus nueve celdas y su n, las comparaciones con sus veredictos, los rechazos, las elecciones y un resumen de la revisión de fallos.",
+    "indexTitle": "Los tableros de etapa",
+    "indexLede": "Cada etapa del conductor de la muestra lee algunos peldaños de la escalera de la literatura sobre una muestra declarada de las ventanas. Cuando una etapa termina y se cumplen sus condiciones (la comprobación de estratos pasó sin ninguna celda ausente, el informe está generado, la revisión de fallos está escrita), su tablero se genera a partir de sus registros verificados y se publica aquí. Una lectura de la muestra no decide nada.",
+    "indexEmpty": "Todavía no se ha publicado ningún tablero de etapa.",
+    "indexEntry": "{readings, number} lecturas, {comparisons, number} comparaciones pareadas y {refusals, number} rechazos; generado el {date}.",
+    "backToFront": "Volver a lo leído hasta ahora, en la portada",
+    "backLabel": "Volver",
+    "allBoards": "Todos los tableros de etapa",
+    "metaTitle": "La etapa {stage} sobre la muestra",
+    "metaDescription": "La etapa {stage} de la escalera de la literatura sobre la ventana de la muestra {window}: cada lectura con sus nueve celdas y su n, las comparaciones con sus veredictos, los rechazos, las elecciones y un resumen de la revisión de fallos.",
+    "eyebrow": "La escalera de la literatura, tablero de etapa",
+    "title": "La etapa {stage} sobre la ventana de la muestra {window}",
+    "decidesNothing": "La muestra lee una muestra declarada de cada ventana: {n, number} objetivos en las nueve celdas de {window}. Nada se adopta a partir de una lectura de la muestra (ADR-D67, decisión 14), y cada cifra de esta página va con su n.",
+    "generated": "Generado el {date} solo a partir de los registros verificados de la etapa, una vez cumplidas sus condiciones: la comprobación de estratos pasó sin ninguna celda ausente, el informe se generó y cada revisión de fallos se escribió. Las lecturas viven en el almacén de desarrollo, que no es público; los identificadores de abajo son de ese almacén.",
+    "contentsLabel": "En este tablero",
+    "metricsIntro": "Las métricas, tal como las define el generador del tablero.",
+    "sections": {
+      "provenance": "Cómo se ejecutó la etapa",
+      "readings": "Todas las lecturas",
+      "comparisons": "Comparaciones pareadas",
+      "refusals": "Rechazos",
+      "picks": "Elecciones",
+      "review": "Revisión de fallos",
+      "sources": "Registros",
+      "metrics": "Métricas"
+    },
+    "parts": {
+      "stage": "Etapa {stage}",
+      "followUp": "Su continuación",
+      "firstAttempt": "El primer intento de la continuación",
+      "columns": {
+        "part": "Parte",
+        "deploy": "Despliegue de desarrollo",
+        "revision": "Revisión",
+        "ran": "Ejecución",
+        "jobs": "Trabajos"
+      },
+      "ran": "{start} a {end}",
+      "byStatus": "{count, number} {status}",
+      "planned": "{jobs, number} previstos; {basis}.",
+      "setAside": "Un primer intento se detuvo en el trabajo {job}; sus {jobs, number} trabajos se apartaron.",
+      "exitPassed": "Comprobación de salida superada: se cumplen {passed, number} de {total, number} puntos.",
+      "exitNotPassed": "Comprobación de salida no superada: se cumplen {passed, number} de {total, number} puntos."
+    },
+    "readings": {
+      "intro": "{readings, number} lecturas, por peldaño. Cada una se abre en sus nueve celdas, sus medias, sus márgenes por estratos y sus identificadores.",
+      "caption": "Fmax ponderado (fmax_w): medias ponderadas por n sobre la ventana y sobre cada categoría, con su n. La media plana cuenta una vez cada una de las nueve celdas y se rotula como plana; no es la cifra principal.",
+      "rung": "Peldaño {position}: {name}",
+      "columns": {
+        "reading": "Lectura",
+        "readIn": "Leída en",
+        "all": "Todas (n {n, number})",
+        "setting": "{setting} (n {n, number})",
+        "flat": "Media plana"
+      },
+      "kinds": {
+        "reading": "lectura",
+        "subSource": "subfuente calibrada",
+        "maximum": "máximo",
+        "guarantee": "garantía de cobertura"
+      }
+    },
+    "verdicts": {
+      "for": "a favor",
+      "against": "en contra",
+      "underpowered": "sin potencia suficiente",
+      "below_effect": "por debajo del tamaño de efecto"
+    },
+    "comparisons": {
+      "intro": "Quedan en pie {read, number} comparaciones: {for, number} a favor, {against, number} en contra, {underpowered, number} sin potencia suficiente y {belowEffect, number} por debajo del tamaño de efecto, cada una según la regla de adopción.",
+      "caption": "Cada una empareja dos lecturas objetivo a objetivo y lee la diferencia en micro F ponderado (f_micro_w) en los umbrales declarados, con intervalos simultáneos sobre las nueve celdas. Abra una para ver sus celdas, el sha256 de su carga y sus identificadores.",
+      "stratum": "dentro de {stratum}",
+      "line": "papel {role}, peldaño {rung}, eje {axis}; leída en {part} con {resamples, number} remuestreos",
+      "cellsCaption": "Diferencia pareada en {metric} en los umbrales declarados, por celda, con su intervalo simultáneo y el número de pares.",
+      "columns": {
+        "cell": "Celda",
+        "delta": "Diferencia",
+        "interval": "Intervalo",
+        "pairs": "Pares",
+        "status": "Estado"
+      },
+      "payload": "sha256 de la carga",
+      "declaredPayload": "sha256 de la carga declarada",
+      "differsIn": "La carga declarada difiere de la leída en: {fields}.",
+      "revision": "Revisión",
+      "ids": "Identificadores",
+      "afterRefusal": "Leída de nuevo tras el rechazo del trabajo",
+      "secondary": "Lectura secundaria, celdas por estado"
+    },
+    "refusals": {
+      "intro": "{refusals, number} rechazos, mostrados como rechazos y nunca como evidencia: qué rechazó cada uno y qué vino después.",
+      "kinds": {
+        "comparison": "comparación rechazada",
+        "secondary": "secundaria rechazada",
+        "firstAttempt": "primer intento detenido"
+      },
+      "fields": "Campos que diferían y que nada declaraba: {fields}.",
+      "readAgain": "Leída de nuevo en {part}, trabajo {job}.",
+      "standsAsRead": "La lectura anterior se mantiene (trabajo {job}, {resamples, number} remuestreos): una comparación se lee una sola vez.",
+      "setAside": "Sus {jobs, number} trabajos se apartaron y {part} se ejecutó de nuevo."
+    },
+    "picks": {
+      "intro": "Cada elección escoge entre candidatos declarados por micro F ponderado (f_micro_w) fuera de pliegue en las tres ventanas de ajuste, nunca sobre la muestra; el Fmax ponderado de la muestra se muestra al lado y no decide nada.",
+      "picked": "Se eligió {picked} frente a la referencia {reference}, en {part}.",
+      "rule": "Regla: {rule}.",
+      "confirmation": "Confirmada sobre la muestra por la comparación {comparison} ({resamples, number} remuestreos):",
+      "notConfirmed": "Sin confirmación: {why}.",
+      "caption": "Imagen de ajuste: la media plana de f_micro_w sobre las nueve celdas en las ventanas de ajuste, rotulada como plana. Muestra: Fmax ponderado (fmax_w), ponderado por n sobre los {n, number} objetivos de la ventana y sobre cada categoría.",
+      "columns": {
+        "candidate": "Candidato",
+        "cellsGaining": "Celdas que ganan",
+        "smallestGain": "Ganancia mínima",
+        "fittingFlat": "Imagen de ajuste, media plana",
+        "toyAll": "Muestra, todas (n {n, number})"
+      },
+      "isPicked": "elegido",
+      "isOut": "descartado",
+      "isReference": "referencia"
+    },
+    "review": {
+      "intro": "Un resumen de las revisiones de fallos de la etapa: los hallazgos, las proteínas trabajadas con su causa y las palancas ordenadas por ganancia esperada. Cada revisión se nombra por el sha256 de su texto completo.",
+      "digest": "Revisión completa, sha256",
+      "findings": "Hallazgos",
+      "worked": "Proteínas trabajadas",
+      "levers": "Palancas",
+      "matches": "{matches, number} objetivos que coinciden",
+      "columns": {
+        "protein": "Proteína",
+        "cell": "Celda",
+        "criterion": "Por qué se eligió",
+        "cause": "Causa"
+      }
+    },
+    "sources": {
+      "intro": "Los registros a partir de los cuales se generó el tablero, cada uno con su sha256.",
+      "columns": {
+        "record": "Registro",
+        "role": "Qué contiene",
+        "sha256": "sha256"
+      },
+      "windows": "Leído sobre la ventana de la muestra {window} (identificador de desarrollo {windowId}); las elecciones leen las ventanas de ajuste {fitting}."
+    },
+    "ids": {
+      "job": "trabajo",
+      "evaluationResult": "resultado de evaluación",
+      "baseline": "referencia",
+      "operatingPoint": "punto de operación",
+      "declaredThreshold": "umbral declarado"
+    },
+    "cells": {
+      "setting": "Categoría",
+      "cell": "Celda",
+      "n": "n {n, number}"
+    },
+    "reading": {
+      "metaTitle": "{reading}, etapa {stage}",
+      "metaDescription": "La lectura {reading} de la etapa {stage} sobre la ventana de la muestra {window}: sus nueve celdas con su n, sus medias, sus márgenes por estratos y sus identificadores.",
+      "eyebrow": "La etapa {stage} sobre la ventana de la muestra {window}",
+      "cellsTitle": "Las nueve celdas",
+      "cellsCaption": "Fmax ponderado (fmax_w) en el mejor umbral de la rejilla, leído sobre la propia ventana: un oráculo, que se informa y nunca decide. F ponderado (f_w), micro F ponderado (f_micro_w) y cobertura ponderada (cov_w) en el umbral declarado, ajustado en las ventanas de ajuste. n objetivos, n_w de ellos con peso de acreción de información.",
+      "oracleThreshold": "Umbral oráculo",
+      "declaredThreshold": "Umbral declarado",
+      "edge": {
+        "top": "en el borde superior de la rejilla",
+        "bottom": "en el borde inferior de la rejilla"
+      },
+      "declaredAtEdge": "en el borde de la rejilla",
+      "meansTitle": "Medias",
+      "meansCaption": "Ponderadas por n sobre la ventana y sobre cada categoría, con su n; la media plana cuenta una vez cada celda y se rotula como plana.",
+      "metric": "Métrica",
+      "fittingTitle": "En las ventanas de ajuste",
+      "fittingCaption": "{of}, por celda, en las ventanas de ajuste {windows}; media plana {flat}.",
+      "marginsTitle": "Márgenes por estratos",
+      "marginsCaption": "Por celda y banda: n, F ponderado (f_w) y micro F ponderado (f_micro_w) en el umbral declarado. Una banda con menos de {small, number} objetivos se marca como pequeña.",
+      "axes": {
+        "homology": "Banda de homología: identidad con la proteína más cercana al abrirse la ventana",
+        "length": "Banda de longitud: residuos",
+        "coverage": "Banda de cobertura: cuánto del objetivo cubre el alineamiento con esa proteína, en porcentaje"
+      },
+      "band": "Banda",
+      "small": "pequeña",
+      "graphOnlyTitle": "Conocimiento parcial con y sin las ganancias solo del grafo",
+      "graphOnlyCaption": "Un objetivo de conocimiento parcial es una ganancia solo del grafo cuando ninguno de los términos que ganó es una anotación directa nueva ni un ancestro de una: lo que ganó vino solo del grafo de la ontología. Cada celda se lee entera, sin esos objetivos y con esos objetivos solos, en el umbral declarado.",
+      "targets": "Objetivos",
+      "split": {
+        "with": "celda entera",
+        "without": "sin las ganancias solo del grafo",
+        "graphOnlyGains": "solo las ganancias del grafo"
+      },
+      "notReproduced": "no reproduce la lectura guardada",
+      "provenanceTitle": "Dónde se leyó",
+      "readIn": "Leída en",
+      "configuration": "Configuración de embeddings",
+      "inputStage": "Sus conjuntos se escribieron en",
+      "strata": "Estratos, sha256",
+      "declaration": "Declaración de la escalera",
+      "idsNote": "Los identificadores son del almacén de desarrollo, que no es público; nombran los registros a partir de los cuales se generó el tablero.",
+      "back": "Volver al tablero de la etapa {stage}"
+    }
   }
 }

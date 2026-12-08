@@ -27,7 +27,10 @@ type NavKey =
   | "farmCost"
   | "adminGroup"
   | "apiKeys"
-  | "experimentRuns";
+  | "experimentRuns"
+  | "literatureLadder"
+  | "stageBoards"
+  | "stageReadings";
 
 // Map URL segments to `nav` translation keys. Segments without an entry here
 // are rendered verbatim (typically dynamic ids like /jobs/<uuid>).
@@ -45,7 +48,7 @@ type NavKey =
  * Keep this in step with the routes: a segment belongs here when its
  * directory under app/[locale] has no page.tsx of its own.
  */
-const NON_ROUTE_SEGMENTS = new Set(["score"]);
+const NON_ROUTE_SEGMENTS = new Set(["score", "ladder", "readings"]);
 
 const SEGMENT_TO_NAV_KEY: Record<string, NavKey> = {
   instrument: "instrument",
@@ -70,6 +73,9 @@ const SEGMENT_TO_NAV_KEY: Record<string, NavKey> = {
   admin: "adminGroup",
   "api-keys": "apiKeys",
   "experiment-runs": "experimentRuns",
+  ladder: "literatureLadder",
+  stages: "stageBoards",
+  readings: "stageReadings",
 };
 
 export function Breadcrumbs() {

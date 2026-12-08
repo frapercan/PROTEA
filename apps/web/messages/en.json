@@ -129,7 +129,10 @@
       "adminUsers": "Approve sign-ups, change roles, deactivate accounts",
       "experimentRuns": "The campaign's runs: hypothesis, configuration and findings"
     },
-    "paletteOpenLabel": "Open the command palette"
+    "paletteOpenLabel": "Open the command palette",
+    "literatureLadder": "Literature ladder",
+    "stageBoards": "Stage boards",
+    "stageReadings": "Readings"
   },
   "home": {
     "annotateTitle": "Your sequences",
@@ -1272,7 +1275,8 @@
       "targets": "{count, number} targets",
       "unknownEnds": "releases unknown",
       "unknownTargets": "targets not counted"
-    }
+    },
+    "stageBoards": "What the literature ladder's toy has read is published stage by stage, generated from the development store's verified records: <link>the stage boards</link>. A toy reading decides nothing."
   },
   "receipt": {
     "title": "What this was measured with",
@@ -2950,11 +2954,27 @@
       "oracles": "Where a published implementation exists, its own code was run as an independent reference on every window. GO term frequency and top-hit identity agree with it (largest difference {difference}). Own annotations depart from it in {fewest, number} to {most, number} of about {pairsFewest, number} to {pairsMost, number} protein and term pairs per window, by design: the platform removes a protein's experimental NOT terms and their descendants, where the published code drops only the NOT rows.",
       "reproduced": "A redeploy and a rerun from zero reproduced every one of the {readings, number} readings exactly, at two code revisions (<fromLink>{from}</fromLink> and <toLink>{to}</toLink>).",
       "comparison": "The paired comparison over the nine cells, with its simultaneous intervals, ran end to end: the homology vote against own annotations.",
-      "latest": "Later stages read more rungs on the toy, each marked with its stage in the table above; the last of them, {stage}, read {rungs} at revision <link>{revision}</link>.",
-      "latestRung": "rung {position} ({name})",
-      "running": "Stage {stage}, rungs {first} to {last}, is running on the toy now."
+      "running": "Stage {stage}, rungs {first} to {last}, is running on the toy now.",
+      "stageBoard": {
+        "summary": "Stage {stage} read rungs {first} to {last} on the toy window {window}: {readings, number} readings, {comparisons, number} paired comparisons ({for, number} for, {against, number} against, {underpowered, number} underpowered, {belowEffect, number} below the effect size) and {refusals, number} refusals, shown as refusals.",
+        "ranStage": "Stage {stage} ran at revision <link>{revision}</link>.",
+        "ranFollowUp": "Its follow-up ran at revision <link>{revision}</link>.",
+        "caption": "Weighted Fmax (fmax_w) on the toy window: n-weighted means over its targets and over each setting, with n; the flat mean counts each of the nine cells once and is labelled flat. Toy: decides nothing.",
+        "columns": {
+          "reading": "Reading",
+          "all": "All (n {n, number})",
+          "setting": "{setting} (n {n, number})",
+          "flat": "Flat mean"
+        },
+        "roles": {
+          "ours": "Ours: the nearest neighbour on Ankh base (rung 3)",
+          "calibratedMaximum": "Rung 8: the calibrated maximum (version 1)",
+          "coverageGuarantee": "Rung 8: the calibrated maximum with the coverage guarantee"
+        },
+        "link": "The board of stage {stage}: every reading with its nine cells and strata, the {comparisons} comparisons and the failure review"
+      }
     },
-    "readNote": "Toy numbers decide nothing (ADR-D67, decision 14), so none is quoted here. The toy readings live in the development store, which is not public.",
+    "readNote": "Toy figures decide nothing (ADR-D67, decision 14): they are shown with their n, and nothing is adopted on them. The toy readings live in the development store, which is not public; each stage's board is generated from its verified records.",
     "seedsTitle": "The five seeds",
     "seedsIntro": "Every change is judged against them.",
     "seeds": {
@@ -2966,7 +2986,7 @@
     },
     "nextTitle": "What comes next",
     "next": {
-      "toy": "Finish the toy: stage S6 reads the calibration rungs 7 and 8, built by #1324, rung 7 through the image since #1400, and stage S7 reads rung 9, built by #1383 to #1385. Rung 10's two heads were read separately in S8; S8 then reads them in stack version 2. Rung 11a is not built yet.",
+      "toy": "Next on the toy: stage S8 reads the calibration rungs 7 and 8 in version 2, which adds to version 1's sources the count map, co-annotation (a protein's known terms as evidence for its new ones), the own-annotation ranker of rung 9 and the two supervised heads of rung 10. Stage S7, planned for rung 9, is folded into S8. S8 starts once every item of the next development deploy, planned for Wednesday 9 December, is ready. Then stage S10 reads rung 11a, which is not built yet.",
       "build": "Build rung 11a: the reranker over the sources.",
       "corpus": "Read every rung on the full corpus of 211->227, in the public store.",
       "release": "Then instance 227 and its single held-out test, and the chosen methods served here, on your sequences, documented on PyPI."
@@ -3006,9 +3026,12 @@
       "notBuilt": "not yet",
       "read": "read ({stage})",
       "running": "running ({stage})",
-      "notStarted": "not yet"
+      "notStarted": "not yet",
+      "readWithoutStage": "read"
     },
-    "notes": {},
+    "notes": {
+      "headsReadAlone": "Its two heads were each read separately, before the stage boards; stage S8 reads them in version 2 of rungs 7 and 8."
+    },
     "families": {
       "explainable-units": "explainable units",
       "embedding-reranker": "embeddings and re-ranker",
@@ -3017,10 +3040,10 @@
   },
   "history": {
     "metaTitle": "History",
-    "metaDescription": "The story PROTEA told before the literature ladder, kept as it was published: the argument in four chapters, the sealed board, the live showcase and the annotation-first front page.",
+    "metaDescription": "The story PROTEA told before the literature ladder, kept as it was published: the argument in four chapters, the sealed board, the live showcase, the annotation-first front page, and the results, arms and front-page lines kept as a record.",
     "eyebrow": "History",
     "title": "What PROTEA said before the literature ladder",
-    "lede": "This page keeps the story the site told before the literature ladder, as it was published: the argument in four chapters, the sealed board, the live showcase and the annotation-first front page, in that order.",
+    "lede": "This page keeps the story the site told before the literature ladder, as it was published: the argument in four chapters, the sealed board, the live showcase and the annotation-first front page, in that order, then the results and arms the public store keeps from before the ladder's protocol and the front page's toy lines from before the stage boards.",
     "notice": "This is a record, not a current claim. The figures below were measured on frames the current protocol does not use, several were withdrawn when defects were found, and none is a reading of the literature ladder. The current story is on the <front>front page</front>.",
     "contentsLabel": "On this page",
     "chaptersTitle": "The argument in four chapters",
@@ -3037,6 +3060,220 @@
     "annotationFirstPlans": "What came next",
     "annotationFirstPlansSuperseded": "These plans were superseded on 28 November 2026 by the literature ladder.",
     "backLabel": "Back",
-    "back": "Back to the front page"
+    "back": "Back to the front page",
+    "mark": "History",
+    "markTitle": "Kept as a record from before the literature ladder's protocol: not a reading of the ladder.",
+    "windowNotice": "{count, plural, one {# result on this window was} other {# results on this window were}} computed from 24 to 27 November 2026, before the literature ladder's protocol, and {count, plural, one {is} other {are}} kept as History: a record, not a reading of the ladder. <link>What they are</link>.",
+    "keptResultsTitle": "Results and arms from before the ladder's protocol",
+    "keptResultsBody": "The public store holds {results, number} results on the window {window}, computed from {first} to {last} while the platform was being rebuilt, before the literature ladder's protocol (ADR-D67), and {arms, number} laboratory arms on the Ankh base nearest-neighbour candidates, ingested as embedding configurations. They stay visible as a record. None is a reading of the ladder, and no current claim rests on them.",
+    "keptResultsMarked": "Wherever they are listed (on the evaluation page, on the window's page and among the embedding configurations) they carry the mark History and link here. Results computed on that window later are not marked.",
+    "keptResultsWindow": "The window {window} and its results",
+    "keptResultsArms": "The embedding configurations",
+    "toyLinesTitle": "The front page's toy lines before the stage boards",
+    "toyLinesIntro": "From {from} until the first stage board was published, the front page carried the two lines below. The stage they call S8 was rung 10's two supervised heads, each read separately at revision <link>{revision}</link>. In the plan that followed, S8 is the stage that reads rungs 7 and 8 in version 2, so the ladder's table now says how rung 10 was read instead of naming a stage.",
+    "toyLinesNext": "What came next",
+    "toyLinesLatest": "The last stage read"
+  },
+  "stageBoard": {
+    "indexMetaTitle": "Stage boards of the literature ladder",
+    "indexMetaDescription": "What each stage of the literature ladder read on the toy windows: every reading with its nine cells and n, the comparisons with their verdicts, the refusals, the picks and a summary of the failure review.",
+    "indexTitle": "The stage boards",
+    "indexLede": "Each stage of the toy driver reads some rungs of the literature ladder on a declared sample of the windows. When a stage ends and its gates hold (the strata check passed with no cell missing, the report is generated, the failure review is written), its board is generated from its verified records and published here. A toy reading decides nothing.",
+    "indexEmpty": "No stage board is published yet.",
+    "indexEntry": "{readings, number} readings, {comparisons, number} paired comparisons and {refusals, number} refusals; generated on {date}.",
+    "backToFront": "Back to what is read so far, on the front page",
+    "backLabel": "Back",
+    "allBoards": "All the stage boards",
+    "metaTitle": "Stage {stage} on the toy",
+    "metaDescription": "Stage {stage} of the literature ladder on the toy window {window}: every reading with its nine cells and n, the comparisons with their verdicts, the refusals, the picks and a summary of the failure review.",
+    "eyebrow": "The literature ladder, stage board",
+    "title": "Stage {stage} on the toy window {window}",
+    "decidesNothing": "The toy reads a declared sample of each window: {n, number} targets in the nine cells of {window}. Nothing is adopted on a toy reading (ADR-D67, decision 14), and every figure here comes with its n.",
+    "generated": "Generated on {date} from the stage's verified records only, once its gates held: the strata check passed with no cell missing, the report was generated and each failure review was written. The readings live in the development store, which is not public; the identifiers below are that store's.",
+    "contentsLabel": "On this board",
+    "metricsIntro": "The metrics, as the board's generator defines them.",
+    "sections": {
+      "provenance": "How the stage ran",
+      "readings": "Every reading",
+      "comparisons": "Paired comparisons",
+      "refusals": "Refusals",
+      "picks": "Picks",
+      "review": "Failure review",
+      "sources": "Records",
+      "metrics": "Metrics"
+    },
+    "parts": {
+      "stage": "Stage {stage}",
+      "followUp": "Its follow-up",
+      "firstAttempt": "The follow-up's first attempt",
+      "columns": {
+        "part": "Part",
+        "deploy": "Development deploy",
+        "revision": "Revision",
+        "ran": "Ran",
+        "jobs": "Jobs"
+      },
+      "ran": "{start} to {end}",
+      "byStatus": "{count, number} {status}",
+      "planned": "{jobs, number} planned; {basis}.",
+      "setAside": "A first attempt stopped on job {job}; its {jobs, number} jobs were set aside.",
+      "exitPassed": "Exit check passed: {passed, number} of {total, number} items hold.",
+      "exitNotPassed": "Exit check not passed: {passed, number} of {total, number} items hold."
+    },
+    "readings": {
+      "intro": "{readings, number} readings, by rung. Each opens on its nine cells, its means, its strata margins and its identifiers.",
+      "caption": "Weighted Fmax (fmax_w): n-weighted means over the window and over each setting, with their n. The flat mean counts each of the nine cells once and is labelled flat; it is not the headline.",
+      "rung": "Rung {position}: {name}",
+      "columns": {
+        "reading": "Reading",
+        "readIn": "Read in",
+        "all": "All (n {n, number})",
+        "setting": "{setting} (n {n, number})",
+        "flat": "Flat mean"
+      },
+      "kinds": {
+        "reading": "reading",
+        "subSource": "calibrated sub-source",
+        "maximum": "maximum",
+        "guarantee": "coverage guarantee"
+      }
+    },
+    "verdicts": {
+      "for": "for",
+      "against": "against",
+      "underpowered": "underpowered",
+      "below_effect": "below the effect size"
+    },
+    "comparisons": {
+      "intro": "{read, number} comparisons stand: {for, number} for, {against, number} against, {underpowered, number} underpowered and {belowEffect, number} below the effect size, each under the adoption rule.",
+      "caption": "Each pairs two readings target by target and reads the difference in weighted micro F (f_micro_w) at the declared thresholds, with simultaneous intervals over the nine cells. Open one for its cells, its payload's sha256 and its identifiers.",
+      "stratum": "within {stratum}",
+      "line": "role {role}, rung {rung}, axis {axis}; read in {part} with {resamples, number} resamples",
+      "cellsCaption": "Paired difference in {metric} at the declared thresholds, per cell, with its simultaneous interval and the number of pairs.",
+      "columns": {
+        "cell": "Cell",
+        "delta": "Difference",
+        "interval": "Interval",
+        "pairs": "Pairs",
+        "status": "Status"
+      },
+      "payload": "Payload sha256",
+      "declaredPayload": "Declared payload sha256",
+      "differsIn": "The declared payload differs from the one read in: {fields}.",
+      "revision": "Revision",
+      "ids": "Identifiers",
+      "afterRefusal": "Read again after the refusal of job",
+      "secondary": "Secondary reading, cells by status"
+    },
+    "refusals": {
+      "intro": "{refusals, number} refusals, shown as refusals and never as evidence: what refused each one, and what came of it.",
+      "kinds": {
+        "comparison": "comparison refused",
+        "secondary": "secondary refused",
+        "firstAttempt": "first attempt stopped"
+      },
+      "fields": "Fields that differed and that nothing declared: {fields}.",
+      "readAgain": "Read again in {part}, job {job}.",
+      "standsAsRead": "The earlier read stands (job {job}, {resamples, number} resamples): a comparison is read once.",
+      "setAside": "Its {jobs, number} jobs were set aside and {part} was run again."
+    },
+    "picks": {
+      "intro": "Each pick chooses among declared candidates by weighted micro F (f_micro_w) out of fold on the three fitting windows, never on the toy; the toy's weighted Fmax is shown beside it and decides nothing.",
+      "picked": "Picked {picked} against the reference {reference}, in {part}.",
+      "rule": "Rule: {rule}.",
+      "confirmation": "Confirmed on the toy by the comparison {comparison} ({resamples, number} resamples):",
+      "notConfirmed": "No confirmation: {why}.",
+      "caption": "Fitting image: the flat mean of f_micro_w over the nine cells on the fitting windows, labelled flat. Toy: weighted Fmax (fmax_w), n-weighted over the window's {n, number} targets and over each setting.",
+      "columns": {
+        "candidate": "Candidate",
+        "cellsGaining": "Cells gaining",
+        "smallestGain": "Smallest gain",
+        "fittingFlat": "Fitting image, flat mean",
+        "toyAll": "Toy, all (n {n, number})"
+      },
+      "isPicked": "picked",
+      "isOut": "out",
+      "isReference": "reference"
+    },
+    "review": {
+      "intro": "A summary of the stage's failure reviews: the findings, the worked proteins with their cause, and the levers ranked by expected gain. Each review is named by the sha256 of its full text.",
+      "digest": "Full review, sha256",
+      "findings": "Findings",
+      "worked": "Worked proteins",
+      "levers": "Levers",
+      "matches": "{matches, number} matching targets",
+      "columns": {
+        "protein": "Protein",
+        "cell": "Cell",
+        "criterion": "Why it was chosen",
+        "cause": "Cause"
+      }
+    },
+    "sources": {
+      "intro": "The records the board was generated from, each by its sha256.",
+      "columns": {
+        "record": "Record",
+        "role": "What it holds",
+        "sha256": "sha256"
+      },
+      "windows": "Read on the toy window {window} (development identifier {windowId}); the picks read the fitting windows {fitting}."
+    },
+    "ids": {
+      "job": "job",
+      "evaluationResult": "evaluation result",
+      "baseline": "baseline",
+      "operatingPoint": "operating point",
+      "declaredThreshold": "declared threshold"
+    },
+    "cells": {
+      "setting": "Setting",
+      "cell": "Cell",
+      "n": "n {n, number}"
+    },
+    "reading": {
+      "metaTitle": "{reading}, stage {stage}",
+      "metaDescription": "The reading {reading} of stage {stage} on the toy window {window}: its nine cells with n, its means, its strata margins and its identifiers.",
+      "eyebrow": "Stage {stage} on the toy window {window}",
+      "cellsTitle": "The nine cells",
+      "cellsCaption": "Weighted Fmax (fmax_w) at the best threshold of the grid, read on the window itself: an oracle, reported and never deciding. Weighted F (f_w), weighted micro F (f_micro_w) and weighted coverage (cov_w) at the declared threshold, fitted on the fitting windows. n targets, n_w of them with information-accretion weight.",
+      "oracleThreshold": "Oracle threshold",
+      "declaredThreshold": "Declared threshold",
+      "edge": {
+        "top": "at the grid's top",
+        "bottom": "at the grid's bottom"
+      },
+      "declaredAtEdge": "at the grid's edge",
+      "meansTitle": "Means",
+      "meansCaption": "n-weighted over the window and over each setting, with their n; the flat mean counts each cell once and is labelled flat.",
+      "metric": "Metric",
+      "fittingTitle": "On the fitting windows",
+      "fittingCaption": "{of}, per cell, on the fitting windows {windows}; flat mean {flat}.",
+      "marginsTitle": "Strata margins",
+      "marginsCaption": "Per cell and band: n, weighted F (f_w) and weighted micro F (f_micro_w) at the declared threshold. A band with fewer than {small, number} targets is flagged small.",
+      "axes": {
+        "homology": "Homology band: identity to the closest protein when the window opened",
+        "length": "Length band: residues",
+        "coverage": "Coverage band: how much of the target the alignment with that protein covers, in percent"
+      },
+      "band": "Band",
+      "small": "small",
+      "graphOnlyTitle": "Partial knowledge with and without the graph-only gains",
+      "graphOnlyCaption": "A partial-knowledge target is a graph-only gain when none of the terms it gained is a new direct annotation or an ancestor of one: what it gained came from the ontology's graph alone. Each cell is read whole, without those targets, and those targets alone, at the declared threshold.",
+      "targets": "Targets",
+      "split": {
+        "with": "whole cell",
+        "without": "without the graph-only gains",
+        "graphOnlyGains": "the graph-only gains alone"
+      },
+      "notReproduced": "does not reproduce the stored reading",
+      "provenanceTitle": "Where it was read",
+      "readIn": "Read in",
+      "configuration": "Embedding configuration",
+      "inputStage": "Its sets were written in",
+      "strata": "Strata, sha256",
+      "declaration": "Ladder declaration",
+      "idsNote": "The identifiers are the development store's, which is not public; they name the records the board was generated from.",
+      "back": "Back to the board of stage {stage}"
+    }
   }
 }
