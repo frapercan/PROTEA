@@ -178,7 +178,12 @@ Consequences
   every block size and worker count, and a fused configuration of one component of
   weight one returns that component's own exact path's rows exactly (the words, the
   theme mass). A dense component alone returns the dense path's rows within its float32
-  arithmetic, since the dense path adds 1e-9 to each norm, unified or aspect by aspect.
+  arithmetic, since the dense path adds 1e-9 to each norm, unified or aspect by aspect:
+  ranked by float32 distances, two donors nearer each other than that arithmetic's error
+  can be listed in another order than the fused path's float64 distances list them. Every
+  path reads a donor's annotations in one order, by term, evidence code and qualifier, so
+  a vote shows the same row of its donor's term on the fused path as on the component's
+  own.
 - A zero row in one component adds 0 for that query, and its other components rank the
   donors.
 - Memory on the batch worker is the sum of the components' pools, kept in the process
