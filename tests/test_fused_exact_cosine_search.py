@@ -526,6 +526,87 @@ def test_the_rows_are_the_public_predict_from_neighbours_on_the_fused_lists(
     assert _without_set(rows) == _without_set(expected)
 
 
+def _several_rows(scene: _Fixture) -> int:
+    """The term of ``SEVERAL_ROWS``, its rows stored one by one in the order given; its id."""
+    term = GOTerm(
+        go_id="GO:0004211", aspect="P", ontology_snapshot_id=scene.photo.ontology_snapshot_id
+    )
+    scene.pg.add(term)
+    scene.pg.flush()
+    for accession, rows in SEVERAL_ROWS.items():
+        for code, qualifier in rows:
+            scene.pg.add(
+                ProteinGOAnnotation(
+                    annotation_set_id=scene.photo.annotation_set_id,
+                    protein_accession=accession,
+                    go_term_id=term.id,
+                    evidence_code=code,
+                    qualifier=qualifier,
+                )
+            )
+            scene.pg.flush()
+    return int(term.id)
+
+
+def _every_path(scene: _Fixture, **options: Any) -> dict[str, tuple[list[dict[str, Any]], Lists]]:
+    """The rows and lists of each component's own path, and of the fused path on it alone."""
+    found = {
+        fused.DENSE: _run(scene.pg, scene.batches(scene.dense, **options), None),
+        fused.WORDS: _run(
+            scene.pg, scene.batches(scene.words, **options), words_path.run_residue_words_path
+        ),
+        fused.STORED_SPARSE: _run(
+            scene.pg, scene.batches(scene.mass, **options), stored_path.run_stored_sparse_path
+        ),
+    }
+    for kind in (fused.DENSE, fused.WORDS, fused.STORED_SPARSE):
+        alone = scene.fused({kind: 1.0})
+        found[f"fused {kind}"] = _run(
+            scene.pg, scene.batches(alone, **options), fused_path.run_fused_path
+        )
+    return found
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("separated", [False, True], ids=["unified", "aspect-separated"])
+def test_every_path_shows_the_first_of_a_donors_rows_of_a_term_by_code_then_qualifier(
+    scene: _Fixture, separated: bool
+) -> None:
+    """A vote shows its nearest donor's first row of the term, and every path reads a donor's
+    rows in one order: by term, evidence code and qualifier, whatever order they were stored in."""
+    term = _several_rows(scene)
+    found = _every_path(scene, aspect_separated_knn=separated)
+
+    for name, (rows, _lists) in found.items():
+        shown = {
+            (row["evidence_code"], row["qualifier"]) for row in rows if row["go_term_id"] == term
+        }
+        assert shown == {FIRST_ROW}, name
+    for kind in (fused.WORDS, fused.STORED_SPARSE):
+        assert _without_set(found[f"fused {kind}"][0]) == _without_set(found[kind][0]), kind
+    _same_rows(_without_set(found[f"fused {fused.DENSE}"][0]), _without_set(found[fused.DENSE][0]))
+
+
+@pytest.mark.integration
+def test_donors_at_one_distance_are_listed_by_accession_on_every_path(scene: _Fixture) -> None:
+    """The twins are at one distance from every other query on every component: each path lists
+    them by accession, the pool's order, and the fused path as each component's own path does."""
+    found = _every_path(scene)
+    weights = {fused.DENSE: 0.5, fused.WORDS: 0.3, fused.STORED_SPARSE: 0.2}
+    found["fused, all three"] = _run(
+        scene.pg, scene.batches(scene.fused(weights)), fused_path.run_fused_path
+    )
+
+    for name, (_rows, lists) in found.items():
+        both = [hits for hits in lists.values() if set(TWINS) <= {a for a, _ in hits}]
+        assert both, name
+        for hits in both:
+            order = [a for a, _ in hits]
+            first = order.index(TWINS[0])
+            assert order[first + 1] == TWINS[1], (name, order)
+            assert hits[first][1] == hits[first + 1][1], (name, hits)
+
+
 @pytest.mark.integration
 def test_each_batch_counts_each_components_queries_with_a_zero_vector(scene: _Fixture) -> None:
     weights = {fused.DENSE: 0.5, fused.WORDS: 0.3, fused.STORED_SPARSE: 0.2}
@@ -710,84 +791,3 @@ def test_a_declaration_the_store_lacks_or_that_was_changed_is_refused(scene: _Fi
     digest = scene.pg.get(EmbeddingConfig, config).model_name.partition("/")[2]
     scene.store.put(fused.declaration_key(digest), b"{}\n")
     _refused(scene, config, "does not hash to its name")
-
-
-def _several_rows(scene: _Fixture) -> int:
-    """The term of ``SEVERAL_ROWS``, its rows stored one by one in the order given; its id."""
-    term = GOTerm(
-        go_id="GO:0004211", aspect="P", ontology_snapshot_id=scene.photo.ontology_snapshot_id
-    )
-    scene.pg.add(term)
-    scene.pg.flush()
-    for accession, rows in SEVERAL_ROWS.items():
-        for code, qualifier in rows:
-            scene.pg.add(
-                ProteinGOAnnotation(
-                    annotation_set_id=scene.photo.annotation_set_id,
-                    protein_accession=accession,
-                    go_term_id=term.id,
-                    evidence_code=code,
-                    qualifier=qualifier,
-                )
-            )
-            scene.pg.flush()
-    return int(term.id)
-
-
-def _every_path(scene: _Fixture, **options: Any) -> dict[str, tuple[list[dict[str, Any]], Lists]]:
-    """The rows and lists of each component's own path, and of the fused path on it alone."""
-    found = {
-        fused.DENSE: _run(scene.pg, scene.batches(scene.dense, **options), None),
-        fused.WORDS: _run(
-            scene.pg, scene.batches(scene.words, **options), words_path.run_residue_words_path
-        ),
-        fused.STORED_SPARSE: _run(
-            scene.pg, scene.batches(scene.mass, **options), stored_path.run_stored_sparse_path
-        ),
-    }
-    for kind in (fused.DENSE, fused.WORDS, fused.STORED_SPARSE):
-        alone = scene.fused({kind: 1.0})
-        found[f"fused {kind}"] = _run(
-            scene.pg, scene.batches(alone, **options), fused_path.run_fused_path
-        )
-    return found
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("separated", [False, True], ids=["unified", "aspect-separated"])
-def test_every_path_shows_the_first_of_a_donors_rows_of_a_term_by_code_then_qualifier(
-    scene: _Fixture, separated: bool
-) -> None:
-    """A vote shows its nearest donor's first row of the term, and every path reads a donor's
-    rows in one order: by term, evidence code and qualifier, whatever order they were stored in."""
-    term = _several_rows(scene)
-    found = _every_path(scene, aspect_separated_knn=separated)
-
-    for name, (rows, _lists) in found.items():
-        shown = {
-            (row["evidence_code"], row["qualifier"]) for row in rows if row["go_term_id"] == term
-        }
-        assert shown == {FIRST_ROW}, name
-    for kind in (fused.WORDS, fused.STORED_SPARSE):
-        assert _without_set(found[f"fused {kind}"][0]) == _without_set(found[kind][0]), kind
-    _same_rows(_without_set(found[f"fused {fused.DENSE}"][0]), _without_set(found[fused.DENSE][0]))
-
-
-@pytest.mark.integration
-def test_donors_at_one_distance_are_listed_by_accession_on_every_path(scene: _Fixture) -> None:
-    """The twins are at one distance from every other query on every component: each path lists
-    them by accession, the pool's order, and the fused path as each component's own path does."""
-    found = _every_path(scene)
-    weights = {fused.DENSE: 0.5, fused.WORDS: 0.3, fused.STORED_SPARSE: 0.2}
-    found["fused, all three"] = _run(
-        scene.pg, scene.batches(scene.fused(weights)), fused_path.run_fused_path
-    )
-
-    for name, (_rows, lists) in found.items():
-        both = [hits for hits in lists.values() if set(TWINS) <= {a for a, _ in hits}]
-        assert both, name
-        for hits in both:
-            order = [a for a, _ in hits]
-            first = order.index(TWINS[0])
-            assert order[first + 1] == TWINS[1], (name, order)
-            assert hits[first][1] == hits[first + 1][1], (name, hits)
