@@ -16,24 +16,58 @@ class TestCoordinates:
     def test_an_unset_axis_is_not_a_filter(self):
         # Omitting an axis means "do not pin it", not "pin it to empty".
         at = _Coordinates(
-            setting="NK", category="NK", aspect=None, length=None, homology="<=30", coverage=None
+            setting="NK",
+            category="NK",
+            aspect=None,
+            length=None,
+            homology="<=30",
+            coverage=None,
+            gain_origin=None,
         )
         assert at.where() == {"category": "NK", "homology": "<=30"}
 
     def test_nothing_pinned_filters_nothing(self):
         at = _Coordinates(
-            setting="NK", category=None, aspect=None, length=None, homology=None, coverage=None
+            setting="NK",
+            category=None,
+            aspect=None,
+            length=None,
+            homology=None,
+            coverage=None,
+            gain_origin=None,
         )
         assert at.where() == {}
 
     def test_the_coverage_band_can_be_pinned(self):
         at = _Coordinates(
-            setting="NK", category=None, aspect="F", length=None, homology=None, coverage=">80"
+            setting="NK",
+            category=None,
+            aspect="F",
+            length=None,
+            homology=None,
+            coverage=">80",
+            gain_origin=None,
         )
         assert at.where() == {"aspect": "F", "coverage": ">80"}
         # An arm stratified without the coverage axis has no such cell.
         assert not _matches({"aspect": "F", "homology": "<=30"}, at.where())
         assert _matches({"aspect": "F", "homology": "<=30", "coverage": ">80"}, at.where())
+
+    def test_the_gain_origin_can_be_pinned(self):
+        at = _Coordinates(
+            setting="PK",
+            category=None,
+            aspect="P",
+            length=None,
+            homology=None,
+            coverage=None,
+            gain_origin="graph_only",
+        )
+        assert at.where() == {"aspect": "P", "gain_origin": "graph_only"}
+        # An arm stratified without the gain origin has no such cell.
+        assert not _matches({"aspect": "P", "homology": "<=30"}, at.where())
+        assert _matches({"aspect": "P", "gain_origin": "graph_only"}, at.where())
+        assert not _matches({"aspect": "P", "gain_origin": "new_annotation"}, at.where())
 
 
 class TestMatches:

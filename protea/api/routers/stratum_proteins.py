@@ -183,7 +183,7 @@ class _Placed:
 
     ``no_donor`` is in this list but is NOT one of those reasons, and that is
     the distinction the first version got wrong. It counts rows whose donors
-    were never aligned: they still place on the five window axes and read
+    were never aligned: they still place on the window axes and read
     ``none`` on the three retrieval ones, so the number is a fact about the panel
     and not a gap in it. The response keeps it outside ``unplaced`` so a reader
     cannot add it to the others and get the shortfall.

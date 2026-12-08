@@ -77,7 +77,8 @@ def test_it_follows_the_head_it_was_written_on() -> None:
         for path in VERSIONS.glob("*.py")
         if re.search(r'down_revision[^=]*=\s*"505c5f2ea47b"', path.read_text())
     ]
-    assert later == []
+    # One revision follows it, the one that keeps each window's graph-only aspects.
+    assert later == ["1fead388ab15_a_window_keeps_its_targets_graph_only_aspects.py"]
 
 
 def test_it_installs_the_models_checks() -> None:

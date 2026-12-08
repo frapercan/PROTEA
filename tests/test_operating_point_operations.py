@@ -324,6 +324,70 @@ class TestTheStrata:
         assert "oracle_distance_from_half" not in reading
         assert set(reading) < set(STRATUM_METRICS)
 
+    def test_the_gain_origin_splits_a_partial_knowledge_cell_and_no_other(self) -> None:
+        """A0 gained in P only what the ontology made; A1 did in F, A2 in none.
+
+        In the PK:BPO cell A0 is graph-only and the other two are a new annotation; in
+        NK:BPO all three sit in the band of every target that is not partial knowledge.
+        """
+        from protea.core.operating_point import DeclaredThreshold
+        from protea.core.operations.read_operating_point import strata_rows
+        from protea.core.window_placement import TargetPlacement
+
+        unweighted = _panel(
+            [[2, 2, 1], [1, 1, 0], [3, 1, 1]], [[4, 3, 1], [3, 2, 0], [3, 2, 1]], [3, 2, 4], "A"
+        )
+        weighted = _panel(
+            [[4, 4, 2], [1, 1, 0], [3, 1, 1]], [[8, 6, 2], [3, 2, 0], [3, 2, 1]], [6, 2, 4], "A"
+        )
+        grid = SimpleNamespace(
+            tau_grid=TAUS,
+            tau_index=lambda tau: int(np.flatnonzero(np.isclose(TAUS, tau))[0]),
+        )
+        cells = {
+            "weighted": {"NK:BPO": weighted, "PK:BPO": weighted},
+            "unweighted": {"NK:BPO": unweighted, "PK:BPO": unweighted},
+        }
+        read = SimpleNamespace(cells=lambda variant: cells[variant], tau_grid=lambda: grid)
+        declared = DeclaredThreshold(
+            "w",
+            "operating_threshold",
+            TH_STEP,
+            {"NK:BPO": TAUS[1], "PK:BPO": TAUS[1]},
+            {"NK:BPO": False, "PK:BPO": False},
+        )
+        placement = {f"A{i}": TargetPlacement(300, 95.0, 100.0) for i in range(3)}
+        graph_only = {"A0": frozenset("P"), "A1": frozenset("F"), "A2": frozenset()}
+        p = SimpleNamespace(axes=["category", "aspect", "gain_origin"], min_population=2)
+        rows = list(strata_rows(read, declared, placement, p, graph_only))
+        assert [(r["cell"], r["gain_origin"], r["n"], r["small"]) for r in rows] == [
+            ("NK:BPO", "not_partial_knowledge", 3, False),
+            ("PK:BPO", "graph_only", 1, True),
+            ("PK:BPO", "new_annotation", 2, False),
+        ]
+        alone = cell_reading(weighted.take(np.array([0])), unweighted.take(np.array([0])), 1, TAUS)
+        assert {key: rows[1][key] for key in alone} == alone
+        assert "homology" not in rows[0] and "length" not in rows[0]
+        with pytest.raises(reads.OperatingPointRefused, match="no graph-only aspect was read"):
+            list(strata_rows(read, declared, placement, p))
+
+    def test_the_gain_origin_is_an_axis_a_reading_asks_for(self) -> None:
+        from protea.core.operations.read_operating_point import (
+            AXES,
+            DEFAULT_AXES,
+            STRATUM_AXES,
+            ReadOperatingPointPayload,
+        )
+
+        assert "gain_origin" in AXES and "gain_origin" in STRATUM_AXES
+        assert "gain_origin" not in DEFAULT_AXES
+        payload = ReadOperatingPointPayload(
+            evaluation_result_id=str(uuid.uuid4()),
+            declared_threshold_id=str(uuid.uuid4()),
+            axes=["category", "aspect", "gain_origin"],
+        )
+        assert payload.axes[-1] == "gain_origin"
+
     def test_a_scored_protein_the_placement_does_not_hold_is_refused(self) -> None:
         from protea.core.operating_point import DeclaredThreshold
         from protea.core.operations.read_operating_point import strata_rows

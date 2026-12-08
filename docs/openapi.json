@@ -13006,6 +13006,24 @@
               "description": "Stratum coordinate on the coverage axis.",
               "title": "Coverage"
             }
+          },
+          {
+            "description": "Stratum coordinate on the gain origin axis: graph_only, new_annotation or not_partial_knowledge. Only a run that crossed it has cells there.",
+            "in": "query",
+            "name": "gain_origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Stratum coordinate on the gain origin axis: graph_only, new_annotation or not_partial_knowledge. Only a run that crossed it has cells there.",
+              "title": "Gain Origin"
+            }
           }
         ],
         "responses": {

@@ -5,7 +5,8 @@ one window could place a protein in different bands, and an arm that retrieved
 nothing had no band at all. Now the stratification, the paired comparison restricted
 to a stratum and the two stratum routes read the window's placement
 (:mod:`protea.core.window_placement`), and only the three retrieval axes read an
-arm's neighbours.
+arm's neighbours. The gain origin is read from beside the placement, per panel: the
+graph-only aspects each target's window keeps.
 """
 
 from __future__ import annotations
@@ -17,14 +18,17 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from protea.core.operations import _paired_panels_stratum as paired_stratum
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 from protea.core.operations._paired_panels_stratum import _place, stratum_population
 from protea.core.operations.stratify_evaluation import StratifyEvaluationPayload, _window_of
 from protea.core.strata import Neighbourhood
 from protea.core.window_placement import (
     DamagedPlacementError,
+    GraphOnlyAspectsNotKeptError,
     TargetPlacement,
     WindowNotPlacedError,
+    kept_graph_only_aspects,
     placement_of_window,
 )
 from protea.infrastructure.orm.base import Base
@@ -61,6 +65,94 @@ class TestThePairedRestriction:
         with pytest.raises(PanelComparabilityError, match="names no window"):
             stratum_population(
                 None, {"homology": ">90"}, {"prediction_set_id": "p"}, lambda *a, **k: None
+            )
+
+
+class TestThePairedRestrictionToAGainOrigin:
+    """The gain origin varies with the panel's category and aspect, so it is matched per panel."""
+
+    #: A graph-only in P, B in F and C, C in none, D not a partial-knowledge target at all.
+    GRAPH_ONLY = {"A": frozenset("P"), "B": frozenset("FC"), "C": frozenset(), "D": frozenset()}
+    PLACEMENT = {"A": _NEAR, "B": _FAR, "C": _NEAR, "D": _NONE}
+    PANELS = ("NK:BPO", "LK:MFO", "PK:MFO", "PK:BPO", "PK:CCO")
+
+    @pytest.fixture()
+    def events(self, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+        monkeypatch.setattr(paired_stratum, "placement_of_window", lambda _s, _w: self.PLACEMENT)
+        monkeypatch.setattr(
+            paired_stratum, "kept_graph_only_aspects", lambda _s, _w: self.GRAPH_ONLY
+        )
+        return []
+
+    def _members(self, events: list[dict[str, Any]], restrict: dict[str, str]) -> dict:
+        baseline = {"evaluation_set_id": "w", "prediction_set_id": "p"}
+        return stratum_population(
+            None, restrict, baseline, lambda *a, **_k: events.append(a[2]), self.PANELS
+        )
+
+    def test_the_placement_alone_leaves_the_axis_to_each_panel(self) -> None:
+        keep, unplaceable = _place(
+            self.PLACEMENT, {}, {"gain_origin": "graph_only"}, needs_donor=False
+        )
+        assert (keep, unplaceable) == (set(self.PLACEMENT), 0)
+
+    def test_graph_only_keeps_the_targets_each_partial_knowledge_panel_names(
+        self, events: list[dict[str, Any]]
+    ) -> None:
+        members = self._members(events, {"gain_origin": "graph_only"})
+        assert members == {
+            "NK:BPO": frozenset(),
+            "LK:MFO": frozenset(),
+            "PK:MFO": frozenset({"B"}),
+            "PK:BPO": frozenset({"A"}),
+            "PK:CCO": frozenset({"B"}),
+        }
+        assert events[0]["n_in_stratum_by_panel"] == {
+            panel: len(found) for panel, found in members.items()
+        }
+
+    def test_a_new_annotation_is_the_rest_of_each_partial_knowledge_panel(
+        self, events: list[dict[str, Any]]
+    ) -> None:
+        """The panel's own arrays hold its partial-knowledge targets only, so D drops there."""
+        members = self._members(events, {"gain_origin": "new_annotation"})
+        assert members["PK:BPO"] == frozenset({"B", "C", "D"})
+        assert members["PK:MFO"] == members["PK:CCO"] == frozenset({"A", "C", "D"})
+        assert members["NK:BPO"] == members["LK:MFO"] == frozenset()
+
+    def test_the_other_categories_sit_in_a_band_of_their_own(
+        self, events: list[dict[str, Any]]
+    ) -> None:
+        members = self._members(events, {"gain_origin": "not_partial_knowledge"})
+        assert members["NK:BPO"] == members["LK:MFO"] == frozenset(self.PLACEMENT)
+        assert members["PK:BPO"] == members["PK:MFO"] == members["PK:CCO"] == frozenset()
+
+    def test_it_crosses_the_placements_axes(self, events: list[dict[str, Any]]) -> None:
+        members = self._members(events, {"gain_origin": "graph_only", "homology": ">90"})
+        assert members["PK:BPO"] == frozenset({"A"})
+        assert members["PK:MFO"] == members["PK:CCO"] == frozenset()
+
+    def test_without_the_axis_every_panel_holds_the_same_members(
+        self, events: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unread(_s: Any, _w: Any) -> dict[str, frozenset[str]]:
+            raise AssertionError("a restriction without a gain origin reads no graph-only aspect")
+
+        monkeypatch.setattr(paired_stratum, "kept_graph_only_aspects", unread)
+        members = self._members(events, {"homology": ">90"})
+        assert set(members.values()) == {frozenset({"A", "C"})}
+
+    def test_a_restriction_every_panel_leaves_empty_is_refused(
+        self, events: list[dict[str, Any]]
+    ) -> None:
+        baseline = {"evaluation_set_id": "w", "prediction_set_id": "p"}
+        with pytest.raises(PanelComparabilityError, match="no protein sits in stratum"):
+            stratum_population(
+                None,
+                {"gain_origin": "graph_only"},
+                baseline,
+                lambda *a, **_k: None,
+                ("NK:BPO", "LK:CCO"),
             )
 
 
@@ -253,6 +345,70 @@ class TestTheReaderAgainstPostgres:
         with Session(pg, future=True) as session:
             with pytest.raises(WindowNotPlacedError, match="place_window_targets"):
                 placement_of_window(session, str(uuid.uuid4()))
+            with pytest.raises(WindowNotPlacedError, match="has no placement"):
+                kept_graph_only_aspects(session, str(uuid.uuid4()))
+
+    def _keep(self, engine: Any, window: uuid.UUID, aspects: dict[str, str | None]) -> None:
+        with Session(engine, future=True) as session:
+            for accession, value in aspects.items():
+                session.execute(
+                    text(
+                        "UPDATE window_placement_target t SET graph_only_aspects = :v "
+                        "FROM window_placement p WHERE t.placement_id = p.id "
+                        "AND p.evaluation_set_id = :w AND t.accession = :a"
+                    ),
+                    {"v": value, "w": window, "a": accession},
+                )
+            session.commit()
+
+    def test_it_reads_one_windows_graph_only_aspects_by_accession(self, pg: Any) -> None:
+        window, other = uuid.uuid4(), uuid.uuid4()
+        self._store(pg, window, [("A", 300, "hit", 95.0, 0.8), ("B", 900, None, None, None)])
+        self._store(pg, other, [("A", 300, "hit", 12.0, 0.5)])
+        self._keep(pg, window, {"A": "PC", "B": ""})
+        self._keep(pg, other, {"A": "F"})
+        with Session(pg, future=True) as session:
+            assert kept_graph_only_aspects(session, str(window)) == {
+                "A": frozenset({"P", "C"}),
+                "B": frozenset(),
+            }
+
+    def test_a_placement_that_keeps_none_is_refused_with_what_to_run(self, pg: Any) -> None:
+        """Written before the column: a subclass of the unplaced window's error."""
+        window = uuid.uuid4()
+        self._store(pg, window, [("A", 300, "hit", 95.0, 0.8), ("B", 900, None, None, None)])
+        self._keep(pg, window, {"A": "P"})
+        with Session(pg, future=True) as session:
+            with pytest.raises(GraphOnlyAspectsNotKeptError, match="1 of its 2 targets") as err:
+                kept_graph_only_aspects(session, str(window))
+        assert "run place_window_targets on it again" in str(err.value)
+        assert isinstance(err.value, WindowNotPlacedError)
+
+    def test_the_database_holds_the_aspects_in_their_order_or_nothing(self, pg: Any) -> None:
+        from sqlalchemy.exc import IntegrityError
+
+        window = uuid.uuid4()
+        self._store(pg, window, [("A", 300, "hit", 95.0, 0.8)])
+        for value in ("PFC", "", None):
+            self._keep(pg, window, {"A": value})
+        for value in ("CP", "X", "PP"):
+            with pytest.raises(IntegrityError, match="graph_only_aspects"):
+                self._keep(pg, window, {"A": value})
+
+
+class _Profile:
+    def __init__(self, profile: str | None) -> None:
+        self.profile = profile
+
+    def execute(self, *_a: Any, **_k: Any) -> _OneValue:
+        return _OneValue(self.profile)
+
+
+def test_a_window_of_another_truth_profile_is_told_why_it_keeps_none() -> None:
+    from protea.core.window_placement import _why_not_kept
+
+    assert "'as_closed' profile" in _why_not_kept(_Profile("as_closed"), "w")
+    assert "run place_window_targets on it again" in _why_not_kept(_Profile("own_graph"), "w")
 
 
 def test_the_recorded_membership_names_both_sources() -> None:

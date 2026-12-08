@@ -74,8 +74,9 @@ carry is refused.
      - The weights whose artifact declares the per-cell thresholds.
    * - ``axes``
      - ``category`` and ``aspect`` (the cell, always), and ``homology`` and ``length``
-       for the strata by default; ``coverage`` when asked. A strata axis needs the
-       window's placement.
+       for the strata by default; ``coverage`` and ``gain_origin`` when asked. A strata
+       axis needs the window's placement, and ``gain_origin`` the graph-only aspects
+       ``place_window_targets`` keeps beside it.
    * - ``min_population``
      - Strata below this many proteins are flagged (30 by default).
    * - ``ladder_declaration``
@@ -91,7 +92,7 @@ import contextlib
 import hashlib
 import io
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import numpy as np
@@ -120,21 +121,32 @@ from protea.core.operations._operating_point_reads import (
     read_result,
 )
 from protea.core.operations._paired_panels_bootstrap import PanelArrays
-from protea.core.strata import coverage_band_for, homology_band_for, length_band_for
+from protea.core.strata import (
+    coverage_band_for,
+    gain_origin_in_cell,
+    homology_band_for,
+    length_band_for,
+)
 from protea.core.t0_category import disagreement_table, disagreements, t0_categories
 from protea.core.utils import contract_payload, job_id_from_payload
-from protea.core.window_placement import WindowNotPlacedError, placement_of_window
+from protea.core.window_placement import (
+    WindowNotPlacedError,
+    kept_graph_only_aspects,
+    placement_of_window,
+)
 from protea.infrastructure.orm.models.annotation.evaluation_operating_point import (
     EvaluationOperatingPoint,
 )
 from protea.infrastructure.orm.models.job import Job
 
 #: The axes a reading can cross. The cell is category by aspect, always; the stratum
-#: axes are the window's placement of each target. A reading crosses the first four
-#: unless it asks otherwise (:data:`DEFAULT_AXES`): the coverage band joined later, and a
+#: axes are the window's placement of each target, and its gain origin in the cell
+#: (:class:`protea.core.strata.GainOrigin`), read from the graph-only aspects kept
+#: beside the placement. A reading crosses the first four unless it asks otherwise
+#: (:data:`DEFAULT_AXES`): the coverage band and the gain origin joined later, and a
 #: default that grew would change what an earlier payload reads.
-AXES: tuple[str, ...] = ("category", "aspect", "homology", "length", "coverage")
-STRATUM_AXES: tuple[str, ...] = ("homology", "length", "coverage")
+AXES: tuple[str, ...] = ("category", "aspect", "homology", "length", "coverage", "gain_origin")
+STRATUM_AXES: tuple[str, ...] = ("homology", "length", "coverage", "gain_origin")
 DEFAULT_AXES: tuple[str, ...] = ("category", "aspect", "homology", "length")
 
 #: What a stratum row carries of its cell's reading: every number
@@ -272,7 +284,14 @@ def _stratum_rows(
     return {bands: np.array(found, dtype=np.int64) for bands, found in rows.items()}
 
 
-def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[str, ...]:
+def _bands(
+    placement: dict[str, Any], accession: str, axes: list[str], gain_origin: str | None = None
+) -> tuple[str, ...]:
+    """The target's bands on ``axes``, in :data:`STRATUM_AXES`' order.
+
+    ``gain_origin`` is the target's band in the cell being read, given by the caller,
+    which knows the cell; ``None`` when the reading does not cross that axis.
+    """
     if not axes:
         return ()
     where = placement.get(accession)
@@ -285,12 +304,26 @@ def _bands(placement: dict[str, Any], accession: str, axes: list[str]) -> tuple[
         "homology": homology_band_for(where.identity).value,
         "length": length_band_for(where.residues).value,
         "coverage": coverage_band_for(where.coverage).value,
+        "gain_origin": gain_origin,
     }
     return tuple(bands[axis] for axis in STRATUM_AXES if axis in axes)
 
 
+def _gain_origin(
+    cell: str, graph_only: Mapping[str, frozenset[str]] | None, accession: str
+) -> str | None:
+    """The target's gain origin band in ``cell``, or None when the reading does not cross it."""
+    if graph_only is None:
+        return None
+    return gain_origin_in_cell(cell, graph_only.get(accession)).value
+
+
 def strata_rows(
-    read: ResultRead, declared: DeclaredThreshold, placement: dict[str, Any], p: Any
+    read: ResultRead,
+    declared: DeclaredThreshold,
+    placement: dict[str, Any],
+    p: Any,
+    graph_only: Mapping[str, frozenset[str]] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Each cell's strata at its declared threshold, one row per nonempty stratum.
 
@@ -298,9 +331,13 @@ def strata_rows(
     with the cell's ``at_grid_edge``), read on the stratum's proteins, and
     whether the stratum is under ``min_population``. A cell's strata are its
     unweighted proteins' bands; each weighting's rows are sorted into them in
-    one pass (:func:`_stratum_rows`), in the order the rows hold.
+    one pass (:func:`_stratum_rows`), in the order the rows hold. ``graph_only``
+    holds each target's graph-only aspects (:func:`_graph_only`) when the reading
+    crosses the gain origin, which is read per cell.
     """
     axes = [axis for axis in STRATUM_AXES if axis in p.axes]
+    if "gain_origin" in axes and graph_only is None:
+        raise OperatingPointRefused("the gain origin is crossed and no graph-only aspect was read")
     weighted, unweighted = read.cells("weighted"), read.cells("unweighted")
     meta = read.tau_grid()
     no_rows = np.array([], dtype=np.int64)
@@ -309,7 +346,7 @@ def strata_rows(
             continue
         index = meta.tau_index(declared.tau(cell))
         stratum_of = {
-            accession: _bands(placement, accession, axes)
+            accession: _bands(placement, accession, axes, _gain_origin(cell, graph_only, accession))
             for accession in unweighted[cell].accessions
         }
         unweighted_rows = _stratum_rows(unweighted[cell], stratum_of)
@@ -382,6 +419,16 @@ def _placement(session: Session, read: ResultRead, p: Any) -> dict[str, Any]:
         return {}
     try:
         return placement_of_window(session, str(read.window.id))
+    except WindowNotPlacedError as exc:
+        raise OperatingPointRefused(str(exc)) from exc
+
+
+def _graph_only(session: Session, read: ResultRead, p: Any) -> dict[str, frozenset[str]] | None:
+    """Each target's graph-only aspects as the window keeps them, when the reading asks."""
+    if "gain_origin" not in p.axes:
+        return None
+    try:
+        return kept_graph_only_aspects(session, str(read.window.id))
     except WindowNotPlacedError as exc:
         raise OperatingPointRefused(str(exc)) from exc
 
@@ -518,7 +565,8 @@ class ReadOperatingPointOperation:
                 session, store, p.evaluation_result_id, ("weighted", "unweighted"), stack
             )
             cells = _cells(read, declared)
-            rows = list(strata_rows(read, declared, _placement(session, read, p), p))
+            placement = _placement(session, read, p)
+            rows = list(strata_rows(read, declared, placement, p, _graph_only(session, read, p)))
         disagreement = _disagreement(session, read.window)
         blob = _parquet(rows)
         sha = hashlib.sha256(blob).hexdigest()
