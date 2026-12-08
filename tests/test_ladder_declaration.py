@@ -52,7 +52,6 @@ from tests.test_compare_paired_panels import (
     _write_reselection_panel,
 )
 
-
 _IDS = {
     "evaluation_result_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001",
     "baseline_evaluation_result_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a002",
@@ -128,6 +127,18 @@ class TestTheVocabularyIsTheModels:
         for role in ("lexicon_comparison", "data_scale_comparison"):
             assert role not in ADOPTION_ROLES
             assert not _declare(rung="segment_encoder", role=role).adopts
+
+    def test_every_choice_is_a_label_its_card_accepts(self) -> None:
+        """Every choice a rung declares is an accepted choice label of the adoption rule's card.
+
+        The names gate reads constants, enums and ``Literal`` aliases, not the ladder
+        declaration's labels, so this holds the choices to the semantic model.
+        """
+        card = semantic_model.load().concepts["fitting_window_image_of_the_adoption_rule"]
+        (accepted,) = [
+            use.names for use in card.current_names if "calibration_identity" in use.names
+        ]
+        assert set(CHOICE_RUNGS) <= set(accepted)
 
 
 def _declare(**fields: Any) -> LadderDeclaration:
