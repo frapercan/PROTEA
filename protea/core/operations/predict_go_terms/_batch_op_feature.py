@@ -21,6 +21,7 @@ from protea.core.operations._donor_admission import (
     _restrict_annotations,
     channels_of_the_cut,
 )
+from protea.core.operations.predict_go_terms._aspect_rows import _pin_donor_annotation_order
 from protea.core.operations.predict_go_terms._common import (
     PredictGOTermsBatchPayload,
 )
@@ -104,6 +105,13 @@ class _FeatureLoadingMixin:
         positive predictions. When ``aspect`` is provided (``'P'`` / ``'F'``
         / ``'C'``), only annotations whose GO term belongs to that aspect are
         returned (per-aspect KNN mode).
+
+        Each protein's rows are sorted by term, evidence code and qualifier
+        (:func:`._aspect_rows._pin_donor_annotation_order`), the order the
+        aspect-separated pool pins: the chunk query has no ``ORDER BY``, so the
+        database's order would otherwise decide which of a donor's rows of a
+        term a candidate shows, and a scoring configuration's evidence weights
+        read that row's code.
         """
         from protea.config.tuning import get_tuning
 
@@ -126,6 +134,7 @@ class _FeatureLoadingMixin:
                         "evidence_code": intern_string(evidence_code),
                     }
                 )
+        _pin_donor_annotation_order(go_map)
         return go_map
 
     def _fetch_annotation_chunk(
