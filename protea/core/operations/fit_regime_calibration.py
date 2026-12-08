@@ -122,7 +122,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -141,10 +141,10 @@ from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_attribute_columns import WindowAttributes
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
-    ArtifactPiece,
     FitCodes,
     SourceColumns,
     SourceRows,
+    SpilledPiece,
     StratumKeys,
     WindowLookups,
     WindowSpan,
@@ -174,6 +174,7 @@ from protea.core.operations._calibration_rows import (
     set_row,
     stored_score_batches,
 )
+from protea.core.operations._method_node import scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -358,37 +359,52 @@ def source_document(
     source: SourceDeclaration,
     fitted: RegimeFit,
     rows: SourceRows,
-    thresholds: dict[str, Any],
     mapped: int,
+    coverage: dict[str, Any],
 ) -> dict[str, Any]:
-    """One source's entry of the weights document."""
+    """One source's entry of the weights document, but for its declared thresholds.
+
+    ``coverage`` is the coverage record, read from the frame before it released its
+    fitting flags.
+    """
     return {
         "kind": source.kind,
         "channel": source.channel,
         "fit_inputs": source.fit_inputs.model_dump(exclude_none=True),
-        **thresholds,
         "maps": fitted.full.document(),
         "record": fitted.record,
-        "coverage": coverage_record(rows),
+        "coverage": coverage,
         "stratum_values": seen_values(rows.frame.keys),
         "restoration": {span.window: span.restoration for span in rows.windows},
         "rows_scored_by_the_source_map": mapped,
     }
 
 
+@dataclass(frozen=True)
+class ScoredSource:
+    """One source fitted, its document entry without its thresholds, and its windows' files."""
+
+    entry: dict[str, Any]
+    pieces: list[SpilledPiece]
+
+
 def fit_one(
     ctx: FitContext, source: SourceDeclaration, rows: SourceRows, workdir: Path
-) -> tuple[dict[str, Any], list[ArtifactPiece]]:
-    """One source fitted; its thresholds declared on its restored out-of-fold scores.
+) -> ScoredSource:
+    """One source fitted, and each window's rows scored out of fold, restored and written.
 
-    The fit reads every window's rows (the folds span the windows); then one window at
-    a time, its rows are scored out of fold, restored, kept as a piece of the
-    out-of-fold artifact and evaluated to the window's panels, which the declared
-    thresholds pool.
+    The fit reads every window's rows (the folds span the windows), and the frame then
+    releases its fitting flags and labels, which nothing after the fit reads. One
+    window at a time, its rows are scored out of fold, restored and written as a piece
+    of the out-of-fold artifact to ``workdir / "out_of_fold"``. Nothing returned holds
+    the rows: once the caller drops them, the windows are evaluated from their files
+    (:func:`declared_thresholds`).
     """
     fitted = fit_source(rows.frame, ctx.p.folds.count)
-    panels: dict[str, Any] = {}
-    pieces: list[ArtifactPiece] = []
+    coverage = coverage_record(rows)
+    rows.frame = rows.frame.released()
+    fitted = replace(fitted, frame=rows.frame)
+    pieces: list[SpilledPiece] = []
     mapped = 0
     for span in rows.windows:
         values, taken = fitted.scores_of(span.start, span.stop)
@@ -401,17 +417,31 @@ def fit_one(
             (rows.frame.proteins[window], rows.terms[window], values),
         )
         del values
-        panels[span.window] = records.window_panels(
-            span.fit, piece.batches(ctx.codes), workdir / source.label
-        )
-        pieces.append(piece)
-    pooled = records.pooled_thresholds(panels)
-    entry = source_document(source, fitted, rows, records.threshold_document(pooled), mapped)
-    return entry, pieces
+        pieces.append(piece.spill(workdir / "out_of_fold" / source.label / span.window))
+        del piece
+    return ScoredSource(source_document(source, fitted, rows, mapped, coverage), pieces)
 
 
-def artifact_of(pieces: list[ArtifactPiece], codes: FitCodes, folds: FoldAssignment) -> bytes:
-    """The out-of-fold artifact's bytes from every source's pieces, written in the artifact's order."""
+def declared_thresholds(
+    pieces: list[SpilledPiece], codes: FitCodes, workdir: Path
+) -> dict[str, Any]:
+    """A source's declared thresholds: each window's pieces evaluated from their files.
+
+    Each window's restored out-of-fold scores are evaluated to the window's panels (its
+    grid under ``workdir / <window>``), which the declared thresholds pool.
+    """
+    panels = {
+        piece.window: records.window_panels(piece.fit, piece.batches(codes), workdir)
+        for piece in pieces
+    }
+    return records.threshold_document(records.pooled_thresholds(panels))
+
+
+def artifact_of(pieces: list[SpilledPiece], codes: FitCodes, folds: FoldAssignment) -> bytes:
+    """The out-of-fold artifact's bytes from every source's pieces, written in the artifact's order.
+
+    The pieces are read from their files one at a time.
+    """
     fold_of = folds.folds_of(codes.proteins.values)
     ordered = sorted(pieces, key=lambda piece: (piece.source, piece.window))
     return ordered_artifact_bytes(
@@ -498,7 +528,7 @@ class FitRegimeCalibrationOperation:
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         certify_inputs(session, p.sources, windows)
         lower = lower_levels(session, store, p.sources, p.fitting_windows, instance)
-        with tempfile.TemporaryDirectory(prefix="protea_calibration_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="protea_calibration_", dir=scratch_root()) as tmp:
             root = Path(tmp)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
@@ -509,23 +539,25 @@ class FitRegimeCalibrationOperation:
             }
             ctx = FitContext(p, fits, instance, lower, readers, accretion, FitCodes())
             sources: dict[str, Any] = {}
-            pieces: list[ArtifactPiece] = []
+            pieces: list[SpilledPiece] = []
             covered: dict[str, set[tuple[str, str]]] = {str(f.window.id): set() for f in fits}
             for source in p.sources:
                 rows = source_rows(session, ctx, source)
                 for span in rows.windows:
                     covered[span.window] |= span.pairs
-                sources[source.label], found = fit_one(ctx, source, rows, root / "grids")
+                scored = fit_one(ctx, source, rows, root)
+                # The source's rows go before its windows are evaluated from their files.
                 del rows
-                pieces += found
+                thresholds = declared_thresholds(
+                    scored.pieces, ctx.codes, root / "grids" / source.label
+                )
+                sources[source.label] = {**scored.entry, **thresholds}
+                pieces += scored.pieces
                 emit("fit_regime_calibration.source", None, {"label": source.label}, "info")
             windows_record = [window_record(f, covered[str(f.window.id)]) for f in fits]
+            artifact = artifact_of(pieces, ctx.codes, instance.folds)
         registered = records.register_fit(
-            session,
-            store,
-            KIND,
-            document(ctx, sources, windows_record),
-            artifact_of(pieces, ctx.codes, instance.folds),
+            session, store, KIND, document(ctx, sources, windows_record), artifact
         )
         method = records.fitted_method(session, registered)
         result = {
@@ -549,6 +581,7 @@ __all__ = [
     "FitRegimeCalibrationOperation",
     "artifact_of",
     "certify_inputs",
+    "declared_thresholds",
     "lower_levels",
     "recipe",
     "refuse_lower",

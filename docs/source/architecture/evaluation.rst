@@ -872,10 +872,17 @@ out-of-fold artifact, read one source and window at a time from its checked byte
 each batch is restored, kept on the window's benchmark pairs and keyed before the next is
 read; a homology source's routes and bands are read batch by batch. The fit itself needs
 every window's rows at once, because the folds are drawn by protein over the windows and a
-map pools every fold's rows; everything after it is done one window at a time: the
-window's rows are scored out of fold, restored and evaluated batch by batch (the
-evaluator's prediction file written batch by batch, and removed once read), and kept as
-codes until the out-of-fold artifact is written in its order, row group by row group.
+map pools every fold's rows; everything after it is done one window at a time. Once a
+source is fitted its frame releases the fitting flags and the labels, which only the fit,
+its records and the coverage record read; rung 8 reads its records right after its fit
+and drops the combination's input, the labels, the folds and the fitting flags. Each
+window's rows are then scored out of fold, restored and written as codes to the fit's
+working folder (16 bytes a row); the rows are dropped, and each window is evaluated from
+its files batch by batch (the evaluator's prediction file written batch by batch, and
+removed once read); the out-of-fold artifact is written in its order, row group by row
+group, reading the windows' files one at a time. The working folder is the node's scratch
+folder (``operation.method_scratch_dir``), which a node whose temporary folder is a tmpfs
+sets to a folder on disk: a file on a tmpfs is memory.
 An isotonic map pools the ties of 0 and 1 labels by counting, on one sorted copy of the
 scores (the label sums are the positive rows' counts, exact in float64), so the largest
 map, the source's on every training row, needs two arrays as long as its rows, not six;
@@ -885,8 +892,13 @@ are byte-identical to those of the row-object code (``tests/test_calibration_ope
 a fit read in batches of a few rows is the fit read whole; and
 ``tests/test_calibration_columns_match_the_row_code.py``, each columnar piece beside the
 row code it replaces on random inputs). On a fit shaped like stage S6's term-frequency reading
-(9,283,424 stored rows) the peak resident memory is 1.61 GB, 116 bytes per stored row
-above the process's baseline; the row-object code needed 7.03 GB.
+(9,283,424 stored rows) the peak resident memory was 1.61 GB with the rows as columns,
+116 bytes per stored row above the process's baseline, where the row-object code needed
+7.03 GB. Keeping the finished windows in files on disk and dropping what only the fit reads
+lowers the peak of the memory the kernel cannot drop (anonymous and tmpfs pages) on that
+fit from about 120 to about 89 bytes per stored row above the baseline, and on two sources
+(18,566,356 rows) from about 69 to about 56; rung 8's peak is inside its fit, which they do
+not reach.
 
 **Thresholds are a set's own.** A set is read at a declared threshold (a reading, a
 comparison at a fixed point, the coverage guarantee) only when the threshold is its own:

@@ -72,8 +72,8 @@ from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
-    ArtifactPiece,
     FitCodes,
+    SpilledPiece,
     WindowLookups,
     restored_piece,
     row_targets,
@@ -101,10 +101,12 @@ from protea.core.operations._maximum_rows import (
     stacked,
     with_coded_features,
 )
+from protea.core.operations._method_node import scratch_root
 from protea.core.operations.fit_regime_calibration import (
     LOWER_KINDS,
     LowerLevel,
     artifact_of,
+    declared_thresholds,
     refuse_lower,
 )
 from protea.core.utils import contract_payload
@@ -317,13 +319,12 @@ def maximum_rows(session: Session, ctx: MaximumContext) -> MaximumRows:
 
 
 def fit_rule(
-    ctx: MaximumContext, stacked_rows: MaximumRows, workdir: Path
-) -> tuple[CombinationFit, dict[str, Any], list[ArtifactPiece]]:
-    """The rule fitted out of fold, its scores restored per window, the thresholds declared.
+    ctx: MaximumContext, stacked_rows: MaximumRows
+) -> tuple[CombinationFit, dict[str, Any]]:
+    """The rule fitted out of fold on the stacked rows, and the fit's records.
 
-    After the fit, one window at a time: its rows' out-of-fold scores are restored, kept
-    as a piece of the out-of-fold artifact and evaluated to the window's panels, which
-    the declared thresholds pool.
+    The records are read from the rows before the windows are scored, so the rows'
+    combination input, labels, folds and fitting flags may be dropped once they are.
     """
     fitted = fit_out_of_fold(
         ctx.p.rule,
@@ -332,22 +333,31 @@ def fit_rule(
         labels_by_kind(ctx.p),
         ctx.p.folds.count,
     )
-    panels: dict[str, Any] = {}
-    pieces: list[ArtifactPiece] = []
-    for part in stacked_rows.parts:
+    return fitted, records_of(fitted, stacked_rows.rows, stacked_rows.fitting)
+
+
+def restored_windows(
+    ctx: MaximumContext,
+    scored: tuple[np.ndarray, np.ndarray, Sequence[WindowPart]],
+    out_of_fold: np.ndarray,
+    workdir: Path,
+) -> list[SpilledPiece]:
+    """One window at a time, its rows' out-of-fold scores restored and written to a file.
+
+    ``scored`` is each stacked row's protein and term codes and each window's span. A
+    window's restored scores are written as a piece of the out-of-fold artifact to
+    ``workdir / "out_of_fold"``; nothing returned holds the rows.
+    """
+    proteins, terms, parts = scored
+    pieces: list[SpilledPiece] = []
+    for part in parts:
         window = slice(part.start, part.stop)
         piece = restored_piece(
-            part.fit,
-            KIND,
-            ctx.codes,
-            (stacked_rows.proteins[window], stacked_rows.terms[window], fitted.out_of_fold[window]),
+            part.fit, KIND, ctx.codes, (proteins[window], terms[window], out_of_fold[window])
         )
-        panels[str(part.fit.window.id)] = records.window_panels(
-            part.fit, piece.batches(ctx.codes), workdir
-        )
-        pieces.append(piece)
-    pooled = records.pooled_thresholds(panels)
-    return fitted, records.threshold_document(pooled), pieces
+        pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
+        del piece
+    return pieces
 
 
 def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
@@ -428,7 +438,7 @@ class FitCalibratedMaximumOperation:
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         subs = sub_sources(session, store, p, instance)
-        with tempfile.TemporaryDirectory(prefix="protea_maximum_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="protea_maximum_", dir=scratch_root()) as tmp:
             root = Path(tmp)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
@@ -436,15 +446,20 @@ class FitCalibratedMaximumOperation:
             ]
             ctx = MaximumContext(p, fits, instance, subs, store, accretion, FitCodes())
             rows = maximum_rows(session, ctx)
-            fitted, block, pieces = fit_rule(ctx, rows, root / "grids")
             windows_record = [window_record(part.fit, part.pairs) for part in rows.parts]
-        record = {**records_of(fitted, rows.rows, rows.fitting), "windows": windows_record}
+            fitted, fit_record = fit_rule(ctx, rows)
+            # The windows read each row's codes and out-of-fold score only: the combination
+            # input, the labels, the folds and the fitting flags go before they are
+            # restored, and the codes and scores before they are evaluated from their files.
+            scored = (rows.proteins, rows.terms, rows.parts)
+            del rows
+            pieces = restored_windows(ctx, scored, fitted.out_of_fold, root)
+            del fitted, scored
+            block = declared_thresholds(pieces, ctx.codes, root / "grids")
+            artifact = artifact_of(pieces, ctx.codes, instance.folds)
+        record = {**fit_record, "windows": windows_record}
         registered = records.register_fit(
-            session,
-            store,
-            KIND,
-            document(ctx, block, record),
-            artifact_of(pieces, ctx.codes, instance.folds),
+            session, store, KIND, document(ctx, block, record), artifact
         )
         method = records.fitted_method(session, registered)
         result = {

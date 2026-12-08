@@ -23,12 +23,21 @@ folds are drawn by protein over the windows, and a map pools every fold's rows),
 frame holds every window's columns; everything after the fit (the out-of-fold scores,
 their restoration, the out-of-fold artifact and the threshold's grid) is done one window
 at a time, its restored rows kept as an :class:`ArtifactPiece` of codes.
+
+**A finished piece is kept in files.** A piece is written to the fit's working folder as
+soon as it is restored (:meth:`ArtifactPiece.spill`, 16 bytes a row: two int32 codes and
+a float64 score) and read back from there, memory-mapped, when its window is evaluated
+and when the artifact is written (:class:`SpilledPiece`), so a fit holds no finished
+window of any source while it fits and evaluates the next ones. The fit's working folder
+is the node's scratch folder (:func:`~protea.core.operations._method_node.scratch_root`):
+on a node whose temporary folder is a tmpfs, files there are memory too.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -326,8 +335,13 @@ class SourceColumns:
 
 
 def coverage_record(rows: SourceRows) -> dict[str, Any]:
-    """Per window, the share of a source's fitting rows in each channel, route and band."""
+    """Per window, the share of a source's fitting rows in each channel, route and band.
+
+    It reads the fitting flags, so a frame released after its fit is refused.
+    """
     frame = rows.frame
+    if frame.is_released:
+        raise ValueError(f"{frame.label}: a released frame holds no fitting flags to cover")
     keys = frame.keys
     out: dict[str, Any] = {}
     for span in rows.windows:
@@ -370,6 +384,16 @@ class ArtifactPiece:
     @property
     def size(self) -> int:
         return int(self.proteins.shape[0])
+
+    def spill(self, folder: Path) -> SpilledPiece:
+        """The piece written to ``folder``, one ``.npy`` file per column, and read from there.
+
+        ``folder`` is created; it must be the piece's own.
+        """
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in PIECE_COLUMNS:
+            np.save(folder / f"{name}.npy", getattr(self, name), allow_pickle=False)
+        return SpilledPiece(self.window, self.source, self.fit, folder, self.size)
 
     def scores_table(self, codes: FitCodes, start: int, stop: int) -> pa.Table:
         """Rows ``[start, stop)`` as a table of scores (``protein_accession``, ``go_id``, ``score``)."""
@@ -415,6 +439,42 @@ class ArtifactPiece:
                 },
                 schema=OUT_OF_FOLD_SCHEMA,
             )
+
+
+#: The columns of an :class:`ArtifactPiece`, each one file of a :class:`SpilledPiece`.
+PIECE_COLUMNS: tuple[str, ...] = ("proteins", "terms", "scores")
+
+
+@dataclass(frozen=True)
+class SpilledPiece:
+    """An :class:`ArtifactPiece` kept in its folder: its columns memory-mapped when read.
+
+    :meth:`batches` and :meth:`tables` read the piece's columns from their files for as
+    long as they are iterated, so its rows are in memory only while it is read, and as
+    file pages the kernel may drop.
+    """
+
+    window: str
+    source: str
+    fit: FitWindow
+    folder: Path
+    size: int
+
+    def held(self) -> ArtifactPiece:
+        """The piece, its columns memory-mapped from their files."""
+        columns = [
+            np.load(self.folder / f"{name}.npy", mmap_mode="r", allow_pickle=False)
+            for name in PIECE_COLUMNS
+        ]
+        return ArtifactPiece(self.window, self.source, self.fit, *columns)
+
+    def batches(self, codes: FitCodes) -> Iterator[pa.Table]:
+        """:meth:`ArtifactPiece.batches`, read from the files."""
+        yield from self.held().batches(codes)
+
+    def tables(self, codes: FitCodes, folds: np.ndarray) -> Iterator[pa.Table]:
+        """:meth:`ArtifactPiece.tables`, read from the files."""
+        yield from self.held().tables(codes, folds)
 
 
 def protein_spans(proteins: np.ndarray, rows: int) -> Iterator[tuple[int, int]]:
@@ -509,12 +569,14 @@ def window_record(fit: FitWindow, covered: set[tuple[str, str]]) -> dict[str, An
 
 __all__ = [
     "ASPECT_CODES",
+    "PIECE_COLUMNS",
     "THREE_LETTER_CODE_OF",
     "ArtifactPiece",
     "FitCodes",
     "ScoringColumns",
     "SourceColumns",
     "SourceRows",
+    "SpilledPiece",
     "StratumKeys",
     "WindowLookups",
     "WindowSpan",
