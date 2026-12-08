@@ -1,0 +1,114 @@
+{
+  "stage": "S6",
+  "board": "S6",
+  "endedAt": "2026-12-08",
+  "window": {
+    "id": "25beb57a-1400-4533-8b87-6c31cb8f071e",
+    "label": "211->227"
+  },
+  "parts": [
+    {
+      "part": "S6",
+      "deploy": "dev-deploy-12",
+      "revision": "6666666666666666666666666666666666666666"
+    },
+    {
+      "part": "follow-up",
+      "deploy": "dev-deploy-13",
+      "revision": "ffffffffffffffffffffffffffffffffffffffff"
+    }
+  ],
+  "rungs": [
+    "3",
+    "7",
+    "8"
+  ],
+  "readings": 3,
+  "comparisons": {
+    "read": 3,
+    "for": 1,
+    "underpowered": 2
+  },
+  "refusals": 2,
+  "headline": [
+    {
+      "role": "ours",
+      "key": "reading:ours-arm",
+      "slug": "reading-ours-arm",
+      "evaluationResult": "0000000c-0000-4000-8000-00000000000c",
+      "revision": "ffffffffffffffffffffffffffffffffffffffff",
+      "fmax_w": {
+        "all": {
+          "mean": 0.445638,
+          "n": 3516
+        },
+        "NK": {
+          "mean": 0.412466,
+          "n": 1074
+        },
+        "LK": {
+          "mean": 0.442021,
+          "n": 938
+        },
+        "PK": {
+          "mean": 0.471581,
+          "n": 1504
+        },
+        "flatMean": 0.442
+      }
+    },
+    {
+      "role": "calibratedMaximum",
+      "key": "maximum:maximum",
+      "slug": "maximum-maximum",
+      "evaluationResult": "00000016-0000-4000-8000-000000000016",
+      "revision": "ffffffffffffffffffffffffffffffffffffffff",
+      "fmax_w": {
+        "all": {
+          "mean": 0.495638,
+          "n": 3516
+        },
+        "NK": {
+          "mean": 0.462466,
+          "n": 1074
+        },
+        "LK": {
+          "mean": 0.492021,
+          "n": 938
+        },
+        "PK": {
+          "mean": 0.521581,
+          "n": 1504
+        },
+        "flatMean": 0.492
+      }
+    },
+    {
+      "role": "coverageGuarantee",
+      "key": "guarantee",
+      "slug": "guarantee",
+      "evaluationResult": "00000020-0000-4000-8000-000000000020",
+      "revision": "6666666666666666666666666666666666666666",
+      "fmax_w": {
+        "all": {
+          "mean": 0.485638,
+          "n": 3516
+        },
+        "NK": {
+          "mean": 0.452466,
+          "n": 1074
+        },
+        "LK": {
+          "mean": 0.482021,
+          "n": 938
+        },
+        "PK": {
+          "mean": 0.511581,
+          "n": 1504
+        },
+        "flatMean": 0.482
+      }
+    }
+  ],
+  "boardSha256": "f302423eee6653f89b8d8d474e09e1f0f17c8ec211537c5d67fd050215ced703"
+}
