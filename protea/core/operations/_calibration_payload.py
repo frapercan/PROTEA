@@ -35,6 +35,7 @@ SourceKind = Literal[
     "own_annotations_ranked",
     "supervised_head",
     "count_map",
+    "co_annotation",
 ]
 assert tuple(SourceKind.__args__) == SOURCE_KINDS  # type: ignore[attr-defined]
 

@@ -99,8 +99,9 @@ every lower level it read.
    * - ``sources``
      - Each source: ``label``, ``kind`` (``own_annotations``, ``homology_vote``,
        ``nearest_neighbour``, ``prior``, ``own_annotations_ranked``, ``supervised_head``,
-       ``count_map``), ``channel`` and ``fit_inputs`` (``prediction_sets``, one set per
-       fitting window; or ``out_of_fold_weights_id`` with ``label_in_weights``).
+       ``count_map``, ``co_annotation``), ``channel`` and ``fit_inputs``
+       (``prediction_sets``, one set per fitting window; or ``out_of_fold_weights_id``
+       with ``label_in_weights``).
    * - ``strata``
      - The stratum keys: ``cell`` always, and any of ``source``, ``channel``, ``route``,
        ``identity_band``.
