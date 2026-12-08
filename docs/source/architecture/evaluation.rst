@@ -900,7 +900,13 @@ declared threshold per cell; they are kept as the out-of-fold artifact the level
 read. A reading of one arm (rung 5) is the same fit with one source and the cell as its
 only key. ``apply_regime_calibration`` applies the full maps to a window's declared
 targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
-of the fit's own fitting windows only as a declared check against the fit. One calibration is one
+of the fit's own fitting windows only as a declared check against the fit. Like the fit,
+it restores each input under the window's ancestry before the map, and again after it.
+Its set's ``written_counts`` record both: ``rows_read``, the input's stored rows;
+``restoration_before_the_map``, in the keys a fit records per window (``rows_in``,
+``rows_out``, ``raised``, ``added``); and ``restoration``, what the one after the map
+moved. A raw set that stores parents below their children, or direct terms only, is
+read restored, so its reading as stored understates what the calibration maps. One calibration is one
 method, whatever its name: the method's code is its weights kind with its content
 digest, and its weights are registered once per content. A fit may declare
 ``keep_raw_order_within_blocks`` (off by default): its merges and maps are the plain

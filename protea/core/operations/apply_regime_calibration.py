@@ -8,8 +8,11 @@ and every aspect, made hierarchy-consistent, keyed by its calibration stratum ex
 as the fit keyed it, mapped by the full model's map of its stratum, restored again
 and written as a compact set named by the fitted method, recording the window
 (``evaluation_set_id``), its input (``input_identities``, ``input_sets``) and what
-was written. The leakage guard is the evaluator's: it refuses to score the set where
-the fit or any input cannot be certified, following ``input_sets``.
+was read and written (``written_counts``): the input's stored rows (``rows_read``),
+what the restoration before the map raised and added (``restoration_before_the_map``)
+and what the one after it moved (``restoration``). The leakage guard is the evaluator's:
+it refuses to score the set where the fit or any input cannot be certified, following
+``input_sets``.
 
 It refuses an input that is not the arm the source was fitted on (a set of another
 arm, or a calibrated input not applied from the lower level the fit read, under its
@@ -63,6 +66,7 @@ from protea.core.operations._calibration_apply import (
     ApplyContext,
     KeyRule,
     applied_rows,
+    input_counts,
     input_keys,
     input_row,
     open_apply,
@@ -131,8 +135,7 @@ def apply_one(
     table, moved = restored_scores(ctx.side, data.rows.proteins, data.rows.terms, calibrated)
     counts = {
         "targets": len(ctx.side.targets),
-        "rows_read": data.rows.size + data.dropped,
-        "rows_without_an_aspect": data.dropped,
+        **input_counts(data),
         "rows_scored_by_the_source_map": source_mapped,
         "restoration": moved,
         "rows": table.num_rows,
