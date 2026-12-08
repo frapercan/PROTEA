@@ -35,6 +35,7 @@ from protea.core.ladder_declaration import (
     STACK_VERSION_RUNGS,
     LadderDeclaration,
 )
+from protea.core.operations._calibration_payload import PickOnFittingWindowsPayload
 from protea.core.operations.compare_paired_panels import (
     ComparePairedPanelsOperation,
     ComparePairedPanelsPayload,
@@ -51,7 +52,6 @@ from tests.test_compare_paired_panels import (
     _session,
     _write_reselection_panel,
 )
-
 
 _IDS = {
     "evaluation_result_id": "4b8f0b48-1f0e-4f45-9c43-5d3e21b2a001",
@@ -111,9 +111,19 @@ class TestTheVocabularyIsTheModels:
 
     def test_every_choice_is_a_confirmations_label_of_one_rung(self) -> None:
         assert CHOICE_RUNGS["calibration_identity"] == "regime_calibration"
+        assert CHOICE_RUNGS["co_annotation_reading"] == "regime_calibration"
+        assert CHOICE_RUNGS["order_within_blocks"] == "regime_calibration"
         assert CHOICE_RUNGS["reranker_objective"] == "reranker_over_sources"
         for choice, rung in CHOICE_RUNGS.items():
             assert choice in LABELS[rung]["choice_confirmation"].labels
+        # A label two rungs listed would name one rung's choice only.
+        listed = [
+            label
+            for rules in LABELS.values()
+            if "choice_confirmation" in rules
+            for label in rules["choice_confirmation"].labels
+        ]
+        assert len(listed) == len(set(listed)) == len(CHOICE_RUNGS)
 
     def test_the_segment_encoders_roles_are_the_ones_its_card_accepts(self) -> None:
         """Rung 12b's comparisons: against its reference, two lexicons, two corpus sizes.
@@ -198,6 +208,20 @@ class TestWhatADeclarationMaySay:
                 "rung": "reranker_over_sources",
                 "role": "choice_confirmation",
                 "label": "reranker_objective",
+                "stack_version": 2,
+                "choice_pick_job_id": _PICK,
+            },
+            {
+                "rung": "regime_calibration",
+                "role": "choice_confirmation",
+                "label": "co_annotation_reading",
+                "stack_version": 2,
+                "choice_pick_job_id": _PICK,
+            },
+            {
+                "rung": "regime_calibration",
+                "role": "choice_confirmation",
+                "label": "order_within_blocks",
                 "stack_version": 2,
                 "choice_pick_job_id": _PICK,
             },
@@ -289,6 +313,36 @@ class TestWhatADeclarationMaySay:
                 },
                 "badly formed",
             ),
+            # The regime calibration's choices are confirmed on its own rung, with the
+            # stack version it reads.
+            (
+                {
+                    "rung": "calibrated_maximum",
+                    "role": "choice_confirmation",
+                    "label": "order_within_blocks",
+                    "stack_version": 2,
+                    "choice_pick_job_id": _PICK,
+                },
+                "has no 'choice_confirmation'",
+            ),
+            (
+                {
+                    "rung": "count_map",
+                    "role": "choice_confirmation",
+                    "label": "co_annotation_reading",
+                    "choice_pick_job_id": _PICK,
+                },
+                "is not a label",
+            ),
+            (
+                {
+                    "rung": "regime_calibration",
+                    "role": "choice_confirmation",
+                    "label": "co_annotation_reading",
+                    "choice_pick_job_id": _PICK,
+                },
+                "declare stack_version",
+            ),
         ],
     )
     def test_what_the_names_do_not_allow_is_refused(
@@ -327,6 +381,78 @@ class TestWhatADeclarationMaySay:
             field = "variant" if kind in READING_VARIANTS else "role"
             with pytest.raises(ValidationError, match=re.escape(f"has no {kind!r}")):
                 _declare(rung=rung, **{field: kind})
+
+
+class TestTheRegimeCalibrationsChoices:
+    """The regime calibration declares three choices, each picked and confirmed on its rung.
+
+    The calibration identity (local or global); the reading of co-annotation from known
+    GO terms (its join and its shrinkage); and the order within the maps' blocks, a
+    calibration that keeps the raw order within each block against the plain one.
+    """
+
+    def test_the_regime_calibration_lists_its_three_choices(self) -> None:
+        rule = LABELS["regime_calibration"]["choice_confirmation"]
+        assert rule.labels == (
+            "calibration_identity",
+            "co_annotation_reading",
+            "order_within_blocks",
+        )
+        assert rule.patterns == ()
+
+    @pytest.mark.parametrize(
+        ("choice", "reference", "other"),
+        [
+            ("co_annotation_reading", "noisy_or_shrinkage_1", "max_shrinkage_10"),
+            ("order_within_blocks", "plain", "raw_order_kept_within_blocks"),
+        ],
+    )
+    def test_a_pick_declares_the_choice_and_its_confirmation_names_the_pick(
+        self, choice: str, reference: str, other: str
+    ) -> None:
+        pick = PickOnFittingWindowsPayload.model_validate(
+            {
+                "choice": choice,
+                "candidates": [
+                    {"label": reference, "weights_id": str(uuid.uuid4())},
+                    {"label": other, "weights_id": str(uuid.uuid4())},
+                ],
+                "reference": reference,
+                "order": [reference, other],
+            }
+        )
+        assert pick.choice_declaration()["choice"] == choice
+        confirmation = ComparePairedPanelsPayload.model_validate(
+            {
+                **_IDS,
+                "ladder_declaration": {
+                    "rung": "regime_calibration",
+                    "role": "choice_confirmation",
+                    "label": choice,
+                    "stack_version": 2,
+                    "choice_pick_job_id": _PICK,
+                },
+            }
+        )
+        declared = confirmation.ladder_declaration
+        assert declared is not None and declared.adopts
+        assert declared.record()["label"] == choice
+
+    def test_a_pick_of_a_choice_no_rung_declares_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="is not a choice") as refused:
+            PickOnFittingWindowsPayload.model_validate(
+                {
+                    "choice": "tie_keeping",
+                    "candidates": [
+                        {"label": "plain", "weights_id": str(uuid.uuid4())},
+                        {"label": "kept", "weights_id": str(uuid.uuid4())},
+                    ],
+                    "reference": "plain",
+                    "order": ["plain", "kept"],
+                }
+            )
+        assert "'co_annotation_reading'" in str(refused.value)
+        assert "'order_within_blocks'" in str(refused.value)
 
 
 class TestTheDeclarationOnTheTwoOperations:
