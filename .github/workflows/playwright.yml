@@ -43,6 +43,12 @@ jobs:
       - name: Install web dependencies
         run: npm ci --no-audit --no-fund
 
+      # The web's own tests (vitest, hermetic, no server): among them the stage boards'
+      # schema and consistency against the front page's summary, the message catalogues'
+      # parity across the five locales, and the History marks.
+      - name: Run the web's unit tests
+        run: npm test
+
       - name: Restore Playwright browser cache
         id: playwright-cache
         uses: actions/cache@v4
