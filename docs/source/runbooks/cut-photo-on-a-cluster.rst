@@ -596,7 +596,11 @@ later.
 
    It writes ``fused-exact-cosine/<sha256>/declaration.json`` into the artifact store and
    prints the body of ``POST /embeddings/configs`` (``model_name``
-   ``fused-exact-cosine/<sha256>``, kind ``pretrained``). Weights picked by F on the
+   ``fused-exact-cosine/<sha256>``, kind ``pretrained``). Its description names each
+   stored component by its configuration id and the ``model_name`` the platform's
+   database holds for it, read by id before the declaration is written, so the command
+   reaches the database its settings name as well as the store; only a component whose
+   configuration the database lacks is described as unnamed. Weights picked by F on the
    fitting windows name the pick's record and the last release whose labels it read; the
    leakage guard then holds the configuration as fitted on that release (picked through
    211: scored on 211->227, refused on 194->211), and the window summary shows the same

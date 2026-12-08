@@ -699,3 +699,27 @@ def test_a_declaration_the_store_lacks_or_that_was_changed_is_refused(scene: _Fi
     digest = scene.pg.get(EmbeddingConfig, config).model_name.partition("/")[2]
     scene.store.put(fused.declaration_key(digest), b"{}\n")
     _refused(scene, config, "does not hash to its name")
+
+
+@pytest.mark.integration
+def test_the_description_names_each_stored_component_by_its_model_name(scene: _Fixture) -> None:
+    """Read by id from ``embedding_config``: only an id it does not hold is described as unnamed."""
+    absent = str(uuid.uuid4())
+    declared = fused.declaration(
+        [
+            fused.component(fused.DENSE, 0.4, scene.dense),
+            fused.component(fused.STORED_SPARSE, 0.2, scene.mass),
+            fused.component(fused.DENSE, 0.2, absent),
+            fused.component(fused.WORDS, 0.2),
+        ]
+    )
+    mass = scene.pg.get(EmbeddingConfig, scene.mass)
+    assert mass is not None
+
+    names = fused.stored_names(scene.pg, declared)
+    assert names == {str(scene.dense): "dense-fixture", str(scene.mass): mass.model_name}
+    described = fused.configuration(declared, names)["description"]
+    assert f"dense configuration {scene.dense} (dense-fixture)" in described
+    assert f"stored-sparse configuration {scene.mass} ({mass.model_name})" in described
+    assert f"dense configuration {absent} (unnamed)" in described
+    assert described.count("unnamed") == 1
