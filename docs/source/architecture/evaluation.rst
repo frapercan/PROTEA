@@ -923,6 +923,21 @@ of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze 
 cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
 fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
 
+**The stratum mixture (routing by stratum).** ``fit_stratum_mixture`` mixes its members'
+calibrated probabilities (their out-of-fold artifacts, 0 where a member wrote no row) by
+weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then
+the identity band of the closest truth member, then the length band, both read from the
+window's placement (:mod:`protea.core.stratum_mixture`). The weights minimise the
+information-accretion weighted cross-entropy of the mixed score, each stratum's pulled
+toward its parent's with a strength chosen in inner folds and kept only when it lowers the
+inner-fold loss against its parent's, nested in the shared folds; the mixed score is
+restored and its threshold declared per cell. The table (each stratum's weights, rows,
+mass and gain) is in the weights document with its sha256, and as parquet beside it.
+``apply_stratum_mixture`` applies it to a window's declared targets and explains every row
+it writes: the protein's stratum, the level and weights that mixed it and its top
+contributing member. The one-member-per-stratum selector is the same fit with one-hot
+weights, applied only as a check on its own fitting windows.
+
 **How a fit holds its rows.** A fit's rows are columns: each row is a protein code and a
 term code (one vocabulary of each per fit), its score in float64 (the precision the maps'
 block starts are written in), its fitting flag and label as booleans and the index of its

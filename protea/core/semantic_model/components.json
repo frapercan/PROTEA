@@ -373,6 +373,22 @@
    }
   },
   {
+   "concepts": [],
+   "defined_in": "protea.core.operations.apply_stratum_mixture",
+   "kind": "operation",
+   "name": "apply_stratum_mixture",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
    "concepts": [
     "supervised_head"
    ],
@@ -1123,6 +1139,22 @@
    "defined_in": "protea.core.operations.fit_regime_calibration",
    "kind": "operation",
    "name": "fit_regime_calibration",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.core.operations.fit_stratum_mixture",
+   "kind": "operation",
+   "name": "fit_stratum_mixture",
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",

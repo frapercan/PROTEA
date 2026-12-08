@@ -57,12 +57,13 @@ THRESHOLD_DOCUMENT_VERSION = "1"
 #: The weights kinds whose artifact declares per-cell thresholds. Each kind that
 #: fits a reading joins this tuple in the pull request that adds it: a transport
 #: diagnostic's threshold, a reading's or a regime calibration's, the calibrated
-#: maximum's, and the own-annotation ranker's.
+#: maximum's, the own-annotation ranker's, and the stratum mixture's.
 DECLARING_WEIGHT_KINDS: tuple[str, ...] = (
     "operating_threshold",
     "regime_calibration",
     "calibrated_maximum",
     "own_annotation_ranker",
+    "stratum_mixture_weights",
 )
 
 

@@ -53,6 +53,7 @@ from protea.core.operations._calibration_payload import (
     ApplyPayload,
     FitCalibratedMaximumPayload,
     FitRegimeCalibrationPayload,
+    FitStratumMixturePayload,
     PickOnFittingWindowsPayload,
 )
 from protea.core.operations.analyze_annotation_evolution import (
@@ -803,6 +804,69 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
             "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
             "inputs": {},
+        },
+        ("inputs",),
+    ),
+    # The stratum mixture weighs at least two members, each named once, by one of two
+    # weightings; its apply reads each member's calibrated set by id.
+    (
+        "fit_stratum_mixture",
+        FitStratumMixturePayload,
+        {
+            "name": "ladder-toy-stratum-mixture",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "members": [
+                {
+                    "label": "homology",
+                    "out_of_fold_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "single-source",
+                },
+                {
+                    "label": "term-frequency",
+                    "out_of_fold_weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "prior_truth",
+                },
+            ],
+            "weighting": "best_member",
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        ("weighting",),
+    ),
+    (
+        "fit_stratum_mixture",
+        FitStratumMixturePayload,
+        {
+            "name": "ladder-toy-stratum-mixture",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "members": [
+                {
+                    "label": "homology",
+                    "out_of_fold_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "single-source",
+                },
+                {
+                    "label": "homology",
+                    "out_of_fold_weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "single-source",
+                },
+            ],
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        ("members",),
+    ),
+    (
+        "apply_stratum_mixture",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {"homology": "not-a-uuid"},
         },
         ("inputs",),
     ),

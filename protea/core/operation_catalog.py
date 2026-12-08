@@ -38,6 +38,7 @@ from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaxim
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
+from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOperation
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotOperation,
@@ -124,6 +125,7 @@ from protea.core.operations.fit_own_annotation_ranker import (
     FitOwnAnnotationRankerOperation,
 )
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
+from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
     IngestMethodPredictionsOperation,
@@ -603,6 +605,11 @@ _METHOD: tuple[_Row, ...] = (
     ),
     (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
+    # The stratum mixture, after the closing comparison and before the coverage guarantee:
+    # fitted on the fitting windows out of fold over the members' calibrated images, and
+    # applied to a window's declared targets. Its concept waits for the semantic model.
+    (FitStratumMixtureOperation, _CALIBRATION),
+    (ApplyStratumMixtureOperation, _CALIBRATION),
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
     # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
     # shared folds; applied by the method runtime image from its bundle (ADR-D70).
