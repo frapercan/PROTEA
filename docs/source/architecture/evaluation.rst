@@ -858,9 +858,9 @@ Its set's ``written_counts`` record both: ``rows_read``, the input's stored rows
 ``restoration_before_the_map``, in the keys a fit records per window (``rows_in``,
 ``rows_out``, ``raised``, ``added``); and ``restoration``, what the one after the map
 moved. A raw set that stores parents below their children, or direct terms only, is
-read restored, so its reading as stored understates what the calibration maps.
-One calibration is one method, whatever its name: the method's code is its weights kind
-with its content digest, and its weights are registered once per content.
+read restored, so its reading as stored understates what the calibration maps. One calibration is one
+method, whatever its name: the method's code is its weights kind with its content
+digest, and its weights are registered once per content.
 
 **The identity gate (rung 8).** ``fit_calibrated_maximum`` combines the sub-sources'
 calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one
