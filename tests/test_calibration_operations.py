@@ -14,6 +14,9 @@ read and checked as an evaluation reads it) and applied on the selection window:
 - an apply reads the window's declared targets and its t0 side only: with the
   window's truth unreachable it writes the same rows; its set names the method, its
   input and the targets;
+- an apply records its input's stored rows and what the restoration before the map
+  raised and added: the three roots per target on the propagated term frequency, which
+  leaves them out, and five ancestors per target on the direct one;
 - a source's sets are one arm at every fitting window and on its apply, a set is read
   at the thresholds of the weights it was applied from, and a choice's confirmation
   reads the picked candidate's set against the reference's on the selection window,
@@ -247,6 +250,12 @@ def _applied(
     result = _apply(pg, window, weights, {label: source}, fitting_window_check)
     pg.commit()
     return str(result["sets"][label]["prediction_set_id"])
+
+
+def _written_counts(pg: Session, set_id: str) -> dict[str, Any]:
+    pset = pg.get(PredictionSet, uuid.UUID(set_id))
+    assert pset is not None
+    return dict(pset.meta["written_counts"])
 
 
 def _rows(pg: Session, set_id: str) -> list[tuple]:
@@ -524,6 +533,27 @@ def test_a_source_is_one_arm_at_every_fitting_window_and_on_its_apply(
     other = _reading(pg, world, naive, "term-frequency", "toy-reading-b")["weights_id"]
     applied = _applied(pg, selection, weights, "term-frequency", propagated[own])
     elsewhere = _applied(pg, selection, other, "term-frequency", naive[own])
+    # Each apply records the input's stored rows and the restoration before the map. Every
+    # target holds the same terms. The propagated set holds the six terms below the three
+    # roots; the direct set holds the four direct terms and none of their ancestors. So the
+    # restoration adds the three roots per target to the first, and GO:0000001, GO:0000003
+    # and the three roots to the second, and raises nothing in either.
+    roots = {"GO:0008150", "GO:0003674", "GO:0005575"}
+    direct_terms = {"GO:0000002", "GO:0000005", "GO:0000006", "GO:0000004"}
+    for set_id, terms in ((propagated[own], set(TERMS) - roots), (naive[own], direct_terms)):
+        stored = _rows(pg, set_id)
+        assert {protein for protein, _, _ in stored} == set(TARGETS)
+        assert {term for _, term, _ in stored} == terms
+        assert len(stored) == len(terms) * len(TARGETS)
+    for set_id, held, added in ((applied, 6, 3), (elsewhere, 4, 5)):
+        counts = _written_counts(pg, set_id)
+        assert counts["rows_read"] == held * len(TARGETS)
+        assert counts["restoration_before_the_map"] == {
+            "rows_in": held * len(TARGETS),
+            "rows_out": len(TERMS) * len(TARGETS),
+            "raised": 0,
+            "added": added * len(TARGETS),
+        }
     read = ReadAt(whole_row(pg, uuid.UUID(applied)), own)
     assert load_declared_threshold_for(pg, weights, world.store, read).taus
     for stranger in (propagated[own], elsewhere):

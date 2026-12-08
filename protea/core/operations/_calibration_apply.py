@@ -5,13 +5,13 @@ and its t0 side, never its groundtruth, its buckets or its t1 annotation set) an
 input sets on that window. It
 scores every aspect of every target, since a method cannot know t1, and writes one
 compact set per output, restored under the window's ancestry, named by the fitted
-method and recording its inputs.
+method and recording its inputs and what it read of each (:func:`input_counts`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -131,6 +131,26 @@ def window_input(session: Session, side: WindowSide, set_id: str) -> WindowInput
     return WindowInput(kept, aspects, rows.size - len(keep))
 
 
+def input_counts(data: WindowInput) -> dict[str, Any]:
+    """What an apply read of one input, as its ``written_counts`` record it.
+
+    ``rows_read`` is the input's stored rows on the window's targets. Before the map they
+    are restored under the window's ancestry, and ``restoration_before_the_map`` records
+    what that changed, in the keys a fit records per window for its own reads (a source
+    entry's ``restoration``): ``rows_in``, the stored rows; ``rows_out``, the restored
+    rows; ``raised``, the rows whose score rose to a descendant's; ``added``, the ancestors
+    the input left out. A set that stores parents below their children raises rows, and a
+    set of direct terms adds ancestors, so its raw reading understates what the apply maps.
+    ``rows_without_an_aspect`` counts the restored rows left out because their term has no
+    aspect on the window's snapshot.
+    """
+    return {
+        "rows_read": data.rows.restoration.rows_in,
+        "restoration_before_the_map": asdict(data.rows.restoration),
+        "rows_without_an_aspect": data.dropped,
+    }
+
+
 @dataclass(frozen=True)
 class KeyRule:
     """How a source's rows are keyed: its label, kind and channel, the strata and identity."""
@@ -178,6 +198,7 @@ __all__ = [
     "KeyRule",
     "WindowInput",
     "applied_rows",
+    "input_counts",
     "input_keys",
     "input_row",
     "open_apply",
