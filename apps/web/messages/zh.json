@@ -130,7 +130,10 @@
       "adminUsers": "审批注册、更改角色、停用账户",
       "experimentRuns": "实验活动的各次运行：假设、配置和发现"
     },
-    "paletteOpenLabel": "打开命令面板"
+    "paletteOpenLabel": "打开命令面板",
+    "literatureLadder": "文献阶梯",
+    "stageBoards": "阶段成绩板",
+    "stageReadings": "读取结果"
   },
   "home": {
     "annotateTitle": "您的序列",
@@ -1273,7 +1276,8 @@
       "targets": "{count, number} 个目标",
       "unknownEnds": "版本未知",
       "unknownTargets": "目标未计数"
-    }
+    },
+    "stageBoards": "文献阶梯在样本上读取的内容按阶段发布，由开发库中经过核实的记录生成：<link>阶段成绩板</link>。样本上的读取结果不决定任何事情。"
   },
   "receipt": {
     "title": "测量所用的配置",
@@ -2951,11 +2955,27 @@
       "oracles": "凡有已发表实现的地方，都在每个窗口上运行其原始代码作为独立参照。GO 术语频率和最佳命中一致性与之吻合（最大差异 {difference}）。自身注释在每个窗口约 {pairsFewest, number} 至 {pairsMost, number} 个蛋白质与术语对中，有 {fewest, number} 至 {most, number} 个与之不同，这是有意为之：平台会移除蛋白质的实验性 NOT 术语及其后代，而已发表的代码只丢弃 NOT 行。",
       "reproduced": "重新部署并从零重新运行后，{readings, number} 次读取在两个代码版本（<fromLink>{from}</fromLink> 和 <toLink>{to}</toLink>）上被完全复现。",
       "comparison": "九个单元格上的配对比较及其同时置信区间已完整运行：同源投票对比自身注释。",
-      "latest": "后续阶段在样本上读取了更多级，每一级都在上表中标出其阶段；其中最后一个阶段 {stage} 读取了{rungs}，代码版本 <link>{revision}</link>。",
-      "latestRung": "第 {position} 级（{name}）",
-      "running": "{stage} 阶段（第 {first} 至 {last} 级）正在样本上运行。"
+      "running": "{stage} 阶段（第 {first} 至 {last} 级）正在样本上运行。",
+      "stageBoard": {
+        "summary": "{stage} 阶段在样本窗口 {window} 上读取了第 {first} 至 {last} 级：{readings, number} 次读取，{comparisons, number} 次配对比较（{for, number} 次支持，{against, number} 次反对，{underpowered, number} 次检验力不足，{belowEffect, number} 次低于效应量），以及 {refusals, number} 次拒绝，均按拒绝展示。",
+        "ranStage": "{stage} 阶段运行于代码版本 <link>{revision}</link>。",
+        "ranFollowUp": "其后续部分运行于代码版本 <link>{revision}</link>。",
+        "caption": "样本窗口上的加权 Fmax（fmax_w）：在其目标上以及每个类别上按 n 加权的平均值，并给出 n；简单平均对九个单元格各计一次，并标为简单平均。样本：不决定任何事情。",
+        "columns": {
+          "reading": "读取",
+          "all": "全部（n {n, number}）",
+          "setting": "{setting}（n {n, number}）",
+          "flat": "简单平均"
+        },
+        "roles": {
+          "ours": "我们的：基于 Ankh base 的最近邻（第 3 级）",
+          "calibratedMaximum": "第 8 级：校准最大值（版本 1）",
+          "coverageGuarantee": "第 8 级：带覆盖保证的校准最大值"
+        },
+        "link": "{stage} 阶段的成绩板：每次读取及其九个单元格和分层、{comparisons} 次比较以及失败分析"
+      }
     },
-    "readNote": "样本上的数字不决定任何事情（ADR-D67，决定 14），因此这里不引用任何数字。这些读取结果保存在开发库中，不对外公开。",
+    "readNote": "样本上的数字不决定任何事情（ADR-D67，决定 14）：它们连同各自的 n 一起展示，不据此采纳任何方法。样本读取结果保存在开发库中，不对外公开；每个阶段的成绩板由其经过核实的记录生成。",
     "seedsTitle": "五颗种子",
     "seedsIntro": "每一项改动都以它们为标准来衡量。",
     "seeds": {
@@ -2967,7 +2987,7 @@
     },
     "nextTitle": "下一步",
     "next": {
-      "toy": "完成样本：S6 阶段读取校准级 7 和 8（由 #1324 构建，第 7 级自 #1400 起通过镜像运行），S7 阶段读取第 9 级（由 #1383 至 #1385 构建）。第 10 级的两个监督头已在 S8 中分别读取；随后 S8 在堆栈版本 2 中读取它们。第 11a 级尚未构建。",
+      "toy": "样本上的下一步：S8 阶段在版本 2 中读取校准级 7 和 8；版本 2 在版本 1 的来源之上加入计数映射、共注释（以蛋白质已有的术语作为其新术语的证据）、第 9 级的自身注释排序器以及第 10 级的两个监督头。原计划读取第 9 级的 S7 阶段并入 S8。S8 在下一次开发部署的每一项都就绪后开始，计划于 12 月 9 日星期三。随后 S10 阶段读取尚未构建的第 11a 级。",
       "build": "构建第 11a 级：基于多来源的重排序器。",
       "corpus": "在公开库中，在 211->227 的完整语料库上读取每一级。",
       "release": "然后是实例 227 及其唯一一次保留测试，并在这里为您的序列提供所选方法，配以 PyPI 上的文档。"
@@ -3007,9 +3027,12 @@
       "notBuilt": "尚未",
       "read": "已读取（{stage}）",
       "running": "运行中（{stage}）",
-      "notStarted": "尚未"
+      "notStarted": "尚未",
+      "readWithoutStage": "已读取"
     },
-    "notes": {},
+    "notes": {
+      "headsReadAlone": "其两个监督头在阶段成绩板之前已分别单独读取；S8 阶段在第 7 和第 8 级的版本 2 中读取它们。"
+    },
     "families": {
       "explainable-units": "可解释单元",
       "embedding-reranker": "嵌入与重排序",
@@ -3018,10 +3041,10 @@
   },
   "history": {
     "metaTitle": "历史",
-    "metaDescription": "PROTEA 在文献阶梯之前讲述的内容，按发表时的原样保存：四章论证、封存的成绩板、实时展示，以及以注释工具为先的首页。",
+    "metaDescription": "PROTEA 在文献阶梯之前讲述的内容，按发表时的原样保存：四章论证、封存的成绩板、实时展示、以注释工具为先的首页，以及作为记录保留的结果、实验臂和首页文字。",
     "eyebrow": "历史",
     "title": "在文献阶梯之前，PROTEA 讲述了什么",
-    "lede": "本页按发表时的原样，保存本站在文献阶梯之前讲述的内容：依次是四章论证、封存的成绩板、实时展示，以及以注释工具为先的首页。",
+    "lede": "本页按发表时的原样，保存本站在文献阶梯之前讲述的内容：依次是四章论证、封存的成绩板、实时展示，以及以注释工具为先的首页；随后是公开库中保留的、早于阶梯协议的结果和实验臂，以及阶段成绩板之前首页上关于样本的文字。",
     "notice": "这是一份记录，而不是当前的结论。下面的数字是在当前协议不再使用的框架上测得的，其中若干在发现缺陷后被撤回，而且没有一个是文献阶梯的读取结果。当前的内容见<front>首页</front>。",
     "contentsLabel": "本页内容",
     "chaptersTitle": "四章论证",
@@ -3038,6 +3061,220 @@
     "annotationFirstPlans": "当时的后续计划",
     "annotationFirstPlansSuperseded": "这些计划已于 2026 年 11 月 28 日被文献阶梯取代。",
     "backLabel": "返回",
-    "back": "返回首页"
+    "back": "返回首页",
+    "mark": "历史",
+    "markTitle": "作为记录保留，早于文献阶梯的协议：不是阶梯的读取结果。",
+    "windowNotice": "该窗口上的 {count, number} 个结果计算于 2026 年 11 月 24 日至 27 日，早于文献阶梯的协议，作为历史保留：它们是记录，不是阶梯的读取结果。<link>它们是什么</link>。",
+    "keptResultsTitle": "早于阶梯协议的结果和实验臂",
+    "keptResultsBody": "公开库保存了窗口 {window} 上的 {results, number} 个结果，计算于 {first} 至 {last}，当时平台正在重建，早于文献阶梯的协议（ADR-D67）；另有 {arms, number} 个基于 Ankh base 最近邻候选的实验室实验臂，以嵌入配置的形式导入。它们作为记录保持可见。其中没有一个是阶梯的读取结果，当前的任何结论都不以它们为依据。",
+    "keptResultsMarked": "无论在何处列出（评估页面、该窗口的页面以及嵌入配置之中），它们都带有“历史”标记并链接到此处。之后在该窗口上计算的结果不会被标记。",
+    "keptResultsWindow": "窗口 {window} 及其结果",
+    "keptResultsArms": "嵌入配置",
+    "toyLinesTitle": "阶段成绩板之前首页上关于样本的文字",
+    "toyLinesIntro": "从 {from} 起直到第一块阶段成绩板发布，首页上一直是下面两行文字。其中称为 S8 的阶段，是第 10 级的两个监督头，在代码版本 <link>{revision}</link> 上分别单独读取。在之后的计划中，S8 是在版本 2 中读取第 7 和第 8 级的阶段，因此阶梯的表格现在说明第 10 级是如何读取的，而不再写出一个阶段名。",
+    "toyLinesNext": "下一步",
+    "toyLinesLatest": "最后读取的阶段"
+  },
+  "stageBoard": {
+    "indexMetaTitle": "文献阶梯的阶段成绩板",
+    "indexMetaDescription": "文献阶梯每个阶段在样本窗口上读取的内容：每次读取及其九个单元格和 n、各比较及其结论、拒绝、选择以及失败分析的摘要。",
+    "indexTitle": "阶段成绩板",
+    "indexLede": "样本驱动程序的每个阶段都在各窗口预先声明的样本上读取文献阶梯的若干级。当一个阶段结束且其各项条件成立（分层检查通过且没有缺失的单元格、报告已生成、失败分析已写成）后，就由其经过核实的记录生成成绩板并在此发布。样本上的读取结果不决定任何事情。",
+    "indexEmpty": "目前尚未发布任何阶段成绩板。",
+    "indexEntry": "{readings, number} 次读取，{comparisons, number} 次配对比较，{refusals, number} 次拒绝；生成于 {date}。",
+    "backToFront": "返回首页上目前已读取的结果",
+    "backLabel": "返回",
+    "allBoards": "所有阶段成绩板",
+    "metaTitle": "样本上的 {stage} 阶段",
+    "metaDescription": "文献阶梯 {stage} 阶段在样本窗口 {window} 上的结果：每次读取及其九个单元格和 n、各比较及其结论、拒绝、选择以及失败分析的摘要。",
+    "eyebrow": "文献阶梯，阶段成绩板",
+    "title": "样本窗口 {window} 上的 {stage} 阶段",
+    "decidesNothing": "样本在每个窗口上读取预先声明的样本：{window} 的九个单元格中共 {n, number} 个目标。不会根据样本上的读取结果采纳任何方法（ADR-D67，决定 14），本页的每个数字都附有其 n。",
+    "generated": "于 {date} 仅根据该阶段经过核实的记录生成，前提是其各项条件已成立：分层检查通过且没有缺失的单元格，报告已生成，每份失败分析均已写成。这些读取结果保存在开发库中，不对外公开；下面的标识符来自该库。",
+    "contentsLabel": "本成绩板内容",
+    "metricsIntro": "各项指标，按成绩板生成程序的定义。",
+    "sections": {
+      "provenance": "阶段如何运行",
+      "readings": "全部读取",
+      "comparisons": "配对比较",
+      "refusals": "拒绝",
+      "picks": "选择",
+      "review": "失败分析",
+      "sources": "记录",
+      "metrics": "指标"
+    },
+    "parts": {
+      "stage": "{stage} 阶段",
+      "followUp": "其后续部分",
+      "firstAttempt": "后续部分的首次尝试",
+      "columns": {
+        "part": "部分",
+        "deploy": "开发部署",
+        "revision": "代码版本",
+        "ran": "运行时间",
+        "jobs": "任务"
+      },
+      "ran": "{start} 至 {end}",
+      "byStatus": "{status} {count, number}",
+      "planned": "计划 {jobs, number} 个；{basis}。",
+      "setAside": "首次尝试在任务 {job} 处停止；其 {jobs, number} 个任务被搁置。",
+      "exitPassed": "退出检查通过：{total, number} 项中有 {passed, number} 项成立。",
+      "exitNotPassed": "退出检查未通过：{total, number} 项中有 {passed, number} 项成立。"
+    },
+    "readings": {
+      "intro": "{readings, number} 次读取，按级排列。每一次都可展开查看其九个单元格、平均值、分层边际和标识符。",
+      "caption": "加权 Fmax（fmax_w）：在窗口上以及每个类别上按 n 加权的平均值，并给出 n。简单平均对九个单元格各计一次，并标为简单平均；它不是主要数字。",
+      "rung": "第 {position} 级：{name}",
+      "columns": {
+        "reading": "读取",
+        "readIn": "读取于",
+        "all": "全部（n {n, number}）",
+        "setting": "{setting}（n {n, number}）",
+        "flat": "简单平均"
+      },
+      "kinds": {
+        "reading": "读取",
+        "subSource": "校准后的子来源",
+        "maximum": "最大值",
+        "guarantee": "覆盖保证"
+      }
+    },
+    "verdicts": {
+      "for": "支持",
+      "against": "反对",
+      "underpowered": "检验力不足",
+      "below_effect": "低于效应量"
+    },
+    "comparisons": {
+      "intro": "共有 {read, number} 次比较成立：{for, number} 次支持，{against, number} 次反对，{underpowered, number} 次检验力不足，{belowEffect, number} 次低于效应量，均依据采纳规则。",
+      "caption": "每次比较逐个目标地配对两次读取，读取声明阈值下加权 micro F（f_micro_w）的差值，并在九个单元格上给出同时置信区间。展开一项即可查看其单元格、载荷的 sha256 以及标识符。",
+      "stratum": "限于 {stratum}",
+      "line": "角色 {role}，级 {rung}，轴 {axis}；读取于 {part}，重采样 {resamples, number} 次",
+      "cellsCaption": "声明阈值下 {metric} 的配对差值，按单元格列出，附其同时置信区间和配对数。",
+      "columns": {
+        "cell": "单元格",
+        "delta": "差值",
+        "interval": "区间",
+        "pairs": "配对数",
+        "status": "状态"
+      },
+      "payload": "载荷 sha256",
+      "declaredPayload": "声明载荷 sha256",
+      "differsIn": "声明的载荷与实际读取的载荷在以下字段不同：{fields}。",
+      "revision": "代码版本",
+      "ids": "标识符",
+      "afterRefusal": "在以下任务被拒绝后重新读取",
+      "secondary": "次级读取，各状态的单元格数"
+    },
+    "refusals": {
+      "intro": "{refusals, number} 次拒绝，按拒绝展示，绝不作为证据：每次是什么导致拒绝，以及之后如何处理。",
+      "kinds": {
+        "comparison": "比较被拒绝",
+        "secondary": "次级读取被拒绝",
+        "firstAttempt": "首次尝试已停止"
+      },
+      "fields": "存在差异且未被声明的字段：{fields}。",
+      "readAgain": "已在{part}中重新读取，任务 {job}。",
+      "standsAsRead": "先前的读取保持有效（任务 {job}，重采样 {resamples, number} 次）：一次比较只读取一次。",
+      "setAside": "其 {jobs, number} 个任务被搁置，{part}重新运行。"
+    },
+    "picks": {
+      "intro": "每次选择都在预先声明的候选中，依据三个拟合窗口上折外的加权 micro F（f_micro_w）进行，从不在样本上选择；样本上的加权 Fmax 列在旁边，不决定任何事情。",
+      "picked": "在{part}中选择了 {picked}，参照为 {reference}。",
+      "rule": "规则：{rule}。",
+      "confirmation": "在样本上由比较 {comparison} 确认（重采样 {resamples, number} 次）：",
+      "notConfirmed": "无确认：{why}。",
+      "caption": "拟合图像：拟合窗口上九个单元格 f_micro_w 的简单平均，标为简单平均。样本：加权 Fmax（fmax_w），在窗口的 {n, number} 个目标上以及每个类别上按 n 加权。",
+      "columns": {
+        "candidate": "候选",
+        "cellsGaining": "提升的单元格数",
+        "smallestGain": "最小增益",
+        "fittingFlat": "拟合图像，简单平均",
+        "toyAll": "样本，全部（n {n, number}）"
+      },
+      "isPicked": "已选择",
+      "isOut": "已淘汰",
+      "isReference": "参照"
+    },
+    "review": {
+      "intro": "该阶段失败分析的摘要：发现、逐例分析的蛋白质及其原因，以及按预期收益排序的改进杠杆。每份分析都以其全文的 sha256 标识。",
+      "digest": "完整分析，sha256",
+      "findings": "发现",
+      "worked": "逐例分析的蛋白质",
+      "levers": "改进杠杆",
+      "matches": "{matches, number} 个符合条件的目标",
+      "columns": {
+        "protein": "蛋白质",
+        "cell": "单元格",
+        "criterion": "选择原因",
+        "cause": "原因"
+      }
+    },
+    "sources": {
+      "intro": "生成该成绩板所依据的记录，每份均附其 sha256。",
+      "columns": {
+        "record": "记录",
+        "role": "内容",
+        "sha256": "sha256"
+      },
+      "windows": "在样本窗口 {window} 上读取（开发库标识符 {windowId}）；选择读取的是拟合窗口 {fitting}。"
+    },
+    "ids": {
+      "job": "任务",
+      "evaluationResult": "评估结果",
+      "baseline": "参照",
+      "operatingPoint": "工作点",
+      "declaredThreshold": "声明阈值"
+    },
+    "cells": {
+      "setting": "类别",
+      "cell": "单元格",
+      "n": "n {n, number}"
+    },
+    "reading": {
+      "metaTitle": "{reading}，{stage} 阶段",
+      "metaDescription": "{stage} 阶段在样本窗口 {window} 上的读取 {reading}：其九个单元格及 n、平均值、分层边际和标识符。",
+      "eyebrow": "样本窗口 {window} 上的 {stage} 阶段",
+      "cellsTitle": "九个单元格",
+      "cellsCaption": "加权 Fmax（fmax_w）取网格上的最佳阈值，在窗口本身上读取：这是一个预言值，只作报告，从不用于决定。加权 F（f_w）、加权 micro F（f_micro_w）和加权覆盖率（cov_w）取声明阈值，该阈值在拟合窗口上拟合。n 个目标，其中 n_w 个带有信息增量权重。",
+      "oracleThreshold": "预言阈值",
+      "declaredThreshold": "声明阈值",
+      "edge": {
+        "top": "位于网格上边界",
+        "bottom": "位于网格下边界"
+      },
+      "declaredAtEdge": "位于网格边界",
+      "meansTitle": "平均值",
+      "meansCaption": "在窗口上以及每个类别上按 n 加权，并给出 n；简单平均对每个单元格各计一次，并标为简单平均。",
+      "metric": "指标",
+      "fittingTitle": "在拟合窗口上",
+      "fittingCaption": "{of}，按单元格列出，拟合窗口为 {windows}；简单平均 {flat}。",
+      "marginsTitle": "分层边际",
+      "marginsCaption": "按单元格和区间列出：n，以及声明阈值下的加权 F（f_w）和加权 micro F（f_micro_w）。目标少于 {small, number} 个的区间标记为小。",
+      "axes": {
+        "homology": "同源区间：窗口开启时与最接近蛋白质的一致性",
+        "length": "长度区间：残基数",
+        "coverage": "覆盖区间：与该蛋白质的比对覆盖目标的比例（百分比）"
+      },
+      "band": "区间",
+      "small": "小",
+      "graphOnlyTitle": "部分知识：含与不含仅来自图的增益",
+      "graphOnlyCaption": "若一个部分知识目标新增的术语中没有任何一个是新的直接注释或其祖先，即其增益完全来自本体的图结构，则它属于仅来自图的增益。每个单元格都在声明阈值下读取三次：整个单元格、去掉这些目标、以及仅这些目标。",
+      "targets": "目标",
+      "split": {
+        "with": "整个单元格",
+        "without": "不含仅来自图的增益",
+        "graphOnlyGains": "仅来自图的增益"
+      },
+      "notReproduced": "未能重现已存储的读取结果",
+      "provenanceTitle": "读取出处",
+      "readIn": "读取于",
+      "configuration": "嵌入配置",
+      "inputStage": "其数据集写入于",
+      "strata": "分层，sha256",
+      "declaration": "阶梯声明",
+      "idsNote": "这些标识符来自开发库，不对外公开；它们指明生成该成绩板所依据的记录。",
+      "back": "返回 {stage} 阶段的成绩板"
+    }
   }
 }

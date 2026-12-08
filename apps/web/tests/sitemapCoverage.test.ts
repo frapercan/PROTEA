@@ -68,6 +68,10 @@ describe("sitemap coverage", () => {
     expect(paths()).toContain("/instrument/stratum");
   });
 
+  it("covers the stage boards, where what the ladder read on the toy is published", () => {
+    expect(paths()).toContain("/ladder/stages");
+  });
+
   it("covers the page that asks a visitor for a sequence", () => {
     expect(paths()).toContain("/annotate");
   });

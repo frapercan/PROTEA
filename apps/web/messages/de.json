@@ -130,7 +130,10 @@
       "adminUsers": "Registrierungen freigeben, Rollen ändern, Konten deaktivieren",
       "experimentRuns": "Die Läufe der Kampagne: Hypothese, Konfiguration und Befunde"
     },
-    "paletteOpenLabel": "Befehlspalette öffnen"
+    "paletteOpenLabel": "Befehlspalette öffnen",
+    "literatureLadder": "Leiter der Literatur",
+    "stageBoards": "Stufentafeln",
+    "stageReadings": "Auswertungen"
   },
   "home": {
     "annotateTitle": "Ihre Sequenzen",
@@ -1273,7 +1276,8 @@
       "targets": "{count, number} Zielproteine",
       "unknownEnds": "Versionen unbekannt",
       "unknownTargets": "Zielproteine nicht gezählt"
-    }
+    },
+    "stageBoards": "Was die Leiter der Literatur auf der Stichprobe gelesen hat, wird Stufe für Stufe veröffentlicht, erzeugt aus den geprüften Aufzeichnungen des Entwicklungsbestands: <link>die Stufentafeln</link>. Eine Auswertung der Stichprobe entscheidet nichts."
   },
   "receipt": {
     "title": "Womit gemessen wurde",
@@ -2951,11 +2955,27 @@
       "oracles": "Wo es eine veröffentlichte Implementierung gibt, lief ihr eigener Code als unabhängige Referenz auf jedem Fenster. GO-Begriffshäufigkeit und Identität des besten Treffers stimmen mit ihr überein (größte Abweichung {difference}). Die eigenen Annotationen weichen in {fewest, number} bis {most, number} von etwa {pairsFewest, number} bis {pairsMost, number} Protein-Begriff-Paaren pro Fenster ab, und zwar gewollt: Die Plattform entfernt die experimentellen NOT-Begriffe eines Proteins und ihre Nachfahren, während der veröffentlichte Code nur die NOT-Zeilen verwirft.",
       "reproduced": "Eine Neuinstallation und ein Neulauf von null haben alle {readings, number} Auswertungen exakt reproduziert, bei zwei Code-Revisionen (<fromLink>{from}</fromLink> und <toLink>{to}</toLink>).",
       "comparison": "Der gepaarte Vergleich über die neun Zellen mit seinen simultanen Intervallen lief vollständig durch: die Homologie-Abstimmung gegen die eigenen Annotationen.",
-      "latest": "Spätere Stufen haben weitere Sprossen auf der Stichprobe gelesen, jede in der Tabelle oben mit ihrer Stufe gekennzeichnet; die letzte davon, {stage}, hat {rungs} bei Revision <link>{revision}</link> gelesen.",
-      "latestRung": "Sprosse {position} ({name})",
-      "running": "Stufe {stage}, Sprossen {first} bis {last}, läuft gerade auf der Stichprobe."
+      "running": "Stufe {stage}, Sprossen {first} bis {last}, läuft gerade auf der Stichprobe.",
+      "stageBoard": {
+        "summary": "Stufe {stage} hat die Sprossen {first} bis {last} auf dem Stichprobenfenster {window} gelesen: {readings, number} Auswertungen, {comparisons, number} gepaarte Vergleiche ({for, number} dafür, {against, number} dagegen, {underpowered, number} ohne ausreichende Teststärke, {belowEffect, number} unter der Effektgröße) und {refusals, number} Ablehnungen, als Ablehnungen gezeigt.",
+        "ranStage": "Stufe {stage} lief bei Revision <link>{revision}</link>.",
+        "ranFollowUp": "Ihre Fortsetzung lief bei Revision <link>{revision}</link>.",
+        "caption": "Gewichtetes Fmax (fmax_w) auf dem Stichprobenfenster: nach n gewichtete Mittelwerte über seine Ziele und über jede Kategorie, mit n; der flache Mittelwert zählt jede der neun Zellen einmal und ist als flach gekennzeichnet. Stichprobe: entscheidet nichts.",
+        "columns": {
+          "reading": "Auswertung",
+          "all": "Alle (n {n, number})",
+          "setting": "{setting} (n {n, number})",
+          "flat": "Flacher Mittelwert"
+        },
+        "roles": {
+          "ours": "Unsere: der nächste Nachbar auf Ankh base (Sprosse 3)",
+          "calibratedMaximum": "Sprosse 8: das kalibrierte Maximum (Version 1)",
+          "coverageGuarantee": "Sprosse 8: das kalibrierte Maximum mit der Abdeckungsgarantie"
+        },
+        "link": "Die Tafel der Stufe {stage}: jede Auswertung mit ihren neun Zellen und Strata, die {comparisons} Vergleiche und die Fehleranalyse"
+      }
     },
-    "readNote": "Die Zahlen der Stichprobe entscheiden nichts (ADR-D67, Entscheidung 14), deshalb wird hier keine genannt. Diese Auswertungen liegen im Entwicklungsbestand, der nicht öffentlich ist.",
+    "readNote": "Die Zahlen der Stichprobe entscheiden nichts (ADR-D67, Entscheidung 14): Sie werden mit ihrem n gezeigt, und nichts wird aufgrund von ihnen übernommen. Die Auswertungen der Stichprobe liegen im Entwicklungsbestand, der nicht öffentlich ist; die Tafel jeder Stufe wird aus ihren geprüften Aufzeichnungen erzeugt.",
     "seedsTitle": "Die fünf Saatkörner",
     "seedsIntro": "An ihnen wird jede Änderung gemessen.",
     "seeds": {
@@ -2967,7 +2987,7 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324, Sprosse 7 seit #1400 über das Image, und Stufe S7 liest Sprosse 9, gebaut von #1383 bis #1385. Die zwei Köpfe der Sprosse 10 wurden in S8 einzeln gelesen; danach liest S8 sie in Stack-Version 2. Sprosse 11a ist noch nicht gebaut.",
+      "toy": "Als Nächstes auf der Stichprobe: Stufe S8 liest die Kalibrierungssprossen 7 und 8 in Version 2, die zu den Quellen von Version 1 die Zählkarte, die Ko-Annotation (die bekannten Begriffe eines Proteins als Evidenz für seine neuen), den Ranker der eigenen Annotationen aus Sprosse 9 und die zwei überwachten Köpfe aus Sprosse 10 hinzufügt. Stufe S7, für Sprosse 9 vorgesehen, geht in S8 auf. S8 beginnt, sobald jedes Element des nächsten Entwicklungs-Deployments bereit ist, geplant für Mittwoch, den 9. Dezember. Danach liest Stufe S10 die Sprosse 11a, die noch nicht gebaut ist.",
       "build": "Sprosse 11a bauen: den Reranker über die Quellen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
@@ -3007,9 +3027,12 @@
       "notBuilt": "noch nicht",
       "read": "gelesen ({stage})",
       "running": "läuft ({stage})",
-      "notStarted": "noch nicht"
+      "notStarted": "noch nicht",
+      "readWithoutStage": "gelesen"
     },
-    "notes": {},
+    "notes": {
+      "headsReadAlone": "Ihre zwei Köpfe wurden vor den Stufentafeln jeweils einzeln gelesen; Stufe S8 liest sie in Version 2 der Sprossen 7 und 8."
+    },
     "families": {
       "explainable-units": "erklärbare Einheiten",
       "embedding-reranker": "Embeddings und Reranker",
@@ -3018,10 +3041,10 @@
   },
   "history": {
     "metaTitle": "Geschichte",
-    "metaDescription": "Die Geschichte, die PROTEA vor der Leiter der Literatur erzählte, so bewahrt, wie sie veröffentlicht wurde: die Argumentation in vier Kapiteln, die versiegelte Tafel, das Live-Schaufenster und die Startseite mit dem Annotationswerkzeug zuerst.",
+    "metaDescription": "Die Geschichte, die PROTEA vor der Leiter der Literatur erzählte, so bewahrt, wie sie veröffentlicht wurde: die Argumentation in vier Kapiteln, die versiegelte Tafel, das Live-Schaufenster, die Startseite mit dem Annotationswerkzeug zuerst sowie die als Aufzeichnung bewahrten Ergebnisse, Arme und Zeilen der Startseite.",
     "eyebrow": "Geschichte",
     "title": "Was PROTEA vor der Leiter der Literatur erzählte",
-    "lede": "Diese Seite bewahrt die Geschichte, die die Website vor der Leiter der Literatur erzählte, so wie sie veröffentlicht wurde: die Argumentation in vier Kapiteln, die versiegelte Tafel, das Live-Schaufenster und die Startseite mit dem Annotationswerkzeug zuerst, in dieser Reihenfolge.",
+    "lede": "Diese Seite bewahrt die Geschichte, die die Website vor der Leiter der Literatur erzählte, so wie sie veröffentlicht wurde: die Argumentation in vier Kapiteln, die versiegelte Tafel, das Live-Schaufenster und die Startseite mit dem Annotationswerkzeug zuerst, in dieser Reihenfolge; danach die Ergebnisse und Arme, die der öffentliche Bestand aus der Zeit vor dem Protokoll der Leiter bewahrt, und die Zeilen der Startseite zur Stichprobe aus der Zeit vor den Stufentafeln.",
     "notice": "Dies ist eine Aufzeichnung, keine aktuelle Aussage. Die folgenden Zahlen wurden in Rahmen gemessen, die das aktuelle Protokoll nicht verwendet, mehrere wurden zurückgezogen, als Fehler gefunden wurden, und keine ist eine Auswertung der Leiter der Literatur. Die aktuelle Geschichte steht auf der <front>Startseite</front>.",
     "contentsLabel": "Auf dieser Seite",
     "chaptersTitle": "Die Argumentation in vier Kapiteln",
@@ -3038,6 +3061,220 @@
     "annotationFirstPlans": "Was als Nächstes kam",
     "annotationFirstPlansSuperseded": "Diese Pläne wurden am 28. November 2026 durch die Leiter der Literatur abgelöst.",
     "backLabel": "Zurück",
-    "back": "Zurück zur Startseite"
+    "back": "Zurück zur Startseite",
+    "mark": "Geschichte",
+    "markTitle": "Als Aufzeichnung aus der Zeit vor dem Protokoll der Leiter der Literatur bewahrt: keine Auswertung der Leiter.",
+    "windowNotice": "{count, plural, one {# Ergebnis auf diesem Fenster wurde} other {# Ergebnisse auf diesem Fenster wurden}} vom 24. bis 27. November 2026 berechnet, vor dem Protokoll der Leiter der Literatur, und {count, plural, one {wird} other {werden}} als Geschichte bewahrt: eine Aufzeichnung, keine Auswertung der Leiter. <link>Was sie sind</link>.",
+    "keptResultsTitle": "Ergebnisse und Arme aus der Zeit vor dem Protokoll der Leiter",
+    "keptResultsBody": "Der öffentliche Bestand enthält {results, number} Ergebnisse auf dem Fenster {window}, berechnet vom {first} bis zum {last}, während die Plattform neu aufgebaut wurde, vor dem Protokoll der Leiter der Literatur (ADR-D67), sowie {arms, number} Laborarme auf den Kandidaten des nächsten Nachbarn von Ankh base, als Embedding-Konfigurationen übernommen. Sie bleiben als Aufzeichnung sichtbar. Keiner davon ist eine Auswertung der Leiter, und keine aktuelle Aussage stützt sich auf sie.",
+    "keptResultsMarked": "Wo immer sie aufgelistet sind (auf der Evaluierungsseite, auf der Seite des Fensters und unter den Embedding-Konfigurationen), tragen sie die Markierung Geschichte und verweisen hierher. Später auf diesem Fenster berechnete Ergebnisse werden nicht markiert.",
+    "keptResultsWindow": "Das Fenster {window} und seine Ergebnisse",
+    "keptResultsArms": "Die Embedding-Konfigurationen",
+    "toyLinesTitle": "Die Zeilen der Startseite zur Stichprobe vor den Stufentafeln",
+    "toyLinesIntro": "Vom {from} bis zur Veröffentlichung der ersten Stufentafel trug die Startseite die beiden folgenden Zeilen. Die Stufe, die sie S8 nennen, waren die zwei überwachten Köpfe der Sprosse 10, jeder einzeln bei Revision <link>{revision}</link> gelesen. Im darauf folgenden Plan ist S8 die Stufe, die die Sprossen 7 und 8 in Version 2 liest; daher sagt die Tabelle der Leiter jetzt, wie Sprosse 10 gelesen wurde, statt eine Stufe zu nennen.",
+    "toyLinesNext": "Was als Nächstes kam",
+    "toyLinesLatest": "Die zuletzt gelesene Stufe"
+  },
+  "stageBoard": {
+    "indexMetaTitle": "Stufentafeln der Leiter der Literatur",
+    "indexMetaDescription": "Was jede Stufe der Leiter der Literatur auf den Fenstern der Stichprobe gelesen hat: jede Auswertung mit ihren neun Zellen und n, die Vergleiche mit ihren Urteilen, die Ablehnungen, die Auswahlen und eine Zusammenfassung der Fehleranalyse.",
+    "indexTitle": "Die Stufentafeln",
+    "indexLede": "Jede Stufe des Stichprobentreibers liest einige Sprossen der Leiter der Literatur auf einer festgelegten Stichprobe der Fenster. Wenn eine Stufe endet und ihre Bedingungen erfüllt sind (die Strata-Prüfung bestand ohne fehlende Zelle, der Bericht ist erzeugt, die Fehleranalyse ist geschrieben), wird ihre Tafel aus ihren geprüften Aufzeichnungen erzeugt und hier veröffentlicht. Eine Auswertung der Stichprobe entscheidet nichts.",
+    "indexEmpty": "Noch ist keine Stufentafel veröffentlicht.",
+    "indexEntry": "{readings, number} Auswertungen, {comparisons, number} gepaarte Vergleiche und {refusals, number} Ablehnungen; erzeugt am {date}.",
+    "backToFront": "Zurück zu dem, was bisher gelesen ist, auf der Startseite",
+    "backLabel": "Zurück",
+    "allBoards": "Alle Stufentafeln",
+    "metaTitle": "Stufe {stage} auf der Stichprobe",
+    "metaDescription": "Stufe {stage} der Leiter der Literatur auf dem Stichprobenfenster {window}: jede Auswertung mit ihren neun Zellen und n, die Vergleiche mit ihren Urteilen, die Ablehnungen, die Auswahlen und eine Zusammenfassung der Fehleranalyse.",
+    "eyebrow": "Die Leiter der Literatur, Stufentafel",
+    "title": "Stufe {stage} auf dem Stichprobenfenster {window}",
+    "decidesNothing": "Die Stichprobe liest eine festgelegte Stichprobe jedes Fensters: {n, number} Ziele in den neun Zellen von {window}. Aufgrund einer Auswertung der Stichprobe wird nichts übernommen (ADR-D67, Entscheidung 14), und jede Zahl hier steht mit ihrem n.",
+    "generated": "Erzeugt am {date} allein aus den geprüften Aufzeichnungen der Stufe, nachdem ihre Bedingungen erfüllt waren: Die Strata-Prüfung bestand ohne fehlende Zelle, der Bericht wurde erzeugt und jede Fehleranalyse wurde geschrieben. Die Auswertungen liegen im Entwicklungsbestand, der nicht öffentlich ist; die Kennungen unten sind die dieses Bestands.",
+    "contentsLabel": "Auf dieser Tafel",
+    "metricsIntro": "Die Metriken, wie der Erzeuger der Tafel sie definiert.",
+    "sections": {
+      "provenance": "Wie die Stufe lief",
+      "readings": "Jede Auswertung",
+      "comparisons": "Gepaarte Vergleiche",
+      "refusals": "Ablehnungen",
+      "picks": "Auswahlen",
+      "review": "Fehleranalyse",
+      "sources": "Aufzeichnungen",
+      "metrics": "Metriken"
+    },
+    "parts": {
+      "stage": "Stufe {stage}",
+      "followUp": "Ihre Fortsetzung",
+      "firstAttempt": "Der erste Versuch der Fortsetzung",
+      "columns": {
+        "part": "Teil",
+        "deploy": "Entwicklungs-Deployment",
+        "revision": "Revision",
+        "ran": "Lauf",
+        "jobs": "Jobs"
+      },
+      "ran": "{start} bis {end}",
+      "byStatus": "{count, number} {status}",
+      "planned": "{jobs, number} geplant; {basis}.",
+      "setAside": "Ein erster Versuch hielt bei Job {job} an; seine {jobs, number} Jobs wurden beiseitegelegt.",
+      "exitPassed": "Abschlussprüfung bestanden: {passed, number} von {total, number} Punkten erfüllt.",
+      "exitNotPassed": "Abschlussprüfung nicht bestanden: {passed, number} von {total, number} Punkten erfüllt."
+    },
+    "readings": {
+      "intro": "{readings, number} Auswertungen, nach Sprosse. Jede öffnet sich mit ihren neun Zellen, ihren Mittelwerten, ihren Strata-Rändern und ihren Kennungen.",
+      "caption": "Gewichtetes Fmax (fmax_w): nach n gewichtete Mittelwerte über das Fenster und über jede Kategorie, mit ihrem n. Der flache Mittelwert zählt jede der neun Zellen einmal und ist als flach gekennzeichnet; er ist nicht die Hauptzahl.",
+      "rung": "Sprosse {position}: {name}",
+      "columns": {
+        "reading": "Auswertung",
+        "readIn": "Gelesen in",
+        "all": "Alle (n {n, number})",
+        "setting": "{setting} (n {n, number})",
+        "flat": "Flacher Mittelwert"
+      },
+      "kinds": {
+        "reading": "Auswertung",
+        "subSource": "kalibrierte Teilquelle",
+        "maximum": "Maximum",
+        "guarantee": "Abdeckungsgarantie"
+      }
+    },
+    "verdicts": {
+      "for": "dafür",
+      "against": "dagegen",
+      "underpowered": "ohne ausreichende Teststärke",
+      "below_effect": "unter der Effektgröße"
+    },
+    "comparisons": {
+      "intro": "{read, number} Vergleiche stehen: {for, number} dafür, {against, number} dagegen, {underpowered, number} ohne ausreichende Teststärke und {belowEffect, number} unter der Effektgröße, jeder nach der Übernahmeregel.",
+      "caption": "Jeder paart zwei Auswertungen Ziel für Ziel und liest die Differenz im gewichteten Mikro-F (f_micro_w) bei den festgelegten Schwellenwerten, mit simultanen Intervallen über die neun Zellen. Öffnen Sie einen für seine Zellen, den sha256 seiner Nutzlast und seine Kennungen.",
+      "stratum": "innerhalb von {stratum}",
+      "line": "Rolle {role}, Sprosse {rung}, Achse {axis}; gelesen in {part} mit {resamples, number} Resamples",
+      "cellsCaption": "Gepaarte Differenz in {metric} bei den festgelegten Schwellenwerten, je Zelle, mit ihrem simultanen Intervall und der Zahl der Paare.",
+      "columns": {
+        "cell": "Zelle",
+        "delta": "Differenz",
+        "interval": "Intervall",
+        "pairs": "Paare",
+        "status": "Status"
+      },
+      "payload": "sha256 der Nutzlast",
+      "declaredPayload": "sha256 der festgelegten Nutzlast",
+      "differsIn": "Die festgelegte Nutzlast unterscheidet sich von der gelesenen in: {fields}.",
+      "revision": "Revision",
+      "ids": "Kennungen",
+      "afterRefusal": "Erneut gelesen nach der Ablehnung von Job",
+      "secondary": "Sekundäre Auswertung, Zellen nach Status"
+    },
+    "refusals": {
+      "intro": "{refusals, number} Ablehnungen, als Ablehnungen gezeigt und nie als Evidenz: was jede abgelehnt hat und was daraus folgte.",
+      "kinds": {
+        "comparison": "Vergleich abgelehnt",
+        "secondary": "Sekundärauswertung abgelehnt",
+        "firstAttempt": "erster Versuch angehalten"
+      },
+      "fields": "Felder, die sich unterschieden und die nichts festgelegt hat: {fields}.",
+      "readAgain": "Erneut gelesen in {part}, Job {job}.",
+      "standsAsRead": "Die frühere Auswertung bleibt bestehen (Job {job}, {resamples, number} Resamples): Ein Vergleich wird einmal gelesen.",
+      "setAside": "Seine {jobs, number} Jobs wurden beiseitegelegt, und {part} lief erneut."
+    },
+    "picks": {
+      "intro": "Jede Auswahl wählt unter festgelegten Kandidaten nach gewichtetem Mikro-F (f_micro_w) außerhalb der Faltung auf den drei Anpassungsfenstern, nie auf der Stichprobe; das gewichtete Fmax der Stichprobe steht daneben und entscheidet nichts.",
+      "picked": "Gewählt wurde {picked} gegenüber der Referenz {reference}, in {part}.",
+      "rule": "Regel: {rule}.",
+      "confirmation": "Auf der Stichprobe bestätigt durch den Vergleich {comparison} ({resamples, number} Resamples):",
+      "notConfirmed": "Keine Bestätigung: {why}.",
+      "caption": "Anpassungsbild: der flache Mittelwert von f_micro_w über die neun Zellen auf den Anpassungsfenstern, als flach gekennzeichnet. Stichprobe: gewichtetes Fmax (fmax_w), nach n gewichtet über die {n, number} Ziele des Fensters und über jede Kategorie.",
+      "columns": {
+        "candidate": "Kandidat",
+        "cellsGaining": "Zellen mit Gewinn",
+        "smallestGain": "Kleinster Gewinn",
+        "fittingFlat": "Anpassungsbild, flacher Mittelwert",
+        "toyAll": "Stichprobe, alle (n {n, number})"
+      },
+      "isPicked": "gewählt",
+      "isOut": "ausgeschieden",
+      "isReference": "Referenz"
+    },
+    "review": {
+      "intro": "Eine Zusammenfassung der Fehleranalysen der Stufe: die Befunde, die durchgearbeiteten Proteine mit ihrer Ursache und die Hebel, geordnet nach erwartetem Gewinn. Jede Analyse wird durch den sha256 ihres vollständigen Textes benannt.",
+      "digest": "Vollständige Analyse, sha256",
+      "findings": "Befunde",
+      "worked": "Durchgearbeitete Proteine",
+      "levers": "Hebel",
+      "matches": "{matches, number} passende Ziele",
+      "columns": {
+        "protein": "Protein",
+        "cell": "Zelle",
+        "criterion": "Warum es gewählt wurde",
+        "cause": "Ursache"
+      }
+    },
+    "sources": {
+      "intro": "Die Aufzeichnungen, aus denen die Tafel erzeugt wurde, jede mit ihrem sha256.",
+      "columns": {
+        "record": "Aufzeichnung",
+        "role": "Was sie enthält",
+        "sha256": "sha256"
+      },
+      "windows": "Gelesen auf dem Stichprobenfenster {window} (Entwicklungskennung {windowId}); die Auswahlen lesen die Anpassungsfenster {fitting}."
+    },
+    "ids": {
+      "job": "Job",
+      "evaluationResult": "Evaluierungsergebnis",
+      "baseline": "Referenz",
+      "operatingPoint": "Arbeitspunkt",
+      "declaredThreshold": "festgelegter Schwellenwert"
+    },
+    "cells": {
+      "setting": "Kategorie",
+      "cell": "Zelle",
+      "n": "n {n, number}"
+    },
+    "reading": {
+      "metaTitle": "{reading}, Stufe {stage}",
+      "metaDescription": "Die Auswertung {reading} der Stufe {stage} auf dem Stichprobenfenster {window}: ihre neun Zellen mit n, ihre Mittelwerte, ihre Strata-Ränder und ihre Kennungen.",
+      "eyebrow": "Stufe {stage} auf dem Stichprobenfenster {window}",
+      "cellsTitle": "Die neun Zellen",
+      "cellsCaption": "Gewichtetes Fmax (fmax_w) beim besten Schwellenwert des Rasters, auf dem Fenster selbst gelesen: ein Orakel, berichtet und nie entscheidend. Gewichtetes F (f_w), gewichtetes Mikro-F (f_micro_w) und gewichtete Abdeckung (cov_w) beim festgelegten Schwellenwert, auf den Anpassungsfenstern angepasst. n Ziele, davon n_w mit Informationszuwachs-Gewicht.",
+      "oracleThreshold": "Orakel-Schwellenwert",
+      "declaredThreshold": "Festgelegter Schwellenwert",
+      "edge": {
+        "top": "am oberen Rand des Rasters",
+        "bottom": "am unteren Rand des Rasters"
+      },
+      "declaredAtEdge": "am Rand des Rasters",
+      "meansTitle": "Mittelwerte",
+      "meansCaption": "Nach n gewichtet über das Fenster und über jede Kategorie, mit ihrem n; der flache Mittelwert zählt jede Zelle einmal und ist als flach gekennzeichnet.",
+      "metric": "Metrik",
+      "fittingTitle": "Auf den Anpassungsfenstern",
+      "fittingCaption": "{of}, je Zelle, auf den Anpassungsfenstern {windows}; flacher Mittelwert {flat}.",
+      "marginsTitle": "Strata-Ränder",
+      "marginsCaption": "Je Zelle und Band: n, gewichtetes F (f_w) und gewichtetes Mikro-F (f_micro_w) beim festgelegten Schwellenwert. Ein Band mit weniger als {small, number} Zielen ist als klein markiert.",
+      "axes": {
+        "homology": "Homologie-Band: Identität zum nächsten Protein beim Öffnen des Fensters",
+        "length": "Längen-Band: Reste",
+        "coverage": "Abdeckungs-Band: wie viel des Ziels das Alignment mit diesem Protein abdeckt, in Prozent"
+      },
+      "band": "Band",
+      "small": "klein",
+      "graphOnlyTitle": "Teilwissen mit und ohne die reinen Graph-Zugewinne",
+      "graphOnlyCaption": "Ein Ziel mit Teilwissen ist ein reiner Graph-Zugewinn, wenn keiner seiner gewonnenen Begriffe eine neue direkte Annotation oder ein Vorfahre einer solchen ist: Was es gewann, kam allein aus dem Graphen der Ontologie. Jede Zelle wird ganz gelesen, ohne diese Ziele und mit diesen Zielen allein, beim festgelegten Schwellenwert.",
+      "targets": "Ziele",
+      "split": {
+        "with": "ganze Zelle",
+        "without": "ohne die reinen Graph-Zugewinne",
+        "graphOnlyGains": "nur die reinen Graph-Zugewinne"
+      },
+      "notReproduced": "reproduziert die gespeicherte Auswertung nicht",
+      "provenanceTitle": "Wo sie gelesen wurde",
+      "readIn": "Gelesen in",
+      "configuration": "Embedding-Konfiguration",
+      "inputStage": "Ihre Sätze wurden geschrieben in",
+      "strata": "Strata, sha256",
+      "declaration": "Deklaration der Leiter",
+      "idsNote": "Die Kennungen sind die des Entwicklungsbestands, der nicht öffentlich ist; sie benennen die Aufzeichnungen, aus denen die Tafel erzeugt wurde.",
+      "back": "Zurück zur Tafel der Stufe {stage}"
+    }
   }
 }

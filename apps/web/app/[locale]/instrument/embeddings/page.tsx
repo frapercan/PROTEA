@@ -8,6 +8,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { useToast } from "@/components/Toast";
 import { SkeletonTableRow } from "@/components/Skeleton";
 import { ContextBanner } from "@/components/ContextBanner";
+import { HistoryMark } from "@/components/HistoryMark";
+import { isLaboratoryArmBeforeTheLadder } from "@/lib/history";
 import { ComputeEmbeddingsDialog } from "@/components/ComputeEmbeddingsDialog";
 import { ResidueCodesPanel } from "@/components/ResidueCodesPanel";
 import {
@@ -521,8 +523,9 @@ const tToast = useTranslations("toasts");
                 {configs.map((c) => (
                   <div key={c.id} className="rounded-lg border bg-white p-4 shadow-sm">
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium text-slate-800 truncate">
-                        {c.description || <span className="text-slate-600 italic">—</span>}
+                      <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-800">
+                        <span className="truncate">{c.description || <span className="text-slate-600 italic">—</span>}</span>
+                        {isLaboratoryArmBeforeTheLadder(c.id) ? <HistoryMark /> : null}
                       </span>
                       <button
                         onClick={() => handleDeleteConfig(c.id)}
@@ -571,8 +574,9 @@ const tToast = useTranslations("toasts");
                     key={c.id}
                     className="grid grid-cols-[1fr_140px_80px_100px_80px_80px_60px_160px_60px] gap-2 border-b px-4 py-3 text-sm last:border-0 items-center"
                   >
-                    <div className="text-slate-700 truncate" title={c.description ?? c.model_name}>
-                      {c.description || <span className="text-slate-600 italic">—</span>}
+                    <div className="flex min-w-0 items-center gap-2 text-slate-700" title={c.description ?? c.model_name}>
+                      <span className="truncate">{c.description || <span className="text-slate-600 italic">—</span>}</span>
+                      {isLaboratoryArmBeforeTheLadder(c.id) ? <HistoryMark /> : null}
                     </div>
                     <div className="font-mono text-xs text-slate-500 truncate" title={c.model_name}>{c.model_name}</div>
                     <div className="text-slate-600">{c.model_backend}</div>

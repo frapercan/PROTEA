@@ -87,7 +87,11 @@ describe("the rung manifest", () => {
       if (rung.toy.state !== "not_started") {
         expect(rung.builtBy.length, `${rung.concept} is read before it is built`).toBeGreaterThan(0);
         const stages = toyStages(rung);
-        expect(stages.length, `${rung.concept} names no stage`).toBeGreaterThan(0);
+        // A rung read outside the driver's stages names none, and its note says how it was read.
+        if (stages.length === 0) {
+          expect(rung.toy.state, `${rung.concept} runs in no stage`).toBe("read");
+          expect(rung.toy.note, `${rung.concept} names no stage and no note`).toBeTruthy();
+        }
         expect(stages.every((s) => s.trim().length > 0), `${rung.concept} names an empty stage`).toBe(true);
         expect(new Set(stages).size, `${rung.concept} names a stage twice`).toBe(stages.length);
       }
@@ -127,12 +131,13 @@ describe("the rung manifest", () => {
     expect(runningRungs.every((r) => toyStages(r).includes(running.stage))).toBe(true);
   });
 
-  it("names a last stage read that came after the reported one and read some rung", () => {
-    const { latest, stage } = LADDER_STATUS.toyReading;
-    if (!latest) return;
-    expect(latest.stage).not.toBe(stage);
-    expect(rungsReadIn(rungs, latest.stage).length, latest.stage).toBeGreaterThan(0);
-    expect(latest.revision).toMatch(/^[0-9a-f]{40}$/);
+  it("names no stage for the rung-10 heads, which were read alone", () => {
+    // S8 is the stage that reads rungs 7 and 8 in version 2, heads included. The heads'
+    // earlier reading ran outside the driver's stages, so the rung names none and its
+    // note says how it was read; the old line is kept on the history page.
+    const head = rungs.find((r) => r.concept === "supervised_head")!;
+    expect(toyStages(head)).not.toContain("S8");
+    expect(head.toy.note).toBe("headsReadAlone");
   });
 
   it("names the version of the semantic model the platform pins", () => {
@@ -179,16 +184,38 @@ describe("the front page's words", () => {
       const quiet = t("ladder.summary", { ...counts, running: 0 });
       expect(quiet, name).not.toContain("0");
       expect(t("ladder.summary", { ...counts, running: 2 }), name).toContain("2");
-      const rung = t("landing.read.latestRung", { position: "12b", name: "segment" });
-      const latest = t.markup("landing.read.latest", {
-        stage: "S9b",
-        rungs: rung,
-        revision: "5878972",
-        link: (chunks: string) => `[${chunks}]`,
+      const summary = t("landing.read.stageBoard.summary", {
+        stage: "S6",
+        first: "0",
+        last: "8",
+        window: "211->227",
+        readings: 78,
+        comparisons: 42,
+        for: 11,
+        against: 12,
+        underpowered: 17,
+        belowEffect: 2,
+        refusals: 14,
       });
-      for (const part of ["S9b", "12b", "segment", "[5878972]"]) expect(latest, `${name}: ${part}`).toContain(part);
+      for (const part of ["S6", "0", "8", "211->227", "78", "42", "11", "12", "17", "14"]) {
+        expect(summary, `${name}: ${part}`).toContain(part);
+      }
+      for (const key of ["ranStage", "ranFollowUp"]) {
+        const ran = t.markup(`landing.read.stageBoard.${key}`, {
+          stage: "S6",
+          revision: "63529a5",
+          link: (chunks: string) => `[${chunks}]`,
+        });
+        expect(ran, `${name}: ${key}`).toContain("[63529a5]");
+      }
+      expect(t("landing.read.stageBoard.columns.all", { n: 3516 }), name).toMatch(/3[,.\u00a0\u202f]?516/);
+      expect(t("landing.read.stageBoard.link", { stage: "S6", comparisons: "42" }), name).toContain("S6");
+      for (const role of ["ours", "calibratedMaximum", "coverageGuarantee"]) {
+        expect(resolves(catalogue, `landing.read.stageBoard.roles.${role}`), `${name}: ${role}`).toBe(true);
+      }
+      // The current plan: S8 reads rungs 7 and 8 in version 2, S7 is folded into it, then 11a.
       const next = t("landing.next.toy");
-      for (const part of ["S6", "#1324", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
+      for (const part of ["S8", "S7", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
     }
     const english = translatorOf("en", en);
     expect(english("ladder.summary", { ...counts, running: 0 })).toBe(
