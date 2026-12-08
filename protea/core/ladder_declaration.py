@@ -253,7 +253,14 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
             ("local", "global"), patterns=(f"{_SOURCE_KINDS}_{_CHANNELS}",)
         ),
         "sub_source_calibration": LabelRule(patterns=(f"{_SOURCE_KINDS}_{_CHANNELS}",)),
-        "choice_confirmation": LabelRule(("calibration_identity",)),
+        # Three choices: the calibration identity (local or global); the reading of
+        # co-annotation from known terms (its join and its shrinkage), picked among the
+        # calibrations of each reading's sets; and the order within the maps' blocks, a
+        # calibration that keeps the raw order within each block
+        # (``keep_raw_order_within_blocks``) against the plain one.
+        "choice_confirmation": LabelRule(
+            ("calibration_identity", "co_annotation_reading", "order_within_blocks")
+        ),
     },
     "calibrated_maximum": {
         "recipe_variant": _NONE,
