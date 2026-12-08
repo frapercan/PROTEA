@@ -22,6 +22,9 @@
    "table:window_placement",
    "table:window_placement_target"
   ],
+  "co_annotation_from_known_terms": [
+   "operation:run_co_annotation"
+  ],
   "count_map": [
    "operation:run_count_map"
   ],
@@ -1677,7 +1680,9 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "co_annotation_from_known_terms"
+   ],
    "defined_in": "protea.core.operations.run_co_annotation",
    "kind": "operation",
    "name": "run_co_annotation",
