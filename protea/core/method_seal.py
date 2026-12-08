@@ -661,9 +661,8 @@ METHOD_GATES: tuple[str, ...] = ("direct", "through_reading")
 #: per-stratum calibration of a source against its per-cell reading).
 READING_AXIS = "reading"
 
-#: The recipe keys two readings must share unless the axis names :data:`READING_AXIS`:
-#: the calibrator, the strata, the identity, the merge rule, the folds and the fitting
-#: windows. The fitted maps follow from the inputs and are not compared.
+#: The recipe keys two readings must share unless the axis names :data:`READING_AXIS` (a recipe
+#: without the order kept in blocks keeps none); the fitted maps follow and are not compared.
 READING_RECIPE_KEYS: tuple[str, ...] = (
     "calibrator",
     "strata",
@@ -671,6 +670,7 @@ READING_RECIPE_KEYS: tuple[str, ...] = (
     "merge",
     "folds",
     "fitting_windows",
+    "keep_raw_order_within_blocks",
 )
 
 #: The fields two readings of different inputs may differ in by construction: the

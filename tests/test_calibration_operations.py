@@ -189,6 +189,7 @@ def _fit(
     strata: list[str],
     name: str,
     accretion: dict[str, str] | None = None,
+    **options: Any,
 ) -> dict[str, Any]:
     payload = {
         "name": name,
@@ -198,6 +199,7 @@ def _fit(
         "folds": {"count": 5, "seed": SEED},
         "information_accretion_set_ids": accretion or world.fit_accretion(),
         "_job_id": str(make_job(pg, "fit_regime_calibration")),
+        **options,
     }
     result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
     pg.commit()
@@ -1265,3 +1267,69 @@ def test_a_homology_vote_is_keyed_by_its_best_donors_route_and_band(
     by_route = _fit(pg, world, [source], routes, "toy-regime-homology-routes")["weights_id"]
     written = _apply(pg, selection, by_route, {"homology-truth": own})
     assert written["sets"]["homology-truth"]["rows"] > 0
+
+
+def _without_ends(document: Any) -> Any:
+    """A document with every map's block ends left out."""
+    if isinstance(document, dict):
+        return {k: _without_ends(v) for k, v in document.items() if k != "ends"}
+    if isinstance(document, list):
+        return [_without_ends(v) for v in document]
+    return document
+
+
+@pytest.mark.integration
+def test_a_fit_that_keeps_the_raw_order_within_blocks_changes_only_how_its_maps_read(
+    pg: Session, world: CalibrationWorld
+) -> None:
+    """``keep_raw_order_within_blocks`` fits the plain fit's merges and maps, records each
+    map's block ends and the declaration in its recipe, and its apply reads the maps
+    keeping the raw order: on the selection window, every row the plain apply orders keeps
+    that order, and every score stays within [0, 1]."""
+    sets = _on_every_window(world, lambda w: _term_frequency(pg, w))
+    source = {
+        "label": "term-frequency",
+        "kind": "prior",
+        "fit_inputs": {"prediction_sets": _fitting(world, sets)},
+    }
+    fits = {
+        "plain": _fit(pg, world, [source], ["cell"], "toy-reading-plain"),
+        "kept": _fit(
+            pg,
+            world,
+            [source],
+            ["cell"],
+            "toy-reading-kept",
+            keep_raw_order_within_blocks=True,
+        ),
+    }
+    documents = {
+        name: records.read_fit(pg, world.store, fit["weights_id"], ("regime_calibration",)).document
+        for name, fit in fits.items()
+    }
+    assert "keep_raw_order_within_blocks" not in documents["plain"]["recipe"]
+    assert documents["kept"]["recipe"]["keep_raw_order_within_blocks"] is True
+    assert fits["kept"]["method_id"] != fits["plain"]["method_id"]
+    plain, kept = (documents[n]["sources"]["term-frequency"]["maps"] for n in ("plain", "kept"))
+    assert "ends" not in str(plain)
+    assert all("ends" in m for m in (*kept["maps"], kept["source_map"]))
+    assert _without_ends(kept) == plain
+    selection, own = world.selection, sets[str(world.selection.id)]
+    applied = {
+        name: dict(
+            ((protein, term), score)
+            for protein, term, score in _rows(
+                pg, _applied(pg, selection, fit["weights_id"], "term-frequency", own)
+            )
+        )
+        for name, fit in fits.items()
+    }
+    assert applied["kept"].keys() == applied["plain"].keys()
+    rows = sorted(applied["plain"])
+    before = np.array([applied["plain"][row] for row in rows])
+    after = np.array([applied["kept"][row] for row in rows])
+    assert np.all((after >= 0.0) & (after <= 1.0))
+    ordered = before[:, None] < before[None, :]
+    assert np.all((after[:, None] < after[None, :])[ordered])
+    # The toy's term frequencies tie terms the prior scored apart in one block; kept, they part.
+    assert np.unique(after).size > np.unique(before).size

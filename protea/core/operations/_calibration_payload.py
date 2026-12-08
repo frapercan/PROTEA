@@ -172,13 +172,20 @@ class _FitPayload(ProteaPayload, frozen=True):
 
 
 class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
-    """Rungs 5 and 7: the strata, the identity of the bands, the calibrator and the merges."""
+    """Rungs 5 and 7: the strata, the identity of the bands, the calibrator and the merges.
+
+    ``keep_raw_order_within_blocks`` (false by default) reads every fitted map keeping the
+    raw order within its blocks (:mod:`protea.core.calibration.isotonic`): the out-of-fold
+    scores, the declared thresholds and every apply read it so, and the merges and the maps
+    are the plain fit's. The document's recipe records it only when it is true.
+    """
 
     sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
     strata: Annotated[list[str], Field(min_length=1)]
     identity: Literal["local", "global"] = "local"
     calibrator: Literal["isotonic"] = "isotonic"
     merge: Literal["adjacent_out_of_fold_brier"] = "adjacent_out_of_fold_brier"
+    keep_raw_order_within_blocks: bool = False
 
     @field_validator("sources")
     @classmethod

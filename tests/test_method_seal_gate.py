@@ -127,6 +127,17 @@ def test_readings_with_different_recipes_declare_the_reading() -> None:
         assert_gate("through_reading", ["reading"], _reading("a", arm), _reading("b", arm))
 
 
+def test_a_reading_that_keeps_the_raw_order_within_blocks_declares_the_reading() -> None:
+    # A recipe without the key keeps no order: it is the recipe of every earlier fit.
+    arm = _input("in-1", "embedding_only")
+    keeping = _reading("kept", arm, {**RECIPE, "keep_raw_order_within_blocks": True})
+    with pytest.raises(CrossedMethodAxes, match="keep_raw_order_within_blocks"):
+        assert_gate("through_reading", [], keeping, _reading("plain", arm))
+    assert assert_gate("through_reading", ["reading"], keeping, _reading("plain", arm)) == (
+        "reading",
+    )
+
+
 def test_a_reading_differing_in_another_field_is_refused() -> None:
     arm = _input("in-1", "embedding_only")
     other = _reading("r2", arm)
