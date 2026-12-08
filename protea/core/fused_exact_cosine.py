@@ -53,6 +53,11 @@ storage than its kind or embedded in chunks, words of another photo than the run
 component whose admitted donors are not exactly the donors of the pool the search reads, both
 ways, and pools that would not fit the batch worker) is refused by the predict path before a set
 exists (``predict_go_terms._fused_cosine``).
+
+THE DESCRIPTION NAMES EACH STORED COMPONENT by its configuration id and the ``model_name`` the
+platform's database holds for it (:func:`stored_names`), which the command line reads before it
+writes the declaration. A component whose configuration the database does not hold has no name
+to give, and only that one is described as unnamed.
 """
 
 from __future__ import annotations
@@ -101,6 +106,7 @@ __all__ = [
     "model_name",
     "read_declaration",
     "resolve",
+    "stored_names",
     "weights_release",
     "write_declaration",
 ]
@@ -297,12 +303,36 @@ def _part_phrase(part: Mapping[str, Any], names: Mapping[str, str]) -> str:
     return f"{part['weight']!r} x {what}"
 
 
+def stored_names(session: Any, declared: Mapping[str, Any]) -> dict[str, str]:
+    """Each stored component's configuration id and the ``model_name`` the database holds for it.
+
+    By primary key, one query for every stored component; the words component names no
+    configuration and is not read. A configuration the database does not hold is left out, so
+    :func:`configuration` describes that component, and only that one, as unnamed.
+    """
+    from sqlalchemy import column, select, table
+
+    ids = sorted(
+        {part["embedding_config_id"] for part in declared["components"] if part["kind"] != WORDS}
+    )
+    if not ids:
+        return {}
+    configs = table("embedding_config", column("id"), column("model_name"))
+    found = session.execute(
+        select(configs.c.id, configs.c.model_name).where(
+            configs.c.id.in_([uuid.UUID(config_id) for config_id in ids])
+        )
+    )
+    return {str(config_id): str(name) for config_id, name in found}
+
+
 def configuration(declared: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
     """The body of ``POST /embeddings/configs`` that registers one declaration.
 
-    ``names`` maps each stored component's configuration id to its ``model_name``, for the
-    description. Not fitted on annotations, so the body declares no training release and the
-    kind ``pretrained``; its lineage is its own.
+    ``names`` maps each stored component's configuration id to its ``model_name``
+    (:func:`stored_names`), for the description; a component it does not name is described as
+    unnamed. Not fitted on annotations, so the body declares no training release and the kind
+    ``pretrained``; its lineage is its own.
     """
     digest = declaration_sha256(declared)
     parts = declared["components"]
@@ -389,12 +419,22 @@ def _store() -> Any:
     return get_artifact_store(load_settings(Path(__file__).resolve().parents[2]))
 
 
+def _database() -> Any:
+    """A session on the platform's database, the one the settings name beside the store."""
+    from protea.infrastructure.session import build_session_factory
+    from protea.infrastructure.settings import load_settings
+
+    settings = load_settings(Path(__file__).resolve().parents[2])
+    return build_session_factory(settings.db_url)()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m protea.core.fused_exact_cosine",
         description=(
             "Write a fused exact cosine's declaration to the artifact store and print the body "
-            "of POST /embeddings/configs that registers it."
+            "of POST /embeddings/configs that registers it, its description naming each stored "
+            "component by the model_name the platform's database holds."
         ),
     )
     parser.add_argument(
@@ -425,7 +465,10 @@ def _parsed_component(text: str) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Write a declaration to the store and print its configuration's body; 2 on a refusal."""
+    """Write a declaration to the store and print its configuration's body; 2 on a refusal.
+
+    The stored components' names are read from the database before anything is written.
+    """
     args = _parser().parse_args(argv)
     try:
         pick = None
@@ -435,11 +478,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "last_release_read": args.last_release_read,
             }
         declared = declaration([_parsed_component(text) for text in args.component], pick)
+        with _database() as session:
+            names = stored_names(session, declared)
         digest = write_declaration(_store(), declared)
     except FusedDeclarationRefused as refused:
         print(f"refused: {refused}", file=sys.stderr)
         return 2
-    body = configuration(declared, {})
+    body = configuration(declared, names)
     print(json.dumps({"declaration_sha256": digest, "configuration": body}, indent=2))
     return 0
 
