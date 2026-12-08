@@ -580,12 +580,16 @@ _METHOD: tuple[_Row, ...] = (
             implements=("top_hit_identity", "homology_vote"),
         ),
     ),
-    # A source for partial knowledge beside the term frequency: a target's known terms at
-    # t0 read as evidence for its new ones. Its concept waits for the author's word
-    # (AWAITING_A_CONCEPT in protea.core.semantic_model.declarations).
+    # A source for partial knowledge beside the term frequency: a target's known GO terms
+    # at t0 read as evidence for its new ones (co-annotation from known GO terms).
     (
         RunCoAnnotationOperation,
-        replace(_METHOD_JOB, queue=queues.TRAINING, family="explainable-units"),
+        replace(
+            _METHOD_JOB,
+            queue=queues.TRAINING,
+            family="explainable-units",
+            implements=("co_annotation_from_known_terms",),
+        ),
     ),
     # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows
     # out of fold and applied to a window's declared targets, and the recipe's last step.

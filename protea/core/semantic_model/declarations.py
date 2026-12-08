@@ -34,9 +34,10 @@ its first 28 pieces (the semantic model's version 0.2.10), and decided that the
 job system's probe ``ping`` stays outside the model
 (:data:`OPERATIONS_OUTSIDE_THE_MODEL`); on 2026-12-05 he accepted the
 standardised residue words (version 0.2.18), the concept proposed for the
-operation that computes their word statistics (ADR-D71). It holds one piece
-today: ``run_co_annotation``, the source for partial knowledge he approved for
-stage S8 on 2026-12-07, whose concept and names wait for his word.
+operation that computes their word statistics (ADR-D71); and on 2026-12-07 he
+accepted co-annotation from known GO terms (version 0.2.22), the concept proposed
+for ``run_co_annotation``, the source for partial knowledge of stage S8. It is
+empty today.
 """
 
 from __future__ import annotations
@@ -100,34 +101,19 @@ class ProposedConcept:
 OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 
 #: The concepts proposed to the author for the pieces no card fits yet, by identifier.
-#: The six proposed in PROTEA #1363 were accepted on 2026-11-30 and are cards of the
-#: semantic model from its version 0.2.10, and the standardised residue words, proposed
-#: in PROTEA #1401, were accepted on 2026-12-05 and are a card from its version 0.2.18.
-#: Co-annotation from known terms is proposed with the operation that writes it.
-PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
-    {
-        "co_annotation_from_known_terms": ProposedConcept(
-            name="co-annotation from known terms",
-            definition=(
-                "Per aspect Y, a target's known leaves at t0 read as evidence for its new "
-                "terms: P(t | k) = (n(k, t) + m prior(t)) / (n(k, Y) + m) over the "
-                "population's closed states at t0, the target left out of its own counts, "
-                "joined by the maximum or by noisy-OR with the prior as its leak; partial "
-                "knowledge reads the leaves of its own aspect, limited knowledge those of the "
-                "others."
-            ),
-        )
-    }
-)
+#: None today: the six proposed in PROTEA #1363 were accepted on 2026-11-30 and are
+#: cards of the semantic model from its version 0.2.10, the standardised residue
+#: words, proposed in PROTEA #1401, were accepted on 2026-12-05 and are a card from
+#: its version 0.2.18, and co-annotation from known GO terms, proposed in PROTEA
+#: #1414, was accepted on 2026-12-07 and is a card from its version 0.2.22.
+PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.
 OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
-#: (``operation`` or ``table``), with the proposal it waits for.
-AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
-    {"operation:run_co_annotation": "co_annotation_from_known_terms"}
-)
+#: (``operation`` or ``table``), with the proposal it waits for. Empty today.
+AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)

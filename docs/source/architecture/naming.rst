@@ -94,9 +94,10 @@ six concepts proposed for its first 27 pieces are cards of the model from versio
 (``OPERATIONS_OUTSIDE_THE_MODEL``). The concept proposed for the operation that computes
 the word statistics of the standardised residue words, ``compute_residue_word_statistics``
 (ADR-D71), is a card of the model from version 0.2.18, ``standardised_residue_words``, and
-the operation declares it. It holds one piece today: ``run_co_annotation``, the source for
-partial knowledge approved for stage S8 on 2026-12-07, waits with the concept proposed for
-it, ``co_annotation_from_known_terms`` (co-annotation from known terms).
+the operation declares it. The concept proposed for ``run_co_annotation``, the source for
+partial knowledge of stage S8, is a card of the model from version 0.2.22,
+``co_annotation_from_known_terms`` (co-annotation from known GO terms), and the operation
+declares it. The allowance is empty today.
 
 **The labels the web shows.** A concept that public pages show carries a label in each of the
 five locales of the user interface (``label_en``, ``label_es``, ``label_de``, ``label_pt`` and
