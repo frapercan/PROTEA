@@ -109,6 +109,14 @@ every lower level it read.
        the identity band.
    * - ``calibrator``, ``merge``
      - ``isotonic``; ``adjacent_out_of_fold_brier``.
+   * - ``keep_raw_order_within_blocks``
+     - False by default. True reads every fitted map keeping the raw order within its
+       blocks: a score takes its block's level, moved inside a band centred on it by its
+       place between the block's start and end, the band half the distance to the nearer
+       neighbouring level wide on each side (:mod:`protea.core.calibration.isotonic`).
+       The merges and the maps are the plain fit's; the maps record their block ends
+       (``ends``), and the out-of-fold artifact, the declared thresholds and every apply
+       read the maps so. The recipe records the key only when it is true.
    * - ``folds``
      - ``count`` (5) and ``seed`` (``ladder-folds-1`` for instance 211).
    * - ``information_accretion_set_ids``
@@ -386,7 +394,11 @@ def fit_one(
     out-of-fold artifact and evaluated to the window's panels, which the declared
     thresholds pool.
     """
-    fitted = fit_source(rows.frame, ctx.p.folds.count)
+    fitted = fit_source(
+        rows.frame,
+        ctx.p.folds.count,
+        keep_raw_order_within_blocks=ctx.p.keep_raw_order_within_blocks,
+    )
     panels: dict[str, Any] = {}
     pieces: list[ArtifactPiece] = []
     mapped = 0
@@ -420,8 +432,12 @@ def artifact_of(pieces: list[ArtifactPiece], codes: FitCodes, folds: FoldAssignm
 
 
 def recipe(p: FitRegimeCalibrationPayload, instance: Instance) -> dict[str, Any]:
-    """The fitted method's recipe: what two readings compared through their inputs share."""
-    return {
+    """The fitted method's recipe: what two readings compared through their inputs share.
+
+    ``keep_raw_order_within_blocks`` is recorded only when it is true, so a fit that does
+    not keep the raw order writes the recipe it wrote before the option existed.
+    """
+    out: dict[str, Any] = {
         "calibration": "regime calibration: an isotonic map per calibration stratum, its merges "
         "nested in the shared folds",
         "calibrator": p.calibrator,
@@ -432,6 +448,9 @@ def recipe(p: FitRegimeCalibrationPayload, instance: Instance) -> dict[str, Any]
         "fitting_windows": sorted(p.fitting_windows),
         "sources": [{"label": s.label, "kind": s.kind, "channel": s.channel} for s in p.sources],
     }
+    if p.keep_raw_order_within_blocks:
+        out["keep_raw_order_within_blocks"] = True
+    return out
 
 
 def document(ctx: FitContext, sources: dict[str, Any], windows: list[Any]) -> dict[str, Any]:

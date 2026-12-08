@@ -854,7 +854,14 @@ only key. ``apply_regime_calibration`` applies the full maps to a window's decla
 targets, reading its t0 side only, to a set of the arm the source was fitted on; on one
 of the fit's own fitting windows only as a declared check against the fit. One calibration is one
 method, whatever its name: the method's code is its weights kind with its content
-digest, and its weights are registered once per content.
+digest, and its weights are registered once per content. A fit may declare
+``keep_raw_order_within_blocks`` (off by default): its merges and maps are the plain
+fit's, each map also records its blocks' ends, and every read of the maps, out of fold
+and on an apply, keeps the source's order within a merged block, each score moved inside
+a band centred on its block's level by its place between the block's start and end
+(:mod:`protea.core.calibration.isotonic`). The recipe records the key only when it is on,
+and a comparison through the reading between a fit with it and one without declares the
+reading.
 
 **The identity gate (rung 8).** ``fit_calibrated_maximum`` combines the sub-sources'
 calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one
