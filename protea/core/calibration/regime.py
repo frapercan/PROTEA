@@ -30,7 +30,7 @@ of the full model read it so. The merges compare plain maps either way.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from typing import Any
 
@@ -57,6 +57,11 @@ class SourceFrame:
     precision the maps' block starts are written in. Every computation reads the labels
     as 0 and 1 in float64 (a sum of them is exact), so a frame of booleans and one of
     floats fit the same maps.
+
+    The fitting flags and the labels are read by the fit, its records and the coverage
+    record only. A frame :meth:`released` after its fit holds both as empty arrays, so
+    its rows are scored out of fold without them; its fitting rows and its coverage are
+    refused rather than read from rows that are not there.
     """
 
     label: str
@@ -70,12 +75,30 @@ class SourceFrame:
 
     def __post_init__(self) -> None:
         n = self.key_index.shape[0]
-        for name in ("scores", "folds", "fitting", "labels", "proteins"):
+        names: tuple[str, ...] = ("scores", "folds", "proteins")
+        if not self.is_released:
+            names += ("fitting", "labels")
+        for name in names:
             if getattr(self, name).shape[0] != n:
                 raise ValueError(f"{self.label}: {name} is not aligned with the rows")
 
+    @property
+    def is_released(self) -> bool:
+        """Whether the frame's fitting flags and labels were released after its fit."""
+        return bool(self.key_index.shape[0]) and self.fitting.shape[0] == self.labels.shape[0] == 0
+
+    def released(self) -> SourceFrame:
+        """The frame without its fitting flags and labels, the columns only a fit reads.
+
+        The other columns are the same arrays, not copies.
+        """
+        empty = np.zeros(0, dtype=np.bool_)
+        return replace(self, fitting=empty, labels=empty)
+
     def fitting_rows(self) -> StratumRows:
         """The rows that choose merges and fit maps, as the merges read them."""
+        if self.is_released:
+            raise ValueError(f"{self.label}: a released frame holds no fitting flags or labels")
         keep = np.flatnonzero(self.fitting)
         return StratumRows(
             keys=self.keys,

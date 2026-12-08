@@ -392,9 +392,12 @@ class OperationTuning(BaseModel):
         default=None,
         description=(
             "Folder where run_method writes the query file, the container's output and "
-            "its log while a run lasts. A method's TSV can be several GB, so on a node whose "
-            "temporary folder is a tmpfs this must be a folder on disk. None uses the system's "
-            "temporary folder. Override: PROTEA_TUNING__operation__method_scratch_dir."
+            "its log while a run lasts, and where the calibration fits (fit_regime_calibration "
+            "and fit_calibrated_maximum, on protea.training) keep their finished windows' "
+            "out-of-fold rows and the evaluator's prediction files. A method's TSV can be "
+            "several GB, and so can a fit's files, so on a node whose temporary folder is a "
+            "tmpfs this must be a folder on disk. None uses the system's temporary folder. "
+            "Override: PROTEA_TUNING__operation__method_scratch_dir."
         ),
     )
     residue_shard_spool_dir: str | None = Field(
