@@ -30,20 +30,13 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from protea_contracts import compute_feature_schema_sha
+
 from protea.core.schema_sha_v2 import maybe_v2
 from protea.infrastructure.orm.models.embedding.reranker_model import RerankerModel
 from protea.infrastructure.session import build_session_factory, session_scope
 from protea.infrastructure.settings import load_settings
 from protea.infrastructure.storage import get_artifact_store
-
-try:
-    from protea_reranker_lab.contracts import compute_feature_schema_sha
-except Exception as exc:  # pragma: no cover — dev-time dep must be installed
-    raise SystemExit(
-        "protea_reranker_lab is not importable — install the editable dev "
-        "dependency (pyproject.toml already declares it). "
-        f"Underlying error: {exc}"
-    ) from exc
 
 
 def _args() -> argparse.Namespace:

@@ -22,6 +22,7 @@ from protea.core.embedding_space.transforms import (
     SpaceParameters,
     apply_in_place,
     fixed_count,
+    storage_floor_gains,
     transformed_copy,
     whitening_gains,
 )
@@ -34,7 +35,10 @@ def _rows(n: int = 500, d: int = 8, seed: int = 2) -> np.ndarray:
 
 
 def _parameters(
-    rows: np.ndarray, removed: int = 2, shrinkage: float | None = None
+    rows: np.ndarray,
+    removed: int = 2,
+    shrinkage: float | None = None,
+    storage_rounding_variance: float | None = 1e-6,
 ) -> SpaceParameters:
     centred = rows - rows.mean(axis=0)
     covariance = centred.T @ centred / len(rows)
@@ -48,6 +52,7 @@ def _parameters(
         eigenvectors=vectors[:, ::-1].copy(),
         shrinkage=delta if shrinkage is None else shrinkage,
         removed_directions=removed,
+        storage_rounding_variance=storage_rounding_variance,
     )
 
 
@@ -81,6 +86,43 @@ class TestEachTransformIsItsFormula:
         whitened = transformed_copy(rows, "whiten", _parameters(rows, shrinkage=0.0))
         assert np.allclose(whitened.T @ whitened / len(rows), np.eye(8), atol=1e-10)
 
+    def test_above_the_storage_floor_the_exact_whitening_gives_unit_covariance(self) -> None:
+        rows = _rows()
+        parameters = _parameters(rows)
+        assert parameters.eigenvalues.min() > 1e-6
+        out = transformed_copy(rows, "whiten_above_storage_noise", parameters)
+        assert np.allclose(out, transformed_copy(rows, "whiten", _parameters(rows, shrinkage=0.0)))
+        assert np.allclose(out.T @ out / len(rows), np.eye(8), atol=1e-10)
+
+    def test_a_direction_below_the_storage_floor_keeps_its_noise_below_unit_variance(
+        self,
+    ) -> None:
+        rows = _rows()
+        quiet = np.random.default_rng(4).normal(size=len(rows)) * 1e-4
+        rows = np.column_stack([rows, quiet])
+        parameters = _parameters(rows, storage_rounding_variance=1e-6)
+        lowest = parameters.eigenvalues[-1]
+        assert lowest < 1e-6 < parameters.eigenvalues[-2]
+        gains = storage_floor_gains(parameters)
+        assert gains[-1] == pytest.approx(1e-6**-0.5)
+        assert np.allclose(gains[:-1], parameters.eigenvalues[:-1] ** -0.5)
+        out = transformed_copy(rows, "whiten_above_storage_noise", parameters)
+        along = out @ parameters.eigenvectors
+        variances = (along**2).mean(axis=0)
+        assert np.allclose(variances[:-1], 1.0)
+        assert variances[-1] == pytest.approx(lowest / 1e-6)
+        assert variances[-1] < 1.0
+
+    @pytest.mark.parametrize("floor", [None, 0.0, float("nan")])
+    def test_without_a_positive_storage_floor_it_is_refused(self, floor: float | None) -> None:
+        rows = _rows()
+        with pytest.raises(ValueError, match="float16 rounding variance"):
+            transformed_copy(
+                rows,
+                "whiten_above_storage_noise",
+                _parameters(rows, storage_rounding_variance=floor),
+            )
+
     @pytest.mark.parametrize(
         ("transform", "count"),
         [("remove_dominant_directions", 3), ("remove_dominant_directions_fixed_count", 0)],
@@ -109,8 +151,10 @@ class TestInPlaceAndInChunks:
     def test_chunks_give_the_rows_one_pass_gives(self, transform: str, chunk_rows: int) -> None:
         rows = _rows()
         parameters = _parameters(rows)
-        whole = transformed_copy(rows, transform, parameters)
         pool = rows.astype(np.float32)
+        # one pass over the same float32 values: the exact whitening's largest gain
+        # would otherwise magnify the float32 rounding of the input past the tolerance
+        whole = transformed_copy(pool, transform, parameters)
         apply_in_place(pool, transform, parameters, chunk_rows=chunk_rows)
         assert pool.dtype == np.float32
         assert np.allclose(pool, whole.astype(np.float32), rtol=1e-6, atol=1e-6)

@@ -23,6 +23,7 @@ import numpy as np
 
 from protea.core.producer_sentinels import CLASSIFIER, NO_PRODUCER
 from protea.core.reranker import EMBEDDING_PCA_DIM, LABEL_COLUMN
+from protea.core.reranker_sources.columns import declared_absent_source_fields
 
 if TYPE_CHECKING:
     from protea.core._knn_transfer_runner import (
@@ -94,6 +95,17 @@ def _protst_default_fields() -> dict[str, Any]:
         "protst_vote_fraction": nan,
         "protst_present": nan,
     }
+
+
+def _declared_absent_fields() -> dict[str, Any]:
+    """The families no producer of this export runs, at their declared-absent defaults.
+
+    The three protst_text columns (:func:`_protst_default_fields`) and the 57
+    columns of the source families of the trees over the sources, NaN or null for a
+    categorical, which only the export over a window's stored sources fills
+    (:func:`protea.core.reranker_sources.columns.declared_absent_source_fields`).
+    """
+    return {**_protst_default_fields(), **declared_absent_source_fields()}
 
 
 class _LeafRecordBuilder:
@@ -196,7 +208,7 @@ class _LeafRecordBuilder:
         rec.update({f"emb_pca_query_{i}": inputs.q_pca_row[i] for i in range(EMBEDDING_PCA_DIM)})
         rec.update(self._lineage_default_fields())
         rec.update(self._interpro_default_fields())
-        rec.update({**self._candidate_score_default_fields(), **_protst_default_fields()})
+        rec.update({**self._candidate_score_default_fields(), **_declared_absent_fields()})
         return rec
 
     # ── InterPro-only candidate materialisation (S3b union) ───────────
@@ -276,7 +288,7 @@ class _LeafRecordBuilder:
         """
         rec.update(self._lineage_default_fields())
         rec.update(self._interpro_default_fields())
-        rec.update({**self._candidate_score_default_fields(), **_protst_default_fields()})
+        rec.update({**self._candidate_score_default_fields(), **_declared_absent_fields()})
         rec["knn_present"] = False
 
     def get_interpro_table(self) -> dict[tuple[str, str], Any]:

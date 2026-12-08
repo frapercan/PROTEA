@@ -39,7 +39,7 @@ dependencies = [
     "uvicorn (>=0.41.0,<0.42.0)",
     "pydantic-settings (>=2.0,<3.0)",
     "prometheus-client (>=0.20.0,<1.0.0)",
-    "protea-contracts @ git+https://github.com/frapercan/protea-contracts.git@90627e7813b2c6bbe328c64eda52933807e7c315",
+    "protea-contracts @ git+https://github.com/frapercan/protea-contracts.git@1c9461474aebf6d065628b4ebe867e0b911b0d8b",
     "argon2-cffi (>=23.1.0,<26.0.0)",
     "minio (>=7.2,<8.0)",
     "scipy (>=1.12.0,<2.0.0)",
@@ -78,12 +78,13 @@ priority = "explicit"
 # packages export only their version sentinel and entry_point stubs,
 # which is enough to validate the multi-repo layout.
 # NOTE: protea-contracts is a MAIN dependency (imported at runtime by
-# protea.core.contracts.operation); the remaining four are optional
-# plugin extras installed via --with plugins.
-protea-method = { git = "https://github.com/frapercan/protea-method.git", rev = "f29816af9bf11a5661cd0e380db08787b0e67f81" }
-protea-sources = { git = "https://github.com/frapercan/protea-sources.git", rev = "8ea7fd1b81e8bb5b5919fbffe9e897a51ccd7906" }
-protea-runners = { git = "https://github.com/frapercan/protea-runners.git", rev = "9f3f5be1eb14ac8d22bfa4062d5967915df8c81b" }
-protea-backends = { git = "https://github.com/frapercan/protea-backends.git", rev = "287bc9da1dde3d360c1d510b3acaa95e8a77c140" }
+# protea.core.contracts.operation); the remaining three are optional
+# plugin extras installed via --with plugins. protea-runners left the
+# group with the contract's release 2.0.0: it makes no further release,
+# and nothing in PROTEA dispatches to a runner plugin.
+protea-method = { git = "https://github.com/frapercan/protea-method.git", rev = "00e8e8253c49d1d3f38e90952ec7a5477c993b62" }
+protea-sources = { git = "https://github.com/frapercan/protea-sources.git", rev = "fa063f724b7edde1cce02b96f5fac1094f69a638" }
+protea-backends = { git = "https://github.com/frapercan/protea-backends.git", rev = "f52931268eec2ef188271213accba6a2407cfdff" }
 
 
 [build-system]
@@ -124,10 +125,9 @@ opentelemetry-instrumentation-sqlalchemy = ">=0.48b0,<1.0.0"
 [tool.poetry.group.test]
 optional = true
 [tool.poetry.group.test.dependencies]
-# Unit + integration test runtime. Includes ``protea-reranker-lab`` because
-# ``test_predict_go_terms.py`` and ``test_reranker.py`` import
-# ``protea_reranker_lab.contracts.compute_feature_schema_sha`` to assert
-# parity with the offline trainer.
+# Unit + integration test runtime. The feature-schema parity tests read
+# ``compute_feature_schema_sha`` from protea-contracts, the one definition the
+# offline trainer re-exported, so protea-reranker-lab is no longer installed.
 pytest = ">=9.0.2,<10.0.0"
 pytest-cov = ">=7.0.0,<8.0.0"
 coverage = {extras = ["toml"], version = ">=7.2.1"}
@@ -142,7 +142,6 @@ hypothesis = ">=6.100,<7"
 # on ``--timeout=<seconds>`` to cap runaway mutants.
 cosmic-ray = ">=8.4.6,<9.0.0"
 pytest-timeout = ">=2.3,<3"
-protea-reranker-lab = {git = "https://github.com/frapercan/protea-reranker-lab.git", rev = "c02421d5741c97f88c8a73cf5166b80ff12e3a78"}
 
 
 [tool.poetry.group.profiling]

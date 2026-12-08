@@ -4,8 +4,9 @@ Each transform is a fixed affine map of a vector, read from the label-free
 statistics of the configuration's space at a cut
 (:mod:`protea.core.embedding_space.statistics`): the mean ``mu``, the
 per-dimension variances, the eigendecomposition ``S = U diag(lambda) U^T`` of
-the covariance, Ledoit and Wolf's shrinkage ``delta*`` and the number of
-removed directions ``D*`` chosen by the scree elbow. Every transform centres:
+the covariance, Ledoit and Wolf's shrinkage ``delta*``, the number of
+removed directions ``D*`` chosen by the scree elbow and the float16 rounding
+variance ``nu16`` of the stored values. Every transform centres:
 
 - ``center``: ``x - mu``;
 - ``standardize``: ``(x_j - mu_j) / sigma_j``, dimension by dimension;
@@ -14,7 +15,12 @@ removed directions ``D*`` chosen by the scree elbow. Every transform centres:
 - ``remove_dominant_directions``: ``(x - mu) - U_D U_D^T (x - mu)`` with ``D = D*``,
   the literature's all-but-the-top with the elbow's count (Mu and Viswanath 2018);
 - ``remove_dominant_directions_fixed_count``: the same with ``D = floor(d / 100)``,
-  the fixed count of Bouras and Edwards, a literal variant that is never adopted.
+  the fixed count of Bouras and Edwards, a literal variant that is never adopted;
+- ``whiten_above_storage_noise``: ``(x - mu) W`` with ``W = U diag(max(lambda, nu16))^(-1/2) U^T``,
+  the exact whitening with its eigenvalue floor at the storage's rounding variance: a
+  direction whose variance is at the float16 rounding noise or below it is scaled as
+  that noise is, never raised to unit variance (the S1 record: some configurations
+  hold eigenvalues below ``nu16``).
 
 The cosine search normalises the transformed vectors afterwards; that step is
 the caller's, not a transform's.
@@ -42,6 +48,7 @@ __all__ = [
     "SpaceParameters",
     "apply_in_place",
     "fixed_count",
+    "storage_floor_gains",
     "transformed_copy",
     "whitening_gains",
 ]
@@ -53,6 +60,7 @@ TRANSFORMS: tuple[str, ...] = (
     "whiten",
     "remove_dominant_directions",
     "remove_dominant_directions_fixed_count",
+    "whiten_above_storage_noise",
 )
 
 #: Bouras and Edwards' fixed count removes one leading direction per hundred dimensions.
@@ -76,6 +84,9 @@ class SpaceParameters:
     ``eigenvalues`` are in descending order and column ``i`` of ``eigenvectors``
     belongs to ``eigenvalues[i]``. ``variances`` are the diagonal of the
     covariance, divided by ``n`` as Ledoit and Wolf's covariance is.
+    ``storage_rounding_variance`` is ``nu16``, the float16 rounding variance of
+    the stored values, which only ``whiten_above_storage_noise`` reads; ``None``
+    when the statistics do not record it.
     """
 
     mean: np.ndarray
@@ -84,6 +95,7 @@ class SpaceParameters:
     eigenvectors: np.ndarray
     shrinkage: float
     removed_directions: int
+    storage_rounding_variance: float | None = None
 
     def __post_init__(self) -> None:
         d = self.dimension
@@ -127,6 +139,18 @@ def whitening_gains(parameters: SpaceParameters) -> np.ndarray:
     return gains
 
 
+def storage_floor_gains(parameters: SpaceParameters) -> np.ndarray:
+    """``max(lambda, nu16)^(-1/2)`` for every direction, refused without a positive ``nu16``."""
+    floor = parameters.storage_rounding_variance
+    if floor is None or not np.isfinite(floor) or floor <= 0.0:
+        raise ValueError(
+            "the statistics record no positive float16 rounding variance to floor the "
+            f"eigenvalues at (nu16 {floor})"
+        )
+    gains: np.ndarray = np.maximum(parameters.eigenvalues, floor) ** -0.5
+    return gains
+
+
 def _projection_step(basis: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
     """Remove the span of ``basis``'s columns from centred rows."""
 
@@ -149,9 +173,14 @@ def _step(transform: str, parameters: SpaceParameters) -> Callable[[np.ndarray],
             zero = np.flatnonzero(sigma <= 0.0)
             raise ValueError(f"dimensions {zero[:5].tolist()} have no variance to divide by")
         return lambda centred: centred / sigma
-    if transform == "whiten":
+    if transform in ("whiten", "whiten_above_storage_noise"):
         vectors = parameters.eigenvectors
-        matrix = (vectors * whitening_gains(parameters)) @ vectors.T
+        gains = (
+            whitening_gains(parameters)
+            if transform == "whiten"
+            else storage_floor_gains(parameters)
+        )
+        matrix = (vectors * gains) @ vectors.T
         return lambda centred: centred @ matrix
     if transform == "remove_dominant_directions":
         return _projection_step(parameters.eigenvectors[:, : parameters.removed_directions])

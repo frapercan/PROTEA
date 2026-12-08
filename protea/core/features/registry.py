@@ -84,6 +84,17 @@ _PRIMARY_FAMILY_ORDER: tuple[str, ...] = (
     "self_prior",
     "association",
     "protst_text",
+    # The trees over the sources (contract 2.0.0): disjoint from every family
+    # above and from each other, so their order decides nothing.
+    "source_calibrated",
+    "source_raw",
+    "source_presence",
+    "source_channels",
+    "homology_evidence",
+    "donor_admission",
+    "calibrated_maximum",
+    "term_information",
+    "own_representation_sources",
     "annotation_meta",
     # Pool-stage-injected context. Absent from raw parquet dumps: the lab's
     # multi-manifest loader adds them when several sources are pooled.

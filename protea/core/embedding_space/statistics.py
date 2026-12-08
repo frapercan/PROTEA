@@ -433,6 +433,7 @@ def _assemble(first: _FirstPass, second: _SecondPass) -> SpaceStatistics:
     covariance = (covariance + covariance.T) / 2.0
     eigenvalues, eigenvectors = _eigen(covariance)
     removed, curve = profile_likelihood_elbow(_non_negative(eigenvalues))
+    nu16 = float16_rounding_variance(first.histogram)
     parameters = SpaceParameters(
         mean=second.mean + second.offset / n,
         variances=np.diag(covariance).copy(),
@@ -440,11 +441,12 @@ def _assemble(first: _FirstPass, second: _SecondPass) -> SpaceStatistics:
         eigenvectors=eigenvectors,
         shrinkage=ledoit_wolf_shrinkage(covariance, second.fourth, n),
         removed_directions=removed,
+        storage_rounding_variance=nu16,
     )
     return SpaceStatistics(
         n=n,
         parameters=parameters,
-        nu16=float16_rounding_variance(first.histogram),
+        nu16=nu16,
         profile_log_likelihood=curve,
         sample_md5s=first.sample_md5s,
         sample=first.sample,
@@ -674,6 +676,7 @@ def read_statistics_artifact(blob: bytes) -> tuple[SpaceParameters, dict[str, An
             eigenvectors=archive["eigenvectors"],
             shrinkage=float(archive["shrinkage"]),
             removed_directions=int(archive["removed_directions"]),
+            storage_rounding_variance=(float(archive["nu16"]) if "nu16" in archive.files else None),
         )
         document: dict[str, Any] = json.loads(archive["document"].tobytes().decode("utf-8"))
     if fixed_count(parameters.dimension) != document["spectrum"]["fixed_count"]:

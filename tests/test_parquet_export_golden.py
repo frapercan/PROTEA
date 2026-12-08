@@ -64,7 +64,10 @@ EVAL_FIXTURE = FIXTURE_DIR / "parquet_export_golden_eval.parquet"
 # onward the roll-forward reference is captured from the current
 # canonical writer (which drops pool-injected) rather than the raw
 # legacy path; the gate still guards dtype / order / compression drift.
-_LEGACY_FIXTURE_SHA = "e9981e263df6"
+# contracts 2.0.0 adds the 57 columns of the nine source families (135
+# feature columns total), each written declared absent, superseding the
+# prior ``"e9981e263df6"``; every earlier column kept its bytes and order.
+_LEGACY_FIXTURE_SHA = "eed798511ab6"
 
 
 def _full_feature_row() -> dict[str, object]:
@@ -151,7 +154,7 @@ class TestGoldenParquetBitExact:
         reference = TRAIN_FIXTURE.read_bytes()
         assert produced == reference, (
             "train.parquet bytes diverged from the S3 interpro golden "
-            f"(sha256[:12]=2f93adeaa892, schema_sha={_LEGACY_FIXTURE_SHA}). "
+            f"(sha256[:12]=3873fa15be62, schema_sha={_LEGACY_FIXTURE_SHA}). "
             f"produced_size={len(produced)} reference_size={len(reference)}. "
             "Either the FeatureRegistry column order drifted from "
             "protea_contracts.ALL_FEATURES, or parquet writer flags changed. "
@@ -165,7 +168,7 @@ class TestGoldenParquetBitExact:
         reference = EVAL_FIXTURE.read_bytes()
         assert produced == reference, (
             "eval.parquet bytes diverged from the S3 interpro golden "
-            f"(sha256[:12]=fb49af9d1e16, schema_sha={_LEGACY_FIXTURE_SHA}). "
+            f"(sha256[:12]=5e7c1c4ac0de, schema_sha={_LEGACY_FIXTURE_SHA}). "
             f"produced_size={len(produced)} reference_size={len(reference)}. "
             "Same root causes as the train check; see that test for context."
         )
