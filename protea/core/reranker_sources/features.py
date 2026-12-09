@@ -224,7 +224,7 @@ def _winner(
     scores = np.where(held, calibrated[:, cols], -np.inf)
     best = np.argmax(scores, axis=1)
     rows = np.arange(proposed.shape[0])
-    anyone = held.any(axis=1)
+    anyone = np.asarray(held.any(axis=1), dtype=bool)
     probability = np.where(anyone, scores[rows, best], 0.0)
     return anyone, cols[best], probability
 
