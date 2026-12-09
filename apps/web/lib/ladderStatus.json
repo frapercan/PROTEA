@@ -41,7 +41,7 @@
     {"concept": "calibrated_maximum", "position": "8", "family": "embedding-reranker", "builtBy": [1324], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "own_annotation_ranker", "position": "9", "family": "explainable-units", "builtBy": [1383, 1384, 1385], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "supervised_head", "position": "10", "family": "embedding-reranker", "builtBy": [1393, 1397], "toy": {"state": "read", "stage": "S8"}, "corpus": {"state": "not_started"}},
-    {"concept": "reranker_over_sources", "position": "11a", "family": "embedding-reranker", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "reranker_over_sources", "position": "11a", "family": "embedding-reranker", "builtBy": [1425, 1427], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "copy_refine_generate_reader", "position": "11b", "family": "world-model", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "count_map", "position": "12a", "family": "explainable-units", "builtBy": [1225, 1317, 1380], "toy": {"state": "read", "stage": "S9"}, "corpus": {"state": "not_started"}},
     {"concept": "segment_encoder", "position": "12b", "family": "world-model", "builtBy": [1317, 1351, 1382, 1387, 1388, 1398], "toy": {"state": "read", "stage": "S9b"}, "corpus": {"state": "not_started"}},
