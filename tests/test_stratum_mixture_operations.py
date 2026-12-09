@@ -212,7 +212,7 @@ def test_the_mixture_is_fitted_applied_and_every_row_explained(
     blob = world.store.get(table_key(table.sha256))
     header = read_parquet_header(blob)
     assert sorted(header["members"]) == sorted(MEMBERS)
-    assert header["fold_digest"] == document["recipe"]["folds"]["digest"]
+    assert header["fold_assignment_digest"] == document["recipe"]["folds"]["digest"]
     assert pq.read_table(io.BytesIO(blob)).num_rows == len(table.nodes) * len(MEMBERS)
 
     again = _mixture(pg, world, readings)

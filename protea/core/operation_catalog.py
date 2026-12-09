@@ -605,9 +605,9 @@ _METHOD: tuple[_Row, ...] = (
     ),
     (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
-    # The stratum mixture (routing by stratum); its concept waits for the model's card.
-    (FitStratumMixtureOperation, _CALIBRATION),
-    (ApplyStratumMixtureOperation, _CALIBRATION),
+    # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
+    (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
+    (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
     # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
     # shared folds; applied by the method runtime image from its bundle (ADR-D70).

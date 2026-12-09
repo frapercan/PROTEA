@@ -364,7 +364,7 @@ def table_header(ctx: MixtureContext, methods: dict[str, str | None]) -> dict[st
             }
             for m in ctx.p.members
         },
-        "fold_digest": ctx.instance.folds.digest,
+        "fold_assignment_digest": ctx.instance.folds.digest,
         "fitting_windows": sorted(ctx.p.fitting_windows),
         "code_revision": code_revision(),
     }

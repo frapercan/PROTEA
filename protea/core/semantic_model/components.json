@@ -226,6 +226,10 @@
   "stratum": [
    "operation:stratify_evaluation"
   ],
+  "stratum_mixture": [
+   "operation:apply_stratum_mixture",
+   "operation:fit_stratum_mixture"
+  ],
   "supervised_head": [
    "operation:apply_supervised_head",
    "operation:export_head_training_set",
@@ -373,7 +377,9 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "stratum_mixture"
+   ],
    "defined_in": "protea.core.operations.apply_stratum_mixture",
    "kind": "operation",
    "name": "apply_stratum_mixture",
@@ -1151,7 +1157,9 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "stratum_mixture"
+   ],
    "defined_in": "protea.core.operations.fit_stratum_mixture",
    "kind": "operation",
    "name": "fit_stratum_mixture",
@@ -2603,10 +2611,10 @@
   }
  },
  "model": {
-  "commit": "20f24cf0d491e56ad0c5d787f050ed25dcc84b03",
+  "commit": "64413fbd09221259b74ccdc9e66066d84f0222fa",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.24",
-  "version": "0.2.24"
+  "tag": "v0.2.25",
+  "version": "0.2.25"
  },
  "outside_the_model": {
   "operations": [

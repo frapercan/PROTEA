@@ -36,10 +36,9 @@ job system's probe ``ping`` stays outside the model
 standardised residue words (version 0.2.18), the concept proposed for the
 operation that computes their word statistics (ADR-D71); and on 2026-12-07 he
 accepted co-annotation from known GO terms (version 0.2.22), the concept proposed
-for ``run_co_annotation``, the source for partial knowledge of stage S8. Today it
-lists the stratum mixture's two operations: the author accepted its name with the
-ladder's decision Q23 and its stored names on 2026-12-09, and its card waits for
-the model's release.
+for ``run_co_annotation``, the source for partial knowledge of stage S8; on
+2026-12-09 he accepted the stratum mixture (version 0.2.25), whose name he had
+accepted with the ladder's decision Q23, with its stored names. It is empty today.
 """
 
 from __future__ import annotations
@@ -103,41 +102,21 @@ class ProposedConcept:
 OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 
 #: The concepts proposed to the author for the pieces no card fits yet, by identifier.
-#: The six proposed in PROTEA #1363 were accepted on 2026-11-30 and are cards of the
-#: semantic model from its version 0.2.10, the standardised residue words, proposed in
-#: PROTEA #1401, were accepted on 2026-12-05 and are a card from its version 0.2.18, and
-#: co-annotation from known GO terms, proposed in PROTEA #1414, was accepted on
-#: 2026-12-07 and is a card from its version 0.2.22. The stratum mixture's name was
-#: accepted with the ladder's decision Q23 and its stored names on 2026-12-09; its card
-#: waits for the model's release.
-PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
-    {
-        "stratum_mixture": ProposedConcept(
-            name="stratum mixture",
-            definition=(
-                "A learned combiner of the literature ladder, after the closing comparison and "
-                "before the coverage guarantee: the members' calibrated, restored "
-                "probabilities mixed by weights on the simplex per stratum at t0 (t0 category "
-                "and aspect, then identity band, then length band), fitted out of fold by the "
-                "information-accretion weighted cross-entropy, pulled toward the parent "
-                "stratum's weights and kept by inner folds. Also called routing by stratum."
-            ),
-        )
-    }
-)
+#: None today: the six proposed in PROTEA #1363 were accepted on 2026-11-30 and are
+#: cards of the semantic model from its version 0.2.10, the standardised residue
+#: words, proposed in PROTEA #1401, were accepted on 2026-12-05 and are a card from
+#: its version 0.2.18, co-annotation from known GO terms, proposed in PROTEA #1414,
+#: was accepted on 2026-12-07 and is a card from its version 0.2.22, and the stratum
+#: mixture, proposed in PROTEA #1424, was accepted on 2026-12-09 and is a card from its
+#: version 0.2.25.
+PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.
 OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
-#: (``operation`` or ``table``), with the proposal it waits for: the stratum mixture's two
-#: operations, until the model's release holds its card.
-AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
-    {
-        "operation:apply_stratum_mixture": "stratum_mixture",
-        "operation:fit_stratum_mixture": "stratum_mixture",
-    }
-)
+#: (``operation`` or ``table``), with the proposal it waits for. Empty today.
+AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)

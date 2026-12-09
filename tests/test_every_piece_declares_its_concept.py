@@ -65,20 +65,16 @@ class TestThePlatformDeclaresItsConcepts:
         }
         assert set(AWAITING_A_CONCEPT) == undeclared - outside
 
-    def test_the_allowance_holds_only_the_stratum_mixture_until_its_card(self) -> None:
+    def test_the_allowance_is_empty_once_the_author_has_decided(self) -> None:
         """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out.
 
         The standardised residue words proposed in #1401 are accepted too (model 0.2.18), and
         the operation that computes their statistics declares them; so is co-annotation from
-        known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares.
-        The stratum mixture's name is accepted (the ladder's decision Q23, its stored names on
-        2026-12-09); its two operations wait for its card.
+        known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares,
+        and the stratum mixture, proposed in #1424 (model 0.2.25), which its fit and its
+        apply declare.
         """
-        assert dict(AWAITING_A_CONCEPT) == {
-            "operation:apply_stratum_mixture": "stratum_mixture",
-            "operation:fit_stratum_mixture": "stratum_mixture",
-        }
-        assert set(PROPOSED_CONCEPTS) == {"stratum_mixture"}
+        assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 
     def test_every_proposal_waits_for_a_concept_the_model_does_not_hold_yet(self) -> None:

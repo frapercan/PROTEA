@@ -62,6 +62,7 @@ RUNG_CONCEPTS: tuple[str, ...] = (
     "count_map",
     "segment_encoder",
     "annotation_world_model",
+    "stratum_mixture",
 )
 
 #: What a comparison answers, in display order: the rung against its declared
@@ -299,6 +300,13 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     },
     # Rung 12c, designed and not built.
     "annotation_world_model": {},
+    # Rung 13, the stratum mixture: a reading of its set, its confirmation against the
+    # recipe's final arm, and the coverage guarantee's cost when it is applied over it.
+    "stratum_mixture": {
+        "recipe_variant": _NONE,
+        "against_reference": _NONE,
+        "coverage_guarantee_cost": _NONE,
+    },
 }
 
 
