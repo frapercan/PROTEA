@@ -1,4 +1,4 @@
-"""Fit the identity gate (rung 8): the calibrated maximum, or a literature comparator.
+"""Fit the identity gate (rung 8): the calibrated maximum, or a comparator of rung 8 or 11a.
 
 The sub-sources are read through their out-of-fold artifacts (each source names the
 weights row of the calibration adopted for it, its regime calibration or its per-cell
@@ -6,17 +6,19 @@ reading, and the label inside it), on the fitting windows those artifacts were f
 on and under the same fold assignment. On every fitting window's benchmark pairs, the
 rule combines the sub-sources' calibrated probabilities
 (:mod:`protea.core.calibration.maximum`): the recipe's maximum, with its winner and
-runner-up recorded, or one of the three comparators (the identity-weighted mix and
-the cascade read the homology source's evidence for their features). The combination is
-recalibrated per cell out of fold on the shared folds (a convex mix's ``alpha`` per
-aspect is fitted per fold too), restored under each window's ancestry, kept as the
+runner-up recorded, or one of rung 8's three comparators (the identity-weighted mix and
+the cascade read the homology source's evidence for their features) or rung 11a's two (a
+weighted vote by each sub-source's out-of-fold average precision per aspect, and the
+consensus). The combination is recalibrated per cell out of fold on the shared folds (a
+convex mix's ``alpha`` per aspect and a weighted vote's average precisions are fitted per
+fold too), restored under each window's ancestry, kept as the
 out-of-fold artifact (its one source labelled by the weights kind, never by the fit's
 name, so nothing hashed depends on the name) and pooled per cell into the declared
 threshold.
 
 The weights (kind ``calibrated_maximum``) carry the rule, the sources by weights and
-label, the per-cell maps and their shift, the mix's ``alpha`` per fold and in full,
-the share of rows each sub-source wins and is runner-up in per cell, the declared
+label, the per-cell maps and their shift, the mix's ``alpha`` and the vote's average
+precisions per fold and in full, the share of rows each sub-source wins and is runner-up in per cell, the declared
 block and the records of every fitting window. The coverage guarantee is not part of the fit: it is the
 recipe's last step, applied to the maximum's applied set.
 
@@ -30,7 +32,11 @@ maximum over the sub-sources, its winner and runner-up recorded) or a literature
 comparator: ``identity_weighted_mix`` (InterLabelGO+), ``homology_then_neighbour_cascade``
 (Schutze et al.) or ``convex_mix_per_aspect`` (DeepGOPlus), which read one
 ``homology_vote`` and one ``nearest_neighbour`` source (the combination's
-``labels_by_kind``). The combination is recalibrated per cell out of fold on the shared
+``labels_by_kind``), or one of rung 11a's, GOLabeler's ensembles over every sub-source:
+``weighted_vote_by_out_of_fold_average_precision`` (each sub-source weighted by its
+average precision on the training folds' rows of the row's aspect, read from its
+out-of-fold probabilities; the combination's ``average_precisions``) or ``consensus``
+(``1 - prod_k (1 - S_k)``). The combination is recalibrated per cell out of fold on the shared
 folds, restored, kept as the out-of-fold artifact (its one source labelled
 ``calibrated_maximum``, never by the fit's name, so the same maximum under another name is
 one weights row and one method) and pooled into the declared threshold per cell. The
@@ -60,6 +66,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_NEIGHBOUR
 from protea.core.calibration.maximum import (
+    TWO_SOURCE_RULES,
     CombinationFit,
     CombinationRows,
     fit_out_of_fold,
@@ -116,9 +123,9 @@ KIND = "calibrated_maximum"
 
 
 def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
-    """The labels of the homology and neighbour sub-sources a comparator reads, by kind."""
+    """The labels of the homology and neighbour sub-sources a two-source comparator reads, by kind."""
     by_kind = {s.kind: s.label for s in p.sub_sources}
-    if p.rule == "calibrated_maximum":
+    if p.rule not in TWO_SOURCE_RULES:
         return {}
     return {kind: by_kind[kind] for kind in (HOMOLOGY_VOTE, NEAREST_NEIGHBOUR)}
 
@@ -237,7 +244,16 @@ def records_of(fitted: CombinationFit, rows: Any, fitting: np.ndarray) -> dict[s
     out = {
         "combination": full.document(),
         "outer_folds": [
-            {"fold": f.fold, "alphas": f.model.alphas, "training_rows": f.training_rows}
+            {
+                "fold": f.fold,
+                "alphas": f.model.alphas,
+                "training_rows": f.training_rows,
+                **(
+                    {"average_precisions": f.model.average_precisions}
+                    if full.rule == "weighted_vote_by_out_of_fold_average_precision"
+                    else {}
+                ),
+            }
             for f in fitted.nested.fold_fits
         ],
         "shift_per_cell": shift,
@@ -418,9 +434,10 @@ class FitCalibratedMaximumOperation:
     name = "fit_calibrated_maximum"
     description = (
         "Fit the identity gate on the fitting windows (rung 8): the calibrated maximum over the "
-        "sub-sources' out-of-fold calibrated probabilities, or one of the three literature "
-        "comparators, recalibrated per cell out of fold on the shared folds; declares its "
-        "threshold per cell and registers calibrated_maximum weights with the out-of-fold artifact."
+        "sub-sources' out-of-fold calibrated probabilities, or a literature comparator (rung "
+        "8's three, rung 11a's two), recalibrated per cell out of fold on the shared folds; "
+        "declares its threshold per cell and registers calibrated_maximum weights with the "
+        "out-of-fold artifact."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:

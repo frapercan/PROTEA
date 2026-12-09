@@ -1,4 +1,4 @@
-"""Rung 8: the calibrated maximum and the three literature comparators, recalibrated per cell.
+"""Rungs 8 and 11a: the calibrated maximum and the literature comparators, recalibrated per cell.
 
 Every rule combines the sub-sources' calibrated probabilities (their readings, never
 their raw scores) into one score per (protein, term):
@@ -16,6 +16,17 @@ their raw scores) into one score per (protein, term):
 - ``convex_mix_per_aspect``, DeepGOPlus's: ``alpha S_homology + (1 - alpha)
   S_neighbour`` with one ``alpha`` per aspect, fitted on the training folds as the
   grid value of the largest micro F over the rows.
+
+The comparators of rung 11a, the trees over the sources, are GOLabeler's two ensembles
+over its components' scores, read here over every sub-source's calibrated probability:
+
+- ``weighted_vote_by_out_of_fold_average_precision``: ``S = sum_k x_k S_k / sum_k x_k``
+  with ``x_k`` the sub-source's average precision on the rows of the row's aspect
+  (GOLabeler weighs each component by its area under the precision-recall curve, per
+  ontology), read from the sub-sources' out-of-fold probabilities and fitted on the
+  training folds, as a convex mix's ``alpha`` is.
+- ``consensus``: ``S = 1 - prod_k (1 - S_k)``, GOLabeler's ``1 - prod_k (1 - a S_k)``
+  with its ``a`` at 1.
 
 A sub-source that proposes nothing for a (protein, term) contributes zero. Then
 every rule's score is **recalibrated per cell** out of fold (an isotonic map per
@@ -37,15 +48,21 @@ from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_N
 from protea.core.calibration.isotonic import StepFunction, fit_isotonic
 from protea.core.calibration.nested import NestedFit, nested_cross_validated
 
-#: The rules a calibrated maximum's fit names (B41): the recipe's, then the comparators.
+#: The rules a calibrated maximum's fit names (B41): the recipe's, then rung 8's three
+#: comparators, then rung 11a's two.
 RULES: tuple[str, ...] = (
     "calibrated_maximum",
     "identity_weighted_mix",
     "homology_then_neighbour_cascade",
     "convex_mix_per_aspect",
+    "weighted_vote_by_out_of_fold_average_precision",
+    "consensus",
 )
-#: The rules that read one homology source and one neighbour source, and nothing else.
-TWO_SOURCE_RULES: frozenset[str] = frozenset(RULES[1:])
+#: The rules that read one homology source and one neighbour source, and nothing else;
+#: the maximum and rung 11a's comparators read every sub-source.
+TWO_SOURCE_RULES: frozenset[str] = frozenset(
+    ("identity_weighted_mix", "homology_then_neighbour_cascade", "convex_mix_per_aspect")
+)
 
 #: InterLabelGO+'s definition constants, kept only in its comparator.
 IDENTITY_MIX_ALPHA = 0.33
@@ -109,6 +126,65 @@ def convex_mix(neighbour: np.ndarray, homology: np.ndarray, alpha: np.ndarray) -
     return alpha * homology + (1.0 - alpha) * neighbour
 
 
+def average_precision(scores: np.ndarray, labels: np.ndarray) -> float:
+    """The average precision of ``scores`` against ``labels``: ``sum_n (R_n - R_{n-1}) P_n``.
+
+    ``n`` runs over the distinct scores from the highest; ``P_n`` and ``R_n`` are the
+    precision and recall of the rows scoring at or above it, so tied rows enter
+    together, as scikit-learn's ``average_precision_score`` reads them. 0 without a
+    positive.
+    """
+    scores = np.asarray(scores, dtype=np.float64)
+    labels = np.asarray(labels, dtype=np.float64)
+    positives = float(labels.sum())
+    if positives == 0:
+        return 0.0
+    order = np.argsort(-scores, kind="stable")
+    ranked = scores[order]
+    last = np.flatnonzero(np.r_[ranked[1:] != ranked[:-1], True])
+    hits = np.cumsum(labels[order])[last]
+    precision = hits / (last + 1)
+    recall = hits / positives
+    return float(np.sum(np.diff(recall, prepend=0.0) * precision))
+
+
+def average_precisions_per_aspect(
+    matrix: SourceMatrix, aspects: np.ndarray, labels: np.ndarray
+) -> dict[str, dict[str, float]]:
+    """Each sub-source's :func:`average_precision` on each aspect's rows, by aspect and label."""
+    found: dict[str, dict[str, float]] = {}
+    for aspect in np.unique(aspects):
+        mine = aspects == aspect
+        found[str(aspect)] = {
+            label: average_precision(matrix.scores[mine, j], labels[mine])
+            for j, label in enumerate(matrix.labels)
+        }
+    return found
+
+
+def weighted_vote(
+    matrix: SourceMatrix, aspects: np.ndarray, weights: dict[str, dict[str, float]]
+) -> np.ndarray:
+    """GOLabeler's ``sum_k x_k S_k / sum_k x_k``, ``x_k`` the sub-source's weight on the row's aspect.
+
+    An aspect without weights, or whose weights sum to 0 (no positive row where they
+    were fitted), votes 0.
+    """
+    out = np.zeros(matrix.scores.shape[0], dtype=np.float64)
+    for aspect in np.unique(aspects):
+        found = weights.get(str(aspect), {})
+        x = np.array([found.get(label, 0.0) for label in matrix.labels], dtype=np.float64)
+        if x.sum() > 0:
+            mine = aspects == aspect
+            out[mine] = matrix.scores[mine] @ (x / x.sum())
+    return out
+
+
+def consensus(matrix: SourceMatrix) -> np.ndarray:
+    """GOLabeler's consensus ``1 - prod_k (1 - S_k)``; a sub-source proposing nothing adds nothing."""
+    return 1.0 - np.prod(1.0 - matrix.scores, axis=1)
+
+
 #: :data:`CONVEX_THRESHOLDS` as an ascending array, to count the rows each one keeps.
 _CONVEX_THRESHOLD_ARRAY = np.asarray(CONVEX_THRESHOLDS, dtype=np.float64)
 
@@ -161,16 +237,21 @@ class CombinationRows:
 
 @dataclass(frozen=True)
 class Combination:
-    """A rule with what it fitted (a convex mix's ``alpha`` per aspect) and its per-cell maps."""
+    """A rule with what it fitted and its per-cell maps.
+
+    What a rule fits: a convex mix's ``alpha`` per aspect, a weighted vote's average
+    precisions by aspect and sub-source (``average_precisions``).
+    """
 
     rule: str
     alphas: dict[str, float]
     cell_maps: dict[str, StepFunction]
     labels_by_kind: dict[str, str] = field(default_factory=dict)
+    average_precisions: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def combine(self, rows: CombinationRows) -> np.ndarray:
         """The rule's score per row, before the per-cell recalibration."""
-        return combined(self.rule, rows, self.labels_by_kind, self.alphas)
+        return combined(self.rule, rows, self.labels_by_kind, self.alphas, self.average_precisions)
 
     def recalibrate(self, rows: CombinationRows, raw: np.ndarray) -> np.ndarray:
         """Each row's combined score through its cell's map; a cell never fitted keeps it."""
@@ -186,12 +267,18 @@ class Combination:
         return self.recalibrate(rows, self.combine(rows))
 
     def document(self) -> dict[str, Any]:
-        return {
+        """The combination as its weights hold it; only a weighted vote's holds its weights."""
+        out: dict[str, Any] = {
             "rule": self.rule,
             "labels_by_kind": dict(self.labels_by_kind),
             "alphas": dict(self.alphas),
             "cell_maps": {cell: m.document() for cell, m in sorted(self.cell_maps.items())},
         }
+        if self.rule == "weighted_vote_by_out_of_fold_average_precision":
+            out["average_precisions"] = {
+                aspect: dict(values) for aspect, values in sorted(self.average_precisions.items())
+            }
+        return out
 
     @classmethod
     def from_document(cls, document: dict[str, Any]) -> Combination:
@@ -202,19 +289,33 @@ class Combination:
                 cell: StepFunction.from_document(m) for cell, m in document["cell_maps"].items()
             },
             labels_by_kind=dict(document.get("labels_by_kind") or {}),
+            average_precisions={
+                aspect: {label: float(v) for label, v in values.items()}
+                for aspect, values in (document.get("average_precisions") or {}).items()
+            },
         )
 
 
 def combined(
-    rule: str, rows: CombinationRows, labels_by_kind: dict[str, str], alphas: dict[str, float]
+    rule: str,
+    rows: CombinationRows,
+    labels_by_kind: dict[str, str],
+    alphas: dict[str, float],
+    average_precisions: dict[str, dict[str, float]] | None = None,
 ) -> np.ndarray:
     """The rule's score per row.
 
     ``labels_by_kind`` names the columns of the ``homology_vote`` and the
-    ``nearest_neighbour`` sub-sources a comparator reads.
+    ``nearest_neighbour`` sub-sources a two-source comparator reads; ``alphas`` are a
+    convex mix's per aspect, ``average_precisions`` a weighted vote's weights by aspect
+    and sub-source.
     """
     if rule == "calibrated_maximum":
         return maximum_of(rows.matrix)[0]
+    if rule == "weighted_vote_by_out_of_fold_average_precision":
+        return weighted_vote(rows.matrix, rows.aspects, average_precisions or {})
+    if rule == "consensus":
+        return consensus(rows.matrix)
     neighbour = rows.matrix.column(labels_by_kind[NEAREST_NEIGHBOUR])
     homology = rows.matrix.column(labels_by_kind[HOMOLOGY_VOTE])
     if rule == "identity_weighted_mix":
@@ -242,8 +343,15 @@ def subset_rows(rows: CombinationRows, keep: np.ndarray) -> CombinationRows:
 def fit_combination(
     rule: str, rows: CombinationRows, labels: np.ndarray, labels_by_kind: dict[str, str]
 ) -> Combination:
-    """The rule fitted on ``rows`` (fitting rows only): its ``alpha`` per aspect and its cell maps."""
+    """The rule fitted on ``rows`` (fitting rows only): what it weighs by and its cell maps.
+
+    A convex mix fits its ``alpha`` per aspect, a weighted vote each sub-source's
+    average precision per aspect, both on these rows only.
+    """
     alphas: dict[str, float] = {}
+    precisions: dict[str, dict[str, float]] = {}
+    if rule == "weighted_vote_by_out_of_fold_average_precision":
+        precisions = average_precisions_per_aspect(rows.matrix, rows.aspects, labels)
     if rule == "convex_mix_per_aspect":
         for aspect in np.unique(rows.aspects):
             mine = rows.aspects == aspect
@@ -252,13 +360,17 @@ def fit_combination(
                 rows.matrix.column(labels_by_kind[HOMOLOGY_VOTE])[mine],
                 labels[mine],
             )
-    raw = combined(rule, rows, labels_by_kind, alphas)
+    raw = combined(rule, rows, labels_by_kind, alphas, precisions)
     maps = {
         str(cell): fit_isotonic(raw[rows.cells == cell], labels[rows.cells == cell])
         for cell in np.unique(rows.cells)
     }
     return Combination(
-        rule=rule, alphas=alphas, cell_maps=maps, labels_by_kind=dict(labels_by_kind)
+        rule=rule,
+        alphas=alphas,
+        cell_maps=maps,
+        labels_by_kind=dict(labels_by_kind),
+        average_precisions=precisions,
     )
 
 
@@ -335,9 +447,12 @@ __all__ = [
     "CombinationFit",
     "CombinationRows",
     "SourceMatrix",
+    "average_precision",
+    "average_precisions_per_aspect",
     "best_micro_f",
     "cascade",
     "combined",
+    "consensus",
     "convex_mix",
     "fit_combination",
     "fit_convex_alpha",
@@ -348,5 +463,6 @@ __all__ = [
     "runner_up_shares",
     "subset_rows",
     "top_identity_mean",
+    "weighted_vote",
     "winner_shares",
 ]

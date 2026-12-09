@@ -820,7 +820,11 @@ def test_a_pick_without_a_gain_keeps_the_reference_and_has_nothing_to_confirm(
 
 
 def _maximum(
-    pg: Session, world: CalibrationWorld, readings: dict[str, str], name: str
+    pg: Session,
+    world: CalibrationWorld,
+    readings: dict[str, str],
+    name: str,
+    rule: str = "calibrated_maximum",
 ) -> dict[str, Any]:
     from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 
@@ -836,6 +840,7 @@ def _maximum(
         "name": name,
         "fitting_windows": world.fit_window_ids(),
         "sub_sources": sub_sources,
+        "rule": rule,
         "folds": {"count": 5, "seed": SEED},
         "information_accretion_set_ids": world.fit_accretion(),
     }
@@ -996,6 +1001,54 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
     refuse_guaranteed_arms(pg, cost, (rows["delivered"], rows["combined"]))
     with pytest.raises(PanelComparabilityError, match="the set it completed"):
         refuse_guaranteed_arms(pg, cost, (rows["combined"], rows["delivered"]))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("rule", ["weighted_vote_by_out_of_fold_average_precision", "consensus"])
+def test_rung_11as_comparators_combine_every_sub_source_and_apply_to_a_window(
+    pg: Session, world: CalibrationWorld, rule: str
+) -> None:
+    """GOLabeler's weighted vote and consensus over two sub-sources of one kind, fitted and applied.
+
+    Neither reads a homology or a neighbour source by kind; the weighted vote records
+    each sub-source's average precision per aspect, in full and per outer fold, and the
+    consensus records nothing it fitted but its cell maps. The apply writes one set of
+    probabilities on the selection window from the two calibrated sets.
+    """
+    selection = world.selection
+    raw = {
+        "prior": _on_every_window(world, lambda w: _term_frequency(pg, w)),
+        "naive": _on_every_window(world, lambda w: _naive(pg, w)),
+    }
+    readings = {
+        label: _reading(pg, world, raw[label], label, f"toy-reading-{label}")["weights_id"]
+        for label in raw
+    }
+    fitted = _maximum(pg, world, readings, f"toy-{rule}", rule)
+    assert fitted["rule"] == rule
+    gate = records.read_fit(pg, world.store, fitted["weights_id"], ("calibrated_maximum",))
+    record = gate.document["record"]
+    assert gate.document["recipe"]["rule"] == record["combination"]["rule"] == rule
+    assert record["combination"]["labels_by_kind"] == {}
+    assert gate.document["declared_thresholds"] and "winner_shares" not in record
+    if rule == "consensus":
+        assert "average_precisions" not in record["combination"]
+        assert all("average_precisions" not in fold for fold in record["outer_folds"])
+    else:
+        weights = record["combination"]["average_precisions"]
+        assert weights and all(sorted(found) == ["naive", "prior"] for found in weights.values())
+        assert all(0.0 <= v <= 1.0 for found in weights.values() for v in found.values())
+        assert all(
+            set(fold["average_precisions"]) <= set(weights) for fold in record["outer_folds"]
+        )
+    own = str(selection.id)
+    inputs = {
+        label: _applied(pg, selection, readings[label], label, raw[label][own]) for label in raw
+    }
+    combined = _gate(pg, selection, fitted["weights_id"], inputs)
+    pg.commit()
+    scores = [row[2] for row in _rows(pg, combined["prediction_set_id"])]
+    assert scores and all(0.0 <= score <= 1.0 for score in scores)
 
 
 @pytest.mark.integration
