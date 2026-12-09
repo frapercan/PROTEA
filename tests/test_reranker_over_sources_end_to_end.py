@@ -1,0 +1,304 @@
+"""The trees over the sources against Postgres: exported, fitted and applied on the calibration world.
+
+On the world of ``tests/helpers/calibration_world.py``, a homology vote of the truth
+channel and term frequency are written on every window, calibrated together on the
+three fitting windows (one regime calibration, the cell as its only key) and applied on
+the selection window. Their stack, declared as rung 8 declares it, is exported with the
+contract's source columns, the trees are fitted on the export with the binary objective,
+and the fit is applied on the selection window from the two calibrated sets:
+
+- the export's prefix names its release and its manifest; the fit registers
+  ``reranker_over_sources`` weights whose document records the stack in its declared
+  order, the export it read and a threshold per cell, and derives a method;
+- the apply reads the declared targets and the t0 side only: with the window's truth
+  unreachable it writes one set of the fitted method, on the window's targets, every
+  score a probability, recording its inputs, its information-accretion set and each
+  column's coverage; the same request hands that set back;
+- inputs that are not the stack's labels, an input applied under another label of the
+  calibration, an accretion table of another graph and one of another evidence regime
+  are refused.
+
+Every operation runs from its payload, as a worker would run it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
+from protea.core import method_write
+from protea.core.operations import _calibration_frame as frame
+from protea.core.operations import _calibration_records as records
+from protea.core.operations import _operating_point_reads as reads
+from protea.core.operations import apply_reranker_over_sources as apply_trees
+from protea.core.operations import export_reranker_dataset_from_sources as export_trees
+from protea.core.operations import fit_reranker_over_sources as fit_trees
+from protea.core.operations import run_homology_transfer as homology
+from protea.core.operations import run_term_frequency as term_frequency
+from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
+from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
+from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from tests.helpers.calibration_world import (
+    TARGETS,
+    CalibrationWorld,
+    add_accretion_set,
+    make_calibration_world,
+)
+from tests.helpers.cut_photos import make_job
+from tests.test_build_method_bundle import pg  # noqa: F401
+from tests.test_fit_own_annotation_ranker import write_obo
+
+_TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
+
+#: The folds' seed: under it the nine targets cover the five folds, which the trees' nested
+#: selection reads every one of (the ladder's seed leaves one fold of this world empty).
+FOLD_SEED = "toy-folds-2"
+
+#: The stack, by label: each sub-source's kind and channel, in its declared order.
+SOURCES: dict[str, dict[str, Any]] = {
+    "homology-truth": {"kind": "homology_vote", "channel": "truth"},
+    "term-frequency": {"kind": "prior", "channel": "truth"},
+}
+
+
+@pytest.fixture()
+def world(
+    pg: Session,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> CalibrationWorld:
+    built = make_calibration_world(pg, tmp_path)
+    store = built.store
+    monkeypatch.setattr(_TRUTH_STORE, lambda: store)
+    for module in (term_frequency, homology):
+        monkeypatch.setattr(module, "artifact_store", lambda: store)
+    monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
+    monkeypatch.setattr(records, "calibration_store", lambda: store)
+    monkeypatch.setattr(reads, "operating_point_store", lambda: store)
+    monkeypatch.setattr(frame, "resolve_obo", write_obo)
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    # A clean revision that names its code: a set written by a revision that names none is
+    # handed back to nothing, so the reuse below would depend on the checkout running it.
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    for module in (export_trees, fit_trees, apply_trees):
+        monkeypatch.setattr(module, "scratch_root", lambda: str(scratch))
+    return built
+
+
+def _quiet(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def _run(pg: Session, operation: Any, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
+    """One operation run from its payload with its job, as a worker runs it, committed."""
+    job = str(make_job(pg, operation.name))
+    result = operation.execute(pg, {**payload, "_job_id": job}, emit=_quiet).result
+    pg.commit()
+    return result
+
+
+def _raw(pg: Session, window: Any, label: str) -> str:  # noqa: F811
+    """A source's uncalibrated set on ``window``."""
+    if label == "term-frequency":
+        operation: Any = term_frequency.RunTermFrequencyOperation()
+        payload: dict[str, Any] = {"population": "experimental", "variant": "propagated"}
+    else:
+        operation = homology.RunHomologyTransferOperation()
+        payload = {
+            "rule": "top_hit_identity",
+            "identity": "local",
+            "donor_policy": {"evidence_channels": ["truth"]},
+        }
+    found = _run(pg, operation, {**payload, "evaluation_set_id": str(window.id)})
+    return str(found["prediction_set_id"])
+
+
+def _rows(pg: Session, set_id: str) -> list[tuple]:  # noqa: F811
+    found = pg.execute(
+        text(
+            "SELECT s.protein_accession, t.go_id, u.score FROM prediction_score s "
+            "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+            "JOIN go_term t ON t.id = u.go_term_id WHERE s.prediction_set_id = :s "
+            "ORDER BY 1, 2"
+        ),
+        {"s": set_id},
+    )
+    return [tuple(row) for row in found]
+
+
+@pytest.fixture()
+def trees(pg: Session, world: CalibrationWorld) -> dict[str, Any]:  # noqa: F811
+    """The raw sets, their calibration and its sets on the selection window, the export, the fit."""
+    raw = {label: {str(w.id): _raw(pg, w, label) for w in world.windows} for label in SOURCES}
+    fitting = world.fit_window_ids()
+    common = {
+        "fitting_windows": fitting,
+        "folds": {"count": 5, "seed": FOLD_SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+    }
+    sources = [
+        {
+            "label": label,
+            **SOURCES[label],
+            "fit_inputs": {"prediction_sets": {w: raw[label][w] for w in fitting}},
+        }
+        for label in SOURCES
+    ]
+    calibration = _run(
+        pg,
+        FitRegimeCalibrationOperation(),
+        {"name": "toy-sources-calibrated", "sources": sources, "strata": ["cell"], **common},
+    )["weights_id"]
+    selection = str(world.selection.id)
+    applied = _run(
+        pg,
+        ApplyRegimeCalibrationOperation(),
+        {
+            "calibration_weights_id": calibration,
+            "evaluation_set_id": selection,
+            "inputs": {label: raw[label][selection] for label in SOURCES},
+        },
+    )
+    sub_sources = [
+        {
+            "label": label,
+            **SOURCES[label],
+            "fit_inputs": {"out_of_fold_weights_id": calibration, "label_in_weights": label},
+        }
+        for label in SOURCES
+    ]
+    exported = _run(
+        pg,
+        export_trees.ExportRerankerDatasetFromSourcesOperation(),
+        {"name": "toy-trees-over-sources", "sub_sources": sub_sources, **common},
+    )
+    fitted = _run(
+        pg,
+        fit_trees.FitRerankerOverSourcesOperation(),
+        {
+            "name": "toy-trees-over-sources-binary",
+            "dataset": exported["prefix"],
+            "objective": "binary",
+        },
+    )
+    return {
+        "calibrated": {label: applied["sets"][label]["prediction_set_id"] for label in SOURCES},
+        "exported": exported,
+        "fitted": fitted,
+    }
+
+
+def _apply_payload(
+    world: CalibrationWorld, trees: dict[str, Any], **changes: Any
+) -> dict[str, Any]:
+    selection = str(world.selection.id)
+    return {
+        "calibration_weights_id": trees["fitted"]["weights_id"],
+        "evaluation_set_id": selection,
+        "inputs": trees["calibrated"],
+        "information_accretion_set_id": world.accretion[selection],
+        **changes,
+    }
+
+
+@pytest.mark.integration
+def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_truth(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    trees: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exported, fitted = trees["exported"], trees["fitted"]
+    assert exported["prefix"].split("/")[0] == "reranker-over-sources"
+    assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
+    registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))
+    document = registered.document
+    assert [entry["label"] for entry in document["recipe"]["stack"]] == list(SOURCES)
+    assert document["recipe"]["objective"] == "binary"
+    assert document["declared_thresholds"]
+
+    operation = apply_trees.ApplyRerankerOverSourcesOperation()
+    payload = _apply_payload(world, trees)
+    selection = world.selection
+
+    def unreachable(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("an apply read the window's truth")
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr("protea.core._evaluation_groundtruth.read_groundtruth", unreachable)
+        blocked.setattr(method_write, "load_evaluation_data_for_set", unreachable)
+        closing, get = selection.new_annotation_set_id, pg.get
+
+        def guarded(entity: Any, key: Any, *args: Any, **kwargs: Any) -> Any:
+            if key == closing:
+                raise AssertionError("an apply read the window's t1 annotation set")
+            return get(entity, key, *args, **kwargs)
+
+        blocked.setattr(pg, "get", guarded)
+        applied = _run(pg, operation, payload)
+
+    rows = _rows(pg, applied["prediction_set_id"])
+    assert rows and {protein for protein, _, _ in rows} <= set(TARGETS)
+    assert all(0.0 <= score <= 1.0 for _, _, score in rows)
+    assert applied["method_id"] == fitted["method_id"]
+    pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    assert pset is not None and str(pset.method_id) == fitted["method_id"]
+    assert pset.meta["evaluation_set_id"] == str(selection.id)
+    assert pset.meta["input_sets"] == trees["calibrated"]
+    assert pset.meta["information_accretion_set"]["id"] == payload["information_accretion_set_id"]
+    counts = pset.meta["written_counts"]
+    assert counts["targets"] == len(TARGETS) and counts["rows"] == applied["rows"]
+    assert sorted(counts["inputs"]) == sorted(SOURCES)
+    coverage = counts["column_coverage"]
+    assert sorted(coverage) == sorted(SOURCE_FEATURE_COLUMNS)
+    assert coverage["calibrated_homology_vote"] == coverage["calibrated_term_frequency"] == 1.0
+    assert coverage["calibrated_neighbor"] == 0.0 and coverage["information_accretion"] == 1.0
+
+    again = _run(pg, operation, payload)
+    assert again["prediction_set_id"] == applied["prediction_set_id"] and again["skipped"]
+
+
+@pytest.mark.integration
+def test_the_apply_refuses_inputs_and_tables_the_export_did_not_read(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    trees: dict[str, Any],
+) -> None:
+    operation = apply_trees.ApplyRerankerOverSourcesOperation()
+    calibrated = trees["calibrated"]
+    one = {"homology-truth": calibrated["homology-truth"]}
+    with pytest.raises(CalibrationRefused, match="the trees were fitted on sub-sources"):
+        _run(pg, operation, _apply_payload(world, trees, inputs=one))
+    pg.rollback()
+    crossed = {
+        "homology-truth": calibrated["term-frequency"],
+        "term-frequency": one["homology-truth"],
+    }
+    with pytest.raises(CalibrationRefused, match="the fit read them for 'homology-truth'"):
+        _run(pg, operation, _apply_payload(world, trees, inputs=crossed))
+    pg.rollback()
+    other_graph = world.accretion[world.fit_window_ids()[0]]
+    with pytest.raises(CalibrationRefused, match="table of its own graph"):
+        _run(pg, operation, _apply_payload(world, trees, information_accretion_set_id=other_graph))
+    pg.rollback()
+    selection = world.selection
+    other_regime = add_accretion_set(
+        pg, selection.pivot_snapshot_id, selection.old_annotation_set_id, world.root, "other"
+    )
+    pg.commit()
+    with pytest.raises(CalibrationRefused, match="evidence regime 'other'"):
+        _run(
+            pg,
+            operation,
+            _apply_payload(world, trees, information_accretion_set_id=str(other_regime.id)),
+        )
