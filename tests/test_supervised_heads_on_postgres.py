@@ -45,7 +45,7 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
-from sqlalchemy import create_engine, delete, func, insert, select, update
+from sqlalchemy import create_engine, delete, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from protea.core import method_write
@@ -65,6 +65,7 @@ from protea.core.heads.labels import photo_labels
 from protea.core.method_runtime import supervised_head as image
 from protea.core.method_runtime import verbs
 from protea.core.method_runtime.contract import BundleRefused
+from protea.core.method_seal import method_identity
 from protea.core.operations import apply_supervised_head as apply
 from protea.core.operations import build_method_bundle as build
 from protea.core.operations import declare_photo_member_set as member_sets
@@ -463,6 +464,13 @@ def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
         apply.HEAD_ROLE: [f"model_weights:{row.id}"],
         apply.BANK_ROLE: [f"embedding_bank:{world.bank.id}"],
     }
+    # The method seal reads the whole stored row, as every reading of the head's set does (a
+    # regime calibration over it, a comparison): a field it classifies neither as identity nor as
+    # execution refuses the set.
+    whole = pg.execute(
+        text("SELECT * FROM prediction_set WHERE id = :p"), {"p": applied["prediction_set_id"]}
+    )
+    method_identity(dict(whole.mappings().one()))
     seen: list[tuple[Any, ...]] = []
     again = _apply(pg, world, loaded["model_weights_id"], emit=lambda *event: seen.append(event))
     same = {
