@@ -2,7 +2,8 @@ ADR-D69: Two learned combiners and the world model at the top of the ladder
 ===========================================================================
 
 :Status: Proposed (2026-11-28), with decision 6 as the author amended it on
-         2026-11-30 (route step B1's card, Q10). The block design he accepted on
+         2026-11-30 (route step B1's card, Q10), and the stratum mixture's
+         amendment of 2026-12-09. The block design he accepted on
          2026-11-28 drafted it as ADR-D68; it took the next number because
          ADR-D68 records the production policy, accepted on 2026-11-30. It merges
          once he reads it, at route step C1.
@@ -86,10 +87,23 @@ Decision
 What this does not decide
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The stratum mixture, the route's routing by stratum (a weighted mix of the
-adopted methods' calibrated scores per stratum, shrunk toward the parent
-stratum), is a learned combiner too; it enters this record as a dated amendment
-at its own step of the route.
+Amended 2026-12-09 (roadmap F1, decisions Q23 to Q28, and the author's answers
+of 2026-12-09 on PROTEA #1424: its stored names accepted, ladder position 13 and
+order 190, the native apply for stage S10 with the composite predict through the
+image after stage S8, the parent pull's grid kept, the explanation rows as
+built). The stratum mixture is a learned combiner, the third:
+``fit_stratum_mixture`` fits weights on the simplex per stratum at t0 (t0
+category and aspect, identity band, length band, read from the window's
+placement) over the members' calibrated, restored probabilities, by the
+information-accretion weighted cross-entropy on their out-of-fold image, nested
+in ``ladder-folds-1``, each stratum pulled toward its parent's weights and kept
+only by inner folds. It is native (operations on ``protea.training``, family
+``embedding-reranker``), registers ``stratum_mixture_weights``, declares its
+threshold per cell, explains each row, and is confirmed once on 211->227 against
+the recipe's final arm (direct gate, nine-cell rule) before the coverage
+guarantee is applied last. Rung 8's calibrated maximum stays beside it. Its
+apply through the runtime image waits for the members' bundles and for the
+image's homology search for new queries (Q20).
 
 Consequences
 ~~~~~~~~~~~~
