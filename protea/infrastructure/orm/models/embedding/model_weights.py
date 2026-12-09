@@ -70,6 +70,13 @@ WEIGHT_KINDS = (
     #: training members' folds, fitted on the cluster on the cut's own experimental labels
     #: and nested in the instance's shared folds. Registered with the cut's annotation set.
     "supervised_head",
+    #: The trees over the sources, rung 11a (``fit_reranker_over_sources``): a JSON document
+    #: naming the full model and the five fold models (LightGBM text files stored by
+    #: sha256), the export of a stack's candidates they were fitted on, the nested record,
+    #: the cell maps, the declared threshold per cell, the run record the reranker registry
+    #: imports and the out-of-fold artifact. Registered with the latest fitting window's t1
+    #: corpus.
+    "reranker_over_sources",
     #: The stratum mixture (``fit_stratum_mixture``): the table of weights per stratum over
     #: the members' calibrated probabilities, the nested record, the declared threshold per
     #: cell and the out-of-fold artifact. Registered with the latest fitting window's t1

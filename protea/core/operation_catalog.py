@@ -38,6 +38,7 @@ from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaxim
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
+from protea.core.operations.apply_reranker_over_sources import ApplyRerankerOverSourcesOperation
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOperation
 from protea.core.operations.archive_ontology_snapshot import (
@@ -109,6 +110,9 @@ from protea.core.operations.export_minijobs import (
     ExportKnnBatchOperation,
     ExportWriteOperation,
 )
+from protea.core.operations.export_reranker_dataset_from_sources import (
+    ExportRerankerDatasetFromSourcesOperation,
+)
 from protea.core.operations.export_research_dataset import (
     ExportResearchDatasetOperation,
 )
@@ -125,6 +129,7 @@ from protea.core.operations.fit_own_annotation_ranker import (
     FitOwnAnnotationRankerOperation,
 )
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
+from protea.core.operations.fit_reranker_over_sources import FitRerankerOverSourcesOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
@@ -483,6 +488,8 @@ _METHOD_JOB = OperationSpec(
 _CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A dataset export, one at a time on the training queue.
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
+_REGIME_CALIBRATION = replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm"))
+_TREES_OVER_SOURCES = replace(_CALIBRATION, implements=("reranker_over_sources",))  # rung 11a
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
 _EXPORT_STAGE = OperationSpec(
     domain="method",
@@ -593,18 +600,15 @@ _METHOD: tuple[_Row, ...] = (
             implements=("co_annotation_from_known_terms",),
         ),
     ),
-    # The literature ladder's calibrations (rungs 5, 7 and 8), fitted on the fitting windows
-    # out of fold and applied to a window's declared targets, and the recipe's last step.
-    (
-        FitRegimeCalibrationOperation,
-        replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm")),
-    ),
-    (
-        ApplyRegimeCalibrationOperation,
-        replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm")),
-    ),
+    # The literature ladder's calibrations (rungs 5, 7 and 8) and trees over the sources (11a),
+    # fitted out of fold, applied to a window's declared targets; and the recipe's last step.
+    (FitRegimeCalibrationOperation, _REGIME_CALIBRATION),
+    (ApplyRegimeCalibrationOperation, _REGIME_CALIBRATION),
     (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
+    (ExportRerankerDatasetFromSourcesOperation, _TREES_OVER_SOURCES),
+    (FitRerankerOverSourcesOperation, _TREES_OVER_SOURCES),
+    (ApplyRerankerOverSourcesOperation, _TREES_OVER_SOURCES),
     # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
     (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
