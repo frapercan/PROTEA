@@ -39,7 +39,7 @@ dependencies = [
     "uvicorn (>=0.41.0,<0.42.0)",
     "pydantic-settings (>=2.0,<3.0)",
     "prometheus-client (>=0.20.0,<1.0.0)",
-    "protea-contracts @ git+https://github.com/frapercan/protea-contracts.git@1c9461474aebf6d065628b4ebe867e0b911b0d8b",
+    "protea-contracts @ git+https://github.com/frapercan/protea-contracts.git@9cd4acbd3f9a6106c002a904dfa1466b1d278380",
     "argon2-cffi (>=23.1.0,<26.0.0)",
     "minio (>=7.2,<8.0)",
     "scipy (>=1.12.0,<2.0.0)",
@@ -82,9 +82,9 @@ priority = "explicit"
 # plugin extras installed via --with plugins. protea-runners left the
 # group with the contract's release 2.0.0: it makes no further release,
 # and nothing in PROTEA dispatches to a runner plugin.
-protea-method = { git = "https://github.com/frapercan/protea-method.git", rev = "00e8e8253c49d1d3f38e90952ec7a5477c993b62" }
-protea-sources = { git = "https://github.com/frapercan/protea-sources.git", rev = "fa063f724b7edde1cce02b96f5fac1094f69a638" }
-protea-backends = { git = "https://github.com/frapercan/protea-backends.git", rev = "f52931268eec2ef188271213accba6a2407cfdff" }
+protea-method = { git = "https://github.com/frapercan/protea-method.git", rev = "1620b130fc2aee69dd684f043518ecfd9801099a" }
+protea-sources = { git = "https://github.com/frapercan/protea-sources.git", rev = "752f22bb6728e67b8750a56b9c521cc1d1914257" }
+protea-backends = { git = "https://github.com/frapercan/protea-backends.git", rev = "5fed2e7594eaa4f56b06ed96062e241100525789" }
 
 
 [build-system]

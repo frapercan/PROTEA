@@ -3946,7 +3946,7 @@ develop = false
 
 [package.dependencies]
 numpy = ">=1.24"
-protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "1c9461474aebf6d065628b4ebe867e0b911b0d8b"}
+protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "9cd4acbd3f9a6106c002a904dfa1466b1d278380"}
 pyarrow = ">=23.0.1,<24.0.0"
 
 [package.extras]
@@ -3960,8 +3960,8 @@ t5 = ["sentencepiece (>=0.2)", "torch (>=2.1)", "transformers (>=4.40)"]
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-backends.git"
-reference = "f52931268eec2ef188271213accba6a2407cfdff"
-resolved_reference = "f52931268eec2ef188271213accba6a2407cfdff"
+reference = "5fed2e7594eaa4f56b06ed96062e241100525789"
+resolved_reference = "5fed2e7594eaa4f56b06ed96062e241100525789"
 
 [[package]]
 name = "protea-contracts"
@@ -3981,8 +3981,8 @@ pydantic = ">=2.5"
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-contracts.git"
-reference = "1c9461474aebf6d065628b4ebe867e0b911b0d8b"
-resolved_reference = "1c9461474aebf6d065628b4ebe867e0b911b0d8b"
+reference = "9cd4acbd3f9a6106c002a904dfa1466b1d278380"
+resolved_reference = "9cd4acbd3f9a6106c002a904dfa1466b1d278380"
 
 [[package]]
 name = "protea-method"
@@ -3999,19 +3999,19 @@ faiss-cpu = ">=1.7"
 lightgbm = ">=4.0"
 numpy = ">=1.24"
 pandas = ">=2.0"
-protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "1c9461474aebf6d065628b4ebe867e0b911b0d8b"}
+protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "9cd4acbd3f9a6106c002a904dfa1466b1d278380"}
 scipy = ">=1.8"
 
 [package.extras]
-esm = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@f52931268eec2ef188271213accba6a2407cfdff", "torch (>=2.0,<3.0)", "transformers (>=4.40)"]
+esm = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@5fed2e7594eaa4f56b06ed96062e241100525789", "torch (>=2.0,<3.0)", "transformers (>=4.40)"]
 mil = ["torch (>=2.0,<3.0)"]
-t5 = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@f52931268eec2ef188271213accba6a2407cfdff", "sentencepiece (>=0.2)", "torch (>=2.0,<3.0)", "transformers (>=4.40)"]
+t5 = ["protea-backends @ git+https://github.com/frapercan/protea-backends.git@5fed2e7594eaa4f56b06ed96062e241100525789", "sentencepiece (>=0.2)", "torch (>=2.0,<3.0)", "transformers (>=4.40)"]
 
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-method.git"
-reference = "00e8e8253c49d1d3f38e90952ec7a5477c993b62"
-resolved_reference = "00e8e8253c49d1d3f38e90952ec7a5477c993b62"
+reference = "1620b130fc2aee69dd684f043518ecfd9801099a"
+resolved_reference = "1620b130fc2aee69dd684f043518ecfd9801099a"
 
 [[package]]
 name = "protea-sources"
@@ -4024,14 +4024,14 @@ files = []
 develop = false
 
 [package.dependencies]
-protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "1c9461474aebf6d065628b4ebe867e0b911b0d8b"}
+protea-contracts = {git = "https://github.com/frapercan/protea-contracts.git", rev = "9cd4acbd3f9a6106c002a904dfa1466b1d278380"}
 requests = ">=2.31"
 
 [package.source]
 type = "git"
 url = "https://github.com/frapercan/protea-sources.git"
-reference = "fa063f724b7edde1cce02b96f5fac1094f69a638"
-resolved_reference = "fa063f724b7edde1cce02b96f5fac1094f69a638"
+reference = "752f22bb6728e67b8750a56b9c521cc1d1914257"
+resolved_reference = "752f22bb6728e67b8750a56b9c521cc1d1914257"
 
 [[package]]
 name = "protobuf"
@@ -6837,4 +6837,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "4986548e58eca069faa0efd99c0a276054d79467eb2910f14ed37689c8c2bb51"
+content-hash = "81a40f399c212ed40a62416b781a58511f1634fb1975e195ae9f0b99090bf765"
