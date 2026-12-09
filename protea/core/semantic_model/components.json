@@ -189,8 +189,10 @@
    "operation:export_coordinator",
    "operation:export_features_batch",
    "operation:export_knn_batch",
+   "operation:export_reranker_dataset_from_sources",
    "operation:export_research_dataset",
    "operation:export_write",
+   "operation:fit_reranker_over_sources",
    "table:dataset",
    "table:reranker_model",
    "table:term_cooccurrence",
@@ -996,6 +998,24 @@
    "concepts": [
     "reranker_over_sources"
    ],
+   "defined_in": "protea.core.operations.export_reranker_dataset_from_sources",
+   "kind": "operation",
+   "name": "export_reranker_dataset_from_sources",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "reranker_over_sources"
+   ],
    "defined_in": "protea.core.operations.export_research_dataset",
    "kind": "operation",
    "name": "export_research_dataset",
@@ -1145,6 +1165,24 @@
    "defined_in": "protea.core.operations.fit_regime_calibration",
    "kind": "operation",
    "name": "fit_regime_calibration",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "reranker_over_sources"
+   ],
+   "defined_in": "protea.core.operations.fit_reranker_over_sources",
+   "kind": "operation",
+   "name": "fit_reranker_over_sources",
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",

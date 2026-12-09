@@ -673,6 +673,7 @@ export const WEIGHT_KINDS = [
   "calibrated_maximum",
   "own_annotation_ranker",
   "supervised_head",
+  "reranker_over_sources",
   "stratum_mixture_weights",
 ] as const;
 export type WeightKind = (typeof WEIGHT_KINDS)[number];
