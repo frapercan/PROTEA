@@ -343,7 +343,9 @@ class ApplySupervisedHeadOperation:
         counts = written_counts(targets, readable, written, models)
         pset.meta = {
             **(pset.meta or {}),
-            "embedding_config_id": p.embedding_config_id,
+            # The configuration is the method's recipe (recipe.embedding_config_id) and not a meta
+            # key: the method seal reads columns and meta keys as one namespace, and
+            # embedding_config_id is the column that names a configuration's own set.
             "embedding_transform": p.embedding_transform,
             "fold_assignment_digest": assignment.digest,
             "members_checked_against_the_folds": checked,
