@@ -116,7 +116,7 @@ from protea.infrastructure.orm.models.embedding.prediction_set import Prediction
 from protea.infrastructure.orm.models.method.method import Method, method_short_name
 
 #: The pin of the head's weights: the role its weights kind spells.
-HEAD_ROLE = definitions.WEIGHTS_KIND.replace("_", "-")
+HEAD_ROLE = definitions.HEAD_PIN_ROLE
 #: The pin of the bank the head's vectors come from.
 BANK_ROLE = "embedding-bank"
 #: The rule that names the model scoring a target, as the method's recipe states it.

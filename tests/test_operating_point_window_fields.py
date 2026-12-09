@@ -170,6 +170,24 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
         with pytest.raises(WindowArmsDiffer, match="method_id"):
             assert_one_arm(self._with_specs(specs))
 
+    def test_a_heads_weights_are_fitted_at_each_cut(self) -> None:
+        """apply_supervised_head pins the head fitted at the window's cut; its bank is one."""
+        from protea.core.operations.apply_supervised_head import BANK_ROLE, HEAD_ROLE
+
+        def head(window: str, bank: str = "4" * 64) -> dict[str, Any]:
+            pins = [
+                {"role": BANK_ROLE, "sha256": bank, "refs": ["embedding_bank:bank"]},
+                {"role": HEAD_ROLE, "sha256": window * 4, "refs": [f"model_weights:{window}"]},
+            ]
+            return _spec(window, code="multilayer-perceptron", pins=pins)
+
+        assert HEAD_ROLE in WINDOW_VARYING_PIN_ROLES
+        assert_one_arm(self._with_specs({w: head(w) for w in _WINDOWS}))
+        specs = {w: head(w) for w in _WINDOWS}
+        specs["194-211"] = head("194-211", bank="5" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
     def test_a_pin_not_dated_by_the_cut_must_agree(self) -> None:
         specs = {w: _spec(w) for w in _WINDOWS}
         moved = _spec("160-194")
