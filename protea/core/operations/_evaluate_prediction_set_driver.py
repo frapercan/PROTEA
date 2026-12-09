@@ -93,6 +93,11 @@ class EvaluatorRunContext:
     #: once, to the shared file, at staging.
     score_reading: str = "raw"
     max_terms: int | None = None
+    #: The settings the prediction set declares outside its coverage
+    #: (:mod:`protea.core.declared_coverage`), already checked to hold none of its
+    #: rows: no evaluator runs for them and no file is written. Empty by default, so a
+    #: set that declares nothing runs all three.
+    outside_the_declared_coverage: tuple[str, ...] = ()
 
     def evaluator_inputs(self) -> EvaluatorInputs:
         """The staged files as the grid module takes them: every setting's truth and the known terms."""
@@ -340,7 +345,9 @@ def evaluate_all_settings(
     audit events. Returns ``{setting → namespace metrics dict}``.
 
     Raises :class:`SettingEvaluationError` when any setting produced no
-    metrics, after all three have run and emitted their events.
+    metrics, after all three have run and emitted their events. A setting the
+    prediction set declares outside its coverage (``ctx.outside_the_declared_coverage``)
+    is not run and has no key here; the operation records it on its own.
     """
     results: dict[str, dict[str, Any]] = {}
     # One inputs and one dict for the three settings: cafaeval parses the
@@ -348,6 +355,8 @@ def evaluate_all_settings(
     inputs = ctx.evaluator_inputs()
     read_once: dict[str, Any] = {}
     for setting in SETTINGS:
+        if setting in ctx.outside_the_declared_coverage:
+            continue
         results[setting] = _run_evaluator_for_setting(
             setting=setting,
             pred_dir=ctx.shared_pred_dir,

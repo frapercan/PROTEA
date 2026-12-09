@@ -98,14 +98,17 @@ def _legacy_bytes(n_gt_w: list[float], pred_w: list[float]) -> bytes:
 
 
 class FakeSession:
-    def __init__(self, ids: list[str]) -> None:
+    """The newest results' ids, each with what its result records outside its set's coverage."""
+
+    def __init__(self, ids: list[str], outside: dict[str, dict[str, Any]] | None = None) -> None:
         self.ids = ids
+        self.outside = outside or {}
         self.statements: list[str] = []
 
     def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
         self.statements.append(str(statement))
         limit = (params or {}).get("limit", len(self.ids))
-        return [(rid,) for rid in self.ids[:limit]]
+        return [(rid, self.outside.get(rid)) for rid in self.ids[:limit]]
 
 
 def _key(result_id: str, setting: str, filename: str) -> str:
@@ -271,3 +274,30 @@ def test_a_store_pointing_nowhere_is_refused_not_reported_as_empty(
         AuditPerProteinArtifactsOperation().execute(
             FakeSession(RESULTS), {"max_results": 10}, emit=lambda *a, **k: None
         )
+
+
+def test_a_setting_outside_the_declared_coverage_is_labelled_and_not_probed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Never scored by declaration: not absent, not a rejection, and no file is asked for."""
+    rid = RESULTS[1]
+    fake = ReadOnlyStore({_key(rid, setting, GRID_FILENAME) for setting in ("LK", "PK")})
+    monkeypatch.setattr(
+        "protea.infrastructure.storage.factory.get_artifact_store", lambda *a, **k: fake
+    )
+    outside = {rid: {"NK": {"knowledge_category": "no_knowledge", "targets": 3}}}
+    out = (
+        AuditPerProteinArtifactsOperation()
+        .execute(FakeSession([rid], outside), {"max_results": 10}, emit=lambda *a, **k: None)
+        .result
+    )
+    assert out["settings"] == {
+        "both": 0,
+        "grid": 2,
+        "legacy": 0,
+        "absent": 0,
+        "outside_the_declared_coverage": 1,
+    }
+    assert out["fully_readable_results"] == 1 and out["rejected_results"] == 0
+    assert out["detail"][0]["settings"]["NK"] == "outside_the_declared_coverage"
+    assert not any("/NK/" in key for key in fake.probed)

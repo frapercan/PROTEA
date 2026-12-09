@@ -23,9 +23,12 @@ by ``evaluation_set_id`` (t0 -> t1), which must be a window of LAFA's frame:
    m the ``shrinkage``; a target that is a member of the population is left out of its
    own evidence, so in an aspect it holds terms of, n(k, Y) and the prior's denominator
    count one member less. The leaves are joined by the maximum or by noisy-OR with the
-   prior as its leak (``join``); a target with no knowledge gets no row. They are the
-   rows of :func:`protea.core.method_runtime.co_annotation.scored`, the one apply the
-   runtime image's ``predict`` also calls on the counts a bundle holds (ADR-D70).
+   prior as its leak (``join``); a target with no knowledge gets no row, and the set
+   declares it: its ``covered_knowledge_categories`` are limited and partial knowledge
+   (:mod:`protea.core.declared_coverage`), so the evaluator records no knowledge as
+   outside the set's coverage instead of failing on it. They are the rows of
+   :func:`protea.core.method_runtime.co_annotation.scored`, the one apply the runtime
+   image's ``predict`` also calls on the counts a bundle holds (ADR-D70).
 5. The rows are compact (``prediction_score``, one per target), every score whose
    four-decimal rendering is at or above the first threshold of the evaluator's grid,
    and every term id is checked against the window's t0 snapshot before one is
@@ -50,12 +53,14 @@ t0, n(k, Y) being the members holding k and a term of Y, prior(t) the term frequ
 propagated prior and m the shrinkage, a target that is a member of the population left
 out of its own counts; the leaves are joined by the maximum or by noisy-OR with the
 prior as its leak. Partial knowledge in an aspect reads the leaves of that aspect,
-limited knowledge the leaves of the other aspects; no knowledge gets no row. The candidates are the terms some member holds, without the target's known terms,
-the roots and the terms it is denied at the cut. The rows are compact, every score
-whose four-decimal rendering is at or above 0.01, and every term id is checked against
-the window's t0 snapshot (``protea.core.method_write.copy_scores``). The counts (every
-counted term with its members, and each pair a target's leaf reads) go to the store as
-the set's ``evidence_artifact``; what was counted and written is its
+limited knowledge the leaves of the other aspects; no knowledge gets no row, and the set
+declares its coverage as limited and partial knowledge (``covered_knowledge_categories``),
+which the evaluator reads. The candidates are the terms some member holds, without the
+target's known terms, the roots and the terms it is denied at the cut. The rows are
+compact, every score whose four-decimal rendering is at or above 0.01, and every term id
+is checked against the window's t0 snapshot (``protea.core.method_write.copy_scores``).
+The counts (every counted term with its members, and each pair a target's leaf reads) go
+to the store as the set's ``evidence_artifact``; what was counted and written is its
 ``written_counts``. The same method over the same window again hands back the set the
 running code wrote, and writes again under other code (``sets_not_reused``).
 
@@ -96,6 +101,8 @@ from protea.core._cut_state import own_graph_cut_state_with_ontology
 from protea.core.co_annotation_counts import Counted, count_population, target_knowledge
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.declared_coverage import declaration
+from protea.core.domain.category import Category
 from protea.core.method_runtime.co_annotation import (
     ASPECTS,
     Knowledge,
@@ -138,6 +145,14 @@ Join = Literal["noisy_or", "max"]
 SHRINKAGE_CHARACTERS = 9
 #: The targets whose rows go to the store at once: one ``copy_scores`` call each.
 TARGETS_PER_WRITE = 1000
+#: The settings co-annotation writes rows for, declared in its set's record: a target
+#: with no knowledge holds no known term to read evidence from, so it gets no row
+#: (:func:`protea.core.method_runtime.co_annotation.scored`), and the evaluator records no
+#: knowledge as outside the set's coverage (:mod:`protea.core.declared_coverage`).
+COVERED_SETTINGS: tuple[str, ...] = (
+    Category.LIMITED_KNOWLEDGE.code,
+    Category.PARTIAL_KNOWLEDGE.code,
+)
 
 #: Each join in words, as the recipe says it.
 JOINS_IN_WORDS: dict[str, str] = {
@@ -407,6 +422,7 @@ class RunCoAnnotationOperation:
                     "evaluation_set_id": str(eset.id),
                     "evidence_artifact": evidence,
                     "written_counts": _written_counts(targets, found, rows, counted),
+                    **declaration(COVERED_SETTINGS),
                 },
                 job_id=job_id_from_payload(payload),
                 **population_spelling(targets, declared),

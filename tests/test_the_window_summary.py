@@ -408,3 +408,12 @@ def test_an_ingested_set_is_the_method_its_producer_names(pg: Session) -> None: 
     assert shown["arm"]["method"] == "own-annotations-ranked-194"
     assert shown["arm"]["depth"] is None
     assert shown["arm"]["scoring"] is None
+
+
+def test_a_result_lists_the_cells_it_records_outside_its_set_coverage() -> None:
+    """Beside its cells, so a missing cell reads as left out by declaration, not as lost."""
+    outside = {"NK": {"knowledge_category": "no_knowledge", "targets": 1045}}
+    shown = summary_row(_row(results={"LK": {"MFO": CELL}, "outside": outside}), FRAME)
+    assert shown["outside_the_declared_coverage"] == ["NK:MFO", "NK:BPO", "NK:CCO"]
+    assert "outside_the_declared_coverage" not in summary_row(_row(), FRAME)
+    assert "outside_the_declared_coverage" not in summary_row(_row(results=None), FRAME)

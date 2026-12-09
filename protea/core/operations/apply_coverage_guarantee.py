@@ -11,7 +11,10 @@ flagged ``forced``, its ancestors raised with it; with no candidate, the reserve
 best eligible term (the term frequency set) is forced instead and flagged ``reserve``.
 
 It writes the delivered set: every input row, the raised and the forced ones, named by
-the guarantee's method (pinned to the declared threshold's weights), recording both
+the guarantee's method (pinned to the declared threshold's weights), covering what the
+completed set covers and every setting a declared threshold names
+(``covered_knowledge_categories``, :mod:`protea.core.declared_coverage`, left out when that
+is all three, as it is when the final arm declares a threshold in every cell), recording both
 inputs, the flags as its evidence artifact and the counts per cell. Every adoption
 comparison reads arms without it; its own comparison (``coverage_guarantee_cost``)
 reads it against the set it completed.
@@ -260,7 +263,11 @@ class ApplyCoverageGuaranteeOperation:
             method_name=method.short_name,
             evaluation_set_id=side.window.id,
         )
-        meta = {**records.input_record(rows), "evidence_artifact": evidence}
+        meta = {
+            **records.input_record(rows),
+            **records.guaranteed_coverage(rows["prediction_set"], thresholds.taus),
+            "evidence_artifact": evidence,
+        }
         applied = delivered_rows(done, side, meta, registered.weights.id)
         pset = records.write_applied(
             session, method, side, declared, applied, job_id_from_payload(payload)

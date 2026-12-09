@@ -249,6 +249,22 @@ class TestARefusedPanelIsNotAnUncomputedOne:
         }
         assert blockers == []
 
+    def test_a_panel_outside_a_declared_coverage_is_named_and_does_not_block(self) -> None:
+        """No number by declaration: the verdict reads the panels the sets cover."""
+        comparisons = _comparison(**{"LK:CCO": A_WINS})
+        comparisons[0]["outside_the_declared_coverage"] = ["NK:MFO"]
+        session = SimpleNamespace(execute=lambda *_a, **_k: [])
+        exploration = SimpleNamespace(id=uuid.uuid4())
+        deciding = ["LK:CCO", "NK:MFO"]
+        expected = {
+            "LK:CCO": {"state": "computed"},
+            "NK:MFO": {"state": "outside_the_declared_coverage"},
+        }
+        for declared in (deciding, None):
+            coverage, blockers = report._panel_coverage(session, exploration, comparisons, declared)
+            assert coverage["panels"] == expected and blockers == []
+        assert report.verdict([], comparisons, deciding) == "for"
+
 
 class TestAnInstrumentReadsItsPredicate:
     """A repeatability test asserts identity: the rows decide, the panels corroborate."""

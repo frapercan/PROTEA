@@ -32,6 +32,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from protea.core.declared_coverage import listed_outside
 from protea.core.embedding_identity import IDENTITY_FIELDS, derive_embedding_config_id
 from protea.core.method_seal import CrossedMethodAxes, GateSide, assert_gate, method_identity
 from protea.core.operations._paired_panels_bootstrap import FIXED
@@ -278,6 +279,8 @@ def comparisons(session: Session, exploration: Exploration) -> list[dict[str, An
                     for key, panel in (result.get("panels") or {}).items()
                 },
                 "tally": result.get("verdict"),
+                # Only when a side declared a coverage: never compared, and not absent.
+                **listed_outside(result),
             }
         )
     return out

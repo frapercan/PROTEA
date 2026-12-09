@@ -6,7 +6,9 @@ pins those weights) under the label the fit read. The window is read through its
 declared target set, its t0 side and its placement only. Every (target, term) a member
 proposes is mixed by the weights of its stratum (the deepest node of the table on the
 protein's path in the term's aspect), restored under the window's ancestry and written
-as one compact set named by the fitted method, recording every input.
+as one compact set named by the fitted method, recording every input and covering every
+knowledge category one of them covers (``covered_knowledge_categories``,
+:mod:`protea.core.declared_coverage`, left out when that is all three).
 
 Each written row is explained (``prediction_explanation``): the protein's stratum in the
 aspect, the level whose weights mixed it, those weights and the row's top contributing
@@ -311,6 +313,7 @@ def write_mixed(
     )
     meta = {
         **records.input_record(mixed.rows),
+        **records.coverage_record(mixed.rows),
         "written_counts": counts,
         "table_sha256": mixed.table.sha256,
         "evidence_artifact": evidence,

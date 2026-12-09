@@ -52,6 +52,7 @@ from sqlalchemy.orm import Session
 import protea.services.exploration_receipt as receipt
 from protea.core import earlier_names
 from protea.core._evaluation_leakage import LeakageRefusal, refuse_uncertifiable_encoding
+from protea.core.declared_coverage import LABEL_OUTSIDE_THE_DECLARED_COVERAGE
 from protea.core.domain.aspect import Aspect
 from protea.core.explorations import ADOPTION_EFFECT, rules_fingerprint
 from protea.core.operations._paired_panels_verdict import verdict_for
@@ -106,6 +107,18 @@ _REFUSED_SQL = text(
 )
 
 
+def _outside_panels(comparisons: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Each panel a comparison left out because a side's set declares its knowledge
+    category outside its coverage (:mod:`protea.core.declared_coverage`), with that
+    state, a fourth beside the three of :func:`_panel_coverage`: it has no number by
+    declaration, so it neither blocks nor enters the verdict."""
+    return {
+        key: {"state": LABEL_OUTSIDE_THE_DECLARED_COVERAGE}
+        for comparison in comparisons
+        for key in comparison.get(LABEL_OUTSIDE_THE_DECLARED_COVERAGE) or ()
+    }
+
+
 def _panel_coverage(
     session: Session,
     exploration: Exploration,
@@ -137,6 +150,7 @@ def _panel_coverage(
     requested panels became six.
     """
     asked = {key for comparison in comparisons for key in comparison["panels"]}
+    outside = _outside_panels(comparisons)
     read = {
         key
         for comparison in comparisons
@@ -151,9 +165,9 @@ def _panel_coverage(
     }
     panels: dict[str, Any] = {}
     blockers: list[str] = []
-    for key in list(deciding) if deciding else sorted(asked):
-        if key in read:
-            panels[key] = {"state": "computed"}
+    for key in list(deciding) if deciding else sorted(asked | outside.keys()):
+        if key in read or key in outside:
+            panels[key] = {"state": "computed"} if key in read else outside[key]
             continue
         setting, _, three_letter_code = key.partition(":")
         code = refused.get((setting, _namespace_of(three_letter_code)))

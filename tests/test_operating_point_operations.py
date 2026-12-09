@@ -33,7 +33,7 @@ from sqlalchemy import CheckConstraint, UniqueConstraint, create_engine, select
 from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
-from protea.core import queues
+from protea.core import declared_coverage, queues
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.operating_point import load_declared_threshold, parse_declared_threshold
 from protea.core.operating_point.grid import pooled_threshold
@@ -51,6 +51,7 @@ from protea.core.operations.declare_operating_threshold import (
     DeclareOperatingThresholdPayload,
 )
 from protea.core.operations.read_operating_point import (
+    OUTSIDE_THE_DECLARED_COVERAGE_REASON,
     ReadOperatingPointOperation,
     ReadOperatingPointPayload,
     cell_reading,
@@ -548,10 +549,17 @@ def _cells(scale: float) -> dict[tuple[str, str], list[tuple]]:
 
 
 def _grids(
-    store: _MemoryStore, result_id: uuid.UUID, window: uuid.UUID, scale: float, tmp: Path
+    store: _MemoryStore,
+    result_id: uuid.UUID,
+    window: uuid.UUID,
+    scale: float,
+    tmp: Path,
+    leave_out: tuple[str, ...] = (),
 ) -> None:
     by_setting: dict[str, list[dict[str, Any]]] = {}
     for (setting, namespace), rows in _cells(scale).items():
+        if setting in leave_out:
+            continue
         for i, (tp, pred, gt, tp_w, pred_w, gt_w) in enumerate(rows):
             by_setting.setdefault(setting, []).append(
                 {
@@ -968,6 +976,125 @@ def test_the_disagreement_table_is_read_on_a_window_of_the_own_graph_frame(
     }
     other = SimpleNamespace(truth_profile="as_closed")
     assert read_module._disagreement(None, other) is None  # type: ignore[arg-type]
+
+
+#: What a result records of a set that covers limited and partial knowledge only.
+OUTSIDE_NO_KNOWLEDGE = {
+    declared_coverage.OUTSIDE_THE_DECLARED_COVERAGE: {
+        "NK": {"knowledge_category": "no_knowledge", "targets": 2}
+    }
+}
+
+
+def _leave_out_no_knowledge(pg: Session, result: EvaluationResult) -> None:
+    """The result and its set as a set covering limited and partial knowledge leaves them."""
+    pset = pg.get(PredictionSet, result.prediction_set_id)
+    assert pset is not None
+    pset.meta = {**pset.meta, **declared_coverage.declaration(("LK", "PK"))}
+    result.results = {**result.results, **OUTSIDE_NO_KNOWLEDGE}
+    pg.flush()
+
+
+def _fitting_results_outside(pg: Session, store: _MemoryStore, tmp: Path) -> list[EvaluationResult]:
+    out = []
+    for start, end, scale in FITTING:
+        window = _window(pg, start, end, "training")
+        result = _result(pg, window, _arm(pg, window, start))
+        _leave_out_no_knowledge(pg, result)
+        _grids(store, result.id, window.id, scale, tmp, leave_out=("NK",))
+        out.append(result)
+    pg.commit()
+    return out
+
+
+@pytest.mark.integration
+def test_a_threshold_is_declared_on_the_cells_the_arm_covers(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    out = _declare(pg, _fitting_results_outside(pg, store, tmp_path))
+    weights = pg.get(ModelWeights, uuid.UUID(out["weights_id"]))
+    assert weights is not None
+    document = json.loads(store.get(weights.uri))
+    assert set(document["declared_thresholds"]) == {"PK:MFO"}
+    assert document["outside_the_declared_coverage"] == ["NK:MFO", "NK:BPO", "NK:CCO"]
+    # Outside by declaration, not absent: the absent cells are the covered ones without rows.
+    assert "LK:CCO" in document["absent_cells"]
+    assert not any(cell.startswith("NK:") for cell in document["absent_cells"])
+
+
+@pytest.mark.integration
+def test_results_that_leave_out_different_cells_are_not_pooled(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    results = _fitting_results(pg, store, tmp_path)
+    _leave_out_no_knowledge(pg, results[1])
+    pg.commit()
+    with pytest.raises(reads.OperatingPointRefused, match="one arm declares one coverage"):
+        _declare(pg, results)
+    assert pg.execute(select(sa.func.count(ModelWeights.id))).scalar_one() == 0
+
+
+@pytest.mark.integration
+def test_a_cell_outside_the_coverage_is_listed_unread_with_its_reason(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    weights_id = _declare(pg, _fitting_results_outside(pg, store, tmp_path))["weights_id"]
+    window = _window(pg, 211, 227, "validation")
+    result = _result(pg, window, _arm(pg, window, 211))
+    _leave_out_no_knowledge(pg, result)
+    _grids(store, result.id, window.id, 0.6, tmp_path, leave_out=("NK",))
+    pg.commit()
+    payload = {
+        "evaluation_result_id": str(result.id),
+        "declared_threshold_id": weights_id,
+        "axes": ["category", "aspect"],
+        "_job_id": None,
+    }
+    out = ReadOperatingPointOperation().execute(pg, payload, emit=lambda *a, **k: None).result
+    row = pg.get(EvaluationOperatingPoint, uuid.UUID(out["evaluation_operating_point_id"]))
+    assert row is not None
+    outside = {"read": False, "reason": OUTSIDE_THE_DECLARED_COVERAGE_REASON}
+    assert {cell: row.cells[cell] for cell in ("NK:MFO", "NK:BPO", "NK:CCO")} == {
+        "NK:MFO": outside,
+        "NK:BPO": outside,
+        "NK:CCO": outside,
+    }
+    assert row.cells["PK:MFO"]["read"] is True
+    assert set(row.cells) == {"NK:MFO", "NK:BPO", "NK:CCO", "PK:MFO"}
+
+
+@pytest.mark.integration
+def test_every_reader_query_finds_what_a_result_records_outside_its_coverage(
+    pg: Session,
+) -> None:
+    """The per-protein view, the audit of the per-protein files, the stratification and
+    the window summary, against Postgres: one result leaving no knowledge out, one not."""
+    from fastapi import HTTPException
+
+    from protea.api.routers._stratum_drops import refuse_a_setting_outside_the_declared_coverage
+    from protea.core.operations import audit_per_protein_artifacts as audit
+    from protea.core.operations import stratify_evaluation as stratify
+    from protea.services._window_summary import window_summary_data
+
+    window = _window(pg, 211, 227, "validation")
+    outside = _result(pg, window, _arm(pg, window, 211))
+    _leave_out_no_knowledge(pg, outside)
+    covered = _result(pg, window, _arm(pg, window, 212))
+    pg.commit()
+    with pytest.raises(HTTPException, match="declares no_knowledge outside its coverage"):
+        refuse_a_setting_outside_the_declared_coverage(pg, outside.id, "NK", MF)
+    for result, setting in ((outside, "PK"), (covered, "NK")):
+        assert refuse_a_setting_outside_the_declared_coverage(pg, result.id, setting, MF) is None
+    assert audit._result_ids(pg, 10) == ({str(outside.id): ("NK",), str(covered.id): ()}, False)
+    asked = SimpleNamespace(axes=["identity"], variant="weighted")
+    for result, listed in ((outside, ["NK:MFO", "NK:BPO", "NK:CCO"]), (covered, None)):
+        start = stratify._summary_start(
+            pg, SimpleNamespace(**vars(asked), evaluation_result_id=str(result.id))
+        )
+        assert start.get("outside_the_declared_coverage") == listed
+    rows = {row["id"]: row for row in window_summary_data(pg, window.id)["results"]}
+    assert rows[str(outside.id)]["outside_the_declared_coverage"] == ["NK:MFO", "NK:BPO", "NK:CCO"]
+    assert "outside_the_declared_coverage" not in rows[str(covered.id)]
 
 
 @pytest.mark.integration

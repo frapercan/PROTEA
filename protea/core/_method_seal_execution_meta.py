@@ -90,6 +90,14 @@ EXECUTION_META: Mapping[str, str] = {
         "method met, like denied_removed; the choices behind it are the method's "
         "recipe, which method_id carries"
     ),
+    # The knowledge categories a set writes rows for (protea.core.declared_coverage).
+    "covered_knowledge_categories": (
+        "the knowledge categories a set writes rows for, as co-annotation writes none for a "
+        "target without knowledge, carried on by the sets derived from it. A consequence of "
+        "the code and the recipe, which method_id carries, and of the inputs of an applied "
+        "set, which input_identities carries; it changes no score, and the evaluator checks "
+        "it against the rows before it leaves a setting unscored"
+    ),
     # The inputs of an applied set, by id (rungs 5, 7, 8 and the coverage guarantee).
     "input_sets": (
         "the ids of the sets an apply step read, by label, rows like scored_from: an "

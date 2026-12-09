@@ -314,6 +314,18 @@ recorded (:doc:`operations`, "What a result stores"):
      -toi terms_of_interest.txt -prop fill -norm cafa -no_orphans -th_step 0.01 \
      -known pk_known_terms.tsv -out_dir results/PK
 
+A prediction set may declare the knowledge categories it writes rows for, under
+``covered_knowledge_categories`` in its record (``protea.core.declared_coverage``):
+co-annotation writes no row for a target without knowledge and declares limited
+and partial knowledge, and a set derived from others carries their declaration
+on. A setting outside the declaration is not run: the evaluator checks that the
+set holds no row on that setting's targets, writes no file for it and records it
+under ``knowledge_categories_outside_the_declared_coverage``, which the
+comparison, the operating point and the other readers read as outside the
+coverage, never as a failure or a missing file. A setting inside the declaration
+that scores nothing still fails the job, and a set without the key covers all
+three.
+
 Where each target sits: the window's placement
 ----------------------------------------------
 

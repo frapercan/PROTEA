@@ -69,6 +69,12 @@ when two arms believed to differ in the donor bank alone also differed in
 ancestor expansion, aspect-separated retrieval, the code revision and the
 ontology snapshot, and nine deltas were published off them.
 
+**A panel outside a declared coverage is neither absent nor compared.** A result whose
+set declares a knowledge category outside its coverage (``protea.core.declared_coverage``)
+has no number there by declaration. Its panels are listed in
+``outside_the_declared_coverage``, are not in ``panels``, the tally or the simultaneous
+family, and a comparison whose every panel is outside is refused.
+
 **What it does not do.** It does not report a mean over the nine panels or an
 interval for one. The nine panels are nine populations, since an aspect scores
 only the proteins that gained in that aspect, so a mean over them is a different
@@ -93,6 +99,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult
+from protea.core.declared_coverage import (
+    LABEL_OUTSIDE_THE_DECLARED_COVERAGE,
+    settings_outside_the_declared_coverage,
+)
 from protea.core.ladder_declaration import ADOPTION_ROLES, summary_prefix
 from protea.core.operating_point import ReadAt
 from protea.core.operations._paired_panels_artifact import (
@@ -311,8 +321,13 @@ def _load_sides(
     provenance: tuple[dict[str, Any], dict[str, Any]],
     stack: contextlib.ExitStack,
 ) -> tuple[Side, Side]:
-    """Both arms' grids through every gate, a flat one only as far as it can be read."""
-    wanted = {key.split(":")[0] for key in p.panels}
+    """Both arms' grids through every gate, a flat one only as far as it can be read.
+
+    A setting either side records outside its set's declared coverage is not read on
+    either side: its panels are not compared (:func:`_outside_the_coverage`).
+    """
+    outside = _outside_settings(provenance)
+    wanted = {key.split(":")[0] for key in p.panels} - outside
     spec = (tuple(s for s in SETTINGS if s in wanted), p.variant)
 
     def load(result_id: str, root: str | None, prov: dict[str, Any]) -> Side:
@@ -324,6 +339,48 @@ def _load_sides(
     )
     refuse_flat_grids(sides, p)
     return sides
+
+
+def _outside_settings(provenance: tuple[dict[str, Any], dict[str, Any]]) -> set[str]:
+    """The settings either result records outside its set's declared coverage."""
+    return {
+        setting
+        for prov in provenance
+        for setting in settings_outside_the_declared_coverage(prov.get("results"))
+    }
+
+
+def _outside_the_coverage(
+    p: ComparePairedPanelsPayload, provenance: tuple[dict[str, Any], dict[str, Any]], emit: EmitFn
+) -> list[str]:
+    """The requested panels a side records outside its set's declared coverage, in their order.
+
+    Such a panel has no number on that side by declaration, not by failure: it is listed
+    on its own (``outside_the_declared_coverage``), never as absent, and it is not in
+    ``panels``, the tally or the simultaneous family. A comparison whose every panel is
+    outside is refused before a byte is read: nothing could be compared.
+    """
+    outside = _outside_settings(provenance)
+    panels = [key for key in p.panels if key.split(":")[0] in outside]
+    if not panels:
+        return []
+    by_side = {
+        side: list(settings_outside_the_declared_coverage(prov.get("results")))
+        for side, prov in zip(("a", "b"), provenance, strict=True)
+    }
+    emit(
+        "compare_paired_panels.outside_the_declared_coverage",
+        f"panels {panels} are outside the declared coverage of a side and are not compared",
+        {"panels": panels, "settings_outside_by_side": by_side},
+        "info",
+    )
+    if len(panels) == len(p.panels):
+        raise ThresholdGridUnavailableError(
+            f"every requested panel {panels} is outside the declared coverage of a side "
+            f"(settings outside, by side: {by_side}); nothing can be compared. Ask for panels "
+            "both results cover"
+        )
+    return panels
 
 
 def _emit_grid(
@@ -384,7 +441,7 @@ def _emit_grid(
 
 
 def _refuse_if_nothing_was_comparable(
-    sides: tuple[Side, Side], panels: dict[str, dict[str, Any]]
+    sides: tuple[Side, Side], panels: dict[str, dict[str, Any]], outside: list[str]
 ) -> None:
     """A run in which every requested panel was absent is not a result.
 
@@ -392,12 +449,14 @@ def _refuse_if_nothing_was_comparable(
     refused, and yet no requested panel exists on both: the two results were
     written for different settings, or the aspect asked for is in neither file.
     Returning nine nulls from that is the quiet-success shape, indistinguishable
-    in the job list from a comparison that ran.
+    in the job list from a comparison that ran. A panel outside a side's declared
+    coverage (``outside``) is not compared either, so it is named beside them.
     """
     if not panels or any(panel["status"] != "empty" for panel in panels.values()):
         return
+    beside = f" Panels {outside} are outside a side's declared coverage." if outside else ""
     raise ThresholdGridUnavailableError(
-        f"none of the requested panels {sorted(panels)} exists on both sides. "
+        f"none of the requested panels {sorted(panels)} exists on both sides.{beside} "
         f"{sides[0].result_id} carries settings {sorted(sides[0].grids)} and "
         f"{sides[1].result_id} carries {sorted(sides[1].grids)}; nothing was compared, so "
         "every panel would report a null and the job would succeed. Ask for panels both "
@@ -506,6 +565,7 @@ class ComparePairedPanelsOperation(Operation):
         refuse_a_confirmed_pair(session, p, payload.get("_job_id"))
         refuse_guaranteed_arms(session, p, rows)
         reads = (ReadAt(rows[0], windows[0]), ReadAt(rows[1], windows[1]))
+        outside = _outside_the_coverage(p, (prov_a, prov_b), emit)
         with contextlib.ExitStack() as stack:
             sides = _load_sides(p, (prov_a, prov_b), stack)
             artifact_mismatch = self._grid_events(sides, p, emit)
@@ -520,9 +580,13 @@ class ComparePairedPanelsOperation(Operation):
                 if p.restrict_to_stratum
                 else None
             )
-            panels, family = self._panels(sides, p, cfg, emit, keep=keep)
-            _refuse_if_nothing_was_comparable(sides, panels)
+            panels, family = self._panels(sides, p, cfg, emit, keep=keep, outside=outside)
+            _refuse_if_nothing_was_comparable(sides, panels, outside)
             result = self._result(sides, p, cfg, panels, mismatch, artifact_mismatch)
+            if outside:
+                result[LABEL_OUTSIDE_THE_DECLARED_COVERAGE] = [
+                    stratum_label(key, p.restrict_to_stratum) for key in outside
+                ]
             # Recorded beside the number, not only emitted. A delta whose stored
             # result does not say which field it is a delta IN is the shape the
             # nine invalid deltas had, and an event is not in the result.
@@ -533,7 +597,9 @@ class ComparePairedPanelsOperation(Operation):
                 result["ladder_declaration"] = p.ladder_declaration.record()
         emit("compare_paired_panels.verdict", None, result["verdict"], "info")
         return OperationResult(
-            result=result, progress_current=len(panels), progress_total=len(p.panels)
+            result=result,
+            progress_current=len(panels) + len(outside),
+            progress_total=len(p.panels),
         )
 
     @staticmethod
@@ -645,27 +711,31 @@ class ComparePairedPanelsOperation(Operation):
         cfg: PanelConfig,
         emit: EmitFn,
         keep: Mapping[str, frozenset[str]] | None = None,
+        outside: list[str] | None = None,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
         """Every panel's answer, and the family's record when they share one stream.
 
         The reported name carries the restriction, so a stratum's delta and the
         whole panel's delta cannot be filed under one key and later read as two
-        measurements of the same thing. ``keep`` holds each panel's members.
+        measurements of the same thing. ``keep`` holds each panel's members. A
+        panel ``outside`` a side's declared coverage gets no answer and no place in
+        the family.
         """
         rule = (p.population_rule, p.min_jaccard)
-        reported = {key: stratum_label(key, p.restrict_to_stratum) for key in p.panels}
+        compared = [key for key in p.panels if key not in (outside or ())]
+        reported = {key: stratum_label(key, p.restrict_to_stratum) for key in compared}
 
         def narrow(key: str) -> Restriction | None:
             return Restriction(keep[key], reported[key]) if keep is not None else None
 
         out: dict[str, dict[str, Any]] = {}
         if cfg.family != "simultaneous":
-            for key in p.panels:
+            for key in compared:
                 panel = panel_result(sides, key, cfg, ALL_PANELS.index(key), rule, narrow(key))
                 _emit_panel(panel, reported[key], p, cfg, emit)
                 out[reported[key]] = panel
             return out, None
-        steps = {key: prepare_panel(sides, key, cfg, rule, narrow(key)) for key in p.panels}
+        steps = {key: prepare_panel(sides, key, cfg, rule, narrow(key)) for key in compared}
         prepared = {k: v for k, v in steps.items() if not isinstance(v, dict)}
         resampled, family = simultaneous_resamples(prepared, cfg)
         for key, step in steps.items():

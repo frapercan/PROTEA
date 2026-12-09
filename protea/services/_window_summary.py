@@ -28,6 +28,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import encoding_training_cut
+from protea.core.declared_coverage import (
+    LABEL_OUTSIDE_THE_DECLARED_COVERAGE,
+    OUTSIDE_THE_DECLARED_COVERAGE,
+    cells_outside_the_declared_coverage,
+)
 from protea.core.ia_regimes import STRICT_EXPERIMENTAL_EVIDENCE
 from protea.core.leakage_guard import (
     Frame,
@@ -47,7 +52,8 @@ _SUMMARY = text(
            r.job_id::text AS job_id,
            jsonb_build_object(
                'NK', r.results -> 'NK', 'LK', r.results -> 'LK', 'PK', r.results -> 'PK',
-               'reading', r.results -> 'reading', 'strata', r.results -> 'strata'
+               'reading', r.results -> 'reading', 'strata', r.results -> 'strata',
+               'outside', r.results -> CAST(:outside AS text)
            ) AS results,
            ec.model_name AS model,
            ec.id::text AS embedding_config_id,
@@ -147,6 +153,17 @@ def _cells(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _outside(results: dict[str, Any]) -> dict[str, list[str]]:
+    """The cells the result records outside its set's declared coverage, when it records some.
+
+    Listed beside the cells so a cell missing for that reason reads as left out by
+    declaration (:mod:`protea.core.declared_coverage`), not as one the run lost.
+    """
+    found = {OUTSIDE_THE_DECLARED_COVERAGE: results.get("outside")}
+    cells = cells_outside_the_declared_coverage(found)
+    return {LABEL_OUTSIDE_THE_DECLARED_COVERAGE: list(cells)} if cells else {}
+
+
 def _donors(codes: list[str] | None) -> str | None:
     """``experimental`` when the donor policy kept experimental codes only, ``all`` when it
     kept any other, ``None`` without a recorded policy (a method's set, or an older one)."""
@@ -184,7 +201,6 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
         depth = int(row["depth_cut"])
     else:
         depth = row["depth_retrieved"]
-    exclude = row["exclude_self"]
     strata = results.get("strata")
     leak, training_release = read_verdict(row, frame)
     return {
@@ -198,7 +214,7 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
             "scoring": row["scoring"],
             "method": row["method"],
             "depth": depth,
-            "exclude_self": None if exclude is None else exclude == "true",
+            "exclude_self": None if row["exclude_self"] is None else row["exclude_self"] == "true",
             # Who left with the query: its twins too ("sequence"), nobody
             # ("accession"), or nobody and after retrieval
             # ("accession_after_retrieval"). None when the run left it to the flag.
@@ -218,6 +234,7 @@ def summary_row(row: dict[str, Any], frame: Frame | None = None) -> dict[str, An
             "training_release": training_release,
         },
         "cells": _cells(results),
+        **_outside(results),
         "strata": None
         if not strata
         else {
@@ -232,7 +249,8 @@ def _rows_and_frame(
     session: Session, eval_id: uuid.UUID
 ) -> tuple[list[dict[str, Any]], Frame | None]:
     """The window's result rows and the frame its two ends declare."""
-    rows = session.execute(_SUMMARY, {"window": eval_id}).mappings().all()
+    params = {"window": eval_id, "outside": OUTSIDE_THE_DECLARED_COVERAGE}
+    rows = session.execute(_SUMMARY, params).mappings().all()
     ends = session.execute(_FRAME, {"window": eval_id}).mappings().first()
     t0, t1 = (release_ordinal(ends["t0"]), release_ordinal(ends["t1"])) if ends else (None, None)
     frame = Frame(t0, t1) if t0 is not None and t1 is not None else None

@@ -54,6 +54,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult, ProteaPayload
+from protea.core.declared_coverage import (
+    LABEL_OUTSIDE_THE_DECLARED_COVERAGE,
+    cells_outside_the_declared_coverage,
+)
 from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.core.operations._evaluate_prediction_set_strata import (
     VARIANT_COLUMNS,
@@ -192,6 +196,21 @@ def _window_of(session: Session, p: StratifyEvaluationPayload) -> str:
             "whose placement places the length, homology and coverage axes"
         )
     return named
+
+
+def _summary_start(session: Session, p: StratifyEvaluationPayload) -> dict[str, Any]:
+    """The summary before any setting is pooled, listing the cells of every setting the
+    result records outside its set's declared coverage (protea.core.declared_coverage):
+    they have no grid by declaration, and read as left out, not as missing."""
+    summary: dict[str, Any] = {"settings": {}, "axes": list(p.axes), "variant": p.variant}
+    if p.evaluation_result_id:
+        results = session.execute(
+            text("SELECT results FROM evaluation_result WHERE id = CAST(:r AS uuid)"),
+            {"r": p.evaluation_result_id},
+        ).scalar_one_or_none()
+        if outside := cells_outside_the_declared_coverage(results):
+            summary[LABEL_OUTSIDE_THE_DECLARED_COVERAGE] = list(outside)
+    return summary
 
 
 def _category_for(setting: str) -> Category | None:
@@ -666,7 +685,7 @@ class StratifyEvaluationOperation(Operation):
             "info",
         )
 
-        summary: dict[str, Any] = {"settings": {}, "axes": list(p.axes), "variant": p.variant}
+        summary = _summary_start(session, p)
         result_id = str(p.evaluation_result_id or root)
         for setting_dir in sorted(d for d in root.iterdir() if d.is_dir()):
             written = self._stratify_setting(

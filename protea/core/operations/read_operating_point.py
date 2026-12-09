@@ -52,7 +52,9 @@ stratum inside each cell (the window's identity band by length band, from its
 placement), the same numbers, read on the stratum's proteins at the cell's declared
 threshold, with the stratum's size and the cell's edge flag, go to a parquet under
 ``operating-points/<result>/<weights>/``, named on the row by URI and sha256; a stratum
-under ``min_population`` is flagged and never withheld.
+under ``min_population`` is flagged and never withheld. A cell of a setting the result
+records outside its set's declared coverage (:mod:`protea.core.declared_coverage`) is
+listed unread, with that reason, as a cell whose weights declare no threshold is.
 
 On a window of LAFA's frame the row also records the 3 x 3 table of the t0 category
 (:mod:`protea.core.t0_category`, what a method may key by) against the evaluator's
@@ -103,6 +105,7 @@ from sqlalchemy.orm import Session
 from protea.core import own_graph_frame
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.declared_coverage import cells_outside_the_declared_coverage
 from protea.core.ladder_declaration import (
     LadderDeclaration,
     refuse_unless_reading,
@@ -433,11 +436,21 @@ def _graph_only(session: Session, read: ResultRead, p: Any) -> dict[str, frozens
         raise OperatingPointRefused(str(exc)) from exc
 
 
+#: Why a cell of a setting the result records outside its set's declared coverage is not read.
+OUTSIDE_THE_DECLARED_COVERAGE_REASON = (
+    "the prediction set declares this cell's knowledge category outside its coverage"
+)
+
+
 def _cells(read: ResultRead, declared: DeclaredThreshold) -> dict[str, Any]:
     weighted, unweighted = read.cells("weighted"), read.cells("unweighted")
     meta = read.tau_grid()
+    outside = set(cells_outside_the_declared_coverage(read.result.results))
     out: dict[str, Any] = {}
-    for cell in sorted(set(weighted) & set(unweighted)):
+    for cell in sorted((set(weighted) & set(unweighted)) | outside):
+        if cell in outside:
+            out[cell] = {"read": False, "reason": OUTSIDE_THE_DECLARED_COVERAGE_REASON}
+            continue
         if cell not in declared.taus:
             out[cell] = {"read": False, "reason": "the weights declare no threshold for this cell"}
             continue
