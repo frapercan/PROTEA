@@ -63,6 +63,10 @@ METHOD_CODE: dict[str, str] = {
 }
 #: The weights kind a fitted head is registered under: its six models in one file.
 WEIGHTS_KIND = "supervised_head"
+#: The role of the pin a head's applied set names its weights by (``apply_supervised_head``).
+#: A head is fitted at each window's cut, so this pin is dated by the cut
+#: (``protea.core.operating_point.window_fields.WINDOW_VARYING_PIN_ROLES``).
+HEAD_PIN_ROLE = WEIGHTS_KIND.replace("_", "-")
 
 # 10a, the logistic regression per term ---------------------------------------------
 
@@ -268,6 +272,7 @@ __all__ = [
     "FULL_MODEL",
     "GRADIENT_TOLERANCE",
     "HEAD_KINDS",
+    "HEAD_PIN_ROLE",
     "HIDDEN_WIDTH",
     "HISTORY_SIZE",
     "LABEL_RULE",

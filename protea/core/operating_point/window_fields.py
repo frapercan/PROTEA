@@ -36,6 +36,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from protea.core.heads.definitions import HEAD_PIN_ROLE
 from protea.core.method_seal import method_identity
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -69,7 +70,9 @@ WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
 }
 
 #: The pin roles a method's spec dates by the cut it reads. ``count-map`` is the
-#: per-cut weights ``run_count_map`` fits at each window's cut and pins.
+#: per-cut weights ``run_count_map`` fits at each window's cut and pins;
+#: ``HEAD_PIN_ROLE`` the weights of a supervised head, fitted at each window's cut
+#: and pinned by ``apply_supervised_head`` under that role.
 WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "photo",
     "donor-set",
@@ -77,7 +80,7 @@ WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "homology-self-scores",
     "space-statistics",
     "segment-families",
-    "head-weights",
+    HEAD_PIN_ROLE,
     "count-map",
 )
 
