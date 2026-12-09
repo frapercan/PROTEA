@@ -1,15 +1,15 @@
 {
   "model": "frapercan/protein-function-prediction-semantic-model",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.28",
-  "commit": "00ae279ae42def5596c43fa8e21a8c2b33256b83",
-  "version": "0.2.28",
+  "tag": "v0.2.29",
+  "commit": "a25fde4539bece9d15d232aa2a0966f11441c1b8",
+  "version": "0.2.29",
   "files": [
     {
       "path": "concepts.json",
       "source": "data/concepts.yaml",
-      "source_sha256": "7e924982a7404d9732b7b07507dd59df27be6e34d47165405a2a950e9bb6f5b8",
-      "sha256": "88d7f4a905e60713605c515b49d20f952d098fca26ebc41971184fc4920b1b6b"
+      "source_sha256": "29c858a5a98a229f4a1767e4d90f029e0c9ed38043eb31598bb0a650b96984dd",
+      "sha256": "0d86fbb30f8fdc3f985cd1cfe3bed2dabb9f2692bb565a5f4b4985c11dca1bf2"
     }
   ]
 }
