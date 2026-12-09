@@ -20,8 +20,8 @@ image's ``predict`` verb) imports them without the database:
 - :mod:`~protea.core.calibration.venn_abers`: the Venn-Abers pair of a stratum;
 - :mod:`~protea.core.calibration.regime`: one source's regime calibration, fitted
   and applied;
-- :mod:`~protea.core.calibration.maximum`: the calibrated maximum and the three
-  literature comparators, with the per-cell recalibration;
+- :mod:`~protea.core.calibration.maximum`: the calibrated maximum and the literature
+  comparators of rungs 8 and 11a, with the per-cell recalibration;
 - :mod:`~protea.core.calibration.guarantee`: the coverage guarantee;
 - :mod:`~protea.core.calibration.artifacts`: the out-of-fold artifact a fit keeps
   and the levels above it read.

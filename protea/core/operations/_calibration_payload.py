@@ -22,6 +22,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from protea.core.calibration.calibration_stratum import SOURCE_KINDS, validate_strata
+from protea.core.calibration.maximum import TWO_SOURCE_RULES
 from protea.core.contracts.operation import ProteaPayload
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.ladder_declaration import CHOICE_RUNGS
@@ -212,10 +213,12 @@ class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
 
 
 class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
-    """Rung 8: the rule over sub-sources read through their out-of-fold artifacts.
+    """Rungs 8 and 11a: the rule over sub-sources read through their out-of-fold artifacts.
 
     ``sub_sources`` declares each one as a regime calibration's ``sources`` declares a
-    source; the fit's document keeps them as ``recipe.sub_sources``.
+    source; the fit's document keeps them as ``recipe.sub_sources``. Rung 8's three
+    comparators read one ``homology_vote`` and one ``nearest_neighbour`` sub-source;
+    the maximum and rung 11a's two comparators read every sub-source declared.
     """
 
     sub_sources: Annotated[list[SourceDeclaration], Field(min_length=1)]
@@ -224,6 +227,8 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
         "identity_weighted_mix",
         "homology_then_neighbour_cascade",
         "convex_mix_per_aspect",
+        "weighted_vote_by_out_of_fold_average_precision",
+        "consensus",
     ] = "calibrated_maximum"
 
     @field_validator("sub_sources")
@@ -241,7 +246,7 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
                 "calibrated probabilities through its out-of-fold artifact "
                 "(out_of_fold_weights_id)"
             )
-        if self.rule != "calibrated_maximum":
+        if self.rule in TWO_SOURCE_RULES:
             kinds = sorted(s.kind for s in self.sub_sources)
             if kinds != ["homology_vote", "nearest_neighbour"]:
                 raise ValueError(

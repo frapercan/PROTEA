@@ -921,7 +921,12 @@ reading.
 calibrated probabilities (their out-of-fold artifacts) by the recipe's maximum, or by one
 of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze et al.'s
 cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
-fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
+fold and declares its threshold; ``apply_calibrated_maximum`` applies it. The same fit
+holds the two comparators of rung 11a, GOLabeler's ensembles over every sub-source: the
+weighted vote ``sum_k x_k S_k / sum_k x_k`` with ``x_k`` the sub-source's average
+precision on the training folds' rows of the row's aspect
+(``weighted_vote_by_out_of_fold_average_precision``), and the consensus
+``1 - prod_k (1 - S_k)`` (``consensus``).
 
 **The trees over the sources (rung 11a).** A stack of sub-sources is declared as rung 8
 declares it, each feeding one of the contract's sources (protea-contracts 2.0.0), and the

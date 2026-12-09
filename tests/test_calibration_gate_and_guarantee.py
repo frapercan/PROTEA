@@ -1,8 +1,9 @@
 """Rung 8 and the recipe's last step: the calibrated maximum, its comparators, the guarantee.
 
 The maximum is at or above each calibrated sub-source and records its winner; the
-three comparators are the literature's formulas; the per-cell recalibration is fitted
-out of fold. The guarantee raises a target's best unknown term to ``g4``, the smallest
+comparators of rungs 8 and 11a are the literature's formulas, and the weighted vote's
+average precisions are fitted on the training folds only; the per-cell recalibration
+is fitted out of fold. The guarantee raises a target's best unknown term to ``g4``, the smallest
 four-decimal value the evaluator counts at the cell's threshold, read through the real
 evaluator: counted at the declared threshold and not at the next element of the grid;
 the reserve only when no candidate is left; never a root, never a known term.
@@ -15,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pytest
+from pydantic import ValidationError
 
 from protea.core.calibration.artifacts import (
     artifact_bytes,
@@ -22,6 +24,7 @@ from protea.core.calibration.artifacts import (
     read_artifact,
     rows_of,
 )
+from protea.core.calibration.calibration_stratum import HOMOLOGY_VOTE, NEAREST_NEIGHBOUR
 from protea.core.calibration.guarantee import (
     FORCED,
     RESERVE,
@@ -31,11 +34,16 @@ from protea.core.calibration.guarantee import (
     written_threshold,
 )
 from protea.core.calibration.maximum import (
+    TWO_SOURCE_RULES,
     Combination,
     CombinationRows,
     SourceMatrix,
+    average_precision,
+    average_precisions_per_aspect,
     best_micro_f,
     cascade,
+    consensus,
+    fit_combination,
     fit_convex_alpha,
     fit_out_of_fold,
     identity_weighted_mix,
@@ -43,10 +51,12 @@ from protea.core.calibration.maximum import (
     no_runner_up_shares,
     runner_up_shares,
     top_identity_mean,
+    weighted_vote,
     winner_shares,
 )
 from protea.core.operating_point import grid
 from protea.core.operating_point.hierarchy import ancestry_from_obo
+from protea.core.operations._calibration_payload import FitCalibratedMaximumPayload
 from protea.core.operations._evaluate_prediction_set_grid_artifact import tau_grid_for
 from tests.helpers.operating_point import write_frame
 
@@ -117,6 +127,155 @@ class TestTheMaximumAndItsComparators:
         assert np.array_equal(again(rows), fitted.full(rows))
         for fit in fitted.nested.fold_fits:
             assert fit.fold not in fit.training_folds
+
+
+def _precision_at_every_score(scores: np.ndarray, labels: np.ndarray) -> float:
+    """The average precision read the long way: each distinct score, from the highest."""
+    total = labels.sum()
+    found, before = 0.0, 0.0
+    for tau in sorted(set(scores.tolist()), reverse=True):
+        kept = scores >= tau
+        recall = labels[kept].sum() / total
+        found += (recall - before) * labels[kept].mean()
+        before = recall
+    return found
+
+
+class TestTheComparatorsOverEverySource:
+    """Rung 11a's comparators, GOLabeler's weighted vote and consensus."""
+
+    def test_the_average_precision_reads_tied_rows_together(self) -> None:
+        assert average_precision(np.array([0.9, 0.8, 0.7, 0.6]), np.array([1, 0, 1, 0])) == (
+            pytest.approx((1 + 2 / 3) / 2)
+        )
+        # The two rows at 0.5 enter together: precision 1/2 at recall 1/2, then 2/3 at 1.
+        tied = average_precision(np.array([0.5, 0.5, 0.1]), np.array([1, 0, 1]))
+        assert tied == pytest.approx(0.5 * 0.5 + 0.5 * 2 / 3)
+        assert average_precision(np.array([0.3, 0.2]), np.array([0, 0])) == 0.0
+        rng = np.random.default_rng(3)
+        for _ in range(20):
+            scores = np.round(rng.random(60), 1)
+            labels = (rng.random(60) < 0.4).astype(float)
+            assert average_precision(scores, labels) == pytest.approx(
+                _precision_at_every_score(scores, labels)
+            )
+
+    def test_the_weighted_vote_weighs_each_source_by_its_aspects_weight(self) -> None:
+        matrix = _matrix([[0.8, 0.2], [0.5, 1.0], [0.4, 0.4], [0.9, 0.9]])
+        aspects = np.array(["BPO", "BPO", "MFO", "CCO"], dtype=object)
+        weights = {"BPO": {"homology": 0.6, "ours": 0.2}, "MFO": {"homology": 0.0, "ours": 0.0}}
+        voted = weighted_vote(matrix, aspects, weights)
+        # MFO's weights sum to 0 and CCO has none: both vote 0.
+        assert voted.tolist() == pytest.approx(
+            [(0.6 * 0.8 + 0.2 * 0.2) / 0.8, (0.6 * 0.5 + 0.2 * 1.0) / 0.8, 0.0, 0.0]
+        )
+
+    def test_the_consensus_is_one_minus_the_product_of_the_misses(self) -> None:
+        matrix = _matrix([[0.5, 0.5], [0.0, 0.4], [1.0, 0.2]])
+        assert consensus(matrix).tolist() == pytest.approx([0.75, 0.4, 1.0])
+
+    def test_the_votes_weights_are_fitted_on_the_training_folds_alone(self) -> None:
+        rng = np.random.default_rng(4)
+        n = 1200
+        labels = (rng.random(n) < 0.3).astype(float)
+        strong = np.clip(np.where(labels == 1, 0.7, 0.3) + rng.normal(0, 0.15, n), 0, 1)
+        rows = CombinationRows(
+            matrix=_matrix(np.column_stack([strong, rng.random(n)]).tolist()),
+            cells=np.where(rng.random(n) < 0.5, "NK:BPO", "NK:MFO").astype(object),
+            aspects=np.where(rng.random(n) < 0.5, "BPO", "MFO").astype(object),
+            idbar=np.zeros(n),
+            best_evalue=np.full(n, np.inf),
+        )
+        folds = rng.integers(0, 5, n)
+        rule = "weighted_vote_by_out_of_fold_average_precision"
+        fitted = fit_out_of_fold(rule, rows, (labels, folds, np.ones(n, bool)), {}, 5)
+        full = fitted.full.average_precisions
+        assert full == average_precisions_per_aspect(rows.matrix, rows.aspects, labels)
+        assert all(found["homology"] > found["ours"] for found in full.values())
+        for fit in fitted.nested.fold_fits:
+            training = np.isin(folds, list(fit.training_folds))
+            assert fit.model.average_precisions == average_precisions_per_aspect(
+                SourceMatrix(
+                    rows.matrix.labels, rows.matrix.scores[training], rows.matrix.proposed[training]
+                ),
+                rows.aspects[training],
+                labels[training],
+            )
+        assert np.all((fitted.out_of_fold >= 0) & (fitted.out_of_fold <= 1))
+        again = Combination.from_document(fitted.full.document())
+        assert again.average_precisions == full
+        assert np.array_equal(again(rows), fitted.full(rows))
+
+    @pytest.mark.parametrize("rule", ["calibrated_maximum", "consensus", "convex_mix_per_aspect"])
+    def test_only_the_weighted_votes_document_holds_its_weights(self, rule: str) -> None:
+        rows = CombinationRows(
+            matrix=_matrix([[0.2, 0.7], [0.9, 0.1], [0.6, 0.4], [0.1, 0.3]]),
+            cells=np.full(4, "NK:BPO", dtype=object),
+            aspects=np.full(4, "BPO", dtype=object),
+            idbar=np.zeros(4),
+            best_evalue=np.full(4, np.inf),
+        )
+        by_kind = {HOMOLOGY_VOTE: "homology", NEAREST_NEIGHBOUR: "ours"}
+        fitted = fit_combination(rule, rows, np.array([0.0, 1.0, 1.0, 0.0]), by_kind)
+        # The other rules' documents are as they were before rung 11a's comparators, so a
+        # rung-8 fit made again hashes to the weights it registered then.
+        assert set(fitted.document()) == {"rule", "labels_by_kind", "alphas", "cell_maps"}
+        vote = fit_combination(
+            "weighted_vote_by_out_of_fold_average_precision",
+            rows,
+            np.array([0.0, 1.0, 1.0, 0.0]),
+            {},
+        )
+        assert vote.document()["average_precisions"] == {
+            "BPO": {"homology": pytest.approx(1.0), "ours": pytest.approx(0.5)}
+        }
+
+
+_WINDOW = "4228a366-3dc4-4c30-b4a4-287482a59edf"
+
+
+def _rule_payload(rule: str, kinds: list[str]) -> dict[str, object]:
+    return {
+        "name": "toy-rule",
+        "fitting_windows": [_WINDOW],
+        "sub_sources": [
+            {
+                "label": f"source-{i}",
+                "kind": kind,
+                "fit_inputs": {
+                    "out_of_fold_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": f"source-{i}",
+                },
+            }
+            for i, kind in enumerate(kinds)
+        ],
+        "rule": rule,
+        "folds": {"count": 5, "seed": "toy-folds"},
+        "information_accretion_set_ids": {_WINDOW: "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"},
+    }
+
+
+class TestTheSubSourcesARuleReads:
+    @pytest.mark.parametrize(
+        "rule",
+        ["calibrated_maximum", "weighted_vote_by_out_of_fold_average_precision", "consensus"],
+    )
+    def test_the_maximum_and_rung_11as_comparators_read_any_sub_sources(self, rule: str) -> None:
+        kinds = ["prior", "homology_vote", "homology_vote", "nearest_neighbour"]
+        p = FitCalibratedMaximumPayload.model_validate(_rule_payload(rule, kinds))
+        assert p.rule == rule and len(p.sub_sources) == 4
+
+    @pytest.mark.parametrize("rule", sorted(TWO_SOURCE_RULES))
+    def test_rung_8s_comparators_read_one_homology_and_one_neighbour_source(
+        self, rule: str
+    ) -> None:
+        FitCalibratedMaximumPayload.model_validate(
+            _rule_payload(rule, ["homology_vote", "nearest_neighbour"])
+        )
+        with pytest.raises(ValidationError, match="combines one homology_vote source"):
+            FitCalibratedMaximumPayload.model_validate(
+                _rule_payload(rule, ["prior", "homology_vote", "nearest_neighbour"])
+            )
 
 
 class TestTheOutOfFoldArtifact:
