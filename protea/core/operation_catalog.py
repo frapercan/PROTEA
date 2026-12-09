@@ -605,9 +605,7 @@ _METHOD: tuple[_Row, ...] = (
     ),
     (FitCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
     (ApplyCalibratedMaximumOperation, replace(_CALIBRATION, implements=("calibrated_maximum",))),
-    # The stratum mixture, after the closing comparison and before the coverage guarantee:
-    # fitted on the fitting windows out of fold over the members' calibrated images, and
-    # applied to a window's declared targets. Its concept waits for the semantic model.
+    # The stratum mixture (routing by stratum); its concept waits for the model's card.
     (FitStratumMixtureOperation, _CALIBRATION),
     (ApplyStratumMixtureOperation, _CALIBRATION),
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),

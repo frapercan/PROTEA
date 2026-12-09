@@ -53,8 +53,8 @@ from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
-    ArtifactPiece,
     FitCodes,
+    SpilledPiece,
     WindowLookups,
     restored_piece,
     row_targets,
@@ -71,7 +71,13 @@ from protea.core.operations._calibration_frame import (
 )
 from protea.core.operations._calibration_payload import FitStratumMixturePayload, MixtureMember
 from protea.core.operations._maximum_rows import CodedSideBySide, coded_side_by_side
-from protea.core.operations.fit_regime_calibration import LOWER_KINDS, LowerLevel, artifact_of
+from protea.core.operations._method_node import scratch_root
+from protea.core.operations.fit_regime_calibration import (
+    LOWER_KINDS,
+    LowerLevel,
+    artifact_of,
+    declared_thresholds,
+)
 from protea.core.strata import homology_band_for, length_band_for
 from protea.core.stratum_mixture import (
     LEVELS,
@@ -310,18 +316,26 @@ def mixture_rows(session: Session, ctx: MixtureContext) -> MixtureRows:
     return MixtureRows(inputs, proteins, np.concatenate(found["terms"]), parts)
 
 
-def fit_table(
-    ctx: MixtureContext, stacked: MixtureRows, workdir: Path
-) -> tuple[MixtureFit, dict[str, Any], list[ArtifactPiece]]:
-    """The mixture fitted out of fold, its scores restored per window, the thresholds declared."""
+def fit_table(ctx: MixtureContext, stacked: MixtureRows) -> tuple[MixtureFit, np.ndarray]:
+    """The mixture fitted out of fold on the stacked rows, and each row's out-of-fold score."""
     inputs = stacked.inputs
     try:
         fitted = fit_mixture(inputs, count=ctx.p.folds.count, weighting=ctx.p.weighting)
     except MixtureUnfittable as exc:
         raise CalibrationRefused(str(exc)) from exc
-    scores = fitted.out_of_fold(inputs.path_of_row, inputs.folds, inputs.probabilities)
-    panels: dict[str, Any] = {}
-    pieces: list[ArtifactPiece] = []
+    return fitted, fitted.out_of_fold(inputs.path_of_row, inputs.folds, inputs.probabilities)
+
+
+def restored_windows(
+    ctx: MixtureContext, stacked: MixtureRows, scores: np.ndarray, workdir: Path
+) -> list[SpilledPiece]:
+    """One window at a time, its rows' out-of-fold mixed scores restored and written to a file.
+
+    A window's restored scores are written as a piece of the out-of-fold artifact to
+    ``workdir / "out_of_fold"``, as the calibrations keep theirs; nothing returned holds
+    the rows.
+    """
+    pieces: list[SpilledPiece] = []
     for part in stacked.parts:
         window = slice(part.start, part.stop)
         piece = restored_piece(
@@ -330,12 +344,9 @@ def fit_table(
             ctx.codes,
             (stacked.proteins[window], stacked.terms[window], scores[window]),
         )
-        panels[str(part.fit.window.id)] = records.window_panels(
-            part.fit, piece.batches(ctx.codes), workdir
-        )
-        pieces.append(piece)
-    pooled = records.pooled_thresholds(panels)
-    return fitted, records.threshold_document(pooled), pieces
+        pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
+        del piece
+    return pieces
 
 
 def table_header(ctx: MixtureContext, methods: dict[str, str | None]) -> dict[str, Any]:
@@ -462,7 +473,9 @@ class FitStratumMixtureOperation:
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         members = member_levels(session, store, p, instance)
-        with tempfile.TemporaryDirectory(prefix="protea_stratum_mixture_") as tmp:
+        with tempfile.TemporaryDirectory(
+            prefix="protea_stratum_mixture_", dir=scratch_root()
+        ) as tmp:
             root = Path(tmp)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
@@ -470,15 +483,17 @@ class FitStratumMixtureOperation:
             ]
             ctx = MixtureContext(p, fits, instance, members, store, accretion, FitCodes())
             rows = mixture_rows(session, ctx)
-            fitted, block, pieces = fit_table(ctx, rows, root / "grids")
             windows_record = [window_record(part.fit, part.pairs) for part in rows.parts]
+            fitted, scores = fit_table(ctx, rows)
+            # The windows read each row's codes and out-of-fold score only: the rows go once
+            # they are restored, and the scores are evaluated and written from their files.
+            pieces = restored_windows(ctx, rows, scores, root)
+            del rows, scores
+            block = declared_thresholds(pieces, ctx.codes, root / "grids")
+            artifact = artifact_of(pieces, ctx.codes, instance.folds)
         record = {**fitted.record(), "windows": windows_record}
         registered = records.register_fit(
-            session,
-            store,
-            KIND,
-            document(ctx, fitted, block, record),
-            artifact_of(pieces, ctx.codes, instance.folds),
+            session, store, KIND, document(ctx, fitted, block, record), artifact
         )
         methods = {
             label: member_method(session, level.registered) for label, level in members.items()
