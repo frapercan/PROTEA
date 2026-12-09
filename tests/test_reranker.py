@@ -20,6 +20,7 @@ from protea.core.reranker import (
     predict,
     prepare_dataset,
 )
+from protea.core.reranker_sources.columns import SOURCE_CATEGORICAL_COLUMNS
 
 
 def _make_training_df(n: int = 200, positive_rate: float = 0.3, seed: int = 42) -> pd.DataFrame:
@@ -68,6 +69,10 @@ def _make_training_df(n: int = 200, positive_rate: float = 0.3, seed: int = 42) 
     # fixture generates it; k_context (its numeric sibling) comes from the
     # NUMERIC_FEATURES loop above.
     data["plm_id"] = rng.choice(["esm2_650m", "ankh_base", "prott5", ""], n).tolist()
+    # The source families' categoricals (contracts 2.0.0), which the export over a
+    # window's stored sources writes: a channel, a route or band, a winning source.
+    for col in SOURCE_CATEGORICAL_COLUMNS:
+        data[col] = rng.choice(["truth", "curated", "homology_vote", ""], n).tolist()
 
     return pd.DataFrame(data)
 

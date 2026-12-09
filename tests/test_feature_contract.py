@@ -120,10 +120,12 @@ class TestShaConsistency:
         # two pool-injected ``plm_id`` / ``k_context``); prior golden
         # ``"b2a5cd46ec6b"`` is superseded. contracts v1.5.0 adds the
         # three ``protst_text`` columns (78 columns total); prior golden
-        # ``"4e2c515273d3"`` is superseded. Mirrors the golden in
+        # ``"4e2c515273d3"`` is superseded. contracts 2.0.0 adds the 57
+        # columns of the nine source families (135 columns total); prior
+        # golden ``"bcb5453c5a0e"`` is superseded. Mirrors the golden in
         # protea-contracts ``tests/test_feature_schema.py``.
         sha = protea_contracts.compute_schema_sha(protea_contracts.ALL_FEATURES)
-        assert sha == "bcb5453c5a0e"
+        assert sha == "8e9b2908e40b"
 
 
 # ---------------------------------------------------------------------------

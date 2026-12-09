@@ -144,9 +144,10 @@ def list_sources() -> PluginListResponse:
 def list_runners() -> PluginListResponse:
     """List all installed experiment runner plugins.
 
-    Today: ``baseline``, ``knn``, ``lightgbm``. The latter two are
-    contract-surface stubs until F2A.7 (lab → ``protea-runners
-    .lightgbm`` migration) and F2C.1 (``protea-method`` extraction)
-    move the real implementations here.
+    PROTEA installs none since the contract's release 2.0.0: protea-runners,
+    which declared ``baseline``, ``knn`` and ``lightgbm``, makes no further
+    release, and the trees are fitted and applied inside PROTEA. The list is
+    what the group's entry points name in this install, so it is empty unless
+    a runner package is installed by hand.
     """
     return _list_for("runners")

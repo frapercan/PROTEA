@@ -434,6 +434,8 @@ class TestTheArtifact:
             assert np.array_equal(getattr(parameters, name), getattr(result.parameters, name))
         assert parameters.shrinkage == result.parameters.shrinkage
         assert parameters.removed_directions == read["spectrum"]["removed_directions"]
+        assert parameters.storage_rounding_variance == result.nu16 == read["spectrum"]["nu16"]
+        assert result.parameters.storage_rounding_variance == result.nu16 > 0.0
         assert read["n"] == 120 and read["d"] == 6
         assert read["diagnostics"]["sample_size"] == 50 and read["diagnostics"]["pairs"] == 1225
 

@@ -83,6 +83,7 @@ def _parameters(rows: np.ndarray, *, shrinkage: float = 0.05, removed: int = 2) 
         eigenvectors=vectors[:, ::-1].copy(),
         shrinkage=shrinkage,
         removed_directions=removed,
+        storage_rounding_variance=1e-9,
     )
 
 

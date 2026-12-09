@@ -17,7 +17,7 @@ RUN poetry config virtualenvs.create false \
 
 COPY protea/ ./protea/
 RUN poetry install --only=main,plugins --no-interaction --no-ansi \
-    && python -c "import protea_method, protea_backends, protea_sources, protea_runners; print('plugins importable in builder')"
+    && python -c "import protea_method, protea_backends, protea_sources; print('plugins importable in builder')"
 
 # ── Stage 2: runtime ────────────────────────────────────────────────────────
 FROM python:3.12-slim

@@ -25,7 +25,8 @@ eliminates BOTH the order drift and the type drift.
 
 Type policy:
 
-* identity / categorical columns are ``string`` (``pa.string()``).
+* identity / categorical columns are ``string`` (``pa.string()``), the
+  source families' categoricals among them (null where declared absent).
 * ``label`` is the only integral column that is ALWAYS present and never
   ``NaN`` (0/1), so it stays ``int64``.
 * ``bool`` presence/flag columns (``knn_present``, ``interpro_*``) stay
@@ -52,6 +53,10 @@ from __future__ import annotations
 import pyarrow as pa
 
 from protea.core.reranker import EMBEDDING_PCA_DIM
+from protea.core.reranker_sources.columns import (
+    SOURCE_CATEGORICAL_COLUMNS,
+    SOURCE_FEATURE_COLUMNS,
+)
 
 # Identity / label columns carried alongside the ``ALL_FEATURES`` set. These
 # are not feature columns but are written into every export record.
@@ -64,6 +69,7 @@ _STRING_COLUMNS: frozenset[str] = frozenset(
         "qualifier",
         "evidence_code",
         "taxonomic_relation",
+        *SOURCE_CATEGORICAL_COLUMNS,
     }
 )
 
@@ -166,6 +172,9 @@ CANONICAL_COLUMN_ORDER: tuple[str, ...] = (
     "protst_text_score",
     "protst_vote_fraction",
     "protst_present",
+    # the trees over the sources (contract 2.0.0): NaN, or null for a categorical,
+    # declared absent in this export, which runs no source of a stack (ADR-D45)
+    *SOURCE_FEATURE_COLUMNS,
 )
 
 

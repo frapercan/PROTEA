@@ -258,6 +258,11 @@ def test_canonical_features_are_subset_of_leaf_record_outputs() -> None:
     # literal so we expand the contract-side family explicitly.
     for i in range(EMBEDDING_PCA_DIM):
         produced.add(f"emb_pca_query_{i}")
+    # The source families' columns are stamped declared absent by a call both
+    # record paths make, which a walk over dict literals cannot see: the calls are
+    # asserted in the builder's source and the keys they write counted as written.
+    assert inspect.getsource(builder_module).count("**_declared_absent_fields()") == 2
+    produced |= builder_module._declared_absent_fields().keys()
 
     # Pool-injected columns are exempt: PROTEA declares them but the lab stamps
     # them when pooling manifests, so the leaf-record producer must NOT write

@@ -84,15 +84,36 @@ class TestRunnersEndpoint:
         body = client.get("/runners").json()
         assert body["group"] == "protea.runners"
 
-    def test_lists_all_three_runners(self, client: TestClient) -> None:
-        body = client.get("/runners").json()
-        names = {p["name"] for p in body["plugins"]}
-        assert names >= {"baseline", "knn", "lightgbm"}
+    def test_lists_the_installed_runners(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PROTEA installs no runner plugin since the contract's release 2.0.0, so the
+        endpoint lists what the group's entry points name, here one stand-in."""
 
-    def test_lightgbm_class_name(self, client: TestClient) -> None:
+        class LightgbmRunner:
+            pass
+
+        class _EntryPoint:
+            name = "lightgbm"
+            value = "a_runner_package.lightgbm:plugin"
+
+            @staticmethod
+            def load() -> LightgbmRunner:
+                return LightgbmRunner()
+
+        def entry_points(group: str) -> list[_EntryPoint]:
+            return [_EntryPoint()] if group == "protea.runners" else []
+
+        monkeypatch.setattr("protea.api.routers.registry.entry_points", entry_points)
         body = client.get("/runners").json()
-        lgbm = next(p for p in body["plugins"] if p["name"] == "lightgbm")
-        assert lgbm["cls"] == "LightgbmRunner"
+        assert body["plugins"] == [
+            {
+                "name": "lightgbm",
+                "cls": "LightgbmRunner",
+                "module": "a_runner_package.lightgbm:plugin",
+                "extra": {},
+            }
+        ]
 
 
 class TestResponseSchema:

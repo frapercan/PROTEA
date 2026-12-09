@@ -626,9 +626,47 @@ class TestOperationCatalogWiring:
 
 
 class TestComputeFeatureSchemaSha:
-    """The recorded ``features.feature_schema_sha`` is used as a fallback so a
-    universal-booster run does not land a NULL ``feature_schema_sha`` when the
-    lab contracts helper is unavailable in this image."""
+    """The family-aware sha comes from the contract, so a run registers with
+    protea-reranker-lab absent; the recorded ``features.feature_schema_sha`` is
+    the fallback for a family the contract does not declare."""
+
+    def test_the_contracts_sha_of_the_runs_families(self):
+        from protea_contracts import compute_feature_schema_sha
+
+        from protea.api.routers.reranker_models import _compute_feature_schema_sha
+
+        run = {
+            "features": {
+                "families_enabled": ["knn", "source_calibrated"],
+                "drop_features": ["vote_count"],
+                "feature_schema_sha": "recorded",
+            },
+        }
+        expected = compute_feature_schema_sha(["knn", "source_calibrated"], ["vote_count"])
+        assert _compute_feature_schema_sha(run) == expected != "recorded"
+
+    def test_registration_imports_without_the_laboratory_installed(self, monkeypatch):
+        import importlib
+        import sys
+
+        import protea.api.routers.reranker_models as router
+
+        # ``None`` in ``sys.modules`` makes every import of the package raise.
+        monkeypatch.setitem(sys.modules, "protea_reranker_lab", None)
+        reloaded = importlib.reload(router)
+        run = {"features": {"families_enabled": ["knn"]}}
+        assert reloaded._compute_feature_schema_sha(run) is not None
+
+    def test_a_family_the_contract_does_not_declare_reads_the_recorded_sha(self):
+        from protea.api.routers.reranker_models import _compute_feature_schema_sha
+
+        run = {
+            "features": {
+                "families_enabled": ["knn", "a_family_of_a_later_contract"],
+                "feature_schema_sha": "recorded",
+            },
+        }
+        assert _compute_feature_schema_sha(run) == "recorded"
 
     def test_recorded_sha_used_when_no_families(self):
         from protea.api.routers.reranker_models import _compute_feature_schema_sha

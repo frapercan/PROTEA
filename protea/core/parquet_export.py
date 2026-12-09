@@ -29,6 +29,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from protea_contracts import compute_schema_sha as _canonical_schema_sha
+from protea_contracts.manifest import ManifestV1
 
 from protea.core.code_revision import resolve_protea_git_sha  # noqa: F401
 from protea.core.features import REGISTRY as _FEATURE_REGISTRY
@@ -189,18 +190,11 @@ def _reorder(df: pd.DataFrame, reserved: list[str]) -> pd.DataFrame:
 
 
 def _validate_manifest_with_contracts(manifest: dict[str, Any]) -> None:
-    """Best-effort validation against the lab's pydantic ManifestV1.
+    """Validate the manifest against the contract's pydantic ``ManifestV1``.
 
-    Dev-time only: when ``protea_reranker_lab`` is installed as an editable
-    path dep, validate the manifest dict to catch schema drift before we
-    publish. When the import fails (prod image without the dev dep), log
-    and skip — this is not a production-path guard.
+    The model is the contract's, the one the offline trainer re-exported, so the
+    check runs wherever the export asks for it (``validate_with_contracts``).
     """
-    try:
-        from protea_reranker_lab.contracts import ManifestV1
-    except Exception as exc:
-        logger.debug("skipping contract validation (lab not importable: %s)", exc)
-        return
     ManifestV1.model_validate(manifest)
 
 

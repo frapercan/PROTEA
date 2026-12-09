@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from protea_contracts import FEATURE_FAMILIES, compute_feature_schema_sha
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
@@ -40,11 +41,6 @@ from protea.infrastructure.orm.models.embedding.reranker_model import RerankerMo
 from protea.infrastructure.session import session_scope
 from protea.infrastructure.settings import load_settings
 from protea.infrastructure.storage import get_artifact_store
-
-try:
-    from protea_reranker_lab.contracts import compute_feature_schema_sha
-except Exception:  # pragma: no cover — lab is an editable dev dep
-    compute_feature_schema_sha = None  # type: ignore[assignment]
 
 
 @dataclass(frozen=True)
@@ -106,13 +102,13 @@ def _compute_feature_schema_sha(run: dict[str, Any]) -> str | None:
 
     Preference order:
       1. ``compute_feature_schema_sha(families, drop_features)``: the
-         family-aware sha the lab writes into ``run.features``.
-      2. The sha the lab already computed and recorded in
-         ``run.features.feature_schema_sha``: used when the lab contracts
-         helper is not importable in this image (so branch 1 is skipped)
-         but the run carries the precomputed value. This keeps the
-         universal-booster path from landing a NULL ``feature_schema_sha``
-         on the ``RerankerModel`` row.
+         family-aware sha of the run's families, from the contract (the one
+         definition the offline trainer re-exported).
+      2. The sha the run already computed and recorded in
+         ``run.features.feature_schema_sha``: used when a family the run names
+         is not one the contract declares, so branch 1 cannot hash it. This
+         keeps the universal-booster path from landing a NULL
+         ``feature_schema_sha`` on the ``RerankerModel`` row.
       3. The dataset's ``schema_sha``: fallback for older runs that
          didn't record ``families_enabled``.
     """
@@ -121,7 +117,7 @@ def _compute_feature_schema_sha(run: dict[str, Any]) -> str | None:
         "feature_families"
     )
     drop_features: list[str] = features.get("drop_features") or []
-    if families and compute_feature_schema_sha is not None:
+    if families and set(families) <= FEATURE_FAMILIES.keys():
         return compute_feature_schema_sha(families, drop_features or None)
     recorded = features.get("feature_schema_sha")
     if recorded:

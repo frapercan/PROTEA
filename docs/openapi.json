@@ -12255,7 +12255,7 @@
     },
     "/v1/runners": {
       "get": {
-        "description": "List all installed experiment runner plugins.\n\nToday: ``baseline``, ``knn``, ``lightgbm``. The latter two are\ncontract-surface stubs until F2A.7 (lab \u2192 ``protea-runners\n.lightgbm`` migration) and F2C.1 (``protea-method`` extraction)\nmove the real implementations here.",
+        "description": "List all installed experiment runner plugins.\n\nPROTEA installs none since the contract's release 2.0.0: protea-runners,\nwhich declared ``baseline``, ``knn`` and ``lightgbm``, makes no further\nrelease, and the trees are fitted and applied inside PROTEA. The list is\nwhat the group's entry points name in this install, so it is empty unless\na runner package is installed by hand.",
         "operationId": "list_runners_v1_runners_get",
         "responses": {
           "200": {

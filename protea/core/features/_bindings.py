@@ -37,6 +37,8 @@ Mapping (family group -> producer):
   is sourced from annotation rows during record construction; the
   marker :func:`_annotation_metadata_producer` carries that
   intent.
+* The source families of the trees over the sources (contract 2.0.0)
+  come from :func:`protea.core.reranker_sources.features.source_features`.
 
 The bound compute callables are not invoked by ``parquet_export``
 (the exporter reads pre-computed shards from disk). They exist so
@@ -63,6 +65,7 @@ from protea_contracts import (
 )
 
 from protea.core.features.registry import CanonicalFeatureRegistry
+from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS
 
 
 def _make_producer_marker(producer: Callable[..., Any], label: str) -> Callable[[Any, Any], None]:
@@ -209,6 +212,23 @@ def _protst_text_producer() -> Callable[..., Any]:
     return apply_protst_text
 
 
+def _source_features_producer() -> Callable[..., Any]:
+    """Reference for the source families of the trees over the sources (rung 11a).
+
+    The 57 columns of ``source_calibrated``, ``source_raw``, ``source_presence``,
+    ``source_channels``, ``homology_evidence``, ``donor_admission``,
+    ``calibrated_maximum``, ``term_information`` and ``own_representation_sources``
+    are computed by
+    :func:`protea.core.reranker_sources.features.source_features` from what a
+    stack's sub-sources stored about each candidate. The retrieval-path export
+    runs no source of a stack, so its records carry them declared absent
+    (:func:`protea.core.reranker_sources.columns.declared_absent_source_fields`).
+    """
+    from protea.core.reranker_sources.features import source_features
+
+    return source_features
+
+
 #: Declared by the contracts, stamped by the lab when pooling manifests.
 #: PROTEA emits neither, so they get an explicit not-produced-here marker.
 _POOL_INJECTED_FEATURES: tuple[str, ...] = ("plm_id", "k_context")
@@ -333,7 +353,9 @@ _PROTST_TEXT_FEATURES: tuple[str, ...] = (
 )
 
 _ANNOTATION_METADATA_FEATURES: tuple[str, ...] = tuple(
-    name for name in CATEGORICAL_FEATURES if name != "taxonomic_relation"
+    name
+    for name in CATEGORICAL_FEATURES
+    if name != "taxonomic_relation" and name not in SOURCE_FEATURE_COLUMNS
 )
 
 
@@ -366,6 +388,8 @@ def _build_feature_to_producer() -> dict[str, tuple[Callable[..., Any], str]]:
         mapping[name] = (_protst_text_producer, "protst_text")
     for name in _ANNOTATION_METADATA_FEATURES:
         mapping[name] = (_annotation_metadata_producer, "annotation_metadata")
+    for name in SOURCE_FEATURE_COLUMNS:
+        mapping[name] = (_source_features_producer, "reranker_sources")
     for name in _POOL_INJECTED_FEATURES:
         mapping[name] = (_pool_injected_producer, "pool_injected")
     missing = [name for name in ALL_FEATURES if name not in mapping]
