@@ -185,6 +185,7 @@
    "operation:fit_regime_calibration"
   ],
   "reranker_over_sources": [
+   "operation:apply_reranker_over_sources",
    "operation:build_go_cooccurrence",
    "operation:export_coordinator",
    "operation:export_features_batch",
@@ -367,6 +368,24 @@
    "defined_in": "protea.core.operations.apply_regime_calibration",
    "kind": "operation",
    "name": "apply_regime_calibration",
+   "spec": {
+    "domain": "method",
+    "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "reranker_over_sources"
+   ],
+   "defined_in": "protea.core.operations.apply_reranker_over_sources",
+   "kind": "operation",
+   "name": "apply_reranker_over_sources",
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",

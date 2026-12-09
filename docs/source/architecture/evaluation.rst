@@ -923,6 +923,27 @@ of three literature comparators (InterLabelGO+'s identity-weighted mix, Schutze 
 cascade, DeepGOPlus's convex mix per aspect), recalibrates the result per cell out of
 fold and declares its threshold; ``apply_calibrated_maximum`` applies it.
 
+**The trees over the sources (rung 11a).** A stack of sub-sources is declared as rung 8
+declares it, each feeding one of the contract's sources (protea-contracts 2.0.0), and the
+trees rerank the stack's candidates from what every sub-source stored about them: the 57
+columns of nine source families (:mod:`protea.core.reranker_sources`), computed by one
+function (``candidate_features``) from each sub-source's calibrated probability, its raw
+score, the homology vote's best voter, the donors' admission route and identity band, the
+protein's placement band and the term's information accretion.
+``export_reranker_dataset_from_sources`` writes them for the candidates of the fitting
+windows (rung 8's rows inside the benchmark pairs, each sub-source's probability out of
+fold), with labels, folds and a group per window, protein and aspect, one parquet file per
+window; ``fit_reranker_over_sources`` fits LightGBM on that export, one objective a fit
+(``binary``, or ``lambdarank`` with one minus the NDCG at 30 as its inner loss), its
+leaves, minimum leaf and rounds nested in the shared folds, maps its out-of-fold scores per
+cell by isotonic maps fitted out of fold and declares a threshold per cell;
+``pick_on_fitting_windows`` picks the objective on the two fits' images.
+``apply_reranker_over_sources`` reads the stack's calibrated sets on a window's declared
+targets, in every aspect, and the raw set each one calibrated, computes the same columns
+with the same function and no truth, and scores them with the full model and its cell
+maps; it records each column's share of rows with a value, which the fit records per
+fitting window.
+
 **The stratum mixture (routing by stratum).** ``fit_stratum_mixture`` mixes its members'
 calibrated probabilities (their out-of-fold artifacts, 0 where a member wrote no row) by
 weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then

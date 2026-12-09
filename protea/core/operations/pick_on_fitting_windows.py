@@ -80,8 +80,9 @@ from protea.core.operations._calibration_payload import (
 )
 from protea.core.utils import contract_payload
 
-#: The weights kinds whose document holds an out-of-fold image per cell.
-IMAGE_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum")
+#: The weights kinds whose document holds an out-of-fold image per cell: the calibrations,
+#: the identity gate and the trees over the sources (whose objective is picked here).
+IMAGE_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum", "reranker_over_sources")
 
 
 def image_entry(

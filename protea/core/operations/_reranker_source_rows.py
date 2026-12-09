@@ -1,19 +1,25 @@
 """A window's candidates for the trees over the sources, and what each sub-source stored about them.
 
-The candidates are a calibrated maximum's rows (rung 8's reader,
-:func:`protea.core.operations.fit_calibrated_maximum.window_rows`): on a fitting window,
-the union of the sub-sources' rows inside the window's benchmark pairs, each sub-source's
-calibrated probability read from the out-of-fold artifact of the calibration adopted for
-it. Each sub-source's raw set on the window, the set its calibration recorded for the
-window, is then read and restored as the calibration read it, batch by batch of whole
-targets: its raw score; for a homology vote, its evidence's best voter; for a homology
-vote or a nearest neighbour, the admission route and identity band of each row's donor
-(the reads of the regime calibration's strata, :class:`WindowAttributes`). A row the
-restoration added takes the evidence and the donor of its highest-scoring descendant
-(:func:`inheriting_rows`). With each protein's placement band and each term's
-information accretion on the window, they are the stack's
-:class:`~protea.core.reranker_sources.features.SourceRows`, whose columns
-:func:`~protea.core.reranker_sources.features.source_features` computes.
+The candidates are a calibrated maximum's rows: the union of the sub-sources' rows, each
+with every sub-source's calibrated probability. On a fitting window the export reads them
+as rung 8's fit does (:func:`protea.core.operations.fit_calibrated_maximum.window_rows`),
+from the out-of-fold artifact of the calibration adopted for each sub-source, and keeps
+the rows inside the window's benchmark pairs (:func:`window_candidates`). On the window
+the trees are applied to, the apply reads them from each sub-source's calibrated set on
+the window's declared targets, in every aspect, and reads no truth
+(:func:`applied_candidates`, design 2.6).
+
+Either way each sub-source's raw set on the window (the set its calibration recorded for a
+fitting window; the set its calibrated set calibrated on any other) is then read and
+restored as the calibration read it, batch by batch of whole targets: its raw score; for a
+homology vote, its evidence's best voter; for a homology vote or a nearest neighbour, the
+admission route and identity band of each row's donor (the reads of the regime
+calibration's strata, :class:`WindowAttributes`). A row the restoration added takes the
+evidence and the donor of its highest-scoring descendant (:func:`inheriting_rows`). With
+each protein's placement band and each term's information accretion on the window, they
+are the stack's :class:`~protea.core.reranker_sources.features.SourceRows`, whose columns
+:func:`~protea.core.reranker_sources.features.source_features` computes
+(:func:`candidate_features`, the one function both readings call).
 
 A window's rows are ordered by protein, aspect and term (their strings), so the
 candidates of one (protein, aspect) are contiguous: the group ``lambdarank`` ranks.
@@ -22,7 +28,7 @@ candidates of one (protein, aspect) are contiguous: the group ``lambdarank`` ran
 from __future__ import annotations
 
 import io
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -45,14 +51,17 @@ from protea.core.operations._calibration_attribute_columns import (
 )
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
+    THREE_LETTER_CODE_OF,
+    FitCodes,
     WindowLookups,
     _pair_keys,
     row_targets,
     scoring_columns,
 )
-from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow
+from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow, WindowSide
 from protea.core.operations._calibration_payload import SourceDeclaration
 from protea.core.operations._calibration_rows import AttributeReader, set_row, stored_score_batches
+from protea.core.operations._maximum_rows import CodedSideBySide, coded_side_by_side
 from protea.core.operations.fit_calibrated_maximum import MaximumContext, window_rows
 from protea.core.operations.predict_go_terms._ia_feature import load_ia_map
 from protea.core.reranker_sources.features import (
@@ -167,7 +176,7 @@ def _float_column(table: pa.Table, name: str) -> np.ndarray:
     )
 
 
-def evidence_of(reader: AttributeReader, row: dict[str, Any], ctx: MaximumContext) -> _Evidence:
+def evidence_of(reader: AttributeReader, row: dict[str, Any], codes: FitCodes) -> _Evidence:
     """A homology vote's evidence artifact on its window: the best voter's columns by pair.
 
     A repeated pair keeps its last row, as a mapping of the rows keeps it. The global
@@ -185,9 +194,7 @@ def evidence_of(reader: AttributeReader, row: dict[str, Any], ctx: MaximumContex
     )
     table = pq.read_table(io.BytesIO(blob), columns=list(_EVIDENCE_COLUMNS))
     del blob
-    keys = _pair_keys(
-        ctx.codes.proteins.codes(table["accession"]), ctx.codes.terms.codes(table["go_id"])
-    )
+    keys = _pair_keys(codes.proteins.codes(table["accession"]), codes.terms.codes(table["go_id"]))
     order = np.argsort(keys, kind="stable")
     ordered = keys[order]
     last = np.r_[ordered[1:] != ordered[:-1], True] if ordered.size else np.zeros(0, bool)
@@ -246,45 +253,95 @@ def _codes_into(words: Sequence[str], codes: np.ndarray, declared: Sequence[str]
     return table[np.asarray(codes, dtype=np.int64)] if table.size else np.full(codes.size, -1)
 
 
-def read_raw(
-    session: Session,
-    ctx: MaximumContext,
-    fit: FitWindow,
-    reader: AttributeReader,
-    declared: SourceDeclaration,
-) -> RawReading:
-    """One sub-source's raw set on a fitting window, restored, kept on the benchmark pairs."""
-    codes = ctx.codes
-    set_id = raw_set(ctx, declared.label, str(fit.window.id))
-    row = set_row(session, set_id)
-    lookups = WindowLookups(fit, codes, codes.categories)
-    donors = declared.kind in DONOR_KINDS
+#: The rows a reading keeps of a restored batch of a set, as codes: proteins, terms, scores.
+KeptRows = Callable[[pa.Table], tuple[np.ndarray, np.ndarray, np.ndarray]]
+
+
+def benchmark_rows(lookups: WindowLookups) -> KeptRows:
+    """On a fitting window, the rows inside its benchmark pairs, as :func:`scoring_columns` keeps them."""
+
+    def keep(table: pa.Table) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        found = scoring_columns(lookups, table)
+        return found.proteins, found.terms, found.scores
+
+    return keep
+
+
+def with_aspect(codes: FitCodes, side: WindowSide, terms: np.ndarray) -> np.ndarray:
+    """Whether each term, a code, has an aspect in the window's ontology."""
+    if terms.size == 0:
+        return np.zeros(0, dtype=bool)
+    distinct, at = np.unique(terms, return_inverse=True)
+    known = np.array(
+        [side.aspect_of.get(codes.terms.values[int(t)]) in THREE_LETTER_CODE_OF for t in distinct],
+        dtype=bool,
+    )
+    return known[np.asarray(at).reshape(-1)]
+
+
+def aspect_rows(codes: FitCodes, side: WindowSide) -> KeptRows:
+    """On any window, the rows whose term has an aspect in its ontology: a reading of no truth.
+
+    A benchmark pair is a (protein, aspect), so a row inside one is kept here with every
+    row of its protein and aspect, among them the descendants its evidence and its donor
+    are inherited from: it reads the same values as under :func:`benchmark_rows`.
+    """
+
+    def keep(table: pa.Table) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        proteins = codes.proteins.codes(table["protein_accession"])
+        terms = codes.terms.codes(table["go_id"])
+        scores = np.asarray(table["score"].to_numpy(zero_copy_only=False), dtype=np.float64)
+        kept = with_aspect(codes, side, terms)
+        return proteins[kept], terms[kept], scores[kept]
+
+    return keep
+
+
+@dataclass(frozen=True)
+class RawFrame:
+    """What reading a window's raw sets takes: the codes, the window's t0 side, its attribute
+    reader and the rows a reading keeps."""
+
+    codes: FitCodes
+    side: WindowSide
+    reader: AttributeReader
+    keep: KeptRows
+
+
+@dataclass(frozen=True)
+class RawInput:
+    """A sub-source's raw set on a window, and the sub-source's kind."""
+
+    kind: str
+    set_id: str
+
+
+def read_raw(session: Session, frame: RawFrame, source: RawInput) -> RawReading:
+    """One sub-source's raw set on a window, restored batch by batch, its kept rows by pair key."""
+    codes, side = frame.codes, frame.side
+    row = set_row(session, source.set_id)
+    donors = source.kind in DONOR_KINDS
     attributes = WindowAttributes(
-        reader,
-        (declared.kind, row, ("route", "identity_band") if donors else ()),
+        frame.reader,
+        (source.kind, row, ("route", "identity_band") if donors else ()),
         (codes.proteins, codes.terms),
         codes.words,
     )
-    evidence = evidence_of(reader, row, ctx) if declared.kind == "homology_vote" else None
+    evidence = evidence_of(frame.reader, row, codes) if source.kind == "homology_vote" else None
     parts: dict[str, list[np.ndarray]] = {"keys": [], "raw": [], "ev": [], "route": [], "band": []}
-    for batch in stored_score_batches(session, set_id, fit.side.targets):
-        restored, _ = restore_with_counts(batch, fit.side.ancestry)
-        found = scoring_columns(lookups, restored)
+    for batch in stored_score_batches(session, source.set_id, side.targets):
+        restored, _ = restore_with_counts(batch, side.ancestry)
+        proteins, terms, scores = frame.keep(restored)
         del restored
-        keys = _pair_keys(found.proteins, found.terms)
+        keys = _pair_keys(proteins, terms)
         parts["keys"].append(keys)
-        parts["raw"].append(found.scores)
+        parts["raw"].append(scores)
         if evidence is not None:
             own = _lookup(evidence.keys, np.arange(evidence.keys.size), keys)
-            source = inheriting_rows(
-                (found.proteins, found.terms, found.scores),
-                own >= 0,
-                codes.terms,
-                fit.side.ancestry,
-            )
-            parts["ev"].append(np.where(source >= 0, own[np.maximum(source, 0)], -1))
+            found = inheriting_rows((proteins, terms, scores), own >= 0, codes.terms, side.ancestry)
+            parts["ev"].append(np.where(found >= 0, own[np.maximum(found, 0)], -1))
         if donors:
-            routes, bands = attributes.columns((found.proteins, found.terms, found.scores))
+            routes, bands = attributes.columns((proteins, terms, scores))
             parts["route"].append(_codes_into(codes.words.routes.values, routes, ROUTES))
             parts["band"].append(_codes_into(codes.words.bands.values, bands, BANDS))
     attributes.finish()
@@ -348,43 +405,87 @@ class WindowCandidates:
     features: dict[str, np.ndarray]
 
 
-def _order(
-    ctx: MaximumContext, proteins: np.ndarray, aspects: np.ndarray, terms: np.ndarray
-) -> np.ndarray:
-    """Rows by protein, aspect and term, each by its string: a canonical order of the window."""
+def canonical_order(codes: FitCodes, rows: CodedSideBySide) -> np.ndarray:
+    """Rows by protein, aspect and term, each by its string: a canonical order of a window."""
 
-    def rank(codes: np.ndarray, words: Sequence[str]) -> np.ndarray:
-        distinct, at = np.unique(codes, return_inverse=True)
+    def rank(found: np.ndarray, words: Sequence[str]) -> np.ndarray:
+        distinct, at = np.unique(found, return_inverse=True)
         order = sorted(range(distinct.size), key=lambda i: words[int(distinct[i])])
         ranks = np.empty(distinct.size, dtype=np.int64)
         ranks[order] = np.arange(distinct.size)
         return ranks[np.asarray(at).reshape(-1)]
 
     return np.lexsort(
-        (rank(terms, ctx.codes.terms.values), aspects, rank(proteins, ctx.codes.proteins.values))
+        (
+            rank(rows.terms, codes.terms.values),
+            rows.aspects,
+            rank(rows.proteins, codes.proteins.values),
+        )
     )
 
 
 def sub_source_readings(
     session: Session,
-    frame: tuple[MaximumContext, FitWindow, AttributeReader],
+    frame: RawFrame,
     stack: tuple[SubSource, ...],
+    raw_inputs: Mapping[str, RawInput],
     keys: np.ndarray,
 ) -> tuple[np.ndarray, dict[str, HomologyColumns], dict[str, DonorColumns]]:
     """Each sub-source's raw score at the window's rows, its evidence and its donors."""
-    ctx, fit, reader = frame
     raw = np.full((keys.size, len(stack)), np.nan, dtype=np.float64)
     homology: dict[str, HomologyColumns] = {}
     donors: dict[str, DonorColumns] = {}
-    declared = {s.label: s for s in ctx.p.sub_sources}
     for j, sub in enumerate(stack):
-        reading = read_raw(session, ctx, fit, reader, declared[sub.label])
+        reading = read_raw(session, frame, raw_inputs[sub.label])
         raw[:, j] = _at(reading, reading.raw, keys, np.nan)
         if reading.evidence is not None:
             homology[sub.label] = homology_columns(reading, keys)
         if reading.route is not None:
             donors[sub.label] = donor_columns(reading, keys)
     return raw, homology, donors
+
+
+def candidate_features(
+    session: Session,
+    frame: RawFrame,
+    stack: tuple[SubSource, ...],
+    raw_inputs: Mapping[str, RawInput],
+    rows: CodedSideBySide,
+    information_accretion: Mapping[str, float],
+) -> dict[str, np.ndarray]:
+    """The stack's source columns of a window's candidates, ``rows`` in their canonical order.
+
+    The one function the export and the apply both compute the columns with: each
+    sub-source's calibrated probability from ``rows``, its raw score, evidence and donors
+    from its raw set (``raw_inputs``, by label), each protein's placement band and each
+    term's information accretion.
+    """
+    codes = frame.codes
+    keys = _pair_keys(rows.proteins, rows.terms)
+    matrix = rows.rows.matrix
+    columns = [list(matrix.labels).index(s.label) for s in stack]
+    raw, homology, donors = sub_source_readings(session, frame, stack, raw_inputs, keys)
+    accessions = np.asarray(codes.proteins.values, dtype=object)[rows.proteins]
+    bands = {b: at for at, b in enumerate(BANDS)}
+    placement = np.array(
+        [bands.get(b, -1) for b in frame.reader.placement_bands([str(a) for a in accessions])],
+        dtype=np.int64,
+    )
+    go_ids = np.asarray(codes.terms.values, dtype=object)[rows.terms]
+    return source_features(
+        SourceRows(
+            sub_sources=stack,
+            calibrated=np.asarray(matrix.scores, dtype=np.float64)[:, columns],
+            proposed=np.asarray(matrix.proposed, dtype=bool)[:, columns],
+            raw=raw,
+            placement_band=placement,
+            information_accretion=np.array(
+                [information_accretion.get(str(t), 0.0) for t in go_ids], dtype=np.float64
+            ),
+            homology=homology,
+            donors=donors,
+        )
+    )
 
 
 def window_candidates(
@@ -396,49 +497,123 @@ def window_candidates(
 ) -> WindowCandidates:
     """One fitting window's candidates with the stack's source columns (the module docstring)."""
     codes = ctx.codes
+    lookups = WindowLookups(fit, codes, codes.categories)
     found = window_rows(session, ctx, fit)
-    labels, fitting, inside = row_targets(
-        WindowLookups(fit, codes, codes.categories), found.proteins, found.terms
-    )
+    labels, fitting, inside = row_targets(lookups, found.proteins, found.terms)
     kept = found.subset(np.flatnonzero(inside))
-    order = _order(ctx, kept.proteins, kept.aspects, kept.terms)
+    order = canonical_order(codes, kept)
     kept = kept.subset(order)
     labels, fitting = labels[inside][order], fitting[inside][order]
-    keys = _pair_keys(kept.proteins, kept.terms)
-    matrix = kept.rows.matrix
-    columns = [list(matrix.labels).index(s.label) for s in stack]
-    reader = AttributeReader(session, fit.side, "global", ctx.store)
-    raw, homology, donors = sub_source_readings(session, (ctx, fit, reader), stack, keys)
-    accessions = np.asarray(codes.proteins.values, dtype=object)[kept.proteins]
-    bands = {b: at for at, b in enumerate(BANDS)}
-    placement = np.array(
-        [bands.get(b, -1) for b in reader.placement_bands([str(a) for a in accessions])],
-        dtype=np.int64,
+    window = str(fit.window.id)
+    frame = RawFrame(
+        codes,
+        fit.side,
+        AttributeReader(session, fit.side, "global", ctx.store),
+        benchmark_rows(lookups),
     )
-    go_ids = np.asarray(codes.terms.values, dtype=object)[kept.terms]
-    rows = SourceRows(
-        sub_sources=stack,
-        calibrated=np.asarray(matrix.scores, dtype=np.float64)[:, columns],
-        proposed=np.asarray(matrix.proposed, dtype=bool)[:, columns],
-        raw=raw,
-        placement_band=placement,
-        information_accretion=np.array(
-            [information_accretion.get(str(t), 0.0) for t in go_ids], dtype=np.float64
-        ),
-        homology=homology,
-        donors=donors,
-    )
+    raw_inputs = {
+        s.label: RawInput(s.kind, raw_set(ctx, s.label, window)) for s in ctx.p.sub_sources
+    }
+    features = candidate_features(session, frame, stack, raw_inputs, kept, information_accretion)
     fold_of = ctx.instance.folds.folds_of(codes.proteins.values)
     return WindowCandidates(
-        window=str(fit.window.id),
-        accessions=accessions,
+        window=window,
+        accessions=np.asarray(codes.proteins.values, dtype=object)[kept.proteins],
         aspects=np.array([ASPECT_CODES[int(a)] for a in kept.aspects], dtype=object),
-        terms=go_ids,
+        terms=np.asarray(codes.terms.values, dtype=object)[kept.terms],
         cells=np.asarray(kept.rows.cells, dtype=object),
         labels=labels.astype(np.int8),
         fitting=fitting.astype(bool),
         folds=np.asarray(fold_of)[kept.proteins].astype(np.int8),
-        features=source_features(rows),
+        features=features,
+    )
+
+
+@dataclass(frozen=True)
+class CalibratedInput:
+    """What an apply reads of one sub-source: its calibrated set on the window, and its raw set."""
+
+    calibrated_set_id: str
+    raw: RawInput
+
+
+def calibrated_columns(
+    session: Session, codes: FitCodes, side: WindowSide, set_id: str
+) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], dict[str, int]]:
+    """A calibrated set's rows on the window's targets, restored, as codes; and what was read.
+
+    What a fitting window's out-of-fold artifact holds for a sub-source, read from the
+    set the sub-source's calibration applied to this window: ``rows_read`` counts its
+    stored rows on the targets, ``rows_without_an_aspect`` the restored rows whose term
+    has no aspect in the window's ontology, which the candidates leave out.
+    """
+    parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    read = 0
+    for batch in stored_score_batches(session, set_id, side.targets):
+        read += batch.num_rows
+        restored, _ = restore_with_counts(batch, side.ancestry)
+        parts.append(
+            (
+                codes.proteins.codes(restored["protein_accession"]),
+                codes.terms.codes(restored["go_id"]),
+                np.asarray(restored["score"].to_numpy(zero_copy_only=False), dtype=np.float64),
+            )
+        )
+    if parts:
+        proteins, terms, scores = (np.concatenate([p[i] for p in parts]) for i in range(3))
+    else:
+        proteins, terms, scores = np.zeros(0, np.int32), np.zeros(0, np.int32), np.zeros(0)
+    missing = int((~with_aspect(codes, side, terms)).sum())
+    return (proteins, terms, scores), {"rows_read": read, "rows_without_an_aspect": missing}
+
+
+@dataclass(frozen=True)
+class AppliedCandidates:
+    """A window's candidates as an apply reads them, in canonical order: their rows (codes,
+    cells and calibrated probabilities), accessions and terms, their source columns, and
+    what was read of each input."""
+
+    rows: CodedSideBySide
+    accessions: np.ndarray
+    terms: np.ndarray
+    features: dict[str, np.ndarray]
+    inputs: dict[str, dict[str, int]]
+
+
+def applied_candidates(
+    session: Session,
+    frame: RawFrame,
+    stack: tuple[SubSource, ...],
+    inputs: Mapping[str, CalibratedInput],
+    information_accretion: Mapping[str, float],
+) -> AppliedCandidates:
+    """A window's candidates read from the sub-sources' calibrated sets, with the stack's columns.
+
+    The union of the calibrated sets' rows on the window's declared targets, in every
+    aspect (an apply cannot know which pairs gain a term), side by side as rung 8 reads a
+    fitting window's out-of-fold rows; its columns are :func:`candidate_features`'s, from
+    each calibrated set's raw set. ``frame`` keeps every row with an aspect
+    (:func:`aspect_rows`): nothing here reads the window's truth.
+    """
+    codes, side = frame.codes, frame.side
+    labels = sorted(inputs)
+    columns: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for label in labels:
+        columns[label], counts[label] = calibrated_columns(
+            session, codes, side, inputs[label].calibrated_set_id
+        )
+    found = coded_side_by_side(side, columns, labels, (codes.proteins.values, codes.terms.values))
+    del columns
+    rows = found.subset(canonical_order(codes, found))
+    raw_inputs = {label: inputs[label].raw for label in labels}
+    features = candidate_features(session, frame, stack, raw_inputs, rows, information_accretion)
+    return AppliedCandidates(
+        rows=rows,
+        accessions=np.asarray(codes.proteins.values, dtype=object)[rows.proteins],
+        terms=np.asarray(codes.terms.values, dtype=object)[rows.terms],
+        features=features,
+        inputs=counts,
     )
 
 
@@ -451,8 +626,19 @@ __all__ = [
     "DECLARED_KINDS",
     "DONOR_KINDS",
     "KIND_SOURCES",
+    "AppliedCandidates",
+    "CalibratedInput",
+    "KeptRows",
+    "RawFrame",
+    "RawInput",
     "RawReading",
     "WindowCandidates",
+    "applied_candidates",
+    "aspect_rows",
+    "benchmark_rows",
+    "calibrated_columns",
+    "candidate_features",
+    "canonical_order",
     "donor_columns",
     "evidence_of",
     "homology_columns",
@@ -462,4 +648,5 @@ __all__ = [
     "stack_sub_sources",
     "sub_source_readings",
     "window_candidates",
+    "with_aspect",
 ]

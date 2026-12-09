@@ -60,6 +60,7 @@ from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionPayload,
 )
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderPayload
+from protea.core.operations.apply_reranker_over_sources import ApplyRerankerOverSourcesPayload
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadPayload
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotPayload,
@@ -905,6 +906,18 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         FitRerankerOverSourcesPayload,
         {"name": "ladder-toy-trees", "dataset": "head-training/211/abc", "objective": "binary"},
         ("dataset",),
+    ),
+    # Its apply reads the window's information-accretion table, named by its set's id.
+    (
+        "apply_reranker_over_sources",
+        ApplyRerankerOverSourcesPayload,
+        {
+            "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {"homology_vote_truth": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"},
+            "information_accretion_set_id": "not-a-uuid",
+        },
+        ("information_accretion_set_id",),
     ),
     # Rung 9's fit reads one own annotations set per fitting window, and own channels only.
     (
