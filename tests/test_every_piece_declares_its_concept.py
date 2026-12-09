@@ -70,7 +70,9 @@ class TestThePlatformDeclaresItsConcepts:
 
         The standardised residue words proposed in #1401 are accepted too (model 0.2.18), and
         the operation that computes their statistics declares them; so is co-annotation from
-        known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares.
+        known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares,
+        and the stratum mixture, proposed in #1424 (model 0.2.25), which its fit and its
+        apply declare.
         """
         assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}

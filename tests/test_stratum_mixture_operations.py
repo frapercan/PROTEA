@@ -1,0 +1,283 @@
+"""The stratum mixture's operations against Postgres, on the calibration world.
+
+On the world of ``tests/helpers/calibration_world.py`` (three fitting windows and the
+selection window, their targets placed), a homology vote and term frequency are written
+on every window and each is read through a regime calibration with the cell as its only
+key. The mixture of the two:
+
+- is fitted on the fitting windows through the members' out-of-fold artifacts, and
+  registers ``stratum_mixture_weights`` whose document holds the table and its sha256,
+  the declared threshold per cell and an out-of-fold artifact of its own; its method,
+  ``stratum-mixture-<digest>``, explains its rows and pins the table and both members'
+  calibrations; the table's parquet rendering is kept under its sha256;
+- fitted again is the same weights row, the same table;
+- applied to the selection window, writes one set whose every row is explained by its
+  stratum, the level and weights that mixed it and its top member, with the evidence
+  parquet recorded in the set's meta, and refuses a set not applied from a member's
+  calibration;
+- as the one-member-per-stratum selector, is fitted as a diagnostic and refused on any
+  window but its own fitting windows.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
+from protea.core import method_write
+from protea.core.operating_point.declared_for import applied_weights
+from protea.core.operations import _calibration_frame as frame
+from protea.core.operations import _calibration_records as records
+from protea.core.operations import _operating_point_reads as reads
+from protea.core.operations import run_homology_transfer as homology
+from protea.core.operations import run_term_frequency as term_frequency
+from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
+from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
+from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
+from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation, table_key
+from protea.core.stratum_mixture import MixtureTable
+from protea.core.stratum_mixture.table import read_parquet_header
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.method.method import Method
+from tests.helpers.calibration_world import SEED, CalibrationWorld, make_calibration_world
+from tests.helpers.cut_photos import make_job
+from tests.test_build_method_bundle import pg  # noqa: F401
+from tests.test_fit_own_annotation_ranker import write_obo
+
+_TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
+MEMBERS = ("homology-truth", "term-frequency")
+
+
+@pytest.fixture()
+def world(
+    pg: Session,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> CalibrationWorld:
+    built = make_calibration_world(pg, tmp_path)
+    monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
+    monkeypatch.setattr(term_frequency, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(homology, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(homology, "_scratch_root", lambda: tmp_path)
+    monkeypatch.setattr(records, "calibration_store", lambda: built.store)
+    monkeypatch.setattr(reads, "operating_point_store", lambda: built.store)
+    monkeypatch.setattr(frame, "resolve_obo", write_obo)
+    monkeypatch.setattr(method_write, "artifact_store", lambda: built.store)
+    monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    return built
+
+
+def _quiet(*_args: Any, **_kwargs: Any) -> None:
+    pass
+
+
+def _raw(pg: Session, world: CalibrationWorld) -> dict[str, dict[str, str]]:  # noqa: F811
+    """The two members' raw sets on every window, by window id."""
+
+    def vote(window: Any) -> str:
+        result = (
+            homology.RunHomologyTransferOperation()
+            .execute(
+                pg,
+                {
+                    "evaluation_set_id": str(window.id),
+                    "rule": "top_hit_identity",
+                    "identity": "local",
+                    "donor_policy": {"evidence_channels": ["truth"]},
+                },
+                emit=_quiet,
+            )
+            .result
+        )
+        pg.commit()
+        return str(result["prediction_set_id"])
+
+    def frequency(window: Any) -> str:
+        payload = {
+            "evaluation_set_id": str(window.id),
+            "population": "experimental",
+            "variant": "propagated",
+            "_job_id": str(make_job(pg, "run_term_frequency")),
+        }
+        result = term_frequency.RunTermFrequencyOperation().execute(pg, payload, emit=_quiet)
+        pg.commit()
+        return str(result.result["prediction_set_id"])
+
+    writers = {"homology-truth": vote, "term-frequency": frequency}
+    return {label: {str(w.id): writers[label](w) for w in world.windows} for label in MEMBERS}
+
+
+def _reading(pg: Session, world: CalibrationWorld, sets: dict[str, str], label: str) -> str:  # noqa: F811
+    """A member's reading: a regime calibration with the cell as its only key."""
+    fitting = {window: sets[window] for window in world.fit_window_ids()}
+    payload = {
+        "name": f"toy-reading-{label}",
+        "fitting_windows": world.fit_window_ids(),
+        "sources": [{"label": label, "kind": "prior", "fit_inputs": {"prediction_sets": fitting}}],
+        "strata": ["cell"],
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+        "_job_id": str(make_job(pg, "fit_regime_calibration")),
+    }
+    result = FitRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return str(result["weights_id"])
+
+
+def _mixture(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    readings: dict[str, str],
+    weighting: str = "simplex",
+) -> dict[str, Any]:
+    payload = {
+        "name": f"toy-stratum-mixture-{weighting.replace('_', '-')}",
+        "fitting_windows": world.fit_window_ids(),
+        "members": [
+            {"label": label, "out_of_fold_weights_id": weights, "label_in_weights": label}
+            for label, weights in readings.items()
+        ],
+        "weighting": weighting,
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+        "_job_id": str(make_job(pg, "fit_stratum_mixture")),
+    }
+    result = FitStratumMixtureOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return result
+
+
+def _calibrated(pg: Session, window: Any, weights: str, label: str, source: str) -> str:  # noqa: F811
+    payload = {
+        "calibration_weights_id": weights,
+        "evaluation_set_id": str(window.id),
+        "inputs": {label: source},
+        "_job_id": str(make_job(pg, "apply_regime_calibration")),
+    }
+    result = ApplyRegimeCalibrationOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return str(result["sets"][label]["prediction_set_id"])
+
+
+def _apply(pg: Session, window: Any, weights: str, inputs: dict[str, str]) -> dict[str, Any]:  # noqa: F811
+    payload = {
+        "calibration_weights_id": weights,
+        "evaluation_set_id": str(window.id),
+        "inputs": inputs,
+        "_job_id": str(make_job(pg, "apply_stratum_mixture")),
+    }
+    result = ApplyStratumMixtureOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return result
+
+
+@pytest.mark.integration
+def test_the_mixture_is_fitted_applied_and_every_row_explained(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+) -> None:
+    raw = _raw(pg, world)
+    readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
+    fitted = _mixture(pg, world, readings)
+
+    registered = records.read_fit(
+        pg, world.store, fitted["weights_id"], ("stratum_mixture_weights",)
+    )
+    document = registered.document
+    table = MixtureTable.from_document(document["table"])
+    assert table.sha256 == document["table_sha256"] == fitted["table_sha256"]
+    assert table.members == MEMBERS
+    assert table.nodes[0].key == ()
+    assert set(document["declared_thresholds"]) and document["th_step"] == records.TH_STEP
+    assert document["trained_on_annotation_set_id"] == str(world.fitting[-1].new_annotation_set_id)
+    artifact = records.out_of_fold_rows(world.store, registered)
+    assert set(artifact["source"].to_pylist()) == {"stratum_mixture_weights"}
+
+    method = pg.get(Method, fitted["method_id"])
+    assert method is not None and method.code.startswith("stratum-mixture-")
+    assert method.explains and method.family == "embedding-reranker"
+    roles = sorted(pin.role for pin in method.pins)
+    assert roles == ["calibration-input", "calibration-input", "stratum-mixture"]
+
+    blob = world.store.get(table_key(table.sha256))
+    header = read_parquet_header(blob)
+    assert sorted(header["members"]) == sorted(MEMBERS)
+    assert header["fold_assignment_digest"] == document["recipe"]["folds"]["digest"]
+    assert pq.read_table(io.BytesIO(blob)).num_rows == len(table.nodes) * len(MEMBERS)
+
+    again = _mixture(pg, world, readings)
+    assert again["weights_id"] == fitted["weights_id"]
+    assert again["table_sha256"] == fitted["table_sha256"]
+
+    selection = world.selection
+    inputs = {
+        label: _calibrated(pg, selection, readings[label], label, raw[label][str(selection.id)])
+        for label in MEMBERS
+    }
+    applied = _apply(pg, selection, fitted["weights_id"], inputs)
+    assert applied["rows"] > 0
+    assert applied["explanations"] == applied["rows"]
+    assert sum(applied["rows_by_level"].values()) == applied["rows"]
+    pset = pg.get(PredictionSet, applied["prediction_set_id"])
+    assert pset is not None and pset.method_id == method.id
+    assert pset.meta["input_sets"] == dict(sorted(inputs.items()))
+    assert pset.meta["table_sha256"] == table.sha256
+    evidence = pset.meta["evidence_artifact"]
+    blob = Path(str(evidence["uri"]).removeprefix("file://")).read_bytes()
+    assert hashlib.sha256(blob).hexdigest() == evidence["sha256"]
+    assert pq.read_table(io.BytesIO(blob)).num_rows == applied["rows"]
+    payloads = [
+        row[0]
+        for row in pg.execute(
+            text("SELECT payload FROM prediction_explanation WHERE prediction_set_id = :s"),
+            {"s": pset.id},
+        )
+    ]
+    assert len(payloads) == applied["rows"]
+    for payload in payloads:
+        assert set(payload) == {"stratum", "level", "weights", "top_member"}
+        assert set(payload["weights"]) == set(MEMBERS)
+        assert payload["top_member"] in (*MEMBERS, None)
+    assert fitted["weights_id"] in applied_weights(pg, method.id)
+
+    again_applied = _apply(pg, selection, fitted["weights_id"], inputs)
+    assert again_applied["prediction_set_id"] == applied["prediction_set_id"]
+
+    swapped = dict(inputs)
+    swapped["homology-truth"] = raw["homology-truth"][str(selection.id)]
+    with pytest.raises(CalibrationRefused, match="was not applied from weights"):
+        _apply(pg, selection, fitted["weights_id"], swapped)
+
+
+@pytest.mark.integration
+def test_the_selector_is_a_diagnostic_of_the_fitting_windows_only(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+) -> None:
+    raw = _raw(pg, world)
+    readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
+    fitted = _mixture(pg, world, readings, "one_member_per_stratum")
+    registered = records.read_fit(
+        pg, world.store, fitted["weights_id"], ("stratum_mixture_weights",)
+    )
+    table = MixtureTable.from_document(registered.document["table"])
+    assert all(sorted(node.weights) == [0.0, 1.0] for node in table.nodes)
+    selection = world.selection
+    inputs = {
+        label: _calibrated(pg, selection, readings[label], label, raw[label][str(selection.id)])
+        for label in MEMBERS
+    }
+    with pytest.raises(CalibrationRefused, match="diagnostic"):
+        _apply(pg, selection, fitted["weights_id"], inputs)
+    methods = pg.execute(select(Method.code).where(Method.code.like("stratum-mixture-%"))).all()
+    assert len(methods) == 1

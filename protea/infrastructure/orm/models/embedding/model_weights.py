@@ -70,6 +70,11 @@ WEIGHT_KINDS = (
     #: training members' folds, fitted on the cluster on the cut's own experimental labels
     #: and nested in the instance's shared folds. Registered with the cut's annotation set.
     "supervised_head",
+    #: The stratum mixture (``fit_stratum_mixture``): the table of weights per stratum over
+    #: the members' calibrated probabilities, the nested record, the declared threshold per
+    #: cell and the out-of-fold artifact. Registered with the latest fitting window's t1
+    #: corpus.
+    "stratum_mixture_weights",
 )
 
 

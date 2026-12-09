@@ -251,6 +251,49 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
         return self
 
 
+class MixtureMember(_Strict):
+    """One member of a stratum mixture: its label and its calibrated out-of-fold image.
+
+    The image is a calibration's out-of-fold artifact (``out_of_fold_weights_id``) and the
+    label inside it: the member's own calibration, or the regime calibration fitted for
+    it on the same fitting windows and folds.
+    """
+
+    label: Annotated[str, Field(pattern=_LABEL_PATTERN)]
+    out_of_fold_weights_id: str
+    label_in_weights: Annotated[str, Field(min_length=1, max_length=64)]
+
+    @field_validator("out_of_fold_weights_id")
+    @classmethod
+    def _weights_id(cls, value: str) -> str:
+        return _uuid(value, "out_of_fold_weights_id")
+
+
+class FitStratumMixturePayload(_FitPayload, frozen=True):
+    """The stratum mixture: its members, read through their out-of-fold artifacts.
+
+    ``weighting`` is ``simplex`` for the mixture, or ``one_member_per_stratum`` for the
+    selector, a diagnostic read on the fitting windows only.
+    """
+
+    members: Annotated[list[MixtureMember], Field(min_length=2)]
+    weighting: Literal["simplex", "one_member_per_stratum"] = "simplex"
+
+    @field_validator("members")
+    @classmethod
+    def _distinct_members(cls, value: list[MixtureMember]) -> list[MixtureMember]:
+        labels = [m.label for m in value]
+        repeated = sorted({label for label in labels if labels.count(label) > 1})
+        if repeated:
+            raise ValueError(f"member labels {repeated} are given more than once")
+        return value
+
+    @model_validator(mode="after")
+    def _coherent(self) -> FitStratumMixturePayload:
+        self.check_inputs([])
+        return self
+
+
 class ApplyPayload(ProteaPayload, frozen=True):
     """An apply: the weights applied, the window applied to and its inputs by label.
 
@@ -385,7 +428,9 @@ __all__ = [
     "FitCalibratedMaximumPayload",
     "FitInputs",
     "FitRegimeCalibrationPayload",
+    "FitStratumMixturePayload",
     "Folds",
+    "MixtureMember",
     "PickOnFittingWindowsPayload",
     "SourceDeclaration",
     "SourceKind",

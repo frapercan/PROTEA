@@ -82,6 +82,18 @@ def content_digest(document: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_document(body)).hexdigest()
 
 
+#: The weights kinds whose fitted method is named apart from the kind: the stratum
+#: mixture's weights are a table, and the method they make is the mixture.
+METHOD_NAME_OF_KIND: dict[str, str] = {"stratum_mixture_weights": "stratum-mixture"}
+#: The weights kinds whose fitted method explains each row it writes (ADR-D60, decision 3).
+EXPLAINING_KINDS: frozenset[str] = frozenset({"stratum_mixture_weights"})
+
+
+def method_name_of_kind(kind: str) -> str:
+    """The name a kind's fitted method and its pin of the weights carry: the kind's, as a slug."""
+    return METHOD_NAME_OF_KIND.get(kind, kind.replace("_", "-"))
+
+
 def method_code(kind: str, digest: str) -> str:
     """A fitted method's code: fixed per weights kind, with the fit's content digest.
 
@@ -89,7 +101,7 @@ def method_code(kind: str, digest: str) -> str:
     same calibration fitted under two names is one method; the digest keeps two
     calibrations at one instance apart, as the short name requires.
     """
-    return f"{kind.replace('_', '-')}-{digest[:12]}"
+    return f"{method_name_of_kind(kind)}-{digest[:12]}"
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +353,7 @@ def fitted_spec(registered: Registered) -> MethodSpec:
     instance = document["instance"]
     pins = [
         Pin(
-            str(document["kind"]).replace("_", "-"),
+            method_name_of_kind(str(document["kind"])),
             weights.sha256,
             (f"model_weights:{weights.id}",),
         )
@@ -355,7 +367,7 @@ def fitted_spec(registered: Registered) -> MethodSpec:
         recipe=document["recipe"],
         pins=tuple(_distinct_pins(pins)),
         runtime="native",
-        explains=False,
+        explains=str(document["kind"]) in EXPLAINING_KINDS,
     )
 
 
@@ -488,6 +500,8 @@ def write_applied(
 
 
 __all__ = [
+    "EXPLAINING_KINDS",
+    "METHOD_NAME_OF_KIND",
     "TH_STEP",
     "AppliedRows",
     "Registered",
@@ -500,6 +514,7 @@ __all__ = [
     "fitted_spec",
     "input_record",
     "method_code",
+    "method_name_of_kind",
     "named_method",
     "OutOfFoldRows",
     "out_of_fold_artifact",

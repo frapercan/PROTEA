@@ -36,8 +36,9 @@ job system's probe ``ping`` stays outside the model
 standardised residue words (version 0.2.18), the concept proposed for the
 operation that computes their word statistics (ADR-D71); and on 2026-12-07 he
 accepted co-annotation from known GO terms (version 0.2.22), the concept proposed
-for ``run_co_annotation``, the source for partial knowledge of stage S8. It is
-empty today.
+for ``run_co_annotation``, the source for partial knowledge of stage S8; on
+2026-12-09 he accepted the stratum mixture (version 0.2.25), whose name he had
+accepted with the ladder's decision Q23, with its stored names. It is empty today.
 """
 
 from __future__ import annotations
@@ -104,8 +105,10 @@ OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 #: None today: the six proposed in PROTEA #1363 were accepted on 2026-11-30 and are
 #: cards of the semantic model from its version 0.2.10, the standardised residue
 #: words, proposed in PROTEA #1401, were accepted on 2026-12-05 and are a card from
-#: its version 0.2.18, and co-annotation from known GO terms, proposed in PROTEA
-#: #1414, was accepted on 2026-12-07 and is a card from its version 0.2.22.
+#: its version 0.2.18, co-annotation from known GO terms, proposed in PROTEA #1414,
+#: was accepted on 2026-12-07 and is a card from its version 0.2.22, and the stratum
+#: mixture, proposed in PROTEA #1424, was accepted on 2026-12-09 and is a card from its
+#: version 0.2.25.
 PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.
