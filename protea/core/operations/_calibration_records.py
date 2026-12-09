@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.calibration.artifacts import read_artifact, read_artifact_schema
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin, TrainingWindow
+from protea.core.declared_coverage import covered_settings, declaration, declaration_of_the_union
 from protea.core.method_seal import identity_digest
 from protea.core.method_write import (
     DeclaredTargets,
@@ -421,6 +422,29 @@ def input_record(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def coverage_record(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """The declared coverage of a set applied from ``rows``: what any of its inputs covers.
+
+    A set applied from one input carries that input's declaration on, and one combining
+    several covers every knowledge category one of them covers. Nothing when that is
+    all three, as for every input written before the declaration existed
+    (:mod:`protea.core.declared_coverage`).
+    """
+    return declaration_of_the_union(row.get("meta") for _, row in sorted(rows.items()))
+
+
+def guaranteed_coverage(completed: Mapping[str, Any], taus: Mapping[str, float]) -> dict[str, Any]:
+    """The declared coverage of a set the coverage guarantee completed.
+
+    The guarantee forces a term on every pair whose cell declares a threshold and leaves
+    the others as the completed set wrote them, so the delivered set covers what the
+    completed set covers and every setting a declared threshold names: all three, and
+    nothing declared, when the thresholds name every setting, as a stack's final arm's do.
+    """
+    covered = set(covered_settings(completed.get("meta"), owner=f"set {completed['id']}"))
+    return declaration(covered | {cell.split(":")[0] for cell in taus})
+
+
 def already_applied(
     session: Session,
     method: Method,
@@ -508,10 +532,12 @@ __all__ = [
     "already_applied",
     "calibration_store",
     "content_digest",
+    "coverage_record",
     "declared_thresholds",
     "document_labels",
     "fitted_method",
     "fitted_spec",
+    "guaranteed_coverage",
     "input_record",
     "method_code",
     "method_name_of_kind",

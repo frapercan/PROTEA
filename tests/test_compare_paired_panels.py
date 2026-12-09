@@ -2794,3 +2794,68 @@ class TestAFlatGridIsReadOnlyWhenTheThresholdIsReselected:
             "score above the top threshold, say so by re-running the evaluation on a grid "
             "that reaches it."
         )
+
+
+class TestAPanelOutsideADeclaredCoverage:
+    """A panel one side records outside its set's declared coverage is not compared.
+
+    Side A's set covers limited and partial knowledge only, so its result has no grid
+    for no knowledge and records the setting under
+    ``knowledge_categories_outside_the_declared_coverage``; side B has both grids.
+    """
+
+    _OUTSIDE = {
+        "knowledge_categories_outside_the_declared_coverage": {
+            "NK": {"knowledge_category": "no_knowledge", "targets": _GUARD_N}
+        }
+    }
+
+    def _write(self, tmp_path: Path) -> None:
+        spec = _reselection_arrays()
+        for side, settings in (("a", ("LK",)), ("b", ("NK", "LK"))):
+            tp, pred, n_gt = spec[side]
+            for setting in settings:
+                write_panel(
+                    tmp_path / side,
+                    setting,
+                    MFO,
+                    accessions=spec["accessions"],
+                    tp=tp,
+                    pred=pred,
+                    n_gt=n_gt,
+                    th_step=TH_STEP,
+                )
+
+    def test_it_is_listed_on_its_own_and_kept_out_of_the_verdict(self, tmp_path: Path) -> None:
+        self._write(tmp_path)
+        session = _session(a={"results": self._OUTSIDE})
+        result = _run(tmp_path, session, panels=["NK:MFO", "LK:MFO"], min_population=_GUARD_N)
+        assert result["outside_the_declared_coverage"] == ["NK:MFO"]
+        assert list(result["panels"]) == ["LK:MFO"]
+        assert result["absent"] == [] and result["refused"] == []
+        assert sum(result["verdict"].values()) == 1
+        (event,) = [e for e in result["_events"] if e[0].endswith(".outside_the_declared_coverage")]
+        assert event[2] == {
+            "panels": ["NK:MFO"],
+            "settings_outside_by_side": {"a": ["NK"], "b": []},
+        }
+
+    def test_the_compared_panel_reads_as_it_does_without_the_declaration(
+        self, tmp_path: Path
+    ) -> None:
+        self._write(tmp_path)
+        declared = _run(
+            tmp_path,
+            _session(a={"results": self._OUTSIDE}),
+            panels=["NK:MFO", "LK:MFO"],
+            min_population=_GUARD_N,
+        )
+        alone = _run(tmp_path, panels=["LK:MFO"], min_population=_GUARD_N)
+        assert declared["panels"] == alone["panels"]
+        assert declared["verdict"] == alone["verdict"]
+        assert "outside_the_declared_coverage" not in alone
+
+    def test_a_comparison_of_panels_all_outside_is_refused(self, tmp_path: Path) -> None:
+        self._write(tmp_path)
+        with pytest.raises(ThresholdGridUnavailableError, match="outside the declared coverage"):
+            _run(tmp_path, _session(b={"results": self._OUTSIDE}), panels=["NK:MFO"])

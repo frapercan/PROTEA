@@ -73,6 +73,10 @@ class _EvalInputs(NamedTuple):
     #: result can name it: a term universe reported without its rule leaves two
     #: runs scoring different quantities to be told apart by their counts.
     toi_rule: str = TOI_RULES[0]
+    #: The settings the prediction set declares outside its coverage, checked to hold
+    #: none of its rows (:mod:`._evaluate_prediction_set_coverage`): scored by no
+    #: evaluator and recorded in the result. Empty for a set that declares nothing.
+    outside_the_declared_coverage: tuple[str, ...] = ()
 
 
 class _PipelineCtx(NamedTuple):
@@ -306,4 +310,5 @@ def bundle_run_context(
         th_step=p.th_step,
         score_reading=p.score_reading,
         max_terms=p.max_terms,
+        outside_the_declared_coverage=inputs.outside_the_declared_coverage,
     )

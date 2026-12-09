@@ -71,6 +71,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, Operation, OperationResult, ProteaPayload
+from protea.core.declared_coverage import (
+    LABEL_OUTSIDE_THE_DECLARED_COVERAGE,
+    OUTSIDE_THE_DECLARED_COVERAGE,
+    settings_outside_the_declared_coverage,
+)
 from protea.core.operations._evaluate_prediction_set_helpers import eval_artifact_key
 from protea.core.operations._evaluate_prediction_set_per_protein import GRID_FILENAME
 from protea.core.utils import contract_payload
@@ -82,7 +87,8 @@ LEGACY_FILENAME = "per_protein.parquet"
 SETTINGS: tuple[str, ...] = ("NK", "LK", "PK")
 
 _RESULTS = (
-    "SELECT id::text AS id FROM evaluation_result ORDER BY created_at DESC LIMIT :limit"
+    "SELECT id::text AS id, results -> CAST(:outside AS text) AS outside "
+    "FROM evaluation_result ORDER BY created_at DESC LIMIT :limit"
 )
 
 
@@ -135,8 +141,11 @@ class AuditPerProteinArtifactsPayload(ProteaPayload, frozen=True):
         return list(dict.fromkeys(self.settings))
 
 
-def _result_ids(session: Session, limit: int) -> tuple[list[str], bool]:
+def _result_ids(session: Session, limit: int) -> tuple[dict[str, tuple[str, ...]], bool]:
     """The newest ``limit`` result ids, and whether there were more.
+
+    Each id with the settings its result records outside its set's declared coverage
+    (:mod:`protea.core.declared_coverage`), which have no file by declaration.
 
     One row over the cap is fetched and thrown away. Comparing the returned
     count against the cap cannot answer this on its own: the query carries the
@@ -144,11 +153,18 @@ def _result_ids(session: Session, limit: int) -> tuple[list[str], bool]:
     equality test over-reports a store holding exactly ``limit`` results while a
     strict test can never fire at all.
     """
-    rows = [row[0] for row in session.execute(text(_RESULTS), {"limit": limit + 1})]
-    return rows[:limit], len(rows) > limit
+    params = {"limit": limit + 1, "outside": OUTSIDE_THE_DECLARED_COVERAGE}
+    rows = list(session.execute(text(_RESULTS), params))
+    found = {
+        row[0]: settings_outside_the_declared_coverage({OUTSIDE_THE_DECLARED_COVERAGE: row[1]})
+        for row in rows[:limit]
+    }
+    return found, len(rows) > limit
 
 
-def _probe(store: Any, result_id: str, settings: list[str]) -> dict[str, str]:
+def _probe(
+    store: Any, result_id: str, settings: list[str], outside: tuple[str, ...] = ()
+) -> dict[str, str]:
     """One result's settings, each labelled by what it actually holds.
 
     Four states, and they are not three plus a remainder. ``grid`` means the
@@ -157,11 +173,16 @@ def _probe(store: Any, result_id: str, settings: list[str]) -> dict[str, str]:
     means the same, and is the state a producer left before then. ``legacy`` is
     the population this whole change exists for: the consumer raises on it by
     name. ``absent`` is a setting the evaluation never scored, which is normal
-    and must not be counted as a rejection.
+    and must not be counted as a rejection. A fifth, ``outside_the_declared_coverage``,
+    labels a setting the result records outside its set's declared coverage: never
+    scored by declaration, so not probed, not absent and not a rejection.
     """
     out: dict[str, str] = {}
     rid = uuid.UUID(result_id)
     for setting in settings:
+        if setting in outside:
+            out[setting] = LABEL_OUTSIDE_THE_DECLARED_COVERAGE
+            continue
         grid = store.exists(eval_artifact_key(rid, f"{setting}/{GRID_FILENAME}"))
         legacy = store.exists(eval_artifact_key(rid, f"{setting}/{LEGACY_FILENAME}"))
         if grid and legacy:
@@ -176,10 +197,11 @@ def _probe(store: Any, result_id: str, settings: list[str]) -> dict[str, str]:
 
 
 def _tally(per_result: list[dict[str, Any]]) -> dict[str, int]:
+    """Each state's count; a setting outside a declared coverage counted only when there is one."""
     counts = {"both": 0, "grid": 0, "legacy": 0, "absent": 0}
     for row in per_result:
         for state in row["settings"].values():
-            counts[state] += 1
+            counts[state] = counts.get(state, 0) + 1
     return counts
 
 
@@ -198,7 +220,7 @@ def _verdict(per_result: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
     readable: list[str] = []
     for row in per_result:
         states = set(row["settings"].values())
-        scored = states - {"absent"}
+        scored = states - {"absent", LABEL_OUTSIDE_THE_DECLARED_COVERAGE}
         if scored and scored <= {"grid", "both"}:
             readable.append(row["evaluation_result_id"])
         elif "legacy" in states:
@@ -308,7 +330,7 @@ def _refuse_a_store_pointing_nowhere(
     result and every setting. If the emptiness is real, the operator says so by
     probing a single result rather than the whole surface.
     """
-    total = sum(counts.values())
+    total = sum(n for state, n in counts.items() if state != LABEL_OUTSIDE_THE_DECLARED_COVERAGE)
     if n_results > 1 and total and counts.get("absent") == total:
         raise RuntimeError(
             f"every one of {total} probes across {n_results} results came back absent, with "
@@ -355,8 +377,8 @@ class AuditPerProteinArtifactsOperation(Operation):
             "info",
         )
         per_result = [
-            {"evaluation_result_id": rid, "settings": _probe(store, rid, settings)}
-            for rid in ids
+            {"evaluation_result_id": rid, "settings": _probe(store, rid, settings, outside)}
+            for rid, outside in ids.items()
         ]
         counts = _tally(per_result)
         _refuse_a_store_pointing_nowhere(counts, len(ids), config_root)

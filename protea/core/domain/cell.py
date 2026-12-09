@@ -26,6 +26,22 @@ from protea.core.domain.aspect import Aspect
 #: writes.
 SETTINGS: tuple[str, ...] = ("NK", "LK", "PK")
 
+#: Each setting's value of the semantic model's knowledge category (the concept
+#: ``knowledge_category``), in the order of :data:`SETTINGS`, which is the model's order
+#: of its values: how a stored record spells a knowledge category, as a prediction
+#: set's declared coverage does (:mod:`protea.core.declared_coverage`).
+#: ``tests/test_declared_coverage.py`` holds it equal to the vendored model's values.
+KNOWLEDGE_CATEGORY_OF_SETTING: dict[str, str] = {
+    "NK": "no_knowledge",
+    "LK": "limited_knowledge",
+    "PK": "partial_knowledge",
+}
+
+#: The setting each knowledge category value names: :data:`KNOWLEDGE_CATEGORY_OF_SETTING` read back.
+SETTING_OF_KNOWLEDGE_CATEGORY: dict[str, str] = {
+    category: setting for setting, category in KNOWLEDGE_CATEGORY_OF_SETTING.items()
+}
+
 #: cafaeval emits the long namespace, and every other table here speaks the aspect's
 #: three-letter code. Derived from the aspect enum rather than restated, so that the
 #: mapping has one copy.
@@ -52,4 +68,11 @@ def cell_key(setting: str, namespace: str) -> str:
     return key
 
 
-__all__ = ["CELLS", "NAMESPACE_TO_THREE_LETTER_CODE", "SETTINGS", "cell_key"]
+__all__ = [
+    "CELLS",
+    "KNOWLEDGE_CATEGORY_OF_SETTING",
+    "NAMESPACE_TO_THREE_LETTER_CODE",
+    "SETTINGS",
+    "SETTING_OF_KNOWLEDGE_CATEGORY",
+    "cell_key",
+]

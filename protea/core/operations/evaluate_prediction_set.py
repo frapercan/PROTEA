@@ -66,15 +66,17 @@ with the pointer; one that carries it empty asked for nothing and is accepted.
 
 .. code-block:: text
 
-   1. load EvaluationSet + PredictionSet + OntologySnapshot from DB
-   2. compute_evaluation_data(): same delta as generate_evaluation_set
+   1. load EvaluationSet + PredictionSet + OntologySnapshot from DB, and read the
+      set's declared coverage (refused when malformed)
+   2. compute_evaluation_data(): same delta as generate_evaluation_set; a setting the
+      set declares outside its coverage is checked to hold none of its rows
    3. download OBO file from snapshot.obo_url to a temp directory
    4. write ground-truth TSVs, the window's whole truth: gt_NK.tsv, gt_LK.tsv,
       gt_PK.tsv, pk_known_terms.tsv, and the window's terms of interest
    5. write predictions in CAFA format (protein, go_id and score, separated by tabs): the
       stored method_score of the delta proteins, as stored, at four decimals
    6. session.commit(): releases DB connection before cafaeval forks workers
-   7. for each setting in (NK, LK, PK):
+   7. for each setting in (NK, LK, PK) the set covers:
       a. NK pass: cafa_eval(obo, predictions/, gt_NK.tsv)
       b. LK pass: cafa_eval(obo, predictions/, gt_LK.tsv)
       c. PK pass: cafa_eval(obo, predictions/, gt_PK.tsv, exclude=pk_known_terms.tsv)
@@ -87,7 +89,8 @@ with the pointer; one that carries it empty asked for nothing and is accepted.
       those bytes), and the prediction file nowhere: its sha256 is recorded
       and a copy is rebuilt from the prediction set when one is asked for
    9. INSERT EvaluationResult row with results dict (NK → {BPO, MFO, CCO}),
-      beside the terms of interest and the population it was scored over
+      beside the terms of interest, the population it was scored over and the
+      settings outside the set's declared coverage
    10. return OperationResult(result={evaluation_result_id, results})
 
 .. rubric:: What a result stores
@@ -117,6 +120,21 @@ terms from its truth) and a single-threshold ``per_protein.parquet`` beside the
 grid; on the development store those copies were 49.45 GB of 51.07 GB.
 ``scripts/delete_rebuildable_evaluation_inputs.py`` deletes the ones it can
 prove rebuildable, read only unless ``--delete`` is given.
+
+.. rubric:: A set's declared coverage
+
+A set may declare the knowledge categories it writes rows for, in its ``meta`` under
+``covered_knowledge_categories`` (:mod:`protea.core.declared_coverage`): co-annotation
+writes no row for a target without knowledge, and declares limited and partial
+knowledge. A setting outside the declaration is scored nowhere, once the set is shown to
+hold no row on its targets (a (protein, aspect) of its truth, by the pivot's aspects; a
+row there fails the job and names the count): no evaluator runs for it, no file is
+written for it, and ``results.knowledge_categories_outside_the_declared_coverage``
+records, per setting, its knowledge category, its targets and where the declaration was
+read (the set and its meta key). A setting the set covers that scores nothing still
+fails the job. A set that declares nothing covers all three settings, and its result is
+what it always was, without the key. A declaration that is not a non-empty list of
+distinct knowledge categories is refused before anything is computed.
 
 .. rubric:: PK known-terms
 
@@ -148,9 +166,11 @@ from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import refuse_uncertifiable_encoding
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.declared_coverage import OUTSIDE_THE_DECLARED_COVERAGE
 from protea.core.evaluation import load_evaluation_data_for_set
 from protea.core.ia import PROPAGATE_RELATIONS, strongly_connected_components
 from protea.core.operations import _evaluate_prediction_set_artifacts as _artifacts
+from protea.core.operations import _evaluate_prediction_set_coverage as _coverage
 from protea.core.operations import _evaluate_prediction_set_data_helpers as _data
 from protea.core.operations import _evaluate_prediction_set_summary as _summary
 from protea.core.operations._band_guard import refuse_if_the_band_is_foreign
@@ -203,9 +223,15 @@ from protea.infrastructure.orm.models.embedding.prediction_set import Prediction
 from protea.infrastructure.settings import load_settings
 from protea.infrastructure.storage import ArtifactStore, get_artifact_store
 
-#: The keys of a result that are not settings: what was uploaded, and the terms
-#: and the population the settings were scored over.
-_NOT_SETTINGS: tuple[str, ...] = ("artifacts", "terms_of_interest", "population")
+#: The keys of a result that are not settings: what was uploaded, the terms and
+#: the population the settings were scored over, and the settings the set declares
+#: outside its coverage, which were not scored.
+_NOT_SETTINGS: tuple[str, ...] = (
+    "artifacts",
+    "terms_of_interest",
+    "population",
+    OUTSIDE_THE_DECLARED_COVERAGE,
+)
 
 #: The leakage role a result takes from its window's role when the request names
 #: none. A frame's fitting (``training``) and selection (``validation``) windows
@@ -354,6 +380,7 @@ class EvaluatePredictionSetOperation:
         session.add(eval_result)
         session.flush()
         frame_seal = seal_one(session, result_id, emit)
+        outside = inputs.outside_the_declared_coverage
         emit(
             "evaluate_prediction_set.done",
             None,
@@ -361,6 +388,7 @@ class EvaluatePredictionSetOperation:
                 "evaluation_result_id": str(result_id),
                 "frame_digest": frame_seal,
                 "settings_evaluated": [k for k in results if k not in _NOT_SETTINGS],
+                **({"settings_outside_the_declared_coverage": list(outside)} if outside else {}),
                 "artifacts_prefix": f"eval_artifacts/{result_id}/",
                 "artifacts_count": len((results.get("artifacts") or {}).get("keys") or []),
             },
@@ -396,6 +424,9 @@ class EvaluatePredictionSetOperation:
         # set of candidates without them is refused by name, with the step
         # that scores them, rather than failing deep in the writer.
         refuse_unless_scored(session, pred_set_id)
+        # Before anything is computed too: a coverage declaration the evaluator
+        # cannot read is refused by name (protea.core.declared_coverage).
+        outside = _coverage.settings_outside(pred_set)
 
         emit("evaluate_prediction_set.computing_delta", None, {}, "info")
         data, pivot_snapshot_id = load_evaluation_data_for_set(session, eval_set)
@@ -413,10 +444,12 @@ class EvaluatePredictionSetOperation:
             pivot_snapshot_id=pivot_snapshot_id,
             toi_go_ids=toi_go_ids,
             toi_rule=toi_rule,
+            outside_the_declared_coverage=outside,
         )
         _emit_evaluation_setup_events(emit, inputs)
         if data.delta_proteins == 0:
             raise ValueError("No delta proteins found; cannot evaluate")
+        _coverage.refuse_rows_outside(session, pred_set, data, pivot_snapshot_id, outside, emit)
         return inputs
 
     @staticmethod
@@ -486,6 +519,7 @@ class EvaluatePredictionSetOperation:
             # update job.status after execute().
             session.commit()
             results = evaluate_all_settings(ctx=run_data, emit=emit)
+            self._record_outside(results, ctx.inputs)
             stored = self._upload_artifacts(ctx.artifact_store, ctx.result_id, artifacts_root, emit)
             results["artifacts"] = artifacts_record(
                 stored.owned, stored.shared_inputs, stored.rebuilt_on_demand
@@ -499,6 +533,18 @@ class EvaluatePredictionSetOperation:
             # differ in these alone, and the record has to say which is which.
             results["reading"] = {"score_reading": p.score_reading, "th_step": p.th_step}
             return results
+
+    @staticmethod
+    def _record_outside(results: dict[str, Any], inputs: _EvalInputs) -> None:
+        """Record each setting the set declares outside its coverage; nothing when none is.
+
+        Under its own key, never as a setting: a reader that finds no metrics for a
+        setting reads this key before it reads a failure (protea.core.declared_coverage).
+        """
+        if inputs.outside_the_declared_coverage:
+            results[OUTSIDE_THE_DECLARED_COVERAGE] = _coverage.outside_record(
+                inputs.pred_set_id, inputs.data, inputs.outside_the_declared_coverage
+            )
 
     def _stage_evaluator_inputs(
         self,

@@ -75,6 +75,19 @@ def test_a_comparison_keeps_what_the_page_shows() -> None:
         assert shown[field] is None
 
 
+def test_the_panels_outside_a_declared_coverage_reach_the_page_only_when_there_are_some() -> None:
+    row = {
+        "job_id": "j1",
+        "evaluation_result_id": "a",
+        "baseline_evaluation_result_id": "b",
+        "finished_at": None,
+        "result": {**_result(0.012), "outside_the_declared_coverage": ["NK:BPO"]},
+    }
+    assert comparison_to_dict(row)["outside_the_declared_coverage"] == ["NK:BPO"]
+    plain = comparison_to_dict({**row, "result": _result(0.012)})
+    assert "outside_the_declared_coverage" not in plain
+
+
 #: What a simultaneous comparison read at each arm's declared threshold adds to its result.
 SIMULTANEOUS = {
     "interval_family": "simultaneous",

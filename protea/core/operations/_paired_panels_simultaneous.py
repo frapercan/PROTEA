@@ -219,7 +219,8 @@ def _family_record(
     Two facts about the family are derivable from the result and are not
     recorded beside it. The family is the panels the comparison resampled:
     every panel of ``panels`` that is not in ``absent`` or ``refused`` and is
-    not below the bootstrap floor (``reason`` ``population_below_bootstrap_floor``);
+    not below the bootstrap floor (``reason`` ``population_below_bootstrap_floor``;
+    a panel outside a side's declared coverage is not in ``panels`` at all), and
     each of them carries its bounds' ``monte_carlo_error``. The Bonferroni level
     is ``alpha / k``, with ``alpha = 1 - confidence`` and ``k`` the family's
     panels: the floor :func:`balanced_level` searches from, so

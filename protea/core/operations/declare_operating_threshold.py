@@ -34,6 +34,11 @@ names the field. A result whose grid is flat (the same masses at every
 threshold, as for an arm that scores every term 1) has no threshold to declare,
 and the grid loader refuses it (``_paired_panels_artifact._check_curve_varies``).
 
+A cell of a setting the results record outside their set's declared coverage
+(:mod:`protea.core.declared_coverage`) is declared no threshold, and the document lists it
+under ``outside_the_declared_coverage``, not under ``absent_cells``; results that leave
+out different cells are refused, since one arm declares one coverage.
+
 Declares a threshold per evaluator cell from one arm's raw evaluations on its fitting
 windows (role ``training``), and registers it as ``operating_threshold`` weights. A job
 on ``protea.evaluations``.
@@ -97,6 +102,10 @@ from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import frame_of
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
+from protea.core.declared_coverage import (
+    LABEL_OUTSIDE_THE_DECLARED_COVERAGE,
+    cells_outside_the_declared_coverage,
+)
 from protea.core.operating_point import CELLS, canonical_document, declared_block
 from protea.core.operating_point.grid import PooledThreshold, pooled_threshold
 from protea.core.operating_point.window_fields import arm_at_window, assert_one_arm
@@ -188,6 +197,27 @@ def _refuse_unpoolable(reads: list[ResultRead]) -> None:
                 f"results {reads[0].result_id} and {read.result_id} were evaluated with "
                 f"different {differ}; one threshold is declared on one grid"
             )
+    _refuse_two_coverages(reads)
+
+
+def _outside(read: ResultRead) -> tuple[str, ...]:
+    """The cells a result records outside its set's declared coverage."""
+    return cells_outside_the_declared_coverage(read.result.results)
+
+
+def _refuse_two_coverages(reads: list[ResultRead]) -> None:
+    """One arm declares one coverage: results that leave out different cells are refused.
+
+    A cell one window scores and another records outside its set's declared coverage
+    would be pooled over part of the windows and read as the arm's.
+    """
+    for read in reads[1:]:
+        if _outside(read) != _outside(reads[0]):
+            raise OperatingPointRefused(
+                f"result {reads[0].result_id} records the cells {list(_outside(reads[0]))} "
+                f"outside its set's declared coverage and result {read.result_id} records "
+                f"{list(_outside(read))}; one arm declares one coverage on every window"
+            )
 
 
 def _pooled(reads: list[ResultRead]) -> dict[str, PooledThreshold]:
@@ -239,9 +269,15 @@ def _document(p: DeclareOperatingThresholdPayload, reads: list[ResultRead], pool
                 }
                 for cell, found in pooled.items()
             },
-            "absent_cells": [cell for cell in CELLS if cell not in pooled],
+            "absent_cells": [
+                cell for cell in CELLS if cell not in pooled and cell not in _outside(reads[0])
+            ],
         }
     )
+    # Recorded only when there are some, so a document of an arm that declares no
+    # coverage is byte for byte what it always was, and hashes to the same weights.
+    if _outside(reads[0]):
+        document[LABEL_OUTSIDE_THE_DECLARED_COVERAGE] = list(_outside(reads[0]))
     return document
 
 

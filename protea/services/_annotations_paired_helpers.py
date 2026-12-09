@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from protea.core.declared_coverage import listed_outside
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
@@ -112,6 +113,9 @@ def comparison_to_dict(row: Any) -> dict[str, Any]:
         "finished_at": finished.isoformat() if finished is not None else None,
         "restrict_to_stratum": row.get("restrict_to_stratum"),
         **{field: result.get(field) for field in COMPARISON_FIELDS},
+        # The panels a side records outside its set's declared coverage, when there
+        # are some: never compared, and not absent (protea.core.declared_coverage).
+        **listed_outside(result),
         "panels": {
             key: {field: panel.get(field) for field in PANEL_FIELDS}
             for key, panel in panels.items()

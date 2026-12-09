@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from protea.api.deps import get_session_factory
 from protea.api.metrics import PRIMARY_METRIC, per_task_aggregate, primary_cell_score
 from protea.api.stages import stage_of
+from protea.core.declared_coverage import settings_outside_the_declared_coverage
 from protea.core.domain.aspect import ASPECT_THREE_LETTER_CODES as _ASPECTS
 from protea.infrastructure.orm.models.annotation.evaluation_result import EvaluationResult
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -61,8 +62,13 @@ def _avg_primary(results: dict[str, Any]) -> tuple[float | None, str]:
     ``(mean, metric)`` where ``metric`` is ``f_micro_w`` when every contributing
     cell carried a real IA-weighted score, else ``fmax`` so the home spotlight
     can flag a not-IA-weighted result honestly. ``(None, ...)`` for a blob with
-    no scored cells so a partial evaluation never pretends to be "the best".
+    no scored cells so a partial evaluation never pretends to be "the best", and
+    for a result whose set declares a setting outside its coverage
+    (:mod:`protea.core.declared_coverage`): a mean over the cells it covers is not
+    a mean over the nine, and it would rank beside ones that are.
     """
+    if settings_outside_the_declared_coverage(results):
+        return None, PRIMARY_METRIC
     values: list[float] = []
     all_weighted = True
     for cat in _CATEGORIES:

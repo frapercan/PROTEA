@@ -10,7 +10,9 @@ and written as a compact set named by the fitted method, recording the window
 (``evaluation_set_id``), its input (``input_identities``, ``input_sets``) and what
 was read and written (``written_counts``): the input's stored rows (``rows_read``),
 what the restoration before the map raised and added (``restoration_before_the_map``)
-and what the one after it moved (``restoration``). The leakage guard is the evaluator's:
+and what the one after it moved (``restoration``), and the knowledge categories its input
+declares it covers (``covered_knowledge_categories``, :mod:`protea.core.declared_coverage`),
+copied when the input declares them. The leakage guard is the evaluator's:
 it refuses to score the set where the fit or any input cannot be certified, following
 ``input_sets``.
 
@@ -35,7 +37,8 @@ window without one is refused) and its t0 side only, never its groundtruth, its 
 its t1 annotation set. Each input set is read for every target and every aspect, keyed by
 its calibration stratum as the fit keyed it, mapped by the full model's map, restored and
 written as a compact set named by the fitted method, with ``evaluation_set_id``,
-``input_identities``, ``input_sets`` and ``written_counts``. A channel, route or band
+``input_identities``, ``input_sets`` and ``written_counts``, and the input's declared
+coverage (``covered_knowledge_categories``) when it declares one. A channel, route or band
 value no row of the fitting windows held is refused; a stratum combination the fit never
 saw is mapped by the source's own map and counted. A set of another arm than the one the
 source was fitted on is refused (its sets at the fitting windows and the set given are
@@ -145,7 +148,11 @@ def apply_one(
         f"Source {label} of regime calibration {document['name']} applied to window {window}: "
         f"{table.num_rows:,} calibrated rows over {len(ctx.side.targets):,} declared targets."
     )
-    meta = {**records.input_record({label: row}), "written_counts": counts}
+    meta = {
+        **records.input_record({label: row}),
+        **records.coverage_record({label: row}),
+        "written_counts": counts,
+    }
     pset = records.write_applied(
         session, ctx.method, ctx.side, ctx.declared, applied_rows(table, description, meta), job_id
     )

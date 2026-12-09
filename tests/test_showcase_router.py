@@ -171,6 +171,16 @@ class TestAvgPrimary:
         assert mean == pytest.approx((0.6 + 0.5) / 2)
         assert metric == "fmax"
 
+    def test_a_result_leaving_a_setting_outside_its_declared_coverage_is_not_ranked(self):
+        # Its mean is over the cells its set covers, not over the nine, so it would rank
+        # beside results it cannot be compared with (protea.core.declared_coverage).
+        results = {
+            "LK": {"BPO": {"fmax": 0.5, "f_micro_w": 0.8}},
+            "PK": {"BPO": {"fmax": 0.5, "f_micro_w": 0.8}},
+            "knowledge_categories_outside_the_declared_coverage": {"NK": {"targets": 3}},
+        }
+        assert _avg_primary(results) == (None, "f_micro_w")
+
     def test_missing_cells_are_ignored(self):
         # Only 2 out of 9 cells populated — should average those two
         results = {

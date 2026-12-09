@@ -106,7 +106,11 @@ class EvaluationResult(Base):
     rule the window named, the number of terms and the sha256 of the file
     cafaeval read. Since 2026-11-21 it also holds ``population``: the rule
     (``all_targets``) and how many targets each category held. The frame seal
-    reads both rules.
+    reads both rules. A result whose prediction set declares the knowledge
+    categories it covers (:mod:`protea.core.declared_coverage`) holds no key for
+    a setting outside them, and records each such setting under
+    ``knowledge_categories_outside_the_declared_coverage``: its knowledge
+    category, its targets and the set and meta key that declared it.
     """
 
     __tablename__ = "evaluation_result"

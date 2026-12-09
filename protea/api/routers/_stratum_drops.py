@@ -30,6 +30,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
+from protea.core.declared_coverage import OUTSIDE_THE_DECLARED_COVERAGE
 
 #: The event the producer records a refused namespace with, under the evaluation's
 #: current name and its earlier one (:mod:`protea.core.earlier_names`): the events
@@ -57,6 +58,38 @@ DROPPED = text(
      LIMIT 1
 """
 )
+
+
+#: What a result records about one setting outside its set's declared coverage, or NULL.
+OUTSIDE = text(
+    "SELECT results -> CAST(:outside AS text) -> CAST(:setting AS text) AS outside "
+    "FROM evaluation_result WHERE id = :rid"
+)
+
+
+def refuse_a_setting_outside_the_declared_coverage(
+    session: Session, result_id: uuid.UUID, setting: str, namespace: str
+) -> None:
+    """Relay the evaluation's record that this setting is outside the set's declared coverage.
+
+    A 404 like a dropped namespace: the setting was scored nowhere by declaration
+    (:mod:`protea.core.declared_coverage`), so there is no cell and no file to open,
+    and saying so is not reporting a missing artefact.
+    """
+    outside = session.execute(
+        OUTSIDE, {"rid": result_id, "setting": setting, "outside": OUTSIDE_THE_DECLARED_COVERAGE}
+    ).scalar()
+    if outside is None:
+        return
+    category = outside.get("knowledge_category") if isinstance(outside, dict) else None
+    raise HTTPException(
+        status_code=404,
+        detail=(
+            f"{setting}/{namespace} has no per-protein rows for evaluation result "
+            f"{result_id}: its prediction set declares {category or setting} outside its "
+            "coverage, so the evaluation scored no cell of this setting and wrote no file for it"
+        ),
+    )
 
 
 def refuse_a_dropped_namespace(
@@ -126,11 +159,12 @@ def arm_for_an_openable_cell(
 ) -> Any:
     """The arm's identity, or the reason this cell cannot be opened at all.
 
-    Three refusals in the order they become knowable, which is also the order of
+    Four refusals in the order they become knowable, which is also the order of
     how much they cost to answer: no such result, then a result that names no
-    prediction set, then a namespace the producer refused to write. All three
-    are 404s and all three are absences with a cause, so they belong together
-    and in front of the cache rather than scattered through the handler.
+    prediction set, then a setting outside the set's declared coverage, then a
+    namespace the producer refused to write. All four are 404s and all four are
+    absences with a cause, so they belong together and in front of the cache
+    rather than scattered through the handler.
     """
     arm = session.execute(arm_sql, {"rid": result_id}).mappings().first()
     if arm is None:
@@ -143,5 +177,6 @@ def arm_for_an_openable_cell(
                 "so its proteins cannot be placed on the retrieval axes"
             ),
         )
+    refuse_a_setting_outside_the_declared_coverage(session, result_id, setting, namespace)
     refuse_a_dropped_namespace(session, result_id, setting, namespace)
     return arm

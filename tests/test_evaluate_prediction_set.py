@@ -1885,3 +1885,237 @@ class TestACyclicSnapshotIsRefusedByName:
         src = inspect.getsource(EvaluatePredictionSetOperation._stage_evaluator_inputs)
         assert "_refuse_a_cyclic_snapshot(" in src
         assert src.index("_refuse_a_cyclic_snapshot(") < src.index("resolve_obo(")
+
+
+# ---------------------------------------------------------------------------
+# A set's declared coverage (protea.core.declared_coverage)
+# ---------------------------------------------------------------------------
+
+_COVERAGE_MODULE = "protea.core.operations._evaluate_prediction_set_coverage"
+
+#: What co-annotation declares: no row for a target without knowledge.
+_LIMITED_AND_PARTIAL = {"covered_knowledge_categories": ["limited_knowledge", "partial_knowledge"]}
+
+#: The pivot's aspect of each term of the window below.
+_ASPECTS = {"GO:0000001": "F", "GO:0000002": "P", "GO:0000003": "C", "GO:0000004": "C"}
+
+
+class TestExecuteADeclaredCoverage:
+    """A setting outside a set's declared coverage is recorded, not scored and not failed.
+
+    The window has one target per setting: P1 gains GO:0000001 (molecular function)
+    with no knowledge, P2 GO:0000002 (biological process) with limited knowledge and
+    P3 GO:0000003 (cellular component) with partial knowledge.
+    """
+
+    def _run(self, meta, *, rows=(), empty=(), result_id=None):
+        """Execute on the window above; ``rows`` are the set's rows on the targets asked
+        for, and each setting in ``empty`` gets no metrics from the evaluator."""
+        from pathlib import Path
+        from unittest.mock import DEFAULT
+
+        from protea.core.operations import _evaluate_prediction_set_coverage as coverage
+
+        session = MagicMock()
+        pred_set = _make_pred_set()
+        pred_set.meta = meta
+        session.get.side_effect = _gets(
+            eval_set=_make_eval_set(), pred_set=pred_set, snapshot=_make_snapshot()
+        )
+        query = MagicMock()
+        session.query.return_value = query
+        query.join.return_value = query
+        query.filter.return_value = query
+        query.order_by.return_value = query
+        query.yield_per.return_value = []
+        run = SimpleNamespace(asked=None, settings=[], events=[])
+
+        def execute(statement, params=None):  # noqa: ANN001
+            if statement is coverage._ROWS_ON:
+                run.asked = params
+                return list(rows)
+            return DEFAULT
+
+        def evaluator(obo, pred_dir, gt_file, **kwargs):  # noqa: ANN001
+            setting = Path(gt_file).stem.split("_")[-1]
+            run.settings.append(setting)
+            return MagicMock(), ({} if setting in empty else _dfs_best_fixture())
+
+        def emit(event, message=None, fields=None, level="info"):  # noqa: ANN001
+            run.events.append((event, fields, level))
+
+        session.execute.side_effect = execute
+        data = _make_eval_data(
+            nk={"P1": {"GO:0000001"}},
+            lk={"P2": {"GO:0000002"}},
+            pk={"P3": {"GO:0000003"}},
+            pk_known={"P3": {"GO:0000004"}},
+        )
+        with (
+            patch(
+                "protea.core.operations.evaluate_prediction_set.load_evaluation_data_for_set",
+                return_value=(data, SNAP_ID),
+            ) as computed,
+            patch(
+                f"{_COVERAGE_MODULE}._load_pivot_term_universe",
+                return_value=(set(_ASPECTS), dict(_ASPECTS)),
+            ),
+            patch("protea.core.operations._evaluate_prediction_set_artifacts.download_obo"),
+            patch("cafaeval.evaluation.cafa_eval", side_effect=evaluator),
+            patch(
+                "protea.core.operations.evaluate_prediction_set.uuid.uuid4",
+                return_value=result_id or uuid.uuid4(),
+            ),
+        ):
+            run.computed = computed
+            run.out = EvaluatePredictionSetOperation().execute(
+                session,
+                {"evaluation_set_id": EVAL_SET_ID, "prediction_set_id": PRED_SET_ID},
+                emit=emit,
+            )
+        return run
+
+    def test_a_setting_declared_outside_and_empty_is_recorded_and_not_scored(self) -> None:
+        run = self._run(_LIMITED_AND_PARTIAL)
+        results = run.out.result["results"]
+        # No evaluator call, no metrics and no file for the setting left out.
+        assert run.settings == ["LK", "PK"]
+        assert "NK" not in results and {"LK", "PK"} <= results.keys()
+        keys = results["artifacts"]["keys"]
+        assert any("/LK/" in key for key in keys) and not any("/NK/" in key for key in keys)
+        assert results["knowledge_categories_outside_the_declared_coverage"] == {
+            "NK": {
+                "knowledge_category": "no_knowledge",
+                "targets": 1,
+                "declared_by": {
+                    "prediction_set_id": PRED_SET_ID,
+                    "meta_key": "covered_knowledge_categories",
+                    "covered_knowledge_categories": ["limited_knowledge", "partial_knowledge"],
+                },
+            }
+        }
+        # The set was asked for its rows on the targets left out, and holds none.
+        assert run.asked == {"s": uuid.UUID(PRED_SET_ID), "proteins": ["P1"]}
+        events = {event: (fields, level) for event, fields, level in run.events}
+        fields, level = events["evaluate_prediction_set.outside_the_declared_coverage"]
+        assert level == "info" and set(
+            fields["knowledge_categories_outside_the_declared_coverage"]
+        ) == {"NK"}
+        done, _ = events["evaluate_prediction_set.done"]
+        assert done["settings_outside_the_declared_coverage"] == ["NK"]
+        assert "NK" not in done["settings_evaluated"]
+
+    def test_a_row_on_a_target_left_out_refuses_the_job_naming_the_count(self) -> None:
+        from protea.core.operations._evaluate_prediction_set_coverage import (
+            RowsOutsideTheDeclaredCoverage,
+        )
+
+        with pytest.raises(
+            RowsOutsideTheDeclaredCoverage, match="rows on 1 of their 1 targets"
+        ) as refused:
+            self._run(_LIMITED_AND_PARTIAL, rows=[("P1", "GO:0000001")])
+        assert "P1 in F" in str(refused.value)
+        assert "['NK']" in str(refused.value)
+
+    def test_a_row_in_an_aspect_the_target_gains_nothing_in_is_on_no_target(self) -> None:
+        """A target is a (protein, aspect): P1 gains in molecular function only, and a row
+        of it in biological process, or on a term the pivot does not hold, is scored by no
+        setting."""
+        run = self._run(_LIMITED_AND_PARTIAL, rows=[("P1", "GO:0000002"), ("P1", "GO:9999999")])
+        assert run.settings == ["LK", "PK"]
+        assert "knowledge_categories_outside_the_declared_coverage" in run.out.result["results"]
+
+    def test_a_setting_that_scores_nothing_without_a_declaration_still_fails(self) -> None:
+        from protea.core.operations._evaluate_prediction_set_driver import SettingEvaluationError
+
+        with pytest.raises(SettingEvaluationError, match=r"settings produced no metrics: NK\."):
+            self._run({"written_counts": {}}, empty=("NK",))
+
+    def test_a_covered_setting_that_scores_nothing_still_fails(self) -> None:
+        from protea.core.operations._evaluate_prediction_set_driver import SettingEvaluationError
+
+        with pytest.raises(SettingEvaluationError) as failed:
+            self._run(_LIMITED_AND_PARTIAL, empty=("LK",))
+        assert "LK" in str(failed.value) and "NK" not in str(failed.value)
+
+    @pytest.mark.parametrize(
+        "declared",
+        [[], "limited_knowledge", ["LK"], ["limited_knowledge", "limited_knowledge"]],
+    )
+    def test_a_malformed_declaration_is_refused_before_anything_is_computed(self, declared) -> None:
+        from protea.core.declared_coverage import MalformedCoverageDeclaration
+
+        with patch(
+            "protea.core.operations.evaluate_prediction_set.load_evaluation_data_for_set"
+        ) as computed:
+            session = MagicMock()
+            pred_set = _make_pred_set()
+            pred_set.meta = {"covered_knowledge_categories": declared}
+            session.get.side_effect = _gets(
+                eval_set=_make_eval_set(), pred_set=pred_set, snapshot=_make_snapshot()
+            )
+            with pytest.raises(MalformedCoverageDeclaration, match=PRED_SET_ID):
+                EvaluatePredictionSetOperation().execute(
+                    session,
+                    {"evaluation_set_id": EVAL_SET_ID, "prediction_set_id": PRED_SET_ID},
+                    emit=lambda *a, **k: None,
+                )
+        computed.assert_not_called()
+
+    def test_a_set_covering_every_category_is_scored_byte_for_byte_as_before(self) -> None:
+        """No key, or every category named: the same three calls and the same bytes."""
+        import json
+
+        result_id = uuid.uuid4()
+        every = {
+            "covered_knowledge_categories": [
+                "no_knowledge",
+                "limited_knowledge",
+                "partial_knowledge",
+            ]
+        }
+        silent = self._run({"written_counts": {}}, result_id=result_id)
+        unread = self._run(None, result_id=result_id)
+        declared = self._run(every, result_id=result_id)
+        for run in (silent, unread, declared):
+            assert run.settings == ["NK", "LK", "PK"] and run.asked is None
+            done = {event: fields for event, fields, _ in run.events}[
+                "evaluate_prediction_set.done"
+            ]
+            assert "settings_outside_the_declared_coverage" not in done
+            assert (
+                "knowledge_categories_outside_the_declared_coverage"
+                not in run.out.result["results"]
+            )
+        dumped = [
+            json.dumps(run.out.result, sort_keys=True, default=str)
+            for run in (silent, unread, declared)
+        ]
+        assert dumped[0] == dumped[1] == dumped[2]
+
+
+class TestTheDriverSkipsASettingOutsideTheCoverage:
+    def _evaluate(self, outside, per_setting):
+        from protea.core.operations import _evaluate_prediction_set_driver as driver
+
+        ctx = MagicMock()
+        ctx.outside_the_declared_coverage = outside
+        ran: list[str] = []
+
+        def run(**kw):
+            ran.append(kw["setting"])
+            return per_setting[kw["setting"]]
+
+        with patch.object(driver, "_run_evaluator_for_setting", side_effect=run):
+            out = driver.evaluate_all_settings(ctx=ctx, emit=lambda *a, **k: None)
+        return out, ran
+
+    def test_a_setting_left_out_is_not_run_and_has_no_key(self) -> None:
+        out, ran = self._evaluate(("NK",), {"NK": {}, "LK": {"bpo": {}}, "PK": {"cco": {}}})
+        assert ran == ["LK", "PK"] and set(out) == {"LK", "PK"}
+
+    def test_a_setting_inside_that_scores_nothing_still_raises(self) -> None:
+        from protea.core.operations._evaluate_prediction_set_driver import SettingEvaluationError
+
+        with pytest.raises(SettingEvaluationError, match="no metrics: PK"):
+            self._evaluate(("NK",), {"NK": {}, "LK": {"bpo": {}}, "PK": {}})

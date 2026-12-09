@@ -7,8 +7,10 @@ its declared target set and its t0 side only. Every (target, term) any sub-sourc
 proposes is combined by the fit's rule (with the comparators' e-values and identities read
 from the homology source's evidence, for the comparators that read them), recalibrated
 by the cell's map, restored under the window's ancestry and written as one compact set
-named by the fitted method, recording every input. The coverage guarantee is applied
-afterwards, to this set, as the recipe's last step.
+named by the fitted method, recording every input. The set covers every knowledge
+category one of its inputs covers (``covered_knowledge_categories``,
+:mod:`protea.core.declared_coverage`, left out when that is all three). The coverage
+guarantee is applied afterwards, to this set, as the recipe's last step.
 
 Applies ``calibrated_maximum`` weights to a window. A job on ``protea.training``, of the
 embedding-reranker family. Its inputs are the sub-sources' calibrated sets on the window,
@@ -160,7 +162,8 @@ class ApplyCalibratedMaximumOperation:
             f"Identity gate {ctx.registered.document['name']} ({entry['rule']}) applied to window "
             f"{window}: {table.num_rows:,} rows from {len(rows)} calibrated sub-source(s)."
         )
-        meta = {**records.input_record(rows), "written_counts": counts}
+        meta = {**records.input_record(rows), **records.coverage_record(rows)}
+        meta["written_counts"] = counts
         pset = records.write_applied(
             session,
             ctx.method,

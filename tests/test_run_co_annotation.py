@@ -257,6 +257,9 @@ def test_the_counts_alone_on_the_small_cut(
     assert pset.method.short_name == "co-annotation-noisy-or-shrinkage-0-reviewed-experimental-211"
     assert pset.limit_per_entry == 3 and pset.query_set_id is None
     assert pset.meta["query_population"] == population_of(["T1", "T2", "T3"])
+    # A target without knowledge reads no known term, so the set declares it covers the
+    # two other knowledge categories (protea.core.declared_coverage).
+    assert pset.meta["covered_knowledge_categories"] == ["limited_knowledge", "partial_knowledge"]
     categories = {
         "P": {"NK": 2, "PK": 1},
         "F": {"LK": 1, "NK": 2},

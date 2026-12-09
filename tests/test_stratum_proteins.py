@@ -628,3 +628,48 @@ class TestTheRowShapeIsAContract:
         frame = _frame([_row("P1", f=0.0), _row("P2", f=0.5)])
         placed = _join(frame, "biological_process", {"P1": _hood()}, _TWO, "NK")
         assert _scored_zero(placed.rows) == 1
+
+
+class _OneScalar:
+    """A session that answers the one scalar the coverage relay reads."""
+
+    def __init__(self, value: dict | None) -> None:
+        self._value = value
+        self.params: dict | None = None
+
+    def execute(self, _stmt, params):  # noqa: ANN001, ANN202
+        self.params = params
+        value = self._value
+
+        class _Result:
+            def scalar(self):  # noqa: ANN202
+                return value
+
+        return _Result()
+
+
+def test_a_setting_outside_the_declared_coverage_is_relayed_not_reported_missing():
+    """The evaluation recorded the setting outside its set's coverage: a 404 that says so."""
+    import uuid as _uuid
+
+    from fastapi import HTTPException
+
+    from protea.api.routers._stratum_drops import refuse_a_setting_outside_the_declared_coverage
+
+    rid = _uuid.uuid4()
+    session = _OneScalar({"knowledge_category": "no_knowledge", "targets": 12})
+    with pytest.raises(HTTPException) as caught:
+        refuse_a_setting_outside_the_declared_coverage(session, rid, "NK", "biological_process")
+    assert caught.value.status_code == 404
+    assert "NK/biological_process" in caught.value.detail
+    assert "declares no_knowledge outside its coverage" in caught.value.detail
+    assert session.params == {
+        "rid": rid,
+        "setting": "NK",
+        "outside": "knowledge_categories_outside_the_declared_coverage",
+    }
+    covered = _OneScalar(None)
+    assert (
+        refuse_a_setting_outside_the_declared_coverage(covered, rid, "LK", "biological_process")
+        is None
+    )

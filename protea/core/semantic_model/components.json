@@ -2668,10 +2668,10 @@
   }
  },
  "model": {
-  "commit": "00ae279ae42def5596c43fa8e21a8c2b33256b83",
+  "commit": "a25fde4539bece9d15d232aa2a0966f11441c1b8",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.28",
-  "version": "0.2.28"
+  "tag": "v0.2.29",
+  "version": "0.2.29"
  },
  "outside_the_model": {
   "operations": [

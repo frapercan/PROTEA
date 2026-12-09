@@ -40,7 +40,9 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
 from protea.core.calibration.calibration_stratum import NO_ROUTE, SOURCE_KINDS
+from protea.core.declared_coverage import COVERED_KNOWLEDGE_CATEGORIES
 from protea.core.ladder_declaration import LadderDeclaration
+from protea.core.method_seal import method_identity
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import _operating_point_reads as reads
@@ -275,3 +277,13 @@ def test_a_co_annotation_source_is_calibrated_as_a_source_without_a_donor(
     assert written["rows"] > 0
     calibrated = _scores(pg, written["prediction_set_id"])
     assert calibrated.keys() == set(TARGETS)
+    # The source declares the knowledge categories it writes rows for, the calibrated set
+    # carries the declaration on, and the method seal reads both stored rows.
+    for set_id in (sets[selection], written["prediction_set_id"]):
+        row = pg.execute(text("SELECT * FROM prediction_set WHERE id = :p"), {"p": set_id})
+        stored = dict(row.mappings().one())
+        assert stored["meta"][COVERED_KNOWLEDGE_CATEGORIES] == [
+            "limited_knowledge",
+            "partial_knowledge",
+        ]
+        method_identity(stored)

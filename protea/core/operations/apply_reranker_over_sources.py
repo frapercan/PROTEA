@@ -13,7 +13,9 @@ table, a table of its own graph counted on a corpus dated at or before its start
 evidence regime and cohort the fitting windows' tables were. The full model scores the
 candidates, each cell's full isotonic map reads a score as a probability, and the scores
 are restored under the window's ancestry and written as one compact set named by the fitted
-method, recording its inputs, the table and each column's coverage on the window.
+method, recording its inputs, the table and each column's coverage on the window, and
+covering every knowledge category one of its inputs covers (``covered_knowledge_categories``,
+:mod:`protea.core.declared_coverage`, left out when that is all three).
 
 Applies ``reranker_over_sources`` weights to a window. A job on ``protea.training``, of the
 embedding-reranker family. Its inputs are the stack's calibrated sets on the window, each
@@ -313,6 +315,7 @@ class ApplyRerankerOverSourcesOperation:
         )
         meta = {
             **records.input_record(rows),
+            **records.coverage_record(rows),
             "information_accretion_set": accretion,
             "written_counts": counts,
         }
