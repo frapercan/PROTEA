@@ -91,7 +91,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import PositiveInt, field_validator, model_validator
-from sqlalchemy import select, true
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from protea.core._own_graph_frame_data import load_end_ontology
@@ -127,7 +127,9 @@ from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutP
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
+from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
+from protea.infrastructure.orm.models.sequence.sequence import Sequence as SequenceRow
 
 #: Where a training set lives in the store: its cut and its manifest's sha256.
 PREFIX = "head-training"
@@ -136,8 +138,8 @@ PREFIX = "head-training"
 LABEL_PART_MEMBERS = 25_000
 #: The evidence rule's population without a declared set, in words.
 EVERY_ANNOTATED_MEMBER_TEXT = (
-    "every member of the photo with a sequence at the cut that holds a label in some evidence "
-    "group (the author's decision E1 of 2026-12-10)"
+    "every member of the photo whose sequence at the cut has the configuration's stored vector "
+    "and that holds a label in some evidence group (the author's decision E1 of 2026-12-10)"
 )
 
 
@@ -194,6 +196,8 @@ class Sources:
     members: dict[str, str]
     config: EmbeddingConfig
     bank: EmbeddingBank
+    #: Without a set: the photo's members with a sequence but no stored vector, left out.
+    without_a_vector: int = 0
 
 
 def full_photo(session: Session, photo_id: str) -> CutPhoto:
@@ -204,15 +208,35 @@ def full_photo(session: Session, photo_id: str) -> CutPhoto:
     return photo
 
 
-def every_member(session: Session, photo: CutPhoto) -> dict[str, str]:
-    """Every member of the photo with a sequence at the cut, by its sequence md5: the
-    evidence rule's candidates, of which those labelled in some group are trained on."""
-    rows = session.execute(
-        select(CutPhotoMember.accession, CutPhotoMember.sequence_md5).where(
-            CutPhotoMember.photo_id == photo.id, CutPhotoMember.sequence_md5.is_not(None)
+def every_member(
+    session: Session, photo: CutPhoto, config: EmbeddingConfig
+) -> tuple[dict[str, str], int]:
+    """Every member of the photo whose sequence at the cut has the configuration's stored
+    vector (the bank the platform loaded, which the cluster reads), by its sequence md5: the
+    evidence rule's candidates, of which those labelled in some group are trained on; and how
+    many members with a sequence have no vector, left out (a head reads no protein it has no
+    vector of)."""
+    vector = (
+        select(SequenceRow.id)
+        .join(SequenceEmbedding, SequenceEmbedding.sequence_id == SequenceRow.id)
+        .where(
+            SequenceRow.sequence_hash == CutPhotoMember.sequence_md5,
+            SequenceEmbedding.embedding_config_id == config.id,
+            SequenceEmbedding.chunk_index_s == 0,
         )
+        .exists()
+    )
+    with_sequence = (
+        CutPhotoMember.photo_id == photo.id,
+        CutPhotoMember.sequence_md5.is_not(None),
+    )
+    rows = session.execute(
+        select(CutPhotoMember.accession, CutPhotoMember.sequence_md5).where(*with_sequence, vector)
     ).all()
-    return {str(a): str(m) for a, m in rows}
+    without = session.execute(
+        select(func.count()).select_from(CutPhotoMember).where(*with_sequence, ~vector)
+    ).scalar_one()
+    return {str(a): str(m) for a, m in rows}, int(without)
 
 
 def members_of(
@@ -303,19 +327,20 @@ def resolve(session: Session, p: ExportHeadTrainingSetPayload) -> Sources:
             "(archive_ontology_snapshot): the training set names the graph its labels are "
             "closed under by its archive"
         )
-    if p.members_query_set_id is None:
-        members_set, members = None, every_member(session, photo)
-    else:
-        members_set, members = members_of(
-            session,
-            p.members_query_set_id,
-            photo,
-            truth_only=p.label_rule == definitions.LABEL_RULE,
-        )
     config = session.get(EmbeddingConfig, uuid.UUID(p.embedding_config_id))
     if config is None:
         raise HeadTrainingRefused(f"no embedding configuration {p.embedding_config_id}")
     bank = covering_bank(session, config, photo, p.embedding_bank_id)
+    without_a_vector = 0
+    if p.members_query_set_id is None:
+        members, without_a_vector = every_member(session, photo, config)
+        return Sources(photo, snapshot, None, members, config, bank, without_a_vector)
+    members_set, members = members_of(
+        session,
+        p.members_query_set_id,
+        photo,
+        truth_only=p.label_rule == definitions.LABEL_RULE,
+    )
     return Sources(photo, snapshot, members_set, members, config, bank)
 
 
@@ -571,6 +596,7 @@ def write_by_evidence(
         drawn={
             "rule": EVERY_ANNOTATED_MEMBER_TEXT if src.members_set is None else None,
             "candidates": len(src.members),
+            "without_a_vector": src.without_a_vector,
             "labelled_in_no_group": int(record["labelled_in_no_group"]),
             "outside_fold_assignment": assignment.outside(kept),
         },

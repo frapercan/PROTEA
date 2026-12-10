@@ -317,6 +317,8 @@ def test_the_evidence_export_trains_on_every_annotated_member_one_block_per_grou
     drawn = manifest["members"]["drawn"]
     assert manifest["members"]["query_set_id"] is None
     assert drawn["candidates"] - drawn["labelled_in_no_group"] == by_evidence.members
+    # A member whose sequence has no stored vector is left out: no head reads it.
+    assert drawn["without_a_vector"] >= 1 and WITHOUT_A_VECTOR not in by_evidence.accessions
     assert set(MEMBERS) <= set(by_evidence.accessions)
     assert set(by_evidence.accessions) > set(MEMBERS)
     fold_of = dict(zip(by_evidence.accessions, by_evidence.folds.tolist(), strict=True))
