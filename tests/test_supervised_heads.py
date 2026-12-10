@@ -73,6 +73,7 @@ from protea.core.heads.fit import (
     HeadFitRefused,
     LogisticProblem,
     PerceptronProblem,
+    compressed_rows,
     fit_logistic,
     fit_logistic_head,
     fit_perceptron_head,
@@ -417,9 +418,9 @@ def _held_to_the_shared_folds(record: dict, count: int = world.COUNT) -> None:
 def _other_labels(data: HeadData, fold: int) -> HeadData:
     """``data`` with every labelled pair of ``fold``'s members flipped, their masks kept."""
     rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
-    positives = data.positives.clone()
+    positives = data.dense_positives().clone()
     positives[rows] = positives[rows] ^ data.mask(rows)
-    return HeadData(**{**data.__dict__, "positives": positives})
+    return data.with_positives(positives)
 
 
 def _every_label_changed(data: HeadData, fold: int) -> HeadData:
@@ -430,9 +431,9 @@ def _every_label_changed(data: HeadData, fold: int) -> HeadData:
     labelled = data.labelled.clone()
     labelled[rows] = ~labelled[rows]
     changed = HeadData(**{**data.__dict__, "labelled": labelled})
-    positives = data.positives.clone()
+    positives = changed.dense_positives().clone()
     positives[rows] = ~positives[rows] & changed.mask(rows)
-    return HeadData(**{**changed.__dict__, "positives": positives})
+    return changed.with_positives(positives)
 
 
 def _fitted(kind: str, data: HeadData) -> HeadFit:
@@ -569,7 +570,7 @@ def _mean_by_hand(
     module.eval()
     with torch.no_grad():
         logits = module(data.vectors[index].to(dtype)).to(torch.float64).numpy()
-    labels = data.positives[index].numpy().astype(np.float64)
+    labels = data.positives_of(index).numpy().astype(np.float64)
     mask = data.mask(index).numpy()
     loss = np.logaddexp(0.0, logits) - labels * logits
     return float(np.mean([loss[mask[:, j], j].mean() for j in columns if mask[:, j].any()]))
@@ -612,12 +613,12 @@ def test_an_inner_curve_averages_over_the_terms_its_training_folds_hold(
     # One member of the inner fold, labelled in both aspects, gains the terms no member
     # holds: no curve moves. It then loses a term the training folds hold: the curve moves.
     member = next(int(i) for i in inner if bool(data.labelled[i, :2].all()))
-    gained = data.positives.clone()
+    gained = data.dense_positives().clone()
     gained[member, unheld] = True
-    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) == curve
-    held = int(np.flatnonzero(data.positives[member].numpy() & columns.numpy())[0])
+    assert _curve(kind, data.with_positives(gained), fold) == curve
+    held = int(np.flatnonzero(gained[member].numpy() & columns.numpy())[0])
     gained[member, held] = False
-    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) != curve
+    assert _curve(kind, data.with_positives(gained), fold) != curve
 
 
 def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: Path) -> None:
@@ -639,13 +640,10 @@ def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: 
         scores = torch.sigmoid(fitted(vectors))[:, unheld]
     assert torch.allclose(scores, torch.full_like(scores, 1e-6), rtol=1e-9, atol=0.0)
     keep = torch.nonzero(columns).squeeze(1)
-    without = HeadData(
-        **{
-            **data.__dict__,
-            "positives": data.positives[:, keep],
-            "term_aspect": data.term_aspect[keep],
-        }
+    narrowed = HeadData(
+        **{**data.__dict__, "term_count": int(keep.numel()), "term_aspect": data.term_aspect[keep]}
     )
+    without = narrowed.with_positives(data.dense_positives()[:, keep])
     alone = fit_logistic(without, rows, d.PENALTY_GRID[0])
     assert torch.equal(fitted.linear.weight[keep], alone.module.linear.weight)
     assert torch.equal(fitted.linear.bias[keep], alone.module.linear.bias)
@@ -1017,3 +1015,30 @@ def test_a_heads_code_names_a_population_and_a_label_rule_that_are_not_the_canon
     assert sampled == "multilayer-perceptron-sample-20000-1234abcd"
     with pytest.raises(ValueError, match="has no method code"):
         d.method_code("per_term_logistic", d.CANONICAL_POPULATION, "a-rule-of-no-code")
+
+
+def test_the_sparse_positives_read_as_the_dense_matrix_they_replace() -> None:
+    # Any batch, in any order, with members of no positive, reads the matrix a dense scatter
+    # of the same pairs gives: every loss sees the same labels as before.
+    generator = np.random.default_rng(7)
+    members, terms = 40, 25
+    held = generator.random((members, terms)) < 0.2
+    held[[3, 17, 39]] = False
+    rows, columns = np.nonzero(held)
+    shuffled = generator.permutation(rows.size)
+    starts, ordered = compressed_rows(rows[shuffled], columns[shuffled], members)
+    data = HeadData(
+        vectors=torch.zeros((members, 2)),
+        positive_starts=torch.from_numpy(starts),
+        positive_columns=torch.from_numpy(ordered),
+        term_count=terms,
+        labelled=torch.ones((members, len(d.ASPECTS)), dtype=torch.bool),
+        term_aspect=torch.zeros(terms, dtype=torch.int64),
+        folds=np.zeros(members, dtype=np.int64),
+        device=torch.device("cpu"),
+    )
+    dense = torch.from_numpy(held)
+    for batch in (np.arange(members), generator.permutation(members)[:13], np.array([17, 3])):
+        index = torch.from_numpy(batch)
+        assert torch.equal(data.positives_of(index), dense[index])
+    assert torch.equal(data.with_positives(~dense).dense_positives(), ~dense)
