@@ -39,6 +39,7 @@ protea/core/heads/__init__.py
 protea/core/heads/definitions.py
 protea/core/heads/files.py
 protea/core/heads/fit.py
+protea/core/heads/head_data.py
 protea/core/heads/networks.py
 protea/core/heads/train.py
 protea/core/homology/__init__.py
