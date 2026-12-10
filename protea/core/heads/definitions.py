@@ -267,10 +267,14 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
 
 
-def population_name(members: int, experimental_members: int) -> str:
+def population_name(members: int, experimental_members: int, members_sha256: str) -> str:
     """The name of a head's training population: the canonical one when its members are every
-    experimental member of the photo (the training set holds only those), else a sample of n."""
-    return CANONICAL_POPULATION if members == experimental_members else f"sample-{members}"
+    experimental member of the photo (the training set holds only those), else a sample named
+    by its size and the first eight hex digits of its members' set, so two samples of one size
+    are two populations."""
+    if members == experimental_members:
+        return CANONICAL_POPULATION
+    return f"sample-{members}-{members_sha256[:8]}"
 
 
 def method_code(kind: str, population: str, label_rule: str) -> str:

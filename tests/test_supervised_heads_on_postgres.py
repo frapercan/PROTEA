@@ -662,15 +662,21 @@ def test_a_head_fitted_on_a_sample_is_a_method_of_its_own_beside_the_canonical_o
     assert canonical["method"] == f"{d.METHOD_CODE[kind]}-211"
 
     size = len(MEMBERS) - 2
-    exported = _export(pg, world, _sample_members(pg, world, size))
+    members_id = _sample_members(pg, world, size)
+    exported = _export(pg, world, members_id)
     training = _fetched(world, exported, tmp_path / "sample-training")
     sampled = _fit(world, training, tmp_path / "sample-heads" / kind, kind)
     applied = _apply(pg, world, _load(pg, sampled)["model_weights_id"])
-    assert applied["method"] == f"{d.METHOD_CODE[kind]}-sample-{size}-211"
+    members = pg.get(QuerySet, uuid.UUID(members_id))
+    name = f"sample-{size}-{members.content_sha256[:8]}"
+    assert applied["method"] == f"{d.METHOD_CODE[kind]}-{name}-211"
     assert applied["prediction_set_id"] != canonical["prediction_set_id"]
     pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
     method = pg.get(Method, pset.method_id)
-    assert method.recipe["training_population"] == {"name": f"sample-{size}", "members": size}
+    assert method.recipe["training_population"] == {"name": name, "members": size}
+    # The canonical head's recipe names no population: its identity is the one it had.
+    first = pg.get(PredictionSet, uuid.UUID(canonical["prediction_set_id"]))
+    assert "training_population" not in pg.get(Method, first.method_id).recipe
 
 
 # The image -------------------------------------------------------------------------------

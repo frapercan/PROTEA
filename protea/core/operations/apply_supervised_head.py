@@ -114,7 +114,7 @@ from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutP
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method, method_short_name
-from protea.infrastructure.orm.models.query.query_set import QuerySetEntry
+from protea.infrastructure.orm.models.query.query_set import QuerySet
 
 #: The pin of the head's weights: the role its weights kind spells.
 HEAD_ROLE = definitions.HEAD_PIN_ROLE
@@ -169,20 +169,17 @@ def refuse_another_space(row: ModelWeights, p: ApplySupervisedHeadPayload) -> No
 
 
 def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
-    """The head's training population: its members' count and its name.
+    """The head's training population: its name and its members' count.
 
-    The training set holds only truth members of the photo with a sequence (its export
-    refuses any other), so a members' set as large as all of them is every experimental
-    member, the canonical population; any other is a sample of its size.
+    The count is the head's sealed record's (``meta['members']['count']``, checked against
+    the training set at the load). The training set holds only truth members of the photo
+    with a sequence (its export refuses any other), so a count equal to all of them is every
+    experimental member, the canonical population; any other is a sample, named by its size
+    and its members' set's content sha256.
     """
     meta = row.meta or {}
-    members_set = uuid.UUID(str(meta["training_set"]["members_query_set_id"]))
+    members = int(meta["members"]["count"])
     photo_id = uuid.UUID(str(meta["cut_photo_id"]))
-    members = session.execute(
-        select(func.count(func.distinct(QuerySetEntry.accession))).where(
-            QuerySetEntry.query_set_id == members_set
-        )
-    ).scalar_one()
     experimental = session.execute(
         select(func.count(func.distinct(CutPhotoMember.accession))).where(
             CutPhotoMember.photo_id == photo_id,
@@ -190,8 +187,16 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
             CutPhotoMember.sequence_md5.is_not(None),
         )
     ).scalar_one()
-    name = definitions.population_name(int(members), int(experimental))
-    return {"name": name, "members": int(members)}
+    members_set = session.get(
+        QuerySet, uuid.UUID(str(meta["training_set"]["members_query_set_id"]))
+    )
+    if members_set is None:
+        raise SupervisedHeadRefused(
+            f"the head {row.name} names a members' set that no longer exists, so its training "
+            "population cannot be named"
+        )
+    name = definitions.population_name(members, int(experimental), str(members_set.content_sha256))
+    return {"name": name, "members": members}
 
 
 def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodSpec:
@@ -215,13 +220,16 @@ def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodS
         "head": kind,
         "ladder_position": definitions.LADDER_POSITIONS[kind],
         "label_rule": label_rule,
-        "training_population": population,
         "embedding_config_id": str(embedding["embedding_config_id"]),
         "embedding_transform": embedding.get("embedding_transform"),
         "cross_fitting": CROSS_FITTING,
         "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
         "first element of the evaluator's grid; no top-N cap",
     }
+    if population["name"] != definitions.CANONICAL_POPULATION:
+        # Only a population other than the canonical one joins the recipe, so a canonical
+        # head keeps the identity it had before populations were named.
+        recipe["training_population"] = population
     return MethodSpec(
         family=Family.EMBEDDING_RERANKER,
         code=code,
