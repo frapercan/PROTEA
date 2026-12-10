@@ -629,13 +629,48 @@ def test_a_second_head_of_one_kind_at_a_cut_is_refused_the_ladders_method_name(
     # Another head of the same kind, applied first at the cut, holds the method's name.
     _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
     weights = _load(pg, head)["model_weights_id"]
-    spec = apply.method_spec(pg.get(ModelWeights, uuid.UUID(weights)), world.photo)
+    spec = apply.method_spec(pg, pg.get(ModelWeights, uuid.UUID(weights)), world.photo)
     other = Pin(apply.HEAD_ROLE, "1" * 64, (f"model_weights:{uuid.uuid4()}",))
     kept = tuple(pin for pin in spec.pins if pin.role != apply.HEAD_ROLE)
     method_write.ensure_method(pg, replace(spec, pins=(other, *kept)))
     pg.commit()
     with pytest.raises(SupervisedHeadRefused, match="is already another head's"):
         _apply(pg, world, weights)
+
+
+def _sample_members(pg: Session, world: HeadWorld, size: int) -> str:
+    """A hash-ordered sample of the photo's experimental members, declared as a training set."""
+    payload = {
+        "cut_photo_id": str(world.photo.id),
+        "any_of": ["truth"],
+        "sample": {"size": size, "seed": "a-sample"},
+        "output_name": f"head-members-experimental-sample-{size}-211",
+        "_job_id": str(make_job(pg, "declare_photo_member_set")),
+    }
+    result = DeclarePhotoMemberSetOperation().execute(pg, payload, emit=_quiet)
+    pg.commit()
+    return str(result.result["query_set_id"])
+
+
+@pytest.mark.integration
+def test_a_head_fitted_on_a_sample_is_a_method_of_its_own_beside_the_canonical_one(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    kind = "multilayer_perceptron"
+    _, head = _fitted(pg, world, tmp_path, kind)
+    canonical = _apply(pg, world, _load(pg, head)["model_weights_id"])
+    assert canonical["method"] == f"{d.METHOD_CODE[kind]}-211"
+
+    size = len(MEMBERS) - 2
+    exported = _export(pg, world, _sample_members(pg, world, size))
+    training = _fetched(world, exported, tmp_path / "sample-training")
+    sampled = _fit(world, training, tmp_path / "sample-heads" / kind, kind)
+    applied = _apply(pg, world, _load(pg, sampled)["model_weights_id"])
+    assert applied["method"] == f"{d.METHOD_CODE[kind]}-sample-{size}-211"
+    assert applied["prediction_set_id"] != canonical["prediction_set_id"]
+    pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    method = pg.get(Method, pset.method_id)
+    assert method.recipe["training_population"] == {"name": f"sample-{size}", "members": size}
 
 
 # The image -------------------------------------------------------------------------------

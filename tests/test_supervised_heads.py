@@ -1004,3 +1004,14 @@ def test_the_bank_vectors_come_back_in_member_order(tmp_path: Path) -> None:
     expected = np.stack([data.vectors[m] for m in training_set.md5s])
     np.testing.assert_array_equal(vectors, expected)
     assert vectors.dtype == np.float16
+
+
+def test_a_heads_code_names_a_population_and_a_label_rule_that_are_not_the_canonical_ones() -> None:
+    assert d.population_name(120, 120) == d.CANONICAL_POPULATION
+    assert d.population_name(20_000, 118_957) == "sample-20000"
+    canonical = d.method_code("per_term_logistic", d.CANONICAL_POPULATION, d.LABEL_RULE)
+    assert canonical == d.METHOD_CODE["per_term_logistic"]
+    sampled = d.method_code("multilayer_perceptron", "sample-20000", d.LABEL_RULE)
+    assert sampled == "multilayer-perceptron-sample-20000"
+    with pytest.raises(ValueError, match="has no method code"):
+        d.method_code("per_term_logistic", d.CANONICAL_POPULATION, "a-rule-of-no-code")

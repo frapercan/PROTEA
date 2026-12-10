@@ -61,6 +61,10 @@ METHOD_CODE: dict[str, str] = {
     "per_term_logistic": "per-term-logistic",
     "multilayer_perceptron": "multilayer-perceptron",
 }
+#: The training population a head's plain method code stands for: every truth member of the
+#: cut's photo with a sequence. A head fitted on another population carries that population's
+#: name in its code (:func:`method_code`), so two heads of one kind at one cut are two methods.
+CANONICAL_POPULATION = "every-experimental-member"
 #: The weights kind a fitted head is registered under: its six models in one file.
 WEIGHTS_KIND = "supervised_head"
 #: The role of the pin a head's applied set names its weights by (``apply_supervised_head``).
@@ -128,6 +132,9 @@ ROOTS: frozenset[str] = frozenset(ROOT_OF.values())
 
 #: The label rule every head of this revision is fitted on, as a payload names it.
 LABEL_RULE = "own_graph_cut_state"
+#: Each label rule's part of a head's method code. The rule every head of the ladder is fitted
+#: on adds none; a rule without an entry has no method code, so a head fitted on it is refused.
+LABEL_RULE_CODE: dict[str, str] = {LABEL_RULE: ""}
 #: The label rule in words: what the training set records.
 LABEL_RULE_TEXT = (
     "per protein and aspect, the experimental terms of the cut's own annotation set, named "
@@ -260,7 +267,30 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
 
 
+def population_name(members: int, experimental_members: int) -> str:
+    """The name of a head's training population: the canonical one when its members are every
+    experimental member of the photo (the training set holds only those), else a sample of n."""
+    return CANONICAL_POPULATION if members == experimental_members else f"sample-{members}"
+
+
+def method_code(kind: str, population: str, label_rule: str) -> str:
+    """A head's method code: its kind's, then its population's name and its label rule's part
+    where they are not the canonical ones."""
+    if label_rule not in LABEL_RULE_CODE:
+        raise ValueError(f"the label rule {label_rule!r} has no method code")
+    parts = [METHOD_CODE[kind]]
+    if population != CANONICAL_POPULATION:
+        parts.append(population)
+    if LABEL_RULE_CODE[label_rule]:
+        parts.append(LABEL_RULE_CODE[label_rule])
+    return "-".join(parts)
+
+
 __all__ = [
+    "population_name",
+    "method_code",
+    "LABEL_RULE_CODE",
+    "CANONICAL_POPULATION",
     "ASPECTS",
     "BATCH_SIZE",
     "CHANGE_TOLERANCE",
