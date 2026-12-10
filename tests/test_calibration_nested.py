@@ -90,6 +90,50 @@ def test_a_choice_of_rounds_is_rescaled_to_the_rows_it_trains_on() -> None:
     assert labels.sum() == 0 and seen
 
 
+def test_every_candidate_of_an_outer_fold_is_handed_the_same_rows() -> None:
+    """An outer fold's inner rows are found once: every candidate gets the same two
+    read-only arrays, so a problem can recognise them by identity (the trees read a
+    candidate's inner loss off a curve, and a curve holds a candidate per round)."""
+    rng = np.random.default_rng(3)
+    folds = rng.permutation(np.repeat(np.arange(5), 12))
+    labels = (rng.random(folds.size) < 0.5).astype(float)
+    mean = _mean_problem(labels)
+    fitted: list[np.ndarray] = []
+    scored: list[np.ndarray] = []
+
+    def fit(rows: np.ndarray, shrink: float) -> float:
+        fitted.append(rows)
+        return mean.fit(rows, shrink)
+
+    def loss(model: float, rows: np.ndarray) -> float:
+        scored.append(rows)
+        return mean.loss(model, rows)
+
+    grid = [0.9, 0.7, 0.5, 0.3, 0.0]
+    nested_grid_selection(folds, grid, GridProblem(fit=fit, loss=loss), count=5)
+    layout = FoldLayout(5)
+    for outer in layout.all:
+        train = np.flatnonzero(in_folds(folds, layout.inner_training(outer)))
+        held = np.flatnonzero(in_folds(folds, (layout.inner(outer),)))
+        trains = [rows for rows in fitted if np.array_equal(rows, train)]
+        helds = [rows for rows in scored if np.array_equal(rows, held)]
+        assert len(trains) == len(helds) == len(grid)
+        assert len({id(rows) for rows in trains}) == 1
+        assert len({id(rows) for rows in helds}) == 1
+        assert not trains[0].flags.writeable and not helds[0].flags.writeable
+
+
+def test_each_outer_fold_is_reported_once_its_model_is_trained() -> None:
+    folds = np.repeat(np.arange(5), 20)
+    labels = (np.random.default_rng(4).random(folds.size) < 0.3).astype(float)
+    reported: list[object] = []
+    nested = nested_grid_selection(
+        folds, [0.5, 0.0], _mean_problem(labels), count=5, on_fold=reported.append
+    )
+    assert len(reported) == len(nested.fold_fits) == 5
+    assert all(seen is fit for seen, fit in zip(reported, nested.fold_fits, strict=True))
+
+
 def test_a_cross_validated_choice_reads_only_the_other_folds() -> None:
     folds = np.repeat(np.arange(5), 3)
     asked: list[tuple[int, ...]] = []

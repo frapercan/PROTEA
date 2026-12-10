@@ -220,8 +220,9 @@ def _rows(folds: np.ndarray, which: Sequence[int]) -> np.ndarray:
 
 @dataclass
 class _GridSelection[Model, Choice]:
-    """One grid selection's folds, grid and problem, and the losses of the candidates its
-    ``widen`` rule added, each read once on an outer fold's inner fold."""
+    """One grid selection's folds, grid and problem, the losses of the candidates its
+    ``widen`` rule added, each read once on an outer fold's inner fold, and each outer
+    fold's inner rows, found once."""
 
     folds: np.ndarray
     layout: FoldLayout
@@ -229,11 +230,24 @@ class _GridSelection[Model, Choice]:
     problem: GridProblem[Model, Choice]
     widen: Callable[[tuple[Choice, ...], np.ndarray], Sequence[Choice]] | None
     added: dict[tuple[int, Choice], float] = field(default_factory=dict)
+    parts: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
 
     def inner_parts(self, outer: int) -> tuple[np.ndarray, np.ndarray]:
-        """The rows ``outer``'s inner models train on, and the rows of its inner fold."""
-        inner = (self.layout.inner(outer),)
-        return _rows(self.folds, self.layout.inner_training(outer)), _rows(self.folds, inner)
+        """The rows ``outer``'s inner models train on, and the rows of its inner fold.
+
+        Found once per outer fold and handed to every candidate as the same two read-only
+        arrays, so a problem may recognise them by identity (the trees read a candidate's
+        inner loss off a curve) and a grid of thousands of candidates, every round of a
+        curve, does not scan the folds once per candidate.
+        """
+        if outer not in self.parts:
+            inner = (self.layout.inner(outer),)
+            train = _rows(self.folds, self.layout.inner_training(outer))
+            held = _rows(self.folds, inner)
+            train.flags.writeable = False
+            held.flags.writeable = False
+            self.parts[outer] = (train, held)
+        return self.parts[outer]
 
     def inner_loss(self, outer: int, choice: Choice) -> float:
         """``choice`` trained on ``outer``'s inner training rows, read on its inner fold."""
@@ -301,6 +315,7 @@ def nested_grid_selection[Model, Choice](
     *,
     count: int,
     widen: Callable[[tuple[Choice, ...], np.ndarray], Sequence[Choice]] | None = None,
+    on_fold: Callable[[FoldFit[Model]], None] | None = None,
 ) -> NestedFit[Model]:
     """Choose among ``candidates`` nested in the folds; fold models and the full model.
 
@@ -309,7 +324,9 @@ def nested_grid_selection[Model, Choice](
     whole grid and what it adds, in their declared order, from its own curve over the
     grid (the inner curve of ``f`` for ``S_f``, the pooled curve for ``S*``). An added
     candidate is read as the grid's are, on that choice's inner folds; candidates are
-    then hashable.
+    then hashable. ``on_fold``, when given, is called with each outer fold's fit as soon
+    as its fold model is trained, in the folds' order, so a long selection can report
+    where it is; it changes nothing the selection computes.
     """
     if not candidates:
         raise ValueError("a grid selection needs at least one candidate")
@@ -326,6 +343,8 @@ def nested_grid_selection[Model, Choice](
         inner_sizes.append(int(state.inner_parts(outer)[0].size))
         own = state.ranged(curve)
         fits.append(state.fold_fit(outer, own, state.over(curve, own, (outer,)), inner_sizes[-1]))
+        if on_fold is not None:
+            on_fold(fits[-1])
     full_candidates = state.ranged(np.sum(curves, axis=0))
     pooled = state.over(np.sum(curves, axis=0), full_candidates, layout.all)
     every = _rows(state.folds, layout.all)

@@ -65,9 +65,11 @@ from protea.core.reranker_sources.encoding import CATEGORY_VALUES, category_reco
 from protea.core.reranker_sources.trainer import (
     GRID,
     OBJECTIVES,
+    SEARCH,
     ParquetFeatureSequence,
     TreeFit,
     TreeRows,
+    fit_steps,
     fit_trees,
 )
 from protea.core.utils import contract_payload
@@ -340,11 +342,25 @@ def fitted_trees(
     count = int(manifest["fold_assignment"]["count"])
     paths = export_files(store, p.dataset, manifest, root)
     rows, keys = tree_rows(paths)
-    fitted = fit_trees(rows, p.objective, count)
+    steps = fit_steps(SEARCH.grid, count)
+
+    def progress(name: str, fields: dict[str, Any]) -> None:
+        emit(
+            f"fit_reranker_over_sources.{name}",
+            None,
+            {**fields, "_progress_current": fields["step"], "_progress_total": steps},
+            "info",
+        )
+
+    fitted = fit_trees(rows, p.objective, count, progress=progress)
     emit(
         "fit_reranker_over_sources.fitted",
         None,
-        {"full": fitted.describe(fitted.nested.full_choice)},
+        {
+            "full": fitted.describe(fitted.nested.full_choice),
+            "_progress_current": steps,
+            "_progress_total": steps,
+        },
         "info",
     )
     cells = keys["cell"].to_numpy(zero_copy_only=False)

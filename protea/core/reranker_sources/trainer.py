@@ -45,7 +45,7 @@ Pure: numpy, pyarrow and LightGBM.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -55,6 +55,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from protea.core.calibration.nested import (
+    FoldFit,
     FoldLayout,
     GridProblem,
     NestedFit,
@@ -444,10 +445,20 @@ class TreeProblem:
                 break
         return np.asarray(curves, dtype=np.float64)
 
-    def grow(self, patience: int, maximum: int) -> list[Candidate]:
-        """Every grid point's inner curves, and the candidates they hold, in the declared order."""
+    def grow(
+        self,
+        patience: int,
+        maximum: int,
+        on_curve: Callable[[int, np.ndarray], None] | None = None,
+    ) -> list[Candidate]:
+        """Every grid point's inner curves, and the candidates they hold, in the declared order.
+
+        ``on_curve``, when given, is called with each grid point's position and curves as
+        soon as they are grown."""
         for point, at in enumerate(self.grid):
             self.curves[point] = self.inner_curves(at, patience, maximum)
+            if on_curve is not None:
+                on_curve(point, self.curves[point])
         return [
             Candidate(point, rounds)
             for point in range(len(self.grid))
@@ -551,15 +562,68 @@ def _trained(nested: NestedFit[lgb.Booster | _InnerModel]) -> NestedFit[lgb.Boos
     return cast("NestedFit[lgb.Booster]", nested)
 
 
+@dataclass(frozen=True)
+class TreeSearch:
+    """What a fit searches: the grid, and when a grid point's curves stop, after
+    ``patience`` rounds without a new least value or at ``maximum`` rounds."""
+
+    grid: tuple[GridPoint, ...] = GRID
+    patience: int = PATIENCE
+    maximum: int = MAXIMUM_ROUNDS
+
+
+#: The search every fit of the platform makes (the module docstring).
+SEARCH = TreeSearch()
+
+#: What a fit reports as it goes: a step's name and its fields (:func:`fit_trees`).
+Progress = Callable[[str, dict[str, Any]], None]
+
+
+def fit_steps(grid: Sequence[GridPoint], count: int) -> int:
+    """The steps a fit reports: a curve per grid point, a model per outer fold, and the
+    full model with every row scored out of fold."""
+    return len(grid) + count + 1
+
+
+class _Report:
+    """A fit's steps, counted and handed to its ``progress`` (:func:`fit_trees`)."""
+
+    def __init__(self, grid: tuple[GridPoint, ...], count: int, progress: Progress | None):
+        self.grid, self.progress = grid, progress
+        self.steps, self.done = fit_steps(grid, count), 0
+
+    def _step(self, name: str, fields: dict[str, Any]) -> None:
+        self.done += 1
+        if self.progress is not None:
+            self.progress(name, {**fields, "step": self.done, "steps": self.steps})
+
+    def curve(self, point: int, curves: np.ndarray) -> None:
+        """A grid point's curves have grown."""
+        self._step(
+            "curve", {"point": point, **self.grid[point].document(), "rounds": curves.shape[1]}
+        )
+
+    def fold(self, fit: FoldFit[lgb.Booster | _InnerModel]) -> None:
+        """An outer fold's model is trained."""
+        choice = cast("Candidate", fit.choice)
+        fields = {"fold": fit.fold, **self.grid[choice.point].document(), "rounds": choice.rounds}
+        self._step("fold", {**fields, "training_rows": fit.training_rows})
+
+
 def fit_trees(
     rows: TreeRows,
     objective: str,
     count: int,
-    grid: Sequence[GridPoint] = GRID,
-    patience: int = PATIENCE,
-    maximum: int = MAXIMUM_ROUNDS,
+    search: TreeSearch = SEARCH,
+    progress: Progress | None = None,
 ) -> TreeFit:
-    """The nested fit of ``objective`` over ``grid`` on the shared folds (the module docstring).
+    """The nested fit of ``objective`` by ``search`` on the shared folds (the module docstring).
+
+    ``progress``, when given, is called as each step ends: ``curve`` once per grid point
+    (its position, leaves and minimum leaf, and the rounds its curves grew), then ``fold``
+    once per outer fold (the fold, its choice and the rows its model trained on). Each call
+    carries ``step`` and ``steps`` (:func:`fit_steps`); the last step, the full model and
+    the out-of-fold scores, is the fit's return. It changes nothing the fit computes.
 
     Refused for an unknown objective, and when a fold holds no fitting row: its inner
     curves would be read on nothing, and its fold model would score no protein.
@@ -573,14 +637,17 @@ def fit_trees(
             f"folds {empty} hold no fitting row: nested selection reads every fold, as an "
             "inner fold and as an outer one"
         )
+    grid = tuple(search.grid)
+    report = _Report(grid, count, progress)
     problem = TreeProblem(rows, rows.binned(objective), objective, grid, layout)
-    candidates = problem.grow(patience, maximum)
+    candidates = problem.grow(search.patience, search.maximum, report.curve)
     nested = _trained(
         nested_grid_selection(
             folds,
             candidates,
             GridProblem(fit=problem.fit, loss=problem.loss, rescale=problem.rescale),
             count=count,
+            on_fold=report.fold,
         )
     )
     out = np.full(rows.size, np.nan, dtype=np.float64)
@@ -588,7 +655,7 @@ def fit_trees(
     for fit in nested.fold_fits:
         mine = np.flatnonzero(every == fit.fold)
         out[mine] = predict_in_batches(fit.model, rows.features, mine)
-    return TreeFit(objective, nested, tuple(grid), problem.curves, out)
+    return TreeFit(objective, nested, grid, problem.curves, out)
 
 
 __all__ = [
@@ -600,12 +667,16 @@ __all__ = [
     "OBJECTIVES",
     "OBJECTIVE_PARAMETERS",
     "PATIENCE",
+    "SEARCH",
     "GridPoint",
     "HeldGroups",
     "ParquetFeatureSequence",
+    "Progress",
     "TreeFit",
     "TreeProblem",
     "TreeRows",
+    "TreeSearch",
+    "fit_steps",
     "fit_trees",
     "held_groups",
     "one_minus_ndcg",

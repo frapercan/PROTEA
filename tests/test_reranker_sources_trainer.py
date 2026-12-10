@@ -24,6 +24,8 @@ from protea.core.reranker_sources.trainer import (
     GridPoint,
     ParquetFeatureSequence,
     TreeRows,
+    TreeSearch,
+    fit_steps,
     fit_trees,
     held_groups,
     one_minus_ndcg,
@@ -66,7 +68,7 @@ def _rows(columns: dict[str, np.ndarray], features: object = None) -> TreeRows:
 
 
 def _fit(rows: TreeRows, objective: str):
-    return fit_trees(rows, objective, 5, grid=SMALL_GRID, patience=5, maximum=40)
+    return fit_trees(rows, objective, 5, TreeSearch(SMALL_GRID, 5, 40))
 
 
 class TestTheDeclaredTrainer:
@@ -94,7 +96,7 @@ class TestTheDeclaredTrainer:
         with pytest.raises(ValueError, match="unknown objective"):
             parameters("multiclass")
         with pytest.raises(ValueError, match="unknown objective"):
-            fit_trees(_rows(_columns()), "regression", 5, grid=SMALL_GRID)
+            fit_trees(_rows(_columns()), "regression", 5, TreeSearch(SMALL_GRID))
 
 
 class TestTheInnerLossesAreLightGBMsOwn:
@@ -165,6 +167,40 @@ class TestTheNestedFit:
         assert len(record["inner_curves"]["0"]) == 5  # one curve per outer fold
         assert set(record["feature_importance"]) == set(NAMES)
 
+    def test_the_fit_reports_each_curve_and_each_fold_and_moves_nothing(
+        self, objective: str
+    ) -> None:
+        rows = _rows(_columns())
+        reported: list[tuple[str, dict]] = []
+        fitted = fit_trees(
+            rows,
+            objective,
+            5,
+            TreeSearch(SMALL_GRID, 5, 40),
+            progress=lambda name, fields: reported.append((name, fields)),
+        )
+        steps = fit_steps(SMALL_GRID, 5)
+        assert steps == len(SMALL_GRID) + 5 + 1
+        assert [name for name, _ in reported] == ["curve"] * len(SMALL_GRID) + ["fold"] * 5
+        assert [fields["step"] for _, fields in reported] == list(range(1, steps))
+        assert all(fields["steps"] == steps for _, fields in reported)
+        for point, (_, fields) in enumerate(reported[: len(SMALL_GRID)]):
+            assert fields["point"] == point
+            assert fields["rounds"] == fitted.curves[point].shape[1]
+            assert {k: fields[k] for k in ("leaves", "minimum_leaf")} == (
+                SMALL_GRID[point].document()
+            )
+        folds = zip(fitted.nested.fold_fits, reported[len(SMALL_GRID) :], strict=True)
+        for fit, (_, fields) in folds:
+            assert fields["fold"] == fit.fold
+            assert fields["training_rows"] == fit.training_rows
+            assert {k: fields[k] for k in ("leaves", "minimum_leaf", "rounds")} == (
+                fitted.describe(fit.choice)
+            )
+        silent = _fit(rows, objective)
+        assert np.array_equal(fitted.out_of_fold, silent.out_of_fold)
+        assert fitted.full.model_to_string() == silent.full.model_to_string()
+
     def test_a_refit_gives_the_same_scores_and_model(self, objective: str) -> None:
         first, second = _fit(_rows(_columns()), objective), _fit(_rows(_columns()), objective)
         assert np.array_equal(first.out_of_fold, second.out_of_fold)
@@ -226,7 +262,7 @@ class TestRowsThatCannotBeFittedAreRefused:
         columns = _columns()
         columns["fitting"] = columns["fitting"] & (columns["folds"] != 2)
         with pytest.raises(ValueError, match=r"folds \[2\] hold no fitting row"):
-            fit_trees(_rows(columns), "binary", 5, grid=SMALL_GRID)
+            fit_trees(_rows(columns), "binary", 5, TreeSearch(SMALL_GRID))
 
     def test_a_group_split_in_two_runs(self) -> None:
         columns = _columns()
