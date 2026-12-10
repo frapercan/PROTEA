@@ -46,7 +46,9 @@ copy.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 #: The two heads, in the ladder's order (10a, then 10b).
@@ -290,14 +292,46 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
 
 
-def population_name(members: int, experimental_members: int, members_sha256: str) -> str:
+#: The fields of a members' set's declaration (``declare_photo_member_set``) that say which
+#: members it chooses, whatever the cut: its flag rule and its sample.
+DECLARATION_FIELDS: tuple[str, ...] = ("any_of", "all_of", "none_of", "sample")
+
+
+def declaration_digest(declaration: Mapping[str, Any]) -> str:
+    """The sha256 of a declaration's rule (:data:`DECLARATION_FIELDS`, as canonical JSON, each
+    flag list sorted): the same at every cut, while the members it chooses differ."""
+    rule = {
+        "any_of": sorted(declaration.get("any_of") or []),
+        "all_of": sorted(declaration.get("all_of") or []),
+        "none_of": sorted(declaration.get("none_of") or []),
+        "sample": declaration.get("sample"),
+    }
+    text = json.dumps(rule, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def population_name(
+    members: int,
+    experimental_members: int,
+    declaration: Mapping[str, Any],
+    *,
+    canonical_possible: bool = True,
+) -> str:
     """The name of a head's training population: the canonical one when its members are every
-    experimental member of the photo (the training set holds only those), else a sample named
-    by its size and the first eight hex digits of its members' set, so two samples of one size
-    are two populations."""
-    if members == experimental_members:
+    experimental member of the photo (the experimental export holds only those;
+    ``canonical_possible`` is false under any other rule), else the rule that declared it, the
+    same at every cut: ``sample-<size>-<8 hex>`` for a sample, ``members-<8 hex>`` otherwise,
+    the hex the first eight of :func:`declaration_digest`.
+
+    A head is one arm across the windows of a recipe, each opening at its own cut, so its
+    name reads the rule, never the members it chose at one cut (which differ at every cut)."""
+    if canonical_possible and members == experimental_members:
         return CANONICAL_POPULATION
-    return f"sample-{members}-{members_sha256[:8]}"
+    digest = declaration_digest(declaration)[:8]
+    sample = declaration.get("sample")
+    if sample:
+        return f"sample-{int(sample['size'])}-{digest}"
+    return f"members-{digest}"
 
 
 def method_code(kind: str, population: str, label_rule: str, group: str | None = None) -> str:
@@ -322,6 +356,8 @@ def method_code(kind: str, population: str, label_rule: str, group: str | None =
 
 __all__ = [
     "population_name",
+    "declaration_digest",
+    "DECLARATION_FIELDS",
     "method_code",
     "LABEL_RULE_CODE",
     "CANONICAL_POPULATION_OF",

@@ -1005,14 +1005,24 @@ def test_the_bank_vectors_come_back_in_member_order(tmp_path: Path) -> None:
 
 
 def test_a_heads_code_names_a_population_and_a_label_rule_that_are_not_the_canonical_ones() -> None:
-    assert d.population_name(120, 120, "a" * 64) == d.CANONICAL_POPULATION
-    one = d.population_name(20_000, 118_957, "1234abcd" + "0" * 56)
-    other = d.population_name(20_000, 118_957, "9876fedc" + "0" * 56)
-    assert one == "sample-20000-1234abcd" and other != one
+    rule = {"any_of": ["truth"], "sample": {"size": 20_000, "seed": "ladder-toy-heads-1"}}
+    assert d.population_name(120, 120, rule) == d.CANONICAL_POPULATION
+    one = d.population_name(20_000, 118_957, rule)
+    digest = d.declaration_digest(rule)[:8]
+    assert one == f"sample-20000-{digest}"
+    # One rule names one population at every cut, whatever members it chose there; another
+    # seed or another flag rule is another population.
+    assert d.population_name(20_000, 142_502, {**rule, "output_name": "at-211"}) == one
+    assert d.population_name(20_000, 118_957, {**rule, "any_of": ["truth", "superset"]}) != one
+    other = {**rule, "sample": {"size": 20_000, "seed": "another"}}
+    assert d.population_name(20_000, 118_957, other) != one
+    assert d.population_name(500, 120, {"any_of": ["truth", "superset"]}).startswith("members-")
+    # Under the evidence rule no declared set is the canonical population.
+    assert d.population_name(120, 120, rule, canonical_possible=False) == f"sample-20000-{digest}"
     canonical = d.method_code("per_term_logistic", d.CANONICAL_POPULATION, d.LABEL_RULE)
     assert canonical == d.METHOD_CODE["per_term_logistic"]
     sampled = d.method_code("multilayer_perceptron", one, d.LABEL_RULE)
-    assert sampled == "multilayer-perceptron-sample-20000-1234abcd"
+    assert sampled == f"multilayer-perceptron-sample-20000-{digest}"
     with pytest.raises(ValueError, match="has no method code"):
         d.method_code("per_term_logistic", d.CANONICAL_POPULATION, "a-rule-of-no-code")
 

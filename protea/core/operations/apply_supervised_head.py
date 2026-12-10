@@ -114,6 +114,7 @@ from protea.core.utils import contract_payload, job_id_from_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.job import Job
 from protea.infrastructure.orm.models.method.method import Method, method_short_name
 from protea.infrastructure.orm.models.query.query_set import QuerySet
 
@@ -176,10 +177,12 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
     """The head's training population: its name and its members' count.
 
     The count is the head's sealed record's (``meta['members']['count']``, checked against
-    the training set at the load). The training set holds only truth members of the photo
-    with a sequence (its export refuses any other), so a count equal to all of them is every
-    experimental member, the canonical population; any other is a sample, named by its size
-    and its members' set's content sha256.
+    the training set at the load). The experimental export holds only truth members of the
+    photo with a sequence (it refuses any other), so a count equal to all of them is every
+    experimental member, the canonical population; any other is named by the rule that
+    declared its set (the declaring job's flag rule and sample,
+    :func:`protea.core.heads.definitions.population_name`), the same at every cut, so the
+    heads of one rule at the cuts of a recipe's windows are one arm.
     """
     meta = row.meta or {}
     members = int(meta["members"]["count"])
@@ -203,11 +206,19 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
             f"the head {row.name} names a members' set that no longer exists, so its training "
             "population cannot be named"
         )
-    name = definitions.population_name(members, int(experimental), str(members_set.content_sha256))
-    if meta["training_set"].get("label_rule") == definitions.EVIDENCE_LABEL_RULE:
-        # A declared set under the evidence rule is a sample of the annotated members, named
-        # by its size and its set whatever its count.
-        name = f"sample-{members}-{str(members_set.content_sha256)[:8]}"
+    declared = session.get(Job, members_set.job_id) if members_set.job_id is not None else None
+    if declared is None or declared.operation != "declare_photo_member_set":
+        raise SupervisedHeadRefused(
+            f"the head {row.name}'s members' set {members_set.id} names no declaring job, so the "
+            "rule its population is named by cannot be read"
+        )
+    name = definitions.population_name(
+        members,
+        int(experimental),
+        declared.payload or {},
+        canonical_possible=meta["training_set"].get("label_rule")
+        != definitions.EVIDENCE_LABEL_RULE,
+    )
     return {"name": name, "members": members}
 
 
