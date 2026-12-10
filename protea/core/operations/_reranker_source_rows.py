@@ -41,9 +41,11 @@ from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
 from protea.core.calibration.calibration_stratum import SOURCE_KINDS
+from protea.core.calibration.folds import refuse_other_assignment
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.homology.transfer import global_identity
 from protea.core.operating_point.hierarchy import restore_with_counts
+from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_attribute_columns import (
     WindowAttributes,
     _lookup,
@@ -60,9 +62,15 @@ from protea.core.operations._calibration_fit import (
 )
 from protea.core.operations._calibration_frame import CalibrationRefused, FitWindow, WindowSide
 from protea.core.operations._calibration_payload import SourceDeclaration
-from protea.core.operations._calibration_rows import AttributeReader, set_row, stored_score_batches
+from protea.core.operations._calibration_rows import (
+    AttributeReader,
+    protein_batches,
+    set_row,
+    stored_score_batches,
+)
 from protea.core.operations._maximum_rows import CodedSideBySide, coded_side_by_side
 from protea.core.operations.fit_calibrated_maximum import MaximumContext, window_rows
+from protea.core.operations.fit_regime_calibration import LOWER_KINDS, LowerLevel, lower_scores
 from protea.core.operations.predict_go_terms._ia_feature import load_ia_map
 from protea.core.reranker_sources.features import (
     BANDS,
@@ -145,20 +153,84 @@ def stack_sub_sources(
     return tuple(found)
 
 
-def raw_set(ctx: MaximumContext, label: str, window: str) -> str:
-    """The raw set a sub-source's calibration read on a fitting window."""
+def _calibration_read(ctx: MaximumContext, label: str) -> dict[str, Any]:
+    """The fit inputs a sub-source's calibration recorded for the label the stack reads."""
     declared = next(s for s in ctx.p.sub_sources if s.label == label)
     inner = str(declared.fit_inputs.label_in_weights)
     document = ctx.subs[label].registered.document
-    inputs = ((document.get("sources") or {}).get(inner, {}).get("fit_inputs") or {}).get(
-        "prediction_sets"
-    )
-    if not inputs or window not in inputs:
+    return dict((document.get("sources") or {}).get(inner, {}).get("fit_inputs") or {})
+
+
+def raw_origin(ctx: MaximumContext, label: str) -> dict[str, Any]:
+    """Where a sub-source's raw columns come from on the fitting windows, as the manifest says.
+
+    Stored sets, or a lower level's out-of-fold rows (an apply reads the lower level's
+    applied set instead, as the sub-source's calibration does: fitted out of fold, applied
+    from the full model).
+    """
+    read = _calibration_read(ctx, label)
+    if read.get("prediction_sets"):
+        return {"form": "stored_sets"}
+    return {
+        "form": "out_of_fold_rows",
+        "out_of_fold_weights_id": str(read.get("out_of_fold_weights_id")),
+        "label_in_weights": str(read.get("label_in_weights")),
+    }
+
+
+def _lower_level(
+    session: Session, ctx: MaximumContext, weights_id: str, lowers: dict[str, LowerLevel]
+) -> LowerLevel:
+    """A lower level read once per export, refused unless fitted on the export's windows and
+    fold assignment (as a calibration refuses one, :func:`refuse_lower`)."""
+    if weights_id not in lowers:
+        lower = records.read_fit(session, ctx.store, weights_id, LOWER_KINDS)
+        what = f"the out-of-fold artifact of weights {weights_id}"
+        refuse_other_assignment(
+            lower.document.get("fold_assignment") or {}, ctx.instance.folds, what=what
+        )
+        windows = sorted(str(f.window.id) for f in ctx.fits)
+        if sorted(lower.document.get("fitting_windows") or []) != windows:
+            raise CalibrationRefused(
+                f"{what} was fitted on windows {lower.document.get('fitting_windows')}, and the "
+                f"export reads {windows}"
+            )
+        lowers[weights_id] = LowerLevel(lower, records.out_of_fold_artifact(ctx.store, lower))
+    return lowers[weights_id]
+
+
+def raw_input(
+    session: Session,
+    ctx: MaximumContext,
+    label: str,
+    window: str,
+    lowers: dict[str, LowerLevel],
+) -> RawInput:
+    """What a sub-source's calibration read on a fitting window, as the sub-source's raw input.
+
+    A calibration reads each fitting window either from a stored set (``prediction_sets``)
+    or from a lower level's out-of-fold rows (``out_of_fold_weights_id``, as the
+    own-annotation ranker's calibration does): the raw input is the same scores, so the
+    trees' raw columns are what the calibration was fitted on. A kind whose rows name a
+    donor (:data:`DONOR_KINDS`) is read for the set's evidence and donors, which
+    out-of-fold rows do not carry, so it is refused without a set. ``lowers`` holds the lower
+    levels already read, by weights id, so an export reads each artifact once.
+    """
+    declared = next(s for s in ctx.p.sub_sources if s.label == label)
+    read = _calibration_read(ctx, label)
+    sets = read.get("prediction_sets")
+    if sets and window in sets:
+        return RawInput(declared.kind, str(sets[window]))
+    lower_id = read.get("out_of_fold_weights_id")
+    if sets or lower_id is None or declared.kind in DONOR_KINDS:
         raise CalibrationRefused(
             f"the calibration of {label!r} read no raw set on window {window}, so its raw "
             "scores, evidence and donors cannot be read"
         )
-    return str(inputs[window])
+    lower = _lower_level(session, ctx, str(lower_id), lowers)
+    lower_label = str(read.get("label_in_weights"))
+    lower.artifact.refuse_unless_held(lower_label)
+    return RawInput(declared.kind, None, OutOfFoldInput(lower, lower_label))
 
 
 @dataclass(frozen=True)
@@ -309,18 +381,42 @@ class RawFrame:
 
 
 @dataclass(frozen=True)
+class OutOfFoldInput:
+    """A lower level's out-of-fold rows of one label, read as a sub-source's raw scores."""
+
+    lower: LowerLevel
+    label: str
+
+
+@dataclass(frozen=True)
 class RawInput:
-    """A sub-source's raw set on a window, and the sub-source's kind."""
+    """A sub-source's raw scores on a window, and the sub-source's kind.
+
+    The scores are a stored set (``set_id``) or, on a fitting window its calibration read
+    from a lower level, that level's out-of-fold rows (``out_of_fold``).
+    """
 
     kind: str
-    set_id: str
+    set_id: str | None
+    out_of_fold: OutOfFoldInput | None = None
 
 
 def read_raw(session: Session, frame: RawFrame, source: RawInput) -> RawReading:
     """One sub-source's raw set on a window, restored batch by batch, its kept rows by pair key."""
     codes, side = frame.codes, frame.side
-    row = set_row(session, source.set_id)
     donors = source.kind in DONOR_KINDS
+    window = str(side.window.id)
+    if source.set_id is not None:
+        row: dict[str, Any] | None = set_row(session, source.set_id)
+        batches = stored_score_batches(session, source.set_id, side.targets)
+    elif source.out_of_fold is not None and not donors:
+        row = None
+        lower = source.out_of_fold
+        batches = protein_batches(lower_scores(lower.lower, lower.label, window))
+    else:
+        raise CalibrationRefused(
+            f"a {source.kind} sub-source is read from a stored set on window {window}"
+        )
     attributes = WindowAttributes(
         frame.reader,
         (source.kind, row, ("route", "identity_band") if donors else ()),
@@ -329,7 +425,7 @@ def read_raw(session: Session, frame: RawFrame, source: RawInput) -> RawReading:
     )
     evidence = evidence_of(frame.reader, row, codes) if source.kind == "homology_vote" else None
     parts: dict[str, list[np.ndarray]] = {"keys": [], "raw": [], "ev": [], "route": [], "band": []}
-    for batch in stored_score_batches(session, source.set_id, side.targets):
+    for batch in batches:
         restored, _ = restore_with_counts(batch, side.ancestry)
         proteins, terms, scores = frame.keep(restored)
         del restored
@@ -494,8 +590,13 @@ def window_candidates(
     fit: FitWindow,
     stack: tuple[SubSource, ...],
     information_accretion: Mapping[str, float],
+    lowers: dict[str, LowerLevel] | None = None,
 ) -> WindowCandidates:
-    """One fitting window's candidates with the stack's source columns (the module docstring)."""
+    """One fitting window's candidates with the stack's source columns (the module docstring).
+
+    ``lowers`` carries the lower levels read on earlier windows (:func:`raw_input`).
+    """
+    lowers = {} if lowers is None else lowers
     codes = ctx.codes
     lookups = WindowLookups(fit, codes, codes.categories)
     found = window_rows(session, ctx, fit)
@@ -512,7 +613,7 @@ def window_candidates(
         benchmark_rows(lookups),
     )
     raw_inputs = {
-        s.label: RawInput(s.kind, raw_set(ctx, s.label, window)) for s in ctx.p.sub_sources
+        s.label: raw_input(session, ctx, s.label, window, lowers) for s in ctx.p.sub_sources
     }
     features = candidate_features(session, frame, stack, raw_inputs, kept, information_accretion)
     fold_of = ctx.instance.folds.folds_of(codes.proteins.values)
@@ -629,6 +730,7 @@ __all__ = [
     "AppliedCandidates",
     "CalibratedInput",
     "KeptRows",
+    "OutOfFoldInput",
     "RawFrame",
     "RawInput",
     "RawReading",
@@ -643,7 +745,8 @@ __all__ = [
     "evidence_of",
     "homology_columns",
     "information_accretion_of",
-    "raw_set",
+    "raw_input",
+    "raw_origin",
     "read_raw",
     "stack_sub_sources",
     "sub_source_readings",

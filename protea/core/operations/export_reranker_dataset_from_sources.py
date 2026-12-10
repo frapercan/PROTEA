@@ -62,10 +62,12 @@ from protea.core.operations._method_node import scratch_root
 from protea.core.operations._reranker_source_rows import (
     WindowCandidates,
     information_accretion_of,
+    raw_origin,
     stack_sub_sources,
     window_candidates,
 )
 from protea.core.operations.fit_calibrated_maximum import MaximumContext, sub_sources
+from protea.core.operations.fit_regime_calibration import LowerLevel
 from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS, SOURCE_FEATURE_FAMILIES
 from protea.core.reranker_sources.encoding import as_floats, category_record
 from protea.core.utils import contract_payload
@@ -164,6 +166,7 @@ def manifest_of(
                 "source": s.source,
                 "out_of_fold_weights_id": str(declared[s.label].fit_inputs.out_of_fold_weights_id),
                 "label_in_weights": declared[s.label].fit_inputs.label_in_weights,
+                "raw_scores": raw_origin(ctx, s.label),
             }
             for s in stack
         ],
@@ -217,8 +220,11 @@ class ExportRerankerDatasetFromSourcesOperation:
             ctx = MaximumContext(stack_payload, fits, instance, subs, store, accretion, FitCodes())
             files: dict[str, dict[str, Any]] = {}
             groups = 0
+            lowers: dict[str, LowerLevel] = {}
             for fit in fits:
-                found = window_candidates(session, ctx, fit, stack, information_accretion_of(fit))
+                found = window_candidates(
+                    session, ctx, fit, stack, information_accretion_of(fit), lowers
+                )
                 table, count = window_table(found, groups)
                 name = f"window-{fit.window.id}.parquet"
                 pq.write_table(table, root / name, row_group_size=ROW_GROUP)
