@@ -77,6 +77,7 @@ from protea.core.operations import declare_photo_member_set as member_sets
 from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import export_head_training_set as export
 from protea.core.operations import load_head_weights as load
+from protea.core.operations._supervised_head_inputs import supervised_head_inputs
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
     declared_window_targets,
@@ -395,6 +396,11 @@ def test_a_head_by_evidence_is_fitted_once_and_applied_one_block_per_method(
     assert len(methods) == len(set(arrays.groups))
     with pytest.raises(apply.SupervisedHeadRefused, match="no block of the group"):
         _apply(pg, world, loaded["model_weights_id"], evidence_group="no_such_group")
+    pg.rollback()
+    # A block's set has no bundle yet: the runtime scores ungrouped heads only.
+    one = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    with pytest.raises(BundleRefused, match="grouped by evidence"):
+        supervised_head_inputs(pg, world.store, one, world.window, tmp_path / "bundle")
 
 
 @pytest.mark.integration
