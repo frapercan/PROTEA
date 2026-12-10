@@ -884,6 +884,8 @@ def _trees_record(tmp_path: Path, objective: str, status: str) -> Path:
         pytest.param("", None, "failed", 1, id="exit-0-without-a-record"),
         # The trees have no sample: a record that says measurement is not a fit.
         pytest.param("", ("measurement", "measurement"), "failed", 1, id="exit-0-a-measurement"),
+        # Only a stage that exits 2 is refused: a refusal recorded after an exit 0 is failed.
+        pytest.param("", ("refused", "refused"), "failed", 1, id="exit-0-a-refused-record"),
         pytest.param("train=2", None, "refused", 2, id="inputs-refused"),
         # A complete record of an earlier run is never read after another exit.
         pytest.param("train=1", ("complete", "complete"), "failed", 1, id="crash"),

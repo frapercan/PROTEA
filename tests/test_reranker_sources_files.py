@@ -24,12 +24,19 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from protea.core.operations.fit_reranker_over_sources import FitRerankerOverSourcesPayload
+from protea.core.code_revision import dependency_revisions
+from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations.fit_reranker_over_sources import (
+    FitRerankerOverSourcesPayload,
+    trees_of,
+)
+from protea.core.own_annotation_ranker.fit import Candidate
 from protea.core.reranker_sources import files, train
 from protea.core.reranker_sources.columns import (
     SOURCE_CATEGORICAL_COLUMNS,
     SOURCE_FEATURE_COLUMNS,
 )
+from protea.core.reranker_sources.encoding import category_record
 from protea.core.reranker_sources.files import (
     FITTED_RECORD,
     KEY_COLUMNS,
@@ -54,8 +61,9 @@ from protea.core.reranker_sources.trainer import (
 NAMES = ("signal", "second", "noise", "code")
 SMALL = TreeSearch((GridPoint(4, 5), GridPoint(8, 10)), 5, 40)
 OBJECTIVES = ("binary", "lambdarank")
+FOLD_ASSIGNMENT = {"count": 5, "seed": 7, "digest": "d" * 64}
 PROVENANCE = {
-    "export": {"manifest_sha256": "a" * 64},
+    "export": {"manifest_sha256": "a" * 64, "fold_assignment": FOLD_ASSIGNMENT},
     "revision": "test",
     "environment": {"lightgbm": lgb.__version__},
     "seconds": 1.0,
@@ -168,7 +176,7 @@ def held(tmp_path: Path, small_search: TreeSearch) -> tuple[TreeFit, dict[str, A
     return back, record, rows
 
 
-EXPORT = {"manifest_sha256": "a" * 64, "objective": "binary"}
+EXPORT = {"manifest_sha256": "a" * 64, "objective": "binary", "fold_assignment": FOLD_ASSIGNMENT}
 
 
 def test_a_fit_holds_to_its_export(held: tuple[TreeFit, dict[str, Any], TreeRows]) -> None:
@@ -178,8 +186,34 @@ def test_a_fit_holds_to_its_export(held: tuple[TreeFit, dict[str, Any], TreeRows
     assert checked == {"reproduced_rows": sum(per_fold), "largest_gap": 0.0}
 
 
-def _other_scores(fitted: TreeFit) -> TreeFit:
-    return dataclasses.replace(fitted, out_of_fold=fitted.out_of_fold + 1e-6)
+def _scores_off(gap: float) -> Any:
+    def changed(fitted: TreeFit) -> TreeFit:
+        return dataclasses.replace(fitted, out_of_fold=fitted.out_of_fold + gap)
+
+    return changed
+
+
+def _first_fold(fitted: TreeFit, **changes: Any) -> TreeFit:
+    """``fitted`` with its first outer fold's fit changed."""
+    nested = fitted.nested
+    first, *rest = nested.fold_fits
+    fits = (dataclasses.replace(first, **changes), *rest)
+    return dataclasses.replace(fitted, nested=dataclasses.replace(nested, fold_fits=fits))
+
+
+def _another_point(fitted: TreeFit) -> TreeFit:
+    choice = fitted.nested.fold_fits[0].choice
+    return _first_fold(fitted, choice=Candidate(1 - choice.point, choice.rounds))
+
+
+def _other_rounds(fitted: TreeFit) -> TreeFit:
+    choice = fitted.nested.fold_fits[0].choice
+    return _first_fold(fitted, choice=Candidate(choice.point, choice.rounds + 1))
+
+
+def _another_training_fold(fitted: TreeFit) -> TreeFit:
+    first = fitted.nested.fold_fits[0]
+    return _first_fold(fitted, training_folds=first.training_folds[:-1])
 
 
 def _a_missing_score(fitted: TreeFit) -> TreeFit:
@@ -199,13 +233,26 @@ def _other_fitting_rows(rows: TreeRows) -> TreeRows:
     [
         pytest.param({"export": {"manifest_sha256": "b" * 64}}, "manifest_sha256", id="export"),
         pytest.param({"export": {"objective": "lambdarank"}}, "objective", id="objective"),
+        pytest.param(
+            {"export": {"fold_assignment": {**FOLD_ASSIGNMENT, "digest": "e" * 64}}},
+            "fold_assignment",
+            id="fold-assignment",
+        ),
+        pytest.param({"record": {"folds": {"count": 4}}}, "folds", id="fold-count"),
+        # A record of an objective this code does not fit is refused, not raised.
+        pytest.param({"record": {"objective": "regression"}}, "objective", id="unknown-objective"),
+        pytest.param({"record": {"environment": "unnamed"}}, "record \\(", id="no-environment"),
         pytest.param({"record": {"search": {"patience": 6}}}, "search", id="search"),
         pytest.param({"record": {"parameters": {"num_threads": 4}}}, "parameters", id="params"),
         pytest.param({"record": {"environment": {"lightgbm": "0.1"}}}, "lightgbm", id="lgbm"),
         pytest.param({"record": {"rows": 1}}, "rows", id="rows"),
         pytest.param({"rows": _other_fitting_rows}, "trained on other rows", id="fitting"),
         pytest.param({"fit": _a_missing_score}, "not the rows the folds hold", id="missing"),
-        pytest.param({"fit": _other_scores}, "not its models'", id="scores"),
+        pytest.param({"fit": _scores_off(1e-6)}, "not its models'", id="scores"),
+        pytest.param({"fit": _scores_off(1e-8)}, "not its models'", id="scores-near"),
+        pytest.param({"fit": _another_training_fold}, "outer folds", id="training-folds"),
+        pytest.param({"fit": _another_point}, "num_leaves", id="grid-point"),
+        pytest.param({"fit": _other_rounds}, "num_iterations", id="rounds"),
     ],
 )
 def test_a_fit_that_is_not_the_exports_is_refused(
@@ -222,6 +269,66 @@ def test_a_fit_that_is_not_the_exports_is_refused(
         held_to_the_export(fitted, record, rows, export)
 
 
+def test_scores_within_the_tolerance_hold(held: tuple[TreeFit, dict[str, Any], TreeRows]) -> None:
+    fitted, record, rows = held
+    checked = held_to_the_export(_scores_off(1e-10)(fitted), record, rows, EXPORT)
+    assert 0.0 < checked["largest_gap"] <= files.REPRODUCED_TOLERANCE
+
+
+def test_a_sibling_package_at_another_commit_is_refused(
+    held: tuple[TreeFit, dict[str, Any], TreeRows], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """protea-contracts gives the columns and the categories: a fit made with another commit
+    of it is refused when both environments name their commit, and holds when they agree or
+    when only one side names a package."""
+    fitted, record, rows = held
+    monkeypatch.setattr(files, "dependency_revisions", lambda: {"protea-contracts": "a" * 40})
+    for siblings, holds in (
+        ({"protea-contracts": "a" * 40}, True),
+        ({"protea-method": "b" * 40}, True),
+        ({"protea-contracts": "b" * 40}, False),
+    ):
+        named = {**record, "environment": {**record["environment"], "sibling_revisions": siblings}}
+        if holds:
+            held_to_the_export(fitted, named, rows, EXPORT)
+        else:
+            with pytest.raises(FilesRefused, match="protea-contracts"):
+                held_to_the_export(fitted, named, rows, EXPORT)
+
+
+def test_models_over_other_categorical_columns_are_refused(
+    tmp_path: Path, small_search: TreeSearch
+) -> None:
+    """The record cannot say which columns the trees split as categories: the models do."""
+    rows = _rows()
+    plain = fit_trees(dataclasses.replace(rows, categorical=()), "binary", 5, small_search)
+    fitted, record = read_fitted(tmp_path, _written(plain, tmp_path))
+    with pytest.raises(FilesRefused, match="categorical_feature"):
+        held_to_the_export(fitted, record, rows, EXPORT)
+
+
+def _rewritten(folder: Path, record: dict[str, Any]) -> str:
+    body = json.dumps(record, indent=1, sort_keys=True).encode()
+    (folder / FITTED_RECORD).write_bytes(body)
+    return hashlib.sha256(body).hexdigest()
+
+
+def test_a_folder_that_does_not_read_as_a_fits_is_refused(tmp_path: Path) -> None:
+    """A record that hashes as named but lacks a key, or names a file that does not parse,
+    is refused rather than raised."""
+    _written(fit_trees(_rows(), "binary", 5, SMALL), tmp_path)
+    record = json.loads((tmp_path / FITTED_RECORD).read_text())
+    without = {k: v for k, v in record.items() if k != "outer_folds"}
+    with pytest.raises(FilesRefused, match="does not read as a fit's"):
+        read_fitted(tmp_path, _rewritten(tmp_path, without))
+    garbage = b"not a model\n"
+    (tmp_path / "models" / "full.txt").write_bytes(garbage)
+    entry = {"sha256": hashlib.sha256(garbage).hexdigest(), "bytes": len(garbage)}
+    named = {**record, "files": {**record["files"], "models/full.txt": entry}}
+    with pytest.raises(FilesRefused, match="does not read as a fit's"):
+        read_fitted(tmp_path, _rewritten(tmp_path, named))
+
+
 def test_the_platforms_search_is_what_a_fit_is_held_to(
     held: tuple[TreeFit, dict[str, Any], TreeRows], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,8 +339,6 @@ def test_the_platforms_search_is_what_a_fit_is_held_to(
 
 
 # ---------------------------------------------------------------- an export in a folder
-
-FOLD_ASSIGNMENT = {"count": 5, "seed": 7, "digest": "d" * 64}
 
 
 def _window(seed: int, first_group: int, proteins: int = 60, candidates: int = 6) -> pa.Table:
@@ -274,6 +379,7 @@ def _export(folder: Path, **manifest_changes: Any) -> str:
     manifest = {
         "status": "complete",
         "feature_columns": list(SOURCE_FEATURE_COLUMNS),
+        "category_values": category_record(),
         "files": entries,
         "fold_assignment": FOLD_ASSIGNMENT,
         "fitting_windows": ["window-1", "window-2"],
@@ -299,10 +405,10 @@ def test_the_cluster_stage_fits_an_export_the_platform_then_holds_it_to(
     fitted, record = read_fitted(tmp_path / "fit", record_sha)
     manifest = read_export_manifest(tmp_path / "export", sha)
     rows, _ = tree_rows(export_paths(tmp_path / "export", manifest))
-    checked = held_to_the_export(
-        fitted, record, rows, {"manifest_sha256": sha, "objective": objective}
-    )
+    export = {"manifest_sha256": sha, "objective": objective, "fold_assignment": FOLD_ASSIGNMENT}
+    checked = held_to_the_export(fitted, record, rows, export)
     assert checked["largest_gap"] == 0.0 and checked["reproduced_rows"] > 0
+    assert record["environment"]["sibling_revisions"] == dependency_revisions()
     assert record["export"] == {
         "manifest_sha256": sha,
         "fold_assignment": FOLD_ASSIGNMENT,
@@ -333,6 +439,7 @@ def test_the_stage_reads_only_the_keys_the_trees_read(tmp_path: Path) -> None:
         pytest.param("another sha", "hashes to", id="manifest-sha"),
         pytest.param("incomplete", "not complete", id="incomplete"),
         pytest.param("other columns", "other source columns", id="columns"),
+        pytest.param("other categories", "other categorical columns", id="categories"),
         pytest.param("a changed window", "not the one its manifest names", id="window"),
         pytest.param("a written fit", "already holds a fit's record", id="written"),
     ],
@@ -344,6 +451,9 @@ def test_the_cluster_stage_refuses_an_export_it_cannot_read(
     changes: dict[str, Any] = {
         "incomplete": {"status": "writing"},
         "other columns": {"feature_columns": list(SOURCE_FEATURE_COLUMNS[::-1])},
+        "other categories": {
+            "category_values": dict(list(category_record().items())[1:]),
+        },
     }.get(case, {})
     sha = _export(export, **changes)
     if case == "another sha":
@@ -378,3 +488,38 @@ def test_the_payload_names_a_cluster_fit_by_its_folder_and_its_records_sha256() 
         _payload(record_sha256="ab" * 32)
     with pytest.raises(ValidationError, match="64 hexadecimal"):
         _payload(trees_dir="/fits/binary", record_sha256="xy" * 32)
+
+
+def test_the_operation_holds_a_cluster_fit_to_its_payload_and_its_export(
+    tmp_path: Path, small_search: TreeSearch
+) -> None:
+    """The operation reads a cluster fit as the export of its payload's prefix, with the
+    export's fold assignment and the payload's objective: a fit of another objective, of
+    another export or of another assignment is refused."""
+    export, folder = tmp_path / "export", tmp_path / "fit"
+    sha = _export(export)
+    assert _stage(export, sha, folder) == 0
+    record_sha = hashlib.sha256((folder / FITTED_RECORD).read_bytes()).hexdigest()
+    rows, _ = tree_rows(export_paths(export, read_export_manifest(export, sha)))
+    events: list[str] = []
+
+    def emit(event: str, _message: Any = None, _fields: Any = None, _level: Any = None) -> None:
+        events.append(event)
+
+    cluster = {"trees_dir": str(folder), "record_sha256": record_sha}
+    named = _payload(dataset=f"reranker-over-sources/227/{sha}", **cluster)
+    fitted, run = trees_of(named, rows, FOLD_ASSIGNMENT, emit)
+    assert run is not None and (run["record_sha256"], run["largest_gap"]) == (record_sha, 0.0)
+    assert events == ["fit_reranker_over_sources.cluster_fit"]
+    for payload, folds, match in (
+        (
+            _payload(dataset=named.dataset, objective="lambdarank", **cluster),
+            FOLD_ASSIGNMENT,
+            "objective",
+        ),
+        (_payload(**cluster), FOLD_ASSIGNMENT, "manifest_sha256"),
+        (named, {**FOLD_ASSIGNMENT, "digest": "e" * 64}, "fold_assignment"),
+    ):
+        with pytest.raises(CalibrationRefused, match=match):
+            trees_of(payload, rows, folds, emit)
+    assert events == ["fit_reranker_over_sources.cluster_fit"]

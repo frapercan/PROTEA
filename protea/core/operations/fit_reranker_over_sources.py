@@ -27,7 +27,9 @@ stored out-of-fold scores what its models give a sample of every outer fold's ro
 (:func:`~protea.core.reranker_sources.files.held_to_the_export`); everything after it, the
 cell maps, the restored pieces, the thresholds and the document, is computed here as for a
 fit made here, so the document is the one that fit registers, with ``cluster_fit`` naming the
-record, revision, environment and seconds of the run (None for a fit made here).
+record, revision, environment and seconds of the run. A fit made here has no ``cluster_fit``,
+and the key is not part of a fit's identity (``content_digest``): where a fit was computed
+does not make it another fit.
 
 Fits the trees over the sources (rung 11a) on an export of a stack's candidates and
 registers ``reranker_over_sources`` weights with the out-of-fold artifact. A job on
@@ -375,20 +377,26 @@ class FittedTrees:
 
 
 def cluster_trees(
-    p: FitRerankerOverSourcesPayload, folder: str, sha256: str, rows: TreeRows, emit: EmitFn
+    p: FitRerankerOverSourcesPayload,
+    folder: str,
+    sha256: str,
+    rows: TreeRows,
+    folds: dict[str, Any],
+    emit: EmitFn,
 ) -> tuple[TreeFit, dict[str, Any]]:
     """A cluster stage's fit of this export, read from its folder and held to the export
-    (:func:`~protea.core.reranker_sources.files.held_to_the_export`); what the document
+    (:func:`~protea.core.reranker_sources.files.held_to_the_export`): its manifest's sha256,
+    the export's fold assignment ``folds`` and the payload's objective; what the document
     records of its run: the record's sha256, the revision, environment and seconds it
     names, and the rows whose scores were reproduced."""
+    export = {
+        "manifest_sha256": p.dataset.rsplit("/", 1)[1],
+        "fold_assignment": folds,
+        "objective": p.objective,
+    }
     try:
         fitted, record = read_fitted(Path(folder), sha256)
-        checked = held_to_the_export(
-            fitted,
-            record,
-            rows,
-            {"manifest_sha256": p.dataset.rsplit("/", 1)[1], "objective": p.objective},
-        )
+        checked = held_to_the_export(fitted, record, rows, export)
     except FilesRefused as refused:
         raise CalibrationRefused(f"the cluster fit in {folder}: {refused}") from refused
     run = {
@@ -401,13 +409,14 @@ def cluster_trees(
 
 
 def trees_of(
-    p: FitRerankerOverSourcesPayload, rows: TreeRows, count: int, emit: EmitFn
+    p: FitRerankerOverSourcesPayload, rows: TreeRows, folds: dict[str, Any], emit: EmitFn
 ) -> tuple[TreeFit, dict[str, Any] | None]:
-    """The trees: a cluster stage's fit when the payload names one (:func:`cluster_trees`),
-    else fitted here, each grid point's curves and each outer fold's model an event with
-    the job's progress."""
+    """The trees on the export's fold assignment ``folds``: a cluster stage's fit when the
+    payload names one (:func:`cluster_trees`), else fitted here, each grid point's curves
+    and each outer fold's model an event with the job's progress."""
     if p.trees_dir is not None and p.record_sha256 is not None:
-        return cluster_trees(p, p.trees_dir, p.record_sha256, rows, emit)
+        return cluster_trees(p, p.trees_dir, p.record_sha256, rows, folds, emit)
+    count = int(folds["count"])
     steps = job_steps(count)
 
     def progress(name: str, fields: dict[str, Any]) -> None:
@@ -435,7 +444,7 @@ def fitted_trees(
     paths = export_files(store, p.dataset, manifest, root)
     rows, keys = tree_rows(paths)
     steps = job_steps(count)
-    fitted, cluster = trees_of(p, rows, count, emit)
+    fitted, cluster = trees_of(p, rows, manifest["fold_assignment"], emit)
     emit(
         "fit_reranker_over_sources.fitted",
         None,
@@ -504,7 +513,7 @@ def fit_document(
         "dataset": {"prefix": p.dataset, "manifest_sha256": p.dataset.rsplit("/", 1)[1]},
         "read_weights": manifest["read_weights"],
         "nested": fitted.record(),
-        "cluster_fit": trees.cluster,
+        **({} if trees.cluster is None else {"cluster_fit": trees.cluster}),
         "cell_maps": trees.maps.full_model.document(),
         "column_coverage": trees.coverage,
         "boosters": booster_entries(store, fitted),

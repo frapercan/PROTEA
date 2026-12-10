@@ -57,12 +57,14 @@ for objective in "${objectives[@]}"; do
     --objective "$objective" --out "$fit" --revision "$REV" < /dev/null
   rc=$?
   set -e
+  # After an exit 0 only a record that says complete is a fit: no record, a measurement or a
+  # refusal written by a stage that exited 0 is failed.
   case $rc in
-    0) said=$(manifest_status "$rc" "$fit/trees.json") ;;
+    0) said=$(manifest_status "$rc" "$fit/trees.json")
+       [ "$said" = complete ] || said="failed" ;;
     2) said="refused" ;;
     *) said="failed" ;;
   esac
-  case $said in complete|refused) ;; *) said="failed" ;; esac
   log "train $objective exit $rc in $(( $(date +%s) - t )) s ($said)"
   if [ "$rc" -eq 0 ] && [ "$said" = "complete" ]; then
     log "record $fit/trees.json sha256 $(sha256sum "$fit/trees.json" | cut -d' ' -f1)"

@@ -30,6 +30,7 @@ from typing import Any
 
 import lightgbm as lgb
 
+from protea.core.code_revision import dependency_revisions
 from protea.core.reranker_sources.files import (
     FITTED_RECORD,
     TREES_READ,
@@ -75,7 +76,7 @@ def run(argv: list[str] | None = None) -> int:
         _say(f"REFUSED: {refused}")
         return 2
     count = int(manifest["fold_assignment"]["count"])
-    rows, _ = tree_rows(paths, TREES_READ)
+    rows = tree_rows(paths, TREES_READ)[0]
     _say(f"fitting {args.objective} on {rows.size:,} rows, {count} folds, {len(paths)} windows")
     started = time.time()
     fitted = fit_trees(rows, args.objective, count, SEARCH, _progress)
@@ -94,6 +95,7 @@ def run(argv: list[str] | None = None) -> int:
                 "host": platform.node(),
                 "python": platform.python_version(),
                 "lightgbm": lgb.__version__,
+                "sibling_revisions": dependency_revisions(),
             },
             "seconds": seconds,
         },

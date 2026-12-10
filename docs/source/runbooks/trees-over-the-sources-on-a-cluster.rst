@@ -10,7 +10,9 @@ downloads nothing and reads no label beyond the export's. ``fit_reranker_over_so
 then reads the fit back instead of fitting it, holds it to the export, and computes
 everything after it as for a fit made on the platform: the cell maps, the restored pieces,
 the thresholds and the document, which is the one that fit registers, with ``cluster_fit``
-naming the run.
+naming the run. Where a fit was computed is not part of its identity: read under the name
+the platform fitted it with, a cluster's fit of the same export returns the platform's own
+weights.
 
 The script is ``deploy/cluster/reranker_over_sources_fit.sh``; the tool it runs is
 ``python -m protea.core.reranker_sources.train``.
@@ -50,12 +52,16 @@ Rules the script assumes
   ``deploy/cluster/builder_files.txt`` from a commit: the script, the helper it sources
   (``manifest_status.sh``) and the tool's import closure (``protea/core/reranker_sources/``'s
   pure modules, ``protea/core/own_annotation_ranker/fit.py`` and
-  ``protea/core/calibration/nested.py``), which ``tests/test_cluster_builder_files.py``
+  ``protea/core/calibration/nested.py`` and ``protea/core/code_revision.py``), which
+  ``tests/test_cluster_builder_files.py``
   holds to the closure. The cluster's Python is the job's first argument.
 - **The environment is the platform's.** The tool needs numpy, pyarrow, LightGBM and
   protea-contracts at the platform's versions. The stage refuses an export whose source
-  columns its protea-contracts does not give (the trees read the columns by position), and
-  the platform reads only a fit whose record names its own LightGBM.
+  columns or categorical columns its protea-contracts does not give (the trees read the
+  columns by position and split the categorical ones as categories), and records the
+  commits of the sibling packages it imported. The platform reads only a fit whose record
+  names its own LightGBM and no sibling package at another commit than its own, and whose
+  models are over the export's columns and categorical columns.
 - **The export is the store's.** The manifest must hash to the sha256 that ends the
   export's prefix (``MANIFEST_SHA256``), say it is complete, and every window file must
   hash to what the manifest records; otherwise the stage refuses and writes nothing.
@@ -139,9 +145,18 @@ What a refusal means
      - The folder is not the fit its record names, or was not fetched whole. Nothing was
        registered.
    * - ``fit_reranker_over_sources``: ``is not this export's by this revision``
-     - The record names another export, objective, search, LightGBM parameters or version,
-       or other rows: the entry names which. Fit again with the platform's revision and
-       environment. Nothing was registered.
+     - The record names another export, fold assignment or fold count, objective, search,
+       LightGBM parameters or version, other rows, or a sibling package (protea-contracts)
+       at another commit than the platform's: the entry names which. Fit again with the
+       platform's revision and environment. Nothing was registered.
+   * - ``fit_reranker_over_sources``: ``does not read as a fit's``
+     - The record hashes as named but lacks a key, or a file it names does not parse: the
+       folder was not written by the stage. Nothing was registered.
+   * - ``fit_reranker_over_sources``: ``outer folds`` or ``models are not the ones``
+     - The outer folds are not one model per fold, each trained on every other fold, or a
+       model is not over the export's columns and categorical columns, of the objective,
+       at the grid point and rounds the record chose (the entry names the model and what
+       differs). Nothing was registered.
    * - ``fit_reranker_over_sources``: ``trained on other rows`` or ``not its models'``
      - The fit's models trained on other rows than the export's folds give, or its stored
        out-of-fold scores are not what its models give the export's rows: the fit is not

@@ -16,14 +16,17 @@ on a copy of those files with the platform's own trainer and writes the fit's fo
 - :data:`FITTED_RECORD`, written last: the export read (its manifest's sha256, fold
   assignment and fitting windows), the objective, the search made and the LightGBM parameters,
   each outer fold's choice, training rows and rescaling, the full model's, the rows, every
-  file's sha256 and bytes, and the revision, environment and seconds of the run.
+  file's sha256 and bytes, and the revision, environment (host, Python, LightGBM and the
+  sibling packages' commits) and seconds of the run.
 
 :func:`read_fitted` reads such a folder back into the
 :class:`~protea.core.reranker_sources.trainer.TreeFit` the trainer returned, refused unless
 the record hashes to the sha256 it is given and every file to what the record names, and
-:func:`held_to_the_export` refuses it unless it is the fit of the export the platform reads,
-by this revision's search and parameters, its out-of-fold scores reproduced on a sample of
-every outer fold's rows. ``fit_reranker_over_sources`` reads a fit this way when its payload
+:func:`held_to_the_export` refuses it unless it is the fit of the export the platform reads:
+its fold assignment, by this revision's search and parameters, LightGBM and sibling
+packages, every model over the export's columns and categorical columns at the grid point
+and rounds the record chose, and its out-of-fold scores reproduced on a sample of every
+outer fold's rows. ``fit_reranker_over_sources`` reads a fit this way when its payload
 names one (``trees_dir`` and ``record_sha256``) instead of fitting it.
 
 Pure: numpy, pyarrow, LightGBM and protea-contracts, so a cluster stage runs it.
@@ -34,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import zipfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -43,6 +47,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from protea.core.calibration.nested import FoldFit, FoldLayout, NestedFit
+from protea.core.code_revision import dependency_conflicts, dependency_revisions
 from protea.core.own_annotation_ranker.fit import Candidate
 from protea.core.reranker_sources.columns import (
     SOURCE_CATEGORICAL_COLUMNS,
@@ -117,8 +122,10 @@ def read_export_manifest(folder: Path, sha256: str) -> dict[str, Any]:
     """The manifest of the export copied to ``folder``.
 
     Refused unless it hashes to ``sha256`` (the last part of the export's prefix), says it
-    is complete and names the source columns this code reads: the trees read the columns
-    by position, so an environment whose protea-contracts gives other columns is refused.
+    is complete and names the source columns and the categorical columns this code reads:
+    the trees read the columns by position and split the categorical ones as categories, so
+    an environment whose protea-contracts gives other columns or other categorical columns
+    is refused.
     """
     path = folder / MANIFEST
     if not path.is_file():
@@ -133,6 +140,11 @@ def read_export_manifest(folder: Path, sha256: str) -> dict[str, Any]:
     if manifest.get("feature_columns") != list(SOURCE_FEATURE_COLUMNS):
         raise FilesRefused(
             f"the export in {folder} names other source columns than this code reads: its "
+            "protea-contracts is not this environment's"
+        )
+    if sorted(manifest.get("category_values") or {}) != sorted(SOURCE_CATEGORICAL_COLUMNS):
+        raise FilesRefused(
+            f"the export in {folder} names other categorical columns than this code reads: its "
             "protea-contracts is not this environment's"
         )
     return manifest
@@ -329,12 +341,42 @@ def _nested(record: dict[str, Any], files: dict[str, bytes]) -> NestedFit[lgb.Bo
     )
 
 
+#: What a folder that is not a fit's raises while its record and files are read: a key or a
+#: file the record lacks, a value of another type, an array or a model text that does not
+#: parse.
+_NOT_A_FIT: tuple[type[Exception], ...] = (
+    KeyError,
+    TypeError,
+    ValueError,
+    IndexError,
+    AttributeError,
+    EOFError,
+    OSError,
+    zipfile.BadZipFile,
+    lgb.basic.LightGBMError,
+)
+
+
+def _fit_of(record: dict[str, Any], files: dict[str, bytes]) -> TreeFit:
+    """The fit a record and its verified files hold: the stored models, curves, choices and
+    out-of-fold scores."""
+    searched = record["search"]
+    grid = tuple(GridPoint(p["leaves"], p["minimum_leaf"]) for p in searched["grid"])
+    search = TreeSearch(grid, int(searched["patience"]), int(searched["maximum_rounds"]))
+    with np.load(io.BytesIO(files["curves.npz"])) as stored:
+        curves = {int(name.split("_", 1)[1]): stored[name] for name in stored.files}
+    scores = np.load(io.BytesIO(files["out-of-fold.npy"]))
+    return TreeFit(record["objective"], _nested(record, files), grid, curves, scores, search)
+
+
 def read_fitted(folder: Path, record_sha256: str) -> tuple[TreeFit, dict[str, Any]]:
     """The fit a folder holds, as the trainer returned it, and its record.
 
-    Refused unless the record hashes to ``record_sha256``, its status is ``complete`` and
-    every file hashes to what it names. The models are the stored texts; the curves, the
-    choices and the out-of-fold scores are the stored values.
+    Refused unless the record hashes to ``record_sha256``, its status is ``complete``,
+    every file hashes to what it names and the record and its files read as a fit's: a
+    record that lacks a key, or a file that does not parse, is refused, not raised. The
+    models are the stored texts; the curves, the choices and the out-of-fold scores are the
+    stored values.
     """
     path = folder / FITTED_RECORD
     if not path.is_file():
@@ -343,18 +385,129 @@ def read_fitted(folder: Path, record_sha256: str) -> tuple[TreeFit, dict[str, An
     found = hashlib.sha256(body).hexdigest()
     if found != record_sha256:
         raise FilesRefused(f"the fit's record hashes to {found[:12]}, not {record_sha256[:12]}")
-    record: dict[str, Any] = json.loads(body)
-    if record.get("status") != "complete":
-        raise FilesRefused(f"the fit in {folder} is not complete: {record.get('status')!r}")
-    files = _verified(folder, record)
-    searched = record["search"]
-    grid = tuple(GridPoint(p["leaves"], p["minimum_leaf"]) for p in searched["grid"])
-    search = TreeSearch(grid, int(searched["patience"]), int(searched["maximum_rounds"]))
-    with np.load(io.BytesIO(files["curves.npz"])) as stored:
-        curves = {int(name.split("_", 1)[1]): stored[name] for name in stored.files}
-    scores = np.load(io.BytesIO(files["out-of-fold.npy"]))
-    nested = _nested(record, files)
-    return TreeFit(record["objective"], nested, grid, curves, scores, search), record
+    try:
+        record = json.loads(body)
+        status = record.get("status")
+        if status != "complete":
+            raise FilesRefused(f"the fit in {folder} is not complete: {status!r}")
+        return _fit_of(record, _verified(folder, record)), record
+    except FilesRefused:
+        raise
+    except _NOT_A_FIT as error:
+        raise FilesRefused(f"the folder {folder} does not read as a fit's: {error!r}") from error
+
+
+def _model_parameters(booster: lgb.Booster) -> dict[str, str]:
+    """The parameters a booster's model text records, as the text writes them.
+
+    A booster read from its text has no ``params`` (LightGBM 4.6): the text keeps them
+    between ``parameters:`` and ``end of parameters``, one ``[name: value]`` a line.
+    """
+    text = booster.model_to_string()
+    opening = "\nparameters:\n"
+    start = text.find(opening)
+    end = text.find("\nend of parameters", start + 1)
+    if start < 0 or end < 0:
+        return {}
+    found: dict[str, str] = {}
+    for line in text[start + len(opening) : end].splitlines():
+        if line.startswith("[") and line.endswith("]"):
+            name, _, value = line[1:-1].partition(":")
+            found[name.strip()] = value.strip()
+    return found
+
+
+def _models_held(fitted: TreeFit, rows: TreeRows) -> list[str]:
+    """Each model that is not what the record says over these rows: its columns, its
+    categorical columns, its objective, its grid point or its rounds; empty when all are."""
+    names = list(rows.feature_names)
+    categorical = ",".join(str(names.index(column)) for column in rows.categorical)
+    nested = fitted.nested
+    models = [(f"fold {fit.fold}", fit.model, fit.choice) for fit in nested.fold_fits]
+    models.append(("full", nested.full_model, nested.full_choice))
+    wrong = []
+    for label, booster, choice in models:
+        if not 0 <= choice.point < len(fitted.grid):
+            wrong.append(f"{label}: grid point {choice.point}")
+            continue
+        point = fitted.grid[choice.point]
+        want = {
+            "objective": fitted.objective,
+            "num_iterations": str(choice.rounds),
+            "num_leaves": str(point.leaves),
+            "min_data_in_leaf": str(point.minimum_leaf),
+            "categorical_feature": categorical,
+        }
+        found = _model_parameters(booster)
+        differ = [name for name, value in want.items() if found.get(name) != value]
+        if booster.feature_name() != names:
+            differ.append("feature_names")
+        if differ:
+            wrong.append(f"{label}: {differ}")
+    return wrong
+
+
+def _record_held(record: dict[str, Any], rows: TreeRows, export: dict[str, Any]) -> list[str]:
+    """What of the record is not this export's fit by this revision: its export, fold
+    assignment, fold count and objective, its search, parameters and LightGBM, its rows, and
+    each sibling package both environments name at different commits."""
+    try:
+        environment = record["environment"]
+        found = {
+            "manifest_sha256": record["export"]["manifest_sha256"],
+            "fold_assignment": record["export"]["fold_assignment"],
+            "objective": record["objective"],
+            "folds": record["folds"]["count"],
+            "search": record["search"],
+            "parameters": record["parameters"],
+            "lightgbm": environment["lightgbm"],
+            "rows": record["rows"],
+        }
+        siblings = environment.get("sibling_revisions") or {}
+        if not isinstance(siblings, dict):
+            raise TypeError("sibling_revisions is not a mapping")
+    except (KeyError, TypeError, AttributeError) as error:
+        return [f"record ({error!r})"]
+    want = {
+        "manifest_sha256": export["manifest_sha256"],
+        "fold_assignment": _plain(export["fold_assignment"]),
+        "objective": export["objective"],
+        "folds": export["fold_assignment"]["count"],
+        "search": _plain(search_document(SEARCH)),
+        "parameters": _plain(parameters(export["objective"])),
+        "lightgbm": lgb.__version__,
+        "rows": rows.size,
+    }
+    wrong = [name for name, value in want.items() if found[name] != value]
+    conflicts = dependency_conflicts(siblings, dependency_revisions())
+    wrong += [
+        f"{name} (the fit's {fit[:12]}, this environment's {here[:12]})"
+        for name, (fit, here) in sorted(conflicts.items())
+    ]
+    return wrong
+
+
+def _folds_held(nested: NestedFit[lgb.Booster]) -> bool:
+    """Whether every fold of the layout has one outer model, trained on every other fold."""
+    layout = nested.layout
+    folds = sorted(fit.fold for fit in nested.fold_fits)
+    return folds == list(layout.all) and all(
+        fit.training_folds == layout.outer_training(fit.fold) for fit in nested.fold_fits
+    )
+
+
+def _rows_held(fitted: TreeFit, rows: TreeRows) -> None:
+    """Refuse models trained on other rows than the folds give, or scores on other rows."""
+    nested = fitted.nested
+    folds = np.asarray(rows.folds)
+    held = folds[np.asarray(rows.fitting, dtype=bool)]
+    counted = [int(np.isin(held, fit.training_folds).sum()) for fit in nested.fold_fits]
+    full = int(np.isin(held, nested.layout.all).sum())
+    if counted != [fit.training_rows for fit in nested.fold_fits] or full != nested.full_rows:
+        raise FilesRefused("the fit's models trained on other rows than the export's folds give")
+    inside = np.isin(folds, nested.layout.all)
+    if not np.array_equal(~np.isnan(np.asarray(fitted.out_of_fold)), inside):
+        raise FilesRefused("the fit's out-of-fold scores are not the rows the folds hold")
 
 
 def _reproduced(fitted: TreeFit, rows: TreeRows) -> tuple[int, float]:
@@ -377,34 +530,29 @@ def held_to_the_export(
     """Refuse a fit read from a folder unless it is the fit of the export the platform
     reads; what was checked.
 
-    ``export`` names the export's manifest sha256 and the objective asked for. The record
-    must name them, this revision's search and LightGBM parameters and its LightGBM
-    version, and the rows; each outer fold's training rows and the full model's must be
-    the fitting rows the folds give, every row inside the folds must hold a score and
-    every other none, and the stored scores of every outer fold's first rows must be what
-    its model gives them again.
+    ``export`` names the export's manifest sha256, its fold assignment and the objective
+    asked for. The record must name them and the assignment's fold count, this revision's
+    search and LightGBM parameters, its LightGBM version and the rows, and no sibling
+    package at another commit than this environment's
+    (:func:`~protea.core.code_revision.dependency_conflicts`). Every fold must have one
+    outer model, trained on every other fold; every model must be over the export's
+    columns and categorical columns, of the objective, at the grid point and rounds the
+    record chose; each outer fold's training rows and the full model's must be the fitting
+    rows the folds give, every row inside the folds must hold a score and every other none,
+    and the stored scores of every outer fold's first rows must be what its model gives
+    them again.
     """
-    wanted = {
-        "manifest_sha256": (record["export"]["manifest_sha256"], export["manifest_sha256"]),
-        "objective": (record["objective"], export["objective"]),
-        "search": (record["search"], _plain(search_document(SEARCH))),
-        "parameters": (record["parameters"], _plain(parameters(record["objective"]))),
-        "lightgbm": (record["environment"]["lightgbm"], lgb.__version__),
-        "rows": (record["rows"], rows.size),
-    }
-    wrong = [name for name, (found, want) in wanted.items() if found != want]
+    wrong = _record_held(record, rows, export)
     if wrong:
         raise FilesRefused(f"the fit is not this export's by this revision: its {wrong} differ")
-    nested = fitted.nested
-    folds = np.asarray(rows.folds)
-    held = folds[np.asarray(rows.fitting, dtype=bool)]
-    counted = [int(np.isin(held, fit.training_folds).sum()) for fit in nested.fold_fits]
-    full = int(np.isin(held, nested.layout.all).sum())
-    if counted != [fit.training_rows for fit in nested.fold_fits] or full != nested.full_rows:
-        raise FilesRefused("the fit's models trained on other rows than the export's folds give")
-    inside = np.isin(folds, nested.layout.all)
-    if not np.array_equal(~np.isnan(np.asarray(fitted.out_of_fold)), inside):
-        raise FilesRefused("the fit's out-of-fold scores are not the rows the folds hold")
+    if not _folds_held(fitted.nested):
+        raise FilesRefused(
+            "the fit's outer folds are not its fold count's, each trained on every other fold"
+        )
+    models = _models_held(fitted, rows)
+    if models:
+        raise FilesRefused(f"the fit's models are not the ones its record names: {models}")
+    _rows_held(fitted, rows)
     read, worst = _reproduced(fitted, rows)
     if worst > REPRODUCED_TOLERANCE:
         raise FilesRefused(

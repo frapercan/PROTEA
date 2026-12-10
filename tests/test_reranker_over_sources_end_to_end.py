@@ -347,7 +347,8 @@ def test_a_fit_read_from_the_cluster_registers_the_fit_made_here(
     here = records.read_fit(pg, world.store, trees["fitted"]["weights_id"], (fit_trees.KIND,))
     there = records.read_fit(pg, world.store, read["weights_id"], (fit_trees.KIND,))
     assert _comparable(there.document) == _comparable(here.document)
-    assert here.document["cluster_fit"] is None
+    # A fit made here records no cluster run, so its document is the one it was before.
+    assert "cluster_fit" not in here.document
     ran = there.document["cluster_fit"]
     assert (ran["record_sha256"], ran["revision"], ran["largest_gap"]) == (sha, "cluster", 0.0)
     assert ran["reproduced_rows"] > 0
@@ -359,13 +360,32 @@ def test_a_fit_read_from_the_cluster_registers_the_fit_made_here(
         "fit_reranker_over_sources.fitted",
         "fit_reranker_over_sources.done",
     ]
-    # A record that is not the one named is refused before anything is registered.
-    with pytest.raises(CalibrationRefused, match="the cluster fit in .* hashes to"):
-        _run(
-            pg,
-            fit_trees.FitRerankerOverSourcesOperation(),
-            {**payload, "name": "refused", "trees_dir": str(folder), "record_sha256": "0" * 64},
-        )
+    # Where a fit was computed is not part of its identity: read under the name the platform
+    # fitted it with, the cluster's fit is the platform's own weights.
+    cluster = {"trees_dir": str(folder), "record_sha256": sha}
+    same = _run(
+        pg,
+        fit_trees.FitRerankerOverSourcesOperation(),
+        {**payload, **cluster, "name": "toy-trees-over-sources-binary"},
+    )
+    assert same["weights_id"] == trees["fitted"]["weights_id"]
+    # A fit of another objective than the payload's, or a record that is not the one named,
+    # is refused before anything is registered.
+    weights = text("SELECT count(*) FROM model_weights WHERE kind = :kind")
+    before = pg.execute(weights, {"kind": fit_trees.KIND}).scalar_one()
+    refused = [
+        ({**cluster, "objective": "lambdarank"}, "its \\['objective', 'parameters'\\] differ"),
+        ({**cluster, "record_sha256": "0" * 64}, "the cluster fit in .* hashes to"),
+    ]
+    for change, match in refused:
+        with pytest.raises(CalibrationRefused, match=match):
+            _run(
+                pg,
+                fit_trees.FitRerankerOverSourcesOperation(),
+                {**payload, "name": "refused", **change},
+            )
+        pg.rollback()
+    assert pg.execute(weights, {"kind": fit_trees.KIND}).scalar_one() == before
 
 
 @pytest.mark.integration

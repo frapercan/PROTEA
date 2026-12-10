@@ -22,6 +22,7 @@ protea/__init__.py
 protea/core/__init__.py
 protea/core/calibration/__init__.py
 protea/core/calibration/nested.py
+protea/core/code_revision.py
 protea/core/cut_photo/__init__.py
 protea/core/cut_photo/build.py
 protea/core/cut_photo/channels.py

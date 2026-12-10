@@ -957,7 +957,8 @@ cell by isotonic maps fitted out of fold and declares a threshold per cell. A fi
 for the platform's node is made by a cluster stage on a copy of the export, with the same
 code, and read back instead of fitted, held to the export
 (:doc:`/runbooks/trees-over-the-sources-on-a-cluster`): its document is the one a fit made
-on the platform registers, with ``cluster_fit`` naming the run.
+on the platform registers, with ``cluster_fit`` naming the run, which is not part of the
+fit's identity.
 ``pick_on_fitting_windows`` picks the objective on the two fits' images.
 ``apply_reranker_over_sources`` reads the stack's calibrated sets on a window's declared
 targets, in every aspect, and the raw set each one calibrated, computes the same columns
