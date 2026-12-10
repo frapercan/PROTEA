@@ -312,10 +312,9 @@ What a refusal means
        label rule <rule>, and per_term_logistic is fitted on own_graph_cut_state only``
        (exit 2) and makes no folder.
    * - ``REFUSED: <dir>/head-training.json names no label rule``
-     - The manifest is not one ``export_head_training_set`` wrote: under ``KIND``
-       ``multilayer_perceptron`` that set is refused and the job goes on with the others
-       (with the per-term logistic asked, the job is refused before anything runs, the
-       rule named ``none``); send it whole again.
+     - The manifest is not one ``export_head_training_set`` wrote: that set is refused and
+       the job goes on with the others, whichever ``KIND`` was asked, as it does for a
+       manifest that names no cut; send it whole again.
    * - ``names no evidence groups``, ``names a group outside``, ``is not block by block in
        the groups' order``, ``which the vocabulary lacks in its group``, ``whose root it
        does not hold in that group``

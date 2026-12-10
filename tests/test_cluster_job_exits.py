@@ -813,18 +813,36 @@ def test_the_heads_of_two_rules_at_one_cut_share_an_out_in_folders_of_their_own(
     assert run.lines[-1].endswith(f" SUPERVISED_HEAD_BUILT {tmp_path / 'out'}"), run
 
 
-def test_a_training_set_that_names_no_label_rule_is_refused(tmp_path: Path) -> None:
-    # 10b alone: that set is refused, the others are fitted, and the job exits 2.
-    _head_record(tmp_path / "alone", "multilayer_perceptron", "complete")
-    arguments = _heads(tmp_path / "alone", "multilayer_perceptron", rules=(None, d.LABEL_RULE))
-    run = _run(tmp_path / "alone", "supervised_head.sh", arguments)
-    assert (run.code, run.passes) == (2, ["train"]), run
-    assert run.has(r"REFUSED: .*/training/head-training.json names no label rule$"), run
+@pytest.mark.parametrize("kind", ["multilayer_perceptron", "both"])
+@pytest.mark.parametrize(
+    ("manifest", "said"),
+    [
+        pytest.param(
+            b'{"status": "complete", "photo": {"cut_release": 211}}\n',
+            "names no label rule",
+            id="no-label-rule",
+        ),
+        pytest.param(b"{not json\n", "names no cut", id="not-json"),
+    ],
+)
+def test_a_training_set_whose_rule_cannot_be_read_is_refused_alone(
+    kind: str, manifest: bytes, said: str, tmp_path: Path
+) -> None:
+    # Whichever heads are asked, that set is refused by name, the others are fitted, and the
+    # job exits 2, as before the rule was read: only a rule read, and not the experimental
+    # one, refuses a call that asks the per-term logistic before anything runs.
+    for name in HEADS:
+        _head_record(tmp_path, name, "complete")
+    arguments = _heads(tmp_path, kind, rules=(d.LABEL_RULE, d.LABEL_RULE))
+    (tmp_path / "training" / "head-training.json").write_bytes(manifest)
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    heads = HEADS if kind == "both" else (kind,)
+    assert (run.code, run.passes) == (2, ["train"] * len(heads)), run
+    assert run.has(rf"REFUSED: .*/training/head-training.json {said}$"), run
+    for name in heads:
+        assert run.has(rf" train 211 {name} exit 0 in \d+ s \(complete\)$"), run
+    assert not run.has("label rule none"), run
     assert not run.has("SUPERVISED_HEAD_BUILT"), run
-    # With the per-term logistic asked, the job is refused before anything runs.
-    run = _run(tmp_path / "both", "supervised_head.sh", _heads(tmp_path / "both", rules=(None,)))
-    assert (run.code, run.passes) == (2, []), run
-    assert run.has("names the label rule none, and per_term_logistic"), run
 
 
 def test_the_supervised_heads_stop_without_a_training_set_or_the_helper(tmp_path: Path) -> None:

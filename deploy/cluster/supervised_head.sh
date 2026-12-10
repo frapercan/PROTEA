@@ -80,7 +80,8 @@ rule_of() {  # TRAINING_DIR: the label rule its manifest names, read by PY in is
 EXPERIMENTAL_RULE=own_graph_cut_state
 if [ "$KIND" != multilayer_perceptron ]; then
   for training in "$@"; do
-    rule=$(rule_of "$training") || rule="none"
+    # A set whose rule cannot be read is refused alone, by name, in the loop below.
+    rule=$(rule_of "$training" 2>/dev/null) || continue
     if [ "$rule" != "$EXPERIMENTAL_RULE" ]; then
       log "REFUSED: $training/head-training.json names the label rule $rule, and" \
         "per_term_logistic is fitted on $EXPERIMENTAL_RULE only:" \
