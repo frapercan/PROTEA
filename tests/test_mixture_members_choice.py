@@ -207,12 +207,16 @@ class TestWhatTheChoiceRefuses:
             _pick("mixture_members", ids)
 
     def test_two_candidates_of_one_membership(self, weights: dict[str, dict[str, Any]]) -> None:
-        """The same calibrations under other member labels are the same members."""
+        """The same calibrations under other member labels are the same members, named."""
         renamed = {"vote": BASE["homology-vote"], "neighbour": BASE["nearest-neighbour"]}
         ids = _held(weights, first=_mixture(BASE), again=_mixture(renamed, gain=0.02))
         with pytest.raises(CalibrationRefused, match="take the same members") as refused:
             _pick("mixture_members", ids)
         assert "'first' and 'again'" in str(refused.value)
+        # The refusal names the shared members: each calibration and the label inside it.
+        for member in BASE.values():
+            shared = f"{member['label_in_weights']!r} of weights {member['out_of_fold_weights_id']}"
+            assert shared in str(refused.value)
 
     @pytest.mark.parametrize(
         ("key", "value"),

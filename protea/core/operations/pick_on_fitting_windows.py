@@ -318,10 +318,13 @@ def refuse_unless_members_apart(mixtures: dict[str, dict[str, Any]]) -> None:
             for member in found["members"].values()
         )
         if membership in named:
+            shared = ", ".join(
+                f"{inner!r} of weights {weights}" for weights, inner in sorted(membership)
+            )
             raise CalibrationRefused(
-                f"candidates {named[membership]!r} and {label!r} take the same members (each "
-                "member's calibration and the label inside it); each candidate is one "
-                "membership, named once"
+                f"candidates {named[membership]!r} and {label!r} take the same members "
+                f"({shared}: each member's calibration and the label inside it); each candidate "
+                "is one membership, named once"
             )
         named[membership] = label
     keys = sorted({key for found in mixtures.values() for key in found["alike"]})
