@@ -20,9 +20,14 @@ export function donorIdentity(prediction: Prediction): number | null {
   return typeof identity === "number" && Number.isFinite(identity) ? identity : null;
 }
 
+/** An identity as a percent with one decimal, the figure the page prints: 0.9521 is "95.2". */
+function printedPercent(identity: number): string {
+  return (identity * 100).toFixed(1);
+}
+
 /** An identity as the page prints it, with one decimal: 0.9521 reads "95.2%". */
 export function formatIdentity(identity: number): string {
-  return `${(identity * 100).toFixed(1)}%`;
+  return `${printedPercent(identity)}%`;
 }
 
 /**
@@ -100,12 +105,15 @@ export function queryTaxonKnown(predictions: Prediction[]): boolean {
  *
  * Zero, the default, keeps every row, those with no alignment included; any other
  * minimum keeps only rows whose identity, as printed, reaches it, so a row that
- * reads "50.0%" stays at 50.
+ * reads "50.0%" stays at 50 and one that reads "17.9%" goes at 18. The printed
+ * figure itself is compared, because rounding the identity apart from it can settle
+ * a half tenth the other way: 359 identical positions over 2000 columns print
+ * "17.9%" but round to 18.0.
  */
 export function meetsMinimumIdentity(prediction: Prediction, minimumPercent: number): boolean {
   if (minimumPercent <= 0) return true;
   const identity = donorIdentity(prediction);
-  return identity != null && Math.round(identity * 1000) >= Math.round(minimumPercent * 10);
+  return identity != null && Number.parseFloat(printedPercent(identity)) >= minimumPercent;
 }
 
 /** How many rows a minimum identity hides, and how many of those have no identity at all. */

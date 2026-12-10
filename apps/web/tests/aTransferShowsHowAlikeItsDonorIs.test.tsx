@@ -185,8 +185,12 @@ describe("a transfer from the VirD5 query, which the store does not hold", () =>
     expect(within(detail).getAllByText("95.2%").length).toBeGreaterThan(0);
     expect(within(detail).getAllByText("17.4%").length).toBeGreaterThan(0);
     expect(within(detail).getAllByText("18.3%").length).toBeGreaterThan(0);
-    for (const width of barWidths(detail, "GO:0030255")) expect(width).toBeCloseTo(95.2, 1);
-    for (const width of barWidths(detail, "GO:0001540")) expect(width).toBeCloseTo(17.4, 1);
+    const orthologBars = barWidths(detail, "GO:0030255");
+    const mouseBars = barWidths(detail, "GO:0001540");
+    expect(orthologBars.length).toBeGreaterThan(0);
+    expect(mouseBars.length).toBeGreaterThan(0);
+    for (const width of orthologBars) expect(width).toBeCloseTo(95.2, 1);
+    for (const width of mouseBars) expect(width).toBeCloseTo(17.4, 1);
     // The alignment behind the figure, for a reader with no hover.
     expect(within(detail).getAllByText("836 of 878 aligned positions identical").length).toBeGreaterThan(0);
   });
@@ -250,10 +254,16 @@ describe("a transfer from the VirD5 query, which the store does not hold", () =>
       "4 predictions hidden by the minimum donor identity.",
     ]);
 
+    const slider = within(detail).getByLabelText("Minimum donor identity");
+    const showAll = within(detail).getByRole("button", { name: "Show all" });
+    showAll.focus();
     await act(async () => {
-      fireEvent.click(within(detail).getByRole("button", { name: "Show all" }));
+      fireEvent.click(showAll);
     });
     expect(statement).toHaveTextContent("Showing all 8 predictions.");
+    // The button leaves with what it hid; a keyboard reader stays on the slider it reset.
+    expect(showAll).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(slider);
     expect(within(detail).getAllByText("GO:0001664").length).toBeGreaterThan(0);
     expect(within(detail).queryAllByTestId("hidden-in-aspect")).toHaveLength(0);
   });
@@ -291,6 +301,50 @@ describe("KRAS, whose donors are identical orthologs", () => {
     expect(within(detail).getByTestId("zero-distance-tie")).toHaveTextContent(
       "2 donantes empatan a distancia 0 (A0A0D9R5Y6, A0A2I3T6U4): las secuencias idénticas empatan, y su orden entre ellas es arbitrario.",
     );
+  });
+});
+
+describe("a query with less to read", () => {
+  it("outside the store and with no alignment, takes its probable origin from its nearest donor", async () => {
+    store.rows = {
+      Q52603: [
+        row({ ref_protein_accession: "A9CL19", distance: 0.0005, go_id: "GO:0030255", aspect: "P" }),
+        row({ ref_protein_accession: "Q8BUY8", distance: 0.0191, go_id: "GO:0005634", aspect: "C" }),
+      ],
+    };
+    const detail = await openProtein("Q52603");
+    const origin = await within(detail).findByTestId("probable-origin");
+    expect(origin).toHaveTextContent(`Probable origin: taxon 176299, ${AGROBACTERIUM}.`);
+    expect(origin).toHaveTextContent(
+      "this is the taxon of its nearest donor, A9CL19, at distance 0.0005, with no alignment measured.",
+    );
+    expect(store.getProtein.mock.calls.every(([accession]) => accession === "A9CL19")).toBe(true);
+    // Nothing to filter by: no row carries an identity.
+    expect(within(detail).queryByTestId("minimum-identity-filter")).toBeNull();
+  });
+
+  it("in the store with no taxon, is only said to have none", async () => {
+    store.rows = {
+      P01116: [row({ ...MONKEY, query_taxonomy_id: null, taxonomic_relation: "unrelated", go_id: "GO:0005525" })],
+    };
+    const detail = await openProtein("P01116");
+    expect(within(detail).getByTestId("query-taxon-unknown")).toHaveTextContent(
+      "The store records no taxon for the query, so no taxonomic relation was measured.",
+    );
+    expect(within(detail).queryAllByTestId("taxonomic-relation")).toHaveLength(0);
+    expect(within(detail).queryByTestId("probable-origin")).toBeNull();
+    expect(store.getProtein).not.toHaveBeenCalled();
+  });
+
+  it("with one donor at distance 0, notes no tie", async () => {
+    store.rows = {
+      P01116: [
+        row({ ...MONKEY, go_id: "GO:0005525" }),
+        row({ ...CHIMPANZEE, distance: 0.0001, go_id: "GO:0003924" }),
+      ],
+    };
+    const detail = await openProtein("P01116");
+    expect(within(detail).queryByTestId("zero-distance-tie")).toBeNull();
   });
 });
 
@@ -337,13 +391,66 @@ describe("the statement of a minimum identity", () => {
   });
 });
 
+const CATALOGUES: [string, Record<string, unknown>][] = [["en", en], ["es", es], ["de", de], ["pt", pt], ["zh", zh]];
+
 describe("every reading of a relation", () => {
-  const catalogues: [string, Record<string, unknown>][] = [["en", en], ["es", es], ["de", de], ["pt", pt], ["zh", zh]];
   it("has a label in every catalogue", () => {
-    for (const [name, catalogue] of catalogues) {
+    for (const [name, catalogue] of CATALOGUES) {
       const labels = (catalogue as { functionalAnnotation: { donor: { relation: Record<string, string> } } })
         .functionalAnnotation.donor.relation;
       for (const reading of RELATION_READINGS) expect(labels[reading], `${name}: ${reading}`).toBeTruthy();
     }
   });
+});
+
+describe("every message of a donor", () => {
+  // The page is rendered above in English and Spanish only. Every message is formatted
+  // here in all five catalogues, with one row and with several, so a German,
+  // Portuguese or Chinese message that does not parse, or asks for a value the page
+  // never passes, fails here instead of on that reader's screen.
+  const tag = (chunks: string) => chunks;
+  const values = (rows: 1 | 2) => ({
+    identity: "95.2%",
+    identical: 836,
+    columns: 878,
+    total: rows === 1 ? 1 : 8,
+    hidden: rows,
+    withoutIdentity: rows - 1,
+    count: rows,
+    minimum: 50,
+    donors: "A0A0D9R5Y6, A0A2I3T6U4",
+    taxonId: "176299",
+    organism: "Agrobacterium fabrum",
+    donorAccession: "A9CL19",
+    distance: "0.0005",
+    taxon: tag,
+    donor: tag,
+  });
+  const leaves = (node: Record<string, unknown>, prefix = ""): string[] =>
+    Object.entries(node).flatMap(([key, value]) =>
+      typeof value === "string"
+        ? [`${prefix}${key}`]
+        : leaves(value as Record<string, unknown>, `${prefix}${key}.`),
+    );
+  const keys = leaves((en as { functionalAnnotation: { donor: Record<string, unknown> } }).functionalAnnotation.donor);
+
+  for (const [name, catalogue] of CATALOGUES) {
+    it(`formats in ${name}`, () => {
+      const t = createTranslator({
+        locale: name,
+        messages: catalogue,
+        namespace: "functionalAnnotation.donor",
+        onError: (e) => {
+          throw e;
+        },
+      }) as unknown as { markup: (key: string, values: Record<string, unknown>) => string };
+      for (const key of keys) {
+        for (const rows of [1, 2] as const) {
+          const text = t.markup(key, values(rows));
+          expect(text, `${name}: ${key}`).toMatch(/\S/);
+          expect(text, `${name}: ${key}`).not.toMatch(/[{}<>]/);
+        }
+      }
+    });
+  }
 });

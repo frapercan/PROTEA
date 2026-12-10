@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -140,7 +140,14 @@ export function MinimumIdentityFilter({
 }) {
   const t = useTranslations("functionalAnnotation.donor.filter");
   const id = useId();
+  const slider = useRef<HTMLInputElement>(null);
   const { total, hidden, hiddenWithoutIdentity } = countHiddenByMinimumIdentity(predictions, minimum);
+  const showAll = () => {
+    onChange(0);
+    // The button leaves once nothing is hidden, and the focus would fall to the
+    // page's body: it goes to the slider the button reset.
+    slider.current?.focus();
+  };
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600" data-testid="minimum-identity-filter">
       <span className="inline-flex items-center gap-2">
@@ -148,6 +155,7 @@ export function MinimumIdentityFilter({
           {t("label")}
         </label>
         <input
+          ref={slider}
           id={id}
           type="range"
           min={0}
@@ -170,7 +178,7 @@ export function MinimumIdentityFilter({
       {hidden > 0 && (
         <button
           type="button"
-          onClick={() => onChange(0)}
+          onClick={showAll}
           className="rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
           {t("showAll")}

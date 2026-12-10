@@ -177,6 +177,28 @@ describe("a minimum identity", () => {
     expect(meetsMinimumIdentity(row({ identity_nw: 0.4994 }), 50)).toBe(false); // reads 49.9%
   });
 
+  it("agrees with the printed figure for every identity an alignment can give", () => {
+    // An identity is identical positions over alignment columns. Over 2000 columns,
+    // 359 identical positions read "17.9%", a half tenth that rounding the identity
+    // itself would carry up to 18.
+    expect(formatIdentity(359 / 2000)).toBe("17.9%");
+    expect(meetsMinimumIdentity(row({ identity_nw: 359 / 2000 }), 18)).toBe(false);
+    const disagreements: string[] = [];
+    for (const columns of [189, 878, 969, 1118, 2000, 4000]) {
+      for (let identical = 0; identical <= columns; identical++) {
+        const identity = identical / columns;
+        const printed = Number.parseFloat(formatIdentity(identity));
+        // Only the two whole minimums around the printed figure can disagree with it.
+        for (const minimum of [Math.floor(printed), Math.ceil(printed)]) {
+          if (meetsMinimumIdentity(row({ identity_nw: identity }), minimum) !== printed >= minimum) {
+            disagreements.push(`${identical} of ${columns} (${formatIdentity(identity)}) at ${minimum}`);
+          }
+        }
+      }
+    }
+    expect(disagreements).toEqual([]);
+  });
+
   it("hides a row with no alignment above zero and counts it apart", () => {
     const rows = [...VIRD5, row({ distance: 0.03, ref_protein_accession: "P99999" })];
     expect(countHiddenByMinimumIdentity(rows, 10)).toEqual({ total: 9, hidden: 1, hiddenWithoutIdentity: 1 });
