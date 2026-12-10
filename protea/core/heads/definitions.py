@@ -300,32 +300,51 @@ DECLARATION_FIELDS: tuple[str, ...] = ("any_of", "all_of", "none_of", "sample")
 def declaration_digest(declaration: Mapping[str, Any]) -> str:
     """The sha256 of a declaration's rule (:data:`DECLARATION_FIELDS`, as canonical JSON, each
     flag list sorted): the same at every cut, while the members it chooses differ."""
-    rule = {
+    text = json.dumps(_rule(declaration), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+#: The canonical population's declaration: every member entered by truth, no sample.
+CANONICAL_DECLARATION: dict[str, Any] = {
+    "any_of": ["truth"],
+    "all_of": [],
+    "none_of": [],
+    "sample": None,
+}
+
+
+def _rule(declaration: Mapping[str, Any]) -> dict[str, Any]:
+    return {
         "any_of": sorted(declaration.get("any_of") or []),
         "all_of": sorted(declaration.get("all_of") or []),
         "none_of": sorted(declaration.get("none_of") or []),
-        "sample": declaration.get("sample"),
+        "sample": declaration.get("sample") or None,
     }
-    text = json.dumps(rule, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def population_name(
     members: int,
     experimental_members: int,
-    declaration: Mapping[str, Any],
+    declaration: Mapping[str, Any] | None,
     *,
     canonical_possible: bool = True,
 ) -> str:
-    """The name of a head's training population: the canonical one when its members are every
-    experimental member of the photo (the experimental export holds only those;
-    ``canonical_possible`` is false under any other rule), else the rule that declared it, the
-    same at every cut: ``sample-<size>-<8 hex>`` for a sample, ``members-<8 hex>`` otherwise,
-    the hex the first eight of :func:`declaration_digest`.
+    """The name of a head's training population, read from the rule that declared its set, so
+    one rule names one population at every cut (a recipe reads a head across windows opening
+    at different cuts, whose members differ).
 
-    A head is one arm across the windows of a recipe, each opening at its own cut, so its
-    name reads the rule, never the members it chose at one cut (which differ at every cut)."""
-    if canonical_possible and members == experimental_members:
+    With the declaration: the canonical population when the rule is the canonical one
+    (:data:`CANONICAL_DECLARATION`; ``canonical_possible`` is false under any rule but the
+    experimental one), else ``sample-<size>-<8 hex>`` for a sample and ``members-<8 hex>``
+    otherwise, the hex the first eight of :func:`declaration_digest`. Without one (a set
+    declared before its job was kept): the canonical population when its members are every
+    experimental member of the photo, refused otherwise (``ValueError``), since nothing else
+    names its rule."""
+    if declaration is None:
+        if canonical_possible and members == experimental_members:
+            return CANONICAL_POPULATION
+        raise ValueError("a population that is not every experimental member needs its declaration")
+    if canonical_possible and _rule(declaration) == _rule(CANONICAL_DECLARATION):
         return CANONICAL_POPULATION
     digest = declaration_digest(declaration)[:8]
     sample = declaration.get("sample")
@@ -357,6 +376,7 @@ def method_code(kind: str, population: str, label_rule: str, group: str | None =
 __all__ = [
     "population_name",
     "declaration_digest",
+    "CANONICAL_DECLARATION",
     "DECLARATION_FIELDS",
     "method_code",
     "LABEL_RULE_CODE",

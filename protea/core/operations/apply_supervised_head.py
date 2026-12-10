@@ -206,19 +206,26 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
             f"the head {row.name} names a members' set that no longer exists, so its training "
             "population cannot be named"
         )
-    declared = session.get(Job, members_set.job_id) if members_set.job_id is not None else None
-    if declared is None or declared.operation != "declare_photo_member_set":
+    job = session.get(Job, members_set.job_id) if members_set.job_id is not None else None
+    # A declaration is its job's payload, which names its photo; a job without one (a row made
+    # by hand) declares nothing readable.
+    declaration = (
+        job.payload
+        if job is not None
+        and job.operation == "declare_photo_member_set"
+        and (job.payload or {}).get("cut_photo_id")
+        else None
+    )
+    evidence = meta["training_set"].get("label_rule") == definitions.EVIDENCE_LABEL_RULE
+    try:
+        name = definitions.population_name(
+            members, int(experimental), declaration, canonical_possible=not evidence
+        )
+    except ValueError as refused:
         raise SupervisedHeadRefused(
             f"the head {row.name}'s members' set {members_set.id} names no declaring job, so the "
-            "rule its population is named by cannot be read"
-        )
-    name = definitions.population_name(
-        members,
-        int(experimental),
-        declared.payload or {},
-        canonical_possible=meta["training_set"].get("label_rule")
-        != definitions.EVIDENCE_LABEL_RULE,
-    )
+            f"rule its population is named by cannot be read: {refused}"
+        ) from refused
     return {"name": name, "members": members}
 
 
