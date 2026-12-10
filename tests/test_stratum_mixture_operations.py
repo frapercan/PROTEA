@@ -16,7 +16,12 @@ key. The mixture of the two:
   parquet recorded in the set's meta, and refuses a set not applied from a member's
   calibration;
 - as the one-member-per-stratum selector, is fitted as a diagnostic and refused on any
-  window but its own fitting windows.
+  window but its own fitting windows;
+- beside a mixture that also takes rung 11a's consensus over the two readings, is a
+  candidate of the choice of the mixture's members (``mixture_members``), picked on each
+  mixture's own fitting-window image as its weights record it; the consensus itself, the
+  selector and one membership named twice are refused as candidates, and a mixture is
+  refused under another choice.
 """
 
 from __future__ import annotations
@@ -43,8 +48,10 @@ from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
+from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation, table_key
+from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
 from protea.core.stratum_mixture import MixtureTable
 from protea.core.stratum_mixture.table import read_parquet_header
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -140,12 +147,20 @@ def _mixture(
     world: CalibrationWorld,
     readings: dict[str, str],
     weighting: str = "simplex",
+    inner: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    """The mixture of ``readings`` (member to calibration), each read under its own label
+    in its calibration unless ``inner`` names another."""
+    inner = inner or {}
     payload = {
         "name": f"toy-stratum-mixture-{weighting.replace('_', '-')}",
         "fitting_windows": world.fit_window_ids(),
         "members": [
-            {"label": label, "out_of_fold_weights_id": weights, "label_in_weights": label}
+            {
+                "label": label,
+                "out_of_fold_weights_id": weights,
+                "label_in_weights": inner.get(label, label),
+            }
             for label, weights in readings.items()
         ],
         "weighting": weighting,
@@ -284,3 +299,79 @@ def test_the_selector_is_a_diagnostic_of_the_fitting_windows_only(
         _apply(pg, selection, fitted["weights_id"], inputs)
     methods = pg.execute(select(Method.code).where(Method.code.like("stratum-mixture-%"))).all()
     assert len(methods) == 1
+
+
+def _consensus(pg: Session, world: CalibrationWorld, readings: dict[str, str]) -> str:  # noqa: F811
+    """Rung 11a's consensus over the members' readings: a calibrated maximum a mixture may take."""
+    payload = {
+        "name": "toy-consensus",
+        "fitting_windows": world.fit_window_ids(),
+        "sub_sources": [
+            {
+                "label": label,
+                "kind": "prior",
+                "fit_inputs": {"out_of_fold_weights_id": weights, "label_in_weights": label},
+            }
+            for label, weights in readings.items()
+        ],
+        "rule": "consensus",
+        "folds": {"count": 5, "seed": SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+        "_job_id": str(make_job(pg, "fit_calibrated_maximum")),
+    }
+    result = FitCalibratedMaximumOperation().execute(pg, payload, emit=_quiet).result
+    pg.commit()
+    return str(result["weights_id"])
+
+
+def _pick(pg: Session, choice: str, candidates: dict[str, str]) -> dict[str, Any]:  # noqa: F811
+    """The pick of ``choice`` among ``candidates`` (label to weights id), the first the reference."""
+    payload = {
+        "choice": choice,
+        "candidates": [{"label": c, "weights_id": w} for c, w in candidates.items()],
+        "reference": next(iter(candidates)),
+        "order": list(candidates),
+    }
+    return PickOnFittingWindowsOperation().execute(pg, payload, emit=_quiet).result
+
+
+@pytest.mark.integration
+def test_the_mixtures_members_are_picked_on_each_mixtures_own_image(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+) -> None:
+    """Two mixtures that differ in one member: rung 11a's consensus over the other two."""
+    raw = _raw(pg, world)
+    readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
+    consensus = _consensus(pg, world, readings)
+    with_consensus = {**readings, "consensus": consensus}
+    inner = {"consensus": "calibrated_maximum"}
+    mixtures = {
+        "without_the_consensus": _mixture(pg, world, readings)["weights_id"],
+        "with_the_consensus": _mixture(pg, world, with_consensus, inner=inner)["weights_id"],
+    }
+    result = _pick(pg, "mixture_members", mixtures)
+    assert result["choice"] == "mixture_members"
+    assert result["pick"]["picked"] in mixtures
+    for label, weights in mixtures.items():
+        document = records.read_fit(pg, world.store, weights, ("stratum_mixture_weights",)).document
+        # The image is the one the mixture's fit declared its thresholds on.
+        assert result["images"][label] == {
+            cell: found["f_micro_w_rendered"] for cell, found in document["cells"].items()
+        }
+        assert result["candidates"][label]["members"] == document["recipe"]["members"]
+        assert result["candidates"][label]["label_in_weights"] is None
+    assert result["fitting"]["fitting_windows"] == sorted(world.fit_window_ids())
+
+    # The consensus itself, the selector and one membership named twice are no candidates.
+    plain = mixtures["without_the_consensus"]
+    with pytest.raises(CalibrationRefused, match="are not stratum mixtures"):
+        _pick(pg, "mixture_members", {"mixture": plain, "consensus": consensus})
+    selector = _mixture(pg, world, with_consensus, "one_member_per_stratum", inner=inner)
+    with pytest.raises(CalibrationRefused, match="weighted 'one_member_per_stratum'"):
+        _pick(pg, "mixture_members", {"mixture": plain, "selector": selector["weights_id"]})
+    with pytest.raises(CalibrationRefused, match="take the same members"):
+        _pick(pg, "mixture_members", {"mixture": plain, "again": plain})
+    # A stratum mixture is a candidate of its members' choice only.
+    with pytest.raises(CalibrationRefused, match="whose one choice is 'mixture_members'"):
+        _pick(pg, "reranker_objective", mixtures)

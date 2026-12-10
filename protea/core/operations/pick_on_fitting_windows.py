@@ -23,6 +23,18 @@ nothing else, and the result records, per candidate, the rung-8 fit its image ca
 from (``image_from``: its weights, name, rule, out-of-fold artifact, identity and the
 calibration of each sub-source).
 
+**The members of a stratum mixture** (``mixture_members``, rung 13's one choice) are
+picked on the mixtures' own out-of-fold images, which their fits record as every other
+candidate's fit does. Each candidate's weights are a stratum mixture with weights on the
+simplex (the one-member-per-stratum selector, a diagnostic never applied to the
+selection window, is refused); no two candidates take the same members; and the
+candidates differ in their members and in nothing else: the rest of their recipes (the
+combination rule and its version, the objective, the weighting, the levels of the
+strata, the folds and the fitting windows) is the same in every candidate, and a key
+that differs is named. The result records each candidate's members (``members``). The
+choice reads stratum mixtures only, and a stratum mixture is a candidate of no other
+choice.
+
 The pick is confirmed once on the selection window by ``compare_paired_panels``, whose
 ladder declaration has the role ``choice_confirmation`` and names this job; when the
 reference stays there is nothing to confirm.
@@ -47,6 +59,12 @@ under each identity: every candidate is a calibrated maximum whose sub-sources w
 calibrated under one identity, the candidates differ in that identity alone, and the
 result records the rung-8 fit each image came from (``image_from``).
 
+The members of a stratum mixture (``mixture_members``) are picked on the mixtures' own
+images: every candidate is a stratum mixture with weights on the simplex, the candidates
+differ in their members alone and no two take the same members, and the result records
+each candidate's members (``members``). A stratum mixture is a candidate of no other
+choice.
+
 The pick is confirmed once by ``compare_paired_panels`` with the role
 ``choice_confirmation``, naming this job: on the selection window (role ``validation``),
 the picked candidate's set against the reference's, each applied from its weights under
@@ -65,12 +83,14 @@ comparison of an adoption role of it, either way round, is refused.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.ladder_declaration import CHOICE_RUNGS
 from protea.core.operating_point.choice import CandidateImage, pick_on_images
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_frame import CalibrationRefused
@@ -78,11 +98,19 @@ from protea.core.operations._calibration_payload import (
     ChoiceCandidate,
     PickOnFittingWindowsPayload,
 )
+from protea.core.operations.fit_stratum_mixture import KIND as MIXTURE_KIND
+from protea.core.stratum_mixture import SIMPLEX
 from protea.core.utils import contract_payload
 
 #: The weights kinds whose document holds an out-of-fold image per cell: the calibrations,
-#: the identity gate and the trees over the sources (whose objective is picked here).
-IMAGE_KINDS: tuple[str, ...] = ("regime_calibration", "calibrated_maximum", "reranker_over_sources")
+#: the identity gate, the trees over the sources (whose objective is picked here) and the
+#: stratum mixture (whose members are picked here, and nothing else of it).
+IMAGE_KINDS: tuple[str, ...] = (
+    "regime_calibration",
+    "calibrated_maximum",
+    "reranker_over_sources",
+    "stratum_mixture_weights",
+)
 
 
 def image_entry(
@@ -224,6 +252,92 @@ def refuse_unless_one_identity_apart(images: dict[str, dict[str, Any]]) -> None:
         )
 
 
+#: The stratum mixture's one choice: which members a mixture takes, picked once on the
+#: images of mixtures that differ in their members alone.
+MEMBERS_CHOICE = "mixture_members"
+
+
+def refuse_kinds_outside_the_choice(choice: str, imaged: dict[str, Imaged]) -> None:
+    """Under the members choice every candidate is a stratum mixture, and under no other.
+
+    A choice of another rung picks a setting of that rung's method, which a mixture's image,
+    read after every member it mixes, does not isolate; the members choice compares a
+    mixture with mixtures only.
+    """
+    kinds = {label: str(found.record["kind"]) for label, found in imaged.items()}
+    mixtures = sorted(label for label, kind in kinds.items() if kind == MIXTURE_KIND)
+    if choice == MEMBERS_CHOICE and len(mixtures) < len(kinds):
+        others = {label: kind for label, kind in kinds.items() if kind != MIXTURE_KIND}
+        raise CalibrationRefused(
+            f"the choice {MEMBERS_CHOICE!r} picks among stratum mixtures that differ in their "
+            f"members alone; candidates {others} are not stratum mixtures ({MIXTURE_KIND!r})"
+        )
+    if choice != MEMBERS_CHOICE and mixtures:
+        raise CalibrationRefused(
+            f"candidates {mixtures} are stratum mixtures, whose one choice is {MEMBERS_CHOICE!r}; "
+            f"{choice!r} is a choice of rung {CHOICE_RUNGS[choice]!r}"
+        )
+
+
+def members_image(session: Session, store: Any, candidate: ChoiceCandidate) -> dict[str, Any]:
+    """The mixture a members candidate's image is read from: its members and the rest of its recipe.
+
+    A stratum mixture's recipe names its members (each by its label, with the calibration
+    whose out-of-fold artifact it is read through and its label there) beside what the
+    candidates of the choice share: the combination rule and its version, the objective,
+    the weighting, the levels of the strata, the folds and the fitting windows. A mixture
+    weighted other than on the simplex is refused: the one-member-per-stratum selector is a
+    diagnostic read on the fitting windows only, never applied to the selection window,
+    where the pick is confirmed.
+    """
+    registered = records.read_fit(session, store, candidate.weights_id, (MIXTURE_KIND,))
+    recipe = dict(registered.document.get("recipe") or {})
+    if recipe.get("weighting") != SIMPLEX:
+        raise CalibrationRefused(
+            f"candidate {candidate.label!r}: weights {candidate.weights_id} are a stratum mixture "
+            f"weighted {recipe.get('weighting')!r}; the choice {MEMBERS_CHOICE!r} picks among "
+            f"mixtures weighted {SIMPLEX!r}, which its confirmation applies to the selection "
+            "window (the one-member-per-stratum selector is a diagnostic of the fitting windows)"
+        )
+    members = dict(recipe.pop("members", None) or {})
+    return {"members": members, "alike": recipe}
+
+
+def refuse_unless_members_apart(mixtures: dict[str, dict[str, Any]]) -> None:
+    """The candidates' mixtures differ in their members, and in nothing else.
+
+    A candidate's membership is the set of its members' images (each member's calibration
+    and the label inside it, whatever the member is called): two candidates of one
+    membership are one candidate named twice. Every other key of the mixtures' recipes is
+    the same in every candidate; a key that differs is named, with each candidate's value.
+    """
+    named: dict[frozenset[tuple[str, str]], str] = {}
+    for label, found in mixtures.items():
+        membership = frozenset(
+            (str(member["out_of_fold_weights_id"]), str(member["label_in_weights"]))
+            for member in found["members"].values()
+        )
+        if membership in named:
+            raise CalibrationRefused(
+                f"candidates {named[membership]!r} and {label!r} take the same members (each "
+                "member's calibration and the label inside it); each candidate is one "
+                "membership, named once"
+            )
+        named[membership] = label
+    keys = sorted({key for found in mixtures.values() for key in found["alike"]})
+    values = {key: {label: m["alike"].get(key) for label, m in mixtures.items()} for key in keys}
+    differ = {
+        f"recipe.{key}": by_label
+        for key, by_label in values.items()
+        if len({json.dumps(value, sort_keys=True) for value in by_label.values()}) > 1
+    }
+    if differ:
+        raise CalibrationRefused(
+            f"the candidates' mixtures differ in more than their members, in {sorted(differ)} "
+            f"({differ}); the choice {MEMBERS_CHOICE!r} compares the members alone"
+        )
+
+
 def refuse_incomparable(frames: dict[str, dict[str, Any]]) -> None:
     """Every candidate fitted on the same windows, folds, grid and accretion set per window."""
     distinct = {repr(sorted(f.items())) for f in frames.values()}
@@ -242,7 +356,9 @@ class PickOnFittingWindowsOperation:
         "Pick among a choice's declared candidates on the fitting windows: from each candidate's "
         "pooled out-of-fold calibrated f_micro_w per cell, out on a loss of 0.01 or more in some "
         "cell; then the most cells gaining 0.01 or more, the largest smallest gain and the "
-        "declared order; the reference stays when none gains. Writes the table and the pick."
+        "declared order; the reference stays when none gains. Writes the table and the pick. "
+        "Stratum mixtures are candidates of mixture_members only, and differ in their members "
+        "alone."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -258,6 +374,14 @@ class PickOnFittingWindowsOperation:
         p = PickOnFittingWindowsPayload.model_validate(contract_payload(payload))
         store = records.calibration_store()
         imaged = {c.label: candidate_image(session, store, c) for c in p.candidates}
+        refuse_kinds_outside_the_choice(p.choice, imaged)
+        if p.choice == MEMBERS_CHOICE:
+            # Before the frames: a mixture fitted on other windows or folds is refused by
+            # the recipe key it differs in.
+            mixtures = {c.label: members_image(session, store, c) for c in p.candidates}
+            refuse_unless_members_apart(mixtures)
+            for label, found in mixtures.items():
+                imaged[label].record["members"] = found["members"]
         frames = {label: found.frame for label, found in imaged.items()}
         refuse_incomparable(frames)
         if p.choice == IDENTITY_CHOICE:
@@ -284,11 +408,15 @@ class PickOnFittingWindowsOperation:
 __all__ = [
     "IDENTITY_CHOICE",
     "IMAGE_KINDS",
+    "MEMBERS_CHOICE",
     "Imaged",
     "PickOnFittingWindowsOperation",
     "candidate_image",
     "identity_image",
     "image_entry",
+    "members_image",
     "refuse_incomparable",
+    "refuse_kinds_outside_the_choice",
+    "refuse_unless_members_apart",
     "refuse_unless_one_identity_apart",
 ]

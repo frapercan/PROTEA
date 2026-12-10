@@ -114,6 +114,7 @@ class TestTheVocabularyIsTheModels:
         assert CHOICE_RUNGS["co_annotation_reading"] == "regime_calibration"
         assert CHOICE_RUNGS["order_within_blocks"] == "regime_calibration"
         assert CHOICE_RUNGS["reranker_objective"] == "reranker_over_sources"
+        assert CHOICE_RUNGS["mixture_members"] == "stratum_mixture"
         for choice, rung in CHOICE_RUNGS.items():
             assert choice in LABELS[rung]["choice_confirmation"].labels
         # A label two rungs listed would name one rung's choice only.
@@ -237,6 +238,12 @@ class TestWhatADeclarationMaySay:
                 "stack_version": 2,
                 "choice_pick_job_id": _PICK,
             },
+            {
+                "rung": "stratum_mixture",
+                "role": "choice_confirmation",
+                "label": "mixture_members",
+                "choice_pick_job_id": _PICK,
+            },
             {"rung": "count_map", "role": "against_secondary_reference"},
             {"rung": "segment_encoder", "variant": "recipe_variant"},
             {"rung": "segment_encoder", "role": "lexicon_comparison"},
@@ -355,6 +362,37 @@ class TestWhatADeclarationMaySay:
                 },
                 "declare stack_version",
             ),
+            # The mixture's members are confirmed on the stratum mixture's rung, which reads
+            # no stack version, and that rung confirms no other choice.
+            (
+                {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "stack_version": 3,
+                    "choice_pick_job_id": _PICK,
+                },
+                "reads no stack version",
+            ),
+            (
+                {
+                    "rung": "reranker_over_sources",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "stack_version": 2,
+                    "choice_pick_job_id": _PICK,
+                },
+                "is not a label",
+            ),
+            (
+                {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "reranker_objective",
+                    "choice_pick_job_id": _PICK,
+                },
+                "is not a label",
+            ),
         ],
     )
     def test_what_the_names_do_not_allow_is_refused(
@@ -465,6 +503,51 @@ class TestTheRegimeCalibrationsChoices:
             )
         assert "'co_annotation_reading'" in str(refused.value)
         assert "'order_within_blocks'" in str(refused.value)
+
+
+class TestTheStratumMixturesChoice:
+    """The stratum mixture declares one choice, its members, picked and confirmed on its rung.
+
+    The candidates are mixtures that differ in their members alone; the rung reads no stack
+    version, so its confirmation declares none.
+    """
+
+    def test_the_stratum_mixture_lists_its_one_choice(self) -> None:
+        rule = LABELS["stratum_mixture"]["choice_confirmation"]
+        assert rule.labels == ("mixture_members",)
+        assert rule.patterns == ()
+        assert "stratum_mixture" not in STACK_VERSION_RUNGS
+
+    def test_a_members_pick_declares_the_choice_and_its_confirmation_names_the_pick(
+        self,
+    ) -> None:
+        pick = PickOnFittingWindowsPayload.model_validate(
+            {
+                "choice": "mixture_members",
+                "candidates": [
+                    {"label": "without_the_comparators", "weights_id": str(uuid.uuid4())},
+                    {"label": "with_the_consensus", "weights_id": str(uuid.uuid4())},
+                ],
+                "reference": "without_the_comparators",
+                "order": ["without_the_comparators", "with_the_consensus"],
+            }
+        )
+        assert pick.choice_declaration()["choice"] == "mixture_members"
+        confirmation = ComparePairedPanelsPayload.model_validate(
+            {
+                **_IDS,
+                "ladder_declaration": {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "choice_pick_job_id": _PICK,
+                },
+            }
+        )
+        declared = confirmation.ladder_declaration
+        assert declared is not None and declared.adopts
+        assert declared.record()["label"] == "mixture_members"
+        assert declared.record()["stack_version"] is None
 
 
 class TestTheDeclarationOnTheTwoOperations:

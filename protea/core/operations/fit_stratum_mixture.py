@@ -24,9 +24,12 @@ The weights (kind ``stratum_mixture_weights``) carry the members by weights and 
 the table (every stratum's key, level, decision, weights at nine decimals, fitting rows,
 information-accretion mass and pooled inner-loss gain, with the strength chosen) and
 its sha256 over canonical bytes, the nested record, the declared block and the records
-of every fitting window; the table is also written as parquet beside them. The method
-they make is ``stratum-mixture-<digest>``, of the embedding-reranker family, explaining
-each row it writes, pinned to the weights and to every member's calibration it read.
+of every fitting window; the table is also written as parquet beside them. The declared
+block's cells are the mixture's fitting-window image, on which ``pick_on_fitting_windows``
+picks a mixture's members among mixtures that differ in them alone (``mixture_members``).
+The method they make is ``stratum-mixture-<digest>``, of the embedding-reranker family,
+explaining each row it writes, pinned to the weights and to every member's calibration it
+read.
 
 Fits the stratum mixture on the fitting windows and registers ``stratum_mixture_weights``.
 A job on ``protea.training``, of the embedding-reranker family. Payload fields: ``name``,

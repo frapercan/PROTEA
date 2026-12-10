@@ -301,10 +301,13 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     # Rung 12c, designed and not built.
     "annotation_world_model": {},
     # Rung 13, the stratum mixture: a reading of its set, its confirmation against the
-    # recipe's final arm, and the coverage guarantee's cost when it is applied over it.
+    # recipe's final arm, the coverage guarantee's cost when it is applied over it, and one
+    # choice, its members (``mixture_members``): mixtures that differ in their members
+    # alone, picked on their own out-of-fold images.
     "stratum_mixture": {
         "recipe_variant": _NONE,
         "against_reference": _NONE,
+        "choice_confirmation": LabelRule(("mixture_members",)),
         "coverage_guarantee_cost": _NONE,
     },
 }
