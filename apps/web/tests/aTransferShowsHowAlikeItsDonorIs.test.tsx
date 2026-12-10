@@ -14,7 +14,7 @@
 
 import { Suspense } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
@@ -295,7 +295,7 @@ describe("KRAS, whose donors are identical orthologs", () => {
 });
 
 describe("a set with nothing to compare", () => {
-  it("keeps the old last column when its rows carry no alignment and no taxonomy", () => {
+  it("shows no identity when its rows carry no alignment and no taxonomy", () => {
     render(intl(<PredictionTable preds={[row({ distance: 0.2, ref_protein_accession: "P12345" })]} knownByGoId={new Map()} />));
     expect(screen.queryByText("Identity")).toBeNull();
     expect(screen.queryAllByTestId("donor-identity")).toHaveLength(0);
@@ -306,6 +306,34 @@ describe("a set with nothing to compare", () => {
     render(intl(<PredictionTable preds={[row({ ref_protein_accession: "count-map-v1", method_score: 0.4 })]} knownByGoId={new Map()} />));
     expect(screen.queryByText("Identity")).toBeNull();
     expect(screen.queryAllByTestId("donor-identity")).toHaveLength(0);
+  });
+});
+
+describe("the statement of a minimum identity", () => {
+  // The page shows one statement at a time; the translator reads the message for any count.
+  const hiding = (messages: Record<string, unknown>, locale: string, hidden: number, withoutIdentity = 0) => {
+    const t = createTranslator({ locale, messages, namespace: "functionalAnnotation.donor.filter" }) as unknown as (
+      key: string,
+      values: Record<string, number>,
+    ) => string;
+    return t("hiding", { hidden, total: 8, minimum: 50, withoutIdentity });
+  };
+
+  it("agrees in number with how many rows it hides", () => {
+    expect(hiding(en, "en", 1)).toBe("Hiding 1 of 8 predictions: donor identity below 50%.");
+    expect(hiding(es, "es", 1)).toBe("Se oculta 1 de 8 predicciones: identidad del donante por debajo del 50%.");
+    expect(hiding(es, "es", 2)).toBe("Se ocultan 2 de 8 predicciones: identidad del donante por debajo del 50%.");
+    expect(hiding(pt, "pt", 1)).toBe("Oculta-se 1 de 8 previsões: identidade do dador abaixo de 50%.");
+    expect(hiding(pt, "pt", 2)).toBe("Ocultam-se 2 de 8 previsões: identidade do dador abaixo de 50%.");
+  });
+
+  it("counts the hidden rows that had no identity measured", () => {
+    expect(hiding(en, "en", 3, 1)).toBe(
+      "Hiding 3 of 8 predictions: donor identity below 50%, 1 of them with no identity measured.",
+    );
+    expect(hiding(es, "es", 3, 2)).toBe(
+      "Se ocultan 3 de 8 predicciones: identidad del donante por debajo del 50%, 2 de ellas sin identidad medida.",
+    );
   });
 });
 

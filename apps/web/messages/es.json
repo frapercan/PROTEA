@@ -1128,7 +1128,7 @@
       "filter": {
         "label": "Identidad mínima del donante",
         "showingAll": "{total, plural, one {Se muestra la única predicción.} other {Se muestran las # predicciones.}}",
-        "hiding": "Se ocultan {hidden} de {total, plural, one {# predicción} other {# predicciones}}: identidad del donante por debajo del {minimum}%{withoutIdentity, plural, =0 {} other {, # de ellas sin identidad medida}}.",
+        "hiding": "{hidden, plural, one {Se oculta #} other {Se ocultan #}} de {total, plural, one {# predicción} other {# predicciones}}: identidad del donante por debajo del {minimum}%{withoutIdentity, plural, =0 {} other {, # de ellas sin identidad medida}}.",
         "showAll": "Mostrar todas",
         "hiddenInAspect": "{count, plural, one {# predicción oculta} other {# predicciones ocultas}} por la identidad mínima del donante."
       },

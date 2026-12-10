@@ -1129,7 +1129,7 @@
       "filter": {
         "label": "Identidade mínima do dador",
         "showingAll": "{total, plural, one {Mostra-se a única previsão.} other {Mostram-se as # previsões.}}",
-        "hiding": "Ocultam-se {hidden} de {total, plural, one {# previsão} other {# previsões}}: identidade do dador abaixo de {minimum}%{withoutIdentity, plural, =0 {} other {, # delas sem identidade medida}}.",
+        "hiding": "{hidden, plural, one {Oculta-se #} other {Ocultam-se #}} de {total, plural, one {# previsão} other {# previsões}}: identidade do dador abaixo de {minimum}%{withoutIdentity, plural, =0 {} other {, # delas sem identidade medida}}.",
         "showAll": "Mostrar todas",
         "hiddenInAspect": "{count, plural, one {# previsão oculta} other {# previsões ocultas}} pela identidade mínima do dador."
       },
