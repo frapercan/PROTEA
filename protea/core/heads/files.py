@@ -167,44 +167,64 @@ def _write_label_parts(path: Path, label_parts: Iterable[Sequence[tuple[str, str
     return written
 
 
+def write_grouped_labels(
+    folder: Path, label_parts: Iterable[Sequence[tuple[str, str, str]]]
+) -> dict[str, Any]:
+    """A grouped training set's labels, written part by part; their record.
+
+    Each part of ``label_parts`` holds the (accession, GO id, group) triples of some members,
+    sorted, the parts in ascending accession order (refused otherwise, so the table is
+    sorted whole and the same inputs write the same bytes).
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    written = _write_label_parts(folder / LABELS_FILE, label_parts)
+    return _table_record(folder / LABELS_FILE, written)
+
+
+def write_grouped_tables(
+    folder: Path,
+    members: Iterable[tuple[str, str, int]],
+    terms: Sequence[tuple[str, str, str, int]],
+) -> dict[str, dict[str, Any]]:
+    """A grouped training set's members and vocabulary, written once its labels are; each
+    one's record. ``members`` are (accession, sequence md5, fold); ``terms`` the grouped
+    vocabulary, (group, GO id, aspect, positives), in its order (block by block)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    held = sorted(set(members))
+    tables = {
+        FOLDS_FILE: pa.table(
+            {
+                "accession": pa.array([m[0] for m in held], pa.string()),
+                "sequence_md5": pa.array([m[1] for m in held], pa.string()),
+                "fold": pa.array([int(m[2]) for m in held], pa.int64()),
+            }
+        ),
+        TERMS_FILE: pa.table(
+            {
+                GROUP_COLUMN: pa.array([t[0] for t in terms], pa.string()),
+                "go_id": pa.array([t[1] for t in terms], pa.string()),
+                "aspect": pa.array([t[2] for t in terms], pa.string()),
+                "positives": pa.array([int(t[3]) for t in terms], pa.int64()),
+            }
+        ),
+    }
+    records: dict[str, dict[str, Any]] = {}
+    for name, table in tables.items():
+        pq.write_table(table, folder / name, compression="zstd")
+        records[name] = _table_record(folder / name, table.num_rows)
+    return records
+
+
 def write_grouped_training_set(
     folder: Path,
     members: Iterable[tuple[str, str, int]],
     label_parts: Iterable[Sequence[tuple[str, str, str]]],
     terms: Sequence[tuple[str, str, str, int]],
 ) -> dict[str, dict[str, Any]]:
-    """A grouped training set's three tables, the labels written part by part; each one's
-    record.
-
-    ``members`` are (accession, sequence md5, fold); each part of ``label_parts`` holds the
-    (accession, GO id, group) triples of some members, sorted, the parts in ascending
-    accession order (refused otherwise, so the table is sorted whole and the same inputs
-    write the same bytes); ``terms`` the grouped vocabulary, (group, GO id, aspect,
-    positives), in its order (block by block).
-    """
-    folder.mkdir(parents=True, exist_ok=True)
-    held = sorted(set(members))
-    folds = pa.table(
-        {
-            "accession": pa.array([m[0] for m in held], pa.string()),
-            "sequence_md5": pa.array([m[1] for m in held], pa.string()),
-            "fold": pa.array([int(m[2]) for m in held], pa.int64()),
-        }
-    )
-    vocabulary = pa.table(
-        {
-            GROUP_COLUMN: pa.array([t[0] for t in terms], pa.string()),
-            "go_id": pa.array([t[1] for t in terms], pa.string()),
-            "aspect": pa.array([t[2] for t in terms], pa.string()),
-            "positives": pa.array([int(t[3]) for t in terms], pa.int64()),
-        }
-    )
-    written = _write_label_parts(folder / LABELS_FILE, label_parts)
-    records: dict[str, dict[str, Any]] = {}
-    for name, table in ((FOLDS_FILE, folds), (TERMS_FILE, vocabulary)):
-        pq.write_table(table, folder / name, compression="zstd")
-        records[name] = _table_record(folder / name, table.num_rows)
-    records[LABELS_FILE] = _table_record(folder / LABELS_FILE, written)
+    """A grouped training set's three tables (:func:`write_grouped_labels`, then
+    :func:`write_grouped_tables`); each one's record, in the order of the training files."""
+    records = {LABELS_FILE: write_grouped_labels(folder, label_parts)}
+    records.update(write_grouped_tables(folder, members, terms))
     return {name: records[name] for name in TRAINING_FILES}
 
 
@@ -678,6 +698,8 @@ __all__ = [
     "terms_digest",
     "verified_files",
     "vocabulary_record",
+    "write_grouped_labels",
+    "write_grouped_tables",
     "write_grouped_training_set",
     "write_training_set",
 ]
