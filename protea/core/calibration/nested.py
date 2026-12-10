@@ -221,8 +221,9 @@ def _rows(folds: np.ndarray, which: Sequence[int]) -> np.ndarray:
 @dataclass
 class _GridSelection[Model, Choice]:
     """One grid selection's folds, grid and problem, the losses of the candidates its
-    ``widen`` rule added, each read once on an outer fold's inner fold, and each outer
-    fold's inner rows, found once."""
+    ``widen`` rule added, each read once on an outer fold's inner fold, and the inner rows
+    of the outer fold being selected, found once and dropped when its choice is made (a
+    widened pooled curve finds each fold's again, once, and drops them when it is read)."""
 
     folds: np.ndarray
     layout: FoldLayout
@@ -343,10 +344,15 @@ def nested_grid_selection[Model, Choice](
         inner_sizes.append(int(state.inner_parts(outer)[0].size))
         own = state.ranged(curve)
         fits.append(state.fold_fit(outer, own, state.over(curve, own, (outer,)), inner_sizes[-1]))
+        # One fold's rows held at a time: only a widened pooled curve reads them again.
+        state.parts.pop(outer)
         if on_fold is not None:
             on_fold(fits[-1])
     full_candidates = state.ranged(np.sum(curves, axis=0))
     pooled = state.over(np.sum(curves, axis=0), full_candidates, layout.all)
+    # Nothing reads an inner fold after the pooled curve: the full model trains with none
+    # of them held.
+    state.parts.clear()
     every = _rows(state.folds, layout.all)
     full_factor = every.size / max(float(np.mean(inner_sizes)), 1.0)
     best = (full_candidates or state.grid)[_argmin(pooled)]

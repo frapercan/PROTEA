@@ -161,6 +161,8 @@ class TestTheNestedFit:
         record = fitted.record()
         assert record["objective"] == objective
         assert record["grid"] == [p.document() for p in SMALL_GRID]
+        # The search the fit made, not the platform's: a patience of 5, at most 40 rounds.
+        assert (record["patience"], record["maximum_rounds"]) == (5, 40)
         assert [f["fold"] for f in record["outer_folds"]] == [0, 1, 2, 3, 4]
         assert record["full"]["rows"] == int(rows.fitting.sum())
         assert set(record["inner_curves"]) == {"0", "1"}

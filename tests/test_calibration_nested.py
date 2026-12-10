@@ -124,14 +124,29 @@ def test_every_candidate_of_an_outer_fold_is_handed_the_same_rows() -> None:
 
 
 def test_each_outer_fold_is_reported_once_its_model_is_trained() -> None:
+    """Fold ``f``'s report follows its fold model's fit (on four folds' rows) at once, and
+    comes before fold ``f + 1``'s first inner fit (on three) or, last, the full model's."""
     folds = np.repeat(np.arange(5), 20)
     labels = (np.random.default_rng(4).random(folds.size) < 0.3).astype(float)
-    reported: list[object] = []
+    mean = _mean_problem(labels)
+    happened: list[object] = []
+
+    def fit(rows: np.ndarray, shrink: float) -> float:
+        happened.append(("fit", int(rows.size)))
+        return mean.fit(rows, shrink)
+
     nested = nested_grid_selection(
-        folds, [0.5, 0.0], _mean_problem(labels), count=5, on_fold=reported.append
+        folds,
+        [0.5, 0.0],
+        GridProblem(fit=fit, loss=mean.loss),
+        count=5,
+        on_fold=happened.append,
     )
-    assert len(reported) == len(nested.fold_fits) == 5
-    assert all(seen is fit for seen, fit in zip(reported, nested.fold_fits, strict=True))
+    at = [i for i, seen in enumerate(happened) if not isinstance(seen, tuple)]
+    assert len(at) == len(nested.fold_fits) == 5
+    assert all(happened[i] is fit for i, fit in zip(at, nested.fold_fits, strict=True))
+    assert [happened[i - 1] for i in at] == [("fit", 80)] * 5
+    assert [happened[i + 1] for i in at] == [("fit", 60)] * 4 + [("fit", 100)]
 
 
 def test_a_cross_validated_choice_reads_only_the_other_folds() -> None:

@@ -498,15 +498,30 @@ class TreeProblem:
 
 
 @dataclass(frozen=True)
+class TreeSearch:
+    """What a fit searches: the grid, and when a grid point's curves stop, after
+    ``patience`` rounds without a new least value or at ``maximum`` rounds."""
+
+    grid: tuple[GridPoint, ...] = GRID
+    patience: int = PATIENCE
+    maximum: int = MAXIMUM_ROUNDS
+
+
+#: The search every fit of the platform makes (the module docstring).
+SEARCH = TreeSearch()
+
+
+@dataclass(frozen=True)
 class TreeFit:
-    """The nested fit: its objective, fold and full models, the grid, the inner curves and
-    every row's out-of-fold score (NaN for a row outside the folds)."""
+    """The nested fit: its objective, fold and full models, the grid, the inner curves,
+    every row's out-of-fold score (NaN for a row outside the folds) and the search made."""
 
     objective: str
     nested: NestedFit[lgb.Booster]
     grid: tuple[GridPoint, ...]
     curves: dict[int, np.ndarray]
     out_of_fold: np.ndarray
+    search: TreeSearch = SEARCH
 
     @property
     def full(self) -> lgb.Booster:
@@ -522,8 +537,8 @@ class TreeFit:
         return {
             "objective": self.objective,
             "grid": [point.document() for point in self.grid],
-            "patience": PATIENCE,
-            "maximum_rounds": MAXIMUM_ROUNDS,
+            "patience": self.search.patience,
+            "maximum_rounds": self.search.maximum,
             "parameters": parameters(self.objective),
             "inner_loss": "log_loss" if self.objective == "binary" else "one_minus_ndcg",
             "ndcg_depth": NDCG_DEPTH if self.objective == "lambdarank" else None,
@@ -561,19 +576,6 @@ def _trained(nested: NestedFit[lgb.Booster | _InnerModel]) -> NestedFit[lgb.Boos
         raise TypeError("a fold model or the full model is not a trained booster")
     return cast("NestedFit[lgb.Booster]", nested)
 
-
-@dataclass(frozen=True)
-class TreeSearch:
-    """What a fit searches: the grid, and when a grid point's curves stop, after
-    ``patience`` rounds without a new least value or at ``maximum`` rounds."""
-
-    grid: tuple[GridPoint, ...] = GRID
-    patience: int = PATIENCE
-    maximum: int = MAXIMUM_ROUNDS
-
-
-#: The search every fit of the platform makes (the module docstring).
-SEARCH = TreeSearch()
 
 #: What a fit reports as it goes: a step's name and its fields (:func:`fit_trees`).
 Progress = Callable[[str, dict[str, Any]], None]
@@ -655,7 +657,7 @@ def fit_trees(
     for fit in nested.fold_fits:
         mine = np.flatnonzero(every == fit.fold)
         out[mine] = predict_in_batches(fit.model, rows.features, mine)
-    return TreeFit(objective, nested, grid, problem.curves, out)
+    return TreeFit(objective, nested, grid, problem.curves, out, search)
 
 
 __all__ = [

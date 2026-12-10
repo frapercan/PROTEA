@@ -227,21 +227,6 @@ def _apply_payload(
 
 
 @pytest.mark.integration
-def test_the_fit_reports_its_progress_on_the_job(trees: dict[str, Any]) -> None:
-    """Each grid point's curves and each outer fold's model end with an event carrying the
-    job's progress, which the worker writes on the job; the fitted event is the last step."""
-    progress = [(event, f) for event, f in trees["fit_events"] if "_progress_current" in f]
-    steps = fit_steps(GRID, 5)
-    assert [event for event, _ in progress] == (
-        ["fit_reranker_over_sources.curve"] * len(GRID)
-        + ["fit_reranker_over_sources.fold"] * 5
-        + ["fit_reranker_over_sources.fitted"]
-    )
-    assert [f["_progress_current"] for _, f in progress] == list(range(1, steps + 1))
-    assert all(f["_progress_total"] == steps for _, f in progress)
-
-
-@pytest.mark.integration
 def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_truth(
     pg: Session,  # noqa: F811
     world: CalibrationWorld,
@@ -249,6 +234,19 @@ def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_trut
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     exported, fitted = trees["exported"], trees["fitted"]
+    # Each grid point's curves and each outer fold's model end with an event carrying the
+    # job's progress, which the worker writes on the job; the fit is the next to last step
+    # and the done event, after the registration, the last.
+    progress = [(event, f) for event, f in trees["fit_events"] if "_progress_current" in f]
+    steps = fit_trees.job_steps(5)
+    assert steps == fit_steps(GRID, 5) + 1
+    assert [event for event, _ in progress] == (
+        ["fit_reranker_over_sources.curve"] * len(GRID)
+        + ["fit_reranker_over_sources.fold"] * 5
+        + ["fit_reranker_over_sources.fitted", "fit_reranker_over_sources.done"]
+    )
+    assert [f["_progress_current"] for _, f in progress] == list(range(1, steps + 1))
+    assert all(f["_progress_total"] == steps for _, f in progress)
     assert exported["prefix"].split("/")[0] == "reranker-over-sources"
     assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
     registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))

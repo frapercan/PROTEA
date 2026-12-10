@@ -309,8 +309,21 @@ class FitRerankerOverSourcesOperation:
                 c: v["tau"] for c, v in trees.block["declared_thresholds"].items()
             },
         }
-        emit("fit_reranker_over_sources.done", None, result, "info")
+        steps = job_steps(int(manifest["fold_assignment"]["count"]))
+        emit(
+            "fit_reranker_over_sources.done",
+            None,
+            {**result, "_progress_current": steps, "_progress_total": steps},
+            "info",
+        )
         return OperationResult(result=result)
+
+
+def job_steps(count: int) -> int:
+    """The job's steps: the trees' fit's (:func:`fit_steps`, its last the ``fitted`` event)
+    and one more, the cell maps, the windows' pieces and thresholds and the registration,
+    which the ``done`` event ends."""
+    return fit_steps(SEARCH.grid, count) + 1
 
 
 @dataclass(frozen=True)
@@ -342,7 +355,7 @@ def fitted_trees(
     count = int(manifest["fold_assignment"]["count"])
     paths = export_files(store, p.dataset, manifest, root)
     rows, keys = tree_rows(paths)
-    steps = fit_steps(SEARCH.grid, count)
+    steps = job_steps(count)
 
     def progress(name: str, fields: dict[str, Any]) -> None:
         emit(
@@ -358,7 +371,7 @@ def fitted_trees(
         None,
         {
             "full": fitted.describe(fitted.nested.full_choice),
-            "_progress_current": steps,
+            "_progress_current": steps - 1,
             "_progress_total": steps,
         },
         "info",
@@ -438,6 +451,7 @@ __all__ = [
     "fit_document",
     "fitted_trees",
     "coverage",
+    "job_steps",
     "export_files",
     "full_maps",
     "read_manifest",
