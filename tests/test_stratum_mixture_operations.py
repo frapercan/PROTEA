@@ -21,13 +21,15 @@ key. The mixture of the two:
   candidate of the choice of the mixture's members (``mixture_members``), picked on each
   mixture's own fitting-window image as its weights record it; the consensus itself, the
   selector and one membership named twice are refused as candidates, and a mixture is
-  refused under another choice.
+  refused under another choice; a members pick is confirmed once on the selection window,
+  its picked mixture's set against its reference's.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +48,10 @@ from protea.core.operations import _operating_point_reads as reads
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations._paired_panels_artifact import PanelComparabilityError
+from protea.core.operations._paired_panels_choice import refuse_unless_its_pick
+from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
+from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaximumOperation
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
 from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
@@ -55,9 +61,11 @@ from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsO
 from protea.core.stratum_mixture import MixtureTable
 from protea.core.stratum_mixture.table import read_parquet_header
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.job import Job, JobEvent, JobStatus
 from protea.infrastructure.orm.models.method.method import Method
 from tests.helpers.calibration_world import SEED, CalibrationWorld, make_calibration_world
 from tests.helpers.cut_photos import make_job
+from tests.helpers.native_methods import whole_row
 from tests.test_build_method_bundle import pg  # noqa: F401
 from tests.test_fit_own_annotation_ranker import write_obo
 
@@ -375,3 +383,152 @@ def test_the_mixtures_members_are_picked_on_each_mixtures_own_image(
     # A stratum mixture is a candidate of its members' choice only.
     with pytest.raises(CalibrationRefused, match="whose one choice is 'mixture_members'"):
         _pick(pg, "reranker_objective", mixtures)
+
+
+def _recorded_pick(pg: Session, result: dict[str, Any], status: JobStatus) -> str:  # noqa: F811
+    """A pick_on_fitting_windows job in ``status`` whose recorded result is ``result``."""
+    job = Job(
+        operation="pick_on_fitting_windows",
+        queue_name="protea.jobs",
+        status=status,
+        payload={},
+    )
+    pg.add(job)
+    pg.flush()
+    pg.add(JobEvent(job_id=job.id, event="job.succeeded", fields={"result": result}))
+    pg.commit()
+    return str(job.id)
+
+
+def _members_confirmation(pick_job: str, arm: str, base: str) -> ComparePairedPanelsPayload:
+    """The confirmation of a members pick: the stratum mixture's rung, no stack version."""
+    return ComparePairedPanelsPayload.model_validate(
+        {
+            "evaluation_result_id": str(uuid.uuid4()),
+            "baseline_evaluation_result_id": str(uuid.uuid4()),
+            "operating_point": "fixed",
+            "declared_threshold_id": arm,
+            "baseline_declared_threshold_id": base,
+            "interval_family": "simultaneous",
+            "interval_method": "percentile",
+            "ladder_declaration": {
+                "rung": "stratum_mixture",
+                "role": "choice_confirmation",
+                "label": "mixture_members",
+                "choice_pick_job_id": pick_job,
+            },
+        }
+    )
+
+
+@pytest.mark.integration
+def test_a_members_pick_is_confirmed_on_the_selection_window_by_its_mixtures_sets(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+) -> None:
+    """Two mixtures that differ in one member, rung 11a's consensus, each applied on the
+    selection window."""
+    raw = _raw(pg, world)
+    readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
+    consensus = _consensus(pg, world, readings)
+    with_consensus = {**readings, "consensus": consensus}
+    inner = {"consensus": "calibrated_maximum"}
+    mixtures = {
+        "without_the_consensus": _mixture(pg, world, readings)["weights_id"],
+        "with_the_consensus": _mixture(pg, world, with_consensus, inner=inner)["weights_id"],
+    }
+    result = _pick(pg, "mixture_members", mixtures)
+    selection = world.selection
+    own = str(selection.id)
+    inputs = {
+        label: _calibrated(pg, selection, readings[label], label, raw[label][own])
+        for label in MEMBERS
+    }
+    combined = ApplyCalibratedMaximumOperation().execute(
+        pg,
+        {"calibration_weights_id": consensus, "evaluation_set_id": own, "inputs": inputs},
+        emit=_quiet,
+    )
+    pg.commit()
+    applied = {
+        "without_the_consensus": _apply(pg, selection, mixtures["without_the_consensus"], inputs),
+        "with_the_consensus": _apply(
+            pg,
+            selection,
+            mixtures["with_the_consensus"],
+            {**inputs, "consensus": str(combined.result["prediction_set_id"])},
+        ),
+    }
+    sets = {
+        label: whole_row(pg, uuid.UUID(str(found["prediction_set_id"])))
+        for label, found in applied.items()
+    }
+    # The pick is recorded as one that moved off its reference, whichever the toy world picks.
+    moved = {
+        **result,
+        "pick": {
+            "picked": "with_the_consensus",
+            "reference": "without_the_consensus",
+            "reference_stays": False,
+        },
+    }
+    pick = _recorded_pick(pg, moved, JobStatus.SUCCEEDED)
+    arms = (sets["with_the_consensus"], sets["without_the_consensus"])
+    windows = (own, own)
+    confirmation = _members_confirmation(
+        pick, mixtures["with_the_consensus"], mixtures["without_the_consensus"]
+    )
+    declared = confirmation.ladder_declaration
+    assert declared is not None and declared.record()["stack_version"] is None
+    refuse_unless_its_pick(pg, confirmation, None, arms, windows)
+
+    # The arms are the candidates' sets, the right way round, on the selection window.
+    with pytest.raises(PanelComparabilityError, match="candidate's set is applied from"):
+        refuse_unless_its_pick(pg, confirmation, None, (arms[1], arms[0]), windows)
+    swapped = _members_confirmation(
+        pick, mixtures["without_the_consensus"], mixtures["with_the_consensus"]
+    )
+    with pytest.raises(PanelComparabilityError, match="reads the picked"):
+        refuse_unless_its_pick(pg, swapped, None, arms, windows)
+    first = str(world.fitting[0].id)
+    with pytest.raises(PanelComparabilityError, match="reads the selection window"):
+        refuse_unless_its_pick(pg, confirmation, None, arms, (first, own))
+    # The confirmation names its own choice's pick, a pick that moved off its reference.
+    other = _recorded_pick(pg, {**moved, "choice": "reranker_objective"}, JobStatus.SUCCEEDED)
+    with pytest.raises(PanelComparabilityError, match="names its own choice's pick"):
+        refuse_unless_its_pick(
+            pg,
+            _members_confirmation(other, *(mixtures[k] for k in reversed(list(mixtures)))),
+            None,
+            arms,
+            windows,
+        )
+    stays = _recorded_pick(
+        pg,
+        {**moved, "pick": {**moved["pick"], "reference_stays": True}},
+        JobStatus.SUCCEEDED,
+    )
+    with pytest.raises(PanelComparabilityError, match="nothing to confirm"):
+        refuse_unless_its_pick(
+            pg,
+            _members_confirmation(
+                stays, mixtures["with_the_consensus"], mixtures["without_the_consensus"]
+            ),
+            None,
+            arms,
+            windows,
+        )
+
+    # Once per choice: a confirmation already queued for the choice refuses this one, by name.
+    queued = Job(
+        operation="compare_paired_panels",
+        queue_name="protea.jobs",
+        status=JobStatus.QUEUED,
+        payload=confirmation.model_dump(mode="json"),
+    )
+    pg.add(queued)
+    pg.commit()
+    with pytest.raises(PanelComparabilityError, match=f"by job {queued.id}"):
+        refuse_unless_its_pick(pg, confirmation, None, arms, windows)
+    # The comparison's own job is not an earlier read of itself.
+    refuse_unless_its_pick(pg, confirmation, str(queued.id), arms, windows)
