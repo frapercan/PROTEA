@@ -2656,6 +2656,7 @@
       "regime_calibration": "Calibração por regime",
       "calibrated_maximum": "Máximo calibrado",
       "own_annotation_ranker": "Ordenador de anotações próprias",
+      "stratum_mixture_weights": "Mistura por estrato",
       "supervised_head": "Cabeça supervisionada",
       "reranker_over_sources": "Reordenador sobre as fontes"
     }
