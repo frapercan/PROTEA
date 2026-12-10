@@ -343,6 +343,24 @@ def test_the_evidence_export_trains_on_every_annotated_member_one_block_per_grou
 
 
 @pytest.mark.integration
+def test_a_declared_set_under_the_evidence_rule_leaves_out_its_members_without_a_vector(
+    pg: Session, world: HeadWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = {a: md5(a) for a in ("T1", "T2", WITHOUT_A_VECTOR)}
+    monkeypatch.setattr(export, "members_of", lambda *_a, **_k: (None, dict(declared)))
+    payload = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()), label_rule=EVIDENCE_LABEL_RULE)
+    )
+    src = export.resolve(pg, payload)
+    assert sorted(src.members) == ["T1", "T2"] and src.without_a_vector == 1
+    # The experimental rule keeps its declared set as it is.
+    experimental = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()))
+    )
+    assert export.resolve(pg, experimental).members == declared
+
+
+@pytest.mark.integration
 def test_only_the_evidence_rule_trains_without_a_declared_set(world: HeadWorld) -> None:
     with pytest.raises(ValueError, match="declared members' set"):
         export.ExportHeadTrainingSetPayload.model_validate(_export_payload(world, None))  # type: ignore[arg-type]

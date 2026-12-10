@@ -85,7 +85,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -215,7 +215,13 @@ def every_member(
     vector (the bank the platform loaded, which the cluster reads), by its sequence md5: the
     evidence rule's candidates, of which those labelled in some group are trained on; and how
     many members with a sequence have no vector, left out (a head reads no protein it has no
-    vector of)."""
+    vector of).
+
+    The stored vectors are the configuration's loaded bank, the one :func:`covering_bank`
+    resolves (each configuration of the store loads one bank over every photo, all its rows
+    inserted); were they ever to differ, the cluster's read of the bank refuses a member it
+    finds no vector of, by name, so a difference never trains silently.
+    """
     vector = (
         select(SequenceRow.id)
         .join(SequenceEmbedding, SequenceEmbedding.sequence_id == SequenceRow.id)
@@ -237,6 +243,30 @@ def every_member(
         select(func.count()).select_from(CutPhotoMember).where(*with_sequence, ~vector)
     ).scalar_one()
     return {str(a): str(m) for a, m in rows}, int(without)
+
+
+#: How many sequence md5s one statement asks for a stored vector of.
+_VECTOR_ASK = 5_000
+
+
+def with_stored_vectors(session: Session, config: EmbeddingConfig, md5s: Iterable[str]) -> set[str]:
+    """The md5s of ``md5s`` whose sequence has the configuration's stored vector."""
+    wanted = sorted(set(md5s))
+    found: set[str] = set()
+    for start in range(0, len(wanted), _VECTOR_ASK):
+        found.update(
+            str(m)
+            for m in session.execute(
+                select(SequenceRow.sequence_hash)
+                .join(SequenceEmbedding, SequenceEmbedding.sequence_id == SequenceRow.id)
+                .where(
+                    SequenceEmbedding.embedding_config_id == config.id,
+                    SequenceEmbedding.chunk_index_s == 0,
+                    SequenceRow.sequence_hash.in_(wanted[start : start + _VECTOR_ASK]),
+                )
+            ).scalars()
+        )
+    return found
 
 
 def members_of(
@@ -335,13 +365,15 @@ def resolve(session: Session, p: ExportHeadTrainingSetPayload) -> Sources:
     if p.members_query_set_id is None:
         members, without_a_vector = every_member(session, photo, config)
         return Sources(photo, snapshot, None, members, config, bank, without_a_vector)
-    members_set, members = members_of(
-        session,
-        p.members_query_set_id,
-        photo,
-        truth_only=p.label_rule == definitions.LABEL_RULE,
-    )
-    return Sources(photo, snapshot, members_set, members, config, bank)
+    experimental = p.label_rule == definitions.LABEL_RULE
+    members_set, members = members_of(session, p.members_query_set_id, photo, experimental)
+    if experimental:
+        return Sources(photo, snapshot, members_set, members, config, bank)
+    # A declared set under the evidence rule may name members of any route, some without a
+    # vector: they are left out and counted, as without a set.
+    held = with_stored_vectors(session, config, members.values())
+    kept = {a: m for a, m in members.items() if m in held}
+    return Sources(photo, snapshot, members_set, kept, config, bank, len(members) - len(kept))
 
 
 def instance_assignment(
@@ -615,6 +647,7 @@ __all__ = [
     "WrittenLabels",
     "covering_bank",
     "every_member",
+    "with_stored_vectors",
     "full_photo",
     "instance_assignment",
     "manifest_of",
