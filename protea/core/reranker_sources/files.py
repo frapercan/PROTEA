@@ -35,7 +35,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import lightgbm as lgb
 import numpy as np
@@ -183,7 +183,7 @@ def _candidates(pairs: np.ndarray) -> tuple[Candidate, ...]:
 
 def _npz(arrays: dict[str, np.ndarray]) -> bytes:
     body = io.BytesIO()
-    np.savez(body, **arrays)
+    np.savez(body, **cast("dict[str, Any]", arrays))
     return body.getvalue()
 
 
