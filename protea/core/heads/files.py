@@ -17,13 +17,31 @@ stage reads it), one folder per cut and content, ``head-training/<cut>/<sha256>/
   the vocabulary (its rule, its size and its digest, :func:`vocabulary_record`) and the
   fold assignment.
 
+**A training set grouped by evidence** (the label rule
+``own_graph_cut_state_by_evidence_group``, :mod:`protea.core.heads.evidence_labels`) has
+the same files, its labels and its terms with a group column (:data:`GROUP_COLUMN`,
+``evidence_group``):
+
+- ``labels.parquet`` (``accession``, ``go_id``, ``evidence_group``): every member's closed
+  state in each group, each group's roots included (they carry each group's mask), one
+  row per triple, sorted, written part by part in ascending accession order
+  (:func:`write_grouped_labels`);
+- ``terms.parquet`` (``evidence_group``, ``go_id``, ``aspect``, ``positives``): one block
+  of columns per group, in the groups' order, each block's terms by GO id, each with how
+  many members hold it in that group
+  (:data:`~protea.core.heads.definitions.GROUPED_VOCABULARY_RULE`); its digest reads each
+  column's group (:func:`terms_digest`);
+- its mask, as :func:`read_training_set` gives it, is one column per (group, aspect),
+  named ``<group>:<aspect>`` (``TrainingSet.mask_names``).
+
 **The fit** (``python -m protea.core.heads.train`` writes it on the cluster, one folder
 per head, the platform's ``load_head_weights`` reads it):
 
-- ``models.npz``: the head's six models (:data:`MODELS_FILE`, see :func:`write_models`),
-  the weights the platform registers;
+- ``models.npz``: the head's six models (:data:`MODELS_FILE`, see :func:`models_bytes`),
+  the weights the platform registers, in format :data:`FORMAT_VERSION`; a head grouped by
+  evidence in format :data:`GROUPED_FORMAT_VERSION`, which adds each column's group;
 - ``check-scores.npz``: the scores the cluster's own forward gives some members, which
-  the apply must reproduce (:func:`write_check`);
+  the apply must reproduce (:func:`check_bytes`), every column of the head;
 - ``head.json``: the record of the fit (its status, its inputs' digests, the nested
   record, the constants, the device, the code revision and each output's sha256).
 

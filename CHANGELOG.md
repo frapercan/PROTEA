@@ -61,6 +61,10 @@
 * **explorations:** the check `ck_exploration_verdict` lists `below_effect` (migration `c92e6c7507f4`, on `3c8f1a6d2b94`). The upgrade drops and recreates the check on `exploration` and reads or writes no row; the downgrade refuses while an exploration holds `below_effect`, and otherwise restores the check `b2f6c3d8e154` installed.
 * **annotations:** `protein_go_annotation.evidence_channel` stores each row's evidence channel at the cut of the photo that loaded its set, written by `load_cut_photo` (and by `load_goa_annotations` when it writes into a photo's set), and a donor policy's `evidence_channels` read it as an equality once the photo's set carries every channel (`cut_photo.evidence_channels_stored_at`); until then they are computed as the rows are read, with the same rows admitted. The migration (`d45e334696f4`) is schema only: three nullable columns (`evidence_channel`, and `evidence_channels_stored_through` and `evidence_channels_stored_at` on `cut_photo`) and the check `ck_pga_evidence_channel` added NOT VALID, as Alembic operations with no SQL text and no data. The sets loaded before it are filled by the `store_evidence_channels` job (`protea.jobs`), set by set in committed batches by primary key, resumable and boundable per job, which then validates the check and builds `ix_pga_set_evidence_channel` concurrently. **Run it once after the deploy** (`POST /jobs` with `store_evidence_channels`); until it has, the readers compute the channels as before.
 
+### Documentation
+
+* **supervised heads:** the architecture page, the cluster runbook and the operations' reference describe the heads by evidence group end to end: the two label rules and their canonical populations, the population naming rule and the method codes, the grouped training set's files and `models.npz` format 2, the vocabulary per group, the measured export and read of cut 211 with the memory the cluster job and the load ask for, the apply one evidence group's block at a time, and every refusal by its message.
+
 ## [0.8.0](https://github.com/frapercan/PROTEA/compare/v0.7.2...v0.8.0) (2026-05-07)
 
 
