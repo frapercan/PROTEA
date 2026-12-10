@@ -42,8 +42,9 @@ What runs where
      - the platform, ``protea.jobs``
      - ``declare_photo_member_set``: ``any_of [truth]`` for the experimental rule's
        canonical population, the photo's experimental members with a sequence at the cut;
-       another flag rule or a sample for another population. The rule by evidence group
-       needs no set for its canonical population.
+       for another population, a sample of them or a subset by another flag rule (members
+       of any flag under the rule by evidence group, which needs no set for its canonical
+       population).
    * - Export the training set
      - the platform, ``protea.training``
      - ``export_head_training_set`` with its ``label_rule``
@@ -214,7 +215,8 @@ own.
      - ``every-experimental-member``, left out of the code
      - ``multilayer-perceptron-211``
    * - experimental
-     - a set declared by another flag rule, or a sample
+     - a sample of the truth members, or a subset of them by another flag rule (the
+       export refuses a member that is not truth)
      - ``sample-<size>-<8 hex>`` or ``members-<8 hex>``
      - ``multilayer-perceptron-sample-20000-<8 hex>-211``
    * - by evidence group
@@ -227,7 +229,7 @@ own.
      - ``multilayer-perceptron-truth-members-<8 hex>-211``
 
 A population is named by the rule that declared its set, read from the set's declaring
-job, a ``declare_photo_member_set`` whose payload names the photo
+job, a ``declare_photo_member_set`` job whose payload holds a ``cut_photo_id``
 (:func:`~protea.core.heads.definitions.population_name`):
 
 - it is the canonical population when that rule is exactly ``any_of [truth]``, with no
@@ -250,10 +252,11 @@ set that no longer exists``).
 The method's recipe records the head's kind, its ladder position, its label rule, its
 configuration and transform, the cross-fitting rule and the floor; a block adds its group
 (``evidence_group``), and a population other than its rule's canonical one adds itself
-(``training_population``: its name and its members), so a canonical head keeps the method
-id it had before populations were named. The weights, by contrast, are named by the head's
-kind at its cut (``multilayer-perceptron-211``) whatever its rule and population: weights
-rows of one name are told apart by their sha256, which their store key carries.
+(``training_population``: its name and its members' count), so a canonical head keeps the
+method id it had before populations were named. The weights, by contrast, are named by the
+head's kind at its cut (``multilayer-perceptron-211``) whatever its rule and population:
+weights rows of one name are told apart by their sha256, whose first sixteen hexadecimal
+digits their store key carries (``model-weights/supervised_head/<name>-<16 hex>.npz``).
 
 The two heads
 -------------
@@ -326,10 +329,10 @@ for the ladder's instance 211, the photos of 160, 177, 194 and 211, seed
 ``ladder-folds-1``, five folds), drawn by protein group, so a member's twins share its
 fold. The groups are drawn from the members the instance's photos hold as truth or
 superset. A member of a training set by evidence group that no photo of the instance
-holds so (one that entered the photo by the ``curated`` or the ``neighbour`` flag only)
-is its own group, in the fold its own accession draws, even when it shares a sequence
-with a member of a group. None of them is the target of a fitting window, whose targets
-are truth members of the instance's photos, and the manifest counts them
+holds so (in this photo, it carries the ``curated`` or the ``neighbour`` flag alone) is
+its own group, in the fold its own accession draws, even when it shares a sequence with a
+member of a group. None of them is the target of a fitting window, whose targets are
+truth members of the instance's photos, and the manifest counts them
 (``outside_fold_assignment``). The selection is
 :func:`protea.core.calibration.nested.nested_grid_selection`, the platform's one nested
 module:
@@ -498,17 +501,21 @@ dimensions) the shapes give:
      - the six models as read, in single precision (2.9 GB), and the same six in double
        precision for the check (5.8 GB)
    * - On the platform: the apply of one block
-     - the weights' bytes and their arrays (2.9 GB each), then the block alone: its six
-       models in double precision (1.6 GB for ``truth``, the widest block) and one block
-       of 4,096 targets' scores (1.0 GB for ``truth``)
+     - while it reads the head, the weights' bytes and their arrays at once (2.9 GB
+       each); then the block alone, for ``truth``, the widest: its six models in single
+       precision (0.8 GB) and in double precision (1.6 GB), and the scores of a block of
+       4,096 targets, 1.0 GB per tensor, a few of them held at once in the forward
 
 Measured on the development store on 2026-12-10 at cut 211, with the code of this
-revision: the export took 522 s, its resident peak 1,783 MiB, the labels read and written
-in 62 parts of 25,000 members; it wrote ``labels.parquet`` of 228 MB, ``folds.parquet`` of
-31 MB and ``terms.parquet`` of 0.47 MB. Reading the set back as the cluster stage does
-(:func:`~protea.core.heads.files.read_training_set`) took 187 s with a resident peak of
-10,835 MiB, before any vector is read, so the cluster job for such a head asks for at
-least 32 GB of host memory (:doc:`/runbooks/supervised-heads-on-a-cluster`).
+revision run read-only into a scratch folder: the export's members, labels and tables,
+not the job, so without the instance's fold assignment (the folds were drawn by accession)
+and without the store's upload. They took 522 s with a resident peak of 1,783 MiB, read
+and wrote the labels in 62 parts of 25,000 members, and wrote ``labels.parquet`` of
+228 MB, ``folds.parquet`` of 31 MB and ``terms.parquet`` of 0.47 MB. Reading the set
+back as the cluster stage does (:func:`~protea.core.heads.files.read_training_set`), in
+the same process, took 187 s with a resident peak of 10,835 MiB, before any vector is
+read, so the cluster job for such a head asks for at least 32 GB of host memory
+(:doc:`/runbooks/supervised-heads-on-a-cluster`).
 
 The training set and the cluster stage
 --------------------------------------
@@ -566,7 +573,10 @@ format 1 plus ``groups``, each column's group, in the vocabulary's order. An ung
 head is written in format 1, as before; a reader refuses format 2 without ``groups`` and
 format 1 with them. Its ``head.json`` names its labelled members per mask column
 (``members.labelled``, ``<group>:<aspect>``), its vocabulary's grouped digest
-(``terms.sha256``) and its label rule (``training_set.label_rule``).
+(``terms.sha256``) and its label rule (``training_set.label_rule``). Its ``constants``
+name the experimental ``label_rule`` and ``vocabulary_rule`` whatever the training set's
+(:func:`~protea.core.heads.definitions.constants`): the rule a head was fitted on is
+``training_set.label_rule``, and its vocabulary the one ``terms.sha256`` names.
 
 The load
 --------
@@ -622,8 +632,9 @@ same window's declared targets again hands back the set the running code wrote (
 ``code_revision`` and ``dependency_revisions``, ``same_revision`` in the result); under
 other code, or code that names no revision (``unknown``, a tree with uncommitted changes),
 it is applied again, and the job result names the sets it did not reuse
-(``sets_not_reused``). A second head with the method name of another's, one kind,
-population, label rule and group at one cut, is refused (``is already another head's``).
+(``sets_not_reused``). A second head of one kind, population, label rule and group at one
+cut (another fit, or one on another configuration) would take the first one's method name
+for another method: its apply is refused (``is already another head's``).
 
 Through the method runtime image
 --------------------------------

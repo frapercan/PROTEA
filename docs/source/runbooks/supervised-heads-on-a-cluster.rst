@@ -107,10 +107,10 @@ Steps
 
 1. **Declare the members** of each cut's photo, its experimental members with a
    sequence: ``declare_photo_member_set`` with ``any_of [truth]``. Note the set's id. A
-   set of another flag rule, or a sample, trains a head named by that rule
-   (``sample-<size>-<8 hex>`` or ``members-<8 hex>`` in its method code, the same at
-   every cut; :doc:`/architecture/supervised-heads`, "Training populations and method
-   codes").
+   sample of them, or a subset by another flag rule (truth members only: the export
+   refuses any other), trains a head named by that rule (``sample-<size>-<8 hex>`` or
+   ``members-<8 hex>`` in its method code, the same at every cut;
+   :doc:`/architecture/supervised-heads`, "Training populations and method codes").
 2. **Export** each cut's training set: ``export_head_training_set`` with the photo
    (``cut_photo_id``), the members' set (``members_query_set_id``), the configuration
    (``embedding_config_id``; ``embedding_bank_id`` when several loaded banks of it
@@ -213,7 +213,9 @@ ones above, with these differences.
    columns per aspect, and ``pairs`` the label rows; the manifest's ``members.drawn``
    names the candidates, those without a vector, those labelled in no group and those
    outside the instance's fold assignment. At cut 211, on the development store, the
-   export took 522 s with a resident peak of 1,783 MiB, and wrote ``labels.parquet`` of
+   export's members, labels and tables, run read-only by a script with this revision's
+   code (without the instance's fold assignment and the store's upload, which the job
+   adds), took 522 s with a resident peak of 1,783 MiB, and wrote ``labels.parquet`` of
    228 MB, ``folds.parquet`` of 31 MB and ``terms.parquet`` of 0.47 MB for 1,507,641
    members and 116,970 columns.
 3. **Ship the code and send the training set** as in steps 3 and 4.
@@ -235,18 +237,20 @@ ones above, with these differences.
    time grows about as the members times the columns, since the output layer holds most
    of the perceptron's arithmetic: at cut 211, 1,507,641 members and 116,970 columns
    against the experimental 10b's 142,502 and 43,555, about 28 times its time. A sample of
-   one outer fold fits one of the full fit's five inner curves and fold models: ask for
-   its time accordingly, and size the full job from its
-   ``measurement.projected_seconds`` as in step 5. Then fit with
+   one outer fold fits one of the full fit's five inner curves and one of its five fold
+   models, and no full model: about a fifth of the full fit's time. Ask for that, and size
+   the full job from its ``measurement.projected_seconds`` as in step 5. Then fit with
    ``multilayer_perceptron full``.
 5. **Load** as in step 8. The check covers every column of every block. The load holds the
    six models as read, in single precision (2.9 GB at cut 211), and the same six in double
-   precision for the check (5.8 GB): 8.7 GB counted from the shapes, against 3.3 GB for
-   the experimental 10b, whose loads at cut 211 peaked at 4.3 GB on the development
-   store. The worker that serves ``protea.jobs`` holds that while the load runs, and
-   ``deploy/dev/systemd/protea-dev-worker@.service`` gives it 2 GB, with no drop-in of its
-   own: give it more memory (its unit's ``MemoryMax``) before the load, or the kernel
-   kills it (:doc:`/runbooks/stale-job-reaper`).
+   precision for the check (5.8 GB): 8.7 GB counted from the shapes, against 3.3 GB
+   counted for the experimental 10b at cut 211, while the experimental heads' eight loads
+   on the development store peaked at 4.3 GB. The worker that serves ``protea.jobs``
+   holds that while the load runs, and ``deploy/dev/systemd/protea-dev-worker@.service``
+   gives it 2 GB, with no drop-in of its own and no ``MemorySwapMax``: past 2 GB it pages
+   to swap, slowly, and the kernel kills it once the swap is used up
+   (:doc:`/runbooks/stale-job-reaper`). Give it more memory (its unit's ``MemoryMax``)
+   before the load.
 6. **Apply once per evidence group** to each window that opens at the cut:
    ``apply_supervised_head`` with ``evidence_group``, one of the six groups::
 
@@ -258,13 +262,16 @@ ones above, with these differences.
    Each apply writes one group's block as a method of its own, six per head and window:
    ``multilayer-perceptron-truth-211`` to ``multilayer-perceptron-signature-electronic-211``
    for the canonical population, ``multilayer-perceptron-<group>-<population>-<cut>`` for
-   another. A block keeps its own columns of every model's output layer and scores what
-   the whole head scores in them. The apply reads the weights' bytes and their arrays
-   (2.9 GB each at cut 211) before it keeps the block, then holds the block's six models
-   in double precision (1.6 GB for ``truth``, the widest) and one block of 4,096 targets'
-   scores (1.0 GB): counts from the shapes, under the 8 GB that the development drop-in
+   another, the group spelled with hyphens. A block keeps its own columns of every
+   model's output layer and scores what the whole head scores in them. The apply holds
+   the weights' bytes and their arrays at once while it reads the head (2.9 GB each at
+   cut 211), then the block alone: for ``truth``, the widest, its six models in single
+   and in double precision (0.8 and 1.6 GB) and, while a block of 4,096 targets is
+   scored, a few tensors of their scores (1.0 GB each). Counted from the shapes, that is
+   about 6 GB at either moment, under the 8 GB that the development drop-in
    ``protea-dev-worker@protea.training.service.d/memory.conf`` gives the worker of
-   ``protea.training``.
+   ``protea.training`` but with little room: read the unit's ``MemoryPeak`` after the
+   first apply, before the others.
 7. **No bundle.** A head by evidence group has no image-run method yet:
    ``export_bundle_inputs`` refuses a set of one of its blocks, and the image's predict
    path refuses a ``models.npz`` that holds groups.
@@ -334,9 +341,10 @@ What a refusal means
    * - ``apply_supervised_head``: ``names no declaring job``, or ``names a members' set
        that no longer exists``
      - The head's training population cannot be named: its members' set is gone, or was
-       not declared by a ``declare_photo_member_set`` job whose payload names the photo
-       (an experimental head whose members are every experimental member of the photo is
-       then named by that count, and not refused). Nothing was written.
+       not declared by a ``declare_photo_member_set`` job whose payload holds a
+       ``cut_photo_id`` (an experimental head whose member count equals the photo's
+       experimental members is then the canonical population, and is not refused).
+       Nothing was written.
    * - ``apply_supervised_head``: ``is already another head's``
      - Another head of the same kind, training population, label rule and group was
        applied at this cut under the same method name. Nothing was written.

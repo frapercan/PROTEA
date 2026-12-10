@@ -63,7 +63,7 @@
 
 ### Documentation
 
-* **supervised heads:** the architecture page, the cluster runbook and the operations' reference describe the heads by evidence group end to end: the two label rules and their canonical populations, the population naming rule and the method codes, the grouped training set's files and `models.npz` format 2, the vocabulary per group, the measured export and read of cut 211 with the memory the cluster job and the load ask for, the apply one evidence group's block at a time, and every refusal by its message.
+* **supervised heads:** the architecture page, the cluster runbook and the operations' reference describe the heads by evidence group end to end: the two label rules and their canonical populations, the population naming rule and the method codes, the grouped training set's files and `models.npz` format 2, the vocabulary per group, the measured export and read of cut 211 with the memory the cluster job and the load ask for, the apply of one evidence group's block at a time, and every refusal by its message.
 
 ## [0.8.0](https://github.com/frapercan/PROTEA/compare/v0.7.2...v0.8.0) (2026-05-07)
 

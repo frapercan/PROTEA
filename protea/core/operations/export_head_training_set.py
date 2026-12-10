@@ -6,14 +6,15 @@ named by ``cut_photo_id``, under the label rule ``label_rule`` names:
 
 1. **The members**. Under the experimental rule (``own_graph_cut_state``, the default),
    the entries of ``members_query_set_id``, a ``photo_members`` set of that photo declared
-   by ``declare_photo_member_set`` (every experimental member, or a sample of them), each
-   a truth member of the photo with a sequence at the cut, by that sequence's md5. Under
-   the rule by evidence group (``own_graph_cut_state_by_evidence_group``), the candidates
-   are the photo's members whose sequence at the cut has the configuration's stored vector:
-   every one of them without ``members_query_set_id`` (the rule's canonical population,
-   every annotated member), or the entries of that set, of any admission route, those
-   without a stored vector left out and counted. The candidates that hold a label in some
-   evidence group are trained on; the others are counted.
+   by ``declare_photo_member_set`` (every experimental member, or a sample or another flag
+   rule's subset of them), each a truth member of the photo with a sequence at the cut, by
+   that sequence's md5. Under the rule by evidence group
+   (``own_graph_cut_state_by_evidence_group``), the candidates are the photo's members
+   whose sequence at the cut has the configuration's stored vector: every one of them
+   without ``members_query_set_id`` (the rule's canonical population, every annotated
+   member), or the entries of that set, of any admission route, those without a stored
+   vector left out and counted. The candidates that hold a label in some evidence group are
+   trained on; the others are counted.
 2. **The labels**. Under the experimental rule, each member's closed experimental state at
    the cut, read from the photo's own annotation set and ontology alone
    (:mod:`protea.core.heads.labels`), and the vocabulary, every live term of the photo's
