@@ -24,6 +24,7 @@ Every operation runs from its payload, as a worker would run it.
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from pathlib import Path
 from typing import Any
@@ -371,6 +372,18 @@ def test_a_sub_source_calibrated_from_out_of_fold_rows_is_exported_with_those_ro
     )
     exported = _export(pg, world, upper)
     assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
+    manifest = json.loads(
+        Path(exported["files"]["reranker-dataset.json"]["uri"].removeprefix("file://")).read_text()
+    )
+    origins = {entry["label"]: entry["raw_scores"] for entry in manifest["stack"]}
+    assert origins == {
+        "homology-truth": {"form": "stored_sets"},
+        "term-frequency": {
+            "form": "out_of_fold_rows",
+            "out_of_fold_weights_id": lower,
+            "label_in_weights": "term-frequency",
+        },
+    }
     artifact = records.out_of_fold_artifact(
         world.store, records.read_fit(pg, world.store, lower, ("regime_calibration",))
     )
