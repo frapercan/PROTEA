@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core.method_seal import method_identity
 from protea.core.operating_point.declared_for import applied_weights
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
@@ -232,6 +233,8 @@ def test_the_mixture_is_fitted_applied_and_every_row_explained(
     assert pset is not None and pset.method_id == method.id
     assert pset.meta["input_sets"] == dict(sorted(inputs.items()))
     assert pset.meta["table_sha256"] == table.sha256
+    # The seal classifies every key the apply writes, so a comparison can read the mixture.
+    method_identity({c.name: getattr(pset, c.key) for c in PredictionSet.__table__.columns})
     evidence = pset.meta["evidence_artifact"]
     blob = Path(str(evidence["uri"]).removeprefix("file://")).read_bytes()
     assert hashlib.sha256(blob).hexdigest() == evidence["sha256"]

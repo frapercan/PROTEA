@@ -116,6 +116,15 @@ EXECUTION_META: Mapping[str, str] = {
         "parity rule flagged on it (protea.core.input_coverage). A consequence of the data, "
         "like denied_removed: a flag pauses the ladder before a fit and changes no score"
     ),
+    # The key a stratum mixture's apply adds (apply_stratum_mixture, rung 13). Its identity is
+    # method_id: the method's code carries the weights document's content digest, and its pins
+    # name the mixture's weights by sha256 (role stratum-mixture) and each member it read.
+    "table_sha256": (
+        "the sha256 of the mixture's weights table the apply read. The weights document records "
+        "it and the method pins that document by sha256, so it is identity through method_id; "
+        "the apply refuses a table whose bytes do not hash to it, so a set exists only with the "
+        "pinned table"
+    ),
     # The keys a supervised head's apply adds (apply_supervised_head, rung 10). Its identity is
     # method_id: the method's recipe names the embedding configuration, and its pins name the
     # head's weights by sha256 (role supervised-head) and the embedding bank.
