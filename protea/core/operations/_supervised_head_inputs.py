@@ -83,7 +83,7 @@ def supervised_head_inputs(
     photo = head_photo(session, row)
     if window.old_annotation_set_id != photo.annotation_set_id:
         raise BundleRefused(f"window {window.id} does not open at the head's cut")
-    refuse_another_method(pset, method_spec(row, photo).method_id)
+    refuse_another_method(pset, method_spec(session, row, photo).method_id)
     declared = declared_window_targets(session, window, BundleRefused)
     targets = list(declared.accessions)
     refuse_another_population(pset, targets, declared)

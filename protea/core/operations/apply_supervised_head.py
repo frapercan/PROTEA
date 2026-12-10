@@ -79,7 +79,7 @@ import numpy as np
 import pyarrow as pa
 from protea_contracts.payloads import EmbeddingTransform
 from pydantic import field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
@@ -110,10 +110,11 @@ from protea.core.operations._supervised_head_records import (
 )
 from protea.core.operations.run_term_frequency import pivot_ids, resolve_own_graph_window
 from protea.core.utils import contract_payload, job_id_from_payload
-from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method, method_short_name
+from protea.infrastructure.orm.models.query.query_set import QuerySet
 
 #: The pin of the head's weights: the role its weights kind spells.
 HEAD_ROLE = definitions.HEAD_PIN_ROLE
@@ -167,25 +168,71 @@ def refuse_another_space(row: ModelWeights, p: ApplySupervisedHeadPayload) -> No
         )
 
 
-def method_spec(row: ModelWeights, photo: CutPhoto) -> MethodSpec:
-    """The method a head's apply is: its code at the cut, pinning the head and its bank."""
+def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
+    """The head's training population: its name and its members' count.
+
+    The count is the head's sealed record's (``meta['members']['count']``, checked against
+    the training set at the load). The training set holds only truth members of the photo
+    with a sequence (its export refuses any other), so a count equal to all of them is every
+    experimental member, the canonical population; any other is a sample, named by its size
+    and its members' set's content sha256.
+    """
+    meta = row.meta or {}
+    members = int(meta["members"]["count"])
+    photo_id = uuid.UUID(str(meta["cut_photo_id"]))
+    experimental = session.execute(
+        select(func.count(func.distinct(CutPhotoMember.accession))).where(
+            CutPhotoMember.photo_id == photo_id,
+            CutPhotoMember.truth.is_(True),
+            CutPhotoMember.sequence_md5.is_not(None),
+        )
+    ).scalar_one()
+    members_set = session.get(
+        QuerySet, uuid.UUID(str(meta["training_set"]["members_query_set_id"]))
+    )
+    if members_set is None:
+        raise SupervisedHeadRefused(
+            f"the head {row.name} names a members' set that no longer exists, so its training "
+            "population cannot be named"
+        )
+    name = definitions.population_name(members, int(experimental), str(members_set.content_sha256))
+    return {"name": name, "members": members}
+
+
+def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodSpec:
+    """The method a head's apply is: its code at the cut, pinning the head and its bank.
+
+    The code names the head's training population and label rule where they are not the
+    canonical ones (:func:`protea.core.heads.definitions.method_code`), so a head fitted on
+    a sample and one fitted on every experimental member are two methods at one cut.
+    """
     meta = row.meta or {}
     kind = str(meta["head"])
     embedding = meta["embedding"]
     bank = embedding["bank"]
+    population = training_population(session, row)
+    label_rule = str(meta["training_set"]["label_rule"])
+    try:
+        code = definitions.method_code(kind, population["name"], label_rule)
+    except ValueError as refused:
+        raise SupervisedHeadRefused(f"the head {row.name}: {refused}") from refused
     recipe: dict[str, Any] = {
         "head": kind,
         "ladder_position": definitions.LADDER_POSITIONS[kind],
-        "label_rule": meta["training_set"]["label_rule"],
+        "label_rule": label_rule,
         "embedding_config_id": str(embedding["embedding_config_id"]),
         "embedding_transform": embedding.get("embedding_transform"),
         "cross_fitting": CROSS_FITTING,
         "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
         "first element of the evaluator's grid; no top-N cap",
     }
+    if population["name"] != definitions.CANONICAL_POPULATION:
+        # Only a population other than the canonical one joins the recipe, so a canonical
+        # head keeps the identity it had before populations were named.
+        recipe["training_population"] = population
     return MethodSpec(
         family=Family.EMBEDDING_RERANKER,
-        code=definitions.METHOD_CODE[kind],
+        code=code,
         instance=InstanceCut(photo.cut_release, photo.ontology_snapshot_id),
         recipe=recipe,
         pins=(
@@ -205,7 +252,7 @@ def head_method(session: Session, spec: MethodSpec) -> Method:
     if clash is not None and clash.id != spec.method_id:
         raise SupervisedHeadRefused(
             f"the method name {clash.short_name} is already another head's ({clash.id}): one "
-            "head per kind is applied at a cut under the ladder's code"
+            "head per kind, training population and label rule is applied at a cut"
         )
     return ensure_method(session, spec)
 
@@ -317,7 +364,7 @@ class ApplySupervisedHeadOperation:
         refuse_another_instance(row, photo)
         refuse_another_space(row, p)
         declared = declared_window_targets(session, eset, SupervisedHeadRefused)
-        method = head_method(session, method_spec(row, photo))
+        method = head_method(session, method_spec(session, row, photo))
         reuse = applied_set(session, method, eset, declared)
         if reuse.reused is not None:
             emit("apply_supervised_head.already_applied", None, reuse.reuse_record(), "info")
