@@ -281,7 +281,7 @@ def test_a_grouped_head_s_weights_keep_each_column_s_group(tmp_path: Path) -> No
         fit_head("per_term_logistic", data, 2)
 
 
-def test_a_block_scores_exactly_what_the_whole_head_scores_in_its_columns() -> None:
+def test_a_block_scores_what_the_whole_head_scores_in_its_columns() -> None:
     from protea.core.heads.apply import Head, block_columns, block_of, scored
     from protea.core.heads.files import HeadArrays, HeadInputsRefused
     from protea.core.heads.networks import arrays_of, build
@@ -314,7 +314,9 @@ def test_a_block_scores_exactly_what_the_whole_head_scores_in_its_columns() -> N
         assert block.terms == tuple(terms[int(j)] for j in columns)
         assert set(block.groups) == {group}
         rows = np.stack([row for _, _, row in scored(Head.of(block), targets, vectors)])
-        np.testing.assert_array_equal(rows, full[:, columns])
+        # The same arithmetic on fewer output rows: the linear algebra library may pick another
+        # kernel, so the sums differ in the last bits (CI saw 1.1e-13 relative).
+        np.testing.assert_allclose(rows, full[:, columns], rtol=1e-10, atol=1e-15)
     with pytest.raises(HeadInputsRefused, match="no block of the group"):
         block_of(whole, "phylogenetic")
     with pytest.raises(HeadInputsRefused, match="not grouped"):

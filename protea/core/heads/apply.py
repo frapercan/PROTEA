@@ -100,8 +100,9 @@ def block_columns(arrays: HeadArrays, group: str) -> np.ndarray:
 def block_of(arrays: HeadArrays, group: str) -> HeadArrays:
     """One evidence group's block of a grouped head, as a head of its own: its columns, and
     each model's output layer cut to their rows. A logit reads its row of the output layer
-    alone, so the block scores exactly what the whole head scores in those columns, at a
-    fraction of the memory."""
+    alone, so the block scores what the whole head scores in those columns (the same
+    arithmetic; the last bits may differ with the kernel the linear algebra library picks for
+    fewer rows), at a fraction of the memory."""
     columns = block_columns(arrays, group)
     weight, bias = OUTPUT_LAYER[arrays.kind]
     models = {
