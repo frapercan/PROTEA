@@ -279,3 +279,66 @@ def test_a_grouped_head_s_weights_keep_each_column_s_group(tmp_path: Path) -> No
     data = HeadData.of(training, np.zeros((training.members, 2), np.float32), "cpu")
     with pytest.raises(HeadFitRefused, match="experimental label rule only"):
         fit_head("per_term_logistic", data, 2)
+
+
+def test_a_block_scores_exactly_what_the_whole_head_scores_in_its_columns() -> None:
+    from protea.core.heads.apply import Head, block_columns, block_of, scored
+    from protea.core.heads.files import HeadArrays, HeadInputsRefused
+    from protea.core.heads.networks import arrays_of, build
+
+    generator = torch.Generator().manual_seed(3)
+    groups = ("truth",) * 3 + ("curated",) * 2 + ("signature_electronic",) * 4
+    terms = tuple(f"GO:{k:07d}" for k in range(len(groups)))
+    models = {}
+    for name in d.model_names(2):
+        module = build("multilayer_perceptron", 6, len(groups))
+        with torch.no_grad():
+            for parameter in module.parameters():
+                parameter.copy_(torch.randn(parameter.shape, generator=generator))
+        models[name] = arrays_of("multilayer_perceptron", module)
+    whole = HeadArrays(
+        document={"kind": "multilayer_perceptron", "count": 2, "dimension": 6},
+        terms=terms,
+        aspects=("P",) * len(groups),
+        members=("A1", "A2"),
+        member_folds=np.asarray([0, 1]),
+        models=models,
+        groups=groups,
+    )
+    vectors = np.random.default_rng(4).normal(size=(4, 6)).astype(np.float16)
+    targets = ["A1", "A2", "B1", "B2"]
+    full = np.stack([row for _, _, row in scored(Head.of(whole), targets, vectors)])
+    for group in ("truth", "curated", "signature_electronic"):
+        block = block_of(whole, group)
+        columns = block_columns(whole, group)
+        assert block.terms == tuple(terms[int(j)] for j in columns)
+        assert set(block.groups) == {group}
+        rows = np.stack([row for _, _, row in scored(Head.of(block), targets, vectors)])
+        np.testing.assert_array_equal(rows, full[:, columns])
+    with pytest.raises(HeadInputsRefused, match="no block of the group"):
+        block_of(whole, "phylogenetic")
+    with pytest.raises(HeadInputsRefused, match="not grouped"):
+        block_of(HeadArrays(**{**whole.__dict__, "groups": ()}), "truth")
+
+
+def test_a_block_s_method_code_names_its_group_and_the_rule_s_canonical_population() -> None:
+    every = d.EVERY_ANNOTATED_MEMBER
+    rule = d.EVIDENCE_LABEL_RULE
+    assert d.CANONICAL_POPULATION_OF[rule] == every
+    assert (
+        d.method_code("multilayer_perceptron", every, rule, "signature_electronic")
+        == "multilayer-perceptron-signature-electronic"
+    )
+    assert (
+        d.method_code("multilayer_perceptron", "sample-9-abcdef12", rule, "truth")
+        == "multilayer-perceptron-truth-sample-9-abcdef12"
+    )
+    # The experimental rule's codes are unchanged, and the two rules never share one.
+    assert (
+        d.method_code("multilayer_perceptron", d.CANONICAL_POPULATION, d.LABEL_RULE)
+        == (d.METHOD_CODE["multilayer_perceptron"])
+    )
+    with pytest.raises(ValueError, match="one group's block at a time"):
+        d.method_code("multilayer_perceptron", every, rule)
+    with pytest.raises(ValueError, match="one group's block at a time"):
+        d.method_code("multilayer_perceptron", d.CANONICAL_POPULATION, d.LABEL_RULE, "truth")

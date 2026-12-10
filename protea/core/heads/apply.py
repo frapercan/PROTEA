@@ -76,6 +76,64 @@ class Head:
         return members_per_model(self.arrays)
 
 
+#: Each head's output layer, whose rows are its columns: a block keeps its rows alone.
+OUTPUT_LAYER: dict[str, tuple[str, str]] = {
+    "per_term_logistic": ("linear.weight", "linear.bias"),
+    "multilayer_perceptron": ("output.weight", "output.bias"),
+}
+
+
+def block_columns(arrays: HeadArrays, group: str) -> np.ndarray:
+    """The columns of one evidence group's block of a grouped head, refused when the head is
+    not grouped or holds no such block."""
+    if not arrays.groups:
+        raise HeadInputsRefused("the head is not grouped by evidence: it has no blocks")
+    columns = np.flatnonzero(np.asarray(arrays.groups) == group)
+    if not columns.size:
+        raise HeadInputsRefused(
+            f"the head holds no block of the group {group!r}; its groups are "
+            f"{sorted(set(arrays.groups))}"
+        )
+    return columns
+
+
+def block_of(arrays: HeadArrays, group: str) -> HeadArrays:
+    """One evidence group's block of a grouped head, as a head of its own: its columns, and
+    each model's output layer cut to their rows. A logit reads its row of the output layer
+    alone, so the block scores exactly what the whole head scores in those columns, at a
+    fraction of the memory."""
+    columns = block_columns(arrays, group)
+    weight, bias = OUTPUT_LAYER[arrays.kind]
+    models = {
+        name: {
+            key: (values[columns] if key in (weight, bias) else values)
+            for key, values in parameters.items()
+        }
+        for name, parameters in arrays.models.items()
+    }
+    return HeadArrays(
+        document={**arrays.document, "evidence_group": group},
+        terms=tuple(arrays.terms[int(j)] for j in columns),
+        aspects=tuple(arrays.aspects[int(j)] for j in columns),
+        members=arrays.members,
+        member_folds=arrays.member_folds,
+        models=models,
+        groups=tuple(arrays.groups[int(j)] for j in columns),
+    )
+
+
+def check_block(check: CheckScores, columns: np.ndarray) -> CheckScores:
+    """The check's scores of one block's columns."""
+    return CheckScores(
+        accessions=check.accessions,
+        md5s=check.md5s,
+        folds=check.folds,
+        vectors=check.vectors,
+        fold_scores=check.fold_scores[:, columns],
+        full_scores=check.full_scores[:, columns],
+    )
+
+
 def members_per_model(arrays: HeadArrays) -> dict[str, dict[str, int]]:
     """Per model of a head, the members it was trained on and the members it leaves out."""
     held = Counter(int(f) for f in arrays.member_folds)
@@ -154,4 +212,14 @@ def reproduce_check(
     }
 
 
-__all__ = ["Head", "floor_rows", "members_per_model", "reproduce_check", "scored"]
+__all__ = [
+    "OUTPUT_LAYER",
+    "Head",
+    "block_columns",
+    "block_of",
+    "check_block",
+    "floor_rows",
+    "members_per_model",
+    "reproduce_check",
+    "scored",
+]

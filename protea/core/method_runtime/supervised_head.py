@@ -192,7 +192,14 @@ def query_vectors(
 
 def predict(bundle: Path, queries: Mapping[str, str]) -> Iterator[Row]:
     """Rung 10's predict path: each query scored by the head the bundle holds."""
-    head = Head.of(read_models(bundle / MODELS_FILE))
+    arrays = read_models(bundle / MODELS_FILE)
+    if arrays.groups:
+        raise BundleRefused(
+            "the bundle's head is grouped by evidence, whose blocks the platform applies one "
+            "group at a time (apply_supervised_head with evidence_group); this predict path "
+            "scores an ungrouped head"
+        )
+    head = Head.of(arrays)
     document = read_embedding(bundle)
     if str(document["embedding_config_id"]) != str(head.arrays.document["embedding_config_id"]):
         raise BundleRefused(
