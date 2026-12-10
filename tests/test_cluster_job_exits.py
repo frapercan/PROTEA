@@ -858,6 +858,97 @@ def test_the_supervised_heads_stop_without_a_training_set_or_the_helper(tmp_path
     assert "manifest_status.sh" in run.stderr, run
 
 
+# ---------------------------------------------------------------- the trees over the sources
+
+OBJECTIVES = ("binary", "lambdarank")
+EXPORT_SHA = "e" * 64
+
+
+def _trees(tmp_path: Path, objective: str = "both", sha: str = EXPORT_SHA) -> list[str]:
+    """CODE_DIR EXPORT_DIR MANIFEST_SHA256 OUT REVISION OBJECTIVE, one export; a fit's record
+    (trees.json) is written by the test before the run."""
+    export = _file(tmp_path / "export" / "reranker-dataset.json", b'{"status": "complete"}\n')
+    folders = [str(tmp_path / "code"), str(export.parent), sha, str(tmp_path / "out"), "rev"]
+    return [*folders, objective]
+
+
+def _trees_record(tmp_path: Path, objective: str, status: str) -> Path:
+    path = tmp_path / "out" / objective / "trees.json"
+    return _file(path, f'{{"status": "{status}"}}\n'.encode())
+
+
+@pytest.mark.parametrize(
+    ("exits", "statuses", "said", "code"),
+    [
+        pytest.param("", ("complete", "complete"), "complete", 0, id="complete"),
+        pytest.param("", None, "failed", 1, id="exit-0-without-a-record"),
+        # The trees have no sample: a record that says measurement is not a fit.
+        pytest.param("", ("measurement", "measurement"), "failed", 1, id="exit-0-a-measurement"),
+        pytest.param("train=2", None, "refused", 2, id="inputs-refused"),
+        # A complete record of an earlier run is never read after another exit.
+        pytest.param("train=1", ("complete", "complete"), "failed", 1, id="crash"),
+    ],
+)
+def test_the_trees_name_each_outcome_and_exit_with_the_first_failure(
+    exits: str, statuses: tuple[str, str] | None, said: str, code: int, tmp_path: Path
+) -> None:
+    if statuses is not None:
+        for objective, status in zip(OBJECTIVES, statuses, strict=True):
+            _trees_record(tmp_path, objective, status)
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path), exits=exits)
+    logged = int(exits.partition("=")[2] or 0)
+    assert run.code == code, run
+    # Every objective is fitted, even after one fails.
+    assert run.passes == ["train", "train"], run
+    for objective in OBJECTIVES:
+        assert run.has(rf" train {objective} exit {logged} in \d+ s \({said}\)$"), run
+    if code == 0:
+        for objective in OBJECTIVES:
+            record = tmp_path / "out" / objective / "trees.json"
+            assert run.has(rf" record {record} sha256 {_sha256(record)}$"), run
+        assert run.lines[-1].endswith(f" RERANKER_OVER_SOURCES_FITTED {tmp_path / 'out'}"), run
+    else:
+        assert not run.has("RERANKER_OVER_SOURCES_FITTED"), run
+        assert not run.has(" record "), run
+
+
+def test_one_objective_runs_alone(tmp_path: Path) -> None:
+    _trees_record(tmp_path, "lambdarank", "complete")
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path, "lambdarank"))
+    assert run.code == 0, run
+    assert run.passes == ["train"], run
+    assert run.has(r" train lambdarank exit 0 in \d+ s \(complete\)$"), run
+    assert run.lines[-1].endswith(f" RERANKER_OVER_SOURCES_FITTED {tmp_path / 'out'}"), run
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param({"objective": "regression"}, id="unknown-objective"),
+        pytest.param({"sha": "E" * 64}, id="sha-not-lowercase"),
+        pytest.param({"sha": "e" * 63}, id="sha-too-short"),
+    ],
+)
+def test_the_trees_refuse_a_call_they_do_not_take(call: dict[str, str], tmp_path: Path) -> None:
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path, **call))
+    assert run.code == 2, run
+    assert run.passes == [], run
+    assert run.has("REFUSED"), run
+
+
+def test_the_trees_stop_without_an_export_or_the_helper(tmp_path: Path) -> None:
+    arguments = _trees(tmp_path)
+    (tmp_path / "export" / "reranker-dataset.json").unlink()
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert run.has("MISSING .*reranker-dataset.json"), run
+    arguments = _trees(tmp_path)
+    arguments[0] = str(tmp_path / "unshipped")
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert "manifest_status.sh" in run.stderr, run
+
+
 # ---------------------------------------------------------------- the one helper
 
 
@@ -936,6 +1027,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "homology_self_scores.sh",
         "lexicon_bank.sh",
         "own_encoder_bank.sh",
+        "reranker_over_sources_fit.sh",
         "segment_families.sh",
         "supervised_head.sh",
     ]
