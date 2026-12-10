@@ -39,9 +39,9 @@ those labels of each label's mean over the proteins labelled in its aspect. The 
 fold replaces the laboratory's held-out twentieth.
 
 Every constant here is written into ``head.json`` by the cluster stage
-(:func:`constants`), so a fitted head names the definition it was fitted under. Standard
-library only: the platform, the cluster stage and the method runtime image read this one
-copy.
+(:func:`constants`), so a fitted head names the definition it was fitted under, with the
+label rule its training set names and that rule's vocabulary rule. Standard library only:
+the platform, the cluster stage and the method runtime image read this one copy.
 """
 
 from __future__ import annotations
@@ -181,6 +181,17 @@ GROUPED_VOCABULARY_RULE_TEXT = (
     "at the cut, by GO id: one output block per group, each holding the terms its group names "
     "at the cut, with no frequency cut; a term a group never names is not one of its columns"
 )
+#: Each label rule's vocabulary rule, as a head's record names the two.
+VOCABULARY_RULE_OF: dict[str, str] = {
+    LABEL_RULE: VOCABULARY_RULE,
+    EVIDENCE_LABEL_RULE: GROUPED_VOCABULARY_RULE,
+}
+#: The label rules each head is fitted on: the per-term logistic stays on the experimental
+#: rule (the author's decision E3 of 2026-12-10), and the multilayer perceptron reads both.
+LABEL_RULES_OF: dict[str, tuple[str, ...]] = {
+    "per_term_logistic": (LABEL_RULE,),
+    "multilayer_perceptron": (LABEL_RULE, EVIDENCE_LABEL_RULE),
+}
 
 # The check the apply reproduces ---------------------------------------------------------
 
@@ -235,15 +246,32 @@ _TRAINING_LOSS = {
 }
 
 
-def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
+def vocabulary_rule_of(kind: str, label_rule: str) -> str:
+    """The vocabulary rule of ``label_rule`` (:data:`VOCABULARY_RULE_OF`), refused for an
+    unknown head and for a rule the head is not fitted on (:data:`LABEL_RULES_OF`)."""
+    if kind not in LABEL_RULES_OF:
+        raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
+    if label_rule not in LABEL_RULES_OF[kind]:
+        raise ValueError(
+            f"the head {kind} is fitted on {', '.join(LABEL_RULES_OF[kind])} only, not on "
+            f"{label_rule!r}"
+        )
+    return VOCABULARY_RULE_OF[label_rule]
+
+
+def constants(
+    kind: str, epoch_bound: int = EPOCH_BOUND, label_rule: str = LABEL_RULE
+) -> dict[str, Any]:
     """What ``head.json`` records of a head's definition (the module docstring), with the
-    epoch bound the fit grew its curves to (10b)."""
+    epoch bound the fit grew its curves to (10b), the label rule its training set names and
+    that rule's vocabulary rule (:func:`vocabulary_rule_of`). Under the experimental rule
+    the record is the one every head of this revision has written."""
     common = {
         "seed": SEED,
         "selection_loss": _SELECTION_LOSS,
         "roots": sorted(ROOTS),
-        "label_rule": LABEL_RULE,
-        "vocabulary_rule": VOCABULARY_RULE,
+        "label_rule": label_rule,
+        "vocabulary_rule": vocabulary_rule_of(kind, label_rule),
         "check_members_per_fold": CHECK_MEMBERS_PER_FOLD,
         "parity_tolerance": PARITY_TOLERANCE,
     }
@@ -416,6 +444,9 @@ __all__ = [
     "VOCABULARY_RULE_TEXT",
     "GROUPED_VOCABULARY_RULE",
     "GROUPED_VOCABULARY_RULE_TEXT",
+    "LABEL_RULES_OF",
+    "VOCABULARY_RULE_OF",
+    "vocabulary_rule_of",
     "WEIGHTS_KIND",
     "WEIGHT_DECAY",
     "HeadKind",

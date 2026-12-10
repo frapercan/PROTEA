@@ -31,10 +31,14 @@ Then it puts ``models.npz`` in the store as ``model_weights`` of kind ``supervis
 such as ``multilayer-perceptron-211``, whatever its label rule and training population,
 which its method code names; fitted on the cut's annotation set) and ``head.json`` and
 ``check-scores.npz`` beside it, under ``supervised-head/<cut>/<head.json sha256>/``. The
-same record again is a no-op, and weights already registered at its key from another
-record are refused. The check holds the six models in single precision and in double
-precision at once: about 3.3 GB for the experimental 10b at cut 211 and 8.7 GB for a head
-by evidence group there, counts from the shapes.
+weights' description names the labels the training set's label rule reads
+(:data:`DESCRIBED_BY_RULE`): the experimental members' labels, in the words every
+experimental head was registered with, or the annotated members' labels by evidence
+group, over one block of terms per group. The same record again is a no-op, and weights
+already registered at its key from another record are refused. The check holds the six
+models in single precision and in double precision at once: about 3.3 GB for the
+experimental 10b at cut 211 and 8.7 GB for a head by evidence group there, counts from
+the shapes.
 
 Registers a supervised head (rung 10) fitted on the cluster from a training set of the
 platform, after verifying its record and its folds and reproducing the cluster's own
@@ -51,7 +55,9 @@ scores of the check's members within 1e-5. A job on ``protea.jobs``. Events:
    * - Field
      - Meaning
    * - ``head_dir``
-     - The head's folder of the stage's output (``<out>/<cut>/<kind>``).
+     - The head's folder of the stage's output: ``<out>/<cut>/<kind>``, or
+       ``<out>/<cut>/<kind>-<label rule>`` for a training set of a rule other than the
+       experimental one.
    * - ``manifest_sha256``
      - The sha256 of its ``head.json``.
 
@@ -281,6 +287,36 @@ def weights_name(record: dict[str, Any]) -> str:
     return f"{definitions.METHOD_CODE[kind]}-{int(record['training_set']['cut_release'])}"
 
 
+#: What a head's weights description says it scores and was fitted on, by the label rule
+#: its training set names: its columns, then the labels it read.
+DESCRIBED_BY_RULE: dict[str, tuple[str, str]] = {
+    definitions.LABEL_RULE: ("terms", "experimental members' labels"),
+    definitions.EVIDENCE_LABEL_RULE: (
+        "columns, one block of terms per evidence group",
+        "annotated members' labels by evidence group",
+    ),
+}
+
+
+def weights_description(verified: Verified) -> str:
+    """The weights' description: the head, its cut, its models' columns and the labels its
+    training set's label rule reads (the experimental rule's words are the ones every
+    experimental head was registered with); refused for a rule without words."""
+    record, rule = verified.record, verified.training.get("label_rule")
+    if rule not in DESCRIBED_BY_RULE:
+        raise SupervisedHeadRefused(
+            f"the training set's label rule {rule!r} is not a rule this revision loads"
+        )
+    columns, labels = DESCRIBED_BY_RULE[rule]
+    kind = str(record["kind"])
+    return (
+        f"The supervised head {kind} (rung {definitions.LADDER_POSITIONS[kind]}) at cut "
+        f"{int(verified.photo.cut_release)}: five fold models and the full model over "
+        f"{record['terms']['count']:,} {columns}, fitted on {record['members']['count']:,} "
+        f"{labels} at the cut, nested in the instance's shared folds, on the cluster."
+    )
+
+
 def weights_meta(
     verified: Verified, check: dict[str, Any], stored: dict[str, dict[str, str]], sha: str
 ) -> dict[str, Any]:
@@ -337,6 +373,7 @@ class LoadHeadWeightsOperation:
         head_dir = Path(p.head_dir)
         verified = verify(session, store, p)
         record = verified.record
+        description = weights_description(verified)
         name = weights_name(record)
         sha = record["outputs"][MODELS_FILE]["sha256"]
         key = weights_service.content_key(definitions.WEIGHTS_KIND, name, sha, ".npz")
@@ -367,13 +404,7 @@ class LoadHeadWeightsOperation:
         info = weights_service.WeightsInfo(
             kind=definitions.WEIGHTS_KIND,
             name=name,
-            description=(
-                f"The supervised head {record['kind']} (rung "
-                f"{definitions.LADDER_POSITIONS[str(record['kind'])]}) at cut {cut}: five fold "
-                f"models and the full model over {record['terms']['count']:,} terms, fitted on "
-                f"{record['members']['count']:,} experimental members' labels at the cut, nested "
-                "in the instance's shared folds, on the cluster."
-            ),
+            description=description,
             meta=weights_meta(verified, check, stored, p.manifest_sha256),
             trained_on_annotation_set_id=verified.photo.annotation_set_id,
         )
@@ -403,6 +434,8 @@ __all__ = [
     "training_manifest",
     "training_photo",
     "verify",
+    "weights_description",
     "weights_meta",
     "weights_name",
+    "DESCRIBED_BY_RULE",
 ]
