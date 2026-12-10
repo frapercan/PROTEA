@@ -23,10 +23,12 @@ Every operation runs from its payload, as a worker would run it.
 
 from __future__ import annotations
 
+import io
 import uuid
 from pathlib import Path
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -302,3 +304,100 @@ def test_the_apply_refuses_inputs_and_tables_the_export_did_not_read(
             operation,
             _apply_payload(world, trees, information_accretion_set_id=str(other_regime.id)),
         )
+
+
+def _calibrated(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    name: str,
+    fit_inputs: dict[str, dict[str, Any]],
+) -> str:
+    """A regime calibration of the stack's sources, each read as ``fit_inputs`` names."""
+    sources = [
+        {"label": label, **SOURCES[label], "fit_inputs": fit_inputs[label]} for label in SOURCES
+    ]
+    common = {
+        "fitting_windows": world.fit_window_ids(),
+        "folds": {"count": 5, "seed": FOLD_SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+    }
+    payload = {"name": name, "sources": sources, "strata": ["cell"], **common}
+    return str(_run(pg, FitRegimeCalibrationOperation(), payload)["weights_id"])
+
+
+def _export(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    calibration: str,
+) -> dict[str, Any]:
+    sub_sources = [
+        {
+            "label": label,
+            **SOURCES[label],
+            "fit_inputs": {"out_of_fold_weights_id": calibration, "label_in_weights": label},
+        }
+        for label in SOURCES
+    ]
+    payload = {
+        "name": "toy-trees-over-a-lower-level",
+        "sub_sources": sub_sources,
+        "fitting_windows": world.fit_window_ids(),
+        "folds": {"count": 5, "seed": FOLD_SEED},
+        "information_accretion_set_ids": world.fit_accretion(),
+    }
+    return _run(pg, export_trees.ExportRerankerDatasetFromSourcesOperation(), payload)
+
+
+@pytest.mark.integration
+def test_a_sub_source_calibrated_from_out_of_fold_rows_is_exported_with_those_rows_as_raw(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+) -> None:
+    """A calibration that read a fitting window from a lower level's out-of-fold rows (the
+    own-annotation ranker's way) has no raw set there: the export reads those rows instead.
+    A kind read for its donors is refused without a set."""
+    raw = {label: {str(w.id): _raw(pg, w, label) for w in world.fitting} for label in SOURCES}
+    sets = {label: {"prediction_sets": raw[label]} for label in SOURCES}
+    lower = _calibrated(pg, world, "toy-sources-lower-level", sets)
+    from_lower = {
+        label: {"out_of_fold_weights_id": lower, "label_in_weights": label} for label in SOURCES
+    }
+
+    upper = _calibrated(
+        pg,
+        world,
+        "toy-sources-over-a-lower-level",
+        {"homology-truth": sets["homology-truth"], "term-frequency": from_lower["term-frequency"]},
+    )
+    exported = _export(pg, world, upper)
+    assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
+    artifact = records.out_of_fold_artifact(
+        world.store, records.read_fit(pg, world.store, lower, ("regime_calibration",))
+    )
+    matched = 0
+    for name, file in exported["files"].items():
+        if not name.startswith("window-"):
+            continue
+        table = pq.read_table(io.BytesIO(Path(file["uri"].removeprefix("file://")).read_bytes()))
+        window = str(table["window"][0])
+        held = artifact.rows("term-frequency", window)
+        lower_score = dict(
+            zip(
+                zip(held["accession"].to_pylist(), held["term"].to_pylist(), strict=True),
+                held["score"].to_pylist(),
+                strict=True,
+            )
+        )
+        exported_raw = table["raw_term_frequency"].to_pylist()
+        assert any(value == value for value in exported_raw)  # not every row NaN
+        pairs = zip(table["accession"].to_pylist(), table["go_id"].to_pylist(), strict=True)
+        for pair, value in zip(pairs, exported_raw, strict=True):
+            if pair in lower_score:
+                # Restored under the window's ancestry: a term holds at least its own score.
+                assert value >= lower_score[pair] - 1e-12
+                matched += value == lower_score[pair]
+    assert matched
+
+    donors_from_lower = _calibrated(pg, world, "toy-sources-all-over-a-lower-level", from_lower)
+    with pytest.raises(CalibrationRefused, match="read no raw set"):
+        _export(pg, world, donors_from_lower)
