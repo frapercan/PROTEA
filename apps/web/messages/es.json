@@ -1103,11 +1103,44 @@
       "witness": "Testigo",
       "via": "Vía (ref.)",
       "predEv": "Ev. pred.",
-      "knownEv": "Ev. conocida",
+      "knownEv": "Ev. cono\u00adcida",
       "dist": "Dist.",
+      "identity": "Identi\u00addad",
       "markExperimental": "ya conocido (experimental)",
       "markImplied": "implícito por {term}",
       "markAnnotated": "ya anotado"
+    },
+    "donor": {
+      "identity": "{identity} de identidad",
+      "identityWithAlignment": "{identity} de identidad, {identical} de {columns} posiciones alineadas idénticas",
+      "alignment": "{identical} de {columns} posiciones alineadas idénticas",
+      "relation": {
+        "same": "mismo taxón",
+        "lineage": "mismo linaje",
+        "close": "taxón cercano",
+        "intermediate": "taxón intermedio",
+        "distant": "taxón lejano",
+        "rootOnly": "solo comparten la raíz",
+        "queryTaxonUnknown": "taxón de la consulta desconocido",
+        "donorTaxonUnknown": "taxón del donante desconocido",
+        "notMeasured": "linaje no leído"
+      },
+      "filter": {
+        "label": "Identidad mínima del donante",
+        "showingAll": "{total, plural, one {Se muestra la única predicción.} other {Se muestran las # predicciones.}}",
+        "hiding": "Se ocultan {hidden} de {total, plural, one {# predicción} other {# predicciones}}: identidad del donante por debajo del {minimum}%{withoutIdentity, plural, =0 {} other {, # de ellas sin identidad medida}}.",
+        "showAll": "Mostrar todas",
+        "hiddenInAspect": "{count, plural, one {# predicción oculta} other {# predicciones ocultas}} por la identidad mínima del donante."
+      },
+      "origin": {
+        "named": "Origen probable: <taxon>taxón {taxonId}</taxon>, {organism}.",
+        "unnamed": "Origen probable: <taxon>taxón {taxonId}</taxon>.",
+        "fromIdentity": "Es una inferencia, no una observación: la consulta no está en el almacén, así que su propio taxón se desconoce, y este es el taxón de su donante más parecido, <donor>{donorAccession}</donor>, con un {identity} de identidad.",
+        "fromDistance": "Es una inferencia, no una observación: la consulta no está en el almacén, así que su propio taxón se desconoce, y este es el taxón de su donante más cercano, <donor>{donorAccession}</donor>, a distancia {distance}, sin alineamiento medido.",
+        "unknownOutsideStore": "La consulta no está en el almacén, así que su taxón se desconoce y no se midió ninguna relación taxonómica.",
+        "unknownInStore": "El almacén no registra ningún taxón para la consulta, así que no se midió ninguna relación taxonómica."
+      },
+      "tie": "{count} donantes empatan a distancia 0 ({donors}): las secuencias idénticas empatan, y su orden entre ellas es arbitrario."
     }
   },
   "evaluation": {
