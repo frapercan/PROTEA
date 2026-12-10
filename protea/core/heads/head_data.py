@@ -27,8 +27,9 @@ class HeadData:
     (``positive_starts``, one more than the members, and ``positive_columns``), and a batch
     reads them dense (:meth:`positives_of`): a dense matrix of every member by every column
     does not fit a device once the members or the columns grow. ``labelled`` is one row per
-    member and one column per aspect; ``term_aspect`` the aspect of each term, as a column
-    of ``labelled``.
+    member and one column per mask column (``mask_names``: the aspects, or each evidence
+    group's aspects in a grouped set); ``term_aspect`` each term's mask column, a column of
+    ``labelled``.
     """
 
     vectors: torch.Tensor
@@ -39,6 +40,7 @@ class HeadData:
     term_aspect: torch.Tensor
     folds: np.ndarray
     device: torch.device
+    mask_names: tuple[str, ...] = d.ASPECTS
 
     @classmethod
     def of(cls, training: TrainingSet, vectors: np.ndarray, device: str | torch.device) -> HeadData:
@@ -49,9 +51,8 @@ class HeadData:
         starts, columns = compressed_rows(
             training.positive_rows, training.positive_columns, training.members
         )
-        position = {aspect: k for k, aspect in enumerate(d.ASPECTS)}
-        term_aspect = torch.tensor(
-            [position[a] for a in training.aspects], dtype=torch.int64, device=where
+        term_aspect = torch.from_numpy(np.asarray(training.mask_of_columns(), dtype=np.int64)).to(
+            where
         )
         return cls(
             vectors=torch.from_numpy(np.asarray(vectors, dtype=np.float32)).to(where),
@@ -62,6 +63,7 @@ class HeadData:
             term_aspect=term_aspect,
             folds=np.asarray(training.folds, dtype=np.int64),
             device=where,
+            mask_names=tuple(training.mask_names),
         )
 
     @property

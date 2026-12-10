@@ -42,10 +42,11 @@ the database, for the members named only, and runs :func:`cut_labels_by_group` o
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
 from sqlalchemy import text
 
 from protea.core import own_graph_frame
@@ -103,6 +104,8 @@ def cut_labels_by_group(
     positives: Mapping[str, Mapping[str, Iterable[str]]],
     negations: Mapping[str, Iterable[str]],
     members: Iterable[str],
+    *,
+    refuse_empty: bool = True,
 ) -> GroupedHeadLabels:
     """The labels of ``members`` by evidence group from one end's rows (the module docstring).
 
@@ -110,8 +113,9 @@ def cut_labels_by_group(
     ``negations`` holds every channel's ``NOT`` rows by protein, as
     :func:`load_end_rows_by_group` reads them; rows of proteins that are not members are
     ignored. Refused when ``positives`` names a group that is not one of
-    :data:`EVIDENCE_GROUPS`, when no member holds a term in any group, or when the ontology
-    does not close a member's term to its aspect's root.
+    :data:`EVIDENCE_GROUPS`, when no member holds a term in any group (unless
+    ``refuse_empty`` is false: one part of many members may hold none), or when the
+    ontology does not close a member's term to its aspect's root.
     """
     strange = sorted(set(positives) - set(EVIDENCE_GROUPS))
     if strange:
@@ -137,7 +141,7 @@ def cut_labels_by_group(
         )
         triples.extend(found)
         denied_members |= denied
-    if not triples:
+    if refuse_empty and not triples:
         raise LabelsRefused("no member holds a term of any evidence group at the cut")
     terms = _vocabulary_held_by_group(ontology, holders, groups)
     labelled_anywhere = {accession for accession, _, _ in triples}
@@ -254,6 +258,110 @@ def load_end_rows_by_group(
     return positives, negations, no_data
 
 
+@dataclass
+class GroupedLabelsTally:
+    """What the parts of a photo's grouped labels add up to: per group, how many members hold
+    each term of the vocabulary, and the record of every part summed
+    (:func:`photo_labels_by_group_in_parts`).
+
+    ``held`` is one row per group of :data:`EVIDENCE_GROUPS` and one column per term of the
+    vocabulary, in its order; ``labelled`` the members a part labels in some group, in the
+    order the parts came.
+    """
+
+    vocabulary: tuple[tuple[str, str], ...]
+    held: np.ndarray
+    labelled: list[str] = field(default_factory=list)
+    record: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, ontology: EndOntology) -> GroupedLabelsTally:
+        vocabulary = cut_vocabulary(ontology)
+        record: dict[str, Any] = {
+            "label_rule": EVIDENCE_LABEL_RULE,
+            "evidence_groups": list(EVIDENCE_GROUPS),
+            "members": 0,
+            "labelled_in_no_group": 0,
+            "triples": 0,
+            "members_denied_a_term": 0,
+            "parts": 0,
+            "no_data_rows": 0,
+            "groups": {
+                g: {"labelled": dict.fromkeys(ASPECTS, 0), "pairs": 0, "build": {}}
+                for g in EVIDENCE_GROUPS
+            },
+        }
+        held = np.zeros((len(EVIDENCE_GROUPS), len(vocabulary)), dtype=np.int64)
+        return cls(vocabulary, held, [], record)
+
+    def add(self, part: GroupedHeadLabels) -> None:
+        """Count one part in, refused when its vocabulary is not the tally's."""
+        if tuple((go_id, aspect) for go_id, aspect, _ in part.terms) != self.vocabulary:
+            raise LabelsRefused("a part of the labels holds another vocabulary than the first")
+        self.held += np.asarray([counts for _, _, counts in part.terms], dtype=np.int64).T
+        seen: set[str] = set()
+        for accession, _, _ in part.triples:
+            if accession not in seen:
+                seen.add(accession)
+                self.labelled.append(accession)
+        record = self.record
+        for key in ("members", "labelled_in_no_group", "triples", "members_denied_a_term"):
+            record[key] += int(part.record[key])
+        record["parts"] += 1
+        record["no_data_rows"] += int(part.record.get("no_data_rows", 0))
+        for group in EVIDENCE_GROUPS:
+            mine, theirs = record["groups"][group], part.record["groups"][group]
+            for aspect in ASPECTS:
+                mine["labelled"][aspect] += int(theirs["labelled"][aspect])
+            mine["pairs"] += int(theirs["pairs"])
+            for name, n in theirs["build"].items():
+                mine["build"][name] = mine["build"].get(name, 0) + int(n)
+
+    def closed(self) -> dict[str, Any]:
+        """The summed record, each group with its terms held per aspect; refused when no
+        member holds a term in any group."""
+        if not self.record["triples"]:
+            raise LabelsRefused("no member holds a term of any evidence group at the cut")
+        for k, group in enumerate(EVIDENCE_GROUPS):
+            held = Counter(a for (_, a), n in zip(self.vocabulary, self.held[k], strict=True) if n)
+            entry = self.record["groups"][group]
+            entry["build"] = dict(sorted(entry["build"].items()))
+            entry["terms_held"] = {aspect: held[aspect] for aspect in ASPECTS}
+        return self.record
+
+    def block_vocabulary(self) -> tuple[tuple[str, str, str, int], ...]:
+        """The grouped vocabulary: per group in the order of :data:`EVIDENCE_GROUPS`, each
+        term some member holds in that group, by GO id, as (group, GO id, aspect, members
+        holding it)."""
+        return tuple(
+            (group, go_id, aspect, int(n))
+            for k, group in enumerate(EVIDENCE_GROUPS)
+            for (go_id, aspect), n in zip(self.vocabulary, self.held[k], strict=True)
+            if n
+        )
+
+
+def photo_labels_by_group_in_parts(
+    session: Session, photo: CutPhoto, members: Iterable[str], part_size: int
+) -> Iterator[GroupedHeadLabels]:
+    """The labels of ``members`` by evidence group at the photo's cut, ``part_size`` members
+    at a time in ascending accession order, the ontology read once: every protein of a photo
+    is too many to hold at once. A member's labels read its own rows alone, so the parts are
+    exactly the labels of the whole."""
+    if part_size < 1:
+        raise LabelsRefused(f"a part of {part_size} members")
+    chosen = sorted(set(members))
+    ontology = load_end_ontology(session, photo.ontology_snapshot_id)
+    for start in range(0, len(chosen), part_size):
+        part = chosen[start : start + part_size]
+        positives, negations, no_data = load_end_rows_by_group(
+            session, photo.annotation_set_id, part
+        )
+        labels = cut_labels_by_group(ontology, positives, negations, part, refuse_empty=False)
+        labels.record["no_data_rows"] = no_data
+        yield labels
+
+
 def photo_labels_by_group(
     session: Session, photo: CutPhoto, members: Iterable[str]
 ) -> GroupedHeadLabels:
@@ -274,7 +382,9 @@ __all__ = [
     "EVIDENCE_LABEL_RULE",
     "EVIDENCE_LABEL_RULE_TEXT",
     "GroupedHeadLabels",
+    "GroupedLabelsTally",
     "cut_labels_by_group",
     "load_end_rows_by_group",
     "photo_labels_by_group",
+    "photo_labels_by_group_in_parts",
 ]

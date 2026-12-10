@@ -135,6 +135,7 @@ def head_arrays(fitted: HeadFit, training: TrainingSet, document: dict[str, Any]
         members=training.accessions,
         member_folds=training.folds,
         models={name: arrays_of(fitted.kind, module) for name, module in fitted.models.items()},
+        groups=training.groups,
     )
 
 
@@ -182,13 +183,15 @@ def _record_head(
         "terms": {
             "count": len(training.terms),
             "held": int(np.unique(training.positive_columns).size),
-            "sha256": terms_digest(training.terms, training.aspects),
+            "sha256": terms_digest(training.terms, training.aspects, training.groups),
         },
         "folds": manifest["folds"],
         "members": {
             "count": training.members,
             "per_fold": np.bincount(training.folds, minlength=training.count).tolist(),
-            "labelled": {a: int(n) for a, n in zip(d.ASPECTS, labelled, strict=True)},
+            "labelled": {
+                name: int(n) for name, n in zip(training.mask_names, labelled, strict=True)
+            },
         },
         "embedding": manifest["embedding"],
     }
