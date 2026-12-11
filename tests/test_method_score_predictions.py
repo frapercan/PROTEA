@@ -2,8 +2,8 @@
 
 The evaluator scores what a method stored and nothing else (the closure's
 question 6, 2026-11-20). A method's prediction set (here the count map's, built
-as ``tests/test_run_count_map.py`` builds it) carries a ``method_score`` on
-every row; the prediction file cafaeval reads is those scores, ordered by
+as ``tests/test_run_count_map.py`` builds it, compact) carries a score on
+every pair; the prediction file cafaeval reads is those scores, ordered by
 protein and term, at four decimals, with nothing removed or rescored on the
 way. A set that stores candidates without scores is refused before anything is
 staged, with the step that scores them.
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from protea.core.operations import _evaluate_prediction_set_artifacts as art
 from protea.core.operations import _method_score_predictions as fast
 from protea.core.scoring import MethodScoreMissing
-from tests.test_run_count_map import _run, _scenario, pg  # noqa: F401
+from tests.test_run_count_map import _run, _scenario, as_legacy_wide_set, pg  # noqa: F401
 
 DELTA = {"D1", "T1", "T2", "T3"}
 
@@ -48,9 +48,10 @@ def test_the_file_is_the_stored_scores_as_stored(
     written = art.write_predictions(db, _ctx(pred, tmp_path / "scores.tsv"))
     stored = db.execute(
         text(
-            "SELECT p.protein_accession, t.go_id, p.method_score FROM go_prediction p "
-            "JOIN go_term t ON t.id = p.go_term_id "
-            "WHERE p.prediction_set_id = :s AND p.protein_accession = ANY(:d)"
+            "SELECT s.protein_accession, t.go_id, u.score FROM prediction_score s "
+            "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+            "JOIN go_term t ON t.id = u.go_term_id "
+            "WHERE s.prediction_set_id = :s AND s.protein_accession = ANY(:d)"
         ),
         {"s": pred, "d": sorted(DELTA)},
     ).all()
@@ -74,6 +75,7 @@ def test_a_set_of_candidates_is_refused_with_the_step_that_scores_it(
     db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pred = _run(db, _scenario(db, tmp_path, monkeypatch))["prediction_set_id"]
+    as_legacy_wide_set(db, pred)  # a set written before count maps stored compact rows
     db.execute(
         text(
             "UPDATE go_prediction SET method_score = NULL WHERE id = "
