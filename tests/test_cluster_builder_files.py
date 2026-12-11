@@ -44,6 +44,11 @@ ENTRY_POINTS = {
     "protea.core.own_encoder.multi_vector_retrieval": frozenset({"pyarrow", "numpy", "torch"}),
     # The supervised heads are fitted, nested, on a card in the same environment.
     "protea.core.heads.train": frozenset({"pyarrow", "numpy", "torch"}),
+    # The trees over the sources are fitted on a CPU node of an environment with the
+    # platform's LightGBM and protea-contracts, whose source columns the trees read.
+    "protea.core.reranker_sources.train": frozenset(
+        {"pyarrow", "numpy", "lightgbm", "protea_contracts"}
+    ),
 }
 
 
@@ -75,6 +80,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
         "deploy/cluster/supervised_head.sh",
+        "deploy/cluster/reranker_over_sources_fit.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

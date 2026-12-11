@@ -169,6 +169,21 @@ _LEXICON_VARIANTS = (
     "lexico_93k_themes",
     "lexico_final_families_permissive",
 )
+#: The blocks of a head fitted on the label rule by evidence group
+#: (``own_graph_cut_state_by_evidence_group``), one per evidence group in the groups' order
+#: (:mod:`protea.core.heads.evidence_labels`). Each block is applied as a method of its own,
+#: whose code names the head and then the group (``multilayer-perceptron-truth``), and a
+#: reading of a block is labelled by that head and group, spelled with underscores. The
+#: multilayer perceptron alone is fitted on that rule, and ``no_data`` rows enter no group,
+#: so the per-term logistic has no block and no head has a ``no_data`` one.
+_EVIDENCE_GROUP_BLOCKS = (
+    "multilayer_perceptron_truth",
+    "multilayer_perceptron_curated",
+    "multilayer_perceptron_phylogenetic",
+    "multilayer_perceptron_orthology_electronic",
+    "multilayer_perceptron_reviewed_field_electronic",
+    "multilayer_perceptron_signature_electronic",
+)
 
 #: Per rung, per variant (a reading) or role (a comparison), the labels it takes.
 #: A comparator's reading carries its comparison's label, and a choice's candidate
@@ -273,8 +288,12 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "recipe_variant": _NONE,
         "against_reference": _NONE,
     },
+    # Rung 10: a reading of each head and of each block of a head by evidence group; a
+    # comparison against the reference names one of the two heads.
     "supervised_head": {
-        "comparison_arm": LabelRule(("per_term_logistic", "multilayer_perceptron")),
+        "comparison_arm": LabelRule(
+            ("per_term_logistic", "multilayer_perceptron", *_EVIDENCE_GROUP_BLOCKS)
+        ),
         "against_reference": LabelRule(("per_term_logistic", "multilayer_perceptron")),
     },
     "reranker_over_sources": {

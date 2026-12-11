@@ -77,9 +77,15 @@ def calibration_store() -> Any:
     return artifact_store()
 
 
+#: The keys of a fit's document that say how it is named and described and where it was
+#: computed, not what it computed: a cluster stage's run (``cluster_fit``) is provenance.
+_NOT_COMPUTED = ("name", "description", "cluster_fit")
+
+
 def content_digest(document: Mapping[str, Any]) -> str:
-    """The sha256 of what a fit computed: its document without its name and description."""
-    body = {key: value for key, value in document.items() if key not in ("name", "description")}
+    """The sha256 of what a fit computed: its document without its name, its description
+    and the cluster run it was read from."""
+    body = {key: value for key, value in document.items() if key not in _NOT_COMPUTED}
     return hashlib.sha256(canonical_document(body)).hexdigest()
 
 
