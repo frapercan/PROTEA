@@ -53,7 +53,12 @@ from protea.core.calibration.folds import fold_assignment, instance_photos
 from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
-from protea.core.heads.apply import Head, floor_rows
+from protea.core.heads.apply import Head, block_of, floor_rows
+from protea.core.heads.evidence_labels import (
+    EVIDENCE_GROUPS,
+    EVIDENCE_LABEL_RULE,
+    photo_labels_by_group,
+)
 from protea.core.heads.files import (
     HEAD_RECORD,
     MODELS_FILE,
@@ -72,6 +77,7 @@ from protea.core.operations import declare_photo_member_set as member_sets
 from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import export_head_training_set as export
 from protea.core.operations import load_head_weights as load
+from protea.core.operations._supervised_head_inputs import supervised_head_inputs
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
     declared_window_targets,
@@ -85,6 +91,7 @@ from protea.infrastructure.orm.models.embedding.model_weights import ModelWeight
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
+from protea.infrastructure.orm.models.job import Job
 from protea.infrastructure.orm.models.method.method import Method
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
@@ -158,7 +165,7 @@ def _members(pg: Session, world: HeadWorld) -> str:
     return str(result.result["query_set_id"])
 
 
-def _export_payload(world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+def _export_payload(world: HeadWorld, members: str | None, **changes: Any) -> dict[str, Any]:
     return {
         "cut_photo_id": str(world.photo.id),
         "members_query_set_id": members,
@@ -169,7 +176,7 @@ def _export_payload(world: HeadWorld, members: str, **changes: Any) -> dict[str,
     }
 
 
-def _export(pg: Session, world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+def _export(pg: Session, world: HeadWorld, members: str | None, **changes: Any) -> dict[str, Any]:
     payload = _export_payload(world, members, **changes)
     result = export.ExportHeadTrainingSetOperation().execute(pg, payload, emit=_quiet)
     pg.commit()
@@ -272,7 +279,141 @@ def test_the_labels_come_from_the_cut_only(pg: Session, world: HeadWorld) -> Non
     assert labels.record["annotation_set_id"] == str(world.photo.annotation_set_id)
 
 
+@pytest.mark.integration
+def test_the_labels_by_evidence_group_keep_every_annotation_of_the_cut(
+    pg: Session, world: HeadWorld
+) -> None:
+    every = sorted({*MEMBERS, "T1"})
+    grouped = photo_labels_by_group(pg, world.photo, every)
+    experimental = photo_labels(pg, world.photo, MEMBERS)
+    truth = {(a, g) for a, g, group in grouped.triples if group == "truth" and a in MEMBERS}
+    # The experimental group is the experimental rule's labels, the NOT included.
+    assert truth == set(experimental.pairs)
+    # The electronic row at the cut is kept, in its own group, never in the truth's.
+    groups_of = {group for a, g, group in grouped.triples if (a, g) == ("T1", "GO:0000005")}
+    assert groups_of and "truth" not in groups_of
+    assert groups_of <= set(EVIDENCE_GROUPS)
+    # The closing corpus is never read, in any group.
+    assert not any((a, g) == (LATER_MEMBER, LATER_TERM) for a, g, _ in grouped.triples)
+    for accession, go_id, group in grouped.triples:
+        assert (accession, d.ROOT_OF[ASPECT_OF[go_id]], group) in set(grouped.triples)
+    assert grouped.record["members"] == len(every)
+    assert grouped.record["annotation_set_id"] == str(world.photo.annotation_set_id)
+
+
 # The export ------------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_the_evidence_export_trains_on_every_annotated_member_one_block_per_group(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    experimental = _export(pg, world, _members(pg, world))
+    grouped = _export(pg, world, None, label_rule=EVIDENCE_LABEL_RULE)
+    assert grouped["label_rule"] == EVIDENCE_LABEL_RULE
+    manifest, by_evidence = read_training_set(_fetched(world, grouped, tmp_path / "grouped"))
+    _, truth_only = read_training_set(_fetched(world, experimental, tmp_path / "experimental"))
+    assert by_evidence.grouped and manifest["vocabulary"]["rule"] == d.GROUPED_VOCABULARY_RULE
+    # No declared set: every member with a sequence that a group labels, the experimental
+    # members among them, each in the fold the experimental export gives it.
+    drawn = manifest["members"]["drawn"]
+    assert manifest["members"]["query_set_id"] is None
+    assert drawn["candidates"] - drawn["labelled_in_no_group"] == by_evidence.members
+    # A member whose sequence has no stored vector is left out: no head reads it.
+    assert drawn["without_a_vector"] >= 1 and WITHOUT_A_VECTOR not in by_evidence.accessions
+    assert set(MEMBERS) <= set(by_evidence.accessions)
+    assert set(by_evidence.accessions) > set(MEMBERS)
+    fold_of = dict(zip(by_evidence.accessions, by_evidence.folds.tolist(), strict=True))
+    for accession, fold in zip(truth_only.accessions, truth_only.folds.tolist(), strict=True):
+        assert fold_of[accession] == fold
+    # The truth block holds the experimental labels of the experimental members.
+    held = {
+        (by_evidence.accessions[r], by_evidence.terms[c])
+        for r, c in zip(by_evidence.positive_rows, by_evidence.positive_columns, strict=True)
+        if by_evidence.groups[c] == "truth" and by_evidence.accessions[r] in MEMBERS
+    }
+    plain = {
+        (truth_only.accessions[r], truth_only.terms[c])
+        for r, c in zip(truth_only.positive_rows, truth_only.positive_columns, strict=True)
+    }
+    assert held == plain
+    assert ("T1", "GO:0000005") in {
+        (by_evidence.accessions[r], by_evidence.terms[c])
+        for r, c in zip(by_evidence.positive_rows, by_evidence.positive_columns, strict=True)
+        if by_evidence.groups[c] != "truth"
+    }
+
+
+@pytest.mark.integration
+def test_a_declared_set_under_the_evidence_rule_leaves_out_its_members_without_a_vector(
+    pg: Session, world: HeadWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = {a: md5(a) for a in ("T1", "T2", WITHOUT_A_VECTOR)}
+    monkeypatch.setattr(export, "members_of", lambda *_a, **_k: (None, dict(declared)))
+    payload = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()), label_rule=EVIDENCE_LABEL_RULE)
+    )
+    src = export.resolve(pg, payload)
+    assert sorted(src.members) == ["T1", "T2"] and src.without_a_vector == 1
+    # The experimental rule keeps its declared set as it is.
+    experimental = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()))
+    )
+    assert export.resolve(pg, experimental).members == declared
+
+
+@pytest.mark.integration
+def test_a_head_by_evidence_is_fitted_once_and_applied_one_block_per_method(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    exported = _export(pg, world, None, label_rule=EVIDENCE_LABEL_RULE)
+    training = _fetched(world, exported, tmp_path / "training")
+    kind = "multilayer_perceptron"
+    head = _fit(world, training, tmp_path / "heads" / kind, kind)
+    loaded = _load(pg, head)
+    assert loaded["check"]["within"]
+    # Its record names its own rules, and its description the labels they read.
+    row = pg.get(ModelWeights, uuid.UUID(loaded["model_weights_id"]))
+    assert row.meta["constants"]["label_rule"] == EVIDENCE_LABEL_RULE
+    assert row.meta["constants"]["vocabulary_rule"] == d.GROUPED_VOCABULARY_RULE
+    assert "annotated members' labels by evidence group" in row.description
+    assert "experimental" not in row.description
+    arrays = read_models(head / MODELS_FILE)
+    assert arrays.groups and arrays.document["format_version"] == 2
+    with pytest.raises(apply.SupervisedHeadRefused, match="named by evidence_group"):
+        _apply(pg, world, loaded["model_weights_id"])
+    pg.rollback()
+    readable = ["T1", "T2"]
+    vectors = np.stack([world.vectors[md5(a)] for a in readable])
+    methods = set()
+    for group in sorted(set(arrays.groups)):
+        applied = _apply(pg, world, loaded["model_weights_id"], evidence_group=group)
+        assert applied["method"] == f"{d.METHOD_CODE[kind]}-{group.replace('_', '-')}-211"
+        block = Head.of(block_of(arrays, group))
+        expected = {(a, g): s for a, g, _, s, _ in floor_rows(block, readable, vectors)}
+        stored = _stored_rows(pg, applied["prediction_set_id"])
+        assert stored.keys() == expected.keys()
+        for key, score in expected.items():
+            assert stored[key] == pytest.approx(score, abs=1e-12)
+        method = pg.get(Method, uuid.UUID(applied["method_id"]))
+        assert method.recipe["evidence_group"] == group
+        assert "training_population" not in method.recipe
+        methods.add(applied["method_id"])
+    assert len(methods) == len(set(arrays.groups))
+    with pytest.raises(apply.SupervisedHeadRefused, match="no block of the group"):
+        _apply(pg, world, loaded["model_weights_id"], evidence_group="no_such_group")
+    pg.rollback()
+    # A block's set has no bundle yet: the runtime scores ungrouped heads only.
+    one = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    with pytest.raises(BundleRefused, match="grouped by evidence"):
+        supervised_head_inputs(pg, world.store, one, world.window, tmp_path / "bundle")
+
+
+@pytest.mark.integration
+def test_only_the_evidence_rule_trains_without_a_declared_set(world: HeadWorld) -> None:
+    with pytest.raises(ValueError, match="declared members' set"):
+        export.ExportHeadTrainingSetPayload.model_validate(_export_payload(world, None))  # type: ignore[arg-type]
 
 
 @pytest.mark.integration
@@ -439,6 +580,9 @@ def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
     assert row.meta["models"] == list(d.model_names(5))
     assert row.meta["cut_photo_id"] == str(world.photo.id)
     assert row.sha256 == _sha256(head / MODELS_FILE)
+    # An experimental head's record and description are what every such head's have been.
+    assert row.meta["constants"] == d.constants(kind, epoch_bound=2)
+    assert "experimental members' labels at the cut" in row.description
     again = _load(pg, head)
     assert again["skipped"] is True and again["model_weights_id"] == loaded["model_weights_id"]
 
@@ -645,8 +789,12 @@ def _sample_members(pg: Session, world: HeadWorld, size: int) -> str:
         "any_of": ["truth"],
         "sample": {"size": size, "seed": "a-sample"},
         "output_name": f"head-members-experimental-sample-{size}-211",
-        "_job_id": str(make_job(pg, "declare_photo_member_set")),
     }
+    # The job row keeps its payload, as the worker that runs the declaration stores it: the
+    # head's population is named by the rule the payload declares.
+    job = pg.get(Job, make_job(pg, "declare_photo_member_set"))
+    job.payload = dict(payload)
+    payload["_job_id"] = str(job.id)
     result = DeclarePhotoMemberSetOperation().execute(pg, payload, emit=_quiet)
     pg.commit()
     return str(result.result["query_set_id"])
@@ -667,8 +815,8 @@ def test_a_head_fitted_on_a_sample_is_a_method_of_its_own_beside_the_canonical_o
     training = _fetched(world, exported, tmp_path / "sample-training")
     sampled = _fit(world, training, tmp_path / "sample-heads" / kind, kind)
     applied = _apply(pg, world, _load(pg, sampled)["model_weights_id"])
-    members = pg.get(QuerySet, uuid.UUID(members_id))
-    name = f"sample-{size}-{members.content_sha256[:8]}"
+    rule = {"any_of": ["truth"], "sample": {"size": size, "seed": "a-sample"}}
+    name = f"sample-{size}-{d.declaration_digest(rule)[:8]}"
     assert applied["method"] == f"{d.METHOD_CODE[kind]}-{name}-211"
     assert applied["prediction_set_id"] != canonical["prediction_set_id"]
     pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))

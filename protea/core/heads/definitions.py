@@ -39,14 +39,16 @@ those labels of each label's mean over the proteins labelled in its aspect. The 
 fold replaces the laboratory's held-out twentieth.
 
 Every constant here is written into ``head.json`` by the cluster stage
-(:func:`constants`), so a fitted head names the definition it was fitted under. Standard
-library only: the platform, the cluster stage and the method runtime image read this one
-copy.
+(:func:`constants`), so a fitted head names the definition it was fitted under, with the
+label rule its training set names and that rule's vocabulary rule. Standard library only:
+the platform, the cluster stage and the method runtime image read this one copy.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 #: The two heads, in the ladder's order (10a, then 10b).
@@ -134,7 +136,19 @@ ROOTS: frozenset[str] = frozenset(ROOT_OF.values())
 LABEL_RULE = "own_graph_cut_state"
 #: Each label rule's part of a head's method code. The rule every head of the ladder is fitted
 #: on adds none; a rule without an entry has no method code, so a head fitted on it is refused.
-LABEL_RULE_CODE: dict[str, str] = {LABEL_RULE: ""}
+#: The label rule by evidence group (:mod:`protea.core.heads.evidence_labels`), whose head
+#: is applied one block at a time: its method code names the block's group in place of a
+#: rule part.
+EVIDENCE_LABEL_RULE = "own_graph_cut_state_by_evidence_group"
+LABEL_RULE_CODE: dict[str, str] = {LABEL_RULE: "", EVIDENCE_LABEL_RULE: ""}
+#: The evidence rule's population without a declared set: every member of the photo with a
+#: sequence that holds a label in some evidence group (the author's decision E1).
+EVERY_ANNOTATED_MEMBER = "every-annotated-member"
+#: Each label rule's canonical population, the one its method code leaves unnamed.
+CANONICAL_POPULATION_OF: dict[str, str] = {
+    LABEL_RULE: "every-experimental-member",
+    EVIDENCE_LABEL_RULE: EVERY_ANNOTATED_MEMBER,
+}
 #: The label rule in words: what the training set records.
 LABEL_RULE_TEXT = (
     "per protein and aspect, the experimental terms of the cut's own annotation set, named "
@@ -156,6 +170,28 @@ VOCABULARY_RULE_TEXT = (
     "alone, never by a label, so every fit of a head scores the same terms whatever any fold "
     "holds"
 )
+
+#: The vocabulary of a head whose labels are grouped by evidence (one output block per
+#: group): per group, the terms its members hold.
+GROUPED_VOCABULARY_RULE = "evidence_group_held_terms"
+#: The grouped vocabulary rule in words.
+GROUPED_VOCABULARY_RULE_TEXT = (
+    "per evidence group, in the order of the groups, every live GO term of the cut's own "
+    "ontology but the three roots that some training member holds in that group's closed state "
+    "at the cut, by GO id: one output block per group, each holding the terms its group names "
+    "at the cut, with no frequency cut; a term a group never names is not one of its columns"
+)
+#: Each label rule's vocabulary rule, as a head's record names the two.
+VOCABULARY_RULE_OF: dict[str, str] = {
+    LABEL_RULE: VOCABULARY_RULE,
+    EVIDENCE_LABEL_RULE: GROUPED_VOCABULARY_RULE,
+}
+#: The label rules each head is fitted on: the per-term logistic stays on the experimental
+#: rule (the author's decision E3 of 2026-12-10), and the multilayer perceptron reads both.
+LABEL_RULES_OF: dict[str, tuple[str, ...]] = {
+    "per_term_logistic": (LABEL_RULE,),
+    "multilayer_perceptron": (LABEL_RULE, EVIDENCE_LABEL_RULE),
+}
 
 # The check the apply reproduces ---------------------------------------------------------
 
@@ -210,15 +246,32 @@ _TRAINING_LOSS = {
 }
 
 
-def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
+def vocabulary_rule_of(kind: str, label_rule: str) -> str:
+    """The vocabulary rule of ``label_rule`` (:data:`VOCABULARY_RULE_OF`), refused for an
+    unknown head and for a rule the head is not fitted on (:data:`LABEL_RULES_OF`)."""
+    if kind not in LABEL_RULES_OF:
+        raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
+    if label_rule not in LABEL_RULES_OF[kind]:
+        raise ValueError(
+            f"the head {kind} is fitted on {', '.join(LABEL_RULES_OF[kind])} only, not on "
+            f"{label_rule!r}"
+        )
+    return VOCABULARY_RULE_OF[label_rule]
+
+
+def constants(
+    kind: str, epoch_bound: int = EPOCH_BOUND, label_rule: str = LABEL_RULE
+) -> dict[str, Any]:
     """What ``head.json`` records of a head's definition (the module docstring), with the
-    epoch bound the fit grew its curves to (10b)."""
+    epoch bound the fit grew its curves to (10b), the label rule its training set names and
+    that rule's vocabulary rule (:func:`vocabulary_rule_of`). Under the experimental rule
+    the record is the one every head of this revision has written."""
     common = {
         "seed": SEED,
         "selection_loss": _SELECTION_LOSS,
         "roots": sorted(ROOTS),
-        "label_rule": LABEL_RULE,
-        "vocabulary_rule": VOCABULARY_RULE,
+        "label_rule": label_rule,
+        "vocabulary_rule": vocabulary_rule_of(kind, label_rule),
         "check_members_per_fold": CHECK_MEMBERS_PER_FOLD,
         "parity_tolerance": PARITY_TOLERANCE,
     }
@@ -267,23 +320,81 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
 
 
-def population_name(members: int, experimental_members: int, members_sha256: str) -> str:
-    """The name of a head's training population: the canonical one when its members are every
-    experimental member of the photo (the training set holds only those), else a sample named
-    by its size and the first eight hex digits of its members' set, so two samples of one size
-    are two populations."""
-    if members == experimental_members:
+#: The fields of a members' set's declaration (``declare_photo_member_set``) that say which
+#: members it chooses, whatever the cut: its flag rule and its sample.
+DECLARATION_FIELDS: tuple[str, ...] = ("any_of", "all_of", "none_of", "sample")
+
+
+def declaration_digest(declaration: Mapping[str, Any]) -> str:
+    """The sha256 of a declaration's rule (:data:`DECLARATION_FIELDS`, as canonical JSON, each
+    flag list sorted): the same at every cut, while the members it chooses differ."""
+    text = json.dumps(_rule(declaration), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+#: The canonical population's declaration: every member entered by truth, no sample.
+CANONICAL_DECLARATION: dict[str, Any] = {
+    "any_of": ["truth"],
+    "all_of": [],
+    "none_of": [],
+    "sample": None,
+}
+
+
+def _rule(declaration: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "any_of": sorted(declaration.get("any_of") or []),
+        "all_of": sorted(declaration.get("all_of") or []),
+        "none_of": sorted(declaration.get("none_of") or []),
+        "sample": declaration.get("sample") or None,
+    }
+
+
+def population_name(
+    members: int,
+    experimental_members: int,
+    declaration: Mapping[str, Any] | None,
+    *,
+    canonical_possible: bool = True,
+) -> str:
+    """The name of a head's training population, read from the rule that declared its set, so
+    one rule names one population at every cut (a recipe reads a head across windows opening
+    at different cuts, whose members differ).
+
+    With the declaration: the canonical population when the rule is the canonical one
+    (:data:`CANONICAL_DECLARATION`; ``canonical_possible`` is false under any rule but the
+    experimental one), else ``sample-<size>-<8 hex>`` for a sample and ``members-<8 hex>``
+    otherwise, the hex the first eight of :func:`declaration_digest`. Without one (a set
+    declared before its job was kept): the canonical population when its members are every
+    experimental member of the photo, refused otherwise (``ValueError``), since nothing else
+    names its rule."""
+    if declaration is None:
+        if canonical_possible and members == experimental_members:
+            return CANONICAL_POPULATION
+        raise ValueError("a population that is not every experimental member needs its declaration")
+    if canonical_possible and _rule(declaration) == _rule(CANONICAL_DECLARATION):
         return CANONICAL_POPULATION
-    return f"sample-{members}-{members_sha256[:8]}"
+    digest = declaration_digest(declaration)[:8]
+    sample = declaration.get("sample")
+    if sample:
+        return f"sample-{int(sample['size'])}-{digest}"
+    return f"members-{digest}"
 
 
-def method_code(kind: str, population: str, label_rule: str) -> str:
-    """A head's method code: its kind's, then its population's name and its label rule's part
-    where they are not the canonical ones."""
+def method_code(kind: str, population: str, label_rule: str, group: str | None = None) -> str:
+    """A head's method code: its kind's, then the evidence group of the block applied (a head
+    by evidence is one method per group), then its population's name and its label rule's
+    part where they are not the rule's canonical ones."""
     if label_rule not in LABEL_RULE_CODE:
         raise ValueError(f"the label rule {label_rule!r} has no method code")
+    if (group is None) != (label_rule != EVIDENCE_LABEL_RULE):
+        raise ValueError(
+            "a head by evidence group is applied one group's block at a time, and only it"
+        )
     parts = [METHOD_CODE[kind]]
-    if population != CANONICAL_POPULATION:
+    if group is not None:
+        parts.append(group.replace("_", "-"))
+    if population != CANONICAL_POPULATION_OF[label_rule]:
         parts.append(population)
     if LABEL_RULE_CODE[label_rule]:
         parts.append(LABEL_RULE_CODE[label_rule])
@@ -292,8 +403,14 @@ def method_code(kind: str, population: str, label_rule: str) -> str:
 
 __all__ = [
     "population_name",
+    "declaration_digest",
+    "CANONICAL_DECLARATION",
+    "DECLARATION_FIELDS",
     "method_code",
     "LABEL_RULE_CODE",
+    "CANONICAL_POPULATION_OF",
+    "EVERY_ANNOTATED_MEMBER",
+    "EVIDENCE_LABEL_RULE",
     "CANONICAL_POPULATION",
     "ASPECTS",
     "BATCH_SIZE",
@@ -325,6 +442,11 @@ __all__ = [
     "SEED",
     "VOCABULARY_RULE",
     "VOCABULARY_RULE_TEXT",
+    "GROUPED_VOCABULARY_RULE",
+    "GROUPED_VOCABULARY_RULE_TEXT",
+    "LABEL_RULES_OF",
+    "VOCABULARY_RULE_OF",
+    "vocabulary_rule_of",
     "WEIGHTS_KIND",
     "WEIGHT_DECAY",
     "HeadKind",
