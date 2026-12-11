@@ -49,7 +49,6 @@ from protea.core._method_seal_execution_meta import EXECUTION_META
 from protea.core.ladder_declaration import CHOICE_RUNGS, LABELS, RUNG_CONCEPTS
 from protea.core.method_runtime import methods
 from protea.core.method_runtime import own_annotation_ranker as ranker
-from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_seal import (
     _IDENTITY_META,
     EXECUTION_ONLY_FIELDS,
@@ -63,7 +62,6 @@ from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
 from protea.core.operating_point.window_fields import WINDOW_VARYING_PIN_ROLES
 from protea.core.operation_catalog import CATALOG
 from protea.core.operations import _calibration_records as records
-from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.build_method_bundle import applied_pins
 from protea.core.operations.fit_stratum_mixture import member_levels
@@ -335,24 +333,6 @@ BUNDLE_DATED_BY_ITS_WINDOW = gap(
     AssertionError,
 )
 
-TREES_NOT_APPLIED = gap(
-    "trees-at-their-declared-thresholds",
-    "the trees' fitted method pins their weights as reranker-over-sources, which "
-    "APPLIED_PIN_ROLES does not name, so a set of the trees is refused at the thresholds its "
-    "own fit declared",
-    "fixed by draft #1447",
-    AssertionError,
-)
-
-BUNDLE_ROLE_SPELLING = gap(
-    "bundle-role-spelling",
-    "build_method_bundle pins a stratum mixture's weights as stratum-mixture-weights, the kind "
-    "spelled with hyphens, where the mixture's fitted method pins them as stratum-mixture, the "
-    "role the readers look for; latent, since no image-run method applies a mixture yet",
-    "fixed by draft #1447",
-    AssertionError,
-)
-
 
 def test_every_pin_role_computed_at_its_site_is_enumerated_here() -> None:
     computed = {(site.module, site.function) for site in pin_sites() if site.role is None}
@@ -431,9 +411,7 @@ def test_the_window_lists_name_only_roles_an_operation_writes() -> None:
     assert set(WINDOW_CONSTANT_PIN_ROLES) - written == set()
 
 
-@pytest.mark.parametrize(
-    "role", params(written_pin_roles(), {"reranker-over-sources": TREES_NOT_APPLIED})
-)
+@pytest.mark.parametrize("role", params(written_pin_roles(), {}))
 def test_every_pin_role_names_weights_a_set_applied_or_says_why_not(role: str) -> None:
     applied = role in APPLIED_PIN_ROLES
     not_applied = role in NOT_APPLIED_PIN_ROLES
@@ -459,9 +437,7 @@ def test_no_fit_that_declares_thresholds_is_pinned_under_a_role_listed_as_not_ap
     assert fitted & set(NOT_APPLIED_PIN_ROLES) == set()
 
 
-@pytest.mark.parametrize(
-    "kind", params(DECLARING_WEIGHT_KINDS, {"stratum_mixture_weights": BUNDLE_ROLE_SPELLING})
-)
+@pytest.mark.parametrize("kind", params(DECLARING_WEIGHT_KINDS, {}))
 def test_a_fit_and_a_bundle_pin_a_kinds_weights_under_one_role(kind: str) -> None:
     (fitted,) = records.fitted_spec(registered_fit(kind)).pins
     (bundled,) = bundle_pins(kind)
@@ -535,15 +511,6 @@ def refuse_unclassified(module: str, keys: Iterable[str]) -> None:
     if stray:
         raise UnclassifiedKeys(f"{module}: {sorted(stray)}")
 
-
-TREES_UNSEALED = gap(
-    "trees-at-their-declared-thresholds",
-    "apply_reranker_over_sources writes information_accretion_set, which the method seal "
-    "classifies as neither identity nor execution, so every comparison and every apply that "
-    "reads a set of the trees refuses it",
-    "fixed by draft #1447",
-    UnclassifiedKeys,
-)
 
 _INTERPRO_WHY = "No rung of the ladder reads an InterPro set"
 
@@ -692,7 +659,7 @@ def test_a_meta_the_reading_does_not_follow_is_refused_with_its_file_and_line(ch
         edited(module, replaced).keys_of_sets_written_by(module)
 
 
-@pytest.mark.parametrize("kind", params(SET_KINDS, {"trees over the sources": TREES_UNSEALED}))
+@pytest.mark.parametrize("kind", params(SET_KINDS, {}))
 def test_a_set_of_each_kind_passes_the_method_seal_whole(kind: str) -> None:
     keys = keys_of_sets_written_by(SET_KINDS[kind])
     refuse_unclassified(SET_KINDS[kind], keys)
@@ -783,34 +750,6 @@ def candidate_kind(choice: str) -> str:
     return rung_kinds()["calibrated_maximum" if choice == IDENTITY_CHOICE else CHOICE_RUNGS[choice]]
 
 
-TREES_NOT_A_MEMBER = gap(
-    "trees-as-a-mixture-member",
-    "fit_stratum_mixture reads each member's fit through LOWER_KINDS (regime calibrations, "
-    "calibrated maxima and the own-annotation ranker), which do not take the trees' weights",
-    "fixed by draft #1450, stacked on #1447, which reads a member through MEMBER_KINDS",
-    CalibrationRefused,
-)
-
-_GUARANTEE_FIX = "fixed by draft #1451, stacked on #1447, which adds both kinds to FINAL_KINDS"
-
-GUARANTEE_GAPS: dict[str, pytest.MarkDecorator] = {
-    "reranker_over_sources": gap(
-        "guarantee-over-the-trees",
-        "apply_coverage_guarantee reads the fit whose thresholds it completes a set at through "
-        "FINAL_KINDS, the calibrated maximum only, which does not take the trees' weights",
-        _GUARANTEE_FIX,
-        CalibrationRefused,
-    ),
-    "stratum_mixture": gap(
-        "guarantee-over-the-mixture",
-        "apply_coverage_guarantee reads the fit whose thresholds it completes a set at through "
-        "FINAL_KINDS, the calibrated maximum only, which does not take the mixture's weights",
-        _GUARANTEE_FIX,
-        CalibrationRefused,
-    ),
-}
-
-
 def test_the_compositions_are_read_from_the_ladders_fitted_rungs() -> None:
     # An anchor for the readings: the fitted rungs the ladder declares are found here.
     assert rung_kinds()["stratum_mixture"] == "stratum_mixture_weights"
@@ -819,9 +758,7 @@ def test_the_compositions_are_read_from_the_ladders_fitted_rungs() -> None:
     assert {"reranker_objective", IDENTITY_CHOICE} <= set(FITTED_CHOICES)
 
 
-@pytest.mark.parametrize(
-    "rung", params(MIXTURE_MEMBER_RUNGS, {"reranker_over_sources": TREES_NOT_A_MEMBER})
-)
+@pytest.mark.parametrize("rung", params(MIXTURE_MEMBER_RUNGS, {}))
 def test_the_mixture_takes_a_member_from_every_earlier_rung_that_declares_thresholds(
     rung: str,
 ) -> None:
@@ -834,7 +771,7 @@ def test_the_mixture_takes_a_member_from_every_earlier_rung_that_declares_thresh
         member_levels(Rows(weights), Store(), payload, None)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("rung", params(GUARANTEED_RUNGS, GUARANTEE_GAPS))
+@pytest.mark.parametrize("rung", params(GUARANTEED_RUNGS, {}))
 def test_the_guarantee_completes_a_set_of_every_rung_that_declares_its_cost(rung: str) -> None:
     weights = weights_of(rung_kinds()[rung])
     payload = SimpleNamespace(declared_threshold_id=str(weights.id))
@@ -875,15 +812,6 @@ def test_the_identity_choice_reads_rung_eights_maxima_and_their_calibrations() -
 # ---------------------------------------------------------------------------
 
 
-@gap(
-    "ranker-container-code-collides",
-    "the own-annotation ranker's image-run method has one fixed code "
-    "(own_annotation_ranker.CODE) and the runtime declares no method named by a fit, so a "
-    "second fit of the ranker, which every stage fits again, is refused at a cut where the "
-    "first one's method stands",
-    "fixed by draft #1449",
-    BundleRefused,
-)
 def test_two_fits_of_the_own_annotation_ranker_apply_under_two_image_run_methods() -> None:
     fits = [records.method_code(ranker.APPLIED_KIND, digest) for digest in ("0" * 64, "1" * 64)]
     declared = [methods.declaration(f"{fit}-container") for fit in fits]
