@@ -4,7 +4,11 @@
 PROTEA at the merged revision shipped by ``send_builder_code.sh``, and reads only files:
 
 1. the training set ``export_head_training_set`` wrote on the platform
-   (:mod:`protea.core.heads.files`), every table checked against its manifest;
+   (:mod:`protea.core.heads.files`): its manifest alone first, which refuses the head by
+   the name of the label rule it names when the head is not fitted on that rule
+   (:func:`label_rule_of`; the per-term logistic stays on the experimental rule), before
+   any table, vector or folder is read or made; then every table, checked against the
+   manifest;
 2. the members' vectors from the embedding bank already on the cluster, by sequence md5:
    the bank's manifest must hash to the sha256 the training set records, and every shard
    read to the sha256 that manifest records (the bank is the one the platform loaded);
@@ -17,8 +21,9 @@ PROTEA at the merged revision shipped by ``send_builder_code.sh``, and reads onl
    and by the full model, which the platform's apply must reproduce) and ``head.json``,
    written last: the training set's manifest digest, the vocabulary (how many terms, how
    many of them a member holds, and its digest, the one the training set's manifest
-   records), the fold assignment, the nested record, the constants, the seed, the device,
-   the code revision and each output's sha256.
+   records), the fold assignment, the nested record, the constants (with the training
+   set's label rule and that rule's vocabulary rule), the seed, the device, the code
+   revision and each output's sha256.
 
 With ``--outer-folds`` below the fold count it measures instead: the inner fits and the
 fold model of that many outer folds, timed, with the card's and the process's peaks and
@@ -26,7 +31,8 @@ the full fit's projected time; its ``head.json`` says ``measurement``, it writes
 weights, and the platform never loads it.
 
 Exit status: 0 written (``complete`` or ``measurement``), 2 inputs refused before
-anything is written (a table, the bank or a fold that does not hold), 1 a failure.
+anything is written (a label rule the head is not fitted on, a table, the bank or a fold
+that does not hold), 1 a failure.
 Deterministic on one device: every training starts from the same seed, and the
 deterministic algorithms are required.
 """
@@ -64,6 +70,7 @@ from protea.core.heads.files import (
     TrainingSet,
     check_bytes,
     models_bytes,
+    read_json,
     read_training_set,
     terms_digest,
 )
@@ -135,6 +142,7 @@ def head_arrays(fitted: HeadFit, training: TrainingSet, document: dict[str, Any]
         members=training.accessions,
         member_folds=training.folds,
         models={name: arrays_of(fitted.kind, module) for name, module in fitted.models.items()},
+        groups=training.groups,
     )
 
 
@@ -182,16 +190,40 @@ def _record_head(
         "terms": {
             "count": len(training.terms),
             "held": int(np.unique(training.positive_columns).size),
-            "sha256": terms_digest(training.terms, training.aspects),
+            "sha256": terms_digest(training.terms, training.aspects, training.groups),
         },
         "folds": manifest["folds"],
         "members": {
             "count": training.members,
             "per_fold": np.bincount(training.folds, minlength=training.count).tolist(),
-            "labelled": {a: int(n) for a, n in zip(d.ASPECTS, labelled, strict=True)},
+            "labelled": {
+                name: int(n) for name, n in zip(training.mask_names, labelled, strict=True)
+            },
         },
         "embedding": manifest["embedding"],
     }
+
+
+def label_rule_of(kind: str, training: Path) -> str:
+    """The label rule the training set's manifest names, read before any table, vector or
+    folder: refused by its name when the head ``kind`` is not fitted on it
+    (:data:`~protea.core.heads.definitions.LABEL_RULES_OF`: the per-term logistic stays on
+    the experimental rule), or when the manifest's vocabulary rule is not that rule's."""
+    manifest = read_json(training / TRAINING_MANIFEST)
+    rule = manifest.get("label_rule")
+    rules = d.LABEL_RULES_OF[kind]
+    if rule not in rules:
+        raise HeadInputsRefused(
+            f"the training set names the label rule {rule!r}, and {kind} is fitted on "
+            f"{', '.join(rules)} only: nothing else was read"
+        )
+    recorded = (manifest.get("vocabulary") or {}).get("rule")
+    if recorded != d.VOCABULARY_RULE_OF[rule]:
+        raise HeadInputsRefused(
+            f"the training set's vocabulary rule is {recorded!r}, not "
+            f"{d.VOCABULARY_RULE_OF[rule]!r}: export it again with this revision"
+        )
+    return str(rule)
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -200,6 +232,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     out: Path = args.out
     if (out / HEAD_RECORD).exists():
         raise HeadInputsRefused(f"{out / HEAD_RECORD} exists: a head is written once")
+    label_rule = label_rule_of(args.kind, args.training)
     manifest, training = read_training_set(args.training)
     vectors = bank_vectors(args.bank, manifest, training.md5s)
     device = torch.device(args.device)
@@ -208,7 +241,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     record: dict[str, Any] = {
         "kind": args.kind,
         **_record_head(args.training, manifest, training),
-        "constants": d.constants(args.kind, epoch_bound=args.epoch_bound),
+        "constants": d.constants(args.kind, epoch_bound=args.epoch_bound, label_rule=label_rule),
         "seed": d.SEED,
         "device": str(device),
         "environment": environment(str(device), _SOFTWARE),
@@ -289,6 +322,7 @@ __all__ = [
     "check_members",
     "cluster_check",
     "head_arrays",
+    "label_rule_of",
     "main",
     "run",
 ]
