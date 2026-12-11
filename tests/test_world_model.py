@@ -242,10 +242,12 @@ class TestTheFit:
         self, cut: ToyCut, tmp_path: Path
     ) -> None:
         unbroken, summary = _fit(cut, tmp_path / "unbroken")
-        assert summary["done"]
-        _fit(cut, tmp_path / "broken", max_steps=5)
+        assert summary["done"] and summary["steps_this_call"] == sum(BUDGETS.values()) == 10
+        _, first = _fit(cut, tmp_path / "broken", max_steps=5)
+        assert not first["done"] and first["steps_this_call"] == 5
         resumed, again = _fit(cut, tmp_path / "broken")
-        assert again["done"]
+        # The second call runs the five steps left; a restart from zero would run all ten.
+        assert again["done"] and again["steps_this_call"] == 5
         for a, b in zip(unbroken.state_dict().values(), resumed.state_dict().values(), strict=True):
             assert torch.equal(a, b)
         record = json.loads((tmp_path / "unbroken" / "world_fit.json").read_text())
