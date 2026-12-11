@@ -16,16 +16,36 @@
 # A GOA release after the mark and a UniProt release at or after the ceiling are
 # refused before any byte is fetched (protea.core.marks: GOA 227, UniProt 2025_04).
 #
+# A GO file (the GO term codes, ADR-D69) comes only from a dated release folder,
+# https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo, and needs NOT_AFTER, the
+# instance's cut date: a folder dated after it is refused before any byte is fetched, and a
+# file whose data-version header is dated after it is refused once fetched, and removed. The
+# data-version is logged beside the sha256, for the stage that reads the file to check against
+# its snapshot.
+#
 # Run with nohup; one log line per event.
-#   fetch_source.sh URL FILE BYTES PARTS [MD5] [join|nojoin]
+#   fetch_source.sh URL FILE BYTES PARTS [MD5] [join|nojoin] [NOT_AFTER]
 set -euo pipefail
 URL=${1:?url}; FILE=${2:?file}; SIZE=${3:?bytes}; PARTS=${4:?parts}; MD5=${5:-}; JOIN=${6:-join}
+NOT_AFTER=${7:-}
 log() { echo "$(date -Is) $*"; }
 if [[ "$URL" =~ goa_uniprot_all\.gaf\.([0-9]+)\.gz$ ]] && [ "${BASH_REMATCH[1]}" -gt 227 ]; then
   log "REFUSED: GOA ${BASH_REMATCH[1]} is after the mark 227"; exit 2
 fi
 if [[ "$URL" =~ release-(2025_0[4-9]|2025_1[0-9]|20[3-9][0-9]_[0-9]+|202[6-9]_[0-9]+)/ ]]; then
   log "REFUSED: UniProt ${BASH_REMATCH[1]} is at or after the ceiling 2025_04"; exit 2
+fi
+GO_RELEASE=
+if [[ "$URL" == *geneontology.org* ]]; then
+  if [[ ! "$URL" =~ ^https://release\.geneontology\.org/([0-9]{4}-[0-9]{2}-[0-9]{2})/ontology/[a-z-]+\.obo$ ]]; then
+    log "REFUSED: a GO file comes from a dated release folder, https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo"; exit 2
+  fi
+  GO_RELEASE=${BASH_REMATCH[1]}
+  [[ "$NOT_AFTER" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+    || { log "REFUSED: a GO release needs NOT_AFTER, the instance's cut date (YYYY-MM-DD)"; exit 2; }
+  if [[ "$GO_RELEASE" > "$NOT_AFTER" ]]; then
+    log "REFUSED: the GO release of $GO_RELEASE is after $NOT_AFTER"; exit 2
+  fi
 fi
 mkdir -p "$(dirname "$FILE")"
 if [ -s "$FILE" ] && [ "$(stat -c %s "$FILE")" = "$SIZE" ]; then
@@ -56,6 +76,18 @@ if [ -n "$MD5" ]; then
   got=$(md5sum "$FILE" | cut -d' ' -f1)
   [ "$got" = "$MD5" ] || { log "MD5 MISMATCH $FILE $got != $MD5"; exit 1; }
   log "md5 ok $FILE"
+fi
+if [ -n "$GO_RELEASE" ]; then
+  version=$(head -c 65536 "$FILE" | grep -a -m1 '^data-version: releases/' | cut -d' ' -f2 || true)
+  [[ "$version" =~ ^releases/([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || {
+    rm -f "$FILE"; log "REFUSED and removed: $FILE has no data-version releases/<date> in its header"
+    exit 2
+  }
+  if [[ "${BASH_REMATCH[1]}" > "$NOT_AFTER" ]]; then
+    rm -f "$FILE"; log "REFUSED and removed: $FILE is the data-version $version, after $NOT_AFTER"
+    exit 2
+  fi
+  log "data-version $version $FILE"
 fi
 log "sha256 $(sha256sum "$FILE" | cut -d' ' -f1) $FILE"
 log "SOURCE_FETCHED $FILE"

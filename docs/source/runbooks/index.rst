@@ -31,3 +31,4 @@ native reproduction of its champion are kept, dated, under
    export-resume-and-minijobs
    cut-photo-on-a-cluster
    supervised-heads-on-a-cluster
+   term-codes-on-a-cluster

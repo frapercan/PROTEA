@@ -44,6 +44,11 @@ ENTRY_POINTS = {
     "protea.core.own_encoder.multi_vector_retrieval": frozenset({"pyarrow", "numpy", "torch"}),
     # The supervised heads are fitted, nested, on a card in the same environment.
     "protea.core.heads.train": frozenset({"pyarrow", "numpy", "torch"}),
+    # The GO term codes run in their own environment (term_codes_environment.txt): the space
+    # statistics' numpy, scipy and pyarrow, torch and the text encoder's transformers.
+    "protea.core.term_codes.build": frozenset(
+        {"numpy", "scipy", "pyarrow", "torch", "transformers"}
+    ),
 }
 
 
@@ -75,6 +80,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/segment_families.sh",
         "deploy/cluster/own_encoder_bank.sh",
         "deploy/cluster/supervised_head.sh",
+        "deploy/cluster/term_codes.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.
@@ -118,6 +124,62 @@ def test_the_download_refuses_a_source_past_the_mark(url: str, tmp_path: Path) -
     assert done.returncode == 2, done.stdout + done.stderr
     assert "REFUSED" in done.stdout
     assert not any(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("url", "not_after", "said"),
+    [
+        (
+            "https://release.geneontology.org/2022-11-03/ontology/go.obo",
+            "2022-09-16",
+            "the GO release of 2022-11-03 is after 2022-09-16",
+        ),
+        ("https://current.geneontology.org/ontology/go.obo", "2022-09-16", "dated release folder"),
+        ("https://release.geneontology.org/2016-11-01/ontology/go.obo", "", "needs NOT_AFTER"),
+    ],
+)
+def test_the_download_refuses_a_go_release_it_cannot_date_before_the_cut(
+    url: str, not_after: str, said: str, tmp_path: Path
+) -> None:
+    done = _run("fetch_source.sh", url, str(tmp_path / "go.obo"), "10", "1", "", "join", not_after)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert said in done.stdout
+    assert not any(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("version", "refused"), [("releases/2016-10-29", False), ("releases/2022-11-03", True)]
+)
+def test_a_fetched_go_release_is_dated_by_its_header(
+    version: str, refused: bool, tmp_path: Path
+) -> None:
+    """A file already fetched is checked as a new one: its data-version, then its sha256."""
+    file = tmp_path / "2016-11-01" / "go.obo"
+    file.parent.mkdir()
+    file.write_text(f"format-version: 1.2\ndata-version: {version}\n\n[Term]\n", encoding="utf-8")
+    url = "https://release.geneontology.org/2016-11-01/ontology/go.obo"
+    size = str(file.stat().st_size)
+    done = _run("fetch_source.sh", url, str(file), size, "1", "", "join", "2022-09-16")
+    if refused:
+        assert done.returncode == 2 and "after 2022-09-16" in done.stdout
+        assert not file.exists()
+        return
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"data-version {version} {file}" in done.stdout
+    assert "SOURCE_FETCHED" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("mode", "not_after", "said"),
+    [("everything", "2022-09-16", "MODE is"), ("all", "16/09/2022", "NOT_AFTER is a date")],
+)
+def test_the_term_codes_job_refuses_an_unknown_mode_or_bound(
+    mode: str, not_after: str, said: str, tmp_path: Path
+) -> None:
+    args = ["python", str(tmp_path)] + [str(tmp_path)] * 4 + ["rev", mode, not_after]
+    done = _run("term_codes.sh", *args)
+    assert done.returncode == 2
+    assert said in done.stdout
 
 
 def test_the_build_job_refuses_a_cut_past_the_mark(tmp_path: Path) -> None:

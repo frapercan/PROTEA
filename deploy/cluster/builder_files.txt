@@ -10,7 +10,9 @@
 # protea.core.lexicon_bank.build (numpy, torch and Triton), of
 # protea.core.segment_families.build (pyarrow, numpy and a pinned MMseqs2 binary), of
 # protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch) and of
-# protea.core.heads.train, the supervised heads' nested fit (pyarrow, numpy and torch), with
+# protea.core.heads.train, the supervised heads' nested fit (pyarrow, numpy and torch), of
+# protea.core.term_codes.build, the GO term codes (numpy, scipy, pyarrow, torch and
+# transformers, in the stage's own environment, term_codes_environment.txt), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
 # manifest_status.sh, which the jobs that read a manifest's status source, and
 # fetch_source.sh, which downloads the public sources on the login node.
@@ -18,6 +20,7 @@
 # when the closure and the protea/ lines disagree, or when a script here is missing.
 protea/__init__.py
 protea/core/__init__.py
+protea/core/_artifact_identity.py
 protea/core/calibration/__init__.py
 protea/core/calibration/nested.py
 protea/core/cut_photo/__init__.py
@@ -33,6 +36,9 @@ protea/core/embedding_bank/__init__.py
 protea/core/embedding_bank/build.py
 protea/core/embedding_bank/vector_storage.py
 protea/core/embedding_identity.py
+protea/core/embedding_space/__init__.py
+protea/core/embedding_space/statistics.py
+protea/core/embedding_space/transforms.py
 protea/core/evidence_codes.py
 protea/core/file_stage.py
 protea/core/heads/__init__.py
@@ -80,6 +86,14 @@ protea/core/segment_families/build.py
 protea/core/segment_families/searches.py
 protea/core/source_guards.py
 protea/core/swissprot_table.py
+protea/core/term_codes/__init__.py
+protea/core/term_codes/build.py
+protea/core/term_codes/codes.py
+protea/core/term_codes/manifest.py
+protea/core/term_codes/ontology.py
+protea/core/term_codes/text.py
+protea/core/term_codes/typed_relations.py
+protea/core/term_codes/whitening.py
 deploy/cluster/cut_photo_measure.sh
 deploy/cluster/cut_photo_build.sh
 deploy/cluster/cut_photo_truth.sh
@@ -92,6 +106,7 @@ deploy/cluster/lexicon_bank.sh
 deploy/cluster/segment_families.sh
 deploy/cluster/own_encoder_bank.sh
 deploy/cluster/supervised_head.sh
+deploy/cluster/term_codes.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh

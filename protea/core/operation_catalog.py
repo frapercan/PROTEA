@@ -160,6 +160,7 @@ from protea.core.operations.load_segment_families import LoadSegmentFamiliesOper
 from protea.core.operations.load_swissprot_release import (
     LoadSwissProtReleaseOperation,
 )
+from protea.core.operations.load_term_codes import LoadTermCodesOperation
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudeOperation,
 )
@@ -348,6 +349,8 @@ _REPRESENTATION_JOB = OperationSpec(
     purity="database",
     resource="cpu",
 )
+#: A world model's job on the general queue.
+_WORLD_MODEL_JOB = replace(_REPRESENTATION_JOB, family="world-model")
 
 #: Representations: pooled embeddings every family reads, and the world model's
 #: per-residue codes (ADR-D51) with what measures and exports them.
@@ -456,14 +459,11 @@ _REPRESENTATION: tuple[_Row, ...] = (
     ),
     (
         ExportGateBundleOperation,
-        replace(
-            _REPRESENTATION_JOB, family="world-model", status="review", implements=("world_model",)
-        ),
+        replace(_WORLD_MODEL_JOB, status="review", implements=("world_model",)),
     ),
-    (
-        DeclareExamPopulationOperation,
-        replace(_REPRESENTATION_JOB, family="world-model", implements=("residue_vocabulary",)),
-    ),
+    (DeclareExamPopulationOperation, replace(_WORLD_MODEL_JOB, implements=("residue_vocabulary",))),
+    # The GO term codes per cut (ADR-D69, decision 3), built on the cluster and registered.
+    (LoadTermCodesOperation, replace(_WORLD_MODEL_JOB, implements=("term_codes",))),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.
