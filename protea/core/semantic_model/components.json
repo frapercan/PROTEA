@@ -10,6 +10,9 @@
    "table:annotation_set",
    "table:protein_go_annotation"
   ],
+  "annotation_world_model": [
+   "operation:export_world_model_training_set"
+  ],
   "arm": [
    "operation:register_ingested_method"
   ],
@@ -1075,6 +1078,24 @@
    "defined_in": "protea.core.operations.export_transitions_dataset",
    "kind": "operation",
    "name": "export_transitions_dataset",
+   "spec": {
+    "domain": "method",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "annotation_world_model"
+   ],
+   "defined_in": "protea.core.operations.export_world_model_training_set",
+   "kind": "operation",
+   "name": "export_world_model_training_set",
    "spec": {
     "domain": "method",
     "family": "world-model",

@@ -188,6 +188,29 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
         with pytest.raises(WindowArmsDiffer, match="method_id"):
             assert_one_arm(self._with_specs(specs))
 
+    def test_a_world_model_and_its_term_codes_are_those_of_each_cut(self) -> None:
+        """The world model of each window's opening cut, and that cut's term codes, vary."""
+        from protea.core.world_model.definitions import PIN_ROLE, TERM_CODES_PIN_ROLE
+
+        def world(window: str, bank: str = "6" * 64) -> dict[str, Any]:
+            pins = [
+                {"role": "embedding-bank", "sha256": bank, "refs": ["embedding_bank:bank"]},
+                {"role": PIN_ROLE, "sha256": window * 4, "refs": [f"model_weights:{window}"]},
+                {
+                    "role": TERM_CODES_PIN_ROLE,
+                    "sha256": window * 3,
+                    "refs": [f"model_weights:{window}"],
+                },
+            ]
+            return _spec(window, code="annotation-world-model", pins=pins)
+
+        assert {PIN_ROLE, TERM_CODES_PIN_ROLE} <= set(WINDOW_VARYING_PIN_ROLES)
+        assert_one_arm(self._with_specs({w: world(w) for w in _WINDOWS}))
+        specs = {w: world(w) for w in _WINDOWS}
+        specs["194-211"] = world("194-211", bank="7" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
     def test_a_pin_not_dated_by_the_cut_must_agree(self) -> None:
         specs = {w: _spec(w) for w in _WINDOWS}
         moved = _spec("160-194")

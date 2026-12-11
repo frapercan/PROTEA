@@ -1,0 +1,242 @@
+"""The apply of a world model: each target scored by the model the cross-fitting rule names.
+
+A cut's world model is a bundle of files (:data:`BUNDLE_DOCUMENT` and one weights file per
+model): the fold models, each trained without the members of one fold, the full model,
+trained on every member, and the members it was trained on with their folds. The models are
+named as a supervised head's are (``fold-<f>`` and ``full``,
+:func:`protea.core.heads.definitions.fold_model`). The
+cross-fitting rule (:meth:`WorldModelBundle.model_of`): a target that is a member is scored
+by the fold model that left its fold out, so no member is scored by a model that read its
+GO terms; every other target by the full model.
+
+A target is read whole, as the laboratory's application examples are: every front it has at
+the cut, nothing hidden, no dropout (the example builder's
+:meth:`~protea.core.world_model.examples.batches.ExampleBuilder.application_batches`). The
+model's slots of each aspect are scored against every live term of that aspect but its root,
+in ascending GO id order, the decoder's probability sigmoid(logit) (the laboratory's
+``p3_world_predictions`` before its top-N cut): :func:`scored`. :func:`floor_rows` keeps the
+terms at or above the evaluator grid's first threshold, with no top-N cap, each target's
+rows depending on that target alone.
+
+Everything here reads files and arrays: the platform's ``apply_world_model`` and a method
+image call the same functions. torch and numpy.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from protea.core.count_map.reading import FLOOR_CUT
+from protea.core.heads.definitions import FULL_MODEL, fold_model
+from protea.core.world_model.codecs import N_ASPECTS, TermFrame
+from protea.core.world_model.definitions import FusionConfig, WorldConfig
+from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig
+from protea.core.world_model.fusion import FusionModel
+from protea.core.world_model.network import WorldModel
+
+#: The bundle's document: the configurations, the members and their folds, the models.
+BUNDLE_DOCUMENT = "world-model.json"
+#: Targets scored at a time; each block is grouped by model.
+SCORING_ROWS = 512
+#: The aspects in the order of the slots.
+ASPECTS: tuple[str, ...] = ("P", "F", "C")
+
+
+class WorldModelRefused(ValueError):
+    """A bundle or an input the apply will not score, with the reason."""
+
+
+def axis_digest(go_ids: Sequence[str]) -> str:
+    """The sha256 of the term axis, one GO id per line in its order."""
+    return hashlib.sha256("".join(f"{g}\n" for g in go_ids).encode()).hexdigest()
+
+
+def _tuples(value: Any) -> Any:
+    """A record's lists back to the tuples a configuration holds."""
+    if isinstance(value, list):
+        return tuple(_tuples(v) for v in value)
+    return value
+
+
+def configuration(cls: type, record: Mapping[str, Any]) -> Any:
+    """A configuration dataclass from its record; a key it does not hold is refused."""
+    names = {f.name for f in dataclasses.fields(cls)}
+    unknown = sorted(set(record) - names)
+    if unknown:
+        raise WorldModelRefused(f"the bundle's {cls.__name__} holds unknown keys {unknown}")
+    return cls(**{k: _tuples(v) for k, v in record.items()})
+
+
+def build_model(fusion: FusionConfig, world: WorldConfig, frame: TermFrame) -> WorldModel:
+    """A world model of the configurations over the frame, its weights not yet loaded."""
+    codes = torch.as_tensor(np.asarray(frame.codes, dtype=np.float32))
+    information = torch.as_tensor(np.asarray(frame.information, dtype=np.float32))
+    return WorldModel(FusionModel(fusion, codes, information), frame, world)
+
+
+@dataclass(frozen=True)
+class WorldModelBundle:
+    """A cut's models rebuilt for scoring, and the folds of the members they were fitted on."""
+
+    document: dict[str, Any]
+    models: dict[str, WorldModel]
+    fold_of: dict[str, int]
+    go_ids: tuple[str, ...]
+
+    def model_of(self, accession: str) -> str:
+        """The cross-fitting rule: a member's fold model, the full model for anyone else."""
+        fold = self.fold_of.get(accession)
+        return FULL_MODEL if fold is None else fold_model(fold)
+
+    def candidates(self) -> list[np.ndarray]:
+        """Per aspect, the live terms but the root, ascending (the axis is in GO id order)."""
+        frame = next(iter(self.models.values())).terms
+        aspect = frame.aspect.cpu().numpy()
+        live = np.ones(len(aspect), dtype=bool)
+        roots = np.asarray(self.document["roots"], dtype=np.int64)
+        live[roots[roots >= 0]] = False
+        return [np.flatnonzero(live & (aspect == a)).astype(np.int64) for a in range(N_ASPECTS)]
+
+    def example_configuration(self) -> ExampleConfig:
+        """The training's example configuration, for the targets' builder (no relabel probe:
+        an application example hides nothing)."""
+        config = configuration(ExampleConfig, self.document["examples"])
+        return dataclasses.replace(config, compensate_relabel=False)
+
+
+def write_bundle(
+    folder: Path,
+    models: Mapping[str, WorldModel],
+    members: Mapping[str, int],
+    record: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Write the models and the document; returns the document.
+
+    ``record`` holds ``axis_sha256`` (:func:`axis_digest`), ``roots`` (the three roots' term
+    indices) and ``examples`` (the training's example configuration as a record); every
+    model shares one pair of configurations.
+    """
+    missing = sorted({"axis_sha256", "roots", "examples"} - set(record))
+    if missing:
+        raise WorldModelRefused(f"the bundle's record lacks {missing}")
+    folder.mkdir(parents=True, exist_ok=True)
+    first = next(iter(models.values()))
+    files: dict[str, dict[str, str]] = {}
+    for name, model in sorted(models.items()):
+        path = folder / f"{name}.pt"
+        torch.save(model.state_dict(), path)
+        files[name] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    document = {
+        "fusion": dataclasses.asdict(first.fusion.cfg),
+        "world": dataclasses.asdict(first.cfg),
+        "members": sorted([a, int(f)] for a, f in members.items()),
+        "models": files,
+        **record,
+    }
+    (folder / BUNDLE_DOCUMENT).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
+    return document
+
+
+def read_bundle(folder: Path, frame: TermFrame, go_ids: Sequence[str]) -> WorldModelBundle:
+    """The bundle's models over ``frame``, refused unless its axis and files are the ones named."""
+    document = json.loads((folder / BUNDLE_DOCUMENT).read_text())
+    if document["axis_sha256"] != axis_digest(go_ids):
+        raise WorldModelRefused("the frame's term axis is not the one the models were fitted on")
+    fusion = configuration(FusionConfig, document["fusion"])
+    world = configuration(WorldConfig, document["world"])
+    fold_of = {str(a): int(f) for a, f in document["members"]}
+    needed = {FULL_MODEL} | {fold_model(f) for f in fold_of.values()}
+    missing = sorted(needed - set(document["models"]))
+    if missing:
+        raise WorldModelRefused(f"the bundle lacks the models {missing}")
+    models = {}
+    for name, entry in sorted(document["models"].items()):
+        path = folder / entry["file"]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+            raise WorldModelRefused(f"{entry['file']} is not the file the bundle names")
+        model = build_model(fusion, world, frame)
+        model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+        models[name] = model.eval()
+    return WorldModelBundle(document, models, fold_of, tuple(go_ids))
+
+
+@torch.no_grad()
+def _scores(model: WorldModel, batch: Any, candidates: list[np.ndarray]) -> list[np.ndarray]:
+    """Per aspect, the (rows, candidates) probabilities of one batch under one model."""
+    slots = model(batch).slots.float()
+    queries = model.query_vectors()
+    out = []
+    for a, cols in enumerate(candidates):
+        q = queries[torch.as_tensor(cols, dtype=torch.long)]
+        out.append(torch.sigmoid(model.sets.block(slots[:, a], q)).double().numpy())
+    return out
+
+
+def scored(
+    bundle: WorldModelBundle,
+    builder: ExampleBuilder,
+    accessions: Sequence[str],
+    size: int = SCORING_ROWS,
+) -> Iterator[tuple[str, str, list[np.ndarray]]]:
+    """(accession, model, per-aspect probabilities over :meth:`candidates`) per target.
+
+    ``accessions`` name the rows of the builder's state table in order. Targets are scored
+    ``size`` at a time, each block grouped by model.
+    """
+    candidates = bundle.candidates()
+    m = builder.inputs.table.m
+    if len(accessions) != m:
+        raise WorldModelRefused(f"{len(accessions)} targets for {m} state rows")
+    unknown = sorted({bundle.model_of(a) for a in accessions} - set(bundle.models))
+    if unknown:
+        raise WorldModelRefused(f"the bundle lacks the models {unknown}")
+    for start in range(0, len(accessions), size):
+        block = list(accessions[start : start + size])
+        names = [bundle.model_of(a) for a in block]
+        out: list[list[np.ndarray | None]] = [[None] * N_ASPECTS for _ in block]
+        for name in sorted(set(names)):
+            rows = np.asarray([i for i, n in enumerate(names) if n == name], dtype=np.int64)
+            (batch,) = builder.application_batches(start + rows, size=len(rows))
+            for a, matrix in enumerate(_scores(bundle.models[name], batch, candidates)):
+                for j, i in enumerate(rows):
+                    out[int(i)][a] = matrix[j]
+        for i, accession in enumerate(block):
+            yield accession, names[i], out[i]  # type: ignore[misc]
+
+
+def floor_rows(
+    bundle: WorldModelBundle,
+    builder: ExampleBuilder,
+    accessions: Sequence[str],
+) -> Iterator[tuple[str, str, str, float, str]]:
+    """(accession, GO id, aspect, score, model) for every candidate at or above the floor."""
+    candidates = bundle.candidates()
+    for accession, model, per_aspect in scored(bundle, builder, accessions):
+        for a, row in enumerate(per_aspect):
+            for j in np.flatnonzero(row >= FLOOR_CUT):
+                term = int(candidates[a][int(j)])
+                yield accession, bundle.go_ids[term], ASPECTS[a], float(row[int(j)]), model
+
+
+__all__ = [
+    "BUNDLE_DOCUMENT",
+    "SCORING_ROWS",
+    "WorldModelBundle",
+    "WorldModelRefused",
+    "axis_digest",
+    "build_model",
+    "configuration",
+    "floor_rows",
+    "read_bundle",
+    "scored",
+    "write_bundle",
+]

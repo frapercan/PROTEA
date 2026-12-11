@@ -31,6 +31,7 @@ from protea.core import earlier_names, queues
 from protea.core.contracts.operation import Operation
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import OperationSpec
+from protea.core.operations import export_world_model_training_set as world_model_export
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionOperation,
 )
@@ -490,15 +491,11 @@ _CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-rer
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 _REGIME_CALIBRATION = replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm"))
 _TREES_OVER_SOURCES = replace(_CALIBRATION, implements=("reranker_over_sources",))  # rung 11a
+#: The world model's training set, an export of its own family (rung 12c).
+_WORLD_MODEL_EXPORT = replace(_EXPORT, family="world-model", implements=("annotation_world_model",))
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
-_EXPORT_STAGE = OperationSpec(
-    domain="method",
-    kind="message_stage",
-    queue=queues.TRAINING_KNN_BATCH,
-    purity="database",
-    resource="cpu",
-    family="embedding-reranker",
-    status="review",
+_EXPORT_STAGE = replace(
+    _EXPORT, kind="message_stage", queue=queues.TRAINING_KNN_BATCH, status="review"
 )
 
 #: Methods: the nearest-neighbour arm of the embedding-reranker family with its
@@ -641,6 +638,8 @@ _METHOD: tuple[_Row, ...] = (
             implements=("supervised_head",),
         ),
     ),
+    # Rung 12c, the world model's training set, for its cluster stage (ADR-D69).
+    (world_model_export.ExportWorldModelTrainingSetOperation, _WORLD_MODEL_EXPORT),
     (RegisterIngestedMethodOperation, replace(_METHOD_JOB, implements=("arm",))),
     # A method's bundle for the runtime image, packaged from registered inputs and stored
     # in its compartment (ADR-D70); one at a time, like the other long reads of the queue.

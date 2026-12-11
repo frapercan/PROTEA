@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any
 
 from protea.core.heads.definitions import HEAD_PIN_ROLE
 from protea.core.method_seal import method_identity
+from protea.core.world_model.definitions import PIN_ROLE as WORLD_MODEL_PIN_ROLE
+from protea.core.world_model.definitions import TERM_CODES_PIN_ROLE
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from sqlalchemy.orm import Session
@@ -72,7 +74,9 @@ WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
 #: The pin roles a method's spec dates by the cut it reads. ``count-map`` is the
 #: per-cut weights ``run_count_map`` fits at each window's cut and pins;
 #: ``HEAD_PIN_ROLE`` the weights of a supervised head, fitted at each window's cut
-#: and pinned by ``apply_supervised_head`` under that role.
+#: and pinned by ``apply_supervised_head`` under that role; ``world-model-weights`` the
+#: world model of each window's opening cut, and ``term-codes`` the GO term codes of that
+#: cut a method reads (one row per cut and source).
 WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "photo",
     "donor-set",
@@ -82,6 +86,8 @@ WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "segment-families",
     HEAD_PIN_ROLE,
     "count-map",
+    WORLD_MODEL_PIN_ROLE,
+    TERM_CODES_PIN_ROLE,
 )
 
 #: What a window-varying value is replaced by before the comparison.

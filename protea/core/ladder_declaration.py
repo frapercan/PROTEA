@@ -170,13 +170,17 @@ _LEXICON_VARIANTS = (
     "lexico_final_families_permissive",
 )
 
+#: Rung 12c's candidates of its choice of term-code sources: one source, or two joined.
+_TERM_CODE_SOURCE_CANDIDATES = ("ontology", "typed_relation_profile", "text", "text_and_ontology")
+#: Rung 12c's candidates of its choice of the latent prediction loss's weight, 0.25 and 0.
+_LATENT_LOSS_WEIGHT_CANDIDATES = ("latent_loss_weight_0_25", "latent_loss_weight_0")
+
 #: Per rung, per variant (a reading) or role (a comparison), the labels it takes.
 #: A comparator's reading carries its comparison's label, and a choice's candidate
-#: readings carry the labels its pick lists. Rungs 11b and 12c (copy_refine_generate_reader
-#: and annotation_world_model), designed and not built, list nothing: the semantic model
-#: records no variant, role or label of the ladder declaration for either yet, so every
-#: declaration on them is refused until the pull request that builds each method names
-#: what it declares.
+#: readings carry the labels its pick lists. Rung 11b (copy_refine_generate_reader),
+#: designed and not built, lists nothing: the semantic model records no variant, role or
+#: label of the ladder declaration for it yet, so every declaration on it is refused until
+#: the pull request that builds the method names what it declares.
 LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     "term_frequency": {
         "literal_variant": LabelRule(("direct",)),
@@ -298,8 +302,16 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "lexicon_comparison": _NONE,
         "data_scale_comparison": _NONE,
     },
-    # Rung 12c, designed and not built.
-    "annotation_world_model": {},
+    # Rung 12c, the annotation world model: its two choices in order (the term-code sources,
+    # then the latent prediction loss's weight), each candidate a reading of the world
+    # source, and the world source read against the rung's reference.
+    "annotation_world_model": {
+        "comparison_arm": LabelRule(
+            (*_TERM_CODE_SOURCE_CANDIDATES, *_LATENT_LOSS_WEIGHT_CANDIDATES)
+        ),
+        "against_reference": _NONE,
+        "choice_confirmation": LabelRule(("term_code_sources", "latent_loss_weight")),
+    },
     # Rung 13, the stratum mixture: a reading of its set, its confirmation against the
     # recipe's final arm, and the coverage guarantee's cost when it is applied over it.
     "stratum_mixture": {

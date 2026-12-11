@@ -385,14 +385,27 @@ class TestWhatADeclarationMaySay:
             "['breadth_(experimental|experimental_or_reviewed|plus_curated_inference)'])"
         ) in str(refused.value)
 
-    @pytest.mark.parametrize("rung", ["copy_refine_generate_reader", "annotation_world_model"])
-    def test_a_rung_designed_and_not_built_declares_nothing(self, rung: str) -> None:
-        """Rungs 11b and 12c are designed and not built: no reading or comparison names them yet."""
+    def test_a_rung_designed_and_not_built_declares_nothing(self) -> None:
+        """Rung 11b is designed and not built: no reading or comparison names it yet."""
+        rung = "copy_refine_generate_reader"
         assert LABELS[rung] == {}
         for kind in (*READING_VARIANTS, *COMPARISON_ROLES):
             field = "variant" if kind in READING_VARIANTS else "role"
             with pytest.raises(ValidationError, match=re.escape(f"has no {kind!r}")):
                 _declare(rung=rung, **{field: kind})
+
+    def test_the_world_model_declares_its_two_choices_and_their_candidates(self) -> None:
+        """Rung 12c picks its term-code sources, then its latent loss weight, on its rung."""
+        roles = LABELS["annotation_world_model"]
+        assert set(roles) == {"comparison_arm", "against_reference", "choice_confirmation"}
+        assert roles["choice_confirmation"].labels == ("term_code_sources", "latent_loss_weight")
+        assert roles["comparison_arm"].admits("text_and_ontology")
+        assert roles["comparison_arm"].admits("latent_loss_weight_0")
+        assert not roles["comparison_arm"].admits("history")
+        assert not roles["against_reference"].required
+        assert CHOICE_RUNGS["latent_loss_weight"] == "annotation_world_model"
+        with pytest.raises(ValidationError, match=re.escape("has no 'recipe_variant'")):
+            _declare(rung="annotation_world_model", variant="recipe_variant")
 
 
 class TestTheRegimeCalibrationsChoices:
