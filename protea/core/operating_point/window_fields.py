@@ -76,7 +76,12 @@ WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
 #: ``HEAD_PIN_ROLE`` the weights of a supervised head, fitted at each window's cut
 #: and pinned by ``apply_supervised_head`` under that role; ``world-model-weights`` the
 #: world model of each window's opening cut, and ``term-codes`` the GO term codes of that
-#: cut a method reads (one row per cut and source).
+#: cut a method reads (one row per cut and source). ``bundle``
+#: (``build_method_bundle.BUNDLE_ROLE``) is an image-run method's packaged inputs:
+#: each window's bundle is built at that window's instance from inputs dated by
+#: its t0, and its root covers ``inputs.json``, which records the instance, so no
+#: two windows share one. The fit a bundle applies is pinned beside it under its
+#: own role, which is compared.
 WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "photo",
     "donor-set",
@@ -88,6 +93,7 @@ WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "count-map",
     WORLD_MODEL_PIN_ROLE,
     TERM_CODES_PIN_ROLE,
+    "bundle",
 )
 
 #: What a window-varying value is replaced by before the comparison.
