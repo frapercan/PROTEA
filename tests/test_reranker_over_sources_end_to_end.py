@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core.method_seal import method_identity
 from protea.core.operating_point import ReadAt, load_declared_threshold_for
 from protea.core.operating_point.declared_for import applied_weights
 from protea.core.operating_point.window_fields import prediction_set_row
@@ -280,9 +281,10 @@ def test_a_set_of_the_trees_is_read_at_the_thresholds_its_fit_declared(
     world: CalibrationWorld,
     trees: dict[str, Any],
 ) -> None:
-    """The one path a reading, a comparison at a fixed point and the coverage guarantee read a
-    declared threshold by: the trees' set names their weights as the weights it applied, so it
-    is read at the thresholds the fit declared, on the window it was applied to."""
+    """The path a reading and a comparison at a fixed point read a declared threshold by: the
+    trees' set names their weights as the weights it applied, so it is read at the thresholds
+    the fit declared, on the window it was applied to. A comparison first holds both sets to
+    the method seal, which classifies every field the trees' set carries."""
     fitted = trees["fitted"]
     operation = apply_trees.ApplyRerankerOverSourcesOperation()
     applied = _run(pg, operation, _apply_payload(world, trees))
@@ -295,6 +297,8 @@ def test_a_set_of_the_trees_is_read_at_the_thresholds_its_fit_declared(
     block = registered.document["declared_thresholds"]
     assert declared.kind == fit_trees.KIND and declared.weights_id == fitted["weights_id"]
     assert declared.taus == {cell: float(entry["tau"]) for cell, entry in block.items()}
+    identity = method_identity(row)
+    assert identity["information_accretion_set"] == row["meta"]["information_accretion_set"]
 
 
 @pytest.mark.integration
