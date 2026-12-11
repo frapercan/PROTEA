@@ -336,9 +336,9 @@ class _Run:
         )
 
 
-def _start(
-    model: WorldModel, plan: FitPlan, config: FitConfig, sink: MetricsSink, out_dir: Path
-) -> _Run:
+def _checked_plan(plan: FitPlan, config: FitConfig) -> dict[str, float] | None:
+    """Refuse a plan the fit cannot run; the kind shares its criteria weigh (None without a
+    validation set)."""
     source_config = getattr(plan.source, "config", None)
     if source_config is not None and source_config.batch != config.batch:
         raise ValueError(f"the batches hold {source_config.batch} examples, the fit {config.batch}")
@@ -352,18 +352,23 @@ def _start(
         raise ValueError("the validation set is empty")
     if config.patience is not None and any(lengths):
         raise ValueError("patience chooses a stage's length; a stage with stop_at runs to it")
-    kind_weights = None
-    if plan.validation is not None:
-        kind_weights = (
-            dict(plan.kind_weights)
-            if plan.kind_weights is not None
-            else configured_kind_weights(plan.source)
+    if plan.validation is None:
+        return None
+    if plan.kind_weights is not None:
+        return dict(plan.kind_weights)
+    kind_weights = configured_kind_weights(plan.source)
+    if kind_weights is None and any(s.criterion == MASKED_CRITERION for s in plan.stages):
+        raise ValueError(
+            f"the criterion {MASKED_CRITERION} needs the calibrated kind shares; the plan and "
+            "its batch source hold none"
         )
-        if kind_weights is None and any(s.criterion == MASKED_CRITERION for s in plan.stages):
-            raise ValueError(
-                f"the criterion {MASKED_CRITERION} needs the calibrated kind shares; the plan "
-                "and its batch source hold none"
-            )
+    return kind_weights
+
+
+def _start(
+    model: WorldModel, plan: FitPlan, config: FitConfig, sink: MetricsSink, out_dir: Path
+) -> _Run:
+    kind_weights = _checked_plan(plan, config)
     (out_dir / "ckpt").mkdir(parents=True, exist_ok=True)
     model.to(plan.source.device)
     meta = {
