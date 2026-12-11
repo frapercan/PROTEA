@@ -282,7 +282,11 @@ ones above, with these differences.
    about 6 GB at either moment, under the 8 GB that the development drop-in
    ``protea-dev-worker@protea.training.service.d/memory.conf`` gives the worker of
    ``protea.training`` but with little room: read the unit's ``MemoryPeak`` after the
-   first apply, before the others.
+   first apply, before the others. A reading of a block declares rung ``supervised_head``
+   with the block's label as its ``comparison_arm``: the head and the group spelled with
+   underscores (``multilayer_perceptron_signature_electronic``), from ``LABELS`` in
+   ``protea/core/ladder_declaration.py``. Declare it on the block's first reading: a
+   result and its threshold are read once, and a declaration added later is refused.
 7. **No bundle.** A head by evidence group has no image-run method yet:
    ``export_bundle_inputs`` refuses a set of one of its blocks, and the image's predict
    path refuses a ``models.npz`` that holds groups.
