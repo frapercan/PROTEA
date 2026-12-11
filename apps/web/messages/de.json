@@ -1106,9 +1106,42 @@
       "predEv": "Vorh. Ev.",
       "knownEv": "Bek. Ev.",
       "dist": "Dist.",
+      "identity": "Identi\u00adtät",
       "markExperimental": "bereits bekannt (experimentell)",
       "markImplied": "folgt aus {term}",
       "markAnnotated": "bereits annotiert"
+    },
+    "donor": {
+      "identity": "{identity} Identität",
+      "identityWithAlignment": "{identity} Identität, {identical} von {columns} alignierten Positionen identisch",
+      "alignment": "{identical} von {columns} alignierten Positionen identisch",
+      "relation": {
+        "same": "gleiches Taxon",
+        "lineage": "gleiche Abstammungslinie",
+        "close": "nahes Taxon",
+        "intermediate": "mittleres Taxon",
+        "distant": "fernes Taxon",
+        "rootOnly": "nur die Wurzel gemeinsam",
+        "queryTaxonUnknown": "Taxon der Abfrage unbekannt",
+        "donorTaxonUnknown": "Taxon des Spenders unbekannt",
+        "notMeasured": "Abstammung nicht gelesen"
+      },
+      "filter": {
+        "label": "Minimale Spender-Identität",
+        "showingAll": "{total, plural, one {Die einzige Vorhersage wird angezeigt.} other {Alle # Vorhersagen werden angezeigt.}}",
+        "hiding": "{hidden} von {total, plural, one {# Vorhersage} other {# Vorhersagen}} ausgeblendet: Spender-Identität unter {minimum}%{withoutIdentity, plural, =0 {} other {, davon # ohne gemessene Identität}}.",
+        "showAll": "Alle anzeigen",
+        "hiddenInAspect": "{count, plural, one {# Vorhersage} other {# Vorhersagen}} durch die minimale Spender-Identität ausgeblendet."
+      },
+      "origin": {
+        "named": "Wahrscheinliche Herkunft: <taxon>Taxon {taxonId}</taxon>, {organism}.",
+        "unnamed": "Wahrscheinliche Herkunft: <taxon>Taxon {taxonId}</taxon>.",
+        "fromIdentity": "Eine Schlussfolgerung, keine Beobachtung: Die Abfrage ist nicht im Bestand, ihr eigenes Taxon ist daher unbekannt, und dies ist das Taxon ihres ähnlichsten Spenders, <donor>{donorAccession}</donor>, mit {identity} Identität.",
+        "fromDistance": "Eine Schlussfolgerung, keine Beobachtung: Die Abfrage ist nicht im Bestand, ihr eigenes Taxon ist daher unbekannt, und dies ist das Taxon ihres nächsten Spenders, <donor>{donorAccession}</donor>, in Distanz {distance}, ohne gemessenes Alignment.",
+        "unknownOutsideStore": "Die Abfrage ist nicht im Bestand, ihr Taxon ist daher unbekannt, und es wurde keine taxonomische Beziehung gemessen.",
+        "unknownInStore": "Der Bestand verzeichnet kein Taxon für die Abfrage, daher wurde keine taxonomische Beziehung gemessen."
+      },
+      "tie": "{count} Spender liegen bei Distanz 0 gleichauf ({donors}): Identische Sequenzen liegen gleichauf, und ihre Reihenfolge untereinander ist willkürlich."
     }
   },
   "evaluation": {
@@ -2656,6 +2689,7 @@
       "regime_calibration": "Kalibrierung nach Regime",
       "calibrated_maximum": "Kalibriertes Maximum",
       "own_annotation_ranker": "Ranker der eigenen Annotationen",
+      "stratum_mixture_weights": "Mischung nach Schichten",
       "supervised_head": "Überwachter Kopf",
       "reranker_over_sources": "Reranker über die Quellen"
     }
