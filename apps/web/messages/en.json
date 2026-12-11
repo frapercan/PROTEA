@@ -2688,6 +2688,7 @@
       "regime_calibration": "Regime calibration",
       "calibrated_maximum": "Calibrated maximum",
       "own_annotation_ranker": "Own-annotation ranker",
+      "stratum_mixture_weights": "Stratum mixture",
       "supervised_head": "Supervised head",
       "reranker_over_sources": "Reranker over sources"
     }
