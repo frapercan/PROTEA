@@ -19,25 +19,45 @@ negatives; every other target by the full model. Before a row is written:
    buckets or its closing annotation set, so a window that declares none is refused;
 5. the instance's shared fold assignment is the one the head records, and every member
    the head holds sits in the fold the assignment gives it: the fold record the rule
-   reads is checked, not assumed.
+   reads is checked, not assumed;
+6. a head grouped by evidence (fitted under ``own_graph_cut_state_by_evidence_group``,
+   one output block per evidence group) is applied one group's block at a time:
+   ``evidence_group`` names the block, required for such a head and refused for any other,
+   and the block is a head of its own, each model's output layer cut to its columns
+   (:func:`protea.core.heads.apply.block_of`), which scores what the whole head scores in
+   them.
 
 Each target is read at the photo the window opens on (its sequence there, by md5) and
 its vector is the configuration's stored vector of that sequence. A target without a
 sequence in the photo or without a vector gets no rows and is counted. Its rows are the
 terms whose score renders at or above the evaluator grid's first threshold
 (:data:`protea.core.count_map.reading.GRID_FLOOR`), every term of the vocabulary that
-reaches it, with no top-N cap, written on the window's pivot. The method is the head's
-code at the cut (``per-term-logistic`` or ``multilayer-perceptron``), its instance the
-cut and no training window, pinning the head's weights (``supervised-head``) and the bank
-its vectors come from (``embedding-bank``). The set's evidence artifact names the model
-that scored each target. The same head on the same window again hands back the set the
-running code wrote (the same ``code_revision`` and ``dependency_revisions``,
-``same_revision`` in the result); under other code it scores the targets again, and the
-result names the set it did not reuse (``sets_not_reused``).
+reaches it, with no top-N cap, written on the window's pivot. The method's code is the
+head's kind (``per-term-logistic`` or ``multilayer-perceptron``), then the evidence group
+of the block applied, then the head's training population where it is not its label
+rule's canonical one (every experimental member, or every annotated member for a head by
+evidence group), named by the rule that declared its set
+(:func:`protea.core.heads.definitions.method_code`); its short name adds the cut
+(``multilayer-perceptron-211``, ``multilayer-perceptron-signature-electronic-211``,
+``multilayer-perceptron-sample-20000-<8 hex>-211``). Its instance is the cut and no
+training window, and it pins the head's weights (``supervised-head``) and the bank its
+vectors come from (``embedding-bank``); its recipe adds the block's ``evidence_group`` and
+a population other than the canonical one (``training_population``). The set's evidence
+artifact names the model that scored each target. The same head on the same window again
+hands back the set the running code wrote (the same ``code_revision`` and
+``dependency_revisions``, ``same_revision`` in the result); under other code it scores the
+targets again, and the result names the set it did not reuse (``sets_not_reused``).
+
+It refuses, before a row is written, besides the checks above: a head whose members' set
+no longer exists; a head whose set names no declaring job, unless it is an experimental
+head whose members are every experimental member of the photo; a label rule without a
+method code; and a method name another head's apply already holds (one head per kind,
+training population, label rule and evidence group is applied at a cut).
 
 Applies a supervised head (rung 10) to the targets a window declares, the window opening
 at the cut the head was fitted at, by the cross-fitting rule: a training member by the
-fold model that excluded it, every other target by the full model. Writes a native
+fold model that excluded it, every other target by the full model; a head grouped by
+evidence one group's block at a time, each block a method of its own. Writes a native
 method's compact prediction set (every term at or above the grid's first threshold, no
 top-N cap) with the model of each target as evidence. A job on ``protea.training``, on
 the processor. Events: ``apply_supervised_head.already_applied`` and
@@ -61,6 +81,11 @@ the processor. Events: ``apply_supervised_head.already_applied`` and
    * - ``embedding_transform``
      - Optional: the space the vectors are read in; the head's own (none, the raw vectors,
        in this revision).
+   * - ``evidence_group``
+     - For a head grouped by evidence, and only for it: the group whose block this apply
+       writes, one of ``truth``, ``curated``, ``phylogenetic``, ``orthology_electronic``,
+       ``reviewed_field_electronic`` and ``signature_electronic`` that the head holds a
+       block of.
 
 .. rubric:: Result fields
 
@@ -408,7 +433,9 @@ class ApplySupervisedHeadOperation:
         "Score the targets a window declares, the window opening at a supervised head's cut, "
         "by the cross-fitting rule (a training member by the fold model that excluded it, "
         "every other target by the full model), from their stored vectors, as a native "
-        "method's compact prediction set with the model of each target as evidence (rung 10)."
+        "method's compact prediction set with the model of each target as evidence (rung 10); "
+        "a head grouped by evidence one group's block at a time, each block a method of its "
+        "own."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:

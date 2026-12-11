@@ -373,6 +373,12 @@ def test_a_head_by_evidence_is_fitted_once_and_applied_one_block_per_method(
     head = _fit(world, training, tmp_path / "heads" / kind, kind)
     loaded = _load(pg, head)
     assert loaded["check"]["within"]
+    # Its record names its own rules, and its description the labels they read.
+    row = pg.get(ModelWeights, uuid.UUID(loaded["model_weights_id"]))
+    assert row.meta["constants"]["label_rule"] == EVIDENCE_LABEL_RULE
+    assert row.meta["constants"]["vocabulary_rule"] == d.GROUPED_VOCABULARY_RULE
+    assert "annotated members' labels by evidence group" in row.description
+    assert "experimental" not in row.description
     arrays = read_models(head / MODELS_FILE)
     assert arrays.groups and arrays.document["format_version"] == 2
     with pytest.raises(apply.SupervisedHeadRefused, match="named by evidence_group"):
@@ -574,6 +580,9 @@ def test_a_head_is_loaded_once_and_applied_by_the_cross_fitting_rule(
     assert row.meta["models"] == list(d.model_names(5))
     assert row.meta["cut_photo_id"] == str(world.photo.id)
     assert row.sha256 == _sha256(head / MODELS_FILE)
+    # An experimental head's record and description are what every such head's have been.
+    assert row.meta["constants"] == d.constants(kind, epoch_bound=2)
+    assert "experimental members' labels at the cut" in row.description
     again = _load(pg, head)
     assert again["skipped"] is True and again["model_weights_id"] == loaded["model_weights_id"]
 

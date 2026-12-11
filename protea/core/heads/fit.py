@@ -20,9 +20,10 @@ A choice whose pick on its own curve lies at an edge of the grid ranges past it,
 from models trained on the folds other than ``f`` and ``g(f)``, and ``S*`` by the pooled
 curve. The record names, for every choice, the candidates it ranged over.
 
-The nesting is exact. The heads read raw, label-free embedding vectors, so their fit has
-no stacked inputs, and every model of a head scores one vocabulary, fixed by the cut's
-ontology and never by a label (:data:`~protea.core.heads.definitions.VOCABULARY_RULE`):
+The nesting of an experimental head is exact. The heads read raw, label-free embedding
+vectors, so their fit has no stacked inputs, and every model of an experimental head scores
+one vocabulary, fixed by the cut's ontology and never by a label
+(:data:`~protea.core.heads.definitions.VOCABULARY_RULE`):
 the width of every layer, the initialisation drawn for it and the dropout masks drawn
 after it are the same whatever any fold holds. Every fit reads the labels of the rows it
 is given and of no other: its training loss reads its training rows, and a loss read on
@@ -31,6 +32,15 @@ held-out rows averages over the terms its training rows hold (:func:`selection_l
 candidates it ranged over, nor ``M_f`` and its scores of fold ``f``: on one device they
 are bit-identical whatever fold ``f``'s members hold, and in whichever aspects they are
 labelled.
+
+A head grouped by evidence (10b only, :func:`refuse_grouped_logistic`) masks each column
+by its group and aspect, and its vocabulary
+(:data:`~protea.core.heads.definitions.GROUPED_VOCABULARY_RULE`) is drawn from the labels
+of every member, fold ``f``'s included. Given that vocabulary every fit still reads the
+labels of its own rows alone, but which columns exist can depend on fold ``f``'s labels (a
+column only fold ``f``'s members hold is a column of negatives for ``M_f``), and with them
+the output layer's width, its initialisation and the shared hidden layer's training: the
+bit-identity above is not held for such a head.
 
 A term that no protein of a fit's training rows holds, a large share of the vocabulary
 at a real cut, is treated in two ways:
@@ -618,7 +628,9 @@ def fit_perceptron_head(data: HeadData, count: int, bound: int = d.EPOCH_BOUND) 
 def refuse_grouped_logistic(kind: str, data: HeadData) -> None:
     """Refuse 10a on labels grouped by evidence: the per-term logistic stays on the
     experimental rule (the author's decision E3 of 2026-12-10), and only 10b reads every
-    group's block at once."""
+    group's block at once. The cluster stage refuses such a set earlier, by the label rule
+    its manifest names, before it reads anything else
+    (:func:`protea.core.heads.train.label_rule_of`); this holds a fit called on its data."""
     if kind == "per_term_logistic" and tuple(data.mask_names) != d.ASPECTS:
         raise HeadFitRefused(
             "the per-term logistic is fitted on the experimental label rule only; a training "

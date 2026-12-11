@@ -2,20 +2,34 @@
 
 Rung 10's heads are fitted on a cluster's card from files (ADR-D64): this job writes those
 files on the platform, and ``deploy/cluster/supervised_head.sh`` reads them. For the photo
-named by ``cut_photo_id``:
+named by ``cut_photo_id``, under the label rule ``label_rule`` names:
 
-1. **The members**: the entries of ``members_query_set_id``, a ``photo_members`` set of
-   that photo (the sample of experimental members the heads are trained on, declared by
-   ``declare_photo_member_set``), each a truth member of the photo with a sequence at the
-   cut, by that sequence's md5.
-2. **The labels**: each member's closed experimental state at the cut, read from the
-   photo's own annotation set and ontology alone (the label rule
-   ``own_graph_cut_state``, :mod:`protea.core.heads.labels`), and the vocabulary, every
-   live term of the photo's ontology but the roots (the rule ``cut_ontology_live_terms``),
-   read from that ontology alone, never from a label, whether or not a member holds it.
+1. **The members**. Under the experimental rule (``own_graph_cut_state``, the default),
+   the entries of ``members_query_set_id``, a ``photo_members`` set of that photo declared
+   by ``declare_photo_member_set`` (every experimental member, or a sample or another flag
+   rule's subset of them), each a truth member of the photo with a sequence at the cut, by
+   that sequence's md5. Under the rule by evidence group
+   (``own_graph_cut_state_by_evidence_group``), the candidates are the photo's members
+   whose sequence at the cut has the configuration's stored vector: every one of them
+   without ``members_query_set_id`` (the rule's canonical population, every annotated
+   member), or the entries of that set, of any admission route, those without a stored
+   vector left out and counted. The candidates that hold a label in some evidence group are
+   trained on; the others are counted.
+2. **The labels**. Under the experimental rule, each member's closed experimental state at
+   the cut, read from the photo's own annotation set and ontology alone
+   (:mod:`protea.core.heads.labels`), and the vocabulary, every live term of the photo's
+   ontology but the roots (the rule ``cut_ontology_live_terms``), read from that ontology
+   alone, never from a label, whether or not a member holds it. Under the rule by evidence
+   group, each member's state in each evidence group, every annotation kept and each group
+   closed with its own mask (:mod:`protea.core.heads.evidence_labels`), read and written
+   :data:`LABEL_PART_MEMBERS` members at a time with the ontology read once; and the
+   vocabulary, one block per group in the groups' order of the terms its members hold
+   there (the rule ``evidence_group_held_terms``).
 3. **The folds**: each member's fold in the instance's shared assignment, drawn over the
    full photos at or before ``instance_release`` (the cut's photo among them) and checked
    against the assignment the store keeps (:func:`protea.core.calibration.folds.fold_assignment`).
+   Under the rule by evidence group, a member that no photo of the instance holds as truth
+   or superset takes its own group's fold, and the manifest counts it.
 4. **The vectors' source**: the loaded embedding bank of ``embedding_config_id`` that
    covers the photo (``embedding_bank_id`` names it when several do), which the cluster
    holds already: the training set names it by its manifest's sha256, and the cluster
@@ -23,26 +37,34 @@ named by ``cut_photo_id``:
    raw vectors, with no transform.
 
 It writes ``labels.parquet``, ``terms.parquet`` and ``folds.parquet``
-(:mod:`protea.core.heads.files`) and the manifest ``head-training.json``: each table's
-sha256 and rows, the photo by id and manifest, the ontology's archive sha256, the members'
-set and their digest, the label rule with its counts, the vocabulary's rule, size and
+(:mod:`protea.core.heads.files`; under the rule by evidence group the labels and the
+terms name each row's ``evidence_group``) and the manifest ``head-training.json``: each
+table's sha256 and rows, the photo by id and manifest, the ontology's archive sha256, the
+members' set and their digest (and, under the rule by evidence group, how they were
+drawn: ``members.drawn``), the label rule with its counts, the vocabulary's rule, size and
 digest, the fold assignment's record with the members per fold, the bank and the
 configuration. The four files go to the store under
 ``head-training/<cut>/<manifest sha256>/``. Nothing is fitted, and the same inputs write
 the same bytes.
 
 Writes a cut's training set of the supervised heads (rung 10) for the cluster stage that
-fits them: the labels of a declared sample of the photo's experimental members at the cut
-(their closed experimental state, read from the photo's own annotation set and ontology
-alone), the vocabulary (every live term of the photo's ontology but the roots), each
-member's fold in the instance's shared assignment and the embedding bank the cluster reads
-their vectors from. A job on ``protea.training``.
+fits them, under one of two label rules: the closed experimental state of a declared set
+of the photo's experimental members over every live term of the photo's ontology but the
+roots; or every annotation of every annotated member (or of a declared set), closed once
+per evidence group, over one block of terms per group. With it, each member's fold in the
+instance's shared assignment and the embedding bank the cluster reads their vectors from.
+A job on ``protea.training``.
 
-It refuses, before anything is written, a photo that is not a loaded full photo, a members'
-set that is not a ``photo_members`` set of that photo or names a member that is not one of
-its truth members with a sequence, an ontology snapshot without its archive, an instance
-before the cut, a configuration without one loaded bank covering the photo (or a bank named
-that does not), and a label rule this revision does not read.
+It refuses, before anything is written, a photo that is not a loaded full photo, the
+experimental rule without a members' set, a members' set that is not a ``photo_members``
+set of that photo or names a member that is not one of its members with a sequence (one
+of its truth members, under the experimental rule), an ontology snapshot without its
+archive, an instance before the cut or whose full photos do not include the photo's, a
+configuration without one loaded bank covering the photo (or a bank named that does not),
+and a label rule this revision does not read. Under the experimental rule it refuses a
+member outside the instance's assignment. The labels refuse a photo whose rows without
+``NOT`` carry no evidence channel (rule by evidence group), no member holding a term, and
+a term the cut's ontology does not close to its aspect's root.
 
 .. rubric:: Payload fields
 
@@ -55,9 +77,11 @@ that does not), and a label rule this revision does not read.
    * - ``cut_photo_id``
      - The photo of the cut whose labels the heads are fitted on.
    * - ``members_query_set_id``
-     - A ``photo_members`` set of that photo: the members the heads are trained on. Optional
-       under the evidence rule, whose population without a set is every member of the photo
-       with a sequence that holds a label in some evidence group.
+     - A ``photo_members`` set of that photo: the members the heads are trained on.
+       Required under the experimental rule, whose set holds truth members only. Optional
+       under the rule by evidence group, whose population without a set is every member of
+       the photo whose sequence has the configuration's stored vector and that holds a
+       label in some evidence group; its set may name members of any admission route.
    * - ``embedding_config_id``
      - The configuration whose vectors the heads read.
    * - ``embedding_bank_id``
@@ -76,9 +100,10 @@ that does not), and a label rule this revision does not read.
 .. rubric:: Result fields
 
 ``manifest_sha256``, ``prefix`` (the store folder), ``files`` (each file's URI and
-sha256), ``cut_release``, ``members``, ``terms`` (the vocabulary per aspect),
-``terms_held`` (per aspect, the terms a member holds), ``pairs``, ``members_per_fold`` and
-``fold_assignment_digest``.
+sha256), ``cut_release``, ``label_rule``, ``members`` (the members trained on), ``terms``
+(the vocabulary per aspect; under the rule by evidence group, each group's block size),
+``terms_held`` (per aspect, or per group and aspect, the terms a member holds), ``pairs``
+(the label rows), ``members_per_fold`` and ``fold_assignment_digest``.
 """
 
 from __future__ import annotations
@@ -474,10 +499,12 @@ class ExportHeadTrainingSetOperation:
 
     name = "export_head_training_set"
     description = (
-        "Write a cut's training set of the supervised heads (rung 10): a declared sample of the "
-        "photo's experimental members, their labels at the cut, the vocabulary (every live term "
-        "of the photo's ontology but the roots), their folds in the instance's shared "
-        "assignment and the embedding bank the cluster reads their vectors from, with a "
+        "Write a cut's training set of the supervised heads (rung 10) under one of two label "
+        "rules: a declared set of the photo's experimental members with their closed "
+        "experimental state over every live term of the photo's ontology but the roots, or "
+        "every annotated member (or a declared set) with every annotation closed once per "
+        "evidence group, one block of terms per group; with their folds in the instance's "
+        "shared assignment and the embedding bank the cluster reads their vectors from, and a "
         "manifest, for deploy/cluster/supervised_head.sh."
     )
 

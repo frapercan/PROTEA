@@ -1,8 +1,12 @@
-"""A head's training set grouped by evidence: labels in parts, one block of columns per group."""
+"""A head's training set grouped by evidence: labels in parts, one block of columns per group,
+and the cluster stage's head fitted on it, whose record names its own label and vocabulary
+rules."""
 
 from __future__ import annotations
 
 import json
+import shutil
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +19,7 @@ import torch
 from protea.core._end_ontology import EndOntology
 from protea.core.file_stage import file_sha256
 from protea.core.heads import definitions as d
+from protea.core.heads import train
 from protea.core.heads.evidence_labels import (
     EVIDENCE_GROUPS,
     EVIDENCE_LABEL_RULE,
@@ -23,6 +28,7 @@ from protea.core.heads.evidence_labels import (
 )
 from protea.core.heads.files import (
     GROUP_COLUMN,
+    HEAD_RECORD,
     LABELS_FILE,
     TERMS_FILE,
     TRAINING_FILES,
@@ -33,6 +39,7 @@ from protea.core.heads.files import (
     write_grouped_training_set,
 )
 from protea.core.heads.fit import HeadData, train_perceptron
+from tests.helpers import supervised_heads as world
 
 P, F, C = d.ROOT_OF["P"], d.ROOT_OF["F"], d.ROOT_OF["C"]
 
@@ -344,3 +351,74 @@ def test_a_block_s_method_code_names_its_group_and_the_rule_s_canonical_populati
         d.method_code("multilayer_perceptron", every, rule)
     with pytest.raises(ValueError, match="one group's block at a time"):
         d.method_code("multilayer_perceptron", d.CANONICAL_POPULATION, d.LABEL_RULE, "truth")
+
+
+# The cluster stage on a set grouped by evidence ---------------------------------------------
+
+
+@pytest.fixture
+def deterministic(monkeypatch: pytest.MonkeyPatch):
+    """The stage's deterministic mode, undone after the test."""
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    before = torch.are_deterministic_algorithms_enabled()
+    yield
+    torch.use_deterministic_algorithms(before)
+
+
+def _grouped_inputs(root: Path) -> tuple[Path, Path]:
+    """The synthetic world's bank and its training set grouped by evidence: every label in
+    ``truth``, and the labels of every other member again in ``orthology_electronic``."""
+    data = world.synthetic()
+    bank, training = root / "bank", root / "training"
+    manifest = world.write_training(training, data, world.write_bank(bank, data.vectors))
+    again = {accession for accession, _, _ in data.members[::2]}
+    triples = sorted(
+        {(a, go_id, "truth") for a, go_id in data.labels}
+        | {(a, go_id, "orthology_electronic") for a, go_id in data.labels if a in again}
+    )
+    aspect_of, order = dict(world.VOCABULARY), {g: k for k, g in enumerate(EVIDENCE_GROUPS)}
+    held = Counter((g, go_id) for _, go_id, g in triples if go_id not in d.ROOTS)
+    columns = sorted(held, key=lambda column: (order[column[0]], column[1]))
+    vocabulary = [(g, go_id, aspect_of[go_id], held[(g, go_id)]) for g, go_id in columns]
+    manifest.update(
+        label_rule=EVIDENCE_LABEL_RULE,
+        labels={"evidence_groups": list(EVIDENCE_GROUPS)},
+        vocabulary=vocabulary_record(
+            [c[1] for c in vocabulary], [c[2] for c in vocabulary], [c[0] for c in vocabulary]
+        ),
+        files=write_grouped_training_set(training, data.members, [triples], vocabulary),
+    )
+    (training / TRAINING_MANIFEST).write_text(json.dumps(manifest))
+    return bank, training
+
+
+def _stage(bank: Path, training: Path, out: Path, kind: str) -> int:
+    arguments = ["--training", str(training), "--bank", str(bank), "--kind", kind]
+    arguments += ["--out", str(out), "--revision", "0" * 40, "--device", "cpu"]
+    return train.main([*arguments, "--epoch-bound", "2"])
+
+
+def test_a_head_by_evidence_group_records_its_own_rules_and_10a_is_refused_before_reading(
+    tmp_path: Path, deterministic: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bank, training = _grouped_inputs(tmp_path)
+    heads = tmp_path / "out" / "211"
+    perceptron = heads / f"multilayer_perceptron-{EVIDENCE_LABEL_RULE}"
+    assert _stage(bank, training, perceptron, "multilayer_perceptron") == 0
+    record = json.loads((perceptron / HEAD_RECORD).read_text())
+    assert record["status"] == "complete"
+    assert record["training_set"]["label_rule"] == EVIDENCE_LABEL_RULE
+    assert record["constants"]["label_rule"] == EVIDENCE_LABEL_RULE
+    assert record["constants"]["vocabulary_rule"] == d.GROUPED_VOCABULARY_RULE
+    assert record["constants"] == d.constants(
+        "multilayer_perceptron", epoch_bound=2, label_rule=EVIDENCE_LABEL_RULE
+    )
+    # The per-term logistic is refused by the rule's name before it reads anything: with the
+    # tables and the bank gone it says no more than that, and it makes no folder.
+    for name in TRAINING_FILES:
+        (training / name).unlink()
+    shutil.rmtree(bank)
+    logistic = heads / "per_term_logistic"
+    assert _stage(bank, training, logistic, "per_term_logistic") == 2
+    assert "per_term_logistic is fitted on own_graph_cut_state only" in capsys.readouterr().err
+    assert not logistic.exists()
