@@ -12,11 +12,23 @@ Ported from the laboratory's ``world_fit`` and ``world_validate`` (``fit/world_l
   ``w * regulariser + (1 - w) * weighted losses``; gradients are clipped to norm 1;
 - every ``validate_every`` steps and at a stage's end :func:`validate` scores the fixed
   validation set (every component on its own, the effective rank of z and of the slots, the
-  slots' mean pairwise cosine and the collapse alarm); each stage keeps its best weights by its
-  criterion (``best-<stage>.pt``) and, with ``patience``, ends early and goes on from them;
+  slots' mean pairwise cosine and the collapse alarm) and :func:`stage_scalars` adds the
+  stages' derived criteria;
 - ``last.pt`` holds the model, the optimiser, the schedule, the stage, the step, the best values
   and the random states, written atomically; a resumed fit is the uninterrupted one, and a
-  checkpoint of another configuration is refused. ``model.pt`` is the best of the last stage.
+  checkpoint of another configuration is refused.
+
+The selection follows block design 3.4. Each stage's schedule spans its bound in every fit. A
+stage without a chosen length keeps the weights of the step
+:data:`~protea.core.world_model.stages.SELECTION_RULE` chooses on its criterion
+(``best-<stage>.pt``, the step :func:`~protea.core.world_model.stages.chosen_steps` reads from
+the log) and the next stage starts from them (``continue_from_choice``); with ``patience`` it
+ends early there. A stage with a chosen length (``stop_at``) runs to it and keeps the weights
+there, so a fit whose every stage has its length needs no validation set (the full model).
+``model.pt`` holds the last stage's chosen weights: at its ``stop_at``, or at its argmin. The
+laboratory's fit kept a new best only below the previous one by 1e-4, started each stage from
+the previous stage's last weights and copied the last stage's best to ``model.pt``; its port
+check passes ``continue_from_choice=False`` and the laboratory's criteria.
 
 Metrics go to a :class:`MetricsSink` as ``<stage>/<name>``.
 """
@@ -44,8 +56,13 @@ from protea.core.world_model.losses import (
     effective_rank,
     mean_pairwise_cosine,
 )
-from protea.core.world_model.network import LossDraws, WorldModel
-from protea.core.world_model.stages import Stage
+from protea.core.world_model.network import KIND_NAMES, LossDraws, WorldModel
+from protea.core.world_model.stages import (
+    MASKED_CRITERION,
+    SELECTION_RULE,
+    SETS_CRITERION,
+    Stage,
+)
 
 #: The loss draws' stream, apart from the examples'.
 LOSS_SEED = 7_919
@@ -72,7 +89,13 @@ class BatchSource(Protocol):
 
 @dataclass(frozen=True)
 class FitConfig:
-    """The fit's settings (the laboratory's ``WorldFitConfig``)."""
+    """The fit's settings (the laboratory's ``WorldFitConfig``).
+
+    ``continue_from_choice``: each stage after the first starts from the previous stage's
+    chosen weights (block design 3.4); False starts it from the previous stage's last weights,
+    as the laboratory's fit did. ``patience``: validations without a new smallest criterion
+    that end a stage early, at its chosen weights (None: off; refused beside a ``stop_at``).
+    """
 
     batch: int = 512
     weight_decay: float = 1e-4
@@ -86,7 +109,7 @@ class FitConfig:
     checkpoint_every: int = 1_000
     accumulation: int = 1
     patience: int | None = None
-    improve: float = 1e-4
+    continue_from_choice: bool = True
     term_validation_draws: int = 4
     seed: int = 0
     max_steps: int | None = None
@@ -96,14 +119,16 @@ class FitConfig:
 class FitPlan:
     """What a fit reads: the stages, the batches, the fixed validation set and the cut.
 
-    ``identity``: what the checkpoints are bound to beside the configurations (the export's
-    digest, the fold); ``kind_weights``: the calibrated shares that weigh the decoding loss per
-    kind in the criterion ``decoding_by_kind``.
+    ``validation`` None: no validation set, for a fit whose every stage has its length (a fold
+    or the full model). ``identity``: what the checkpoints are bound to beside the
+    configurations (the export's digest, the fold); ``kind_weights``: the calibrated kind shares
+    that weigh the decoding loss per kind in the criterion ``decoding_by_kind``, by kind name
+    (None: the batch source's configured shares).
     """
 
     stages: Sequence[Stage]
     source: BatchSource
-    validation: Sequence[TokenBatch]
+    validation: Sequence[TokenBatch] | None
     cut: int
     identity: Mapping[str, Any] = field(default_factory=dict)
     kind_weights: Mapping[str, float] | None = None
@@ -221,6 +246,31 @@ def by_kind(figures: Mapping[str, float], weights: Mapping[str, float]) -> float
     return sum(w * v for w, v in pairs) / total if total > 0 else float("nan")
 
 
+def stage_scalars(
+    figures: Mapping[str, float], model: WorldModel, kind_weights: Mapping[str, float] | None
+) -> dict[str, float]:
+    """The stages' derived criteria from one validation's figures (block design 3.4): the
+    reconstruction and term codec losses under their training weights, and the decoding loss per
+    kind weighed by the kind shares, each where its figures were validated."""
+    out, weight = {}, model.cfg.weight
+    if "reconstruction" in figures and "term_codec" in figures:
+        out[SETS_CRITERION] = (
+            weight("reconstruction") * figures["reconstruction"]
+            + weight("term_codec") * figures["term_codec"]
+        )
+    if kind_weights and any(f"decoding_loss_{k}" in figures for k in kind_weights):
+        out[MASKED_CRITERION] = by_kind(figures, kind_weights)
+    return out
+
+
+def configured_kind_weights(source: BatchSource) -> dict[str, float] | None:
+    """The batch source's configured kind shares by kind name, None when it holds none."""
+    shares = getattr(getattr(source, "config", None), "shares", None)
+    if shares is None:
+        return None
+    return {name: float(w) for (name, _), w in zip(KIND_NAMES, shares, strict=True)}
+
+
 def _random_state() -> dict:
     out = {"torch": torch.get_rng_state()}
     if torch.cuda.is_available():
@@ -261,6 +311,7 @@ class _Run:
     started: float = field(default_factory=time.monotonic)
     seconds_before: float = 0.0
     checkpoint_in: dict | None = None
+    kind_weights: dict[str, float] | None = None
 
     @property
     def device(self) -> torch.device:
@@ -291,8 +342,28 @@ def _start(
     source_config = getattr(plan.source, "config", None)
     if source_config is not None and source_config.batch != config.batch:
         raise ValueError(f"the batches hold {source_config.batch} examples, the fit {config.batch}")
-    if plan.validation is None or len(plan.validation) == 0:
+    empty = [s.name for s in plan.stages if s.last_step < 1]
+    if empty:
+        raise ValueError(f"the stages {empty} run no step")
+    lengths = [s.stop_at is not None for s in plan.stages]
+    if plan.validation is None and not all(lengths):
+        raise ValueError("a fit without a validation set needs every stage's length (stop_at)")
+    if plan.validation is not None and len(plan.validation) == 0:
         raise ValueError("the validation set is empty")
+    if config.patience is not None and any(lengths):
+        raise ValueError("patience chooses a stage's length; a stage with stop_at runs to it")
+    kind_weights = None
+    if plan.validation is not None:
+        kind_weights = (
+            dict(plan.kind_weights)
+            if plan.kind_weights is not None
+            else configured_kind_weights(plan.source)
+        )
+        if kind_weights is None and any(s.criterion == MASKED_CRITERION for s in plan.stages):
+            raise ValueError(
+                f"the criterion {MASKED_CRITERION} needs the calibrated kind shares; the plan "
+                "and its batch source hold none"
+            )
     (out_dir / "ckpt").mkdir(parents=True, exist_ok=True)
     model.to(plan.source.device)
     meta = {
@@ -301,6 +372,9 @@ def _start(
         "model": asdict(model.cfg),
         "fusion": asdict(model.fusion.cfg),
         "identity": dict(plan.identity),
+        "validation": plan.validation is not None,
+        "kind_weights": kind_weights,
+        "selection_rule": SELECTION_RULE,
     }
     meta_sha = canonical_sha256(meta)
     state = {
@@ -311,7 +385,7 @@ def _start(
         "meta_sha256": meta_sha,
         "seconds": 0.0,
     }
-    state |= {"bad": {}, "early_stopped": {}}
+    state |= {"bad": {}, "early_stopped": {}, "chosen": {}}
     last = out_dir / "ckpt" / "last.pt"
     checkpoint = None
     if plan.resume and last.exists():
@@ -330,6 +404,7 @@ def _start(
     sink.log_params({"meta_sha256": meta_sha, "parameters": model.n_params()})
     run = _Run(model, plan, config, sink, out_dir, state, meta_sha, offsets)
     run.seconds_before, run.checkpoint_in = float(state["seconds"]), checkpoint
+    run.kind_weights = kind_weights
     return run
 
 
@@ -386,7 +461,9 @@ def _step(run: _Run, stage: Stage, global_step: int, use: tuple[str, ...]) -> di
 
 
 def _keep_best(run: _Run, stage: Stage, figures: dict[str, float], steps: tuple[int, int]) -> bool:
-    """Record a validation; True when the stage stops early (its best weights loaded)."""
+    """Record a validation under :data:`SELECTION_RULE` (a new smallest criterion keeps its
+    weights, a tie keeps the earlier); True when the stage stops early (its best weights
+    loaded)."""
     k, g = steps
     criterion = figures.get(stage.criterion, float("nan"))
     if not math.isfinite(criterion):
@@ -394,7 +471,7 @@ def _keep_best(run: _Run, stage: Stage, figures: dict[str, float], steps: tuple[
             f"the criterion {stage.criterion} is {criterion} at {stage.name} step {k}"
         )
     best, ckdir = run.state["best"].get(stage.name), run.out_dir / "ckpt"
-    if best is None or criterion < best["value"] - run.config.improve:
+    if best is None or criterion < best["value"]:
         run.state["best"][stage.name] = {
             "value": criterion,
             "stage_step": k,
@@ -428,8 +505,7 @@ def _validation(run: _Run, stage: Stage, use: tuple[str, ...], steps: tuple[int,
     figures = validate(
         run.model, run.plan.validation, use, run.config.seed, run.config.term_validation_draws
     )
-    if run.plan.kind_weights is not None:
-        figures["decoding_by_kind"] = by_kind(figures, run.plan.kind_weights)
+    figures |= stage_scalars(figures, run.model, run.kind_weights)
     run.state["log"].append({"stage": stage.name, "stage_step": k, "step": g, **figures})
     run.sink.log_metrics(
         {f"{stage.name}/validation_{n}": x for n, x in figures.items() if math.isfinite(x)}, g
@@ -461,13 +537,37 @@ def _stage(run: _Run, index: int, stage: Stage) -> bool:
             means["learning_rate"] = schedule.get_last_lr()[0]
             metrics = {f"{stage.name}/train_{n}": v for n, v in means.items() if math.isfinite(v)}
             run.sink.log_metrics(metrics, g + 1)
-        if (k + 1) % config.validate_every == 0 or k + 1 == stage.last_step:
+        validating = run.plan.validation is not None
+        if validating and ((k + 1) % config.validate_every == 0 or k + 1 == stage.last_step):
             if _validation(run, stage, use, (k + 1, g + 1)):
                 break
         if (k + 1) % config.checkpoint_every == 0:
             run.checkpoint(index, k + 1, optimisers)
+    _choose(run, index, stage)
     run.checkpoint(index + 1, 0, None)
     return True
+
+
+def _choose(run: _Run, index: int, stage: Stage) -> None:
+    """Record the stage's chosen step and, without a ``stop_at``, go on from its weights."""
+    if stage.stop_at is not None:
+        k, rule = stage.last_step, "stop_at"
+    else:
+        best = run.state["best"][stage.name]
+        k, rule = int(best["stage_step"]), "argmin"
+        if run.config.continue_from_choice:
+            kept = torch.load(
+                run.out_dir / "ckpt" / f"best-{stage.name}.pt",
+                map_location=run.device,
+                weights_only=False,
+            )
+            run.model.load_state_dict(kept["model"])
+    run.state["chosen"][stage.name] = {
+        "stage_step": k,
+        "step": run.offsets[index] + k,
+        "rule": rule,
+        "at_bound": k == stage.steps,
+    }
 
 
 def fit(
@@ -484,18 +584,27 @@ def fit(
         if not _stage(run, index, plan.stages[index]):
             break
     done = run.state["stage"] >= len(plan.stages)
-    final = next((s.name for s in reversed(plan.stages) if s.name in run.state["best"]), None)
+    final = plan.stages[-1] if plan.stages else None
+    model_from = None
     if done and final is not None:
-        shutil.copyfile(out_dir / "ckpt" / f"best-{final}.pt", out_dir / "model.pt")
+        model_from = {"stage": final.name, **run.state["chosen"][final.name]}
+        if final.stop_at is None:
+            shutil.copyfile(out_dir / "ckpt" / f"best-{final.name}.pt", out_dir / "model.pt")
+        else:
+            kept = {"model": run.model.state_dict(), "meta_sha256": run.meta_sha256}
+            _save(out_dir / "model.pt", kept | model_from)
     summary = {
         "done": done,
         "stopped": run.stopped,
         "steps_this_call": run.ran,
         "stage": run.state["stage"],
         "stage_step": run.state["stage_step"],
+        "selection_rule": SELECTION_RULE,
+        "kind_weights": run.kind_weights,
         "early_stopped": run.state["early_stopped"],
         "best": run.state["best"],
-        "final_from": final if done else None,
+        "chosen": run.state["chosen"],
+        "model_from": model_from,
         "seconds": round(run.state["seconds"], 1),
         "meta_sha256": run.meta_sha256,
         "log": run.state["log"],
@@ -531,8 +640,10 @@ __all__ = [
     "active_losses",
     "by_kind",
     "canonical_sha256",
+    "configured_kind_weights",
     "fit",
     "needs_trunk",
     "parameter_groups",
+    "stage_scalars",
     "validate",
 ]

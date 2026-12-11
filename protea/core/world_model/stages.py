@@ -18,10 +18,19 @@ The laboratory's fourth stage, ``transitions``, mixed in examples of real transi
 arm has none, so its fourth stage continues the masked examples under its own schedule. The
 centroid loss joins every stage with decoding when its weight is not 0.
 
-Nested cross-fitting chooses each stage's length on validation curves
-(:func:`chosen_steps`): an inner fit keeps, per stage, the validation step of the smallest
-criterion; the full model takes, per stage, the argmin of the inner curves summed over the
-outer folds (:func:`pooled_steps`). Standard library only.
+Each stage's length is chosen on a named validation scalar, its criterion (block design 3.4,
+:data:`CRITERIA`): ``terms``, the term codec's loss; ``sets``, the reconstruction and term codec
+losses under their training weights (:data:`SETS_CRITERION`); ``masked`` and
+``masked_continued``, the decoding loss per example kind weighted by the calibrated kind shares
+(:data:`MASKED_CRITERION`). The laboratory's fit chose on the term codec's loss, the
+reconstruction loss and the decoding loss (:data:`LABORATORY_CRITERIA`).
+
+One selection rule serves every fit (:data:`SELECTION_RULE`): a stage's chosen step is the
+validated step of the smallest criterion, the earliest on ties. An inner fit keeps those
+weights and continues the next stage from them (:func:`chosen_steps` reads the same step from
+its log); a fold model stops each stage at its inner fit's choice; the full model stops at the
+argmin of the inner curves summed over the outer folds (:func:`pooled_steps`), and needs no
+validation set. Standard library only.
 """
 
 from __future__ import annotations
@@ -35,6 +44,26 @@ PARTS: tuple[str, ...] = ("terms", "sets", "fusion", "head", "probe")
 MASKED_LOSSES: tuple[str, ...] = ("decoding", "latent", "reconstruction", "term_codec", "readback")
 #: The stages in order.
 STAGE_NAMES: tuple[str, ...] = ("terms", "sets", "masked", "masked_continued")
+#: The sets stage's scalar: the reconstruction and term codec losses under their training weights.
+SETS_CRITERION = "reconstruction_and_term_codec"
+#: The masked stages' scalar: the decoding loss per example kind, weighted by the kind shares.
+MASKED_CRITERION = "decoding_by_kind"
+#: Each stage's validation scalar (block design 3.4).
+CRITERIA: dict[str, str] = {
+    "terms": "term_codec",
+    "sets": SETS_CRITERION,
+    "masked": MASKED_CRITERION,
+    "masked_continued": MASKED_CRITERION,
+}
+#: The laboratory's validation scalars, which its port check passes.
+LABORATORY_CRITERIA: dict[str, str] = {
+    "terms": "term_codec",
+    "sets": "reconstruction",
+    "masked": "decoding",
+    "masked_continued": "decoding",
+}
+#: How a fit chooses a stage's step on its curve, recorded with every fit.
+SELECTION_RULE = "argmin: the validated step of the smallest criterion, the earliest on ties"
 #: The laboratory's budgets of the world model's run, in steps.
 LABORATORY_BUDGETS: dict[str, int] = {
     "terms": 300,
@@ -59,7 +88,7 @@ class Stage:
     batches: bool = True
     lr: float = 1e-3
     sequence_regulariser: bool = True
-    criterion: str = "decoding"
+    criterion: str = MASKED_CRITERION
     stop_at: int | None = None
 
     @property
@@ -68,10 +97,14 @@ class Stage:
 
 
 def default_stages(
-    budgets: Mapping[str, int] | None = None, lr: float = 1e-3, masked_criterion: str = "decoding"
+    budgets: Mapping[str, int] | None = None,
+    lr: float = 1e-3,
+    criteria: Mapping[str, str] | None = None,
 ) -> tuple[Stage, ...]:
-    """The four stages with the given budgets (the laboratory's by default)."""
+    """The four stages with the given budgets (the laboratory's by default) and criteria
+    (block design 3.4's by default, :data:`CRITERIA`)."""
     s = {**LABORATORY_BUDGETS, **(budgets or {})}
+    c = {**CRITERIA, **(criteria or {})}
     return (
         Stage(
             "terms",
@@ -81,7 +114,7 @@ def default_stages(
             batches=False,
             sequence_regulariser=False,
             lr=lr,
-            criterion="term_codec",
+            criterion=c["terms"],
         ),
         Stage(
             "sets",
@@ -90,16 +123,16 @@ def default_stages(
             ("terms", "sets"),
             sequence_regulariser=False,
             lr=lr,
-            criterion="reconstruction",
+            criterion=c["sets"],
         ),
-        Stage("masked", s["masked"], MASKED_LOSSES, PARTS, lr=lr, criterion=masked_criterion),
+        Stage("masked", s["masked"], MASKED_LOSSES, PARTS, lr=lr, criterion=c["masked"]),
         Stage(
             "masked_continued",
             s["masked_continued"],
             MASKED_LOSSES,
             PARTS,
             lr=lr,
-            criterion=masked_criterion,
+            criterion=c["masked_continued"],
         ),
     )
 
@@ -113,13 +146,19 @@ def curves(log: Sequence[Mapping[str, object]], stage: Stage) -> dict[int, float
     }
 
 
+def argmin_step(curve: Mapping[int, float]) -> int:
+    """:data:`SELECTION_RULE` on one curve: the step of the smallest value, the earliest on ties."""
+    return min(sorted(curve), key=lambda k: curve[k])
+
+
 def chosen_steps(log: Sequence[Mapping[str, object]], stages: Sequence[Stage]) -> dict[str, int]:
-    """Per stage the validation step of the smallest criterion (the earliest on ties)."""
+    """Per stage the step :data:`SELECTION_RULE` chooses on the stage's validation curve: the
+    step whose weights the fit kept."""
     out = {}
     for stage in stages:
         curve = curves(log, stage)
         if curve:
-            out[stage.name] = min(sorted(curve), key=lambda k: curve[k])
+            out[stage.name] = argmin_step(curve)
     return out
 
 
@@ -132,7 +171,7 @@ def pooled_steps(
         each = [curves(log, stage) for log in logs]
         common = set.intersection(*(set(c) for c in each)) if each and all(each) else set()
         if common:
-            out[stage.name] = min(sorted(common), key=lambda k: sum(c[k] for c in each))
+            out[stage.name] = argmin_step({k: sum(c[k] for c in each) for k in common})
     return out
 
 
@@ -142,11 +181,17 @@ def with_lengths(stages: Sequence[Stage], lengths: Mapping[str, int]) -> tuple[S
 
 
 __all__ = [
+    "CRITERIA",
     "LABORATORY_BUDGETS",
+    "LABORATORY_CRITERIA",
+    "MASKED_CRITERION",
     "MASKED_LOSSES",
     "PARTS",
+    "SELECTION_RULE",
+    "SETS_CRITERION",
     "STAGE_NAMES",
     "Stage",
+    "argmin_step",
     "chosen_steps",
     "curves",
     "default_stages",

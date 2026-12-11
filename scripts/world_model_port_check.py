@@ -21,8 +21,9 @@ on the processor, and checks, each to a gap of exactly 0.0 unless ``--tolerance`
   sequence code, the per-aspect prediction and the slots, every loss and statistic with the
   same draws, and every gradient, with every front the port builds (the neighbours included)
   and the centroid and slot regulariser arms on;
-- **training**: a staged fit of a few steps per stage, its validation figures and its final
-  weights;
+- **training**: a staged fit of a few steps per stage under the laboratory's settings (its
+  stage criteria and its next stage from the last weights, passed explicitly), its validation
+  figures and its final weights;
 - **apply**: a bundle of fold models and a full model, each target scored by the
   cross-fitting rule's model, against the laboratory's ``p3_world_predictions``
   (``eval/p3.py``) fed by its own sampler's application batches and models of the same
@@ -78,7 +79,7 @@ from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConf
 from protea.core.world_model.examples.graph import GraphTensors  # noqa: E402
 from protea.core.world_model.fusion import FusionModel, TokenBatch  # noqa: E402
 from protea.core.world_model.network import LossDraws, WorldModel  # noqa: E402
-from protea.core.world_model.stages import default_stages  # noqa: E402
+from protea.core.world_model.stages import LABORATORY_CRITERIA, default_stages  # noqa: E402
 from protea.core.world_model.train import FitConfig, FitPlan, NullSink, fit  # noqa: E402
 from tests.helpers.world_model_toy import (  # noqa: E402
     ToyCut,
@@ -812,14 +813,25 @@ def check_training(lab: types.SimpleNamespace, cut: ToyCut, record: Record, scra
         scratch / "laboratory",
     )
     torch.manual_seed(21)
+    # The laboratory's settings, explicitly: its stage criteria, and each stage from the
+    # previous stage's last weights (the platform's defaults follow block design 3.4).
     plan = FitPlan(
-        default_stages({"terms": 3, "sets": 3, "masked": 4, "masked_continued": 4}),
+        default_stages(
+            {"terms": 3, "sets": 3, "masked": 4, "masked_continued": 4},
+            criteria=LABORATORY_CRITERIA,
+        ),
         builder,
         builder.validation("validation"),
         211,
     )
     config = FitConfig(
-        batch=8, validate_every=2, log_every=1, checkpoint_every=2, bf16=False, seed=3
+        batch=8,
+        validate_every=2,
+        log_every=1,
+        checkpoint_every=2,
+        bf16=False,
+        seed=3,
+        continue_from_choice=False,
     )
     summary = fit(platform, plan, config, NullSink(), scratch / "platform")
     final = zip(platform.state_dict().values(), laboratory.state_dict().values(), strict=True)
