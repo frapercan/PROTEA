@@ -16,22 +16,27 @@ or it does not (:data:`NOT_APPLIED_PIN_ROLES`, each with why).
 
 **The method seal.** One set of each kind, its whole row with every meta key its writer
 writes, passes the seal (:mod:`protea.core.method_seal`), and two such sets of one method,
-written by two runs, are one method. Every key any other writer writes is classified.
+written by two runs, are one method. Every key any other writer writes is classified, and a
+set that names neither its query set nor its population is refused.
 
 **Compositions.** Each composition the ladder declaration allows reaches its reader's check
 of the weights kind and passes it: a member of the stratum mixture from every earlier rung
-whose fit declares thresholds (``LOWER_KINDS``), the coverage guarantee over every rung that
-declares its cost (``FINAL_KINDS``), a pick among the fits of every rung a choice is on
-(``IMAGE_KINDS``).
+whose fit declares thresholds (``fit_stratum_mixture.member_levels``), the coverage guarantee
+over every rung that declares its cost (``FINAL_KINDS``), a pick among the fits of every rung
+a choice is on (``IMAGE_KINDS``), and the calibration identity among rung 8's maxima
+(``identity_image``).
 
 **Known gaps.** A join that no merged change has fixed is a strict expected failure that
 names its gap and the draft that fixes it, or says that none does yet. The day the fix
 merges the test passes, the strict mark fails the suite, and the mark leaves with the fix.
+A gap of unclassified meta keys names the keys exactly: any other key fails as itself.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib
+import json
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache
@@ -40,19 +45,19 @@ from typing import Any
 
 import pytest
 
+from protea.core._method_seal_execution_meta import EXECUTION_META
 from protea.core.ladder_declaration import CHOICE_RUNGS, LABELS, RUNG_CONCEPTS
 from protea.core.method_runtime import methods
 from protea.core.method_runtime import own_annotation_ranker as ranker
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_seal import (
+    _IDENTITY_META,
     EXECUTION_ONLY_FIELDS,
-    METHOD_IDENTITY_FIELDS,
     CrossedMethodAxes,
     assert_one_axis,
     identity_digest,
     method_identity,
 )
-from protea.core.method_write import new_prediction_set
 from protea.core.operating_point import DECLARING_WEIGHT_KINDS
 from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
 from protea.core.operating_point.window_fields import WINDOW_VARYING_PIN_ROLES
@@ -62,13 +67,22 @@ from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.build_method_bundle import applied_pins
 from protea.core.operations.fit_stratum_mixture import member_levels
-from protea.core.operations.pick_on_fitting_windows import candidate_image
+from protea.core.operations.pick_on_fitting_windows import (
+    IDENTITY_CHOICE,
+    candidate_image,
+    identity_image,
+)
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from tests.helpers.written_by_operations import (
+    Package,
     UnreadWrite,
+    argument,
+    default_package,
+    keys_of_sets_written_by,
     keyword_values,
-    meta_keys_written,
+    layers_of,
     modules_calling,
+    modules_writing_meta,
     modules_writing_sets,
     pin_sites,
 )
@@ -97,14 +111,34 @@ def params(values: Iterable[str], gaps: Mapping[str, pytest.MarkDecorator]) -> l
     return [pytest.param(value, marks=gaps.get(value, ()), id=value) for value in ordered]
 
 
+def edited(module: str, *changes: tuple[str, str]) -> Package:
+    """The package with ``module``'s text changed, each text it replaces found exactly once."""
+    text = default_package().text(module)
+    for old, new in changes:
+        assert text.count(old) == 1, f"{module} no longer holds {old!r} once"
+        text = text.replace(old, new)
+    return Package({module: text})
+
+
 # ---------------------------------------------------------------------------
 # What a reader is handed
 # ---------------------------------------------------------------------------
 
 
-def weights_of(kind: str) -> SimpleNamespace:
-    """A weights row of ``kind``, as a reader is handed one."""
-    return SimpleNamespace(id=uuid.uuid4(), kind=kind, sha256="f" * 64, uri=f"memory://{kind}")
+def weights_of(kind: str, blob: bytes = b"") -> SimpleNamespace:
+    """A weights row of ``kind``, as a reader is handed one, registered for ``blob``."""
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        kind=kind,
+        sha256=hashlib.sha256(blob).hexdigest(),
+        uri=f"memory://{kind}/{uuid.uuid4()}",
+    )
+
+
+def stored_fit(kind: str, document: Mapping[str, Any]) -> tuple[SimpleNamespace, bytes]:
+    """A fit of ``kind`` and the bytes of its document, as the store holds them."""
+    blob = json.dumps({"kind": kind, **document}).encode()
+    return weights_of(kind, blob), blob
 
 
 def registered_fit(kind: str) -> records.Registered:
@@ -117,25 +151,31 @@ def registered_fit(kind: str) -> records.Registered:
     return records.Registered(weights_of(kind), document)  # type: ignore[arg-type]
 
 
-class OneRow:
-    """A session that holds one weights row and nothing else."""
+class Rows:
+    """A session that holds some weights rows and nothing else."""
 
-    def __init__(self, weights: SimpleNamespace) -> None:
-        self.weights = weights
+    def __init__(self, *weights: SimpleNamespace) -> None:
+        self.weights = {str(row.id): row for row in weights}
 
     def get(self, _model: object, row_id: object) -> SimpleNamespace | None:
-        return self.weights if str(row_id) == str(self.weights.id) else None
+        return self.weights.get(str(row_id))
 
 
 class BytesReached(Exception):
-    """The reader asked the store for the weights' bytes: its check of the kind had passed."""
+    """The reader asked the store for bytes it does not hold: its checks so far had passed."""
 
 
-class StoreOfNothing:
-    """A store that reports every read, so a test sees how far a reader got."""
+class Store:
+    """A store that holds some fits' documents and reports every other read, so a test sees
+    how far a reader got."""
+
+    def __init__(self, *held: tuple[SimpleNamespace, bytes]) -> None:
+        self.blobs = {weights.uri: blob for weights, blob in held}
 
     def get(self, uri: str) -> bytes:
-        raise BytesReached(uri)
+        if uri not in self.blobs:
+            raise BytesReached(uri)
+        return self.blobs[uri]
 
 
 def bundle_pins(kind: str) -> tuple[Any, ...]:
@@ -143,25 +183,40 @@ def bundle_pins(kind: str) -> tuple[Any, ...]:
     weights = weights_of(kind)
     declared = SimpleNamespace(code=f"{kind}-image", applies_weights=kind)
     named = SimpleNamespace(refs=[f"model_weights:{weights.id}"])
-    return applied_pins(OneRow(weights), declared, [named])  # type: ignore[arg-type]
+    return applied_pins(Rows(weights), declared, [named])  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
 # Pin roles
 # ---------------------------------------------------------------------------
 
+#: The calls a fit reaches the spec of its fitted method through, by the parameter of each
+#: that names its kinds: registered by its fit, or read by an apply or an export.
+FIT_KIND_PARAMETERS: dict[Callable[..., Any], str] = {
+    records.register_fit: "kind",
+    records.read_fit: "kinds",
+}
 
-def fitted_method_kinds() -> set[str]:
-    """The weights kinds a fitted method is written for, by the module that writes it.
 
-    A fit writes its method (``records.fitted_method``) for its ``KIND``, and an apply opens
-    the method of a fit of one of its ``KINDS`` (``open_apply``); the shared opener reads a
-    fit of the kinds its caller names, so a module without either list adds no kind.
+def fitted_method_kinds(package: Package | None = None) -> set[str]:
+    """The weights kinds a fitted method is spelled for (``records.fitted_spec``).
+
+    The fit each call is given is followed through every name and parameter it passes to
+    where it was registered or read, and the kinds are read there, wherever they are
+    spelled; a fit that reaches the spec any other way, or a kind that is computed, is
+    refused (:class:`~tests.helpers.written_by_operations.UnreadWrite`).
     """
+    package = package or default_package()
     kinds: set[str] = set()
-    for name in modules_calling(frozenset({"fitted_method", "open_apply"})):
-        module = importlib.import_module(name)
-        kinds |= {getattr(module, "KIND", None), *getattr(module, "KINDS", ())} - {None}
+    for reading, call in package.calls_of(records.fitted_spec):
+        given = argument(reading, call, records.fitted_spec, "registered")
+        for origin, value in reading.origins(given):
+            source = origin.callee(value)
+            if source not in FIT_KIND_PARAMETERS:
+                raise origin.refuse(
+                    value, "a fit that reaches fitted_spec neither registered nor read"
+                )
+            kinds |= origin.strings_of(argument(origin, value, source, FIT_KIND_PARAMETERS[source]))
     return kinds
 
 
@@ -271,9 +326,10 @@ NOT_APPLIED_PIN_ROLES: dict[str, str] = {
 BUNDLE_DATED_BY_ITS_WINDOW = gap(
     "bundle-dated-by-its-window",
     "a method bundle is built at its window's instance from inputs dated by that window's t0 "
-    "(build_method_bundle), so one image-run arm at two windows pins two bundles, which the "
-    "window fields compare since they do not list the role as dated by the cut; latent, "
-    "since no reader pools an image-run arm's sets across windows yet",
+    "(build_method_bundle), and its root covers inputs.json, which records the instance, so "
+    "one image-run arm at two windows pins two bundles, which the window fields compare since "
+    "they do not list the role as dated by the cut; latent, since no reader pools an "
+    "image-run arm's sets across windows yet",
     NO_DRAFT,
     AssertionError,
 )
@@ -310,6 +366,45 @@ def test_the_reading_finds_roles_pinned_at_constant_and_at_computed_sites() -> N
         "protea.core.operations._calibration_records.fitted_spec",
         "protea.core.operations.build_method_bundle.applied_pins",
     )
+
+
+def test_the_kinds_of_fitted_methods_are_read_where_each_fit_is_registered_or_read() -> None:
+    # An anchor for the reading: every fit that writes a fitted method, by its fit and by the
+    # applies that open it, the shared opener's callers and the export's included.
+    assert fitted_method_kinds() == {
+        "regime_calibration",
+        "calibrated_maximum",
+        "reranker_over_sources",
+        "stratum_mixture_weights",
+    }
+
+
+def test_a_fits_kind_is_read_however_its_module_spells_it() -> None:
+    # Spelled in the call, not by a constant named KIND: the kind is still found.
+    module = "protea.core.operations.fit_reranker_over_sources"
+    spelled = edited(
+        module,
+        (
+            "records.register_fit(session, store, KIND, document, artifact)",
+            'records.register_fit(session, store, "reranker_over_sources", document, artifact)',
+        ),
+    )
+    assert fitted_method_kinds(spelled) == fitted_method_kinds()
+
+
+def test_a_fits_kind_the_reading_cannot_spell_is_refused_with_its_file_and_line() -> None:
+    module = "protea.core.operations.fit_reranker_over_sources"
+    computed = edited(
+        module,
+        (
+            "records.register_fit(session, store, KIND, document, artifact)",
+            'records.register_fit(session, store, document["kind"], document, artifact)',
+        ),
+    )
+    with pytest.raises(
+        UnreadWrite, match=r"^protea/core/operations/fit_reranker_over_sources\.py:\d+: "
+    ):
+        fitted_method_kinds(computed)
 
 
 @pytest.mark.parametrize(
@@ -393,13 +488,6 @@ SET_KINDS: dict[str, str] = {
     "method bundle": "protea.core.operations.ingest_method_predictions",
 }
 
-#: The writers a set passes through on its way to the table, by the call that reaches each;
-#: a set written through one carries every key its module writes.
-WRITING_LAYERS: dict[str, Callable[..., Any]] = {
-    "new_prediction_set": new_prediction_set,
-    "write_applied": records.write_applied,
-}
-
 #: The writers whose meta this reading does not follow, each with where its keys are classified.
 READ_ELSEWHERE: dict[str, str] = {
     "protea.core.operations.predict_go_terms._coordinator": (
@@ -409,10 +497,43 @@ READ_ELSEWHERE: dict[str, str] = {
     ),
 }
 
-#: Every other module that writes a set: the writing layers, the scorer, the InterPro path.
+#: Every other module that writes into a set's meta: the writing layers, the scorer, the
+#: InterPro path.
 OTHER_WRITERS: list[str] = sorted(
-    set(modules_writing_sets()) - set(SET_KINDS.values()) - set(READ_ELSEWHERE)
+    set(modules_writing_meta()) - set(SET_KINDS.values()) - set(READ_ELSEWHERE)
 )
+
+#: The meta keys the method seal classifies, as identity or as execution.
+CLASSIFIED_META: frozenset[str] = frozenset(_IDENTITY_META) | frozenset(EXECUTION_META)
+
+INTERPRO = "protea.core.operations.predict_go_terms_from_interpro"
+
+#: The meta keys a known gap leaves unclassified, exactly, by the module that writes them.
+UNCLASSIFIED_BY_A_GAP: dict[str, frozenset[str]] = {
+    SET_KINDS["trees over the sources"]: frozenset({"information_accretion_set"}),
+    INTERPRO: frozenset(
+        {"interpro_mapping_source_version", "ipr_release_floor", "ipr_releases_seen", "pending"}
+    ),
+}
+
+
+class UnclassifiedKeys(AssertionError):
+    """A known gap's meta keys, which the method seal classifies as neither identity nor
+    execution; any other unclassified key fails as a plain assertion."""
+
+
+def refuse_unclassified(module: str, keys: Iterable[str]) -> None:
+    """Pass when every key is classified; a gap's exact keys raise :class:`UnclassifiedKeys`,
+    so its strict mark holds them, and any other unclassified key fails as itself."""
+    stray = set(keys) - CLASSIFIED_META
+    known = UNCLASSIFIED_BY_A_GAP.get(module, frozenset())
+    assert not stray or stray == known, (
+        f"{module} writes meta keys the method seal does not classify: {sorted(stray)}"
+        + (f", where its gap names {sorted(known)}" if known else "")
+    )
+    if stray:
+        raise UnclassifiedKeys(f"{module}: {sorted(stray)}")
+
 
 TREES_UNSEALED = gap(
     "trees-at-their-declared-thresholds",
@@ -420,35 +541,36 @@ TREES_UNSEALED = gap(
     "classifies as neither identity nor execution, so every comparison and every apply that "
     "reads a set of the trees refuses it",
     "fixed by draft #1447",
-    CrossedMethodAxes,
+    UnclassifiedKeys,
 )
 
-INTERPRO_UNSEALED = gap(
+_INTERPRO_WHY = "No rung of the ladder reads an InterPro set"
+
+INTERPRO_UNCLASSIFIED = gap(
     "interpro-set-unsealed",
     "predict_go_terms_from_interpro writes interpro_mapping_source_version, ipr_release_floor "
     "and ipr_releases_seen, and pending while its run is unfinished, which the method seal "
-    "classifies as neither identity nor execution; its set records no code revision either. "
-    "No rung of the ladder reads an InterPro set",
+    f"classifies as neither identity nor execution. {_INTERPRO_WHY}",
     NO_DRAFT,
-    AssertionError,
+    UnclassifiedKeys,
+)
+
+INTERPRO_UNRECORDED = gap(
+    "interpro-set-unsealed",
+    "predict_go_terms_from_interpro writes its set without new_prediction_set, so its meta "
+    "records neither code_revision nor dependency_revisions, which the method seal requires "
+    f"of every set it compares (MUST_BE_RECORDED). {_INTERPRO_WHY}",
+    NO_DRAFT,
+    CrossedMethodAxes,
 )
 
 
-def keys_of_sets_written_by(module: str) -> frozenset[str]:
-    """Every meta key a set ``module`` writes carries: its own, and its writing layers'."""
-    keys = set(meta_keys_written(module))
-    for call in modules_writing_sets()[module]:
-        layer = WRITING_LAYERS.get(call)
-        if layer is not None:
-            keys |= keys_of_sets_written_by(layer.__module__)
-    return frozenset(keys)
-
-
-def whole_row(keys: Iterable[str]) -> dict[str, Any]:
-    """A set's whole row as the seal reads it: every column, and ``keys`` in its meta."""
+def whole_row(keys: Iterable[str], query_set_id: str | None = None) -> dict[str, Any]:
+    """A set's whole row as the seal reads it: every column, ``keys`` in its meta, and the
+    query set it names its proteins by, if any; else its meta's population must name them."""
     row = {column.name: f"<{column.name}>" for column in PredictionSet.__table__.columns}
     meta = {key: f"<{key}>" for key in sorted(keys)}
-    return {**row, "method_id": str(uuid.uuid4()), "query_set_id": "<targets>", "meta": meta}
+    return {**row, "method_id": str(uuid.uuid4()), "query_set_id": query_set_id, "meta": meta}
 
 
 def another_run(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -462,10 +584,11 @@ def another_run(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def test_every_module_that_writes_a_set_is_read_here() -> None:
-    writers = set(modules_writing_sets())
-    layers = {layer.__module__ for layer in WRITING_LAYERS.values()}
+    writers = set(modules_writing_meta())
+    assert set(modules_writing_sets()) - writers == set()
     assert set(SET_KINDS.values()) - writers == set()
     assert set(READ_ELSEWHERE) - writers == set()
+    layers = set().union(*(layers_of(module) for module in SET_KINDS.values()))
     assert layers - set(OTHER_WRITERS) == set()
 
 
@@ -484,25 +607,130 @@ def test_the_reading_finds_every_key_a_native_writer_is_listed_with(writer: str)
     assert listed - found == set()
 
 
+def test_the_reading_follows_a_meta_through_the_functions_it_is_handed_to() -> None:
+    # An anchor for the reading: an apply's own keys reach its set through the shared
+    # applied_rows, the writing layers add theirs, and the guarantee's through delivered_rows.
+    mixture, guarantee = SET_KINDS["stratum mixture"], SET_KINDS["coverage guarantee"]
+    assert layers_of(mixture) == {
+        "protea.core.operations._calibration_apply",
+        "protea.core.operations._calibration_records",
+    }
+    assert {"table_sha256", "written_counts", "evaluation_set_id", "code_revision"} <= (
+        keys_of_sets_written_by(mixture)
+    )
+    assert "written_counts" in keys_of_sets_written_by(guarantee)
+
+
+MIXTURE_META = (
+    "    meta = {\n        **records.input_record(mixed.rows),",
+    "    applied = applied_rows(mixed.restored, description, meta)",
+)
+
+
+def test_a_meta_is_read_whatever_name_it_is_handed_on_under() -> None:
+    module = SET_KINDS["stratum mixture"]
+    built, handed = MIXTURE_META
+    renamed = edited(
+        module,
+        (built, built.replace("meta = {", "set_meta = {")),
+        (handed, handed.replace("description, meta)", "description, set_meta)")),
+    )
+    assert renamed.keys_of_sets_written_by(module) == keys_of_sets_written_by(module)
+
+
+def test_a_meta_joined_with_or_is_read() -> None:
+    module = SET_KINDS["coverage guarantee"]
+    joined = edited(
+        module,
+        (
+            "    return records.AppliedRows(\n        proteins,\n",
+            "    built = {**meta}\n"
+            '    built |= {"written_counts": {**done.counts, "rows": len(proteins)}}\n'
+            "    return records.AppliedRows(\n        proteins,\n",
+        ),
+        (
+            '        meta={**meta, "written_counts": {**done.counts, "rows": len(proteins)}},\n',
+            "        meta=built,\n",
+        ),
+    )
+    assert joined.keys_of_sets_written_by(module) == keys_of_sets_written_by(module)
+
+
+#: Writers changed in a way the reading does not follow, by what each change does.
+UNFOLLOWED: dict[str, tuple[str, tuple[str, str]]] = {
+    "changed in place other than by update": (
+        SET_KINDS["calibrated maximum"],
+        (
+            '        meta["written_counts"] = counts\n',
+            '        meta.setdefault("written_counts", counts)\n',
+        ),
+    ),
+    "bound by a loop": (
+        SET_KINDS["stratum mixture"],
+        (MIXTURE_META[1], f"    for meta in (meta,):\n        pass\n{MIXTURE_META[1]}"),
+    ),
+    "another object's meta spread": (
+        SET_KINDS["stratum mixture"],
+        (
+            '        "table_sha256": mixed.table.sha256,\n',
+            '        "table_sha256": mixed.table.sha256,\n        **ctx.registered.weights.meta,\n',
+        ),
+    ),
+    "the shared builder handed on as a value": (
+        SET_KINDS["stratum mixture"],
+        (MIXTURE_META[1], f"    build = applied_rows\n{MIXTURE_META[1]}"),
+    ),
+}
+
+
+@pytest.mark.parametrize("change", sorted(UNFOLLOWED))
+def test_a_meta_the_reading_does_not_follow_is_refused_with_its_file_and_line(change: str) -> None:
+    module, replaced = UNFOLLOWED[change]
+    path = module.replace(".", "/")
+    with pytest.raises(UnreadWrite, match=rf"^{path}\.py:\d+: "):
+        edited(module, replaced).keys_of_sets_written_by(module)
+
+
 @pytest.mark.parametrize("kind", params(SET_KINDS, {"trees over the sources": TREES_UNSEALED}))
 def test_a_set_of_each_kind_passes_the_method_seal_whole(kind: str) -> None:
-    row = whole_row(keys_of_sets_written_by(SET_KINDS[kind]))
+    keys = keys_of_sets_written_by(SET_KINDS[kind])
+    refuse_unclassified(SET_KINDS[kind], keys)
+    row = whole_row(keys)
     method_identity(row, name=kind)
     again = another_run(row)
     assert assert_one_axis([], row, again) == ()
     assert identity_digest(row) == identity_digest(again)
 
 
-@pytest.mark.parametrize(
-    "module",
-    params(
-        OTHER_WRITERS,
-        {"protea.core.operations.predict_go_terms_from_interpro": INTERPRO_UNSEALED},
-    ),
-)
+@pytest.mark.parametrize("named_by", ["population", "query set"])
+def test_a_set_names_the_proteins_it_was_asked_about_by_its_query_set_or_its_population(
+    named_by: str,
+) -> None:
+    keys = keys_of_sets_written_by(SET_KINDS["regime calibration"])
+    if named_by == "query set":
+        row = whole_row(keys - {"query_population"}, query_set_id="<targets>")
+    else:
+        row = whole_row(keys)
+    method_identity(row, name=f"a set named by its {named_by}")
+
+
+def test_the_seal_refuses_a_set_that_names_no_proteins() -> None:
+    keys = keys_of_sets_written_by(SET_KINDS["regime calibration"]) - {"query_population"}
+    with pytest.raises(CrossedMethodAxes, match=r"does not record \['query_set_id'\]"):
+        method_identity(whole_row(keys), name="a set of no proteins")
+
+
+@pytest.mark.parametrize("module", params(OTHER_WRITERS, {INTERPRO: INTERPRO_UNCLASSIFIED}))
 def test_every_key_any_other_writer_writes_is_classified(module: str) -> None:
-    classified = set(METHOD_IDENTITY_FIELDS) | set(EXECUTION_ONLY_FIELDS)
-    assert keys_of_sets_written_by(module) - classified == set()
+    refuse_unclassified(module, keys_of_sets_written_by(module))
+
+
+@INTERPRO_UNRECORDED
+def test_an_interpro_set_records_the_code_and_the_libraries_that_wrote_it() -> None:
+    # Its classified keys only, and its query set named, so the one refusal left is what the
+    # set does not record.
+    keys = keys_of_sets_written_by(INTERPRO) & CLASSIFIED_META
+    method_identity(whole_row(keys, query_set_id="<targets>"), name="an InterPro set")
 
 
 # ---------------------------------------------------------------------------
@@ -547,27 +775,36 @@ FITTED_CHOICES: list[str] = [
     choice for choice, rung in CHOICE_RUNGS.items() if rung in rung_kinds()
 ]
 
+
+def candidate_kind(choice: str) -> str:
+    """The kind of a choice's candidates: the fits of the rung the choice is on, but for the
+    calibration identity, picked once on rung 8's calibrated maxima (``identity_image``)."""
+    return rung_kinds()["calibrated_maximum" if choice == IDENTITY_CHOICE else CHOICE_RUNGS[choice]]
+
+
 TREES_NOT_A_MEMBER = gap(
     "trees-as-a-mixture-member",
     "fit_stratum_mixture reads each member's fit through LOWER_KINDS (regime calibrations, "
     "calibrated maxima and the own-annotation ranker), which do not take the trees' weights",
-    NO_DRAFT,
+    "fixed by draft #1450, stacked on #1447, which reads a member through MEMBER_KINDS",
     CalibrationRefused,
 )
+
+_GUARANTEE_FIX = "fixed by draft #1451, stacked on #1447, which adds both kinds to FINAL_KINDS"
 
 GUARANTEE_GAPS: dict[str, pytest.MarkDecorator] = {
     "reranker_over_sources": gap(
         "guarantee-over-the-trees",
         "apply_coverage_guarantee reads the fit whose thresholds it completes a set at through "
         "FINAL_KINDS, the calibrated maximum only, which does not take the trees' weights",
-        NO_DRAFT,
+        _GUARANTEE_FIX,
         CalibrationRefused,
     ),
     "stratum_mixture": gap(
         "guarantee-over-the-mixture",
         "apply_coverage_guarantee reads the fit whose thresholds it completes a set at through "
         "FINAL_KINDS, the calibrated maximum only, which does not take the mixture's weights",
-        NO_DRAFT,
+        _GUARANTEE_FIX,
         CalibrationRefused,
     ),
 }
@@ -578,7 +815,7 @@ def test_the_compositions_are_read_from_the_ladders_fitted_rungs() -> None:
     assert rung_kinds()["stratum_mixture"] == "stratum_mixture_weights"
     assert "reranker_over_sources" in MIXTURE_MEMBER_RUNGS
     assert GUARANTEED_RUNGS == ["calibrated_maximum", "reranker_over_sources", "stratum_mixture"]
-    assert "reranker_objective" in FITTED_CHOICES
+    assert {"reranker_objective", IDENTITY_CHOICE} <= set(FITTED_CHOICES)
 
 
 @pytest.mark.parametrize(
@@ -592,27 +829,44 @@ def test_the_mixture_takes_a_member_from_every_earlier_rung_that_declares_thresh
         label=rung, out_of_fold_weights_id=str(weights.id), label_in_weights=rung
     )
     payload = SimpleNamespace(members=[member], fitting_windows=[])
-    session = OneRow(weights)
     with pytest.raises(BytesReached):
-        member_levels(session, StoreOfNothing(), payload, None)  # type: ignore[arg-type]
+        member_levels(Rows(weights), Store(), payload, None)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("rung", params(GUARANTEED_RUNGS, GUARANTEE_GAPS))
 def test_the_guarantee_completes_a_set_of_every_rung_that_declares_its_cost(rung: str) -> None:
     weights = weights_of(rung_kinds()[rung])
     payload = SimpleNamespace(declared_threshold_id=str(weights.id))
-    opened = (None, None, StoreOfNothing())
+    opened = (None, None, Store())
     apply = ApplyCoverageGuaranteeOperation()._apply
     with pytest.raises(BytesReached):
-        apply(OneRow(weights), payload, opened, {})  # type: ignore[arg-type]
+        apply(Rows(weights), payload, opened, {})  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("choice", sorted(FITTED_CHOICES))
-def test_a_pick_reads_the_fits_of_the_rung_its_choice_is_on(choice: str) -> None:
-    weights = weights_of(rung_kinds()[CHOICE_RUNGS[choice]])
+def test_a_pick_reads_the_image_of_every_candidate_of_a_choice(choice: str) -> None:
+    weights = weights_of(candidate_kind(choice))
     candidate = SimpleNamespace(label=choice, weights_id=str(weights.id), label_in_weights=None)
     with pytest.raises(BytesReached):
-        candidate_image(OneRow(weights), StoreOfNothing(), candidate)  # type: ignore[arg-type]
+        candidate_image(Rows(weights), Store(), candidate)  # type: ignore[arg-type]
+
+
+def test_the_identity_choice_reads_rung_eights_maxima_and_their_calibrations() -> None:
+    # The pick reads a calibration-identity candidate twice: its image (above), and the
+    # identity its maximum's sub-sources were calibrated under, which identity_image reads
+    # from the maximum's document and each sub-source's regime calibration.
+    lower, lower_blob = stored_fit(
+        rung_kinds()[CHOICE_RUNGS[IDENTITY_CHOICE]], {"recipe": {"identity": "sequence"}}
+    )
+    sub_sources = {"source": {"out_of_fold_weights_id": str(lower.id)}}
+    maximum, maximum_blob = stored_fit(
+        candidate_kind(IDENTITY_CHOICE), {"recipe": {"sub_sources": sub_sources}}
+    )
+    candidate = SimpleNamespace(label="one", weights_id=str(maximum.id), label_in_weights=None)
+    held = Store((lower, lower_blob), (maximum, maximum_blob))
+    image = identity_image(Rows(lower, maximum), held, candidate)  # type: ignore[arg-type]
+    assert image["identity"] == "sequence"
+    assert image["sub_sources"]["source"]["weights_id"] == str(lower.id)
 
 
 # ---------------------------------------------------------------------------
