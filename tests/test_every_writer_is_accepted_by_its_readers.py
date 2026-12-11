@@ -330,7 +330,8 @@ BUNDLE_DATED_BY_ITS_WINDOW = gap(
     "one image-run arm at two windows pins two bundles, which the window fields compare since "
     "they do not list the role as dated by the cut; latent, since no reader pools an "
     "image-run arm's sets across windows yet",
-    "fixed by draft #1453, which lists the bundle role as dated by the cut",
+    "no draft fixes it yet: #1453 lists the role, on hold, since ingested image-run sets also "
+    "carry producer and predictions_sha256, and some codes state settings only in their bundle",
     AssertionError,
 )
 
