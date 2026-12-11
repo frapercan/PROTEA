@@ -48,12 +48,13 @@ def test_the_image_copies_exactly_the_entry_points_closure() -> None:
 #: What the closure may need outside the standard library: torch, which the shared
 #: environment helper asks about the card when it is installed and the supervised heads
 #: score with; pyarrow, which reads the bundles' parquet files; numpy and scipy, which the
-#: count map's reading and a regime calibration's maps compute with; and LightGBM, which the
-#: own-annotation ranker's predict path reads its booster with. The Dockerfile installs each
-#: (numpy through protea-method, and protea-backends, which a head's predict path embeds a
-#: visitor's sequence with, through its t5 extra).
+#: count map's reading and a regime calibration's maps compute with; LightGBM, which the
+#: own-annotation ranker's predict path reads its booster with; and protea-method, whose
+#: neighbour search and transfer the own segment encoder's predict path runs. The Dockerfile
+#: installs each (numpy through protea-method, and protea-backends, which a head's predict
+#: path embeds a visitor's sequence with, through its t5 extra).
 INSTALLED: frozenset[str] = frozenset(
-    {"__future__", "torch", "pyarrow", "numpy", "scipy", "lightgbm"}
+    {"__future__", "torch", "pyarrow", "numpy", "scipy", "lightgbm", "protea_method"}
 )
 
 

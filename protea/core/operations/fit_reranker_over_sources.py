@@ -18,12 +18,28 @@ run record the reranker registry imports: the families, the feature-schema sha c
 with protea-contracts' ``compute_feature_schema_sha``, the categorical codes and the
 feature importance, so the booster is imported (inactive) without protea-reranker-lab.
 
+A fit too large for the platform's node is made by a cluster stage on a copy of the export
+(``deploy/cluster/reranker_over_sources_fit.sh``, :mod:`protea.core.reranker_sources.train`)
+with this code, and read back instead of fitted: the payload names the fit's folder and its
+record's sha256. The fit is refused unless it is this export's, by this revision's search,
+LightGBM parameters and version, its models trained on the rows the folds give and its
+stored out-of-fold scores what its models give a sample of every outer fold's rows
+(:func:`~protea.core.reranker_sources.files.held_to_the_export`); everything after it, the
+cell maps, the restored pieces, the thresholds and the document, is computed here as for a
+fit made here, so the document is the one that fit registers, with ``cluster_fit`` naming the
+record, revision, environment and seconds of the run. A fit made here has no ``cluster_fit``,
+and the key is not part of a fit's identity (``content_digest``): where a fit was computed
+does not make it another fit.
+
 Fits the trees over the sources (rung 11a) on an export of a stack's candidates and
 registers ``reranker_over_sources`` weights with the out-of-fold artifact. A job on
 ``protea.training``, of the embedding-reranker family.
 
 Payload fields: ``name``, ``dataset`` (the export's prefix in the store, as its job
-result names it), ``objective`` (``binary`` or ``lambdarank``).
+result names it), ``objective`` (``binary`` or ``lambdarank``), and, together or not at
+all, ``trees_dir`` (a cluster stage's fit of this export and objective, its folder on the
+host the job runs on) and ``record_sha256`` (the sha256 of that fit's record, as the stage
+logs it).
 """
 
 from __future__ import annotations
@@ -40,7 +56,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from protea_contracts import compute_feature_schema_sha
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 
 from protea.core._artifact_identity import fetch_and_verify, fetch_verified_to_file
 from protea.core.calibration.nested import NestedFit
@@ -57,16 +73,21 @@ from protea.core.operations._calibration_frame import (
     information_accretion_sets,
 )
 from protea.core.operations._method_node import scratch_root
-from protea.core.operations.export_reranker_dataset_from_sources import KEY_COLUMNS, MANIFEST
+from protea.core.operations.export_reranker_dataset_from_sources import MANIFEST
 from protea.core.operations.fit_regime_calibration import artifact_of, declared_thresholds
 from protea.core.reranker_sources.cells import CellMaps, cell_maps_out_of_fold
 from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS, SOURCE_FEATURE_FAMILIES
-from protea.core.reranker_sources.encoding import CATEGORY_VALUES, category_record
+from protea.core.reranker_sources.encoding import category_record
+from protea.core.reranker_sources.files import (
+    FilesRefused,
+    held_to_the_export,
+    read_fitted,
+    tree_rows,
+)
 from protea.core.reranker_sources.trainer import (
     GRID,
     OBJECTIVES,
     SEARCH,
-    ParquetFeatureSequence,
     TreeFit,
     TreeRows,
     fit_steps,
@@ -84,6 +105,11 @@ class FitRerankerOverSourcesPayload(ProteaPayload, frozen=True):
     name: str
     dataset: str
     objective: Literal["binary", "lambdarank"]
+    #: A cluster stage's fit of this export and objective (``deploy/cluster/
+    #: reranker_over_sources_fit.sh``): its folder on the host the job runs on, and the
+    #: sha256 of its record. Read and held to the export instead of fitted; both or neither.
+    trees_dir: str | None = None
+    record_sha256: str | None = None
 
     @field_validator("dataset")
     @classmethod
@@ -94,6 +120,26 @@ class FitRerankerOverSourcesPayload(ProteaPayload, frozen=True):
                 "dataset is an export's prefix, reranker-over-sources/<release>/<manifest sha256>"
             )
         return "/".join(parts)
+
+    @field_validator("record_sha256", mode="before")
+    @classmethod
+    def _digest(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip().lower()
+        if len(text) != 64 or any(c not in "0123456789abcdef" for c in text):
+            raise ValueError("record_sha256 is 64 hexadecimal characters")
+        return text
+
+    @model_validator(mode="after")
+    def _both_or_neither(self) -> FitRerankerOverSourcesPayload:
+        """A cluster fit is named by its folder and its record's sha256 together."""
+        if (self.trees_dir is None) != (self.record_sha256 is None):
+            raise ValueError(
+                "trees_dir and record_sha256 come together: a cluster fit's folder and the "
+                "sha256 of its record"
+            )
+        return self
 
 
 def read_manifest(store: Any, dataset: str) -> dict[str, Any]:
@@ -137,21 +183,6 @@ def export_files(store: Any, dataset: str, manifest: dict[str, Any], root: Path)
         )
         for name in names
     ]
-
-
-def tree_rows(paths: list[Path]) -> tuple[TreeRows, pa.Table]:
-    """The trees' rows from the export's files, and their keys."""
-    keys = pa.concat_tables([pq.read_table(path, columns=list(KEY_COLUMNS)) for path in paths])
-    rows = TreeRows(
-        features=ParquetFeatureSequence(paths, SOURCE_FEATURE_COLUMNS),
-        labels=keys["label"].to_numpy().astype(np.float64),
-        folds=keys["fold"].to_numpy().astype(np.int64),
-        groups=keys["group"].to_numpy(),
-        fitting=np.asarray(keys["fitting"].to_numpy(zero_copy_only=False), dtype=bool),
-        feature_names=tuple(SOURCE_FEATURE_COLUMNS),
-        categorical=tuple(CATEGORY_VALUES),
-    )
-    return rows, keys
 
 
 def coverage(paths: list[Path]) -> dict[str, dict[str, float]]:
@@ -340,6 +371,63 @@ class FittedTrees:
     block: dict[str, Any]
     coverage: dict[str, dict[str, float]]
     rows: int
+    #: What the document records of a cluster stage's run, when the trees were read from
+    #: one (:func:`cluster_trees`); None when they were fitted here.
+    cluster: dict[str, Any] | None = None
+
+
+def cluster_trees(
+    p: FitRerankerOverSourcesPayload,
+    folder: str,
+    sha256: str,
+    rows: TreeRows,
+    folds: dict[str, Any],
+    emit: EmitFn,
+) -> tuple[TreeFit, dict[str, Any]]:
+    """A cluster stage's fit of this export, read from its folder and held to the export
+    (:func:`~protea.core.reranker_sources.files.held_to_the_export`): its manifest's sha256,
+    the export's fold assignment ``folds`` and the payload's objective; what the document
+    records of its run: the record's sha256, the revision, environment and seconds it
+    names, and the rows whose scores were reproduced."""
+    export = {
+        "manifest_sha256": p.dataset.rsplit("/", 1)[1],
+        "fold_assignment": folds,
+        "objective": p.objective,
+    }
+    try:
+        fitted, record = read_fitted(Path(folder), sha256)
+        checked = held_to_the_export(fitted, record, rows, export)
+    except FilesRefused as refused:
+        raise CalibrationRefused(f"the cluster fit in {folder}: {refused}") from refused
+    run = {
+        "record_sha256": sha256,
+        **{key: record[key] for key in ("revision", "environment", "seconds")},
+        **checked,
+    }
+    emit("fit_reranker_over_sources.cluster_fit", None, run, "info")
+    return fitted, run
+
+
+def trees_of(
+    p: FitRerankerOverSourcesPayload, rows: TreeRows, folds: dict[str, Any], emit: EmitFn
+) -> tuple[TreeFit, dict[str, Any] | None]:
+    """The trees on the export's fold assignment ``folds``: a cluster stage's fit when the
+    payload names one (:func:`cluster_trees`), else fitted here, each grid point's curves
+    and each outer fold's model an event with the job's progress."""
+    if p.trees_dir is not None and p.record_sha256 is not None:
+        return cluster_trees(p, p.trees_dir, p.record_sha256, rows, folds, emit)
+    count = int(folds["count"])
+    steps = job_steps(count)
+
+    def progress(name: str, fields: dict[str, Any]) -> None:
+        emit(
+            f"fit_reranker_over_sources.{name}",
+            None,
+            {**fields, "_progress_current": fields["step"], "_progress_total": steps},
+            "info",
+        )
+
+    return fit_trees(rows, p.objective, count, progress=progress), None
 
 
 def fitted_trees(
@@ -356,16 +444,7 @@ def fitted_trees(
     paths = export_files(store, p.dataset, manifest, root)
     rows, keys = tree_rows(paths)
     steps = job_steps(count)
-
-    def progress(name: str, fields: dict[str, Any]) -> None:
-        emit(
-            f"fit_reranker_over_sources.{name}",
-            None,
-            {**fields, "_progress_current": fields["step"], "_progress_total": steps},
-            "info",
-        )
-
-    fitted = fit_trees(rows, p.objective, count, progress=progress)
+    fitted, cluster = trees_of(p, rows, manifest["fold_assignment"], emit)
     emit(
         "fit_reranker_over_sources.fitted",
         None,
@@ -386,7 +465,7 @@ def fitted_trees(
     codes = FitCodes()
     pieces = window_pieces(fits, keys, mapped, codes, root / "out_of_fold")
     block = declared_thresholds(pieces, codes, root / "grids")
-    return FittedTrees(fitted, maps, codes, pieces, block, coverage(paths), rows.size)
+    return FittedTrees(fitted, maps, codes, pieces, block, coverage(paths), rows.size, cluster)
 
 
 def fit_document(
@@ -409,6 +488,11 @@ def fit_document(
             f"sub-source(s), fitted on {len(manifest['fitting_windows'])} fitting window(s) "
             f"under fold assignment {instance.folds.digest[:12]}, its leaves, minimum leaf and "
             "rounds nested in the folds; mapped per cell, a threshold per cell."
+            + (
+                " Fitted by a cluster stage and read back, held to the export."
+                if trees.cluster is not None
+                else ""
+            )
         ),
         "recipe": {
             "learner": "lightgbm",
@@ -429,6 +513,7 @@ def fit_document(
         "dataset": {"prefix": p.dataset, "manifest_sha256": p.dataset.rsplit("/", 1)[1]},
         "read_weights": manifest["read_weights"],
         "nested": fitted.record(),
+        **({} if trees.cluster is None else {"cluster_fit": trees.cluster}),
         "cell_maps": trees.maps.full_model.document(),
         "column_coverage": trees.coverage,
         "boosters": booster_entries(store, fitted),
@@ -450,8 +535,10 @@ __all__ = [
     "FittedTrees",
     "fit_document",
     "fitted_trees",
+    "cluster_trees",
     "coverage",
     "job_steps",
+    "trees_of",
     "export_files",
     "full_maps",
     "read_manifest",
