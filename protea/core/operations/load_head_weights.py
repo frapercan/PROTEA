@@ -14,21 +14,27 @@ unless:
   store keeps, the head's document names its digest, and every member the head holds sits
   in the fold that assignment gives it, so a fold model never read a member of its fold;
 - the models are the head the record describes: its kind, its fold count, the
-  vocabulary's digest (the one the training set's manifest records for its vocabulary,
-  every live term of the cut's ontology but the roots), the training set's sha256, the
-  configuration and the members;
+  vocabulary's digest (the one the training set's manifest records for its vocabulary:
+  every live term of the cut's ontology but the roots, or, for a head grouped by evidence,
+  each group's block of terms, the digest reading each column's group), the training set's
+  sha256, the configuration and the members;
 - the apply (:func:`protea.core.heads.apply.reproduce_check`) reproduces the cluster's
   own scores of the check's members within
   :data:`~protea.core.heads.definitions.PARITY_TOLERANCE`, both by their fold models and by
   the full model, from the vectors the platform holds for those members' sequences (the
   bank the training set names, loaded here): the cluster's forward, the platform's and
-  the vectors agree.
+  the vectors agree. For a head grouped by evidence the check covers every column of every
+  block.
 
 Then it puts ``models.npz`` in the store as ``model_weights`` of kind ``supervised_head``
-(its key content-addressed, named ``<method code>-<cut>``, fitted on the cut's annotation
-set) and ``head.json`` and ``check-scores.npz`` beside it, under
-``supervised-head/<cut>/<head.json sha256>/``. The same record again is a no-op, and
-weights already registered at its key from another record are refused.
+(its key content-addressed, named by the head's kind at its cut, ``<kind code>-<cut>``
+such as ``multilayer-perceptron-211``, whatever its label rule and training population,
+which its method code names; fitted on the cut's annotation set) and ``head.json`` and
+``check-scores.npz`` beside it, under ``supervised-head/<cut>/<head.json sha256>/``. The
+same record again is a no-op, and weights already registered at its key from another
+record are refused. The check holds the six models in single precision and in double
+precision at once: about 3.3 GB for the experimental 10b at cut 211 and 8.7 GB for a head
+by evidence group there, counts from the shapes.
 
 Registers a supervised head (rung 10) fitted on the cluster from a training set of the
 platform, after verifying its record and its folds and reproducing the cluster's own

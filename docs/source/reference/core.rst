@@ -806,11 +806,16 @@ The supervised heads
 --------------------
 
 ``protea.core.heads`` holds rung 10 (:doc:`/architecture/supervised-heads`): the two heads,
-their grids and constants (``definitions``), the labels of a cut's members by the rule
-``own_graph_cut_state`` (``labels``), the files of a training set and of a fitted head
-(``files``), the networks (``networks``), the nested fit (``fit``), the cluster stage
-(``train``, ``python -m protea.core.heads.train``) and the apply the platform, the load's
-check and the method runtime image call (``apply``).
+their grids and constants, the training populations' names and the method codes
+(``definitions``), the labels of a cut's members by the experimental rule
+``own_graph_cut_state`` (``labels``) and by the rule by evidence group
+``own_graph_cut_state_by_evidence_group`` (``evidence_labels``), the files of a training
+set, ungrouped or grouped by evidence, and of a fitted head (``files``), a training set on
+the device with its positives as compressed rows (``head_data``), the networks
+(``networks``), the nested fit (``fit``), the cluster stage (``train``,
+``python -m protea.core.heads.train``) and the apply the platform, the load's check and
+the method runtime image call, with one evidence group's block of a grouped head
+(``apply``).
 
 .. automodule:: protea.core.heads
    :members:
@@ -823,7 +828,15 @@ check and the method runtime image call (``apply``).
    :members:
    :show-inheritance:
 
+.. automodule:: protea.core.heads.evidence_labels
+   :members:
+   :show-inheritance:
+
 .. automodule:: protea.core.heads.files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.heads.head_data
    :members:
    :show-inheritance:
 
