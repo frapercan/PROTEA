@@ -14,13 +14,14 @@ on the processor, and checks, each to a gap of exactly 0.0 unless ``--tolerance`
   gain sizes, the empirical hide table, the deepening gaps and their table, the gain pool, the
   relabel probe and the compensated shares, and the size rate fitted on the grid with the
   simulations of both samplers;
-- **examples**: every field of the training batches of several steps, of the fixed validation
-  set and of the application batches (the laboratory's sampler with its store replaced by the
-  synthetic cut's tables);
+- **examples**: every field but the neighbours' of the training batches of several steps, of
+  the fixed validation set and of the application batches (the laboratory's sampler, without
+  its neighbours front, with its store replaced by the synthetic cut's tables);
 - **model**: every parameter at initialisation (positionally, the names recorded), the
   sequence code, the per-aspect prediction and the slots, every loss and statistic with the
-  same draws, and every gradient, with every front the port builds (the neighbours included)
-  and the centroid and slot regulariser arms on;
+  same draws, and every gradient, with every front the port builds and the centroid and slot
+  regulariser arms on; the neighbours front reads the platform's neighbour fields on both
+  sides;
 - **training**: a staged fit of a few steps per stage under the laboratory's settings (its
   stage criteria and its next stage from the last weights, passed explicitly), its validation
   figures and its final weights;
@@ -31,9 +32,10 @@ on the processor, and checks, each to a gap of exactly 0.0 unless ``--tolerance`
   scores and the rows at the grid floor.
 
 What the port changes by design is not compared, and the record lists it (``not_compared``):
-the neighbours' walk (the platform's lists replace it), the instant front and the transitions'
-examples (not ported), the store's state operator (the platform's t0 rules give the states)
-and the top-N cut (the apply keeps every term at or above the grid floor).
+the neighbours' walk and the laboratory's near-identical rule (the platform's lists replace
+them), the instant front and the transitions' examples (not ported), the store's state
+operator (the platform's t0 rules give the states) and the top-N cut (the apply keeps every
+term at or above the grid floor).
 
 The record goes to ``--out`` as JSON; the exit status is 0 when every gap is within the
 tolerance, 1 otherwise. Not a test: the laboratory's package is not in this repository. Export
@@ -140,8 +142,12 @@ HOMOLOGY_PIECES = (
 #: What the port changes by design and the check does not compare.
 NOT_COMPARED = {
     "neighbour walk": "the platform's ranked lists from the export replace the laboratory's walk "
-    "over its banks, its versions table and the shared-reference rule; the trunk's neighbour "
-    "tokens are compared",
+    "over its banks, its versions table and the shared-reference rule. The laboratory's sampler "
+    "runs here without its neighbours front, so the example builder's neighbour fields (the "
+    "summaries, vectors, similarities, ranks, near-identical flags and presence) are the "
+    "platform's own and are not compared; the trunk's tokens, losses and gradients over them are",
+    "near-identical rule": "the laboratory counted a neighbour at cosine >= tau as a twin beside "
+    "an equal sequence (sampler rule 4); the platform's twin is an equal sequence md5 only",
     "top-N cut": "the laboratory's ranking kept the top 100 terms per protein and aspect; the "
     "apply keeps every term at or above the grid floor, and the check passes n = every candidate",
     "instant front, transitions": "not ported: the holes arm reads neither",

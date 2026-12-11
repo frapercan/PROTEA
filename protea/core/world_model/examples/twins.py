@@ -7,8 +7,10 @@ token carries:
 
 - ``hidden_terms_removed`` (recommended): the twin's state without the terms the example
   hides;
-- ``excluded``: no twin in a training example (the laboratory's strict policy at ``e2ea695``;
-  the next neighbours fill the slots);
+- ``excluded``: no twin in a training example, the next neighbours filling the slots. The
+  laboratory's sampler (its rule 4 at ``e2ea695``, policy ``refined``) kept twins out of its
+  training examples too, but its twin was also any neighbour at cosine >= tau, the
+  near-identical rule, which the port leaves out: a twin here is an equal sequence md5;
 - ``kept``: the twin's whole state.
 
 At application every twin keeps its whole state, flagged. :func:`twin_record` gives what the
