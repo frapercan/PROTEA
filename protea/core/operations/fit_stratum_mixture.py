@@ -1,12 +1,15 @@
 """Fit the stratum mixture on the fitting windows: weights per stratum over calibrated members.
 
 The members are read through their out-of-fold artifacts: each member names the fit
-whose artifact holds its calibrated, restored probabilities on the fitting windows
+whose artifact holds its out-of-fold scores on the fitting windows
 (``out_of_fold_weights_id``) and its label there (``label_in_weights``), fitted on the
 same windows under the same fold assignment: a regime calibration, the calibrated
-maximum, the own-annotation ranker or the trees over the sources (:data:`MEMBER_KINDS`);
-a member without a calibration of its own is given a regime calibration with the cell
-as its only key before the fit, so every member is read as a probability. On every
+maximum, the own-annotation ranker or the trees over the sources (:data:`MEMBER_KINDS`).
+A calibration's, the maximum's and the trees' artifacts hold probabilities restored
+under each window's ancestry; the ranker's holds its fold models' restored scores. The
+fit reads whatever scores an artifact holds: the recipe gives a member without a
+calibration of its own a regime calibration with the cell as its only key before the
+fit, so every member is read as a probability. On every
 fitting window's benchmark pairs the members' rows are put side by side (0 where a
 member wrote none), each row keyed by its stratum at t0
 (:mod:`protea.core.stratum_mixture.table`): its t0 category and aspect, then the
@@ -145,7 +148,7 @@ def member_levels(
 
 
 def member_method(session: Session, registered: records.Registered) -> str | None:
-    """The first method that applies a member's calibration: it pins the weights in its role."""
+    """The first method that applies a member's fit: it pins the weights in its kind's role."""
     role = records.method_name_of_kind(str(registered.weights.kind))
     found = session.execute(
         select(Method.id)

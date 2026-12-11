@@ -14,8 +14,9 @@ trees'. Here:
   the trees fitted there are mixed with a sub-source of the calibration their export
   read. The fit pins the trees' weights as an input and names their method and the fold
   assignment in the table's header; the apply reads the trees' set on the selection
-  window as a member and refuses a set not applied from the trees' weights in its place;
-  and a fit under another fold assignment refuses the trees.
+  window as a member, records it by its sealed identity (the information-accretion table
+  the trees weighted their columns by among it) and refuses a set not applied from the
+  trees' weights in its place; and a fit under another fold assignment refuses the trees.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.calibration.artifacts import artifact_bytes, out_of_fold_table
 from protea.core.calibration.folds import FoldAssignment, FoldsDiffer
-from protea.core.method_seal import method_identity
+from protea.core.method_seal import identity_digest, method_identity
 from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import apply_reranker_over_sources as apply_trees
@@ -302,9 +303,18 @@ def test_the_trees_are_mixed_with_a_sub_source_and_their_set_is_read_as_a_member
     row = prediction_set_row(pg, mixed["prediction_set_id"])
     assert row is not None and str(row["method_id"]) == mixture["method_id"]
     assert row["meta"]["input_sets"] == dict(sorted(sets.items()))
-    assert sorted(row["meta"]["input_identities"]) == ["homology-truth", "trees"]
-    # The seal classifies every key the mixture's set carries, the trees' identity among them.
-    method_identity(row)
+    # The mixture's set records the trees' set by its sealed identity, which names the
+    # information-accretion table the trees weighted their columns by; the seal reads it.
+    homology_row = prediction_set_row(pg, sets["homology-truth"])
+    trees_row = prediction_set_row(pg, sets["trees"])
+    assert homology_row is not None and trees_row is not None
+    weighted_by = method_identity(trees_row)["information_accretion_set"]
+    assert str(weighted_by["id"]) == str(world.accretion[selection])
+    assert row["meta"]["input_identities"] == {
+        "homology-truth": identity_digest(homology_row),
+        "trees": identity_digest(trees_row),
+    }
+    assert method_identity(row)["input_identities"] == row["meta"]["input_identities"]
     payloads = [
         found[0]
         for found in pg.execute(

@@ -967,10 +967,11 @@ maps; it records each column's share of rows with a value, which the fit records
 fitting window.
 
 **The stratum mixture (routing by stratum).** ``fit_stratum_mixture`` mixes its members'
-calibrated probabilities (their out-of-fold artifacts, 0 where a member wrote no row; a
-member is a regime calibration, the calibrated maximum, the own-annotation ranker or the
-trees over the sources, fitted on the mixture's fitting windows under its folds) by
-weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then
+out-of-fold scores (their out-of-fold artifacts, 0 where a member wrote no row; a member
+is a regime calibration, the calibrated maximum, the own-annotation ranker or the trees
+over the sources, fitted on the mixture's fitting windows under its folds; all but the
+ranker hold probabilities, and the recipe gives a member without a calibration of its own
+a regime calibration before the fit) by weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then
 the identity band of the closest truth member, then the length band, both read from the
 window's placement (:mod:`protea.core.stratum_mixture`). The weights minimise the
 information-accretion weighted cross-entropy of the mixed score, each stratum's pulled
