@@ -1,8 +1,9 @@
 """Apply the stratum mixture to a window: one explained set from the members' calibrated sets.
 
 The inputs are the members' calibrated sets on the window, by the fit's labels: each
-one applied from the calibration the fit read its out-of-fold artifact from (its method
-pins those weights) under the label the fit read. The window is read through its
+one applied from the fit (a calibration, or the trees over the sources) the mixture
+read its out-of-fold artifact from, its method pinning those weights as the weights it
+applied, under the label the fit read. The window is read through its
 declared target set, its t0 side and its placement only. Every (target, term) a member
 proposes is mixed by the weights of its stratum (the deepest node of the table on the
 protein's path in the term's aspect), restored under the window's ancestry and written
