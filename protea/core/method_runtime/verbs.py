@@ -3,12 +3,14 @@
 ``python -m protea.core.method_runtime <verb>``, the image's entry point (ADR-D70):
 
 ``describe [--method CODE] [--bundle DIR]``
-    Without a method, the codes this revision's runtime declares. With one, the
-    method's document: the contract version, the revision seal, the method (code,
-    family, runtime, whether it explains), the files its bundle holds and what each
-    is, the device it runs on, its determinism class and the prediction file's
-    columns. With a bundle, the bundle is verified first and its root sha256, its
-    instance and its files are added. Reads nothing but the image and the bundle.
+    Without a method, the codes this revision's runtime declares one by one (a fit of
+    the own-annotation ranker is declared by the form of its code, which ``--method``
+    answers for). With one, the method's document: the contract version, the revision
+    seal, the method (code, family, runtime, whether it explains), the files its bundle
+    holds and what each is, the device it runs on, its determinism class and the
+    prediction file's columns. With a bundle, the bundle is verified first and its root
+    sha256, its instance and its files are added. Reads nothing but the image and the
+    bundle.
 
 ``build --method CODE --inputs DIR/manifest.json --out DIR``
     Packages the inputs the manifest lists into a bundle and prints its record
