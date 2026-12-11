@@ -379,13 +379,15 @@ def _homology_transfer(
     )
 
 
-def _count_map(native_code: str, named: str) -> MethodDeclaration:
+def _count_map(units: str, lexicon: str) -> MethodDeclaration:
     """Rung 12a through the image: the native run's map, read for the photo's members.
 
-    ``named`` keeps the units, the lexicon and the frame of the native code (the module
-    docstring); the declaration names the native code, whose exclusion and depth the
-    bundle's reading states.
+    The map of ``units`` under ``lexicon``, read by accession at the grid floor on a window of
+    the own-graph frame: the code keeps the units, the lexicon and the frame (the module
+    docstring), and the bundle's reading states the native code's exclusion and depth.
     """
+    named = f"count-map-{units}-{lexicon}-own-graph"
+    native_code = f"{named}-accession-grid"
     return MethodDeclaration(
         code=f"{named}-container",
         family="explainable-units",
@@ -691,15 +693,13 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             # Rung 10: the two supervised heads, each the native apply's code plus -container.
             _supervised_head("per_term_logistic"),
             _supervised_head("multilayer_perceptron"),
-            # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
-            # at the grid floor on windows of the own-graph frame.
-            _count_map(
-                "count-map-themes-lexico-93k-own-graph-accession-grid",
-                "count-map-themes-lexico-93k-own-graph",
-            ),
-            _count_map(
-                "count-map-families-permissive-lexico-93k-own-graph-accession-grid",
-                "count-map-families-permissive-lexico-93k-own-graph",
+            # Rung 12a: the themes and the permissive families of both lexicons the full run may
+            # read the count map with (ADR-D65, decision 5); the ladder's toy reads lexico-93k's
+            # (route step A7).
+            *(
+                _count_map(units, lexicon)
+                for lexicon in ("lexico-93k", "lexico-final")
+                for units in ("themes", "families-permissive")
             ),
             # Rung 12b: the segment encoder pretrained on the full UniRef50 sample (route step
             # A7, the ladder's stage S9b), every member donating through the recipe channels.
