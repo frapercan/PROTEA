@@ -54,7 +54,11 @@ from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows
-from protea.core.heads.evidence_labels import EVIDENCE_GROUPS, photo_labels_by_group
+from protea.core.heads.evidence_labels import (
+    EVIDENCE_GROUPS,
+    EVIDENCE_LABEL_RULE,
+    photo_labels_by_group,
+)
 from protea.core.heads.files import (
     HEAD_RECORD,
     MODELS_FILE,
@@ -159,7 +163,7 @@ def _members(pg: Session, world: HeadWorld) -> str:
     return str(result.result["query_set_id"])
 
 
-def _export_payload(world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+def _export_payload(world: HeadWorld, members: str | None, **changes: Any) -> dict[str, Any]:
     return {
         "cut_photo_id": str(world.photo.id),
         "members_query_set_id": members,
@@ -170,7 +174,7 @@ def _export_payload(world: HeadWorld, members: str, **changes: Any) -> dict[str,
     }
 
 
-def _export(pg: Session, world: HeadWorld, members: str, **changes: Any) -> dict[str, Any]:
+def _export(pg: Session, world: HeadWorld, members: str | None, **changes: Any) -> dict[str, Any]:
     payload = _export_payload(world, members, **changes)
     result = export.ExportHeadTrainingSetOperation().execute(pg, payload, emit=_quiet)
     pg.commit()
@@ -296,6 +300,70 @@ def test_the_labels_by_evidence_group_keep_every_annotation_of_the_cut(
 
 
 # The export ------------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_the_evidence_export_trains_on_every_annotated_member_one_block_per_group(
+    pg: Session, world: HeadWorld, tmp_path: Path
+) -> None:
+    experimental = _export(pg, world, _members(pg, world))
+    grouped = _export(pg, world, None, label_rule=EVIDENCE_LABEL_RULE)
+    assert grouped["label_rule"] == EVIDENCE_LABEL_RULE
+    manifest, by_evidence = read_training_set(_fetched(world, grouped, tmp_path / "grouped"))
+    _, truth_only = read_training_set(_fetched(world, experimental, tmp_path / "experimental"))
+    assert by_evidence.grouped and manifest["vocabulary"]["rule"] == d.GROUPED_VOCABULARY_RULE
+    # No declared set: every member with a sequence that a group labels, the experimental
+    # members among them, each in the fold the experimental export gives it.
+    drawn = manifest["members"]["drawn"]
+    assert manifest["members"]["query_set_id"] is None
+    assert drawn["candidates"] - drawn["labelled_in_no_group"] == by_evidence.members
+    # A member whose sequence has no stored vector is left out: no head reads it.
+    assert drawn["without_a_vector"] >= 1 and WITHOUT_A_VECTOR not in by_evidence.accessions
+    assert set(MEMBERS) <= set(by_evidence.accessions)
+    assert set(by_evidence.accessions) > set(MEMBERS)
+    fold_of = dict(zip(by_evidence.accessions, by_evidence.folds.tolist(), strict=True))
+    for accession, fold in zip(truth_only.accessions, truth_only.folds.tolist(), strict=True):
+        assert fold_of[accession] == fold
+    # The truth block holds the experimental labels of the experimental members.
+    held = {
+        (by_evidence.accessions[r], by_evidence.terms[c])
+        for r, c in zip(by_evidence.positive_rows, by_evidence.positive_columns, strict=True)
+        if by_evidence.groups[c] == "truth" and by_evidence.accessions[r] in MEMBERS
+    }
+    plain = {
+        (truth_only.accessions[r], truth_only.terms[c])
+        for r, c in zip(truth_only.positive_rows, truth_only.positive_columns, strict=True)
+    }
+    assert held == plain
+    assert ("T1", "GO:0000005") in {
+        (by_evidence.accessions[r], by_evidence.terms[c])
+        for r, c in zip(by_evidence.positive_rows, by_evidence.positive_columns, strict=True)
+        if by_evidence.groups[c] != "truth"
+    }
+
+
+@pytest.mark.integration
+def test_a_declared_set_under_the_evidence_rule_leaves_out_its_members_without_a_vector(
+    pg: Session, world: HeadWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = {a: md5(a) for a in ("T1", "T2", WITHOUT_A_VECTOR)}
+    monkeypatch.setattr(export, "members_of", lambda *_a, **_k: (None, dict(declared)))
+    payload = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()), label_rule=EVIDENCE_LABEL_RULE)
+    )
+    src = export.resolve(pg, payload)
+    assert sorted(src.members) == ["T1", "T2"] and src.without_a_vector == 1
+    # The experimental rule keeps its declared set as it is.
+    experimental = export.ExportHeadTrainingSetPayload.model_validate(
+        _export_payload(world, str(uuid.uuid4()))
+    )
+    assert export.resolve(pg, experimental).members == declared
+
+
+@pytest.mark.integration
+def test_only_the_evidence_rule_trains_without_a_declared_set(world: HeadWorld) -> None:
+    with pytest.raises(ValueError, match="declared members' set"):
+        export.ExportHeadTrainingSetPayload.model_validate(_export_payload(world, None))  # type: ignore[arg-type]
 
 
 @pytest.mark.integration

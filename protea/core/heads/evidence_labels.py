@@ -342,7 +342,11 @@ class GroupedLabelsTally:
 
 
 def photo_labels_by_group_in_parts(
-    session: Session, photo: CutPhoto, members: Iterable[str], part_size: int
+    session: Session,
+    photo: CutPhoto,
+    members: Iterable[str],
+    part_size: int,
+    ontology: EndOntology | None = None,
 ) -> Iterator[GroupedHeadLabels]:
     """The labels of ``members`` by evidence group at the photo's cut, ``part_size`` members
     at a time in ascending accession order, the ontology read once: every protein of a photo
@@ -351,7 +355,8 @@ def photo_labels_by_group_in_parts(
     if part_size < 1:
         raise LabelsRefused(f"a part of {part_size} members")
     chosen = sorted(set(members))
-    ontology = load_end_ontology(session, photo.ontology_snapshot_id)
+    if ontology is None:
+        ontology = load_end_ontology(session, photo.ontology_snapshot_id)
     for start in range(0, len(chosen), part_size):
         part = chosen[start : start + part_size]
         positives, negations, no_data = load_end_rows_by_group(
