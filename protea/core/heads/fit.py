@@ -112,7 +112,7 @@ def label_counts(data: HeadData, rows: np.ndarray) -> torch.Tensor:
     used = set(data.term_aspect.unique().tolist())
     missing = [
         aspect
-        for k, (aspect, n) in enumerate(zip(d.ASPECTS, per_aspect.tolist(), strict=True))
+        for k, (aspect, n) in enumerate(zip(data.mask_names, per_aspect.tolist(), strict=True))
         if n == 0 and k in used
     ]
     if missing:
@@ -615,8 +615,20 @@ def fit_perceptron_head(data: HeadData, count: int, bound: int = d.EPOCH_BOUND) 
     return HeadFit("multilayer_perceptron", models, record, nested)
 
 
+def refuse_grouped_logistic(kind: str, data: HeadData) -> None:
+    """Refuse 10a on labels grouped by evidence: the per-term logistic stays on the
+    experimental rule (the author's decision E3 of 2026-12-10), and only 10b reads every
+    group's block at once."""
+    if kind == "per_term_logistic" and tuple(data.mask_names) != d.ASPECTS:
+        raise HeadFitRefused(
+            "the per-term logistic is fitted on the experimental label rule only; a training "
+            "set grouped by evidence is the multilayer perceptron's"
+        )
+
+
 def fit_head(kind: str, data: HeadData, count: int, bound: int = d.EPOCH_BOUND) -> HeadFit:
     """The nested fit of the head ``kind``."""
+    refuse_grouped_logistic(kind, data)
     if kind == "per_term_logistic":
         return fit_logistic_head(data, count)
     if kind == "multilayer_perceptron":
@@ -670,6 +682,7 @@ def measure_head(
     _refuse_empty_folds(data, layout)
     if not 1 <= outer_folds <= count:
         raise HeadFitRefused(f"a sample measures 1 to {count} outer folds, not {outer_folds}")
+    refuse_grouped_logistic(kind, data)
     problem, grid, widen = _sampled(kind, data, layout, bound)
     folds: list[dict[str, Any]] = []
     for fold in range(outer_folds):
@@ -725,6 +738,7 @@ __all__ = [
     "fit_perceptron_head",
     "label_counts",
     "measure_head",
+    "refuse_grouped_logistic",
     "selection_loss",
     "terms_held_by",
     "train_perceptron",

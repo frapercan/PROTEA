@@ -205,7 +205,7 @@ def refuse_another_head(
         "cut_release": int(training["photo"]["cut_release"]),
     }
     differ = {k: (document.get(k), v) for k, v in expected.items() if document.get(k) != v}
-    if terms_digest(head.terms, head.aspects) != record["terms"]["sha256"]:
+    if terms_digest(head.terms, head.aspects, head.groups) != record["terms"]["sha256"]:
         differ["terms"] = ("the models' vocabulary", "the record's digest")
     vocabulary = training.get("vocabulary") or {}
     if vocabulary.get("sha256") != record["terms"]["sha256"]:

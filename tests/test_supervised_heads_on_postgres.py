@@ -54,6 +54,7 @@ from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
 from protea.core.heads.apply import Head, floor_rows
+from protea.core.heads.evidence_labels import EVIDENCE_GROUPS, photo_labels_by_group
 from protea.core.heads.files import (
     HEAD_RECORD,
     MODELS_FILE,
@@ -270,6 +271,28 @@ def test_the_labels_come_from_the_cut_only(pg: Session, world: HeadWorld) -> Non
     assert labels.record["members"] == len(MEMBERS)
     assert labels.record["labelled"]["F"] == len({a for a, g in pairs if g == d.ROOT_OF["F"]})
     assert labels.record["annotation_set_id"] == str(world.photo.annotation_set_id)
+
+
+@pytest.mark.integration
+def test_the_labels_by_evidence_group_keep_every_annotation_of_the_cut(
+    pg: Session, world: HeadWorld
+) -> None:
+    every = sorted({*MEMBERS, "T1"})
+    grouped = photo_labels_by_group(pg, world.photo, every)
+    experimental = photo_labels(pg, world.photo, MEMBERS)
+    truth = {(a, g) for a, g, group in grouped.triples if group == "truth" and a in MEMBERS}
+    # The experimental group is the experimental rule's labels, the NOT included.
+    assert truth == set(experimental.pairs)
+    # The electronic row at the cut is kept, in its own group, never in the truth's.
+    groups_of = {group for a, g, group in grouped.triples if (a, g) == ("T1", "GO:0000005")}
+    assert groups_of and "truth" not in groups_of
+    assert groups_of <= set(EVIDENCE_GROUPS)
+    # The closing corpus is never read, in any group.
+    assert not any((a, g) == (LATER_MEMBER, LATER_TERM) for a, g, _ in grouped.triples)
+    for accession, go_id, group in grouped.triples:
+        assert (accession, d.ROOT_OF[ASPECT_OF[go_id]], group) in set(grouped.triples)
+    assert grouped.record["members"] == len(every)
+    assert grouped.record["annotation_set_id"] == str(world.photo.annotation_set_id)
 
 
 # The export ------------------------------------------------------------------------------
