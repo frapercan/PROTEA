@@ -168,15 +168,21 @@ def weighted_vote(
     """GOLabeler's ``sum_k x_k S_k / sum_k x_k``, ``x_k`` the sub-source's weight on the row's aspect.
 
     An aspect without weights, or whose weights sum to 0 (no positive row where they
-    were fitted), votes 0.
+    were fitted), votes 0. The sub-sources are added in their column order, never by a
+    BLAS product, whose order of addition follows the machine's kernel: the vote is the
+    same wherever it runs.
     """
     out = np.zeros(matrix.scores.shape[0], dtype=np.float64)
     for aspect in np.unique(aspects):
         found = weights.get(str(aspect), {})
         x = np.array([found.get(label, 0.0) for label in matrix.labels], dtype=np.float64)
         if x.sum() > 0:
-            mine = aspects == aspect
-            out[mine] = matrix.scores[mine] @ (x / x.sum())
+            mine = np.flatnonzero(aspects == aspect)
+            share = x / x.sum()
+            vote = np.zeros(mine.size, dtype=np.float64)
+            for j in range(share.size):
+                vote += matrix.scores[mine, j] * share[j]
+            out[mine] = vote
     return out
 
 
@@ -434,6 +440,51 @@ def no_runner_up_shares(cells: np.ndarray, runner: np.ndarray) -> dict[str, floa
     return {str(cell): float((runner[cells == cell] < 0).mean()) for cell in np.unique(cells)}
 
 
+def combination_records(
+    fitted: CombinationFit, rows: CombinationRows, fitting: np.ndarray
+) -> dict[str, Any]:
+    """A fit's records: the full combination, the folds' alphas, each cell's shift, the winners.
+
+    Read from the scoring rows ``rows`` (their fitting rows marked by ``fitting``), so a fit
+    records them before its rows are dropped, wherever it runs.
+    """
+    full = fitted.full
+    raw = full.combine(rows)
+    recalibrated = full.recalibrate(rows, raw)
+    shift = {}
+    for cell in sorted({str(c) for c in rows.cells[fitting]}):
+        mine = fitting & (rows.cells == cell)
+        shift[cell] = {
+            "rows": int(mine.sum()),
+            "mean_before": float(raw[mine].mean()),
+            "mean_after": float(recalibrated[mine].mean()),
+        }
+    out: dict[str, Any] = {
+        "combination": full.document(),
+        "outer_folds": [
+            {
+                "fold": f.fold,
+                "alphas": f.model.alphas,
+                "training_rows": f.training_rows,
+                **(
+                    {"average_precisions": f.model.average_precisions}
+                    if full.rule == "weighted_vote_by_out_of_fold_average_precision"
+                    else {}
+                ),
+            }
+            for f in fitted.nested.fold_fits
+        ],
+        "shift_per_cell": shift,
+    }
+    if full.rule == "calibrated_maximum":
+        _, winner, runner = maximum_of(rows.matrix)
+        cells = rows.cells[fitting]
+        out["winner_shares"] = winner_shares(rows.matrix, cells, winner[fitting])
+        out["runner_up_shares"] = runner_up_shares(rows.matrix, cells, runner[fitting])
+        out["no_runner_up_shares"] = no_runner_up_shares(cells, runner[fitting])
+    return out
+
+
 __all__ = [
     "CASCADE_EVALUE",
     "CONVEX_ALPHA_GRID",
@@ -451,6 +502,7 @@ __all__ = [
     "average_precisions_per_aspect",
     "best_micro_f",
     "cascade",
+    "combination_records",
     "combined",
     "consensus",
     "convex_mix",

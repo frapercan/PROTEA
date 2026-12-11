@@ -1019,6 +1019,23 @@ fit from about 120 to about 89 bytes per stored row above the baseline, and on t
 (18,566,356 rows) from about 69 to about 56; rung 8's peak is inside its fit, which they do
 not reach.
 
+**A calibration fit on a cluster.** A regime calibration, a calibrated maximum or a stratum
+mixture too large for the platform's node is fitted by a cluster stage
+(:doc:`/runbooks/calibration-fits-on-a-cluster`). With ``export_inputs`` the fit writes the
+rows it would fit on to the store and fits nothing (:mod:`protea.core.calibration_files`):
+per source, or per fitting window, the scores, keys, labels, fitting flags and folds, no
+accession and no term, and only the fitting windows' truth (a window that ends after cut 211
+is refused before any of its truth is read). The stage fits a copy with the platform's own
+core and writes the fit with a record; the same operation, given the fit's folder and its
+record's sha256, reads it back instead of fitting, holds it to the export it would write
+now (the rows written again must hash as the export's, the models must have trained on the
+rows the folds give and reproduce the stored scores of a sample) and computes everything
+after it as for a fit made on the platform. Its document is that fit's, with
+``cluster_fit`` naming the run, which is not part of the fit's identity; held to a fit made
+on the platform (``reproduces_weights_id``), it is refused unless it is that fit to the
+byte. The sums the fits take over long arrays are pairwise, never a BLAS dot product, whose
+result depends on the machine's kernel and threads.
+
 **Thresholds are a set's own.** A set is read at a declared threshold (a reading, a
 comparison at a fixed point, the coverage guarantee) only when the threshold is its own:
 the calibration it was applied from (its method pins the weights as the weights it

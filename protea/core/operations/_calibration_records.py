@@ -197,6 +197,22 @@ class Registered:
     document: dict[str, Any]
 
 
+def with_out_of_fold_artifact(
+    kind: str, document: Mapping[str, Any], artifact: bytes
+) -> dict[str, Any]:
+    """A fit's document with what it records of its out-of-fold artifact: where the store
+    keeps it (under the kind, by its sha256), its sha256 and its bytes."""
+    sha = hashlib.sha256(artifact).hexdigest()
+    return {
+        **document,
+        "out_of_fold_artifact": {
+            "uri": f"model-weights/{kind}/out-of-fold-{sha}.parquet",
+            "sha256": sha,
+            "bytes": len(artifact),
+        },
+    }
+
+
 def register_fit(
     session: Session,
     store: Any,
@@ -211,17 +227,8 @@ def register_fit(
     first row registered for it and the document stored with it, so it is one method; two
     registrations that raced each other leave two rows and every later one reads the first.
     """
-    artifact_sha = hashlib.sha256(artifact).hexdigest()
-    artifact_key = f"model-weights/{kind}/out-of-fold-{artifact_sha}.parquet"
-    store.put(artifact_key, artifact)
-    document = {
-        **document,
-        "out_of_fold_artifact": {
-            "uri": artifact_key,
-            "sha256": artifact_sha,
-            "bytes": len(artifact),
-        },
-    }
+    document = with_out_of_fold_artifact(kind, document, artifact)
+    store.put(document["out_of_fold_artifact"]["uri"], artifact)
     digest = content_digest(document)
     existing = (
         session.execute(
@@ -554,6 +561,7 @@ __all__ = [
     "pooled_thresholds",
     "read_fit",
     "register_fit",
+    "with_out_of_fold_artifact",
     "threshold_document",
     "window_panels",
     "write_applied",

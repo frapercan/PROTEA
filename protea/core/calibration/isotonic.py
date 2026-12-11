@@ -243,9 +243,15 @@ def fit_isotonic(
 
 
 def squared_error(predicted: np.ndarray, labels: np.ndarray) -> float:
-    """The sum of squared differences: a Brier score times the number of rows."""
+    """The sum of squared differences: a Brier score times the number of rows.
+
+    Summed by numpy's pairwise sum, never by a BLAS dot product, whose order of addition
+    follows the machine's kernel and its thread count: the merges compare these sums and
+    their records keep them, so a fit gives the same bits on any node (a cluster stage's
+    fit reads back as the platform's own).
+    """
     diff = np.asarray(predicted, dtype=np.float64) - np.asarray(labels, dtype=np.float64)
-    return float(np.dot(diff, diff))
+    return float(np.sum(diff * diff))
 
 
 def brier(predicted: np.ndarray, labels: np.ndarray) -> float:

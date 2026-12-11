@@ -173,7 +173,76 @@ class _FitPayload(ProteaPayload, frozen=True):
                 )
 
 
-class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
+#: The fields that say how a fit runs through a cluster stage, not what it fits.
+STAGE_FIELDS: tuple[str, ...] = (
+    "export_inputs",
+    "fit_dir",
+    "record_sha256",
+    "reproduces_weights_id",
+)
+
+
+class _StagedFitPayload(_FitPayload, frozen=True):
+    """A fit that may run through a cluster stage (:mod:`protea.core.calibration_files`).
+
+    ``export_inputs`` writes the rows the fit would fit on to the store, for a cluster
+    stage, and fits nothing. ``fit_dir`` and ``record_sha256``, together, read a cluster
+    stage's fit of this payload's export (its folder on the host the job runs on and the
+    sha256 of its record) instead of fitting it; ``reproduces_weights_id`` then refuses the
+    read, registering nothing, unless it is that fit made on the platform, to the byte.
+    """
+
+    export_inputs: bool = False
+    fit_dir: str | None = None
+    record_sha256: str | None = None
+    reproduces_weights_id: str | None = None
+
+    @field_validator("record_sha256", mode="before")
+    @classmethod
+    def _digest(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip().lower()
+        if len(text) != 64 or any(c not in "0123456789abcdef" for c in text):
+            raise ValueError("record_sha256 is 64 hexadecimal characters")
+        return text
+
+    @field_validator("reproduces_weights_id")
+    @classmethod
+    def _weights_id(cls, value: str | None) -> str | None:
+        return None if value is None else _uuid(value, "reproduces_weights_id")
+
+    @model_validator(mode="after")
+    def _one_stage(self) -> _StagedFitPayload:
+        if (self.fit_dir is None) != (self.record_sha256 is None):
+            raise ValueError(
+                "fit_dir and record_sha256 come together: a cluster fit's folder and the "
+                "sha256 of its record"
+            )
+        if self.export_inputs and self.fit_dir is not None:
+            raise ValueError(
+                "export_inputs writes a fit's inputs and fit_dir reads a cluster's fit of "
+                "them: a job does one or the other"
+            )
+        if self.reproduces_weights_id is not None and self.fit_dir is None:
+            raise ValueError(
+                "reproduces_weights_id holds a cluster's fit, read with fit_dir and "
+                "record_sha256, to a fit made on the platform"
+            )
+        return self
+
+    def stage_digest(self) -> str:
+        """The sha256 of what the fit fits: the payload without its name and stage fields.
+
+        An export, the cluster's fit of it and the read of that fit name the same fit
+        when they name the same digest.
+        """
+        body = self.model_dump(mode="json", exclude={"name", *STAGE_FIELDS})
+        encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+
+class FitRegimeCalibrationPayload(_StagedFitPayload, frozen=True):
     """Rungs 5 and 7: the strata, the identity of the bands, the calibrator and the merges.
 
     ``keep_raw_order_within_blocks`` (false by default) reads every fitted map keeping the
@@ -212,7 +281,7 @@ class FitRegimeCalibrationPayload(_FitPayload, frozen=True):
         return self
 
 
-class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
+class FitCalibratedMaximumPayload(_StagedFitPayload, frozen=True):
     """Rungs 8 and 11a: the rule over sub-sources read through their out-of-fold artifacts.
 
     ``sub_sources`` declares each one as a regime calibration's ``sources`` declares a
@@ -274,7 +343,7 @@ class MixtureMember(_Strict):
         return _uuid(value, "out_of_fold_weights_id")
 
 
-class FitStratumMixturePayload(_FitPayload, frozen=True):
+class FitStratumMixturePayload(_StagedFitPayload, frozen=True):
     """The stratum mixture: its members, read through their out-of-fold artifacts.
 
     ``weighting`` is ``simplex`` for the mixture, or ``one_member_per_stratum`` for the
@@ -437,6 +506,7 @@ __all__ = [
     "Folds",
     "MixtureMember",
     "PickOnFittingWindowsPayload",
+    "STAGE_FIELDS",
     "SourceDeclaration",
     "SourceKind",
 ]

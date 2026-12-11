@@ -33,23 +33,35 @@ A job on ``protea.training``, of the embedding-reranker family. Payload fields: 
 ``fitting_windows``, ``members`` (each a ``label``, an ``out_of_fold_weights_id`` and a
 ``label_in_weights``), ``weighting`` (``simplex``, or ``one_member_per_stratum`` for the
 selector, a diagnostic read on the fitting windows only), ``folds`` and
-``information_accretion_set_ids``.
+``information_accretion_set_ids``, and those of a fit through a cluster stage, as
+``fit_regime_calibration`` takes them: ``export_inputs`` (one file per fitting window, the
+leaf paths in the manifest), ``fit_dir`` with ``record_sha256``, and ``reproduces_weights_id``.
 """
 
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core.calibration.folds import refuse_other_assignment
+from protea.core.calibration_files.fits import (
+    MixtureSample,
+    mixture_fit,
+    mixture_held,
+    mixture_sample,
+)
+from protea.core.calibration_files.inputs import mixture_table
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.fit_files import FilesRefused, plain
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
@@ -70,6 +82,14 @@ from protea.core.operations._calibration_frame import (
     information_accretion_sets,
 )
 from protea.core.operations._calibration_payload import FitStratumMixturePayload, MixtureMember
+from protea.core.operations._calibration_stage import (
+    InputsExport,
+    ScoredWindows,
+    Stage,
+    refuse_other_rows,
+    row_folds,
+    stage_cuts,
+)
 from protea.core.operations._maximum_rows import CodedSideBySide, coded_side_by_side
 from protea.core.operations._method_node import scratch_root
 from protea.core.operations.fit_regime_calibration import (
@@ -87,7 +107,7 @@ from protea.core.stratum_mixture import (
     MixtureUnfittable,
     fit_mixture,
 )
-from protea.core.stratum_mixture.table import IDENTITY_BANDS, LENGTH_BANDS
+from protea.core.stratum_mixture.table import IDENTITY_BANDS, LENGTH_BANDS, MixtureTable
 from protea.core.stratum_mixture.table import Path as LeafPath
 from protea.core.utils import contract_payload
 from protea.core.window_placement import WindowNotPlacedError, placement_of_window
@@ -260,60 +280,186 @@ def window_paths(
     return codes[np.asarray(inverse).reshape(-1)]
 
 
-def mixture_rows(session: Session, ctx: MixtureContext) -> MixtureRows:
-    """Each fitting window's rows inside its benchmark pairs with their targets and keys, stacked."""
+@dataclass(frozen=True)
+class MixtureWindow:
+    """One fitting window's rows inside its benchmark pairs, as the mixture reads them: the
+    members' probabilities, each row's protein and term codes, leaf path, label, fitting
+    flag and information accretion."""
+
+    probabilities: np.ndarray
+    proteins: np.ndarray
+    terms: np.ndarray
+    path: np.ndarray
+    label: np.ndarray
+    fitting: np.ndarray
+    mass: np.ndarray
+
+
+def window_part(
+    session: Session, ctx: MixtureContext, fit: FitWindow, start: int, paths: _Paths
+) -> tuple[MixtureWindow, WindowPart]:
+    """One fitting window's rows with their targets and keys, and its span of the stacked
+    rows, from ``start``; its rows' leaf paths are numbered in ``paths``, across windows."""
     codes = ctx.codes
     labels = ctx.labels
     words = (codes.proteins.values, codes.terms.values)
+    window = str(fit.window.id)
+    columns = {label: member_columns(ctx, label, window) for label in labels}
+    rows = coded_side_by_side(fit.side, columns, labels, words)
+    del columns
+    label, fits, inside = row_targets(
+        WindowLookups(fit, codes, codes.categories), rows.proteins, rows.terms
+    )
+    keep = np.flatnonzero(inside)
+    kept = rows.subset(keep)
+    del rows
+    accretion = information_accretion(fit.inputs.ia_path)
+    distinct_terms, term_at = np.unique(kept.terms, return_inverse=True)
+    term_mass = np.array(
+        [accretion.get(words[1][int(t)], 0.0) for t in distinct_terms.tolist()],
+        dtype=np.float64,
+    )
+    found = MixtureWindow(
+        probabilities=kept.rows.matrix.scores,
+        proteins=kept.proteins.astype(np.int64),
+        terms=kept.terms.astype(np.int64),
+        path=window_paths(session, ctx, fit, kept, paths),
+        label=label[keep],
+        fitting=fits[keep],
+        mass=term_mass[np.asarray(term_at).reshape(-1)] if keep.size else np.zeros(0),
+    )
+    covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
+    pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
+    return found, WindowPart(fit, start, start + int(keep.size), pairs)
+
+
+def mixture_rows(session: Session, ctx: MixtureContext) -> MixtureRows:
+    """Each fitting window's rows inside its benchmark pairs with their targets and keys, stacked."""
     paths = _Paths()
-    found: dict[str, list[np.ndarray]] = {
-        k: [] for k in ("probabilities", "proteins", "terms", "path", "label", "fitting", "mass")
-    }
+    found: list[MixtureWindow] = []
     parts: list[WindowPart] = []
     start = 0
     for fit in ctx.fits:
-        window = str(fit.window.id)
-        columns = {label: member_columns(ctx, label, window) for label in labels}
-        rows = coded_side_by_side(fit.side, columns, labels, words)
-        del columns
-        label, fits, inside = row_targets(
-            WindowLookups(fit, codes, codes.categories), rows.proteins, rows.terms
-        )
-        keep = np.flatnonzero(inside)
-        kept = rows.subset(keep)
-        del rows
-        accretion = information_accretion(fit.inputs.ia_path)
-        distinct_terms, term_at = np.unique(kept.terms, return_inverse=True)
-        term_mass = np.array(
-            [accretion.get(words[1][int(t)], 0.0) for t in distinct_terms.tolist()],
-            dtype=np.float64,
-        )
-        found["probabilities"].append(kept.rows.matrix.scores)
-        found["proteins"].append(kept.proteins.astype(np.int64))
-        found["terms"].append(kept.terms.astype(np.int64))
-        found["path"].append(window_paths(session, ctx, fit, kept, paths))
-        found["label"].append(label[keep])
-        found["fitting"].append(fits[keep])
-        found["mass"].append(
-            term_mass[np.asarray(term_at).reshape(-1)] if keep.size else np.zeros(0)
-        )
-        covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
-        pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
-        parts.append(WindowPart(fit, start, start + int(keep.size), pairs))
-        start += int(keep.size)
-    proteins = np.concatenate(found["proteins"])
-    fold_of = ctx.instance.folds.folds_of(codes.proteins.values)
+        window, part = window_part(session, ctx, fit, start, paths)
+        found.append(window)
+        parts.append(part)
+        start = part.stop
+    proteins = np.concatenate([w.proteins for w in found])
+    fold_of = ctx.instance.folds.folds_of(ctx.codes.proteins.values)
     inputs = MixtureInputs(
-        members=tuple(labels),
-        probabilities=np.vstack(found["probabilities"]),
+        members=tuple(ctx.labels),
+        probabilities=np.vstack([w.probabilities for w in found]),
         paths=list(paths.paths),
-        path_of_row=np.concatenate(found["path"]),
-        labels=np.concatenate(found["label"]),
-        fitting=np.concatenate(found["fitting"]),
-        mass=np.concatenate(found["mass"]),
+        path_of_row=np.concatenate([w.path for w in found]),
+        labels=np.concatenate([w.label for w in found]),
+        fitting=np.concatenate([w.fitting for w in found]),
+        mass=np.concatenate([w.mass for w in found]),
         folds=fold_of[proteins],
     )
-    return MixtureRows(inputs, proteins, np.concatenate(found["terms"]), parts)
+    return MixtureRows(inputs, proteins, np.concatenate([w.terms for w in found]), parts)
+
+
+def stage_options(p: FitStratumMixturePayload) -> dict[str, Any]:
+    """What a cluster stage's fit reads of the payload besides the rows: the folds' count,
+    the weighting and the members' labels in the rows' column order."""
+    return {
+        "count": p.folds.count,
+        "weighting": p.weighting,
+        "members": sorted(m.label for m in p.members),
+    }
+
+
+def window_table(ctx: MixtureContext, window: MixtureWindow) -> pa.Table:
+    """A window's rows as an export's file holds them."""
+    folds = row_folds(ctx.instance, ctx.codes.proteins.values, window.proteins)
+    return mixture_table(
+        window.probabilities, window.path, (window.label, folds, window.fitting), window.mass
+    )
+
+
+def export_windows(
+    session: Session, ctx: MixtureContext, root: Path, stage: Stage
+) -> dict[str, Any]:
+    """Every fitting window's rows written as a cluster stage's export, one window at a time,
+    and the leaf paths their rows name; the job's result."""
+    export = InputsExport(root / "export")
+    paths = _Paths()
+    start = 0
+    for index, fit in enumerate(ctx.fits):
+        window, part = window_part(session, ctx, fit, start, paths)
+        export.add(
+            window_table(ctx, window), f"window-{index}.parquet", {"window": str(fit.window.id)}
+        )
+        start = part.stop
+        del window
+    leaves = {"paths": [list(path) for path in paths.paths]}
+    return export.finish(ctx.store, ctx.p, stage.expected, ctx.instance, leaves)
+
+
+def fitted_windows(session: Session, ctx: MixtureContext) -> ScoredWindows:
+    """The mixture fitted here on every window's rows, and what the windows are restored from:
+    the rows go on return, once the fit, its record and its table are made."""
+    rows = mixture_rows(session, ctx)
+    fitted, scores = fit_table(ctx, rows)
+    return ScoredWindows(
+        rows.proteins, rows.terms, rows.parts, scores, fitted.record(), fitted.table()
+    )
+
+
+def cluster_windows(
+    session: Session, ctx: MixtureContext, stage: Stage, scratch: Path
+) -> ScoredWindows:
+    """The cluster stage's fit, held to the windows' rows as the platform reads them now, one
+    window at a time; what the read checked goes to the stage.
+
+    Refused unless every window's file is these rows (written again, it hashes as the
+    export's) and the export's leaf paths are theirs, the table's root counts their fitting
+    rows, each fold's weights give the stored scores of the first rows of every outer fold,
+    and the fit scored every row.
+    """
+    fit = stage.cluster
+    if fit is None:
+        raise CalibrationRefused("no cluster fit was read")
+    try:
+        read = mixture_fit(fit)
+    except FilesRefused as refused:
+        raise CalibrationRefused(str(refused)) from refused
+    paths = _Paths()
+    proteins: list[np.ndarray] = []
+    terms: list[np.ndarray] = []
+    parts: list[WindowPart] = []
+    samples: list[MixtureSample] = []
+    fitting_rows, start = 0, 0
+    try:
+        for index, window_fit in enumerate(ctx.fits):
+            window, part = window_part(session, ctx, window_fit, start, paths)
+            table = window_table(ctx, window)
+            refuse_other_rows(fit, index, table, scratch)
+            folds = np.asarray(table.column("fold").to_numpy(), dtype=np.int64)
+            samples.append(
+                mixture_sample(start, folds, window.probabilities, window.path, ctx.p.folds.count)
+            )
+            fitting_rows += int(np.count_nonzero(window.fitting))
+            proteins.append(window.proteins)
+            terms.append(window.terms)
+            parts.append(part)
+            start = part.stop
+            del window, table, folds
+        if plain(fit.manifest.get("paths")) != [list(path) for path in paths.paths]:
+            raise FilesRefused("its export names other leaf paths than the windows' rows have")
+        reproduced, gap = mixture_held(read, paths.paths, samples, fitting_rows)
+    except FilesRefused as refused:
+        raise CalibrationRefused(f"the cluster fit in {fit.folder}: {refused}") from refused
+    if read.out_of_fold.shape[0] != start:
+        raise CalibrationRefused(
+            f"the cluster fit in {fit.folder} scored {read.out_of_fold.shape[0]} rows, and the "
+            f"windows hold {start}"
+        )
+    stage.checked.update(reproduced_rows=reproduced, largest_gap=gap)
+    out_of_fold = np.asarray(read.out_of_fold, dtype=np.float64)
+    return ScoredWindows(
+        np.concatenate(proteins), np.concatenate(terms), parts, out_of_fold, read.record, read.table
+    )
 
 
 def fit_table(ctx: MixtureContext, stacked: MixtureRows) -> tuple[MixtureFit, np.ndarray]:
@@ -327,22 +473,27 @@ def fit_table(ctx: MixtureContext, stacked: MixtureRows) -> tuple[MixtureFit, np
 
 
 def restored_windows(
-    ctx: MixtureContext, stacked: MixtureRows, scores: np.ndarray, workdir: Path
+    ctx: MixtureContext,
+    scored: tuple[np.ndarray, np.ndarray, Sequence[WindowPart]],
+    scores: np.ndarray,
+    workdir: Path,
 ) -> list[SpilledPiece]:
     """One window at a time, its rows' out-of-fold mixed scores restored and written to a file.
 
-    A window's restored scores are written as a piece of the out-of-fold artifact to
+    ``scored`` is each stacked row's protein and term codes and each window's span. A
+    window's restored scores are written as a piece of the out-of-fold artifact to
     ``workdir / "out_of_fold"``, as the calibrations keep theirs; nothing returned holds
     the rows.
     """
+    proteins, terms, parts = scored
     pieces: list[SpilledPiece] = []
-    for part in stacked.parts:
+    for part in parts:
         window = slice(part.start, part.stop)
         piece = restored_piece(
             part.fit,
             KIND,
             ctx.codes,
-            (stacked.proteins[window], stacked.terms[window], scores[window]),
+            (proteins[window], terms[window], scores[window]),
         )
         pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
         del piece
@@ -376,11 +527,10 @@ def table_key(sha256: str) -> str:
 
 
 def document(
-    ctx: MixtureContext, fitted: MixtureFit, block: dict[str, Any], record: dict[str, Any]
+    ctx: MixtureContext, table: MixtureTable, block: dict[str, Any], record: dict[str, Any]
 ) -> dict[str, Any]:
-    """The weights document of a mixture fit."""
+    """The weights document of a mixture fit, whose weights are ``table``."""
     p, instance = ctx.p, ctx.instance
-    table = fitted.table()
     members = {
         m.label: {
             "out_of_fold_weights_id": m.out_of_fold_weights_id,
@@ -437,10 +587,9 @@ def document(
 
 
 def put_table(
-    store: Any, ctx: MixtureContext, fitted: MixtureFit, methods: dict[str, str | None]
+    store: Any, ctx: MixtureContext, table: MixtureTable, methods: dict[str, str | None]
 ) -> None:
     """The table's parquet rendering, written once under its sha256: a rebuild keeps the first."""
-    table = fitted.table()
     key = table_key(table.sha256)
     if store.exists(key):
         return
@@ -469,10 +618,12 @@ class FitStratumMixtureOperation:
     ) -> OperationResult:
         p = FitStratumMixturePayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fitting_windows)
+        cuts = stage_cuts(session, p, windows)
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         members = member_levels(session, store, p, instance)
+        stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
         with tempfile.TemporaryDirectory(
             prefix="protea_stratum_mixture_", dir=scratch_root()
         ) as tmp:
@@ -482,23 +633,27 @@ class FitStratumMixtureOperation:
                 for w in windows
             ]
             ctx = MixtureContext(p, fits, instance, members, store, accretion, FitCodes())
-            rows = mixture_rows(session, ctx)
-            windows_record = [window_record(part.fit, part.pairs) for part in rows.parts]
-            fitted, scores = fit_table(ctx, rows)
-            # The windows read each row's codes and out-of-fold score only: the rows go once
-            # they are restored, and the scores are evaluated and written from their files.
-            pieces = restored_windows(ctx, rows, scores, root)
-            del rows, scores
+            if p.export_inputs:
+                return stage.exported(export_windows(session, ctx, root, stage), emit)
+            if stage.cluster is not None:
+                scored = cluster_windows(session, ctx, stage, root / "check")
+            else:
+                scored = fitted_windows(session, ctx)
+            windows_record = [window_record(part.fit, part.pairs) for part in scored.parts]
+            table, record = scored.table, {**scored.record, "windows": windows_record}
+            # The windows read each row's codes and out-of-fold score only: they go once they
+            # are restored, and the scores are evaluated and written from their files.
+            codes = (scored.proteins, scored.terms, scored.parts)
+            pieces = restored_windows(ctx, codes, scored.out_of_fold, root)
+            del scored, codes
             block = declared_thresholds(pieces, ctx.codes, root / "grids")
             artifact = artifact_of(pieces, ctx.codes, instance.folds)
-        record = {**fitted.record(), "windows": windows_record}
-        registered = records.register_fit(
-            session, store, KIND, document(ctx, fitted, block, record), artifact
-        )
+        written = stage.document(session, document(ctx, table, block, record), artifact, emit)
+        registered = records.register_fit(session, store, KIND, written, artifact)
         methods = {
             label: member_method(session, level.registered) for label, level in members.items()
         }
-        put_table(store, ctx, fitted, methods)
+        put_table(store, ctx, table, methods)
         method = records.fitted_method(session, registered)
         table = registered.document["table"]
         children = [node for node in table["nodes"] if node["level"] > 0]
@@ -522,10 +677,17 @@ __all__ = [
     "KIND",
     "FitStratumMixtureOperation",
     "MixtureRows",
+    "MixtureWindow",
+    "cluster_windows",
+    "export_windows",
+    "fitted_windows",
     "information_accretion",
     "member_levels",
     "member_method",
     "mixture_rows",
     "refuse_member",
+    "stage_options",
     "table_key",
+    "window_part",
+    "window_table",
 ]
