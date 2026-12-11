@@ -168,11 +168,26 @@ def _refuse_another_identity(identity: Mapping[str, Any]) -> None:
             f"a term-codes identity names {sorted(IDENTITY_KEYS)}; this one lacks "
             f"{sorted(IDENTITY_KEYS - keys)} and adds {sorted(keys - IDENTITY_KEYS)}"
         )
+    invalid = sorted(key for key in keys if not _holds_a_value(key, identity[key]))
+    if invalid:
+        raise TermCodesRefused(
+            f"a term-codes identity holds null or mistyped values for {invalid}: the cut is "
+            "an integer, the construction a mapping, the others non-empty text"
+        )
     if identity["term_code_source"] not in TERM_CODE_SOURCES:
         raise TermCodesRefused(
             f"unknown term_code_source {identity['term_code_source']!r}; the sources are "
             f"{list(TERM_CODE_SOURCES)}"
         )
+
+
+def _holds_a_value(key: str, value: Any) -> bool:
+    """Whether an identity value is of its key's kind: never null, never empty text."""
+    if key == "cut_release":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if key == "construction":
+        return isinstance(value, dict)
+    return isinstance(value, str) and bool(value)
 
 
 def _refuse_another_axis(go_ids: Sequence[str], vectors: np.ndarray) -> None:
