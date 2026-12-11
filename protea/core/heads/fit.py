@@ -97,68 +97,8 @@ from protea.core.calibration.nested import (
     nested_grid_selection,
 )
 from protea.core.heads import definitions as d
-from protea.core.heads.files import TrainingSet
+from protea.core.heads.head_data import HeadData, HeadFitRefused, compressed_rows
 from protea.core.heads.networks import MultilayerPerceptron, PerTermLogistic
-
-
-class HeadFitRefused(ValueError):
-    """A fit that cannot be made from these rows, with the reason."""
-
-
-@dataclass(frozen=True)
-class HeadData:
-    """A training set on the device: the vectors, the positives and the labelled aspects.
-
-    ``positives`` is one row per member and one column per term; ``labelled`` one row per
-    member and one column per aspect; ``term_aspect`` the aspect of each term, as a column
-    of ``labelled``.
-    """
-
-    vectors: torch.Tensor
-    positives: torch.Tensor
-    labelled: torch.Tensor
-    term_aspect: torch.Tensor
-    folds: np.ndarray
-    device: torch.device
-
-    @classmethod
-    def of(cls, training: TrainingSet, vectors: np.ndarray, device: str | torch.device) -> HeadData:
-        """The training set and the members' vectors (in member order) on ``device``."""
-        where = torch.device(device)
-        if vectors.shape[0] != training.members:
-            raise HeadFitRefused(f"{vectors.shape[0]} vectors for {training.members} members")
-        positives = torch.zeros(
-            (training.members, len(training.terms)), dtype=torch.bool, device=where
-        )
-        if training.positive_rows.size:
-            positives[
-                torch.from_numpy(training.positive_rows).to(where),
-                torch.from_numpy(training.positive_columns).to(where),
-            ] = True
-        position = {aspect: k for k, aspect in enumerate(d.ASPECTS)}
-        term_aspect = torch.tensor(
-            [position[a] for a in training.aspects], dtype=torch.int64, device=where
-        )
-        return cls(
-            vectors=torch.from_numpy(np.asarray(vectors, dtype=np.float32)).to(where),
-            positives=positives,
-            labelled=torch.from_numpy(training.labelled).to(where),
-            term_aspect=term_aspect,
-            folds=np.asarray(training.folds, dtype=np.int64),
-            device=where,
-        )
-
-    @property
-    def dimension(self) -> int:
-        return int(self.vectors.shape[1])
-
-    @property
-    def terms(self) -> int:
-        return int(self.positives.shape[1])
-
-    def mask(self, rows: torch.Tensor) -> torch.Tensor:
-        """Which (member, term) pairs of ``rows`` are labelled: the member's aspect is."""
-        return self.labelled[rows][:, self.term_aspect]
 
 
 def _chunks(rows: np.ndarray, size: int) -> list[np.ndarray]:
@@ -172,7 +112,7 @@ def label_counts(data: HeadData, rows: np.ndarray) -> torch.Tensor:
     used = set(data.term_aspect.unique().tolist())
     missing = [
         aspect
-        for k, (aspect, n) in enumerate(zip(d.ASPECTS, per_aspect.tolist(), strict=True))
+        for k, (aspect, n) in enumerate(zip(data.mask_names, per_aspect.tolist(), strict=True))
         if n == 0 and k in used
     ]
     if missing:
@@ -189,7 +129,7 @@ def terms_held_by(data: HeadData, rows: np.ndarray) -> torch.Tensor:
     held = torch.zeros(data.terms, dtype=torch.bool, device=data.device)
     for chunk in _chunks(rows, d.EVALUATION_ROWS):
         index = torch.from_numpy(chunk).to(data.device)
-        held |= (data.positives[index] & data.mask(index)).any(dim=0)
+        held |= (data.positives_of(index) & data.mask(index)).any(dim=0)
     return held
 
 
@@ -213,7 +153,7 @@ def selection_loss(
             logits = module(data.vectors[index].to(dtype))
             mask = data.mask(index)
             loss = functional.binary_cross_entropy_with_logits(
-                logits, data.positives[index].to(dtype), reduction="none"
+                logits, data.positives_of(index).to(dtype), reduction="none"
             )
             sums += (loss * mask).sum(dim=0).to(torch.float64)
             counts += mask.sum(dim=0).to(torch.float64)
@@ -273,7 +213,7 @@ def _logistic_start(
     with torch.no_grad():
         held = torch.zeros(data.terms, dtype=torch.float64, device=data.device)
         for chunk in chunks:
-            held += data.positives[chunk].sum(dim=0).to(torch.float64)
+            held += data.positives_of(chunk).sum(dim=0).to(torch.float64)
         share = (held[columns] / counts[columns].clamp(min=1.0)).clamp(1e-6, 1.0 - 1e-6)
         module.linear.weight.zero_()
         module.linear.bias.fill_(_UNHELD_LOGIT)
@@ -326,7 +266,7 @@ def fit_logistic(data: HeadData, rows: np.ndarray, penalty: float) -> LogisticMo
         for chunk in chunks:
             logits = fitted(data.vectors[chunk].to(torch.float64))
             loss = functional.binary_cross_entropy_with_logits(
-                logits, data.positives[chunk][:, columns].to(torch.float64), reduction="none"
+                logits, data.positives_of(chunk)[:, columns].to(torch.float64), reduction="none"
             )
             part = (loss * data.mask(chunk)[:, columns] / weight_of).sum()
             part.backward()
@@ -456,7 +396,7 @@ def train_perceptron(
                 continue
             logits = module(data.vectors[index])
             loss = functional.binary_cross_entropy_with_logits(
-                logits, data.positives[index].to(logits.dtype), reduction="none"
+                logits, data.positives_of(index).to(logits.dtype), reduction="none"
             )
             optimizer.zero_grad(set_to_none=True)
             ((loss * mask).sum() / labelled).backward()
@@ -675,8 +615,20 @@ def fit_perceptron_head(data: HeadData, count: int, bound: int = d.EPOCH_BOUND) 
     return HeadFit("multilayer_perceptron", models, record, nested)
 
 
+def refuse_grouped_logistic(kind: str, data: HeadData) -> None:
+    """Refuse 10a on labels grouped by evidence: the per-term logistic stays on the
+    experimental rule (the author's decision E3 of 2026-12-10), and only 10b reads every
+    group's block at once."""
+    if kind == "per_term_logistic" and tuple(data.mask_names) != d.ASPECTS:
+        raise HeadFitRefused(
+            "the per-term logistic is fitted on the experimental label rule only; a training "
+            "set grouped by evidence is the multilayer perceptron's"
+        )
+
+
 def fit_head(kind: str, data: HeadData, count: int, bound: int = d.EPOCH_BOUND) -> HeadFit:
     """The nested fit of the head ``kind``."""
+    refuse_grouped_logistic(kind, data)
     if kind == "per_term_logistic":
         return fit_logistic_head(data, count)
     if kind == "multilayer_perceptron":
@@ -730,6 +682,7 @@ def measure_head(
     _refuse_empty_folds(data, layout)
     if not 1 <= outer_folds <= count:
         raise HeadFitRefused(f"a sample measures 1 to {count} outer folds, not {outer_folds}")
+    refuse_grouped_logistic(kind, data)
     problem, grid, widen = _sampled(kind, data, layout, bound)
     folds: list[dict[str, Any]] = []
     for fold in range(outer_folds):
@@ -778,12 +731,14 @@ __all__ = [
     "LogisticProblem",
     "PerceptronModel",
     "PerceptronProblem",
+    "compressed_rows",
     "fit_head",
     "fit_logistic",
     "fit_logistic_head",
     "fit_perceptron_head",
     "label_counts",
     "measure_head",
+    "refuse_grouped_logistic",
     "selection_loss",
     "terms_held_by",
     "train_perceptron",

@@ -45,6 +45,7 @@ from typing import Any, cast
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from protea.core.file_stage import file_sha256, read_record
@@ -54,6 +55,8 @@ from protea.core.heads.definitions import ASPECTS, ROOT_OF
 LABELS_FILE = "labels.parquet"
 TERMS_FILE = "terms.parquet"
 FOLDS_FILE = "folds.parquet"
+#: The column of a grouped training set's labels and terms naming a row's evidence group.
+GROUP_COLUMN = "evidence_group"
 #: The training set's manifest.
 TRAINING_MANIFEST = "head-training.json"
 #: The training set's tables, in the order the manifest lists them.
@@ -66,6 +69,9 @@ CHECK_FILE = "check-scores.npz"
 FIT_OUTPUTS: tuple[str, ...] = (MODELS_FILE, CHECK_FILE)
 #: The format of ``models.npz`` and ``check-scores.npz`` this revision writes and reads.
 FORMAT_VERSION = 1
+#: The format of ``models.npz`` for a head grouped by evidence: format 1 plus each
+#: column's group (``groups``). An ungrouped head is written in format 1, as before.
+GROUPED_FORMAT_VERSION = 2
 
 
 class HeadInputsRefused(ValueError):
@@ -130,14 +136,109 @@ def write_training_set(
     return records
 
 
+def _write_label_parts(path: Path, label_parts: Iterable[Sequence[tuple[str, str, str]]]) -> int:
+    """The grouped labels written part by part, refused unless each part is sorted and the
+    parts come in ascending accession order; how many rows were written."""
+    schema = pa.schema(
+        [("accession", pa.string()), ("go_id", pa.string()), (GROUP_COLUMN, pa.string())]
+    )
+    written = 0
+    last: tuple[str, str, str] | None = None
+    with pq.ParquetWriter(path, schema, compression="zstd") as writer:
+        for part in label_parts:
+            if not part:
+                continue
+            if last is not None and part[0] <= last:
+                raise HeadInputsRefused("the parts of the labels are not in accession order")
+            if any(a >= b for a, b in zip(part, part[1:], strict=False)):
+                raise HeadInputsRefused("a part of the labels is not sorted, once each")
+            last = part[-1]
+            writer.write_table(
+                pa.table(
+                    {
+                        "accession": pa.array([t[0] for t in part], pa.string()),
+                        "go_id": pa.array([t[1] for t in part], pa.string()),
+                        GROUP_COLUMN: pa.array([t[2] for t in part], pa.string()),
+                    },
+                    schema=schema,
+                )
+            )
+            written += len(part)
+    return written
+
+
+def write_grouped_labels(
+    folder: Path, label_parts: Iterable[Sequence[tuple[str, str, str]]]
+) -> dict[str, Any]:
+    """A grouped training set's labels, written part by part; their record.
+
+    Each part of ``label_parts`` holds the (accession, GO id, group) triples of some members,
+    sorted, the parts in ascending accession order (refused otherwise, so the table is
+    sorted whole and the same inputs write the same bytes).
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    written = _write_label_parts(folder / LABELS_FILE, label_parts)
+    return _table_record(folder / LABELS_FILE, written)
+
+
+def write_grouped_tables(
+    folder: Path,
+    members: Iterable[tuple[str, str, int]],
+    terms: Sequence[tuple[str, str, str, int]],
+) -> dict[str, dict[str, Any]]:
+    """A grouped training set's members and vocabulary, written once its labels are; each
+    one's record. ``members`` are (accession, sequence md5, fold); ``terms`` the grouped
+    vocabulary, (group, GO id, aspect, positives), in its order (block by block)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    held = sorted(set(members))
+    tables = {
+        FOLDS_FILE: pa.table(
+            {
+                "accession": pa.array([m[0] for m in held], pa.string()),
+                "sequence_md5": pa.array([m[1] for m in held], pa.string()),
+                "fold": pa.array([int(m[2]) for m in held], pa.int64()),
+            }
+        ),
+        TERMS_FILE: pa.table(
+            {
+                GROUP_COLUMN: pa.array([t[0] for t in terms], pa.string()),
+                "go_id": pa.array([t[1] for t in terms], pa.string()),
+                "aspect": pa.array([t[2] for t in terms], pa.string()),
+                "positives": pa.array([int(t[3]) for t in terms], pa.int64()),
+            }
+        ),
+    }
+    records: dict[str, dict[str, Any]] = {}
+    for name, table in tables.items():
+        pq.write_table(table, folder / name, compression="zstd")
+        records[name] = _table_record(folder / name, table.num_rows)
+    return records
+
+
+def write_grouped_training_set(
+    folder: Path,
+    members: Iterable[tuple[str, str, int]],
+    label_parts: Iterable[Sequence[tuple[str, str, str]]],
+    terms: Sequence[tuple[str, str, str, int]],
+) -> dict[str, dict[str, Any]]:
+    """A grouped training set's three tables (:func:`write_grouped_labels`, then
+    :func:`write_grouped_tables`); each one's record, in the order of the training files."""
+    records = {LABELS_FILE: write_grouped_labels(folder, label_parts)}
+    records.update(write_grouped_tables(folder, members, terms))
+    return {name: records[name] for name in TRAINING_FILES}
+
+
 @dataclass(frozen=True)
 class TrainingSet:
-    """A training set as the fit reads it: members in accession order, the vocabulary, the labels.
+    """A training set as the fit reads it: members in accession order, the columns, the labels.
 
-    ``positive_rows`` and ``positive_columns`` index each (member, vocabulary term) pair a
-    member holds; ``labelled`` says, per member and aspect
-    (:data:`~protea.core.heads.definitions.ASPECTS`), whether the
-    member holds that aspect's root, that is, whether it is labelled there.
+    A column is a term of the vocabulary (``terms`` its GO id, ``aspects`` its aspect) and,
+    in a grouped training set, of one evidence group's block (``groups``, empty otherwise).
+    ``labelled`` says, per member and mask column (``mask_names``: the aspects, or each
+    group's aspects as ``<group>:<aspect>``), whether the member holds that aspect's root
+    there, that is, whether it is labelled there; ``column_mask`` names each column's mask
+    column. ``positive_rows`` and ``positive_columns`` index each (member, column) pair a
+    member holds.
     """
 
     accessions: tuple[str, ...]
@@ -149,10 +250,24 @@ class TrainingSet:
     positive_columns: np.ndarray
     labelled: np.ndarray
     count: int
+    groups: tuple[str, ...] = ()
+    mask_names: tuple[str, ...] = ASPECTS
+    column_mask: np.ndarray | None = None
 
     @property
     def members(self) -> int:
         return len(self.accessions)
+
+    @property
+    def grouped(self) -> bool:
+        return bool(self.groups)
+
+    def mask_of_columns(self) -> np.ndarray:
+        """Each column's mask column (its aspect's, when the set is not grouped)."""
+        if self.column_mask is not None:
+            return self.column_mask
+        position = {a: k for k, a in enumerate(ASPECTS)}
+        return np.asarray([position[a] for a in self.aspects], dtype=np.int64)
 
 
 def verified_files(folder: Path, manifest: Mapping[str, Any], names: Sequence[str]) -> None:
@@ -163,6 +278,153 @@ def verified_files(folder: Path, manifest: Mapping[str, Any], names: Sequence[st
         path = folder / name
         if recorded is None or not path.is_file() or file_sha256(path) != recorded:
             raise HeadInputsRefused(f"{name} does not hash to what the manifest records")
+
+
+def _codes(column: pa.ChunkedArray, values: Sequence[str]) -> np.ndarray:
+    """Each entry's position in ``values``, -1 when it is not there; read chunk by chunk
+    through each chunk's dictionary, so a table of many rows is never held as strings."""
+    lookup = pa.array(list(values), pa.string())
+    parts: list[np.ndarray] = []
+    for chunk in column.chunks:
+        if pa.types.is_dictionary(chunk.type):
+            where = pc.index_in(chunk.dictionary.cast(pa.string()), value_set=lookup)
+            table = np.asarray(where.fill_null(-1).to_numpy(zero_copy_only=False), np.int64)
+            indices = np.asarray(chunk.indices.to_numpy(zero_copy_only=False), np.int64)
+            parts.append(table[indices] if indices.size else indices)
+        else:
+            where = pc.index_in(chunk, value_set=lookup)
+            parts.append(np.asarray(where.fill_null(-1).to_numpy(zero_copy_only=False), np.int64))
+    return np.concatenate(parts) if parts else np.zeros(0, dtype=np.int64)
+
+
+def _grouped_columns(
+    vocabulary: pa.Table, groups: Sequence[str]
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """A grouped vocabulary's columns (group, GO id, aspect), refused unless its blocks come
+    in the order of ``groups`` and each block's terms in GO id order, once each."""
+    column_groups = tuple(vocabulary.column(GROUP_COLUMN).to_pylist())
+    terms = tuple(vocabulary.column("go_id").to_pylist())
+    aspects = tuple(vocabulary.column("aspect").to_pylist())
+    order = {g: k for k, g in enumerate(groups)}
+    if set(column_groups) - set(order):
+        raise HeadInputsRefused(f"{TERMS_FILE} names a group outside {list(groups)}")
+    keys = [(order[g], t) for g, t in zip(column_groups, terms, strict=True)]
+    if any(a >= b for a, b in zip(keys, keys[1:], strict=False)):
+        raise HeadInputsRefused(
+            f"{TERMS_FILE} is not block by block in the groups' order, each block's terms "
+            "once each in GO id order"
+        )
+    return column_groups, terms, aspects
+
+
+@dataclass(frozen=True)
+class _Columns:
+    """A vocabulary's columns as the labels are read against them: each column's block,
+    GO id, aspect and mask column; the mask columns; and each (block, GO id)'s column, the
+    GO ids by their position among the distinct ids, then the roots."""
+
+    blocks: tuple[str, ...]
+    groups: tuple[str, ...]
+    terms: tuple[str, ...]
+    aspects: tuple[str, ...]
+    mask_names: tuple[str, ...]
+    column_mask: np.ndarray
+    distinct: tuple[str, ...]
+    column_of: np.ndarray
+
+    @property
+    def grouped(self) -> bool:
+        return bool(self.groups)
+
+
+def _read_columns(folder: Path, manifest: Mapping[str, Any]) -> _Columns:
+    """The vocabulary's columns, refused unless it is the one the manifest records."""
+    vocabulary = pq.read_table(folder / TERMS_FILE)
+    blocks: tuple[str, ...] = ("",)
+    column_groups: tuple[str, ...] = ()
+    if GROUP_COLUMN in vocabulary.column_names:
+        blocks = tuple((manifest.get("labels") or {}).get("evidence_groups") or ())
+        if not blocks:
+            raise HeadInputsRefused("a grouped training set's manifest names no evidence groups")
+        column_groups, terms, aspects = _grouped_columns(vocabulary, blocks)
+    else:
+        terms = tuple(vocabulary.column("go_id").to_pylist())
+        aspects = tuple(vocabulary.column("aspect").to_pylist())
+    if set(aspects) - set(ASPECTS) or set(terms) & set(ROOT_OF.values()):
+        raise HeadInputsRefused(f"{TERMS_FILE} holds a root or an aspect outside {ASPECTS}")
+    refuse_another_vocabulary(manifest, terms, aspects, column_groups)
+    aspect_at = {a: k for k, a in enumerate(ASPECTS)}
+    block_at = {g: k for k, g in enumerate(blocks)}
+    per_column = column_groups or ("",) * len(terms)
+    distinct = tuple(sorted(set(terms)))
+    position = {t: k for k, t in enumerate(distinct)}
+    column_of = np.full((len(blocks), len(distinct) + len(ASPECTS)), -1, dtype=np.int64)
+    for j, (g, t) in enumerate(zip(per_column, terms, strict=True)):
+        column_of[block_at[g], position[t]] = j
+    return _Columns(
+        blocks=blocks,
+        groups=column_groups,
+        terms=terms,
+        aspects=aspects,
+        mask_names=(
+            tuple(f"{g}:{a}" for g in blocks for a in ASPECTS) if column_groups else ASPECTS
+        ),
+        column_mask=np.asarray(
+            [
+                block_at[g] * len(ASPECTS) + aspect_at[a]
+                for g, a in zip(per_column, aspects, strict=True)
+            ],
+            dtype=np.int64,
+        ),
+        distinct=distinct,
+        column_of=column_of,
+    )
+
+
+def _read_labels(
+    folder: Path, columns: _Columns, accessions: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The positives (rows and columns) and the mask of each member, read by codes, refused
+    when a row names a stranger, a group or a term outside the vocabulary, or a term in an
+    aspect whose root the member does not hold there."""
+    grouped = columns.grouped
+    labels = pq.read_table(
+        folder / LABELS_FILE,
+        read_dictionary=["accession", "go_id", *([GROUP_COLUMN] if grouped else [])],
+    )
+    rows = _codes(labels.column("accession"), accessions)
+    if (rows < 0).any():
+        stranger = labels.column("accession")[int(np.flatnonzero(rows < 0)[0])].as_py()
+        raise HeadInputsRefused(f"{LABELS_FILE} labels {stranger}, which is no member")
+    distinct = len(columns.distinct)
+    ids = _codes(labels.column("go_id"), [*columns.distinct, *(ROOT_OF[a] for a in ASPECTS)])
+    block = np.zeros(rows.size, dtype=np.int64)
+    if grouped:
+        block = _codes(labels.column(GROUP_COLUMN), columns.blocks)
+        if (block < 0).any():
+            raise HeadInputsRefused(f"{LABELS_FILE} names a group outside {list(columns.blocks)}")
+    is_root = ids >= distinct
+    labelled = np.zeros((len(accessions), len(columns.mask_names)), dtype=bool)
+    labelled[rows[is_root], block[is_root] * len(ASPECTS) + (ids[is_root] - distinct)] = True
+    found = np.where(ids < 0, -1, columns.column_of[block, np.maximum(ids, 0)])
+    term_rows = ~is_root
+    if (found[term_rows] < 0).any():
+        at = int(np.flatnonzero(term_rows & (found < 0))[0])
+        raise HeadInputsRefused(
+            f"{LABELS_FILE} names {labels.column('go_id')[at].as_py()}, which the vocabulary "
+            "lacks" + (" in its group" if grouped else "")
+        )
+    positive_rows = np.ascontiguousarray(rows[term_rows])
+    positive_columns = np.ascontiguousarray(found[term_rows])
+    if (
+        positive_rows.size
+        and not labelled[positive_rows, columns.column_mask[positive_columns]].all()
+    ):
+        raise HeadInputsRefused(
+            f"{LABELS_FILE} gives a member a term in an aspect whose root it does not hold"
+            + (" in that group" if grouped else "")
+        )
+    return positive_rows, positive_columns, labelled
 
 
 def read_training_set(folder: Path) -> tuple[dict[str, Any], TrainingSet]:
@@ -179,78 +441,61 @@ def read_training_set(folder: Path) -> tuple[dict[str, Any], TrainingSet]:
         raise HeadInputsRefused(f"{FOLDS_FILE} names a member twice or out of order")
     if folds.size and (folds.min() < 0 or folds.max() >= count):
         raise HeadInputsRefused(f"{FOLDS_FILE} holds a fold outside 0 to {count - 1}")
-    vocabulary = pq.read_table(folder / TERMS_FILE)
-    terms = tuple(vocabulary.column("go_id").to_pylist())
-    aspects = tuple(vocabulary.column("aspect").to_pylist())
-    if set(aspects) - set(ASPECTS) or set(terms) & set(ROOT_OF.values()):
-        raise HeadInputsRefused(f"{TERMS_FILE} holds a root or an aspect outside {ASPECTS}")
-    refuse_another_vocabulary(manifest, terms, aspects)
-    labels = pq.read_table(folder / LABELS_FILE)
-    row_of = {a: i for i, a in enumerate(accessions)}
-    column_of = {t: j for j, t in enumerate(terms)}
-    rows: list[int] = []
-    columns: list[int] = []
-    labelled = np.zeros((len(accessions), len(ASPECTS)), dtype=bool)
-    roots = {root: k for k, root in enumerate(ROOT_OF[a] for a in ASPECTS)}
-    for accession, go_id in zip(
-        labels.column("accession").to_pylist(), labels.column("go_id").to_pylist(), strict=True
-    ):
-        row = row_of.get(accession)
-        if row is None:
-            raise HeadInputsRefused(f"{LABELS_FILE} labels {accession}, which is no member")
-        if go_id in roots:
-            labelled[row, roots[go_id]] = True
-            continue
-        column = column_of.get(go_id)
-        if column is None:
-            raise HeadInputsRefused(f"{LABELS_FILE} names {go_id}, which the vocabulary lacks")
-        rows.append(row)
-        columns.append(column)
-    position = {a: k for k, a in enumerate(ASPECTS)}
-    term_aspect = np.asarray([position[a] for a in aspects], dtype=np.int64)
-    positive_rows = np.asarray(rows, dtype=np.int64)
-    positive_columns = np.asarray(columns, dtype=np.int64)
-    if positive_rows.size and not labelled[positive_rows, term_aspect[positive_columns]].all():
-        raise HeadInputsRefused(
-            f"{LABELS_FILE} gives a member a term in an aspect whose root it does not hold"
-        )
+    columns = _read_columns(folder, manifest)
+    positive_rows, positive_columns, labelled = _read_labels(folder, columns, accessions)
     return manifest, TrainingSet(
         accessions=accessions,
         md5s=tuple(members.column("sequence_md5").to_pylist()),
         folds=folds,
-        terms=terms,
-        aspects=aspects,
+        terms=columns.terms,
+        aspects=columns.aspects,
         positive_rows=positive_rows,
         positive_columns=positive_columns,
         labelled=labelled,
         count=count,
+        groups=columns.groups,
+        mask_names=columns.mask_names,
+        column_mask=columns.column_mask,
     )
 
 
-def vocabulary_record(terms: Sequence[str], aspects: Sequence[str]) -> dict[str, Any]:
-    """What a training set's manifest records of its vocabulary, in its order: the rule, the
-    rule in words, how many terms and their digest (:func:`terms_digest`)."""
+def vocabulary_record(
+    terms: Sequence[str], aspects: Sequence[str], groups: Sequence[str] = ()
+) -> dict[str, Any]:
+    """What a training set's manifest records of its vocabulary, in its order: the rule (the
+    grouped rule when ``groups`` names each column's block), the rule in words, how many
+    columns and their digest (:func:`terms_digest`)."""
+    grouped = bool(groups)
     return {
-        "rule": definitions.VOCABULARY_RULE,
-        "rule_text": definitions.VOCABULARY_RULE_TEXT,
+        "rule": definitions.GROUPED_VOCABULARY_RULE if grouped else definitions.VOCABULARY_RULE,
+        "rule_text": (
+            definitions.GROUPED_VOCABULARY_RULE_TEXT
+            if grouped
+            else definitions.VOCABULARY_RULE_TEXT
+        ),
         "terms": len(terms),
-        "sha256": terms_digest(terms, aspects),
+        "sha256": terms_digest(terms, aspects, groups),
     }
 
 
 def refuse_another_vocabulary(
-    manifest: Mapping[str, Any], terms: Sequence[str], aspects: Sequence[str]
+    manifest: Mapping[str, Any],
+    terms: Sequence[str],
+    aspects: Sequence[str],
+    groups: Sequence[str] = (),
 ) -> None:
     """Refuse a training set whose manifest names another vocabulary rule than this
-    revision's, or whose terms table is not the vocabulary the manifest records."""
+    revision's for its kind (grouped or not), or whose terms table is not the vocabulary the
+    manifest records."""
     recorded = manifest.get("vocabulary") or {}
-    if recorded.get("rule") != definitions.VOCABULARY_RULE:
+    rule = definitions.GROUPED_VOCABULARY_RULE if groups else definitions.VOCABULARY_RULE
+    if recorded.get("rule") != rule:
         raise HeadInputsRefused(
             f"the training set's vocabulary rule is {recorded.get('rule')!r}, not "
-            f"{definitions.VOCABULARY_RULE!r}: export it again with this revision"
+            f"{rule!r}: export it again with this revision"
         )
     if recorded.get("terms") != len(terms) or recorded.get("sha256") != terms_digest(
-        terms, aspects
+        terms, aspects, groups
     ):
         raise HeadInputsRefused(f"{TERMS_FILE} is not the vocabulary the manifest records")
 
@@ -283,6 +528,7 @@ class HeadArrays:
     members: tuple[str, ...]
     member_folds: np.ndarray
     models: dict[str, dict[str, np.ndarray]]
+    groups: tuple[str, ...] = ()
 
     @property
     def kind(self) -> str:
@@ -298,13 +544,16 @@ def models_bytes(head: HeadArrays) -> bytes:
 
     A parameter is stored as ``<model>:<parameter>`` (``fold-0:linear.weight``), in float32.
     """
+    version = GROUPED_FORMAT_VERSION if head.groups else FORMAT_VERSION
     arrays: dict[str, np.ndarray] = {
-        "document": _document_array({**head.document, "format_version": FORMAT_VERSION}),
+        "document": _document_array({**head.document, "format_version": version}),
         "terms": np.asarray(head.terms, dtype=np.str_),
         "aspects": np.asarray(head.aspects, dtype=np.str_),
         "members": np.asarray(head.members, dtype=np.str_),
         "member_folds": np.asarray(head.member_folds, dtype=np.int64),
     }
+    if head.groups:
+        arrays["groups"] = np.asarray(head.groups, dtype=np.str_)
     for model, parameters in head.models.items():
         for name, values in parameters.items():
             arrays[f"{model}:{name}"] = np.asarray(values, dtype=np.float32)
@@ -323,10 +572,16 @@ def read_models(source: bytes | Path) -> HeadArrays:
     the six models are there."""
     with np.load(_opened(source), allow_pickle=False) as archive:
         document = _document_of(archive)
-        if int(document.get("format_version", -1)) != FORMAT_VERSION:
+        version = int(document.get("format_version", -1))
+        if version not in (FORMAT_VERSION, GROUPED_FORMAT_VERSION):
             raise HeadInputsRefused(
                 f"weights of format {document.get('format_version')}; this code reads "
-                f"{FORMAT_VERSION}"
+                f"{FORMAT_VERSION} and {GROUPED_FORMAT_VERSION}"
+            )
+        if (version == GROUPED_FORMAT_VERSION) != ("groups" in archive.files):
+            raise HeadInputsRefused(
+                f"weights of format {version} with{'out' if 'groups' not in archive.files else ''}"
+                " each column's group"
             )
         names = definitions.model_names(int(document["count"]))
         models: dict[str, dict[str, np.ndarray]] = {name: {} for name in names}
@@ -343,16 +598,25 @@ def read_models(source: bytes | Path) -> HeadArrays:
             members=tuple(str(m) for m in archive["members"]),
             member_folds=np.asarray(archive["member_folds"], dtype=np.int64),
             models=models,
+            groups=tuple(str(g) for g in archive["groups"]) if "groups" in archive.files else (),
         )
     missing = [name for name, parameters in head.models.items() if not parameters]
-    aligned = len(head.terms) == len(head.aspects) and len(head.members) == len(head.member_folds)
+    aligned = (
+        len(head.terms) == len(head.aspects)
+        and len(head.members) == len(head.member_folds)
+        and (not head.groups or len(head.groups) == len(head.terms))
+    )
     if missing or not aligned:
         raise HeadInputsRefused(f"the weights lack models {missing} or misalign their tables")
     return head
 
 
-def terms_digest(terms: Sequence[str], aspects: Sequence[str]) -> str:
-    """The sha256 of the vocabulary's ``"<GO id>,<aspect>\\n"`` lines, in its order."""
+def terms_digest(terms: Sequence[str], aspects: Sequence[str], groups: Sequence[str] = ()) -> str:
+    """The sha256 of the vocabulary's ``"<GO id>,<aspect>\\n"`` lines, in its order; of its
+    ``"<group>,<GO id>,<aspect>\\n"`` lines when ``groups`` names each column's block."""
+    if groups:
+        lines = "".join(f"{g},{t},{a}\n" for g, t, a in zip(groups, terms, aspects, strict=True))
+        return hashlib.sha256(lines.encode()).hexdigest()
     lines = "".join(f"{t},{a}\n" for t, a in zip(terms, aspects, strict=True))
     return hashlib.sha256(lines.encode()).hexdigest()
 
@@ -411,7 +675,9 @@ __all__ = [
     "CHECK_FILE",
     "FIT_OUTPUTS",
     "FOLDS_FILE",
+    "GROUP_COLUMN",
     "FORMAT_VERSION",
+    "GROUPED_FORMAT_VERSION",
     "HEAD_RECORD",
     "LABELS_FILE",
     "MODELS_FILE",
@@ -432,5 +698,8 @@ __all__ = [
     "terms_digest",
     "verified_files",
     "vocabulary_record",
+    "write_grouped_labels",
+    "write_grouped_tables",
+    "write_grouped_training_set",
     "write_training_set",
 ]

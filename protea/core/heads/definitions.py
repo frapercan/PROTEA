@@ -157,6 +157,17 @@ VOCABULARY_RULE_TEXT = (
     "holds"
 )
 
+#: The vocabulary of a head whose labels are grouped by evidence (one output block per
+#: group): per group, the terms its members hold.
+GROUPED_VOCABULARY_RULE = "evidence_group_held_terms"
+#: The grouped vocabulary rule in words.
+GROUPED_VOCABULARY_RULE_TEXT = (
+    "per evidence group, in the order of the groups, every live GO term of the cut's own "
+    "ontology but the three roots that some training member holds in that group's closed state "
+    "at the cut, by GO id: one output block per group, each holding the terms its group names "
+    "at the cut, with no frequency cut; a term a group never names is not one of its columns"
+)
+
 # The check the apply reproduces ---------------------------------------------------------
 
 #: Members per fold whose scores the cluster stage writes for the apply to reproduce: the
@@ -325,6 +336,8 @@ __all__ = [
     "SEED",
     "VOCABULARY_RULE",
     "VOCABULARY_RULE_TEXT",
+    "GROUPED_VOCABULARY_RULE",
+    "GROUPED_VOCABULARY_RULE_TEXT",
     "WEIGHTS_KIND",
     "WEIGHT_DECAY",
     "HeadKind",
