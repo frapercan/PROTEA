@@ -235,16 +235,20 @@ def test_a_file_without_one_of_its_arrays_is_refused(name: str) -> None:
         ({"zero_vector_count": 5}, "zero vectors"),
         ({"live_terms": 3}, "live terms"),
         ({"term_code_source": "usage"}, "unknown term_code_source"),
-        ({"cut_release": None, "code_revision": None}, None),
+        # A key present with a null value names the key but holds nothing: the loader would
+        # register a row without a cut or a revision, so the reader refuses it.
+        (
+            {"cut_release": None, "code_revision": None},
+            r"null or mistyped values for \['code_revision', 'cut_release'\]",
+        ),
+        ({"cut_release": "211", "obo_version": ""}, r"\['cut_release', 'obo_version'\]"),
+        ({"construction": None}, r"\['construction'\]"),
     ],
 )
 def test_a_file_whose_document_disagrees_is_refused(
-    changes: dict[str, object], reason: str | None
+    changes: dict[str, object], reason: str
 ) -> None:
     blob = _with_document(term_codes_bytes(_codes(zero_rows=(1,))), **changes)
-    if reason is None:  # a key present with a null value still names the key
-        read_term_codes(blob)
-        return
     with pytest.raises(TermCodesRefused, match=reason):
         read_term_codes(blob)
 
