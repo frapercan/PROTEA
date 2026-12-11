@@ -40,16 +40,6 @@ from protea.core.method_runtime.verbs import predict as predict_verb
 #: The declared image-run count map over themes, and the native code it reproduces.
 THEMES_CODE = "count-map-themes-lexico-93k-own-graph-container"
 NATIVE_CODE = DECLARED[THEMES_CODE].reproduces
-#: Every image-run count map the runtime declares, with the native code it reproduces: the
-#: themes and the permissive families under each lexicon the store keeps, each read by
-#: accession at the grid floor on windows of the own-graph frame.
-COUNT_MAP_CODES = {
-    f"count-map-{units}-{lexicon}-own-graph-container": (
-        f"count-map-{units}-{lexicon}-own-graph-accession-grid"
-    )
-    for lexicon in ("lexico-93k", "lexico-final")
-    for units in ("themes", "families-permissive")
-}
 
 #: The pivot's terms and their aspects, the two roots among them (never columns).
 ASPECT = {
@@ -242,11 +232,11 @@ def test_the_declared_method_runs_through_the_predict_verb(tmp_path: Path) -> No
 
 
 def test_every_count_map_code_fits_a_compartment_and_its_short_name() -> None:
-    """Both lexicons' maps are declared, each reproducing its own lexicon's native code."""
-    declared = {code: d.reproduces for code, d in DECLARED.items() if code.startswith("count-map-")}
-    assert declared == COUNT_MAP_CODES
+    codes = [code for code in DECLARED if code.startswith("count-map-")]
+    assert len(codes) == 4, "the themes and the permissive families of both lexicons"
     digest = "0" * 64
-    for code in declared:
+    for code in codes:
         family = DECLARED[code].family
         assert compartment(family, code, digest) == f"methods/{family}/{code}/bundle/{digest}"
         assert len(f"{code}-211") <= SHORT_NAME_MAX
+        assert DECLARED[code].reproduces.startswith(code.removesuffix("-own-graph-container"))

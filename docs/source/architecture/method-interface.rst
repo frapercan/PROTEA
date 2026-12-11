@@ -406,7 +406,9 @@ answers that window's targets.
        (:mod:`protea.core.homology.transfer`); a query whose sequence the bundle does
        not hold receives no row.
    * - ``count-map-themes-lexico-93k-own-graph-container``,
-       ``count-map-families-permissive-lexico-93k-own-graph-container`` (rung 12a)
+       ``count-map-families-permissive-lexico-93k-own-graph-container``,
+       ``count-map-themes-lexico-final-own-graph-container``,
+       ``count-map-families-permissive-lexico-final-own-graph-container`` (rung 12a)
      - ``count-map.npz`` (the map the native run fitted and registered as ``count_map``
        weights, unchanged), ``reading.json`` (the units, what a reading leaves out, the
        depth, and the native code it reproduces), ``units.parquet`` (each held sequence's
