@@ -2650,6 +2650,7 @@
       "generator": "生成器",
       "method_bundle": "方法包",
       "term_text_vectors": "GO 术语文本向量",
+      "term_ontology_vectors": "GO 术语本体向量",
       "lexicon": "片段词典",
       "count_map": "计数映射",
       "operating_threshold": "声明的阈值",

@@ -2649,6 +2649,7 @@
       "generator": "Generador",
       "method_bundle": "Paquete de método",
       "term_text_vectors": "Vectores de texto de los términos GO",
+      "term_ontology_vectors": "Vectores de ontología de los términos GO",
       "lexicon": "Léxico segmental",
       "count_map": "Mapa de conteos",
       "operating_threshold": "Umbral declarado",

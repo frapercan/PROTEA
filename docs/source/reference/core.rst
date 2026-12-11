@@ -639,6 +639,25 @@ transforms to a pool in place and in chunks, from that artifact's values.
    :members:
    :show-inheritance:
 
+GO term codes
+-------------
+
+``protea.core.term_codes`` holds the GO term codes per cut (ADR-D69, decision 3): one file
+per opening cut's ontology snapshot and source, its reader and the codes on a caller's GO-id
+axis (``codes``), and the reduction of a source's codes to their signal subspace
+(``whitening``), fitted without labels over the space statistics above.
+
+.. automodule:: protea.core.term_codes
+   :members:
+
+.. automodule:: protea.core.term_codes.codes
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.whitening
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 

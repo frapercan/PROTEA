@@ -34,6 +34,12 @@ WEIGHT_KINDS = (
     #: this", which is the one question it exists for, and would break the
     #: project's rule that every set is DESCRIBED.
     "term_text_vectors",
+    #: One vector per live GO term of an ontology snapshot, learned from the relations of
+    #: the snapshot's GO release alone: the GO term codes of the sources ``ontology`` and
+    #: ``typed_relation_profile`` (``load_term_codes``, ADR-D69 decision 3). The text
+    #: source registers under ``term_text_vectors``. They read no label, so no annotation
+    #: set is named.
+    "term_ontology_vectors",
     #: The segmental lexicon of the explainable-units family (ADR-D63): a background
     #: and thousands of profile themes, trained without labels on UniRef sequences.
     #: Not a residue vocabulary (that one is a dictionary over a language model's

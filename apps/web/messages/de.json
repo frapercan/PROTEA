@@ -2650,6 +2650,7 @@
       "generator": "Generator",
       "method_bundle": "Methodenpaket",
       "term_text_vectors": "Textvektoren der GO-Begriffe",
+      "term_ontology_vectors": "Ontologievektoren der GO-Begriffe",
       "lexicon": "Segmentlexikon",
       "count_map": "Zählkarte",
       "operating_threshold": "Deklarierte Schwelle",

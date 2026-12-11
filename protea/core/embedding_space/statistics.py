@@ -88,11 +88,13 @@ __all__ = [
     "float16_rounding_variance",
     "ledoit_wolf_shrinkage",
     "pair_diagnostics",
+    "parameters_of_rows",
     "participation_ratio",
     "population_array",
     "population_rows",
     "profile_likelihood_elbow",
     "read_statistics_artifact",
+    "signal_subspace_dimension",
     "space_diagnostics",
     "spectrum_share",
     "spectrum_summary",
@@ -485,6 +487,49 @@ def compute_space_statistics(
     if progress is not None:
         progress(2, len(shards), len(shards))
     return _assemble(first, second)
+
+
+def parameters_of_rows(rows: np.ndarray) -> SpaceParameters:
+    """The parameters of a matrix's rows held in memory, estimated as the two passes estimate them.
+
+    The mean, the covariance divided by ``n``, its eigenpairs in descending order (each
+    eigenvector's largest component positive), Ledoit and Wolf's ``delta*`` from the
+    centred rows' fourth moment and the scree elbow ``D*``, in float64. It serves a space
+    small enough to hold whole, such as one source's GO term codes
+    (:mod:`protea.core.term_codes.whitening`); no storage rounding variance is recorded,
+    since the rows are not read from float16 shards.
+    """
+    values = np.asarray(rows, dtype=np.float64)
+    if values.ndim != 2 or len(values) < 2:
+        raise SpaceStatisticsError("a covariance needs a matrix of at least two rows")
+    n = len(values)
+    mean = values.mean(axis=0)
+    centred = values - mean
+    covariance = centred.T @ centred / n
+    covariance = (covariance + covariance.T) / 2.0
+    squares = np.einsum("ij,ij->i", centred, centred)
+    eigenvalues, eigenvectors = _eigen(covariance)
+    removed, _ = profile_likelihood_elbow(_non_negative(eigenvalues))
+    return SpaceParameters(
+        mean=mean,
+        variances=np.diag(covariance).copy(),
+        eigenvalues=eigenvalues,
+        eigenvectors=eigenvectors,
+        shrinkage=ledoit_wolf_shrinkage(covariance, float(squares @ squares), n),
+        removed_directions=removed,
+    )
+
+
+def signal_subspace_dimension(parameters: SpaceParameters) -> int:
+    """The directions whose eigenvalue stands above Ledoit and Wolf's target ``delta* m``.
+
+    ``d`` minus the directions at or below that floor (:func:`spectrum_summary` records the
+    ones strictly below it as ``n_below_shrinkage``): the kept dimension of the GO
+    term-code signal subspace, where every kept direction carries more variance than the
+    shrinkage target puts in it.
+    """
+    floor = parameters.shrinkage * parameters.mean_eigenvalue
+    return int((parameters.eigenvalues > floor).sum())
 
 
 def spectrum_summary(statistics: SpaceStatistics) -> dict[str, Any]:

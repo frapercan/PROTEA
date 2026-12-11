@@ -2650,6 +2650,7 @@
       "generator": "Gerador",
       "method_bundle": "Pacote de método",
       "term_text_vectors": "Vetores de texto dos termos GO",
+      "term_ontology_vectors": "Vetores de ontologia dos termos GO",
       "lexicon": "Léxico segmental",
       "count_map": "Mapa de contagens",
       "operating_threshold": "Limiar declarado",

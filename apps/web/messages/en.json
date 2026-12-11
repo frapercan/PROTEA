@@ -2649,6 +2649,7 @@
       "generator": "Generator",
       "method_bundle": "Method bundle",
       "term_text_vectors": "GO term text vectors",
+      "term_ontology_vectors": "GO term ontology vectors",
       "lexicon": "Segmental lexicon",
       "count_map": "Count map",
       "operating_threshold": "Declared threshold",
