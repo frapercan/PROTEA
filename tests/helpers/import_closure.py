@@ -26,6 +26,12 @@ def path_of(module: str) -> Path | None:
     return None
 
 
+def _ours(module: str) -> bool:
+    """Whether ``module`` is PROTEA's own: ``protea`` or under it, not ``protea_contracts``
+    or another package whose name only begins the same, which a node must have installed."""
+    return module == "protea" or module.startswith("protea.")
+
+
 def closure(entry_points: tuple[str, ...]) -> tuple[set[str], set[str]]:
     """The files under ``protea/`` the entry points import, and every outside module."""
     todo, seen, outside = list(entry_points), set(), set()
@@ -39,14 +45,14 @@ def closure(entry_points: tuple[str, ...]) -> tuple[set[str], set[str]]:
         todo.extend(".".join(parts[:i]) for i in range(1, len(parts)))
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                if node.module.startswith("protea"):
+                if _ours(node.module):
                     todo.append(node.module)
                     todo.extend(f"{node.module}.{alias.name}" for alias in node.names)
                 else:
                     outside.add(node.module.split(".")[0])
             elif isinstance(node, ast.Import):
                 for alias in node.names:
-                    if alias.name.startswith("protea"):
+                    if _ours(alias.name):
                         todo.append(alias.name)
                     else:
                         outside.add(alias.name.split(".")[0])

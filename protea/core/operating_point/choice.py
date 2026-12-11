@@ -2,9 +2,10 @@
 
 A recipe choice with several candidates (neighbour depth and preset, donor pool
 breadth, admitted channels, the search-space transform, the homology variant, the
-lexicon variant, the calibration identity, the reranker objective) declares its
-candidates, its reference and an order that lists the reference first, before
-anything is read. The pick is then made on the fitting windows (decision 10):
+lexicon variant, the calibration identity, the reading of co-annotation, the order
+within the maps' blocks, the reranker objective, the stratum mixture's members)
+declares its candidates, its reference and an order that lists the reference first,
+before anything is read. The pick is then made on the fitting windows (decision 10):
 
 1. **Image.** Each candidate's ``F_fit,c``: its pooled out-of-fold calibrated
    ``f_micro_w`` at its own declared threshold on the fitting windows, per evaluator

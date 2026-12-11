@@ -10,6 +10,13 @@ import { useToast } from "@/components/Toast";
 import { SkeletonTableRow } from "@/components/Skeleton";
 import { RunReceipt } from "@/components/RunReceipt";
 import {
+  AlignmentSupport,
+  DonorIdentity,
+  DonorSimilaritySummary,
+  TaxonomicRelation,
+} from "@/components/DonorSimilarity";
+import { meetsMinimumIdentity } from "@/lib/donorSimilarity";
+import {
   getPredictionSet,
   getPredictionSetProteins,
   getProteinPredictions,
@@ -62,19 +69,6 @@ function shortId(id: string) {
 }
 
 const PAGE_SIZE = 50;
-
-const RELATION_COLORS: Record<string, string> = {
-  same:         "bg-blue-50 text-blue-700",
-  parent:       "bg-indigo-50 text-indigo-700",
-  child:        "bg-indigo-50 text-indigo-700",
-  ancestor:     "bg-violet-50 text-violet-700",
-  descendant:   "bg-violet-50 text-violet-700",
-  close:        "bg-green-50 text-green-700",
-  intermediate: "bg-yellow-50 text-yellow-700",
-  distant:      "bg-orange-50 text-orange-700",
-  "root-only":  "bg-slate-50 text-slate-500",
-  unrelated:    "bg-red-50 text-red-600",
-};
 
 function pct(v: number | null) {
   if (v == null) return "—";
@@ -290,6 +284,11 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
   // A native method (ADR-D60): its own score and a witness instead of a donor and a distance.
   const isMethod = !hasDistance && preds.some((p) => p.method_score != null);
   const hasDetail = hasAlignment || hasTaxonomy || hasReranker;
+  // A distance alone does not tell a true ortholog from a stranger: the donor's
+  // identity to the query sits under the distance, and its taxonomic relation under
+  // the donor, so every column keeps its width.
+  const showsIdentity = !isMethod && hasAlignment;
+  const showsRelation = !isMethod && hasTaxonomy;
   const [expanded, setExpanded] = useState<string | null>(null);
 
   // Sort: by stored score desc on a scored set, else by distance asc. With no
@@ -326,7 +325,14 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
         {isMethod ? <div>{t("card.witness")}</div> : <div>{t("card.via")}</div>}
         {!isMethod && <div>{t("card.predEv")}</div>}
         <div>{t("card.knownEv")}</div>
-        {!isMethod && <div>{t("card.dist")}</div>}
+        {!isMethod && (
+          <div>
+            {t("card.dist")}
+            {/* The catalogues put a soft hyphen in a word too long for these narrow columns,
+                so a header wraps inside its column instead of running into the next one. */}
+            {showsIdentity && <span className="block">{t("card.identity")}</span>}
+          </div>
+        )}
       </div>
 
       {ordered.length === 0 ? (
@@ -356,6 +362,11 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
                     </span>
                   )}
                   {!isMethod && <span className="font-mono text-slate-500 text-[10px]">{pred.distance != null ? pred.distance.toFixed(4) : "—"}</span>}
+                  {showsIdentity && (
+                    <span className="text-[10px]">
+                      <DonorIdentity prediction={pred} />
+                    </span>
+                  )}
                   {hasDetail && <span className="text-slate-300 text-[10px]">{isExpanded ? "▲" : "▼"}</span>}
                 </div>
               </div>
@@ -368,6 +379,8 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
                   className="font-mono text-blue-500 hover:underline"
                   onClick={(e) => e.stopPropagation()}
                 >{pred.ref_protein_accession}</Link>}
+                {showsRelation && <TaxonomicRelation prediction={pred} omitUnknownQueryTaxon />}
+                {showsIdentity && <AlignmentSupport prediction={pred} />}
                 {pred.evidence_code && (
                   <span className={`rounded border px-1 py-0.5 font-mono font-medium ${evidenceBadgeClass(pred.evidence_code)}`}>
                     {pred.evidence_code}
@@ -402,13 +415,16 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
               {isMethod ? (
                 <MethodWitness pred={pred} />
               ) : (
-              <div className="flex items-start gap-1">
-                <Link
-                  href={`/${locale}/instrument/proteins/${pred.ref_protein_accession}`}
-                  className="font-mono text-blue-500 hover:underline"
-                  onClick={(e) => e.stopPropagation()}
-                >{pred.ref_protein_accession}</Link>
-                {hasDetail && <span className="text-slate-300 text-[10px] mt-0.5">{isExpanded ? "▲" : "▼"}</span>}
+              <div className="flex flex-col items-start gap-1">
+                <div className="flex items-start gap-1">
+                  <Link
+                    href={`/${locale}/instrument/proteins/${pred.ref_protein_accession}`}
+                    className="font-mono text-blue-500 hover:underline"
+                    onClick={(e) => e.stopPropagation()}
+                  >{pred.ref_protein_accession}</Link>
+                  {hasDetail && <span className="text-slate-300 text-[10px] mt-0.5">{isExpanded ? "▲" : "▼"}</span>}
+                </div>
+                {showsRelation && <TaxonomicRelation prediction={pred} omitUnknownQueryTaxon />}
               </div>
               )}
               {!isMethod && (
@@ -427,8 +443,14 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
                   </span>
                 )) : <span className="text-slate-300">—</span>}
               </div>
-              {!isMethod && (
+              {!isMethod && !showsIdentity && (
                 <span className="font-mono text-slate-500">{pred.distance != null ? pred.distance.toFixed(4) : "—"}</span>
+              )}
+              {showsIdentity && (
+                <div className="flex flex-col gap-1">
+                  {pred.distance != null && <span className="font-mono text-slate-500">{pred.distance.toFixed(4)}</span>}
+                  <DonorIdentity prediction={pred} layout="stacked" />
+                </div>
               )}
             </div>
 
@@ -465,12 +487,12 @@ export function PredictionTable({ preds, knownByGoId, implied }: {
                       Taxonomy — query vs {pred.ref_protein_accession}
                     </p>
                     <div className="space-y-1.5 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Relation</span>
-                        <span className={`rounded px-1.5 py-0.5 font-medium ${RELATION_COLORS[pred.taxonomic_relation ?? ""] ?? "bg-slate-50 text-slate-500"}`}>
-                          {pred.taxonomic_relation ?? "—"}
-                        </span>
-                      </div>
+                      {pred.taxonomic_relation != null && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Relation</span>
+                          <TaxonomicRelation prediction={pred} />
+                        </div>
+                      )}
                       <div className="flex justify-between"><span className="text-slate-500">Distance</span><span className="font-mono">{pred.taxonomic_distance ?? "—"}</span></div>
                       <div className="flex justify-between"><span className="text-slate-500">Common ancestors</span><span className="font-mono">{pred.taxonomic_common_ancestors ?? "—"}</span></div>
                       <div className="flex justify-between"><span className="text-slate-500">LCA taxid</span><span className="font-mono">{pred.taxonomic_lca ?? "—"}</span></div>
@@ -542,6 +564,8 @@ function ProteinDetail({
   }
   const t = useTranslations("functionalAnnotation");
   const knownByGoId = groupAnnotations(annotations);
+  // The reader's minimum donor identity, in whole percent: 0, the default, shows every row.
+  const [minimumIdentity, setMinimumIdentity] = useState(0);
   const [implied, setImplied] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     const experimental = annotations.filter((a) => a.evidence_code && EXPERIMENTAL_CODES.has(a.evidence_code));
@@ -604,6 +628,15 @@ function ProteinDetail({
 
       {loading && <p className="text-sm text-slate-600">{t("card.loading")}</p>}
 
+      {!loading && predictions.length > 0 && (
+        <DonorSimilaritySummary
+          predictions={predictions}
+          inStore={inDb}
+          minimumIdentity={minimumIdentity}
+          onMinimumIdentityChange={setMinimumIdentity}
+        />
+      )}
+
       {showGraph && subgraph && (
         <div className="mb-4">
           <GoGraph
@@ -621,6 +654,7 @@ function ProteinDetail({
 
       {!loading && aspects.map((asp) => {
         const preds = predByAspect[asp];
+        const shown = preds.filter((p) => meetsMinimumIdentity(p, minimumIdentity));
         const uniquePredCount = new Set(preds.map((p) => p.go_id)).size;
         const knownInAspect = Array.from(knownByGoId.values()).filter((a) => a.aspect === asp);
         const uncoveredInAspect = knownInAspect.filter((a) => !predictedGoIds.has(a.go_id));
@@ -633,7 +667,12 @@ function ProteinDetail({
                 {t("card.predictedKnown", { predicted: uniquePredCount, known: knownInAspect.length })}
               </span>
             </div>
-            {preds.length > 0 && <PredictionTable preds={preds} knownByGoId={knownByGoId} implied={implied} />}
+            {shown.length > 0 && <PredictionTable preds={shown} knownByGoId={knownByGoId} implied={implied} />}
+            {shown.length < preds.length && (
+              <p className="mt-1.5 text-[11px] text-slate-500" data-testid="hidden-in-aspect">
+                {t("donor.filter.hiddenInAspect", { count: preds.length - shown.length })}
+              </p>
+            )}
             {uncoveredInAspect.length > 0 && <UncoveredKnown anns={uncoveredInAspect} />}
           </div>
         );

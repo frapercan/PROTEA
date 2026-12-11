@@ -58,6 +58,11 @@ bundle's ``source.json`` must name, and applies the fit's maps (``applies_weight
 :func:`calibrated_declaration` finds it. A fit is declared by its code, so another fit, or
 a source of it this revision does not name, has no image-run method.
 
+THE OWN-ANNOTATION RANKER IS NAMED BY ITS FIT: rung 9's image-run code is the fit's code
+plus ``-container`` (:data:`.own_annotation_ranker.CODE`). Each stage fits the ranker again,
+after the revision that applies it was built, so :func:`declaration` declares every fit by
+that form, not one by one in :data:`DECLARED`, and two fits at one cut are two methods.
+
 ``predict`` is the function the image's ``predict`` verb calls for the method: given
 the bundle's folder, verified, and the queries (accession to sequence, in the order of
 the query file), it yields one row per (protein, term): the protein, the GO id, its
@@ -437,10 +442,10 @@ _RANKER_INPUTS = (
 )
 
 
-def _own_annotation_ranker() -> MethodDeclaration:
-    """Rung 9: the image applies the model its native fit wrote (the fit writes no set)."""
+def _own_annotation_ranker(code: str) -> MethodDeclaration:
+    """Rung 9: the image applies the model of the fit ``code`` names (the fit writes no set)."""
     return MethodDeclaration(
-        code=own_annotation_ranker.CODE,
+        code=code,
         family="explainable-units",
         explains=False,
         device="cpu",
@@ -657,11 +662,11 @@ _S2 = "homology-bits-identity"
 #: route and identity band under local identity.
 _HOMOLOGY_CHANNELS_CALIBRATION = "regime-calibration-60a95e96e3b7"
 
-#: Every method this revision's runtime declares, by code: the native arms of rungs 0,
-#: 1, 2a and 2b and the count maps of rung 12a that the toy windows of the ladder read,
-#: each through the image. The arms of the top hit and of S2 differ in their donors, so
-#: each is named by what they are; the sources of rung 7's regime calibration share the
-#: fit's code, so each is named by its source.
+#: Every method this revision's runtime declares one by one, by code (rung 9's by its form):
+#: the native arms of rungs 0, 1, 2a and 2b and the count maps of rung 12a that the toy
+#: windows of the ladder read, each through the image. The arms of the top hit and of S2
+#: differ in their donors, so each is named by what they are; the sources of rung 7's regime
+#: calibration share the fit's code, so each is named by its source.
 DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
     {
         d.code: d
@@ -687,7 +692,6 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             *(_named_by_donors(_S2, "every-member", (c,)) for c in _RECIPE_CHANNELS),
             _homology_transfer("homology-bits-identity-same-aspect"),
             _homology_transfer("homology-bits-identity-top-100"),
-            _own_annotation_ranker(),
             # Rung 10: the two supervised heads, each the native apply's code plus -container.
             _supervised_head("per_term_logistic"),
             _supervised_head("multilayer_perceptron"),
@@ -768,11 +772,14 @@ def calibrated_declaration(native_code: str, label: str) -> MethodDeclaration:
 
 
 def declaration(code: str) -> MethodDeclaration:
-    """The declaration of ``code``, refused when this revision's runtime declares none."""
+    """The declaration of ``code`` (rung 9's by its form), refused when none is declared."""
     found = DECLARED.get(code)
+    if found is None and own_annotation_ranker.CODE.fullmatch(code):
+        found = _own_annotation_ranker(code)
     if found is None:
         raise BundleRefused(
-            f"this revision's runtime declares no method {code!r}; it declares {sorted(DECLARED)}"
+            f"this revision's runtime declares no method {code!r}; it declares {sorted(DECLARED)},"
+            f" and each fit of the own-annotation ranker as {own_annotation_ranker.CODE.pattern}"
         )
     return found
 

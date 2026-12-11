@@ -1105,9 +1105,42 @@
       "predEv": "Pred. ev.",
       "knownEv": "Known ev.",
       "dist": "Dist",
+      "identity": "Identity",
       "markExperimental": "already known (experimental)",
       "markImplied": "implied by {term}",
       "markAnnotated": "already annotated"
+    },
+    "donor": {
+      "identity": "{identity} identity",
+      "identityWithAlignment": "{identity} identity, {identical} of {columns} aligned positions identical",
+      "alignment": "{identical} of {columns} aligned positions identical",
+      "relation": {
+        "same": "same taxon",
+        "lineage": "same lineage",
+        "close": "close taxon",
+        "intermediate": "intermediate taxon",
+        "distant": "distant taxon",
+        "rootOnly": "only the root shared",
+        "queryTaxonUnknown": "query taxon unknown",
+        "donorTaxonUnknown": "donor taxon unknown",
+        "notMeasured": "lineage not read"
+      },
+      "filter": {
+        "label": "Minimum donor identity",
+        "showingAll": "Showing all {total, plural, one {# prediction} other {# predictions}}.",
+        "hiding": "Hiding {hidden} of {total, plural, one {# prediction} other {# predictions}}: donor identity below {minimum}%{withoutIdentity, plural, =0 {} other {, # of them with no identity measured}}.",
+        "showAll": "Show all",
+        "hiddenInAspect": "{count, plural, one {# prediction hidden} other {# predictions hidden}} by the minimum donor identity."
+      },
+      "origin": {
+        "named": "Probable origin: <taxon>taxon {taxonId}</taxon>, {organism}.",
+        "unnamed": "Probable origin: <taxon>taxon {taxonId}</taxon>.",
+        "fromIdentity": "An inference, not an observation: the query is not in the store, so its own taxon is unknown, and this is the taxon of its most similar donor, <donor>{donorAccession}</donor>, at {identity} identity.",
+        "fromDistance": "An inference, not an observation: the query is not in the store, so its own taxon is unknown, and this is the taxon of its nearest donor, <donor>{donorAccession}</donor>, at distance {distance}, with no alignment measured.",
+        "unknownOutsideStore": "The query is not in the store, so its taxon is unknown and no taxonomic relation was measured.",
+        "unknownInStore": "The store records no taxon for the query, so no taxonomic relation was measured."
+      },
+      "tie": "{count} donors tie at distance 0 ({donors}): identical sequences tie, and their order among them is arbitrary."
     }
   },
   "evaluation": {

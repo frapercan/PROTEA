@@ -203,9 +203,15 @@ The fit writes no prediction set: the ranker is applied by the method runtime im
    table (``model-inputs.json``), the window's feature table read at its t0 under the
    fit's channels (``candidates.parquet``) and each candidate term's ancestors in the
    window's ontology, as the evaluator's parser reads them (``term-ancestors.parquet``).
-2. ``build_method_bundle`` packages them. The method it writes,
-   ``own-annotation-ranker-container`` at the window's cut (the ranker's code plus
-   ``-container``, as every image-run method's), pins the bundle and the fit (role
+2. ``build_method_bundle`` packages them. The method it writes is named by the fit:
+   ``own-annotation-ranker-<the first twelve characters of the fit's content
+   digest>-container`` at the window's cut (the fit's code plus ``-container``, as a
+   fitted method's code is spelled), and a code that names another fit is refused. Each
+   stage that reads the ranker fits it again, so two fits at one cut are two methods. The
+   same fit applied again to the same window finds the method it already has while the
+   export writes the same bytes; at a later revision (another pyarrow, which writes its
+   version into the parquet files, or other feature code) it can be another bundle under
+   the same code, refused as before. The method pins the bundle and the fit (role
    ``own-annotation-ranker``, the weights it applied), so its sets are read at the fit's
    declared thresholds, and names the fit's windows as its training windows, so the
    leakage guard dates them against the window it is applied to.
