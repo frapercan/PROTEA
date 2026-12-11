@@ -4,12 +4,13 @@ A set is read at a declared threshold by a reading (``read_operating_point``), b
 comparison at a fixed point (``compare_paired_panels``) and by the coverage guarantee,
 always on a window. The threshold must be the set's own:
 
-- a calibration's weights (``regime_calibration``, ``calibrated_maximum``) declare the
-  thresholds of the sets applied from them, so the set's method must pin them as the
-  weights it applied (:data:`APPLIED_PIN_ROLES`): the calibration it was applied from,
-  or the threshold the coverage guarantee completed it at. A pin a fit keeps of a lower
-  level it read (``calibration-input``) is not one: the maximum's set is not read at a
-  sub-source's thresholds;
+- a fit's weights (``regime_calibration``, ``calibrated_maximum``,
+  ``own_annotation_ranker``, ``reranker_over_sources``, ``stratum_mixture_weights``)
+  declare the thresholds of the sets applied from them, so the set's method must pin
+  them as the weights it applied (:data:`APPLIED_PIN_ROLES`): the fit it was applied
+  from, or the threshold the coverage guarantee completed it at. A pin a fit keeps of a
+  lower level it read (``calibration-input``) is not one: the maximum's set is not read
+  at a sub-source's thresholds;
 - a transport diagnostic's weights (``operating_threshold``) were declared on one arm's
   raw sets at the fitting windows, so the set must be that arm at its own window
   (:func:`~protea.core.operating_point.window_fields.assert_one_arm`).
@@ -34,12 +35,16 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: The pin roles by which a set's method names the weights it applied: a regime
 #: calibration's, the calibrated maximum's, the threshold the guarantee completed
 #: a set at, the own-annotation ranker's, whose model the image-run method's bundle
-#: holds (``build_method_bundle`` pins it), and the stratum mixture's table.
+#: holds (``build_method_bundle`` pins it), the trees over the sources', and the
+#: stratum mixture's table. A fitted method pins its weights under its kind's name
+#: (``method_name_of_kind``), so each kind that declares thresholds and is applied
+#: through its fitted method has its role here.
 APPLIED_PIN_ROLES: tuple[str, ...] = (
     "regime-calibration",
     "calibrated-maximum",
     "declared-threshold",
     "own-annotation-ranker",
+    "reranker-over-sources",
     "stratum-mixture",
 )
 
