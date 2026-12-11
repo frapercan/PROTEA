@@ -22,6 +22,7 @@ from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evidence_tokens import (
     HOMOLOGY_TOKENS,
     NEIGHBOUR_TOKENS,
+    OTHER_NEIGHBOUR_DONORS,
     OWN_TOKENS,
     RETRIEVAL_DEPTH_DONORS,
 )
@@ -42,6 +43,7 @@ from protea.core.evidence_tokens.tokens import (
 )
 from protea.core.operations._calibration_attribute_columns import _bands, homology_evidence
 from protea.core.operations._calibration_fit import FitCodes
+from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_rows import (
     AttributeReader,
     Vocabulary,
@@ -205,7 +207,17 @@ def split_closest(
 
     The closest donor is the one the trees read (:func:`_neighbour_donors`, the set's own
     rows ordered by retrieval rank); one the ledger does not name is added without a rank.
+    A closest donor that is its row's own query is refused, as a ledger naming one is
+    (:func:`~protea.core.operations._evidence_token_reads.entries_of`): no query is its own
+    donor.
     """
+    own = [(a, g) for (a, g), d in sorted(closest.items()) if a == d]
+    if own:
+        raise CalibrationRefused(
+            f"the closest donor of {len(own)} rows is their own query (first {own[0][0]} at "
+            f"{own[0][1]}); no query is its own donor, so the set was retrieved without "
+            "excluding its queries"
+        )
     marked = np.fromiter(
         (
             closest.get((a, g)) == d
@@ -254,6 +266,27 @@ def neighbour_sub_source(
             reading.keep(deeper, RETRIEVAL_DEPTH_DONORS)
 
 
+def other_neighbour_sub_source(
+    state: WindowState, sub: SubSource, reading: NeighbourReading
+) -> None:
+    """Every ledger donor of a neighbour sub-source no trees column reads, as the extra's tokens.
+
+    A nearest-neighbour sub-source outside the trees' donor sources (``DONOR_SOURCES``) has
+    no donor behind any of the trees' columns, so none of its donors is ``same_as_trees``:
+    every donor its ledger names is a token of ``other_neighbour_donors``.
+    """
+    window = state.window
+    row = set_row(state.session, str(window.raw_inputs[sub.label].set_id))
+    ledger = ledger_set(row)
+    policy = (set_row(state.session, ledger).get("meta") or {}).get("donor_policy")
+    for batch, rows in protein_slices(state.scores.accessions, TARGETS_PER_BATCH):
+        entries = ledger_entries(state.session, ledger, batch)
+        frame = _neighbour_frame(state, sub, entries, policy)
+        frame = write_tokens(state, OTHER_NEIGHBOUR_DONORS, frame, NEIGHBOUR_SCHEMA)
+        mark_reached(state, "other_neighbour_donors", frame, rows)
+        reading.keep(frame, OTHER_NEIGHBOUR_DONORS)
+
+
 def _neighbour_frame(
     state: WindowState, sub: SubSource, entries: pd.DataFrame, policy: dict[str, Any] | None
 ) -> pd.DataFrame:
@@ -295,6 +328,7 @@ __all__ = [
     "homology_sub_source",
     "keys_in",
     "neighbour_sub_source",
+    "other_neighbour_sub_source",
     "own_batch",
     "split_closest",
 ]

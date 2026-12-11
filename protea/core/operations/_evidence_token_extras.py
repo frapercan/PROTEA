@@ -17,13 +17,16 @@ files, of its own class (:data:`~protea.core.evidence_tokens.FILE_CLASSES`):
 from __future__ import annotations
 
 import io
+import uuid
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
+from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
+from protea.core._evaluation_leakage import refuse_late_reads, refuse_uncertifiable_encoding
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.evidence_tokens import (
     DONOR_DETAIL,
@@ -52,6 +55,7 @@ from protea.core.feature_engineering import compute_alignment
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import input_row
 from protea.core.operations._calibration_fit import WindowLookups, row_targets
+from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._evidence_token_reads import (
     RawRows,
     direct_parents,
@@ -66,6 +70,8 @@ from protea.core.operations._evidence_token_writing import WindowState, aspect_r
 from protea.core.operations._reranker_source_rows import RawInput
 from protea.core.operations.run_own_annotations import OWN_CHANNELS, RECIPE_OWN_CHANNELS
 from protea.core.row_alignment import lookup_by
+from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 
 #: The kinds whose scores are the protein's own rows.
 OWN_KINDS: frozenset[str] = frozenset({"own_annotations", "own_annotations_ranked"})
@@ -161,7 +167,7 @@ def write_donor_detail(state: WindowState, reading: NeighbourReading) -> None:
 def write_pair_alignments(
     state: WindowState, reading: NeighbourReading, stored: dict[str, str] | None
 ) -> None:
-    """Each (protein, donor) pair's alignment: P14's file when named, computed otherwise."""
+    """Each (protein, donor) pair's alignment: the cluster stage's file when named, else computed."""
     if not reading.pair_frames:
         return
     pairs = pd.concat(reading.pair_frames, ignore_index=True).drop_duplicates(ignore_index=True)
@@ -181,12 +187,32 @@ def write_pair_alignments(
     state.files.write_frame(PAIR_ALIGNMENTS, aligned, PAIR_ALIGNMENT_SCHEMA)
 
 
+def certify_world_source(session: Session, set_id: str, window_id: str) -> None:
+    """Refuse a world-source set that may not be scored on the window it is read on.
+
+    The set is held to the evaluator's guard as a calibration certifies its fitting inputs
+    (:func:`~protea.core.operations.fit_regime_calibration.certify_inputs`): its method and
+    encoding certified on the window (``refuse_uncertifiable_encoding``), and every row it
+    and its inputs read dated at or before the window's start (``refuse_late_reads``). On
+    a fitting window this refuses a world model that read past the window's start.
+    """
+    pset = session.get(PredictionSet, uuid.UUID(set_id))
+    if pset is None:
+        raise CalibrationRefused(f"the world source set {set_id} is not stored")
+    window = session.get(EvaluationSet, uuid.UUID(window_id))
+    if window is None:
+        raise CalibrationRefused(f"window {window_id} is not stored")
+    refuse_uncertifiable_encoding(session, pset, window)
+    refuse_late_reads(session, pset, window)
+
+
 def write_world_source(state: WindowState, set_id: str, candidates: pd.DataFrame) -> None:
     """The world model's probability, presence and rank of each candidate.
 
-    The set is read as the trees read every source (restored, the window's rows kept); a
-    candidate's rank is one plus the number of the set's rows of its (protein, aspect)
-    scored higher, and the rank of a candidate the set does not hold is missing.
+    The set, certified on the window (:func:`certify_world_source`), is read as the trees
+    read every source (restored, the window's rows kept); a candidate's rank is one plus the
+    number of the set's rows of its (protein, aspect) scored higher, and the rank of a
+    candidate the set does not hold is missing.
     """
     window = state.window
     input_row(state.session, window.side, set_id)
@@ -216,6 +242,7 @@ def write_world_source(state: WindowState, set_id: str, candidates: pd.DataFrame
 __all__ = [
     "OWN_KINDS",
     "by_accession",
+    "certify_world_source",
     "own_channels",
     "write_donor_detail",
     "write_expansion",

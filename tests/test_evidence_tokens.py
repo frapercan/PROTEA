@@ -2,15 +2,21 @@
 
 - the tokens of a synthetic batch equal a hand-built table, every evidence channel kept
   (a signature-electronic row is a token, tagged so, outside the rows behind the score);
-- no query is its own donor; the closest donor splits the ledger;
+- no query is its own donor, nor any row's closest donor; a donor named twice is refused;
+  the closest donor splits the ledger;
 - a token's links are the support its row's restored score carries;
-- the trees' record-derived columns, recomputed from the records with the trees' own
-  functions, equal the trees' columns on a synthetic window, whole or slice by slice;
+- the trees' columns (every one but the information accretion), recomputed from the records
+  and the scores with the trees' own functions, equal the trees' columns on a synthetic
+  window, whole or slice by slice, and a changed score is a difference;
 - the extras' tables (own summary, donor detail, expansion, pair alignments, parity tables)
-  and the classes every file carries.
+  and the classes every file carries;
+- the trees' export's rows and the rows read are held equal, in order.
 """
 
 from __future__ import annotations
+
+import dataclasses
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -21,12 +27,14 @@ from protea.core.evidence_tokens import (
     EXTRAS,
     FILE_CLASSES,
     NEIGHBOUR_TOKENS,
+    OTHER_NEIGHBOUR_DONORS,
     RETRIEVAL_DEPTH_DONORS,
     SAME_AS_TREES,
     extra_class,
     files_of,
 )
 from protea.core.evidence_tokens.alignments import (
+    ALIGNED_FROM,
     ALIGNMENT_COLUMNS,
     PairAlignmentsRefused,
     computed,
@@ -38,8 +46,8 @@ from protea.core.evidence_tokens.expansion import children_of, expanded_rows
 from protea.core.evidence_tokens.links import Closure, codes_of, links, pair_keys, reached
 from protea.core.evidence_tokens.own_summary import SUMMARY_CHANNELS, own_summary
 from protea.core.evidence_tokens.recompute import (
+    COMPARED_COLUMNS,
     HOMOLOGY_VALUES,
-    RECORD_DERIVED_COLUMNS,
     CandidateScores,
     Records,
     WinnerColumns,
@@ -49,7 +57,6 @@ from protea.core.evidence_tokens.recompute import (
     route_codes,
 )
 from protea.core.evidence_tokens.tokens import (
-    channel_or_none,
     homology_tokens,
     known_leaves,
     neighbour_tokens,
@@ -64,6 +71,7 @@ from protea.core.operations._calibration_rows import Vocabulary
 from protea.core.operations._evidence_token_extras import by_accession
 from protea.core.operations._evidence_token_reads import entries_of
 from protea.core.operations._evidence_token_sources import split_closest
+from protea.core.operations._evidence_token_window import _same_rows
 from protea.core.operations.run_own_annotations import RECIPE_OWN_CHANNELS
 from protea.core.reranker_sources.encoding import as_floats
 from protea.core.reranker_sources.features import (
@@ -183,8 +191,7 @@ def test_members_are_read_by_accession_a_missing_value_as_none_and_a_repeat_refu
 
 
 def test_a_signature_electronic_row_is_a_token_tagged_so_and_not_behind_the_score() -> None:
-    channel = channel_or_none("IEA", "GO_REF:0000002", "InterPro:IPR000001", False)
-    assert channel == "signature_electronic"
+    channel = "signature_electronic"
     rows = pd.DataFrame(
         {
             "accession": ["Q1", "Q1", "Q1"],
@@ -198,7 +205,6 @@ def test_a_signature_electronic_row_is_a_token_tagged_so_and_not_behind_the_scor
         [LEAF, "signature_electronic", False],
         [SIDE, "truth", False],
     ]
-    assert channel_or_none("XYZ", None, None, False) is None
 
 
 def test_a_policy_admits_as_the_retrieval_did() -> None:
@@ -213,6 +219,25 @@ def test_a_policy_admits_as_the_retrieval_did() -> None:
     assert every.tolist() == [True] * 4
     policy = {"evidence_codes": ["IDA", "TAS"], "exclude_reference_prefixes": ["Reactome:"]}
     assert policy_admits(rows, policy).tolist() == [True, False, False, True]
+
+
+def test_a_channel_policy_admits_the_rows_of_its_channels_and_every_entry_without_a_row() -> None:
+    rows = pd.DataFrame(
+        {
+            "evidence_code": ["IDA", "IEA", "TAS", "IEA", None],
+            "db_reference": ["PMID:1", "GO_REF:0000002", "PMID:2", "GO_REF:0000107", None],
+            "evidence_channel": ["truth", "signature_electronic", "curated", None, None],
+        }
+    )
+    truth = {"evidence_channels": ["truth"]}
+    assert policy_admits(rows, truth).tolist() == [True, False, False, False, True]
+    two = {"evidence_channels": ["truth", "curated"]}
+    assert policy_admits(rows, two).tolist() == [True, False, True, False, True]
+    # Every restriction applies: the channel and the codes together.
+    both = {"evidence_channels": ["truth", "curated"], "evidence_codes": ["TAS"]}
+    assert policy_admits(rows, both).tolist() == [False, False, True, False, True]
+    # A row the channel table does not classify is admitted by no channel policy.
+    assert not policy_admits(rows.iloc[[3]], {"evidence_channels": ["truth"]}).any()
 
 
 def test_homology_tokens_are_every_evidence_row_of_the_sets_channel() -> None:
@@ -244,11 +269,27 @@ def test_no_query_is_its_own_donor() -> None:
         entries_of([_ledger_row("Q1", ["D1", "Q1"])], "set")
 
 
+def test_a_ledger_naming_a_donor_twice_for_a_row_is_refused() -> None:
+    with pytest.raises(CalibrationRefused, match="names donor D1 twice for Q1"):
+        entries_of([_ledger_row("Q1", ["D1", "D2", "D1"])], "set")
+    with pytest.raises(CalibrationRefused, match="twice"):
+        entries_of([_ledger_row("Q1", ["D1"]), _ledger_row("Q1", ["D1"])], "set")
+    # One donor behind two terms, or two queries, is two entries.
+    found = entries_of([_ledger_row("Q1", ["D1"]), _ledger_row("Q2", ["D1"])], "set")
+    assert found["donor"].tolist() == ["D1", "D1"]
+
+
 def test_the_closest_donor_splits_the_ledger() -> None:
     entries = entries_of([_ledger_row("Q1", ["D1", "D2", "D3"])], "set")
     first, others, added = split_closest(entries, {("Q1", LEAF): "D2", ("Q2", LEAF): "D7"})
     assert first[["accession", "donor"]].values.tolist() == [["Q1", "D2"], ["Q2", "D7"]]
     assert others["donor"].tolist() == ["D1", "D3"] and added == 1
+
+
+def test_a_closest_donor_that_is_its_own_query_is_refused_named_or_added() -> None:
+    entries = entries_of([_ledger_row("Q1", ["D1", "D2"])], "set")
+    with pytest.raises(CalibrationRefused, match="their own query"):
+        split_closest(entries, {("Q1", LEAF): "D1", ("Q2", LEAF): "Q2"})
 
 
 # --- links ----------------------------------------------------------------------------
@@ -442,8 +483,9 @@ def test_the_record_derived_columns_are_recomputed_from_the_records() -> None:
     records = {sub.label: _records(sub.label) for sub in STACK}
     found = recomputed_columns(STACK, _scores(), records, ANCESTRY)
     keys = [f"{p}|{t}" for p, t in CANDIDATES]
-    reference = {c: trees[c] for c in RECORD_DERIVED_COLUMNS}
+    reference = {c: trees[c] for c in COMPARED_COLUMNS}
     assert differences(found, reference, keys) == {}
+    assert "information_accretion" not in COMPARED_COLUMNS and len(COMPARED_COLUMNS) == 56
     # A restored row reads its descendant's record: Q1's middle term reads the leaf's.
     assert found["homology_identity_local"][1] == 0.95
     # A record that names no donor gives its row's evidence, not its route and band.
@@ -481,7 +523,22 @@ def test_a_missing_record_is_a_counted_difference_not_a_refusal() -> None:
     found = winners.recomputed(STACK, _scores())
     trees = as_floats(_trees_columns())
     keys = [f"{p}|{t}" for p, t in CANDIDATES]
-    assert "donor_route" in differences(found, {c: trees[c] for c in RECORD_DERIVED_COLUMNS}, keys)
+    assert "donor_route" in differences(found, {c: trees[c] for c in COMPARED_COLUMNS}, keys)
+
+
+def test_a_score_that_is_not_the_trees_is_a_difference() -> None:
+    trees = as_floats(_trees_columns())
+    records = {sub.label: _records(sub.label) for sub in STACK}
+    keys = [f"{p}|{t}" for p, t in CANDIDATES]
+    reference = {c: trees[c] for c in COMPARED_COLUMNS}
+    scores = _scores()
+    halved = dataclasses.replace(scores, calibrated=scores.calibrated / 2)
+    found = differences(recomputed_columns(STACK, halved, records, ANCESTRY), reference, keys)
+    assert "maximum_calibrated" in found
+    assert {c for c in found if c.startswith("calibrated_")}
+    raw = dataclasses.replace(scores, raw=scores.raw / 2)
+    found = differences(recomputed_columns(STACK, raw, records, ANCESTRY), reference, keys)
+    assert {c for c in found if c.startswith("raw_")}
 
 
 # --- extras ---------------------------------------------------------------------------
@@ -558,9 +615,32 @@ def test_the_cluster_stages_pair_alignments_are_read_when_present() -> None:
     with pytest.raises(PairAlignmentsRefused, match="twice"):
         from_file(pairs, pa.concat_tables([table, table]))
     aligned = computed(
-        pairs, {"a": "MK", "b": "MK"}, lambda s, t: dict.fromkeys(ALIGNMENT_COLUMNS, 1.0)
+        pairs, {"a": "MK", "b": "MK"}, lambda s, t: dict.fromkeys(ALIGNED_FROM.values(), 1.0)
     )
     assert aligned["aligned"].tolist() == [True, False]
+    # The values are named by the alignment they measure, read from compute_alignment's keys.
+    assert ALIGNED_FROM["identity_global"] == "identity_nw"
+    assert ALIGNED_FROM["gaps_percent_local"] == "gaps_pct_sw"
+    assert not [c for c in ALIGNMENT_COLUMNS if c.endswith(("_nw", "_sw")) or "pct" in c]
+
+
+def test_the_exports_rows_and_the_rows_read_are_the_same_rows_in_order() -> None:
+    window = SimpleNamespace(
+        accessions=np.array(["Q1", "Q2"], dtype=object),
+        aspects=np.array(["P", "P"], dtype=object),
+        go_ids=np.array([LEAF, MIDDLE], dtype=object),
+        side=SimpleNamespace(window=SimpleNamespace(id="window")),
+    )
+    same = pa.table({"accession": ["Q1", "Q2"], "aspect": ["P", "P"], "go_id": [LEAF, MIDDLE]})
+    _same_rows(window, same)
+    swapped = pa.table({"accession": ["Q2", "Q1"], "aspect": ["P", "P"], "go_id": [LEAF, MIDDLE]})
+    with pytest.raises(CalibrationRefused, match="column accession"):
+        _same_rows(window, swapped)
+    with pytest.raises(CalibrationRefused, match="1 against 2"):
+        _same_rows(window, same.slice(0, 1))
+    other = pa.table({"accession": ["Q1", "Q2"], "aspect": ["P", "P"], "go_id": [LEAF, ROOT]})
+    with pytest.raises(CalibrationRefused, match="column go_id"):
+        _same_rows(window, other)
 
 
 def test_every_file_carries_its_class() -> None:
@@ -568,6 +648,7 @@ def test_every_file_carries_its_class() -> None:
     every = files_of(EXTRAS)
     assert set(every) == set(FILE_CLASSES)
     assert FILE_CLASSES[RETRIEVAL_DEPTH_DONORS] == extra_class("retrieval_depth_donors")
+    assert FILE_CLASSES[OTHER_NEIGHBOUR_DONORS] == extra_class("other_neighbour_donors")
     with pytest.raises(ValueError, match="not an extra"):
         extra_class("term_codes")
 

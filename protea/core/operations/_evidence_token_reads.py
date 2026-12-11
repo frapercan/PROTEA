@@ -9,13 +9,15 @@ into columns:
   names its one donor), read from the set the scores were retrieved for when the set
   records one (``meta.scored_from``), as the trees read each row's closest donor;
 - the t0 photo's rows of the targets and of their donors, each with its evidence channel
-  read by :func:`~protea.core.evidence_tokens.tokens.channel_or_none` (the declared
-  partition, with the member's review state at the cut);
+  under the photo's own channel table (``evidence_channel_of``, with the member's review
+  state at the cut), as every reader of a photo's channels reads it;
 - a raw set's restored scores on the window, kept as the trees keep them;
 - the photo's members (taxon, sequence), the size of each reference at the cut and the
   sequences, for the extras.
 
-Nothing here reads a window's truth.
+Every read is in a full order of its rows' values (text in code-point order), so an export
+is written byte for byte again whatever order the database returns rows in. Nothing here
+reads a window's truth.
 """
 
 from __future__ import annotations
@@ -31,7 +33,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.evidence_tokens.links import pair_keys
-from protea.core.evidence_tokens.tokens import channel_or_none
 from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_rows import protein_batches, stored_score_batches
@@ -42,21 +43,51 @@ from protea.infrastructure.orm.models.job import Job, JobStatus
 #: Targets read and written at once: a batch's tokens stay a few hundred megabytes.
 TARGETS_PER_BATCH = 500
 
+#: The accessions' rows of a photo, each with its channel under the photo's channel table.
+#: The table classifies each distinct (code, reference, with/from, review state) once; a
+#: missing reference or with/from is keyed as the empty string, which ``evidence_channel_of``
+#: reads alike, and a key the table does not list has no channel (NULL).
 _PHOTO_ROWS = (
-    "SELECT pga.protein_accession, gt.go_id, pga.evidence_code, pga.db_reference, "
-    "pga.with_from, coalesce(m.superset, false), "
-    "(pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') "
+    "WITH found AS ("
+    "SELECT pga.protein_accession AS accession, gt.go_id, pga.evidence_code AS code, "
+    "pga.db_reference, pga.with_from, coalesce(m.superset, false) AS reviewed, "
+    "(pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') AS negated "
     "FROM protein_go_annotation pga JOIN go_term gt ON gt.id = pga.go_term_id "
     "LEFT JOIN cut_photo_member m ON m.photo_id = :photo AND m.accession = pga.protein_accession "
     "WHERE pga.annotation_set_id = :s AND pga.protein_accession = ANY(:a)"
+    "), keys AS ("
+    "SELECT DISTINCT coalesce(code, '') AS code, coalesce(db_reference, '') AS reference, "
+    "coalesce(with_from, '') AS with_from, reviewed FROM found"
+    "), classified AS ("
+    "SELECT code, reference, with_from, reviewed, "
+    "evidence_channel_of(:table, code, reference, with_from, reviewed) AS channel FROM keys"
+    ") "
+    "SELECT f.accession, f.go_id, f.code, f.db_reference, f.with_from, f.reviewed, f.negated, "
+    "c.channel FROM found f JOIN classified c ON c.code = coalesce(f.code, '') "
+    "AND c.reference = coalesce(f.db_reference, '') "
+    "AND c.with_from = coalesce(f.with_from, '') AND c.reviewed = f.reviewed "
+    'ORDER BY f.accession COLLATE "C", f.go_id COLLATE "C", f.code COLLATE "C", '
+    'f.db_reference COLLATE "C", f.with_from COLLATE "C", f.reviewed, f.negated'
 )
 
+#: A neighbour set's ledger rows of some queries, in a full order of their values: by query,
+#: term, retrieval rank, distance and donor, then the donor arrays.
 _LEDGER = (
     "SELECT p.protein_accession, t.go_id, p.ref_protein_accession, p.k_position, "
     "p.sequence_rank, p.distance, p.donor_accessions, p.donor_k_positions, "
     "p.donor_sequence_ranks, p.donor_distances "
     "FROM go_prediction p JOIN go_term t ON t.id = p.go_term_id "
-    "WHERE p.prediction_set_id = :s AND p.protein_accession = ANY(:a)"
+    "WHERE p.prediction_set_id = :s AND p.protein_accession = ANY(:a) "
+    'ORDER BY p.protein_accession COLLATE "C", t.go_id COLLATE "C", p.k_position, '
+    'p.distance, p.ref_protein_accession COLLATE "C", p.sequence_rank, '
+    'p.donor_accessions COLLATE "C", p.donor_k_positions, p.donor_sequence_ranks, '
+    "p.donor_distances"
+)
+
+#: The recorded result of a job that succeeded: the fields of its last ``job.succeeded`` event.
+_SUCCEEDED = (
+    "SELECT fields FROM job_event WHERE job_id = :j AND event = 'job.succeeded' "
+    "ORDER BY id DESC LIMIT 1"
 )
 
 _MEMBERS = (
@@ -115,8 +146,13 @@ def target_batches(targets: Sequence[str], size: int = TARGETS_PER_BATCH) -> Ite
         yield ordered[start : start + size]
 
 
-def trees_export_payload(session: Session, job_id: str) -> dict[str, Any]:
-    """The payload of the trees' export a job ran, refused unless it ran and succeeded."""
+def trees_export_payload(session: Session, job_id: str, manifest_sha256: str) -> dict[str, Any]:
+    """The payload of the trees' export a job ran, refused unless it wrote ``manifest_sha256``.
+
+    The job must have run the trees' export and succeeded, and its recorded result (its
+    last ``job.succeeded`` event) must name ``manifest_sha256`` as the manifest it wrote:
+    a token export follows the export its job wrote, and no other.
+    """
     job = session.get(Job, uuid.UUID(str(job_id)))
     if job is None:
         raise CalibrationRefused(f"job {job_id} is not in job")
@@ -126,34 +162,38 @@ def trees_export_payload(session: Session, job_id: str) -> dict[str, Any]:
         )
     if job.status != JobStatus.SUCCEEDED:
         raise CalibrationRefused(f"job {job_id} has status {job.status}, not succeeded")
+    fields = session.execute(text(_SUCCEEDED), {"j": job.id}).scalar_one_or_none() or {}
+    recorded = (fields.get("result") or {}).get("manifest_sha256")
+    if recorded != manifest_sha256:
+        raise CalibrationRefused(
+            f"job {job_id} recorded the manifest {recorded}, not {manifest_sha256}; the tokens "
+            "follow the export the job wrote"
+        )
     return dict(job.payload or {})
 
 
 def photo_rows(session: Session, photo: Any, accessions: Sequence[str]) -> pd.DataFrame:
     """The accessions' rows in the photo's annotation set, each with its evidence channel.
 
-    ``NOT`` rows are kept and flagged (``negated``); the channel is read once per distinct
-    (code, reference, with/from, review state).
+    The channel is the photo's channel table's (``evidence_channel_of`` with the photo's
+    ``channel_table_sha256`` and the member's review state at the cut); a row whose key the
+    table does not list has none (None), which the export counts. ``NOT`` rows are kept and
+    flagged (``negated``). The rows come in a full order of their values.
     """
     rows = session.execute(
         text(_PHOTO_ROWS),
-        {"photo": photo.id, "s": photo.annotation_set_id, "a": sorted(set(accessions))},
+        {
+            "table": photo.channel_table_sha256,
+            "photo": photo.id,
+            "s": photo.annotation_set_id,
+            "a": sorted(set(accessions)),
+        },
     ).all()
-    frame = pd.DataFrame(rows, columns=list(PHOTO_ROW_COLUMNS[:-1]))
-    channels: dict[tuple[Any, ...], str | None] = {}
-    found = []
-    for code, reference, with_from, reviewed in zip(
-        frame["evidence_code"],
-        frame["db_reference"],
-        frame["with_from"],
-        frame["reviewed"],
-        strict=True,
-    ):
-        key = (code, reference, with_from, bool(reviewed))
-        if key not in channels:
-            channels[key] = channel_or_none(str(code), reference, with_from, bool(reviewed))
-        found.append(channels[key])
-    frame["evidence_channel"] = pd.Series(found, index=frame.index, dtype=object)
+    frame = pd.DataFrame(rows, columns=list(PHOTO_ROW_COLUMNS))
+    frame["evidence_channel"] = (
+        frame["evidence_channel"].astype(object).where(frame["evidence_channel"].notna(), None)
+    )
+    frame["reviewed"] = frame["reviewed"].astype(bool)
     frame["negated"] = frame["negated"].astype(bool)
     return frame
 
@@ -170,9 +210,10 @@ def _entries_of(row: Sequence[Any]) -> list[tuple[Any, ...]]:
 def entries_of(rows: Sequence[Sequence[Any]], set_id: str) -> pd.DataFrame:
     """Ledger rows as entries (:data:`ENTRY_COLUMNS`), one per (query, term, donor).
 
-    ``rows`` are the ledger query's rows. Refused when an entry names its query as its
-    donor: no query is its own donor, so such a set was retrieved without excluding its
-    queries.
+    ``rows`` are the ledger query's rows, in its order. Refused when an entry names its
+    query as its donor (no query is its own donor, so such a set was retrieved without
+    excluding its queries), and when a (query, term) names a donor twice (a ledger names
+    each donor once).
     """
     found: list[tuple[Any, ...]] = []
     for row in rows:
@@ -188,7 +229,15 @@ def entries_of(rows: Sequence[Sequence[Any]], set_id: str) -> pd.DataFrame:
             f"{first['accession']} at {first['go_id']}); no query is its own donor, so the set "
             "is one retrieved without excluding its queries"
         )
-    return entries.drop_duplicates(["accession", "go_id", "donor"], ignore_index=True)
+    twice = entries.duplicated(["accession", "go_id", "donor"])
+    if twice.any():
+        first = entries.loc[twice].iloc[0]
+        raise CalibrationRefused(
+            f"set {set_id} names donor {first['donor']} twice for {first['accession']} at "
+            f"{first['go_id']} ({int(twice.sum())} repeated entries); a ledger names each donor "
+            "once per (query, term)"
+        )
+    return entries
 
 
 def ledger_entries(session: Session, set_id: str, targets: Sequence[str]) -> pd.DataFrame:

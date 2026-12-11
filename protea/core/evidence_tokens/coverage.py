@@ -43,6 +43,7 @@ _NEIGHBOUR_FIELDS: Mapping[str, FieldRule] = {
 TOKEN_FIELDS: Mapping[str, Mapping[str, FieldRule]] = {
     "neighbour_tokens": _NEIGHBOUR_FIELDS,
     "retrieval_depth_donors": _NEIGHBOUR_FIELDS,
+    "other_neighbour_donors": _NEIGHBOUR_FIELDS,
     "homology_tokens": {
         "evidence_channel": FieldRule(values="categorical"),
         "route": FieldRule(values="categorical"),

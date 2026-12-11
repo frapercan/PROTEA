@@ -1,10 +1,10 @@
-"""The test of the same information: the trees' record-derived columns, recomputed from the tokens.
+"""The test of the same information: the trees' columns, recomputed from the tokens and the scores.
 
 The copy-refine-generate reader is compared with the trees over the sources on the same
 information (ADR-D69, design 1.3): the reader reads every column the trees read and the
 records behind them as tokens. This module recomputes, from the tokens of the class
-``same_as_trees`` and each sub-source's scores on the candidates, the columns the trees
-derive from records (:data:`RECORD_DERIVED_COLUMNS`), with the trees' own functions:
+``same_as_trees`` and each sub-source's scores on the candidates (the file
+``sub_source_scores.parquet``), every column the trees read, with the trees' own functions:
 
 - a sub-source's row reads its own record when it has one, and otherwise the record of its
   highest-scoring descendant row (:func:`~protea.core.operations._calibration_attribute_columns.inheriting_rows`,
@@ -12,10 +12,11 @@ derive from records (:data:`RECORD_DERIVED_COLUMNS`), with the trees' own functi
 - the columns are then :func:`~protea.core.reranker_sources.features.source_features`'s.
 
 A homology-vote sub-source's records are its homology tokens; a nearest neighbour's are its
-neighbour tokens of the closest donor, one per (protein, term). The scores (calibrated and
-raw columns) are read as columns and not recomputed. :func:`differences` compares the
-recomputed columns with the trees' own, row by row: equal, or each difference counted with
-its first rows, for the record of the test.
+neighbour tokens of the closest donor, one per (protein, term). :func:`differences` compares
+the recomputed columns (:data:`COMPARED_COLUMNS`: the scores' columns and the ones derived
+from records, every source column but the information accretion, which is no record's)
+with the trees' own, row by row: equal, or each difference counted with its first rows,
+for the record of the test.
 
 The contract's ``knn`` family is not among the trees' columns (the trees' export writes the
 nine source families alone), so it is not recomputed here.
@@ -28,7 +29,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from protea_contracts import FEATURE_FAMILIES
 
 from protea.core.evidence_tokens.links import codes_of, pair_keys
 from protea.core.hierarchy_restoration import Ancestry
@@ -50,20 +50,10 @@ from protea.core.reranker_sources.features import (
     source_features,
 )
 
-#: The families the trees derive from records, and the presence flags of every source.
-RECORD_DERIVED_FAMILIES: tuple[str, ...] = (
-    "source_presence",
-    "source_channels",
-    "homology_evidence",
-    "donor_admission",
-)
-RECORD_DERIVED_COLUMNS: tuple[str, ...] = tuple(
-    dict.fromkeys(
-        [
-            *(c for family in RECORD_DERIVED_FAMILIES for c in FEATURE_FAMILIES[family]),
-            *(c for c in SOURCE_FEATURE_COLUMNS if c.startswith("present_")),
-        ]
-    )
+#: Every column the test compares: the trees' source columns but the information accretion,
+#: a weight of the term and no record's, which the recomputation reads as 0.
+COMPARED_COLUMNS: tuple[str, ...] = tuple(
+    c for c in SOURCE_FEATURE_COLUMNS if c != "information_accretion"
 )
 
 #: The evidence columns a homology record carries, as :class:`HomologyColumns` names them.
@@ -303,7 +293,7 @@ def differences(
     reference: Mapping[str, np.ndarray],
     keys: Sequence[str] | np.ndarray,
 ) -> dict[str, dict[str, Any]]:
-    """Each record-derived column that differs, with how many rows and the first of them.
+    """Each compared column (:data:`COMPARED_COLUMNS`) that differs, with its rows and first ones.
 
     ``recomputed`` is :func:`recomputed_columns`' (categorical columns as strings);
     ``reference`` the trees' columns as their export holds them, every one a float (a
@@ -312,7 +302,7 @@ def differences(
     """
     floats = as_floats(recomputed)
     found: dict[str, dict[str, Any]] = {}
-    for column in RECORD_DERIVED_COLUMNS:
+    for column in COMPARED_COLUMNS:
         mine = floats[column]
         theirs = np.asarray(reference[column], dtype=np.float64)
         same = (mine == theirs) | (np.isnan(mine) & np.isnan(theirs))
@@ -339,10 +329,9 @@ def band_codes(bands: Sequence[str | None]) -> np.ndarray:
 
 
 __all__ = [
+    "COMPARED_COLUMNS",
     "FIRST_ROWS",
     "HOMOLOGY_VALUES",
-    "RECORD_DERIVED_COLUMNS",
-    "RECORD_DERIVED_FAMILIES",
     "CandidateScores",
     "Records",
     "WinnerColumns",

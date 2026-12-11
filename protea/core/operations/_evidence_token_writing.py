@@ -7,7 +7,7 @@ tokens, one sub-source and one batch of whole targets at a time
 (:func:`write_tokens`), counted into its parity table and marked on the candidates it
 reaches (:func:`mark_reached`). The records the trees read are kept, as they are read, in
 the window's :class:`~protea.core.evidence_tokens.recompute.WinnerColumns`, from which the
-trees' record-derived columns are recomputed once every sub-source is read.
+trees' columns are recomputed, with the scores, once every sub-source is read.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from sqlalchemy.orm import Session
 
-from protea.core.evidence_tokens import CANDIDATES, SUB_SOURCE_SCORES
+from protea.core.evidence_tokens import CANDIDATES, OWN_TOKENS, SUB_SOURCE_SCORES
 from protea.core.evidence_tokens.coverage import TOKEN_FIELDS, Tally, strata
 from protea.core.evidence_tokens.links import Closure, codes_of, pair_keys, reached
 from protea.core.evidence_tokens.recompute import CandidateScores, WinnerColumns
@@ -241,15 +241,33 @@ def mark_reached(state: WindowState, kind: str, frame: pd.DataFrame, rows: slice
     state.reached[kind][rows] |= np.isin(candidates, keys)
 
 
+def unclassified(name: str, frame: pd.DataFrame) -> int:
+    """The tokens of a photo row whose key the photo's channel table does not list.
+
+    A donor token without a code stands for no row (its donor holds none at the term), and
+    a homology token's channel is its vote's, so neither counts.
+    """
+    if "evidence_code" in frame:
+        return int((frame["evidence_code"].notna() & frame["evidence_channel"].isna()).sum())
+    if name == OWN_TOKENS:
+        return int(frame["evidence_channel"].isna().sum())
+    return 0
+
+
 def write_tokens(
     state: WindowState, name: str, frame: pd.DataFrame, schema: pa.Schema
 ) -> pd.DataFrame:
-    """A piece of a token file: numbered, written, counted; returns it with its token ids."""
+    """A piece of a token file: numbered, written, counted; returns it with its token ids.
+
+    The manifest counts, per file, the tokens behind the score and those of a row the
+    photo's channel table does not classify (:func:`unclassified`).
+    """
     frame = frame.reset_index(drop=True)
     frame["token"] = state.files.tokens(name, len(frame))
     frame["window"] = state.window_id
     state.files.write_frame(name, frame, schema)
     state.count(f"{name}:behind_the_score", int(frame["behind_the_score"].astype(bool).sum()))
+    state.count(f"{name}:rows_without_a_channel", unclassified(name, frame))
     tally_tokens(state, name.removesuffix(".parquet"), frame)
     return frame
 
@@ -264,6 +282,7 @@ __all__ = [
     "protein_slices",
     "tally_tokens",
     "token_strata",
+    "unclassified",
     "write_candidates",
     "write_scores",
     "write_tokens",

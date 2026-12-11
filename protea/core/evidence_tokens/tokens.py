@@ -16,8 +16,8 @@ hands them here as frames, and these functions shape them into the files' rows.
 ``behind_the_score`` is true on the rows the sub-source's score was computed from: a donor
 row its retrieval's donor policy admits, an own row of a channel its own sub-sources read,
 every evidence row of a homology vote. The other rows are kept, with their channel: evidence
-codes are a signal, never a filter. :func:`channel_or_none` reads a row's channel with the
-declared partition of :mod:`protea.core.cut_photo.channels`.
+codes are a signal, never a filter. A row's channel is read with its photo's channel table
+(:func:`~protea.core.operations._evidence_token_reads.photo_rows`).
 """
 
 from __future__ import annotations
@@ -29,8 +29,6 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from protea.core.cut_photo.channels import UnknownEvidence, channel_of
-from protea.core.cut_photo.formats import reference_class
 from protea.core.evidence_tokens.links import Closure
 from protea.core.row_alignment import RowAlignmentError
 
@@ -128,16 +126,6 @@ WORLD_SOURCE_SCHEMA = pa.schema(
         ("rank", pa.float64()),
     ]
 )
-
-
-def channel_or_none(
-    code: str, reference: str | None, with_from: str | None, reviewed: bool
-) -> str | None:
-    """A t0 row's evidence channel, or None for a key the declared partition does not list."""
-    try:
-        return channel_of(code, reference_class(reference or "", with_from or ""), reviewed)
-    except UnknownEvidence:
-        return None
 
 
 def policy_admits(rows: pd.DataFrame, policy: Mapping[str, Any] | None) -> np.ndarray:
@@ -274,7 +262,6 @@ __all__ = [
     "OWN_SCHEMA",
     "SCORE_SCHEMA",
     "WORLD_SOURCE_SCHEMA",
-    "channel_or_none",
     "homology_tokens",
     "known_leaves",
     "neighbour_tokens",

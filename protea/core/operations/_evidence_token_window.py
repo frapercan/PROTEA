@@ -8,7 +8,7 @@ the trees' export row for row:
   manifest's sha256 is rebuilt as it ran: its stack, its windows, its instance, and the
   window's candidates from each sub-source's out-of-fold rows inside the benchmark pairs, in
   the canonical order. The export's own file of the window is read back and must hold the
-  same rows; its record-derived columns are the reference the recomputation is held to.
+  same rows; its columns are the reference the recomputation is held to.
 - **on the read window** (``mode`` ``apply``), the candidates are the union of the stack's
   calibrated sets on the window's declared targets, in every aspect, each set checked as the
   trees' apply checks its inputs (applied from the calibration the export read for its
@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_verified_to_file
 from protea.core.contracts.operation import EmitFn
-from protea.core.evidence_tokens.recompute import RECORD_DERIVED_COLUMNS
+from protea.core.evidence_tokens.recompute import COMPARED_COLUMNS
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import input_row
 from protea.core.operations._calibration_fit import (
@@ -103,7 +103,7 @@ class TokenWindow:
 
     ``rows`` are the candidates in the canonical order, ``codes`` the vocabularies their
     codes index, ``raw_inputs`` each sub-source's raw input on the window, ``reference``
-    the trees' record-derived columns on the rows (floats, a categorical as its code) and
+    the trees' compared columns on the rows (floats, a categorical as its code) and
     ``fit`` the fitting window's staged truth (None on the read window).
     """
 
@@ -130,9 +130,9 @@ class TokenWindow:
 
 
 def trees_export(session: Session, job_id: str, manifest_sha256: str) -> TreesExport:
-    """The trees' export a job wrote, its manifest verified against ``manifest_sha256``."""
+    """The trees' export a job wrote, its manifest the job's and verified against its sha256."""
     payload = ExportRerankerDatasetPayload.model_validate(
-        contract_payload(trees_export_payload(session, job_id))
+        contract_payload(trees_export_payload(session, job_id, manifest_sha256))
     )
     windows = fitting_windows(session, payload.fitting_windows)
     release = _end_release(session, windows[-1])
@@ -147,7 +147,7 @@ def trees_export(session: Session, job_id: str, manifest_sha256: str) -> TreesEx
 
 
 def _reference_file(store: Any, export: TreesExport, window: str, workdir: Path) -> Any:
-    """The export's file of ``window``: its keys and the trees' record-derived columns."""
+    """The export's file of ``window``: its keys and the trees' compared columns."""
     name = f"window-{window}.parquet"
     entry = export.manifest["files"].get(name)
     if entry is None:
@@ -155,7 +155,7 @@ def _reference_file(store: Any, export: TreesExport, window: str, workdir: Path)
     path = fetch_verified_to_file(
         store, f"{export.prefix}/{name}", entry["sha256"], workdir / name, f"the export's {name}"
     )
-    columns = ["accession", "aspect", "go_id", *RECORD_DERIVED_COLUMNS]
+    columns = ["accession", "aspect", "go_id", *COMPARED_COLUMNS]
     return pq.read_table(path, columns=columns)
 
 
@@ -213,8 +213,7 @@ def fit_token_window(
     window = TokenWindow(fit.side, codes, frame, export, rows, raw_inputs, {}, fit)
     _same_rows(window, table)
     reference = {
-        c: np.asarray(table[c].to_numpy(zero_copy_only=False), np.float64)
-        for c in RECORD_DERIVED_COLUMNS
+        c: np.asarray(table[c].to_numpy(zero_copy_only=False), np.float64) for c in COMPARED_COLUMNS
     }
     return TokenWindow(fit.side, codes, frame, export, rows, raw_inputs, reference, fit)
 
@@ -272,7 +271,7 @@ def apply_token_window(
     frame = RawFrame(codes, side, reader, aspect_rows(codes, side))
     raw_inputs = {label: found[label][1] for label in labels}
     trees = as_floats(candidate_features(session, frame, export.stack, raw_inputs, rows, {}))
-    reference = {c: trees[c] for c in RECORD_DERIVED_COLUMNS}
+    reference = {c: trees[c] for c in COMPARED_COLUMNS}
     del trees
     return TokenWindow(side, codes, frame, export, rows, raw_inputs, reference)
 

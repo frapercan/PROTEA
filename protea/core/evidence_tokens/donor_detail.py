@@ -1,7 +1,8 @@
 """Donor detail (extra ``donor_detail``): what each neighbour token's donor row says beyond its channel.
 
 Per neighbour token (of ``neighbour_tokens.parquet``, or of ``retrieval_depth_donors.parquet``
-when that extra is exported too, ``token_file`` naming which): the row's evidence code (the finest evidence class, beside the channel
+or ``other_neighbour_donors.parquet`` when those extras are exported too, ``token_file``
+naming which): the row's evidence code (the finest evidence class, beside the channel
 every token carries), the decimal logarithm of one plus the size of its reference at the cut
 (how many proteins of the window's t0 photo the row's reference annotates: a
 high-throughput paper is large), and whether the donor shares the protein's taxon in the

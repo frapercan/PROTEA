@@ -20,8 +20,9 @@ them, and the neighbour, homology and own tokens) or ``extra:<name>`` for each o
 ``extras``. Evidence codes are a signal, never a filter: the tokens keep every evidence
 channel, and ``behind_the_score`` marks the rows each sub-source's score was computed from.
 
-The test of the same information (design 1.3) runs inside the export: the trees'
-record-derived columns are recomputed from the tokens with the trees' own functions and
+The test of the same information (design 1.3) runs inside the export: every column of the
+trees' export but the information accretion (the scores' columns and those derived from
+records) is recomputed from the tokens and the scores with the trees' own functions and
 compared, row by row, with the trees' own (the export's file of a fitting window; the trees'
 function on the same rows of the read window). The comparison is recorded in the manifest
 (``same_information``), every differing column with its count and first rows.
@@ -57,6 +58,7 @@ from protea.core.evidence_tokens import (
     KNOWN_TERMS,
     MANIFEST,
     NEIGHBOUR_TOKENS,
+    OTHER_NEIGHBOUR_DONORS,
     OWN_SUMMARY,
     OWN_TOKENS,
     PAIR_ALIGNMENTS,
@@ -73,7 +75,7 @@ from protea.core.evidence_tokens.expansion import EXPANDED_FIT_SCHEMA, EXPANDED_
 from protea.core.evidence_tokens.links import Closure
 from protea.core.evidence_tokens.own_summary import OWN_SUMMARY_SCHEMA
 from protea.core.evidence_tokens.recompute import (
-    RECORD_DERIVED_COLUMNS,
+    COMPARED_COLUMNS,
     WinnerColumns,
     differences,
 )
@@ -90,6 +92,7 @@ from protea.core.file_stage import file_sha256, write_record
 from protea.core.input_coverage import FieldRule
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._evidence_token_extras import (
+    certify_world_source,
     own_channels,
     write_donor_detail,
     write_expansion,
@@ -103,6 +106,7 @@ from protea.core.operations._evidence_token_sources import (
     NeighbourReading,
     homology_sub_source,
     neighbour_sub_source,
+    other_neighbour_sub_source,
     own_batch,
 )
 from protea.core.operations._evidence_token_window import (
@@ -122,6 +126,7 @@ from protea.core.operations._evidence_token_writing import (
     write_scores,
 )
 from protea.core.operations._method_node import scratch_root
+from protea.core.reranker_sources.features import DONOR_SOURCES
 from protea.core.utils import contract_payload
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -135,6 +140,7 @@ SCHEMAS: dict[str, pa.Schema] = {
     HOMOLOGY_TOKENS: HOMOLOGY_SCHEMA,
     OWN_TOKENS: OWN_SCHEMA,
     RETRIEVAL_DEPTH_DONORS: NEIGHBOUR_SCHEMA,
+    OTHER_NEIGHBOUR_DONORS: NEIGHBOUR_SCHEMA,
     KNOWN_TERMS: KNOWN_TERMS_SCHEMA,
     OWN_SUMMARY: OWN_SUMMARY_SCHEMA,
     DONOR_DETAIL: DONOR_DETAIL_SCHEMA,
@@ -195,8 +201,9 @@ class ExportEvidenceTokensPayload(ProteaPayload, frozen=True):
     and, in mode ``apply``, the label-to-set map of the stack's calibrated sets on the
     window, ``sources`` then naming the trees' export whose stack declares them.
     ``world_source_set_id`` is the world model's set on the window, named exactly when the
-    extra ``world_source`` is; ``pair_alignments_file`` the cluster stage's pair alignments
-    (P14), read in place of computing them.
+    extra ``world_source`` is and certified on the window before anything is read;
+    ``pair_alignments_file`` the cluster stage's pair alignments, read in place of
+    computing them.
     """
 
     evaluation_set_id: str
@@ -270,18 +277,26 @@ def _state(session: Session, window: TokenWindow, root: Path) -> WindowState:
 
 
 def _sub_sources(state: WindowState, p: ExportEvidenceTokensPayload) -> NeighbourReading:
-    """Every homology vote's and nearest neighbour's tokens, one sub-source at a time."""
+    """Every homology vote's and nearest neighbour's tokens, one sub-source at a time.
+
+    A nearest neighbour whose source is one of the trees' donor sources gives the neighbour
+    tokens; any other gives the extra ``other_neighbour_donors``, when listed, and nothing
+    of ``same_as_trees``.
+    """
     reading = NeighbourReading(
         depth="retrieval_depth_donors" in p.extras,
         detail="donor_detail" in p.extras,
         pairs="pair_alignments" in p.extras,
     )
+    others = "other_neighbour_donors" in p.extras
     kinds = state.window.export.kinds()
     for column, sub in enumerate(state.window.export.stack):
         if kinds[sub.label] == "homology_vote":
             homology_sub_source(state, column, sub)
-        elif kinds[sub.label] == "nearest_neighbour":
+        elif kinds[sub.label] == "nearest_neighbour" and sub.source in DONOR_SOURCES:
             neighbour_sub_source(state, column, sub, reading)
+        elif kinds[sub.label] == "nearest_neighbour" and others:
+            other_neighbour_sub_source(state, sub, reading)
     return reading
 
 
@@ -315,13 +330,13 @@ def _extras(
 
 
 def same_information(state: WindowState) -> dict[str, Any]:
-    """The trees' record-derived columns recomputed from the tokens, against the trees' own."""
+    """The trees' columns recomputed from the tokens and the scores, against the trees' own."""
     window = state.window
     recomputed = state.winners.recomputed(window.export.stack, state.scores)
     keys = [f"{a}|{g}" for a, g in zip(window.accessions, window.go_ids, strict=True)]
     found = differences(recomputed, window.reference, keys)
     return {
-        "columns": list(RECORD_DERIVED_COLUMNS),
+        "columns": list(COMPARED_COLUMNS),
         "rows": len(keys),
         "differences": found,
         "donor_rows_without_a_record": int(state.winners.unread().sum()),
@@ -417,8 +432,8 @@ class ExportEvidenceTokensOperation:
     description = (
         "Export the evidence tokens of one window (rung 11b): the records behind the trees over "
         "the sources' columns (neighbour, homology and own tokens, every evidence channel kept), "
-        "on the trees' rows, with the declared extras; the trees' record-derived columns are "
-        "recomputed from the tokens and compared with the trees' own. Mode fit follows the "
+        "on the trees' rows, with the declared extras; the trees' columns are recomputed from "
+        "the tokens and the scores and compared with the trees' own. Mode fit follows the "
         "trees' export on a fitting window; mode apply reads the stack's calibrated sets on "
         "the read window and never its truth."
     )
@@ -434,6 +449,8 @@ class ExportEvidenceTokensOperation:
         p = ExportEvidenceTokensPayload.model_validate(contract_payload(payload))
         reference = p.trees()
         export = trees_export(session, reference.job_id, reference.manifest_sha256)
+        if p.world_source_set_id is not None:
+            certify_world_source(session, p.world_source_set_id, p.evaluation_set_id)
         store = records.calibration_store()
         with tempfile.TemporaryDirectory(prefix="protea-tokens-", dir=scratch_root()) as tmp:
             work, root = Path(tmp) / "window", Path(tmp) / "files"

@@ -13,7 +13,10 @@ over the sources read (rung 11a) and, besides, the records behind those columns 
 - **own tokens**: each of the protein's own t0 rows, one per (protein, term, channel).
 
 The other donors a neighbour set's ledger names for a row (the trees read none of them)
-are the extra ``retrieval_depth_donors``, tokens of the same columns.
+are the extra ``retrieval_depth_donors``, tokens of the same columns. A nearest-neighbour
+sub-source whose source is not one of the trees' donor sources (an own-encoder, residue-word
+or theme-mass neighbour) has no donor any trees column reads: its ledger donors are the
+extra ``other_neighbour_donors``, never ``same_as_trees``.
 
 Every token carries its GO term and its evidence channel (``evidence_channel``, the channel
 of :mod:`protea.core.cut_photo.channels`). Evidence codes are a signal, never a filter
@@ -24,9 +27,10 @@ own sub-sources read, every evidence row of a homology vote).
 
 A token is linked to a candidate when the candidate is its GO term or one of its ancestors
 under the window's ancestry, the closure the restored source scores carry
-(:mod:`protea.core.evidence_tokens.links`). The trees' record-derived columns are recomputed
-from the tokens by the trees' own functions (:mod:`protea.core.evidence_tokens.recompute`),
-the test that the reader's information is the trees'.
+(:mod:`protea.core.evidence_tokens.links`). Every column of the trees' export but the
+information accretion is recomputed from the tokens and the scores by the trees' own
+functions (:mod:`protea.core.evidence_tokens.recompute`), the test that the reader's
+information is the trees'.
 
 Every file of an export carries its class (:data:`FILE_CLASSES`): ``same_as_trees`` for the
 records behind the trees' columns, ``extra:<name>`` for each declared extra (:data:`EXTRAS`).
@@ -60,6 +64,7 @@ EXTRAS: Final[tuple[str, ...]] = (
     "retrieval_depth_donors",
     "world_source",
     "candidate_expansion",
+    "other_neighbour_donors",
 )
 
 
@@ -79,6 +84,9 @@ HOMOLOGY_TOKENS: Final[str] = "homology_tokens.parquet"
 OWN_TOKENS: Final[str] = "own_tokens.parquet"
 #: The donors a neighbour set's ledger names beyond each row's closest, as neighbour tokens.
 RETRIEVAL_DEPTH_DONORS: Final[str] = "retrieval_depth_donors.parquet"
+#: Every ledger donor of the nearest-neighbour sub-sources whose donors no trees column reads
+#: (a source outside the trees' donor sources), as neighbour tokens.
+OTHER_NEIGHBOUR_DONORS: Final[str] = "other_neighbour_donors.parquet"
 KNOWN_TERMS: Final[str] = "known_terms.parquet"
 OWN_SUMMARY: Final[str] = "own_summary.parquet"
 DONOR_DETAIL: Final[str] = "donor_detail.parquet"
@@ -101,6 +109,7 @@ FILE_CLASSES: Final = MappingProxyType(
         RETRIEVAL_DEPTH_DONORS: extra_class("retrieval_depth_donors"),
         WORLD_SOURCE: extra_class("world_source"),
         EXPANDED_ROWS: extra_class("candidate_expansion"),
+        OTHER_NEIGHBOUR_DONORS: extra_class("other_neighbour_donors"),
     }
 )
 
@@ -110,6 +119,7 @@ TOKEN_FILES: Final[tuple[str, ...]] = (
     HOMOLOGY_TOKENS,
     OWN_TOKENS,
     RETRIEVAL_DEPTH_DONORS,
+    OTHER_NEIGHBOUR_DONORS,
 )
 
 
@@ -132,6 +142,7 @@ __all__ = [
     "MODES",
     "NEIGHBOUR_TOKENS",
     "OWN_SUMMARY",
+    "OTHER_NEIGHBOUR_DONORS",
     "OWN_TOKENS",
     "PAIR_ALIGNMENTS",
     "PREFIX",
