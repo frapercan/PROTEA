@@ -296,8 +296,14 @@ def held_to_the_export(
         )
 
 
-def _sample(folds: np.ndarray, fold: int) -> np.ndarray:
-    return np.flatnonzero(np.asarray(folds) == fold)[:REPRODUCED_ROWS]
+def _sample(folds: np.ndarray, fold: int, taken: dict[int, int] | None = None) -> np.ndarray:
+    """The first rows of ``fold`` among ``folds``, :data:`REPRODUCED_ROWS` of a window's in
+    all: ``taken`` counts, by fold, those its earlier batches gave, and is counted on."""
+    before = 0 if taken is None else taken.get(fold, 0)
+    mine = np.flatnonzero(np.asarray(folds) == fold)[: max(REPRODUCED_ROWS - before, 0)]
+    if taken is not None:
+        taken[fold] = before + int(mine.size)
+    return mine
 
 
 def _reproduced(stored: np.ndarray, found: np.ndarray, what: str) -> float:
@@ -453,13 +459,15 @@ def combination_held(
     rows: CombinationRows,
     folds: np.ndarray,
     start: int,
+    taken: dict[int, int] | None = None,
 ) -> tuple[int, float]:
     """Refuse unless each fold's combination gives the stored scores of a window's first rows
-    of that fold; the rows reproduced and the largest gap. ``start`` is the window's first
-    row among every window's."""
+    of that fold; the rows reproduced and the largest gap. ``start`` is the rows' first
+    among every window's; rows that come in batches carry ``taken``, the window's rows of
+    each fold reproduced by the batches before."""
     reproduced, gap = 0, 0.0
     for fold, model in sorted(read.fold_models.items()):
-        mine = _sample(folds, fold)
+        mine = _sample(folds, fold, taken)
         found = model(subset_rows(rows, mine))
         stored = read.out_of_fold[start + mine]
         gap = max(gap, _reproduced(stored, found, f"fold {fold}"))
@@ -526,10 +534,16 @@ class MixtureSample:
 
 
 def mixture_sample(
-    start: int, folds: np.ndarray, probabilities: np.ndarray, path_of_row: np.ndarray, count: int
+    start: int,
+    folds: np.ndarray,
+    probabilities: np.ndarray,
+    path_of_row: np.ndarray,
+    count: int,
+    taken: dict[int, int] | None = None,
 ) -> MixtureSample:
-    """A window's first rows of every outer fold, for :func:`mixture_held`."""
-    rows = np.concatenate([_sample(folds, fold) for fold in range(count)]).astype(np.int64)
+    """A window's first rows of every outer fold, for :func:`mixture_held`; rows that come in
+    batches carry ``taken``, as :func:`combination_held` reads it."""
+    rows = np.concatenate([_sample(folds, fold, taken) for fold in range(count)]).astype(np.int64)
     return MixtureSample(
         start, rows, np.asarray(folds)[rows], probabilities[rows], np.asarray(path_of_row)[rows]
     )

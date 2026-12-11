@@ -205,14 +205,61 @@ maximum over 24 sub-sources asks for about 325 GB: a node that large, or a small
 (fewer sub-sources, or a core that copies less per fold). The platform's times scale the
 same way, to at most about 75, 45 and 29 minutes.
 
+The stage fits every window's rows at once: the out-of-fold fit pools the windows per cell,
+so it is not cut by window. On a 325 GB node the calibrated maximum fits at its projection
+(216 GB from the toy's growth, 255 GB at 1,548 bytes a row over about 165 M rows side by
+side) but keeps the one and a half times margin only at the lower one. Reading the export's
+files in batches would not lower it: 1,198 of the 1,548 bytes a row are the core's per-fold
+copies, not the inputs. The other two fit with room.
+
 On the platform's side the export and the read hold one unit at a time: a regime
 calibration one source's rows on every window (its rows before the fit, below the 116 bytes
 a stored row the whole fit of the term-frequency source needed), a calibrated maximum and a
-stratum mixture one window's rows side by side. A window of the calibrated maximum over 24
-sub-sources at full scale (about 79 M rows inside the benchmark pairs, taking the toy's
-4,398,261 rows on 211 to 227 as a window's, at 17.9 times its targets) projects above the
-16 GiB training worker; exporting it or reading its fit back at full scale needs the window
-read in batches of proteins first.
+stratum mixture one batch of one window's rows side by side:
+
+- A window is cut into batches of whole proteins, in the order of their accessions, each
+  under 1 GiB counted at 160 bytes a stored row plus 36 a sub-source (the calibrated
+  maximum) or 200 plus 36 a member (the mixture); the batches, one after the other, are the
+  window's rows side by side in its order, and the mixture numbers a window's new leaf paths
+  before its first batch, as the window read whole numbers them.
+- Each lower level's rows are read a million rows at a time, from its artifact written to a
+  scratch file, and grouped by batch in scratch files; a batch is read back from them.
+- A window's file is written a row group at a time as its batches come
+  (``calibration_files.inputs.TableStream``): the same bytes as the window's table written
+  at once, so the export's files and its manifest hash as they did read whole. The read of
+  a cluster's fit writes the rows again into a hash only (``Sha256Sink``), never to disk.
+
+Measured on synthetic rows of one window, 24 sub-sources under a 4 GiB scope (each pair
+proposed by the first with chance 0.6 and by each other with 0.1, 1,400 terms a protein):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 20 25 25
+
+   * - A window
+     - Batches
+     - Peak above the start (0.25 GB)
+     - Of it, cutting the batches
+   * - 8.7 M stored rows, 2.9 M side by side
+     - 9
+     - 1.03 GB, 8 s
+     - 0.21 GB
+   * - 26.1 M stored rows, 8.7 M side by side
+     - 25
+     - 1.05 GB, 23 s
+     - 0.32 GB
+
+The peak is a batch's and does not grow with the window; cutting the batches grows by the
+largest label's rows, written through a file mapping the kernel may write back (16 bytes a
+row). At full scale a window holds about 254 M stored rows (13.3 M a toy window, times
+19.1) and up to about 79 M side by side (the toy's 4,398,261 rows on 211 to 227, at 17.9
+times its targets), so an export takes about 1.3 GB a window and some 4 minutes (INFERRED).
+A read of a cluster's fit adds what it keeps past its windows: 8 bytes of codes a row side
+by side (about 1.3 GB for the calibrated maximum's 165 M rows, 2.0 GB for the mixture's
+about 255 M), the fit's scores mapped from its file, and each window's restoration, about
+48 bytes a restored row (about 3.8 GB for a window of 79 M rows), which was already one
+window at a time. It peaks at about 5.5 GB for the calibrated maximum and 6.5 GB for the
+mixture (INFERRED), within the 16 GiB training worker.
 
 What a refusal means
 --------------------

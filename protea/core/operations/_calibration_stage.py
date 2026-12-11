@@ -10,9 +10,9 @@ it (:mod:`protea.core.calibration_files` says the whole path):
 - **the read** (``fit_dir`` and ``record_sha256``): :func:`read_cluster_fit` reads the
   folder and holds it to the export the platform would write now (the kind, the payload's
   digest, the windows, the fold assignment, the options) and to the platform's numpy and
-  scipy; :func:`refuse_other_rows` holds each file the fit read to the rows the platform
-  reads now, by writing them again; :func:`cluster_fit_record` is what the document records
-  of the run;
+  scipy; :class:`RowsCheck` holds each file the fit read to the rows the platform reads
+  now, by writing them again a batch at a time and hashing them; :func:`cluster_fit_record`
+  is what the document records of the run;
 - **the parity** (``reproduces_weights_id``): :func:`refuse_unless_reproduces` refuses a
   read, before anything is registered, unless its document and out-of-fold artifact are a
   fit's made on the platform, to the byte.
@@ -39,6 +39,8 @@ from protea.core._evaluation_leakage import frame_of
 from protea.core.calibration_files.fits import ClusterFit, held_to_the_export, read_fit
 from protea.core.calibration_files.inputs import (
     MANIFEST,
+    Sha256Sink,
+    TableStream,
     refuse_late_truth,
     write_manifest,
     write_table,
@@ -142,6 +144,17 @@ class InputsExport:
         self.units.append(unit)
         return unit
 
+    def stream(self, name: str) -> TableStream:
+        """One file, to be written a batch of rows at a time and closed by :meth:`written`."""
+        return TableStream(self.folder / name)
+
+    def written(self, stream: TableStream, name: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+        """The file ``stream`` wrote, closed; its manifest entry, as :meth:`add` makes it."""
+        rows = stream.close()
+        unit = {**entry, "file": name, "rows": rows, "sha256": sha256_of(self.folder / name)}
+        self.units.append(unit)
+        return unit
+
     def finish(
         self,
         store: Any,
@@ -195,26 +208,44 @@ def read_cluster_fit(p: _StagedFitPayload, expected: Mapping[str, Any]) -> Clust
     return fit
 
 
-def refuse_other_rows(fit: ClusterFit, index: int, table: pa.Table, scratch: Path) -> None:
-    """Refuse a fit whose ``index``-th file is not the rows the platform reads now.
+class RowsCheck:
+    """A cluster fit's ``index``-th file held to the rows the platform reads now.
 
-    The rows are written again, the one way an export writes them, and the file must hash to
-    the sha256 the export's manifest records and the fit's record says it read.
+    The rows are written again, a batch at a time, the one way an export writes them, and
+    hashed without a file (:class:`~protea.core.calibration_files.inputs.Sha256Sink`);
+    :meth:`close` refuses unless they hash to the sha256 the export's manifest records and
+    the fit's record says it read.
     """
-    unit = fit.manifest["units"][index]
-    scratch.mkdir(parents=True, exist_ok=True)
-    path = scratch / f"check-{unit['file']}"
-    try:
-        found = write_table(table, path)
-    finally:
-        path.unlink(missing_ok=True)
-    read = fit.record["export"]["units"][index]
-    if found != unit["sha256"] or read.get("sha256") != unit["sha256"]:
-        raise CalibrationRefused(
-            f"the cluster fit in {fit.folder} read {unit['file']} as rows the platform does not "
-            "read now (the rows written again hash otherwise): it is not this payload's fit "
-            "of the store as it is"
-        )
+
+    def __init__(self, fit: ClusterFit, index: int) -> None:
+        self.fit = fit
+        self.index = index
+        self._sink = Sha256Sink()
+        self._stream = TableStream(self._sink)
+
+    def add(self, table: pa.Table) -> None:
+        """A batch of the file's rows as the platform reads them now, after those before it."""
+        self._stream.add(table)
+
+    def close(self) -> None:
+        """Refuse unless the rows added hash as the export's file."""
+        self._stream.close()
+        unit = self.fit.manifest["units"][self.index]
+        read = self.fit.record["export"]["units"][self.index]
+        if self._sink.hexdigest() != unit["sha256"] or read.get("sha256") != unit["sha256"]:
+            raise CalibrationRefused(
+                f"the cluster fit in {self.fit.folder} read {unit['file']} as rows the platform "
+                "does not read now (the rows written again hash otherwise): it is not this "
+                "payload's fit of the store as it is"
+            )
+
+
+def refuse_other_rows(fit: ClusterFit, index: int, table: pa.Table) -> None:
+    """Refuse a fit whose ``index``-th file is not ``table``, the rows the platform reads now
+    (:class:`RowsCheck`, the rows in one batch)."""
+    check = RowsCheck(fit, index)
+    check.add(table)
+    check.close()
 
 
 def cluster_fit_record(
@@ -328,6 +359,7 @@ __all__ = [
     "PREFIX",
     "READ_BACK",
     "InputsExport",
+    "RowsCheck",
     "ScoredWindows",
     "Stage",
     "cluster_fit_record",

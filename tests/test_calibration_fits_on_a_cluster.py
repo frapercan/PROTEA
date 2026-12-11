@@ -13,13 +13,20 @@ selection window), a homology vote and term frequency written on every window: e
   registering nothing;
 - refuses a cluster fit of another payload's export.
 
-An export refuses a fitting window that ends after cut 211, writing nothing.
+A calibrated maximum's and a stratum mixture's windows are read in batches of whole
+proteins: their export in batches of one protein each, at least three a window, each
+label's rows read seven at a time, is the export of each window read whole, to the byte,
+as it was written before batches; and their read in such batches is held to the
+platform's fit as the read in one batch is. An export
+refuses a fitting window that ends after cut 211, writing nothing.
 """
 
 from __future__ import annotations
 
 import hashlib
+import sys
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +36,13 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.calibration_files import fits, stage
+from protea.core.calibration_files.inputs import FEATURE_RULES, maximum_table
+from protea.core.operations import _calibration_records, _window_batches
+from protea.core.operations import fit_calibrated_maximum as maximum
+from protea.core.operations import fit_stratum_mixture as mixture
 from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations._calibration_stage import InputsExport, Stage, row_folds
+from protea.core.operations._mixture_leaves import LeafPaths
 from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
@@ -254,3 +267,141 @@ def test_an_export_refuses_a_window_that_ends_after_cut_211_and_writes_nothing(
     with pytest.raises(CalibrationRefused, match="211 to 227"):
         _run(pg, operation, {**late, **bodies[operation]})
     assert not (world.store.root / "fit-inputs").exists()
+
+
+# ------------------------------------------------------------------ windows read in batches
+
+
+def _maximum_read_whole(session: Session, ctx: Any, root: Path, found: Stage) -> dict[str, Any]:
+    """A calibrated maximum's export as it was written before batches: each window whole."""
+    export = InputsExport(root / "export")
+    features = ctx.p.rule in FEATURE_RULES
+    start = 0
+    for index, fit in enumerate(ctx.fits):
+        kept, label, fitting, part = maximum.window_part(session, ctx, fit, start)
+        folds = row_folds(ctx.instance, ctx.codes.proteins.values, kept.proteins)
+        table = maximum_table(kept.rows, (label, folds, fitting), features)
+        export.add(table, f"window-{index}.parquet", {"window": str(fit.window.id)})
+        start = part.stop
+    return export.finish(ctx.store, ctx.p, found.expected, ctx.instance)
+
+
+def _mixture_read_whole(session: Session, ctx: Any, root: Path, found: Stage) -> dict[str, Any]:
+    """A stratum mixture's export as it was written before batches: each window whole."""
+    export = InputsExport(root / "export")
+    paths = LeafPaths()
+    start = 0
+    for index, fit in enumerate(ctx.fits):
+        window, part = mixture.window_part(session, ctx, fit, start, paths)
+        table = mixture.window_table(ctx, window)
+        export.add(table, f"window-{index}.parquet", {"window": str(fit.window.id)})
+        start = part.stop
+    leaves = {"paths": [list(path) for path in paths.paths]}
+    return export.finish(ctx.store, ctx.p, found.expected, ctx.instance, leaves)
+
+
+READ_WHOLE: dict[str, Callable[..., dict[str, Any]]] = {
+    "fit_calibrated_maximum": _maximum_read_whole,
+    "fit_stratum_mixture": _mixture_read_whole,
+}
+
+
+def _with_features(session: Session, found: CalibrationWorld) -> dict[str, Any]:
+    """The calibrated maximum's payload under a rule that reads the comparator features: the
+    homology vote and, declared the neighbour the rule combines it with, the term frequency,
+    each calibrated as that kind first."""
+    raw = _raw(session, found)
+    kinds = {"homology-truth": "homology_vote", "term-frequency": "nearest_neighbour"}
+    sub_sources = []
+    for label, kind in kinds.items():
+        reading = {
+            **_base(found, f"toy-reading-{label}-as-{kind}"),
+            "sources": [
+                {
+                    "label": label,
+                    "kind": kind,
+                    "fit_inputs": {
+                        "prediction_sets": {w: raw[label][w] for w in found.fit_window_ids()}
+                    },
+                }
+            ],
+            "strata": ["cell"],
+        }
+        weights = _run(session, "fit_regime_calibration", reading)["weights_id"]
+        sub_sources.append(
+            {
+                "label": label,
+                "kind": kind,
+                "fit_inputs": {"out_of_fold_weights_id": weights, "label_in_weights": label},
+            }
+        )
+    return {
+        **_base(found, "toy-maximum-with-features"),
+        "sub_sources": sub_sources,
+        "rule": "identity_weighted_mix",
+    }
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("operation", "features"),
+    [
+        ("fit_calibrated_maximum", False),
+        ("fit_calibrated_maximum", True),
+        ("fit_stratum_mixture", False),
+    ],
+    ids=["calibrated-maximum", "calibrated-maximum-with-features", "stratum-mixture"],
+)
+def test_a_window_read_in_batches_of_proteins_is_the_window_read_whole(
+    operation: str,
+    features: bool,
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = _with_features(pg, world) if features else _payloads(pg, world)[operation]
+    module = sys.modules[OPERATIONS[operation].__module__]
+    exported = {**payload, "export_inputs": True}
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "export_windows", READ_WHOLE[operation])
+        whole = _run(pg, operation, exported)
+
+    # A batch past one byte holds one protein: every window comes in at least three; and
+    # each label's rows are read seven at a time.
+    counts: list[int] = []
+    batches_of = _window_batches.window_batches
+
+    def counted(*arguments: Any) -> _window_batches.WindowBatches:
+        found = batches_of(*arguments)
+        counts.append(found.count)
+        return found
+
+    monkeypatch.setattr(_window_batches, "BATCH_BYTES", 1)
+    monkeypatch.setattr(_calibration_records, "READ_ROWS", 7)
+    monkeypatch.setattr(module, "window_batches", counted)
+    batched = _run(pg, operation, exported)
+    assert len(counts) == 3 and min(counts) >= 3
+    assert batched["manifest_sha256"] == whole["manifest_sha256"]
+    assert batched["files"] == whole["files"]
+
+    # Read back in such batches, the cluster's fit is held to the platform's as in one batch:
+    # the same rows reproduced, and the platform's fit, to the byte.
+    fit_dir, record = _on_the_cluster(world, batched, tmp_path / "cluster")
+    made = _run(pg, operation, payload)
+    held = {
+        "fit_dir": fit_dir,
+        "record_sha256": record,
+        "reproduces_weights_id": made["weights_id"],
+    }
+    counts.clear()
+    in_batches = _Events()
+    assert _run(pg, operation, {**payload, **held}, in_batches)["weights_id"] == made["weights_id"]
+    assert len(counts) == 3 and min(counts) >= 3
+    monkeypatch.setattr(_window_batches, "BATCH_BYTES", 1 << 30)
+    in_one = _Events()
+    assert _run(pg, operation, {**payload, **held}, in_one)["weights_id"] == made["weights_id"]
+    assert max(counts[3:]) == 1
+    run_in_batches = in_batches.found[f"{operation}.cluster_fit"][0]
+    run_in_one = in_one.found[f"{operation}.cluster_fit"][0]
+    assert run_in_batches["reproduced_rows"] == run_in_one["reproduced_rows"] > 0

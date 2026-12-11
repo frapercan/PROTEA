@@ -24,15 +24,18 @@ No accession and no term is written, and no truth but the fitting windows': an e
 refuses a window that ends after :data:`LAST_EXPORTED_CUT` (:func:`refuse_late_truth`), and
 a cluster stage refuses a manifest that names one. The manifest names the kind, the fit's
 options, its payload's digest, each window with its cuts, the fold assignment, and every
-file's sha256 and rows. A file is written one way (:func:`write_table`): the same rows
-write the same bytes, so the platform holds a fit read back to the rows it reads now by
-writing them again.
+file's sha256 and rows. A file is written one way: the same rows write the same bytes,
+written at once (:func:`write_table`) or a batch of rows at a time (:class:`TableStream`),
+so the platform holds a fit read back to the rows it reads now by writing them again, and
+hashing them (:class:`Sha256Sink`).
 
 Pure: numpy and pyarrow, so a cluster stage reads what the platform wrote with this file.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -111,6 +114,93 @@ def write_table(table: pa.Table, path: Path) -> str:
     its sha256."""
     pq.write_table(table, path, row_group_size=ROW_GROUP)
     return sha256_of(path)
+
+
+class Sha256Sink(io.RawIOBase):
+    """A binary sink that hashes the bytes written to it, in order, and keeps none: a file's
+    sha256 without the file."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._digest = hashlib.sha256()
+        self._written = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        view = memoryview(data).cast("B")
+        self._digest.update(view)
+        self._written += view.nbytes
+        return view.nbytes
+
+    def tell(self) -> int:
+        return self._written
+
+    def hexdigest(self) -> str:
+        """The sha256 of the bytes written so far."""
+        return self._digest.hexdigest()
+
+
+class TableStream:
+    """One file of an export written a batch of rows at a time, with the bytes
+    :func:`write_table` writes for all its rows at once.
+
+    The rows are cut into row groups of :data:`ROW_GROUP` rows, each written from one
+    contiguous chunk, as :func:`write_table` cuts a table whose columns are one chunk each
+    (every table this module builds), and a file without rows holds the one empty row group
+    :func:`write_table` writes for an empty table; the batches come with one schema, the
+    first's. Only the rows of the row group being filled and the last batch are held.
+    ``sink`` is the file's path, or a :class:`Sha256Sink`, which hashes the file without
+    writing it. :meth:`close` ends the file; the rows written.
+    """
+
+    def __init__(self, sink: Path | Sha256Sink) -> None:
+        self._sink = sink
+        self._writer: pq.ParquetWriter | None = None
+        self._empty: pa.Table | None = None
+        self._pending: list[pa.Table] = []
+        self._held = 0
+        self.rows = 0
+
+    def add(self, table: pa.Table) -> None:
+        """A batch of the file's rows, after the rows added before it."""
+        if self._empty is None:
+            self._empty = table.slice(0, 0)
+        elif not table.schema.equals(self._empty.schema, check_metadata=True):
+            raise ValueError(f"a file's rows come with one schema, not {table.schema}")
+        self.rows += table.num_rows
+        if table.num_rows:
+            self._pending.append(table)
+            self._held += table.num_rows
+            self._flush(final=False)
+
+    def close(self) -> int:
+        """The file ended (its last row group and its footer); the rows written."""
+        if self._empty is None:
+            raise ValueError("a file is written from at least one batch, which gives its columns")
+        self._flush(final=True)
+        if self._writer is None:
+            self._open().write_table(self._empty, row_group_size=ROW_GROUP)
+        assert self._writer is not None
+        self._writer.close()
+        return self.rows
+
+    def _open(self) -> pq.ParquetWriter:
+        if self._writer is None:
+            assert self._empty is not None
+            where = str(self._sink) if isinstance(self._sink, Path) else self._sink
+            self._writer = pq.ParquetWriter(where, self._empty.schema)
+        return self._writer
+
+    def _flush(self, final: bool) -> None:
+        while self._held >= ROW_GROUP or (final and self._held):
+            joined = pa.concat_tables(self._pending).combine_chunks()
+            take = min(ROW_GROUP, joined.num_rows)
+            self._open().write_table(joined.slice(0, take), row_group_size=ROW_GROUP)
+            rest = joined.slice(take)
+            self._pending = [rest] if rest.num_rows else []
+            self._held = rest.num_rows
 
 
 def write_manifest(path: Path, manifest: Mapping[str, Any]) -> str:
@@ -344,6 +434,8 @@ __all__ = [
     "REGIME_CALIBRATION",
     "ROW_GROUP",
     "STRATUM_MIXTURE",
+    "Sha256Sink",
+    "TableStream",
     "first_appearance",
     "maximum_inputs",
     "maximum_table",

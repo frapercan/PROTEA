@@ -10,8 +10,10 @@ serialises them). The stage refuses an export that is not the one named, that ho
 window ending after cut 211, or a folder that already holds a fit, writing nothing; a fit
 read back is refused when its record or a file is not the one named, when it is of another
 export or another numpy or scipy, when its models trained on other rows, or when its stored
-scores are not its models'. A payload names one way through the stage, and an export, its
-fit and its read name one fit; the stage imports no database, store or backend.
+scores are not its models'. A file written in batches of rows is the file written at once,
+to the byte, and a window is cut into batches of whole proteins by their bytes. A payload
+names one way through the stage, and an export, its fit and its read name one fit; the stage
+imports no database, store or backend.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 import pytest
 
 from protea.core.calibration.calibration_stratum import StratumKey
@@ -38,9 +41,10 @@ from protea.core.calibration.maximum import (
 )
 from protea.core.calibration.regime import SourceFrame, fit_source
 from protea.core.calibration_files import fits, inputs, stage
-from protea.core.fit_files import FilesRefused, entry_of
+from protea.core.fit_files import FilesRefused, entry_of, sha256_of
 from protea.core.operating_point import canonical_document
 from protea.core.operations._calibration_payload import FitRegimeCalibrationPayload
+from protea.core.operations._window_batches import protein_batches
 from protea.core.stratum_mixture.fit import MixtureInputs, fit_mixture
 from protea.core.stratum_mixture.table import CATEGORIES, IDENTITY_BANDS, LENGTH_BANDS
 
@@ -439,6 +443,78 @@ def test_a_mixture_fitted_through_files_is_the_fit_made_in_memory(
     if weighting == "simplex":
         with pytest.raises(FilesRefused, match="not its models'"):
             fits.mixture_held(read, leaf_paths, swapped, fitting_rows)
+
+
+# ------------------------------------------------------------------ a file written in batches
+
+
+def _rows(n: int, seed: int = 0) -> pa.Table:
+    """Rows as an export's tables hold them: floats, flags, small integers and strings."""
+    rng = np.random.default_rng(seed)
+    cells = np.array(["NK:BPO", "LK:MFO", "PK:CCO"], dtype=object)[rng.integers(0, 3, n)]
+    return pa.table(
+        {
+            "score_0": rng.random(n),
+            "proposed_0": rng.random(n) < 0.5,
+            "score_1": np.round(rng.random(n), 2),
+            "cell": pa.array(cells, pa.string()),
+            "label": rng.integers(0, 2, n).astype(np.int8),
+            "fold": rng.integers(0, COUNT, n).astype(np.int8),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "cuts"),
+    [
+        pytest.param(3_500, [700, 2_000], id="three-batches-across-row-groups"),
+        pytest.param(3_500, [1, 999, 1_000, 1_001, 2_999], id="batches-on-a-row-group-edge"),
+        pytest.param(2_000, [500, 1_000, 1_500], id="whole-row-groups"),
+        pytest.param(10, [3, 6], id="smaller-than-a-row-group"),
+        pytest.param(0, [], id="no-rows"),
+    ],
+)
+def test_a_file_written_in_batches_is_the_file_written_at_once(
+    rows: int, cuts: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inputs, "ROW_GROUP", 1_000)
+    whole = _rows(rows)
+    at_once = inputs.write_table(whole, tmp_path / "at-once.parquet")
+    stream = inputs.TableStream(tmp_path / "in-batches.parquet")
+    sink = inputs.Sha256Sink()
+    hashed = inputs.TableStream(sink)
+    edges = [0, *cuts, rows]
+    for start, stop in zip(edges, edges[1:], strict=False):
+        # Each batch built afresh, as a batch of a window's rows is.
+        batch = pa.Table.from_pylist(whole.slice(start, stop - start).to_pylist(), whole.schema)
+        stream.add(batch)
+        hashed.add(batch)
+    assert stream.close() == hashed.close() == rows
+    assert sha256_of(tmp_path / "in-batches.parquet") == at_once == sink.hexdigest()
+
+
+def test_a_file_written_in_batches_takes_one_schema(tmp_path: Path) -> None:
+    stream = inputs.TableStream(tmp_path / "file.parquet")
+    stream.add(_rows(5))
+    with pytest.raises(ValueError, match="one schema"):
+        stream.add(_rows(5).drop_columns(["cell"]))
+    with pytest.raises(ValueError, match="at least one batch"):
+        inputs.TableStream(tmp_path / "empty.parquet").close()
+
+
+def test_a_window_is_cut_into_batches_of_whole_proteins_by_their_bytes() -> None:
+    words = ["P3", "P1", "P2", "P4", "P0"]
+    rows = np.array([4, 2, 0, 1, 3])
+    # In the order of their accessions (P0, P1, P3, P4; P2 has no row) at 10 bytes a row,
+    # under 40 bytes: P0 (30) and P1 (20) pass 40, so P1 opens a batch; P3 (40) fills one
+    # alone, and P4 (10) opens the last.
+    batch_of, count = protein_batches(rows, words, 10, 40)
+    assert count == 4
+    assert batch_of.tolist() == [2, 1, -1, 3, 0]
+    # A protein past the budget is a batch of its own; no row at all is one empty batch.
+    assert protein_batches(np.array([9, 1]), ["A", "B"], 10, 40)[0].tolist() == [0, 1]
+    empty, one = protein_batches(np.zeros(3, dtype=np.int64), ["A", "B", "C"], 10, 40)
+    assert one == 1 and empty.tolist() == [-1, -1, -1]
 
 
 # ------------------------------------------------------------------ the payload's stage fields

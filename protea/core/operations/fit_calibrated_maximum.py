@@ -58,9 +58,10 @@ and those of a fit through a cluster stage, as ``fit_regime_calibration`` takes 
 
 from __future__ import annotations
 
+import shutil
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -107,9 +108,9 @@ from protea.core.operations._calibration_payload import FitCalibratedMaximumPayl
 from protea.core.operations._calibration_rows import AttributeReader
 from protea.core.operations._calibration_stage import (
     InputsExport,
+    RowsCheck,
     ScoredWindows,
     Stage,
-    refuse_other_rows,
     row_folds,
     stage_cuts,
 )
@@ -125,12 +126,14 @@ from protea.core.operations._maximum_rows import (
     with_coded_features,
 )
 from protea.core.operations._method_node import scratch_root
+from protea.core.operations._window_batches import window_batches
 from protea.core.operations.fit_regime_calibration import (
     LOWER_KINDS,
     LowerLevel,
     artifact_of,
     declared_thresholds,
     refuse_lower,
+    spilled_levels,
 )
 from protea.core.utils import contract_payload
 
@@ -271,22 +274,84 @@ class MaximumRows:
     parts: list[WindowPart]
 
 
+def kept_rows(
+    ctx: MaximumContext, lookups: WindowLookups, found: CodedSideBySide
+) -> tuple[CodedSideBySide, np.ndarray, np.ndarray, set[tuple[str, str]]]:
+    """The rows of ``found`` inside the window's benchmark pairs, with their labels and
+    fitting flags, and the benchmark pairs they cover."""
+    codes = ctx.codes
+    label, fits, inside = row_targets(lookups, found.proteins, found.terms)
+    keep = np.flatnonzero(inside)
+    kept = found.subset(keep)
+    covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
+    pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
+    return kept, label[keep], fits[keep], pairs
+
+
 def window_part(
     session: Session, ctx: MaximumContext, fit: FitWindow, start: int
 ) -> tuple[CodedSideBySide, np.ndarray, np.ndarray, WindowPart]:
     """One fitting window's rows inside its benchmark pairs, as codes, with their labels and
     fitting flags, and the window's span of the stacked rows, from ``start``."""
+    lookups = WindowLookups(fit, ctx.codes, ctx.codes.categories)
+    kept, label, fits, pairs = kept_rows(ctx, lookups, window_rows(session, ctx, fit))
+    return kept, label, fits, WindowPart(fit, start, start + len(kept.proteins), pairs)
+
+
+@dataclass(frozen=True)
+class BatchRows:
+    """A batch of a window's rows inside its benchmark pairs, as :func:`window_part` gives
+    them, with each row's fold, and the benchmark pairs they cover."""
+
+    kept: CodedSideBySide
+    label: np.ndarray
+    fits: np.ndarray
+    folds: np.ndarray
+    pairs: set[tuple[str, str]]
+
+
+#: The bytes a side-by-side row takes in a batch past its sub-sources' columns, and per
+#: sub-source: its score and flag, side by side, in the file's table and in the file's row
+#: group (:mod:`~protea.core.operations._window_batches`).
+ROW_BYTES = 160
+SUB_SOURCE_BYTES = 36
+
+
+def window_in_batches(
+    session: Session, ctx: MaximumContext, fit: FitWindow, folder: Path
+) -> Iterator[BatchRows]:
+    """One fitting window's rows inside its benchmark pairs, a batch of whole proteins at a
+    time (:func:`~protea.core.operations._window_batches.window_batches`): the batches, one
+    after the other, are the rows :func:`window_part` gives, in its order.
+
+    The sub-sources' rows are written to ``folder`` grouped by batch, and the folder goes
+    once the window is read; the comparator features are read once for the window.
+    """
+    window = str(fit.window.id)
+    labels = sorted(s.label for s in ctx.p.sub_sources)
+    inner = {s.label: str(s.fit_inputs.label_in_weights) for s in ctx.p.sub_sources}
     codes = ctx.codes
-    rows = window_rows(session, ctx, fit)
-    label, fits, inside = row_targets(
-        WindowLookups(fit, codes, codes.categories), rows.proteins, rows.terms
-    )
-    keep = np.flatnonzero(inside)
-    kept = rows.subset(keep)
-    del rows
-    covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
-    pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
-    return kept, label[keep], fits[keep], WindowPart(fit, start, start + int(keep.size), pairs)
+    words = (codes.proteins.values, codes.terms.values)
+
+    def read(label: str, columns: Sequence[str], dictionary: Sequence[str]) -> Any:
+        return ctx.subs[label].artifact.batches(inner[label], window, columns, dictionary)
+
+    row_bytes = ROW_BYTES + SUB_SOURCE_BYTES * len(labels)
+    batches = window_batches(read, labels, (codes.proteins, codes.terms), row_bytes, folder)
+    features = None
+    if ctx.p.rule in FEATURE_RULES:
+        reader = AttributeReader(session, fit.side, "global", ctx.store)
+        features = comparator_features(session, reader, homology_set(ctx, window))
+    lookups = WindowLookups(fit, codes, codes.categories)
+    for batch in range(batches.count):
+        found = coded_side_by_side(fit.side, batches.columns(batch), labels, words)
+        if features is not None:
+            found = with_coded_features(found, coded_features(features, found.proteins, words[0]))
+        kept, label, fits, pairs = kept_rows(ctx, lookups, found)
+        del found
+        folds = row_folds(ctx.instance, words[0], kept.proteins)
+        yield BatchRows(kept, label, fits, folds, pairs)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def maximum_rows(session: Session, ctx: MaximumContext) -> MaximumRows:
@@ -336,18 +401,17 @@ def stage_options(p: FitCalibratedMaximumPayload) -> dict[str, Any]:
 def export_windows(
     session: Session, ctx: MaximumContext, root: Path, stage: Stage
 ) -> dict[str, Any]:
-    """Every fitting window's rows written as a cluster stage's export, one window at a time;
-    the job's result."""
+    """Every fitting window's rows written as a cluster stage's export, one window at a time
+    and, in it, a batch of whole proteins at a time (:func:`window_in_batches`); the job's
+    result."""
     export = InputsExport(root / "export")
     features = ctx.p.rule in FEATURE_RULES
-    start = 0
     for index, fit in enumerate(ctx.fits):
-        kept, label, fits, part = window_part(session, ctx, fit, start)
-        folds = row_folds(ctx.instance, ctx.codes.proteins.values, kept.proteins)
-        table = maximum_table(kept.rows, (label, folds, fits), features)
-        export.add(table, f"window-{index}.parquet", {"window": str(fit.window.id)})
-        start = part.stop
-        del kept, table
+        name = f"window-{index}.parquet"
+        stream = export.stream(name)
+        for rows in window_in_batches(session, ctx, fit, root / "batches"):
+            stream.add(maximum_table(rows.kept.rows, (rows.label, rows.folds, rows.fits), features))
+        export.written(stream, name, {"window": str(fit.window.id)})
     return export.finish(ctx.store, ctx.p, stage.expected, ctx.instance)
 
 
@@ -367,12 +431,13 @@ def cluster_windows(
     session: Session, ctx: MaximumContext, stage: Stage, scratch: Path
 ) -> ScoredWindows:
     """The cluster stage's fit, held to the windows' rows as the platform reads them now, one
-    window at a time; what the read checked goes to the stage.
+    window at a time and, in it, a batch of whole proteins at a time; what the read checked
+    goes to the stage.
 
     Refused unless every window's file is these rows (written again, it hashes as the
     export's), each fold's combination trained on the fitting rows of every other fold and
-    gives the stored scores of the first rows of every outer fold, and the fit scored every
-    row.
+    gives the stored scores of each window's first rows of every outer fold, and the fit
+    scored every row.
     """
     fit = stage.cluster
     if fit is None:
@@ -390,18 +455,21 @@ def cluster_windows(
     reproduced, gap, start = 0, 0.0, 0
     try:
         for index, window in enumerate(ctx.fits):
-            kept, label, fits, part = window_part(session, ctx, window, start)
-            folds = row_folds(ctx.instance, ctx.codes.proteins.values, kept.proteins)
-            table = maximum_table(kept.rows, (label, folds, fits), features)
-            refuse_other_rows(fit, index, table, scratch)
-            rows, found = combination_held(read, kept.rows, folds, start)
-            reproduced, gap = reproduced + rows, max(gap, found)
-            held += np.bincount(folds[fits], minlength=count)[:count]
-            proteins.append(kept.proteins)
-            terms.append(kept.terms)
-            parts.append(part)
-            start = part.stop
-            del kept, label, fits, folds, table
+            check, taken = RowsCheck(fit, index), {}
+            part = WindowPart(window, start, start, set())
+            for rows in window_in_batches(session, ctx, window, scratch / "batches"):
+                check.add(
+                    maximum_table(rows.kept.rows, (rows.label, rows.folds, rows.fits), features)
+                )
+                found, largest = combination_held(read, rows.kept.rows, rows.folds, start, taken)
+                reproduced, gap = reproduced + found, max(gap, largest)
+                held += np.bincount(rows.folds[rows.fits], minlength=count)[:count]
+                proteins.append(rows.kept.proteins)
+                terms.append(rows.kept.terms)
+                part.pairs.update(rows.pairs)
+                start += len(rows.kept.proteins)
+            check.close()
+            parts.append(replace(part, stop=start))
         combination_training_held(read, rows_of_other_folds(held))
     except FilesRefused as refused:
         raise CalibrationRefused(f"the cluster fit in {fit.folder}: {refused}") from refused
@@ -546,6 +614,7 @@ class FitCalibratedMaximumOperation:
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
+            subs = spilled_levels(subs, root / "lower")
             ctx = MaximumContext(p, fits, instance, subs, store, accretion, FitCodes())
             if p.export_inputs:
                 return stage.exported(export_windows(session, ctx, root, stage), emit)
@@ -579,15 +648,20 @@ class FitCalibratedMaximumOperation:
 
 __all__ = [
     "KIND",
+    "ROW_BYTES",
+    "SUB_SOURCE_BYTES",
+    "BatchRows",
     "FitCalibratedMaximumOperation",
     "MaximumRows",
     "cluster_windows",
     "export_windows",
     "fitted_windows",
+    "kept_rows",
     "labels_by_kind",
     "maximum_rows",
     "stage_options",
     "sub_source_columns",
     "sub_sources",
+    "window_in_batches",
     "window_part",
 ]

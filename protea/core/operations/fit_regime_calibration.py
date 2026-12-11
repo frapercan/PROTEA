@@ -276,6 +276,17 @@ class LowerLevel:
     artifact: records.OutOfFoldRows
 
 
+def spilled_levels(levels: dict[str, LowerLevel], folder: Path) -> dict[str, LowerLevel]:
+    """The same lower levels with their artifacts read from files in ``folder``, one file per
+    artifact however many levels read it, so their bytes are no longer held."""
+    out: dict[str, LowerLevel] = {}
+    for label, level in levels.items():
+        sha = (level.registered.document.get("out_of_fold_artifact") or {}).get("sha256")
+        name = f"{sha}.parquet" if sha else f"{label}.parquet"
+        out[label] = LowerLevel(level.registered, level.artifact.spilled(folder / name))
+    return out
+
+
 def lower_levels(
     session: Session,
     store: Any,
@@ -497,7 +508,7 @@ def export_sources(
 
 
 def cluster_source(
-    stage: Stage, index: int, source: SourceDeclaration, rows: SourceRows, scratch: Path
+    stage: Stage, index: int, source: SourceDeclaration, rows: SourceRows
 ) -> RegimeSourceFit | None:
     """The cluster stage's fit of the ``index``-th source, held to the rows read now; None for
     a fit made here. What the read checked (the rows reproduced from the folds' maps, the
@@ -524,7 +535,7 @@ def cluster_source(
             f"the cluster fit in {fit.folder} read source {unit.get('label')!r} with other keys "
             f"or windows than the platform reads for {source.label!r} now"
         )
-    refuse_other_rows(fit, index, regime_table(rows.frame), scratch)
+    refuse_other_rows(fit, index, regime_table(rows.frame))
     try:
         read = regime_source_fit(fit, index)
         checked = regime_held(read, rows.frame, stage.p.folds.count)
@@ -670,7 +681,7 @@ class FitRegimeCalibrationOperation:
                 rows = source_rows(session, ctx, source)
                 for span in rows.windows:
                     covered[span.window] |= span.pairs
-                read = cluster_source(stage, index, source, rows, root / "check")
+                read = cluster_source(stage, index, source, rows)
                 scored = fit_one(ctx, source, rows, root, read)
                 # The source's rows go before its windows are evaluated from their files.
                 del rows
@@ -711,4 +722,5 @@ __all__ = [
     "recipe",
     "refuse_lower",
     "source_rows",
+    "spilled_levels",
 ]

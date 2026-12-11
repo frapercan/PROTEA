@@ -40,9 +40,10 @@ leaf paths in the manifest), ``fit_dir`` with ``record_sha256``, and ``reproduce
 
 from __future__ import annotations
 
+import shutil
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -84,21 +85,30 @@ from protea.core.operations._calibration_frame import (
 from protea.core.operations._calibration_payload import FitStratumMixturePayload, MixtureMember
 from protea.core.operations._calibration_stage import (
     InputsExport,
+    RowsCheck,
     ScoredWindows,
     Stage,
-    refuse_other_rows,
     row_folds,
     stage_cuts,
 )
 from protea.core.operations._maximum_rows import CodedSideBySide, coded_side_by_side
 from protea.core.operations._method_node import scratch_root
+from protea.core.operations._mixture_leaves import (
+    LeafPath,
+    LeafPaths,
+    leaf_order,
+    leaf_rows,
+    window_paths,
+    window_placement,
+)
+from protea.core.operations._window_batches import window_batches
 from protea.core.operations.fit_regime_calibration import (
     LOWER_KINDS,
     LowerLevel,
     artifact_of,
     declared_thresholds,
+    spilled_levels,
 )
-from protea.core.strata import homology_band_for, length_band_for
 from protea.core.stratum_mixture import (
     LEVELS,
     RULE_VERSION,
@@ -107,10 +117,8 @@ from protea.core.stratum_mixture import (
     MixtureUnfittable,
     fit_mixture,
 )
-from protea.core.stratum_mixture.table import IDENTITY_BANDS, LENGTH_BANDS, MixtureTable
-from protea.core.stratum_mixture.table import Path as LeafPath
+from protea.core.stratum_mixture.table import MixtureTable
 from protea.core.utils import contract_payload
-from protea.core.window_placement import WindowNotPlacedError, placement_of_window
 from protea.infrastructure.orm.models.method.method import Method, MethodPin
 
 #: The weights kind this operation registers.
@@ -227,59 +235,6 @@ class MixtureRows:
     parts: list[WindowPart]
 
 
-class _Paths:
-    """The leaf paths seen so far, numbered in order of first appearance."""
-
-    def __init__(self) -> None:
-        self.paths: list[LeafPath] = []
-        self.index: dict[LeafPath, int] = {}
-
-    def code(self, path: LeafPath) -> int:
-        found = self.index.get(path)
-        if found is None:
-            found = self.index[path] = len(self.paths)
-            self.paths.append(path)
-        return found
-
-
-def window_paths(
-    session: Session, ctx: MixtureContext, fit: FitWindow, kept: CodedSideBySide, paths: _Paths
-) -> np.ndarray:
-    """Each row's leaf path on its window: the cell, then its protein's bands in the placement."""
-    window = str(fit.window.id)
-    try:
-        placement = placement_of_window(session, window)
-    except WindowNotPlacedError as exc:
-        raise CalibrationRefused(str(exc)) from exc
-    distinct, at = np.unique(kept.proteins, return_inverse=True)
-    bands = np.zeros((distinct.size, 2), dtype=np.int64)
-    for i, code in enumerate(distinct.tolist()):
-        accession = ctx.codes.proteins.values[int(code)]
-        placed = placement.get(accession)
-        if placed is None:
-            raise CalibrationRefused(
-                f"target {accession} of window {window} has no placement, so its stratum has no "
-                "identity or length band; the mixture reads the bands the readings are cut by"
-            )
-        bands[i, 0] = IDENTITY_BANDS.index(homology_band_for(placed.identity).value)
-        bands[i, 1] = LENGTH_BANDS.index(length_band_for(placed.residues).value)
-    at = np.asarray(at).reshape(-1)
-    cells, cell_at = np.unique(kept.rows.cells.astype(str), return_inverse=True)
-    composite = (
-        (np.asarray(cell_at).reshape(-1).astype(np.int64) << 16)
-        | (bands[at, 0] << 8)
-        | bands[at, 1]
-    )
-    values, inverse = np.unique(composite, return_inverse=True)
-    codes = np.empty(values.size, dtype=np.int64)
-    for i, value in enumerate(values.tolist()):
-        category, aspect = str(cells[value >> 16]).split(":")
-        codes[i] = paths.code(
-            (category, aspect, IDENTITY_BANDS[(value >> 8) & 0xFF], LENGTH_BANDS[value & 0xFF])
-        )
-    return codes[np.asarray(inverse).reshape(-1)]
-
-
 @dataclass(frozen=True)
 class MixtureWindow:
     """One fitting window's rows inside its benchmark pairs, as the mixture reads them: the
@@ -295,8 +250,66 @@ class MixtureWindow:
     mass: np.ndarray
 
 
+@dataclass(frozen=True)
+class WindowReads:
+    """What a window's rows are filtered, labelled and keyed by, read once for the window."""
+
+    lookups: WindowLookups
+    placement: Mapping[str, Any]
+    accretion: dict[str, float]
+
+
+def window_reads(session: Session, ctx: MixtureContext, fit: FitWindow) -> WindowReads:
+    """The window's lookups, placement and information accretion."""
+    return WindowReads(
+        WindowLookups(fit, ctx.codes, ctx.codes.categories),
+        window_placement(session, str(fit.window.id)),
+        information_accretion(fit.inputs.ia_path),
+    )
+
+
+def kept_rows(reads: WindowReads, found: CodedSideBySide) -> tuple[CodedSideBySide, np.ndarray]:
+    """The rows of ``found`` inside the window's benchmark pairs, and which those are."""
+    keep = np.flatnonzero(row_targets(reads.lookups, found.proteins, found.terms)[2])
+    return found.subset(keep), keep
+
+
+def mixture_window(
+    session: Session,
+    ctx: MixtureContext,
+    fit: FitWindow,
+    reads: WindowReads,
+    found: tuple[CodedSideBySide, LeafPaths],
+) -> tuple[MixtureWindow, set[tuple[str, str]]]:
+    """The rows side by side of ``found`` inside the window's benchmark pairs, with their
+    targets and keys, their leaf paths numbered in its ``LeafPaths``; and the benchmark pairs
+    they cover."""
+    rows, paths = found
+    codes = ctx.codes
+    label, fits, inside = row_targets(reads.lookups, rows.proteins, rows.terms)
+    keep = np.flatnonzero(inside)
+    kept = rows.subset(keep)
+    distinct_terms, term_at = np.unique(kept.terms, return_inverse=True)
+    term_mass = np.array(
+        [reads.accretion.get(codes.terms.values[int(t)], 0.0) for t in distinct_terms.tolist()],
+        dtype=np.float64,
+    )
+    window = MixtureWindow(
+        probabilities=kept.rows.matrix.scores,
+        proteins=kept.proteins.astype(np.int64),
+        terms=kept.terms.astype(np.int64),
+        path=window_paths(codes.proteins.values, str(fit.window.id), kept, paths, reads.placement),
+        label=label[keep],
+        fitting=fits[keep],
+        mass=term_mass[np.asarray(term_at).reshape(-1)] if keep.size else np.zeros(0),
+    )
+    covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
+    pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
+    return window, pairs
+
+
 def window_part(
-    session: Session, ctx: MixtureContext, fit: FitWindow, start: int, paths: _Paths
+    session: Session, ctx: MixtureContext, fit: FitWindow, start: int, paths: LeafPaths
 ) -> tuple[MixtureWindow, WindowPart]:
     """One fitting window's rows with their targets and keys, and its span of the stacked
     rows, from ``start``; its rows' leaf paths are numbered in ``paths``, across windows."""
@@ -307,35 +320,59 @@ def window_part(
     columns = {label: member_columns(ctx, label, window) for label in labels}
     rows = coded_side_by_side(fit.side, columns, labels, words)
     del columns
-    label, fits, inside = row_targets(
-        WindowLookups(fit, codes, codes.categories), rows.proteins, rows.terms
-    )
-    keep = np.flatnonzero(inside)
-    kept = rows.subset(keep)
-    del rows
-    accretion = information_accretion(fit.inputs.ia_path)
-    distinct_terms, term_at = np.unique(kept.terms, return_inverse=True)
-    term_mass = np.array(
-        [accretion.get(words[1][int(t)], 0.0) for t in distinct_terms.tolist()],
-        dtype=np.float64,
-    )
-    found = MixtureWindow(
-        probabilities=kept.rows.matrix.scores,
-        proteins=kept.proteins.astype(np.int64),
-        terms=kept.terms.astype(np.int64),
-        path=window_paths(session, ctx, fit, kept, paths),
-        label=label[keep],
-        fitting=fits[keep],
-        mass=term_mass[np.asarray(term_at).reshape(-1)] if keep.size else np.zeros(0),
-    )
-    covered = np.unique((kept.proteins.astype(np.int64) << 2) | kept.aspects.astype(np.int64))
-    pairs = {(codes.proteins.values[int(c >> 2)], ASPECT_CODES[int(c & 3)]) for c in covered}
-    return found, WindowPart(fit, start, start + int(keep.size), pairs)
+    reads = window_reads(session, ctx, fit)
+    found, pairs = mixture_window(session, ctx, fit, reads, (rows, paths))
+    return found, WindowPart(fit, start, start + int(found.proteins.size), pairs)
+
+
+#: The bytes a side-by-side row takes in a batch past its members' columns, and per member:
+#: its probability and flag, side by side, in the file's table and in the file's row group
+#: (:mod:`~protea.core.operations._window_batches`).
+ROW_BYTES = 200
+MEMBER_BYTES = 36
+
+
+def window_in_batches(
+    session: Session, ctx: MixtureContext, fit: FitWindow, paths: LeafPaths, folder: Path
+) -> Iterator[tuple[MixtureWindow, set[tuple[str, str]]]]:
+    """One fitting window's rows, a batch of whole proteins at a time
+    (:func:`~protea.core.operations._window_batches.window_batches`): the batches, one after
+    the other, are the rows :func:`window_part` gives, in its order, with the leaf paths it
+    numbers.
+
+    The window's new leaf paths are numbered first, in :func:`leaf_order` over the whole
+    window as :func:`window_paths` numbers them read whole, so each batch only reads their
+    numbers. The members' rows are written to ``folder`` grouped by batch, and the folder
+    goes once the window is read.
+    """
+    window = str(fit.window.id)
+    labels = ctx.labels
+    inner = {m.label: m.label_in_weights for m in ctx.p.members}
+    codes = ctx.codes
+    words = (codes.proteins.values, codes.terms.values)
+
+    def read(label: str, columns: Sequence[str], dictionary: Sequence[str]) -> Any:
+        return ctx.members[label].artifact.batches(inner[label], window, columns, dictionary)
+
+    row_bytes = ROW_BYTES + MEMBER_BYTES * len(labels)
+    batches = window_batches(read, labels, (codes.proteins, codes.terms), row_bytes, folder)
+    reads = window_reads(session, ctx, fit)
+    leaves: set[LeafPath] = set()
+    for batch in range(batches.count):
+        found = coded_side_by_side(fit.side, batches.columns(batch), labels, words)
+        kept = kept_rows(reads, found)[0]
+        leaves.update(leaf_rows(words[0], window, kept, reads.placement)[1])
+    for leaf in sorted(leaves, key=leaf_order):
+        paths.code(leaf)
+    for batch in range(batches.count):
+        found = coded_side_by_side(fit.side, batches.columns(batch), labels, words)
+        yield mixture_window(session, ctx, fit, reads, (found, paths))
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def mixture_rows(session: Session, ctx: MixtureContext) -> MixtureRows:
     """Each fitting window's rows inside its benchmark pairs with their targets and keys, stacked."""
-    paths = _Paths()
+    paths = LeafPaths()
     found: list[MixtureWindow] = []
     parts: list[WindowPart] = []
     start = 0
@@ -380,18 +417,17 @@ def window_table(ctx: MixtureContext, window: MixtureWindow) -> pa.Table:
 def export_windows(
     session: Session, ctx: MixtureContext, root: Path, stage: Stage
 ) -> dict[str, Any]:
-    """Every fitting window's rows written as a cluster stage's export, one window at a time,
-    and the leaf paths their rows name; the job's result."""
+    """Every fitting window's rows written as a cluster stage's export, one window at a time
+    and, in it, a batch of whole proteins at a time (:func:`window_in_batches`), and the leaf
+    paths their rows name; the job's result."""
     export = InputsExport(root / "export")
-    paths = _Paths()
-    start = 0
+    paths = LeafPaths()
     for index, fit in enumerate(ctx.fits):
-        window, part = window_part(session, ctx, fit, start, paths)
-        export.add(
-            window_table(ctx, window), f"window-{index}.parquet", {"window": str(fit.window.id)}
-        )
-        start = part.stop
-        del window
+        name = f"window-{index}.parquet"
+        stream = export.stream(name)
+        for window, _ in window_in_batches(session, ctx, fit, paths, root / "batches"):
+            stream.add(window_table(ctx, window))
+        export.written(stream, name, {"window": str(fit.window.id)})
     leaves = {"paths": [list(path) for path in paths.paths]}
     return export.finish(ctx.store, ctx.p, stage.expected, ctx.instance, leaves)
 
@@ -410,12 +446,13 @@ def cluster_windows(
     session: Session, ctx: MixtureContext, stage: Stage, scratch: Path
 ) -> ScoredWindows:
     """The cluster stage's fit, held to the windows' rows as the platform reads them now, one
-    window at a time; what the read checked goes to the stage.
+    window at a time and, in it, a batch of whole proteins at a time; what the read checked
+    goes to the stage.
 
     Refused unless every window's file is these rows (written again, it hashes as the
     export's) and the export's leaf paths are theirs, the table's root counts their fitting
-    rows, each fold's weights give the stored scores of the first rows of every outer fold,
-    and the fit scored every row.
+    rows, each fold's weights give the stored scores of each window's first rows of every
+    outer fold, and the fit scored every row.
     """
     fit = stage.cluster
     if fit is None:
@@ -424,7 +461,7 @@ def cluster_windows(
         read = mixture_fit(fit)
     except FilesRefused as refused:
         raise CalibrationRefused(str(refused)) from refused
-    paths = _Paths()
+    paths, count = LeafPaths(), ctx.p.folds.count
     proteins: list[np.ndarray] = []
     terms: list[np.ndarray] = []
     parts: list[WindowPart] = []
@@ -432,19 +469,22 @@ def cluster_windows(
     fitting_rows, start = 0, 0
     try:
         for index, window_fit in enumerate(ctx.fits):
-            window, part = window_part(session, ctx, window_fit, start, paths)
-            table = window_table(ctx, window)
-            refuse_other_rows(fit, index, table, scratch)
-            folds = np.asarray(table.column("fold").to_numpy(), dtype=np.int64)
-            samples.append(
-                mixture_sample(start, folds, window.probabilities, window.path, ctx.p.folds.count)
-            )
-            fitting_rows += int(np.count_nonzero(window.fitting))
-            proteins.append(window.proteins)
-            terms.append(window.terms)
-            parts.append(part)
-            start = part.stop
-            del window, table, folds
+            check, taken = RowsCheck(fit, index), {}
+            part = WindowPart(window_fit, start, start, set())
+            batches = window_in_batches(session, ctx, window_fit, paths, scratch / "batches")
+            for window, pairs in batches:
+                table = window_table(ctx, window)
+                check.add(table)
+                folds = np.asarray(table.column("fold").to_numpy(), dtype=np.int64)
+                found = (window.probabilities, window.path, count, taken)
+                samples.append(mixture_sample(start, folds, *found))
+                fitting_rows += int(np.count_nonzero(window.fitting))
+                proteins.append(window.proteins.astype(np.int32))
+                terms.append(window.terms.astype(np.int32))
+                part.pairs.update(pairs)
+                start += int(window.proteins.size)
+            check.close()
+            parts.append(replace(part, stop=start))
         if plain(fit.manifest.get("paths")) != [list(path) for path in paths.paths]:
             raise FilesRefused("its export names other leaf paths than the windows' rows have")
         reproduced, gap = mixture_held(read, paths.paths, samples, fitting_rows)
@@ -632,6 +672,7 @@ class FitStratumMixtureOperation:
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
+            members = spilled_levels(members, root / "lower")
             ctx = MixtureContext(p, fits, instance, members, store, accretion, FitCodes())
             if p.export_inputs:
                 return stage.exported(export_windows(session, ctx, root, stage), emit)
@@ -675,19 +716,26 @@ class FitStratumMixtureOperation:
 
 __all__ = [
     "KIND",
+    "MEMBER_BYTES",
+    "ROW_BYTES",
     "FitStratumMixtureOperation",
     "MixtureRows",
     "MixtureWindow",
+    "WindowReads",
     "cluster_windows",
     "export_windows",
     "fitted_windows",
     "information_accretion",
+    "kept_rows",
     "member_levels",
     "member_method",
     "mixture_rows",
+    "mixture_window",
     "refuse_member",
     "stage_options",
     "table_key",
+    "window_in_batches",
     "window_part",
+    "window_reads",
     "window_table",
 ]
