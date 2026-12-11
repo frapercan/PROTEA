@@ -28,15 +28,18 @@ with a single import + one-line call::
         [(pred["go_term_id"], pred["distance"], pred.get("evidence_code"))]
     )
 
-``maybe_jsonb`` returns ``None`` when the flag is off (so the row
-dict carries an explicit ``NULL`` for SQL) and a compact dict when on.
+``maybe_jsonb`` returns ``None`` when the flag is off and a compact
+dict when on. The column is declared ``JSONB(none_as_null=True)``, so
+that ``None`` is written as SQL ``NULL``: a plain JSONB column would
+store the JSON value ``null`` instead, a value on every row that
+nothing reads.
 The compact shape is a single-level dict with two keys:
 
 * ``predictions``: a list of ``{"go_term_id": int, "score": float,
   "evidence": str | None}`` records, preserving caller order.
-* ``count``: len(predictions), redundant but useful for cheap GIN
-  filtering and sanity checks (``WHERE predictions_jsonb @>
-  '{"count": 5}'`` etc.).
+* ``count``: len(predictions), redundant but useful for sanity
+  checks (``WHERE predictions_jsonb @> '{"count": 5}'`` etc.). The
+  column has no index since migration ``6765c9d7fdef``.
 
 The list shape lets a single row carry one or more prediction tuples
 without re-shaping the helper at the T3.2 backfill / T3.3 reader
@@ -84,7 +87,8 @@ def maybe_jsonb(
 
     Returns ``None`` when the dual-write env opt-in is off so the
     caller can assign the result directly to a row dict / ORM
-    attribute without an explicit guard at every writer site.
+    attribute without an explicit guard at every writer site; the
+    column type writes that ``None`` as SQL ``NULL``.
 
     When the flag is on, returns the compact JSONB shape documented in
     the module docstring. Empty input still returns a well-formed dict

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, ClassVar
 
-from sqlalchemy import BigInteger, Float, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -49,6 +49,9 @@ class GOPrediction(Base):
 
     __tablename__ = "go_prediction"
     implements_concepts: ClassVar[tuple[str, ...]] = ("prediction_set",)
+    # The unique index also serves every lookup by set and by (set, protein):
+    # both are its prefixes, so neither has an index of its own (migration
+    # ``6765c9d7fdef`` dropped the two that duplicated it).
     __table_args__ = (
         UniqueConstraint(
             "prediction_set_id",
@@ -56,7 +59,6 @@ class GOPrediction(Base):
             "go_term_id",
             name="uq_go_prediction_set_protein_term",
         ),
-        Index("ix_go_prediction_set_accession", "prediction_set_id", "protein_accession"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -64,7 +66,6 @@ class GOPrediction(Base):
         UUID(as_uuid=True),
         ForeignKey("prediction_set.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     protein_accession: Mapped[str] = mapped_column(
         String,
@@ -259,9 +260,14 @@ class GOPrediction(Base):
     # ``PROTEA_GO_PREDICTION_JSONB_WRITE_ENABLED``; off by default so
     # the scaffolding lands without touching production writers.
     # Readers stay on the typed columns until T3.3. The column is
-    # nullable because legacy rows predate the dual-write; a GIN
-    # index (``ix_go_prediction_jsonb_gin``) supports JSONB lookups.
-    predictions_jsonb: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # nullable because legacy rows predate the dual-write. A Python
+    # ``None`` is stored as SQL NULL (``none_as_null``), not as the JSON
+    # ``null`` a plain JSONB column would write: with the flag off the
+    # column holds nothing. It carries no index; migration
+    # ``6765c9d7fdef`` dropped the GIN index nothing scanned.
+    predictions_jsonb: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
 
     # --- Sequence-embedding PCA: per-query projection (16 components) ---
     emb_pca_query_0: Mapped[float | None] = mapped_column(Float, nullable=True)
