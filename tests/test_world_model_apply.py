@@ -11,7 +11,9 @@
   rule and the ``NOT`` terms, and rebuilds the past from the rows' dates (an undated row
   counts as earlier), inside the cut's state;
 - a bundle written and read back scores each target by the cross-fitting rule's model, the
-  scores those of the model itself, and refuses another axis or a changed file.
+  scores those of the model itself, and refuses another axis or a changed file;
+- a target's known terms and its denied terms (a ``NOT`` term and everything under it) never
+  come out, and the rows at the floor are every other term at or above it.
 """
 
 from __future__ import annotations
@@ -33,7 +35,13 @@ from protea.core.world_model.definitions import DEFAULT_FRONTS
 from protea.core.world_model.examples.batches import ExampleBuilder
 from protea.core.world_model.fusion import FusionModel
 from protea.core.world_model.network import WorldModel
-from tests.helpers.world_model_toy import ToyCut, example_inputs, small_configs, toy_cut
+from tests.helpers.world_model_toy import (
+    ToyCut,
+    centre_on_the_floor,
+    example_inputs,
+    small_configs,
+    toy_cut,
+)
 
 #: A small ontology: the three roots, a binding chain in F, a two-parent term in P.
 TERMS = {
@@ -194,12 +202,14 @@ def _go_ids(cut: ToyCut) -> list[str]:
 
 def _bundle(cut: ToyCut, folder: Path) -> tuple[dict[str, WorldModel], dict]:
     fusion, world, examples = small_configs(DEFAULT_FRONTS)
+    builder = ExampleBuilder(example_inputs(cut), examples, cut=211)
     models = {}
     for seed, name in enumerate(("fold-0", "fold-1", "full")):
         torch.manual_seed(seed)
         codes = torch.as_tensor(cut.frame.codes)
         information = torch.as_tensor(cut.frame.information)
         models[name] = WorldModel(FusionModel(fusion, codes, information), cut.frame, world)
+        centre_on_the_floor(models[name], builder)
     record = {
         "axis_sha256": apply.axis_digest(_go_ids(cut)),
         "roots": [int(r) for r in cut.graph.roots],
@@ -211,6 +221,49 @@ def _bundle(cut: ToyCut, folder: Path) -> tuple[dict[str, WorldModel], dict]:
 
 def _accessions(cut: ToyCut) -> list[str]:
     return [f"P{i:03d}" for i in range(len(cut.vectors))]
+
+
+def _known_and_denied(cut: ToyCut, row: int) -> tuple[set[int], set[int]]:
+    """A target's closed state at the cut and everything under its NOT terms."""
+    s = cut.states
+    known = s.closed_indices[s.closed_indptr[row] : s.closed_indptr[row + 1]]
+    denied = s.negated_indices[s.negated_indptr[row] : s.negated_indptr[row + 1]]
+    return set(known.tolist()), set(denied.tolist())
+
+
+def _unmasked(
+    models: dict[str, WorldModel],
+    bundle: apply.WorldModelBundle,
+    builder: ExampleBuilder,
+    accessions: list[str],
+) -> dict[str, list[np.ndarray]]:
+    """Every target's probabilities with nothing masked, each model's targets in one block."""
+    candidates, out = bundle.candidates(), {}
+    for name in sorted({bundle.model_of(a) for a in accessions}):
+        rows = [i for i, a in enumerate(accessions) if bundle.model_of(a) == name]
+        (batch,) = builder.application_batches(np.asarray(rows), size=len(rows))
+        model = models[name].eval()
+        with torch.no_grad():
+            slots, queries = model(batch).slots.float(), model.query_vectors()
+            per_aspect = [
+                torch.sigmoid(model.sets.block(slots[:, a], queries[torch.as_tensor(cols)]))
+                .double()
+                .numpy()
+                for a, cols in enumerate(candidates)
+            ]
+        for j, i in enumerate(rows):
+            out[accessions[i]] = [matrix[j] for matrix in per_aspect]
+    return out
+
+
+def _descendants(cut: ToyCut) -> list[set[int]]:
+    """Every term's reflexive descendants in the toy's graph."""
+    g = cut.graph
+    out: list[set[int]] = [{t} for t in range(g.n)]
+    for t in range(g.n):
+        for a in g.ancestor_indices[g.ancestor_indptr[t] : g.ancestor_indptr[t + 1]]:
+            out[int(a)].add(t)
+    return out
 
 
 class TestTheApply:
@@ -225,15 +278,18 @@ class TestTheApply:
         candidates = bundle.candidates()
         assert all(int(r) not in c for c, r in zip(candidates, cut.graph.roots, strict=True))
         # The first block of 16 targets: P000 alone under fold-0, P002 to P015 under the full model.
+        # A target's known and denied terms score -inf.
         for name, rows, accession in (("fold-0", [0], "P000"), ("full", range(2, 16), "P002")):
             (batch,) = builder.application_batches(np.asarray(rows), size=len(rows))
             model = models[name].eval()
+            known, denied = _known_and_denied(cut, rows[0])
             with torch.no_grad():
                 slots = model(batch).slots.float()
                 queries = model.query_vectors()
                 for a, cols in enumerate(candidates):
                     logits = model.sets.block(slots[:, a], queries[torch.as_tensor(cols)])
                     expected = torch.sigmoid(logits).double().numpy()[0]
+                    expected[np.isin(cols, sorted(known | denied))] = -np.inf
                     assert np.array_equal(found[accession][1][a], expected)
 
     def test_the_rows_at_the_floor(self, cut: ToyCut, tmp_path: Path) -> None:
@@ -243,6 +299,50 @@ class TestTheApply:
         rows = list(apply.floor_rows(bundle, builder, _accessions(cut)))
         assert rows and all(score >= FLOOR_CUT for *_, score, _ in rows)
         assert {model for *_, model in rows} == {"fold-0", "fold-1", "full"}
+
+    def test_known_and_denied_terms_never_come_out(self, cut: ToyCut, tmp_path: Path) -> None:
+        models, _ = _bundle(cut, tmp_path)
+        bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
+        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        accessions, go_ids = _accessions(cut), _go_ids(cut)
+        rows = {(a, g) for a, g, *_ in apply.floor_rows(bundle, builder, accessions)}
+        unmasked = _unmasked(models, bundle, builder, accessions)
+        expected, known_above, denied_above, below = set(), 0, 0, 0
+        for i, accession in enumerate(accessions):
+            known, denied = _known_and_denied(cut, i)
+            for a, cols in enumerate(bundle.candidates()):
+                for j, term in enumerate(cols.tolist()):
+                    above = bool(unmasked[accession][a][j] >= FLOOR_CUT)
+                    if term in denied:
+                        denied_above += above
+                    elif term in known:
+                        known_above += above
+                    elif above:
+                        expected.add((accession, go_ids[term]))
+                    else:
+                        below += 1
+        # Unmasked, known and denied pairs would reach the floor; the floor's rows go to the
+        # other terms at or above it, and the floor leaves out the rest.
+        assert known_above > 0 and denied_above > 0 and below > 0
+        assert rows == expected
+
+    def test_a_denied_term_and_its_descendants_never_come_out(
+        self, cut: ToyCut, tmp_path: Path
+    ) -> None:
+        _bundle(cut, tmp_path)
+        bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
+        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        accessions, go_ids, descendants = _accessions(cut), _go_ids(cut), _descendants(cut)
+        emitted: dict[str, set[str]] = {}
+        for accession, go_id, *_ in apply.floor_rows(bundle, builder, accessions):
+            emitted.setdefault(accession, set()).add(go_id)
+        s, denied = cut.states, 0
+        for i, accession in enumerate(accessions):
+            for term in s.denial_indices[s.denial_indptr[i] : s.denial_indptr[i + 1]].tolist():
+                under = {go_ids[t] for t in descendants[term]}
+                assert not under & emitted.get(accession, set())
+                denied += len(under)
+        assert denied > 0
 
     def test_another_axis_or_a_changed_file_is_refused(self, cut: ToyCut, tmp_path: Path) -> None:
         _bundle(cut, tmp_path)

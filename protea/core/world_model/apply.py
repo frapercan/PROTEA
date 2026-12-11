@@ -13,10 +13,15 @@ A target is read whole, as the laboratory's application examples are: every fron
 the cut, nothing hidden, no dropout (the example builder's
 :meth:`~protea.core.world_model.examples.batches.ExampleBuilder.application_batches`). The
 model's slots of each aspect are scored against every live term of that aspect but its root,
-in ascending GO id order, the decoder's probability sigmoid(logit) (the laboratory's
-``p3_world_predictions`` before its top-N cut): :func:`scored`. :func:`floor_rows` keeps the
-terms at or above the evaluator grid's first threshold, with no top-N cap, each target's
-rows depending on that target alone.
+in ascending GO id order, the decoder's probability sigmoid(logit): :func:`scored`. As the
+laboratory's ``p3_world_predictions`` does (``eval/p3.py`` at sf-jepa ``e2ea695``), the
+target's known terms (its closed experimental state at the cut, the t0 rules applied) and its
+denied terms (its ``NOT`` terms and everything under them) are masked first: they score
+``-inf``, so no rule below emits them. :func:`floor_rows` then keeps the other terms at or
+above the evaluator grid's first threshold, with no top-N cap (the laboratory's function kept
+the top 100 per protein and aspect). A target's rows depend on that target alone up to
+float32 rounding (1.2e-7 on the toy): the forward runs a block of targets at once, and the
+block's composition moves the last bits of a score.
 
 Everything here reads files and arrays: the platform's ``apply_world_model`` and a method
 image call the same functions. torch and numpy.
@@ -40,6 +45,7 @@ from protea.core.heads.definitions import FULL_MODEL, fold_model
 from protea.core.world_model.codecs import N_ASPECTS, TermFrame
 from protea.core.world_model.definitions import FusionConfig, WorldConfig
 from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig
+from protea.core.world_model.examples.state_tables import StateTable
 from protea.core.world_model.fusion import FusionModel
 from protea.core.world_model.network import WorldModel
 
@@ -97,10 +103,13 @@ class WorldModelBundle:
         fold = self.fold_of.get(accession)
         return FULL_MODEL if fold is None else fold_model(fold)
 
+    def term_aspects(self) -> np.ndarray:
+        """The aspect of every term of the axis (0 P, 1 F, 2 C)."""
+        return next(iter(self.models.values())).terms.aspect.cpu().numpy().astype(np.int64)
+
     def candidates(self) -> list[np.ndarray]:
         """Per aspect, the live terms but the root, ascending (the axis is in GO id order)."""
-        frame = next(iter(self.models.values())).terms
-        aspect = frame.aspect.cpu().numpy()
+        aspect = self.term_aspects()
         live = np.ones(len(aspect), dtype=bool)
         roots = np.asarray(self.document["roots"], dtype=np.int64)
         live[roots[roots >= 0]] = False
@@ -169,6 +178,31 @@ def read_bundle(folder: Path, frame: TermFrame, go_ids: Sequence[str]) -> WorldM
     return WorldModelBundle(document, models, fold_of, tuple(go_ids))
 
 
+def excluded(
+    table: StateTable,
+    rows: np.ndarray,
+    candidates: Sequence[np.ndarray],
+    aspect: np.ndarray,
+) -> list[np.ndarray]:
+    """Per aspect, (rows, candidates) bool: the pairs the apply never emits.
+
+    A row's known terms (its closed state at the cut) and its denied terms (everything under
+    its ``NOT`` terms), the laboratory's ``excluded`` over its ``known`` and ``denied``.
+    """
+    column = np.full(len(aspect), -1, dtype=np.int64)
+    for cols in candidates:
+        column[np.asarray(cols, dtype=np.int64)] = np.arange(len(cols))
+    out = [np.zeros((len(rows), len(cols)), dtype=bool) for cols in candidates]
+    index = torch.as_tensor(np.asarray(rows, dtype=np.int64), device=table.closed_crow.device)
+    for name in ("closed", "negated"):
+        position, term = (x.cpu().numpy() for x in table.pairs(name, index))
+        j = column[term]
+        for a in range(len(candidates)):
+            on = (j >= 0) & (aspect[term] == a)
+            out[a][position[on], j[on]] = True
+    return out
+
+
 @torch.no_grad()
 def _scores(model: WorldModel, batch: Any, candidates: list[np.ndarray]) -> list[np.ndarray]:
     """Per aspect, the (rows, candidates) probabilities of one batch under one model."""
@@ -190,9 +224,11 @@ def scored(
     """(accession, model, per-aspect probabilities over :meth:`candidates`) per target.
 
     ``accessions`` name the rows of the builder's state table in order. Targets are scored
-    ``size`` at a time, each block grouped by model.
+    ``size`` at a time, each block grouped by model. A target's known and denied terms
+    (:func:`excluded`) score ``-inf``.
     """
     candidates = bundle.candidates()
+    aspect = bundle.term_aspects()
     m = builder.inputs.table.m
     if len(accessions) != m:
         raise WorldModelRefused(f"{len(accessions)} targets for {m} state rows")
@@ -202,15 +238,17 @@ def scored(
     for start in range(0, len(accessions), size):
         block = list(accessions[start : start + size])
         names = [bundle.model_of(a) for a in block]
-        out: list[list[np.ndarray | None]] = [[None] * N_ASPECTS for _ in block]
+        out = [np.empty((len(block), len(cols)), dtype=np.float64) for cols in candidates]
         for name in sorted(set(names)):
             rows = np.asarray([i for i, n in enumerate(names) if n == name], dtype=np.int64)
             (batch,) = builder.application_batches(start + rows, size=len(rows))
             for a, matrix in enumerate(_scores(bundle.models[name], batch, candidates)):
-                for j, i in enumerate(rows):
-                    out[int(i)][a] = matrix[j]
+                out[a][rows] = matrix
+        masks = excluded(builder.inputs.table, start + np.arange(len(block)), candidates, aspect)
+        for a in range(N_ASPECTS):
+            out[a][masks[a]] = -np.inf
         for i, accession in enumerate(block):
-            yield accession, names[i], out[i]  # type: ignore[misc]
+            yield accession, names[i], [out[a][i] for a in range(N_ASPECTS)]
 
 
 def floor_rows(
@@ -218,7 +256,8 @@ def floor_rows(
     builder: ExampleBuilder,
     accessions: Sequence[str],
 ) -> Iterator[tuple[str, str, str, float, str]]:
-    """(accession, GO id, aspect, score, model) for every candidate at or above the floor."""
+    """(accession, GO id, aspect, score, model) for every candidate at or above the floor,
+    the target's known and denied terms out."""
     candidates = bundle.candidates()
     for accession, model, per_aspect in scored(bundle, builder, accessions):
         for a, row in enumerate(per_aspect):
@@ -235,6 +274,7 @@ __all__ = [
     "axis_digest",
     "build_model",
     "configuration",
+    "excluded",
     "floor_rows",
     "read_bundle",
     "scored",

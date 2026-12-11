@@ -22,11 +22,17 @@ on the processor, and checks, each to a gap of exactly 0.0 unless ``--tolerance`
   same draws, and every gradient, with every front the port builds (the neighbours included)
   and the centroid and slot regulariser arms on;
 - **training**: a staged fit of a few steps per stage, its validation figures and its final
-  weights.
+  weights;
+- **apply**: a bundle of fold models and a full model, each target scored by the
+  cross-fitting rule's model, against the laboratory's ``p3_world_predictions``
+  (``eval/p3.py``) fed by its own sampler's application batches and models of the same
+  weights, with the targets' known and denied terms: the candidates, every pair scored, the
+  scores and the rows at the grid floor.
 
-What the port changes by design is not compared, and the record lists it: the neighbours'
-walk (the platform's lists replace it), the instant front and the transitions' examples (not
-ported), and the store's state operator (the platform's t0 rules give the states).
+What the port changes by design is not compared, and the record lists it (``not_compared``):
+the neighbours' walk (the platform's lists replace it), the instant front and the transitions'
+examples (not ported), the store's state operator (the platform's t0 rules give the states)
+and the top-N cut (the apply keeps every term at or above the grid floor).
 
 The record goes to ``--out`` as JSON; the exit status is 0 when every gap is within the
 tolerance, 1 otherwise. Not a test: the laboratory's package is not in this repository. Export
@@ -56,7 +62,16 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from protea.core.count_map.reading import FLOOR_CUT  # noqa: E402
 from protea.core.world_model import definitions  # noqa: E402
+from protea.core.world_model.apply import (  # noqa: E402
+    ASPECTS,
+    axis_digest,
+    floor_rows,
+    read_bundle,
+    scored,
+    write_bundle,
+)
 from protea.core.world_model.codecs import TermFrame  # noqa: E402
 from protea.core.world_model.examples import calibration  # noqa: E402
 from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig  # noqa: E402
@@ -65,10 +80,22 @@ from protea.core.world_model.fusion import FusionModel, TokenBatch  # noqa: E402
 from protea.core.world_model.network import LossDraws, WorldModel  # noqa: E402
 from protea.core.world_model.stages import default_stages  # noqa: E402
 from protea.core.world_model.train import FitConfig, FitPlan, NullSink, fit  # noqa: E402
-from tests.helpers.world_model_toy import ToyCut, example_inputs, toy_cut  # noqa: E402
+from tests.helpers.world_model_toy import (  # noqa: E402
+    ToyCut,
+    centre_on_the_floor,
+    example_inputs,
+    toy_cut,
+)
 
 #: The laboratory's modules the check reads.
-MODULES = ("model.fusion", "model.world", "fit.sampler", "fit.world_loop", "world.closure")
+MODULES = (
+    "model.fusion",
+    "model.world",
+    "fit.sampler",
+    "fit.world_loop",
+    "world.closure",
+    "eval.p3",
+)
 #: The laboratory's front names of the platform's fronts.
 FRONT_ALIASES = {v: k for k, v in definitions.LABORATORY_FRONT_NAMES.items()}
 #: The laboratory's statistic names, piece by piece, as the platform names them.
@@ -114,6 +141,8 @@ NOT_COMPARED = {
     "neighbour walk": "the platform's ranked lists from the export replace the laboratory's walk "
     "over its banks, its versions table and the shared-reference rule; the trunk's neighbour "
     "tokens are compared",
+    "top-N cut": "the laboratory's ranking kept the top 100 terms per protein and aspect; the "
+    "apply keeps every term at or above the grid floor, and the check passes n = every candidate",
     "instant front, transitions": "not ported: the holes arm reads neither",
     "state operator": "the platform's t0 rules give the states; the tables built from them are compared",
     "store-backed calibration": "the laboratory read its transitions from its store; the pieces "
@@ -810,6 +839,152 @@ def check_training(lab: types.SimpleNamespace, cut: ToyCut, record: Record, scra
         )
 
 
+#: The members of the apply's bundle, with their folds; every other target goes to the full model.
+APPLY_MEMBERS = {"P000": 0, "P001": 1, "P004": 0, "P009": 1, "P013": 0}
+
+
+def _state_rows(indptr: np.ndarray, indices: np.ndarray, rows: np.ndarray, n: int) -> sp.csr_matrix:
+    """(len(rows), n) bool: the given rows of a state table's CSR array."""
+    starts, ends = indptr[rows], indptr[rows + 1]
+    flat = np.concatenate([indices[a:b] for a, b in zip(starts, ends, strict=True)])
+    counts = (ends - starts).astype(np.int64)
+    out = sp.csr_matrix(
+        (np.ones(len(flat), dtype=bool), flat, np.concatenate([[0], np.cumsum(counts)])),
+        shape=(len(rows), n),
+    )
+    out.sum_duplicates()
+    return out
+
+
+def _apply_models(
+    lab: types.SimpleNamespace, cut: ToyCut, settings: dict, theirs: dict, builder: ExampleBuilder
+) -> tuple:
+    """The bundle's models, their scores centred on the grid floor, and the laboratory's of the
+    same weights (copied positionally)."""
+    codes, information = torch.as_tensor(cut.frame.codes), torch.as_tensor(cut.frame.information)
+    mine, laboratory = {}, {}
+    for seed, name in enumerate(("fold-0", "fold-1", "full")):
+        torch.manual_seed(40 + seed)
+        model = WorldModel(
+            FusionModel(settings["fusion"], codes.clone(), information.clone()),
+            cut.frame,
+            settings["world"],
+        )
+        centre_on_the_floor(model, builder)
+        twin = lab.world.WorldModel(
+            lab.fusion.FusionModel(theirs["fusion"], codes.clone(), information.clone()),
+            laboratory_term_frame(lab, cut.frame),
+            theirs["world"],
+        )
+        names = list(twin.state_dict())
+        twin.load_state_dict(dict(zip(names, model.state_dict().values(), strict=True)))
+        mine[name], laboratory[name] = model, twin.eval()
+    return mine, laboratory
+
+
+def check_apply(
+    lab: types.SimpleNamespace, cut: ToyCut, record: Record, scratch: Path
+) -> dict[str, object]:
+    """The apply against the laboratory's ``p3_world_predictions``; returns the toy's counts."""
+    settings = configs(definitions.FRONTS[:4], cut)
+    theirs = laboratory_configs(lab, settings, cut)
+    inputs = example_inputs(cut)
+    sampler = laboratory_sampler(lab, inputs, theirs["sampler"], cut)
+    centring = ExampleBuilder(inputs, settings["examples"], cut=211)
+    models, laboratory_models = _apply_models(lab, cut, settings, theirs, centring)
+    go_ids = [f"GO:{i:07d}" for i in range(cut.graph.n)]
+    document = {
+        "axis_sha256": axis_digest(go_ids),
+        "roots": [int(r) for r in cut.graph.roots],
+        "examples": dataclasses.asdict(settings["examples"]),
+    }
+    write_bundle(scratch / "bundle", models, APPLY_MEMBERS, document)
+    bundle = read_bundle(scratch / "bundle", cut.frame, go_ids)
+    builder = ExampleBuilder(inputs, bundle.example_configuration(), cut=211)
+    accessions = [f"P{i:03d}" for i in range(len(cut.vectors))]
+    candidates = bundle.candidates()
+    their_candidates = lab.p3.candidates(cut.frame.live, cut.graph.aspect, cut.graph.roots, None)
+    record.add("apply", "candidates", gap(candidates, their_candidates))
+    every, n, s = max(len(c) for c in candidates), cut.graph.n, cut.states
+    theirs_scored: dict[tuple[str, str, str], float] = {}
+    unmasked: dict[tuple[str, str, str], float] = {}
+    for name in sorted({bundle.model_of(a) for a in accessions}):
+        rows = np.asarray([i for i, a in enumerate(accessions) if bundle.model_of(a) == name])
+        batch = sampler._full_batch(
+            sampler.table_s,
+            torch.as_tensor(rows),
+            kind=None,
+            task=0,
+            dt=torch.zeros(len(rows)),
+            nbr_task="inference",
+            gen=None,
+            train=False,
+            state=None,
+            tgt=None,
+            origin=None,
+        )
+        model = laboratory_models[name]
+        with torch.no_grad():
+            slots, queries = model(batch).slots, model.query_vectors()
+        known_rows = _state_rows(s.closed_indptr, s.closed_indices, rows, n)
+        denied_rows = _state_rows(s.negated_indptr, s.negated_indices, rows, n)
+        names = [accessions[i] for i in rows]
+        for masks, into in (((known_rows, denied_rows), theirs_scored), ((None, None), unmasked)):
+            frame = lab.p3.p3_world_predictions(
+                names,
+                slots,
+                queries,
+                model.sets.block,
+                np.asarray(go_ids),
+                their_candidates,
+                *masks,
+                n=every,
+            )
+            columns = (frame["protein"], frame["go_id"], frame["aspect"], frame["score"])
+            for p, g, a, x in zip(*columns, strict=True):
+                into[(str(p), str(g), str(a))] = float(x)
+    mine_scored = {}
+    for accession, _, per_aspect in scored(bundle, builder, accessions):
+        for a, row in enumerate(per_aspect):
+            for j in np.flatnonzero(np.isfinite(row) & (row > 0)):
+                key = (accession, go_ids[int(candidates[a][j])], ASPECTS[a])
+                mine_scored[key] = float(row[j])
+    record.add("apply", "pairs scored", float(len(set(mine_scored) ^ set(theirs_scored))))
+    common = set(mine_scored) & set(theirs_scored)
+    record.add(
+        "apply",
+        "scores",
+        max((abs(mine_scored[k] - theirs_scored[k]) for k in common), default=0.0),
+    )
+    floor = {(a, g, x) for a, g, x, _, _ in floor_rows(bundle, builder, accessions)}
+    theirs_floor = {k for k, v in theirs_scored.items() if v >= FLOOR_CUT}
+    record.add("apply", "rows at the grid floor", float(len(floor ^ theirs_floor)))
+    row_of, term_of = {a: i for i, a in enumerate(accessions)}, {g: i for i, g in enumerate(go_ids)}
+    masked = [
+        (row_of[a], term_of[g], k) for k in set(unmasked) - set(theirs_scored) for a, g, _ in [k]
+    ]
+    known = _pairs_of(s.closed_indptr, s.closed_indices)
+    denied = _pairs_of(s.negated_indptr, s.negated_indices)
+    return {
+        "targets": len(accessions),
+        "models": {m: [bundle.model_of(a) for a in accessions].count(m) for m in bundle.models},
+        "candidate_pairs": len(accessions) * sum(len(c) for c in candidates),
+        "known_pairs_out": sum((r, t) in known for r, t, _ in masked),
+        "denied_pairs_out": sum((r, t) in denied for r, t, _ in masked),
+        "pairs_out_at_or_above_the_floor_unmasked": sum(
+            unmasked[k] >= FLOOR_CUT for *_, k in masked
+        ),
+        "pairs_scored": len(theirs_scored),
+        "rows_at_the_grid_floor": len(floor),
+    }
+
+
+def _pairs_of(indptr: np.ndarray, indices: np.ndarray) -> set[tuple[int, int]]:
+    """The (row, term) pairs of a state table's CSR array."""
+    rows = np.repeat(np.arange(len(indptr) - 1), np.diff(indptr))
+    return set(zip(rows.tolist(), np.asarray(indices).tolist(), strict=True))
+
+
 def _revision() -> str:
     import subprocess
 
@@ -844,6 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as scratch:
         check_training(lab, cut, record, Path(scratch))
+        apply_counts = check_apply(lab, cut, record, Path(scratch))
     result = {
         "laboratory_commit": args.laboratory_commit,
         "platform_revision": _revision(),
@@ -852,6 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": record.ok,
         "checks": record.checks,
         "not_compared": NOT_COMPARED,
+        "apply": apply_counts,
         "parameter_names": names,
         "torch": torch.__version__,
         "numpy": np.__version__,

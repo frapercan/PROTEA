@@ -5,18 +5,21 @@ binding subtree in the function aspect), forty proteins with random direct exper
 a few NOT terms and the binding rule, closed under the graph, their leaves and evidence classes,
 sequence vectors, term codes with two uncovered terms, and ranked neighbour lists with twins.
 Everything is drawn from one seed with numpy, so two calls give equal arrays.
+:func:`centre_on_the_floor` moves a random model's scores around the grid floor.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 import torch
 
-from protea.core.world_model.codecs import TermFrame
+from protea.core.count_map.reading import FLOOR_CUT
+from protea.core.world_model.codecs import N_ASPECTS, TermFrame
 from protea.core.world_model.definitions import FusionConfig, WorldConfig
-from protea.core.world_model.examples.batches import ExampleConfig, ExampleInputs
+from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig, ExampleInputs
 from protea.core.world_model.examples.graph import GraphArrays, GraphTensors
 from protea.core.world_model.examples.state_tables import (
     StateArrays,
@@ -26,6 +29,7 @@ from protea.core.world_model.examples.state_tables import (
     ordered_denials,
 )
 from protea.core.world_model.examples.twins import DonorSide, NeighbourLists
+from protea.core.world_model.network import WorldModel
 
 TERMS_PER_ASPECT = 13
 PROTEINS = 40
@@ -281,3 +285,17 @@ def example_inputs(cut: ToyCut, device: str = "cpu", neighbours: bool = False) -
         neighbours=lists,
         donors=donors,
     )
+
+
+def centre_on_the_floor(model: WorldModel, builder: ExampleBuilder) -> None:
+    """Shift the decoder's bias so that the model's median score over the builder's rows is the
+    grid floor: a random model's scores lie near 0.5, and about half of them then fall below."""
+    rows = np.arange(builder.inputs.table.m)
+    (batch,) = builder.application_batches(rows, size=len(rows))
+    was = model.training
+    model.eval()
+    with torch.no_grad():
+        slots, queries = model(batch).slots.float(), model.query_vectors()
+        logits = torch.cat([model.sets.block(slots[:, a], queries) for a in range(N_ASPECTS)], 1)
+        model.sets.bias += math.log(FLOOR_CUT / (1 - FLOOR_CUT)) - float(logits.median())
+    model.train(was)
