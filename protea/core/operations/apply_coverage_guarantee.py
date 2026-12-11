@@ -19,8 +19,9 @@ inputs, the flags as its evidence artifact and the counts per cell. Every adopti
 comparison reads arms without it; its own comparison (``coverage_guarantee_cost``)
 reads it against the set it completed.
 
-It stays the last step: the thresholds are the final arm's (``calibrated_maximum``
-weights only), the completed set must have been applied from those weights (its
+It stays the last step: the thresholds are the final arm's (the weights of the
+calibrated maximum, of the trees over the sources or of the stratum mixture,
+:data:`FINAL_KINDS`), the completed set must have been applied from those weights (its
 method pins them as the weights it applied), and neither input may be a set the
 guarantee wrote or computed from one, which every apply refuses as well.
 
@@ -37,8 +38,9 @@ and left as it is. The delivered set holds every input row, the flags as its evi
 artifact and the counts overall and per cell; every adoption comparison reads arms
 without it (nor any set computed from it), and its cost is its own comparison (role
 ``coverage_guarantee_cost``). It stays the last step: the thresholds are the final arm's
-(``calibrated_maximum`` weights only, fitted on labels that end by the window's start),
-the completed set must have been applied from them, and no apply reads a set it wrote.
+(``calibrated_maximum``, ``reranker_over_sources`` or ``stratum_mixture_weights`` weights,
+fitted on labels that end by the window's start), the completed set must have been
+applied from them, and no apply reads a set it wrote.
 The same guarantee of the same sets on the same window again hands back the delivered set
 the running code wrote (``same_revision``) and applies again under other code
 (``sets_not_reused``), as ``apply_regime_calibration`` does.
@@ -83,9 +85,16 @@ from protea.infrastructure.orm.models.method.method import Method
 #: The input labels the delivered set records, after the payload's fields.
 INPUT_LABELS: tuple[str, str] = ("prediction_set", "reserve_prediction_set")
 
-#: The weights a guarantee completes a set at: the final arm's, the calibrated
-#: maximum's. A sub-source's regime calibration is not a stack's last calibration.
-FINAL_KINDS: tuple[str, ...] = ("calibrated_maximum",)
+#: The weights a guarantee completes a set at: those of a fit that can be the recipe's
+#: final arm, each declaring a threshold per cell on the scale of the sets applied from
+#: it. The calibrated maximum; the trees over the sources, which rerank its stack; and the
+#: stratum mixture, which mixes the adopted arms. A sub-source's regime calibration is not
+#: a stack's last calibration.
+FINAL_KINDS: tuple[str, ...] = (
+    "calibrated_maximum",
+    "reranker_over_sources",
+    "stratum_mixture_weights",
+)
 
 
 def guarantee_spec(weights: Any, document: dict[str, Any]) -> MethodSpec:
