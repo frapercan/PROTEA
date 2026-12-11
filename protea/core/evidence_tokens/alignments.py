@@ -52,7 +52,7 @@ class PairAlignmentsRefused(ValueError):
 def _with(pairs: pd.DataFrame, values: pd.DataFrame) -> pd.DataFrame:
     """``pairs`` with the values of their sequence pair, NaN and not aligned where none."""
     joined = pairs[list(_PAIR_KEYS)].merge(
-        values, on=["query_md5", "donor_md5"], how="left", sort=False
+        values, on=["query_md5", "donor_md5"], how="left", sort=False, validate="many_to_one"
     )
     joined["aligned"] = joined[ALIGNMENT_COLUMNS[0]].notna().to_numpy(dtype=bool)
     for name in ALIGNMENT_COLUMNS:

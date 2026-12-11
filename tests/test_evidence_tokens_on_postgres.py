@@ -69,8 +69,10 @@ def recorded(
     found: dict[str, str] = {}
     run = trees_world._run
 
-    def keeping(session: Session, operation: Any, payload: dict[str, Any]) -> dict[str, Any]:
-        result = run(session, operation, payload)
+    def keeping(
+        session: Session, operation: Any, payload: dict[str, Any], **kwargs: Any
+    ) -> dict[str, Any]:
+        result = run(session, operation, payload, **kwargs)
         if operation.name == "export_reranker_dataset_from_sources":
             job = session.execute(
                 text("SELECT id FROM job WHERE operation = :o ORDER BY created_at DESC LIMIT 1"),

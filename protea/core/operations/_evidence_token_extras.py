@@ -17,6 +17,7 @@ files, of its own class (:data:`~protea.core.evidence_tokens.FILE_CLASSES`):
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -64,9 +65,20 @@ from protea.core.operations._evidence_token_sources import NeighbourReading
 from protea.core.operations._evidence_token_writing import WindowState, aspect_reader
 from protea.core.operations._reranker_source_rows import RawInput
 from protea.core.operations.run_own_annotations import OWN_CHANNELS, RECIPE_OWN_CHANNELS
+from protea.core.row_alignment import lookup_by
 
 #: The kinds whose scores are the protein's own rows.
 OWN_KINDS: frozenset[str] = frozenset({"own_annotations", "own_annotations_ranked"})
+
+
+def by_accession(found: pd.DataFrame, column: str) -> dict[str, Any]:
+    """The photo members' ``column`` by accession, None where missing; refused if one repeats."""
+    rows = lookup_by(
+        zip(found["accession"], found[column].astype(object), strict=True),
+        lambda row: row[0],
+        context=f"the photo's members ({column})",
+    )
+    return {accession: None if pd.isna(row[1]) else row[1] for accession, row in rows.items()}
 
 
 def own_channels(state: WindowState) -> frozenset[str]:
@@ -141,10 +153,7 @@ def write_donor_detail(state: WindowState, reading: NeighbourReading) -> None:
         return
     people = sorted({*tokens["accession"], *tokens["donor"]})
     found = members(state.session, state.window.side.photo, people)
-    taxa = {
-        a: (None if t is None else int(t))
-        for a, t in zip(found["accession"], found["taxon_id"], strict=True)
-    }
+    taxa = {a: None if t is None else int(t) for a, t in by_accession(found, "taxon_id").items()}
     sizes = reference_sizes(state.session, state.window.side.photo)
     state.files.write_frame(DONOR_DETAIL, donor_detail(tokens, sizes, taxa), DONOR_DETAIL_SCHEMA)
 
@@ -159,7 +168,7 @@ def write_pair_alignments(
     pairs = pairs.sort_values(["accession", "donor"], kind="stable", ignore_index=True)
     people = sorted({*pairs["accession"], *pairs["donor"]})
     found = members(state.session, state.window.side.photo, people)
-    md5 = dict(zip(found["accession"], found["md5"], strict=True))
+    md5 = by_accession(found, "md5")
     pairs["query_md5"] = [md5.get(a) for a in pairs["accession"]]
     pairs["donor_md5"] = [md5.get(d) for d in pairs["donor"]]
     if stored is not None:
@@ -206,6 +215,7 @@ def write_world_source(state: WindowState, set_id: str, candidates: pd.DataFrame
 
 __all__ = [
     "OWN_KINDS",
+    "by_accession",
     "own_channels",
     "write_donor_detail",
     "write_expansion",

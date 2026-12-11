@@ -61,6 +61,7 @@ from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations._calibration_attribute_columns import inheriting_rows
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_rows import Vocabulary
+from protea.core.operations._evidence_token_extras import by_accession
 from protea.core.operations._evidence_token_reads import entries_of
 from protea.core.operations._evidence_token_sources import split_closest
 from protea.core.operations.run_own_annotations import RECIPE_OWN_CHANNELS
@@ -74,6 +75,7 @@ from protea.core.reranker_sources.features import (
     SubSource,
     source_features,
 )
+from protea.core.row_alignment import RowAlignmentError
 
 ROOT, MIDDLE, LEAF, SIDE = "GO:0000001", "GO:0000002", "GO:0000003", "GO:0000004"
 #: ROOT above MIDDLE above LEAF; SIDE under ROOT; an alternative id of LEAF.
@@ -132,6 +134,52 @@ def test_neighbour_tokens_are_one_per_donor_row_of_every_channel() -> None:
         for row in found[[*columns, "behind_the_score"]].itertuples(index=False)
     ]
     assert got == expected
+
+
+def test_a_donor_serves_every_query_and_an_entry_listed_twice_is_refused() -> None:
+    entries = pd.DataFrame(
+        {
+            "accession": ["Q1", "Q2"],
+            "go_id": [LEAF, LEAF],
+            "donor": ["D1", "D1"],
+            "rank": [1, 3],
+            "sequence_rank": [1, 2],
+            "distance": [0.1, 0.3],
+            "route": ["experimental", "experimental"],
+            "identity_band": [">90", "30-60"],
+            "raw_score": [0.9, 0.4],
+            "sub_source": "neighbour-truth",
+        }
+    )
+    rows = pd.DataFrame(
+        {
+            "donor": ["D1", "D1"],
+            "go_id": [LEAF, LEAF],
+            "evidence_code": ["IDA", "TAS"],
+            "db_reference": ["PMID:1", "PMID:3"],
+            "evidence_channel": ["truth", "curated"],
+        }
+    )
+    found = neighbour_tokens(entries, rows, None)
+    assert found[["accession", "evidence_code", "rank"]].values.tolist() == [
+        ["Q1", "IDA", 1],
+        ["Q1", "TAS", 1],
+        ["Q2", "IDA", 3],
+        ["Q2", "TAS", 3],
+    ]
+    assert found["behind_the_score"].all()
+    with pytest.raises(RowAlignmentError, match="listed twice"):
+        neighbour_tokens(pd.concat([entries, entries.iloc[[0]]], ignore_index=True), rows, None)
+
+
+def test_members_are_read_by_accession_a_missing_value_as_none_and_a_repeat_refused() -> None:
+    found = pd.DataFrame(
+        [("P1", 9606, "m1"), ("P2", None, "m2")], columns=["accession", "taxon_id", "md5"]
+    )
+    assert by_accession(found, "taxon_id") == {"P1": 9606, "P2": None}
+    assert by_accession(found, "md5") == {"P1": "m1", "P2": "m2"}
+    with pytest.raises(RowAlignmentError):
+        by_accession(pd.concat([found, found.iloc[[0]]], ignore_index=True), "md5")
 
 
 def test_a_signature_electronic_row_is_a_token_tagged_so_and_not_behind_the_score() -> None:

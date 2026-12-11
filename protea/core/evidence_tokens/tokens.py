@@ -32,6 +32,7 @@ import pyarrow as pa
 from protea.core.cut_photo.channels import UnknownEvidence, channel_of
 from protea.core.cut_photo.formats import reference_class
 from protea.core.evidence_tokens.links import Closure
+from protea.core.row_alignment import RowAlignmentError
 
 #: The columns every token file starts with.
 _KEYS: tuple[tuple[str, pa.DataType], ...] = (
@@ -182,12 +183,20 @@ def neighbour_tokens(
     token, in the entries' order; an entry its donor holds no row for gives one token whose
     channel and code are missing. ``policy`` is the donor policy of the set whose ledger
     the entries are (None: it admitted every row).
+
+    The join repeats its keys on both sides by design: a (donor, term) serves every query
+    whose ledger names the donor, and a donor holds several rows at a term. An entry is
+    unique per (query, term, donor), checked here, so the one fan-out is over the donor's
+    rows, one token each.
     """
+    if entries.duplicated(["accession", "go_id", "donor"]).any():
+        raise RowAlignmentError("a ledger entry is listed twice for one (query, term, donor)")
     joined = entries.reset_index(drop=True).merge(
         rows[["donor", "go_id", "evidence_code", "db_reference", "evidence_channel"]],
         on=["donor", "go_id"],
         how="left",
         sort=False,
+        validate="many_to_many",
     )
     joined["evidence_channel"] = (
         joined["evidence_channel"].astype(object).where(joined["evidence_channel"].notna(), None)

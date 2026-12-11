@@ -75,6 +75,7 @@ from protea.core.operations.fit_regime_calibration import LowerLevel
 from protea.core.operations.fit_reranker_over_sources import read_manifest
 from protea.core.reranker_sources.encoding import as_floats
 from protea.core.reranker_sources.features import SubSource
+from protea.core.row_alignment import lookup_by
 from protea.core.utils import contract_payload
 
 
@@ -222,7 +223,9 @@ def _applied_inputs(
     session: Session, export: TreesExport, side: WindowSide, inputs: dict[str, str]
 ) -> dict[str, tuple[str, RawInput]]:
     """Each calibrated set and its raw set, refused unless the export's stack reads it so."""
-    entries = {e["label"]: e for e in export.manifest["stack"]}
+    entries = lookup_by(
+        export.manifest["stack"], lambda e: e["label"], context="the trees' export's stack"
+    )
     if sorted(inputs) != sorted(entries):
         raise CalibrationRefused(
             f"the trees' export reads sub-sources {sorted(entries)} and the rows name "
