@@ -979,7 +979,10 @@ mass and gain) is in the weights document with its sha256, and as parquet beside
 ``apply_stratum_mixture`` applies it to a window's declared targets and explains every row
 it writes: the protein's stratum, the level and weights that mixed it and its top
 contributing member. The one-member-per-stratum selector is the same fit with one-hot
-weights, applied only as a check on its own fitting windows.
+weights, applied only as a check on its own fitting windows. Which members a mixture takes
+is a choice (``mixture_members``), picked by ``pick_on_fitting_windows`` among mixtures
+that differ in their members alone, each read on its own fitting-window image: the cells
+of its declared block.
 
 **How a fit holds its rows.** A fit's rows are columns: each row is a protein code and a
 term code (one vocabulary of each per fit), its score in float64 (the precision the maps'
@@ -1061,7 +1064,16 @@ co-annotation from known GO terms (its join and its shrinkage,
 blocks (``keep_raw_order_within_blocks``) against the plain one. Both take the pick's
 general path, which checks that the candidates were fitted on the same windows, folds,
 grid and accretion sets, and not, as the identity's path does, that they differ in the
-choice alone.
+choice alone. The stratum mixture declares one choice, ``mixture_members``: which members
+a mixture takes. Every candidate is a stratum mixture with weights on the simplex, read on
+its own fitting-window image, which its fit records as every other candidate's fit does;
+the candidates differ in their members alone (the rest of their recipes, the combination
+rule and its version, the objective, the weighting, the levels of the strata, the folds
+and the fitting windows, is the same in each, and a key that differs is named), no two
+take the same members, and the result records each candidate's members (``members``).
+Weights of another kind, the one-member-per-stratum selector (a diagnostic never applied to
+the selection window) and a stratum mixture under any other choice are refused. Its
+confirmation declares rung ``stratum_mixture``, which reads no stack version.
 
 **The gate through a reading.** ``compare_paired_panels`` takes ``method_gate``:
 ``direct`` holds the two sets to the declared axis; ``through_reading`` holds two readings
