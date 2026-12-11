@@ -11,13 +11,16 @@ have been applied from those weights. Here:
   to the weights at the instance they record, and a regime calibration is refused;
 - against Postgres, on the world of ``tests/test_reranker_over_sources_end_to_end.py``,
   the guarantee completes the trees' set and a mixture's set on the selection window,
-  each with its stored scores divided by a thousand so that its best terms fall under
-  the thresholds. Each delivered set is pinned to its arm's weights and read at exactly
-  the thresholds that arm's fit declared, and every flagged row is raised to the smallest
-  four-decimal value the evaluator counts at one of them. It is guaranteed, passes the
-  seal, is compared with the set it completed by the guarantee's own comparison only, and
-  the same request hands it back. A set is refused at a sub-source's thresholds, and at
-  the thresholds of a fit it was not applied from.
+  each with its stored scores divided by a thousand so that every best term falls under
+  its cell's threshold and none is covered. Each delivered set is pinned to its arm's
+  weights, records the set it completed by its sealed identity and is read at exactly the
+  thresholds that arm's fit declared; every flagged row is raised to the smallest
+  four-decimal value the evaluator counts at its own cell's threshold. It is compared with
+  the set it completed by the guarantee's own comparison only, through the direct gate on
+  exactly the fields that moved (the trees' information-accretion table among them for
+  the trees' set), and the same request hands it back. The delivered set writes no
+  explanations, the mixture's staying with the set it completed. A set is refused at a
+  sub-source's thresholds, and at the thresholds of a fit it was not applied from.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import tempfile
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,7 +42,7 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.calibration.guarantee import written_threshold
 from protea.core.contracts.method import InstanceCut, Pin
-from protea.core.method_seal import method_identity
+from protea.core.method_seal import CrossedMethodAxes, assert_gate, identity_digest
 from protea.core.operating_point import (
     DECLARING_WEIGHT_KINDS,
     DeclaredThresholdUnreadable,
@@ -49,13 +53,15 @@ from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
 from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import apply_reranker_over_sources as apply_trees
-from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations._calibration_frame import CalibrationRefused, apply_side
 from protea.core.operations._paired_panels_artifact import PanelComparabilityError
 from protea.core.operations._paired_panels_choice import is_guaranteed, refuse_guaranteed_arms
+from protea.core.operations._paired_panels_method import gate_sides
 from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
 from protea.core.operations.apply_coverage_guarantee import (
     FINAL_KINDS,
     ApplyCoverageGuaranteeOperation,
+    facts_of,
     guarantee_spec,
 )
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
@@ -68,6 +74,8 @@ from tests.test_reranker_over_sources_end_to_end import FOLD_SEED, trees, world 
 
 TREES = "reranker_over_sources"
 MIXTURE = "stratum_mixture_weights"
+#: What a set applied from another set moves under the direct gate: its method and its inputs.
+DIRECT_AXIS = ("input_identities", "method_id")
 
 
 def test_the_final_kinds_are_the_fits_a_recipe_can_end_with() -> None:
@@ -201,6 +209,16 @@ def _reserve(pg: Session, trees: dict[str, Any]) -> str:  # noqa: F811
     return str(row["meta"]["input_sets"]["term-frequency"])
 
 
+def _explanations(pg: Session, set_id: str) -> int:  # noqa: F811
+    found = pg.execute(
+        text(
+            "SELECT count(*) FROM prediction_explanation WHERE prediction_set_id = CAST(:s AS uuid)"
+        ),
+        {"s": set_id},
+    )
+    return int(found.scalar_one())
+
+
 def _cost(rung: str, **declared: Any) -> ComparePairedPanelsPayload:
     return ComparePairedPanelsPayload.model_validate(
         {
@@ -223,11 +241,14 @@ def _delivered_at_the_arms_thresholds(
     assert delivered["pairs"] == 3 * len(TARGETS)
     tallies = ("covered", "forced", "reserve", "uncovered", "without_a_threshold")
     assert sum(delivered[k] for k in tallies) == delivered["pairs"]
-    # The completed set's scores were lowered under the thresholds, so the guarantee raised.
-    assert delivered["forced"] > 0
+    # The completed set's scores were lowered under every threshold, so no pair whose cell
+    # declares one was covered and the guarantee raised them.
+    assert delivered["covered"] == 0 and delivered["forced"] > 0
     row = prediction_set_row(pg, delivered["prediction_set_id"])
-    assert row is not None
+    completed_row = prediction_set_row(pg, completed)
+    assert row is not None and completed_row is not None
     assert row["meta"]["input_sets"]["prediction_set"] == completed
+    assert row["meta"]["input_identities"]["prediction_set"] == identity_digest(completed_row)
     registered = records.read_fit(pg, world.store, weights, (kind,))
     method = pg.get(Method, row["method_id"])
     assert method is not None and method.code.startswith("coverage-guarantee-")
@@ -235,23 +256,26 @@ def _delivered_at_the_arms_thresholds(
         ("declared-threshold", registered.weights.sha256)
     ]
     assert is_guaranteed(pg, row)
-    method_identity(row)
     # Read by the path every reading takes, at exactly the thresholds the arm's fit declared.
     at = ReadAt(row, str(world.selection.id))
     read = load_declared_threshold_for(pg, weights, world.store, at)
     block = registered.document["declared_thresholds"]
     assert block and read.taus == {cell: float(entry["tau"]) for cell, entry in block.items()}
-    # Every flagged row sits at the smallest four-decimal value counted at one of them.
+    # Every flagged row sits at the smallest four-decimal value counted at its own cell's
+    # threshold, its cell read from the window's t0 side as the guarantee reads it.
     evidence = row["meta"]["evidence_artifact"]
     flags = pq.read_table(
         io.BytesIO(Path(str(evidence["uri"]).removeprefix("file://")).read_bytes())
     )
     assert flags.num_rows == delivered["forced"] + delivered["reserve"]
-    raised = {written_threshold(tau) for tau in read.taus.values()}
+    with tempfile.TemporaryDirectory() as tmp:
+        side, _ = apply_side(pg, str(world.selection.id), Path(tmp))
+        facts = facts_of(side, dict(read.taus))
     scores = _scores(pg, delivered["prediction_set_id"])
     flagged = zip(flags["accession"].to_pylist(), flags["go_id"].to_pylist(), strict=True)
     for protein, term in flagged:
-        assert any(abs(scores[(protein, term)] - value) < 1e-6 for value in raised)
+        cell = facts.cell_of[(protein, facts.aspect_of[term])]
+        assert abs(scores[(protein, term)] - written_threshold(read.taus[cell])) < 1e-6
     return row
 
 
@@ -281,13 +305,21 @@ def test_the_guarantee_completes_the_trees_set_at_the_thresholds_their_fit_decla
     again = _guarantee(pg, world, completed, fitted["weights_id"], reserve)
     assert again["prediction_set_id"] == delivered["prediction_set_id"] and again["skipped"]
 
-    # The guarantee's cost compares the delivered set with the set it completed, and only so.
+    # The guarantee's cost compares the delivered set with the set it completed, and only so,
+    # through the direct gate on what moved: the method, the inputs and the trees' table,
+    # which the trees' set records and the delivered set holds only inside its input's
+    # identity. The axis of the set's method and inputs alone is refused.
     trees_row = prediction_set_row(pg, completed)
     assert trees_row is not None
     cost = _cost(TREES, stack_version=2)
     refuse_guaranteed_arms(pg, cost, (row, trees_row))
     with pytest.raises(PanelComparabilityError, match="the set it completed"):
         refuse_guaranteed_arms(pg, cost, (trees_row, row))
+    sides = gate_sides(pg, "direct", row, trees_row)
+    axis = ("information_accretion_set", *DIRECT_AXIS)
+    assert assert_gate("direct", axis, *sides) == axis
+    with pytest.raises(CrossedMethodAxes, match="information_accretion_set"):
+        assert_gate("direct", DIRECT_AXIS, *sides)
 
     # A sub-source's thresholds do not complete the trees' set, nor the trees' a sub-source's.
     calibration = trees["calibrated"]["homology-truth"]
@@ -340,12 +372,19 @@ def test_the_guarantee_completes_a_mixtures_set_at_the_thresholds_its_fit_declar
     row = _delivered_at_the_arms_thresholds(
         pg, world, delivered, completed, mixture["weights_id"], MIXTURE
     )
+    # The delivered set writes no explanations; the mixture's stay with the set it completed.
+    assert mixed["explanations"] > 0 and _explanations(pg, completed) == mixed["explanations"]
+    assert _explanations(pg, delivered["prediction_set_id"]) == 0
+    # The cost comparison moves the method and the inputs only, the mixture's table digest
+    # being execution.
     mixture_row = prediction_set_row(pg, completed)
     assert mixture_row is not None
     cost = _cost("stratum_mixture")
     refuse_guaranteed_arms(pg, cost, (row, mixture_row))
     with pytest.raises(PanelComparabilityError, match="the set it completed"):
         refuse_guaranteed_arms(pg, cost, (mixture_row, row))
+    sides = gate_sides(pg, "direct", row, mixture_row)
+    assert assert_gate("direct", DIRECT_AXIS, *sides) == DIRECT_AXIS
     # A member's set is not the mixture's, so the mixture's thresholds do not complete it.
     with pytest.raises(DeclaredThresholdUnreadable, match="was not applied from weights"):
         _guarantee(pg, world, trees["calibrated"][labels[0]], mixture["weights_id"], reserve)

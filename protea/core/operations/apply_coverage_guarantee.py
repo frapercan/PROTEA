@@ -1,8 +1,8 @@
 """The recipe's last step: raise each target's best unknown term to its cell's declared threshold.
 
 Rule ``raise_best_unknown_term_to_declared_threshold``
-(:mod:`protea.core.calibration.guarantee`), applied to a stack version's final combined
-set on a window, read through the window's declared target set and t0 side only: per
+(:mod:`protea.core.calibration.guarantee`), applied to the set of the recipe's final arm
+on a window, read through the window's declared target set and t0 side only: per
 target and aspect, the cell is the t0 category, the candidates leave out the roots, the
 terms the protein's closed t0 experimental state holds and the terms not alive in the
 t0 graph; when the best candidate is below the cell's declared threshold it is raised to
@@ -15,13 +15,19 @@ the guarantee's method (pinned to the declared threshold's weights), covering wh
 completed set covers and every setting a declared threshold names
 (``covered_knowledge_categories``, :mod:`protea.core.declared_coverage`, left out when that
 is all three, as it is when the final arm declares a threshold in every cell), recording both
-inputs, the flags as its evidence artifact and the counts per cell. Every adoption
-comparison reads arms without it; its own comparison (``coverage_guarantee_cost``)
-reads it against the set it completed.
+inputs, the flags as its evidence artifact and the counts per cell. It writes no
+explanations: those of an explained set (the stratum mixture's) stay with the set it
+completed, which its ``input_sets`` names. Every adoption comparison reads arms without
+it; its own comparison (``coverage_guarantee_cost``) reads it against the set it
+completed, through the direct gate on the fields the guarantee moves: its method and its
+inputs (``method_id``, ``input_identities``) and, for a set of the trees,
+``information_accretion_set``, the table the trees' apply weighted its columns by, which
+the delivered set holds only inside its input's identity.
 
-It stays the last step: the thresholds are the final arm's (the weights of the
-calibrated maximum, of the trees over the sources or of the stratum mixture,
-:data:`FINAL_KINDS`), the completed set must have been applied from those weights (its
+It stays the last step: the thresholds are those of a fit that can be the recipe's final
+arm (the weights of the calibrated maximum, of the trees over the sources or of the
+stratum mixture, :data:`FINAL_KINDS`; which of them is final is the recipe's choice),
+the completed set must have been applied from those weights (its
 method pins them as the weights it applied), and neither input may be a set the
 guarantee wrote or computed from one, which every apply refuses as well.
 
@@ -37,8 +43,9 @@ term, flagged ``reserve``. Never to 1. A pair whose cell declares no threshold i
 and left as it is. The delivered set holds every input row, the flags as its evidence
 artifact and the counts overall and per cell; every adoption comparison reads arms
 without it (nor any set computed from it), and its cost is its own comparison (role
-``coverage_guarantee_cost``). It stays the last step: the thresholds are the final arm's
-(``calibrated_maximum``, ``reranker_over_sources`` or ``stratum_mixture_weights`` weights,
+``coverage_guarantee_cost``). It stays the last step: the thresholds are those of a fit
+that can be the final arm (``calibrated_maximum``, ``reranker_over_sources`` or
+``stratum_mixture_weights`` weights,
 fitted on labels that end by the window's start), the completed set must have been
 applied from them, and no apply reads a set it wrote.
 The same guarantee of the same sets on the same window again hands back the delivered set

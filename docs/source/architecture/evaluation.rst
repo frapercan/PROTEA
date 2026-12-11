@@ -1037,11 +1037,16 @@ starts at or after the labels the threshold was declared on end
 target's best term not known at t0, read as the evaluator reads it (written with four
 decimals), is raised to the smallest four-decimal value the evaluator counts at its
 cell's declared threshold (or the reserve's best term is forced). It completes only a set
-applied from the final arm's weights (the calibrated maximum, the trees over the sources
-or the stratum mixture), at the thresholds that fit declared, the ones the completed set
-is read at; no apply reads a set it wrote, and every adoption comparison reads arms
-without it, at any depth of their inputs; its cost is read by its own comparison (role
-``coverage_guarantee_cost``).
+applied from the weights of a fit that can be the final arm (the calibrated maximum, the
+trees over the sources or the stratum mixture), at the thresholds that fit declared, the
+ones the completed set is read at; no apply reads a set it wrote, and every adoption
+comparison reads arms without it, at any depth of their inputs; its cost is read by its
+own comparison (role ``coverage_guarantee_cost``) of the delivered set against the set it
+completed. The two differ in their method and inputs (``method_id``,
+``input_identities``) and, for a set of the trees, in ``information_accretion_set``, the
+table the trees weighted their columns by, which the delivered set holds only inside its
+input's identity. The delivered set writes no explanations; a mixture's stay with the set
+it completed.
 
 **Choices among candidates.** ``pick_on_fitting_windows`` picks among a choice's declared
 candidates on their fitting-window images (:mod:`protea.core.operating_point.choice`); the
