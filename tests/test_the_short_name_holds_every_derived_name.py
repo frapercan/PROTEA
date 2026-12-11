@@ -14,7 +14,8 @@ The widest input of each family:
   name is data, so a longer one is refused before a run (``refuse_a_name_too_long``);
 * every homology transfer rule and variant, its hit cap at 299, the most a payload
   admits;
-* every term frequency variant, and every image-run code the method runtime declares;
+* every term frequency variant, and every image-run code the method runtime declares,
+  a fit of the own-annotation ranker's among them;
 * every co-annotation join and population, at the widest shrinkage a payload admits;
 * a fitted calibration of the widest weights kind the column holds;
 * the loaders' names, a photo's, its channel table's, its homology tables', a window's
@@ -39,7 +40,8 @@ from protea.core.contracts.short_name import SHORT_NAME_CHECK, SHORT_NAME_MAX
 from protea.core.cut_photo.channels import channel_table_descriptors
 from protea.core.families import FAMILIES
 from protea.core.marks import MARK_RELEASE
-from protea.core.method_runtime.methods import DECLARED
+from protea.core.method_runtime import own_annotation_ranker as ranker
+from protea.core.method_runtime.methods import DECLARED, declaration
 from protea.core.operations import _calibration_records as calibration
 from protea.core.operations import (
     load_cut_photo,
@@ -171,6 +173,13 @@ def _calibrations() -> Iterator[str]:
     yield calibration.method_code("k" * ModelWeights.__table__.c.kind.type.length, "0" * 64)
 
 
+def _image_runs() -> Iterator[str]:
+    """Every code the runtime declares one by one, and a fit of the own-annotation ranker's,
+    which it declares by the form of its code."""
+    yield from sorted(DECLARED)
+    yield declaration(f"{calibration.method_code(ranker.APPLIED_KIND, '0' * 64)}-container").code
+
+
 #: Every method code the platform derives, by the family of methods that derives it.
 METHOD_CODES: dict[str, list[str]] = {
     "own annotations": list(_own_annotations()),
@@ -178,7 +187,7 @@ METHOD_CODES: dict[str, list[str]] = {
     "homology transfer": list(_homology_transfers()),
     "term frequency": list(_term_frequencies()),
     "co-annotation": list(_co_annotations()),
-    "image run": sorted(DECLARED),
+    "image run": list(_image_runs()),
     "calibration": list(_calibrations()),
 }
 
