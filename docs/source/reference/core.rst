@@ -900,6 +900,65 @@ as files, held to its export (``files``), and the cluster stage that fits an exp
 .. automodule:: protea.core.reranker_sources.train
    :members:
 
+The evidence tokens
+-------------------
+
+``protea.core.evidence_tokens`` holds rung 11b's first piece: the records behind the trees
+over the sources' columns, as tokens the copy-refine-generate reader reads beside those
+columns. The operation ``export_evidence_tokens`` writes them for one window, on the trees'
+own rows: in mode ``fit`` on a fitting window of the trees' export, which it rebuilds and
+checks row by row; in mode ``apply`` on the read window, from the stack's calibrated sets,
+reading no truth. Every file carries a class, ``same_as_trees`` or ``extra:<name>``:
+
+- the candidates, each sub-source's calibrated and raw scores on them, and the neighbour,
+  homology and own tokens are ``same_as_trees``. A neighbour token is the closest donor
+  behind a nearest neighbour's row (the donor the trees' donor columns read), one per row
+  of the donor's t0 photo at the term; a homology token is a homology vote's evidence row;
+  an own token is one of the protein's own t0 rows;
+- the extras are the reader's declared comparisons: the known state, the rows below it
+  (labelled on a fitting window by the trees' own rule), the own non-experimental summary,
+  the donor detail, the pair alignments, the other donors a neighbour's ledger names
+  (``retrieval_depth_donors``) and the world source.
+
+Evidence codes are a signal, never a filter: every token keeps its row's
+``evidence_channel``, whatever the channel, and ``behind_the_score`` marks the rows a
+sub-source's score was computed from. A token links to a candidate whose term is the
+token's or one of its ancestors (``links``), the support the restored scores carry. Inside
+the export, the trees' record-derived columns are recomputed from the tokens with the
+trees' own functions (``recompute``) and compared with the trees' own, row by row; the
+manifest records the result under ``same_information``. The files live under
+``evidence-tokens/<window>/<mode>/<manifest sha256>/``.
+
+.. automodule:: protea.core.evidence_tokens
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.tokens
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.links
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.recompute
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.own_summary
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.donor_detail
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.alignments
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.expansion
+   :members:
+
+.. automodule:: protea.core.evidence_tokens.coverage
+   :members:
+
+.. automodule:: protea.core.operations.export_evidence_tokens
+   :members:
+
 Declared samples
 ----------------
 

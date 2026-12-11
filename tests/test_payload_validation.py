@@ -121,6 +121,7 @@ from protea.core.operations.export_bundle_inputs import ExportBundleInputsPayloa
 from protea.core.operations.export_evaluation_targets import (
     ExportEvaluationTargetsPayload,
 )
+from protea.core.operations.export_evidence_tokens import ExportEvidenceTokensPayload
 from protea.core.operations.export_gate_bundle import ExportGateBundlePayload
 from protea.core.operations.export_head_training_set import ExportHeadTrainingSetPayload
 from protea.core.operations.export_minijobs._export_features_batch import (
@@ -874,6 +875,17 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "inputs": {"homology": "not-a-uuid"},
         },
         ("inputs",),
+    ),
+    # Rung 11b's tokens on the read window name the trees' export their stack is in.
+    (
+        "export_evidence_tokens",
+        ExportEvidenceTokensPayload,
+        {
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "mode": "apply",
+            "rows": {"homology": "6ab4cbfd-711d-432f-be6c-2ad1738cd438"},
+        },
+        (),
     ),
     # Rung 11a's export reads a stack of at least one sub-source, as rung 8 declares it.
     (
