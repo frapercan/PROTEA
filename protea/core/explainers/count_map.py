@@ -234,7 +234,10 @@ def _explained(
     mine = table.filter(pc.equal(table.column("accession"), accession))
     if mine.num_rows == 0:
         return f"{NOT_AVAILABLE}: {accession} is not a target the set read", scores_only
-    rows = _recomputed(maps, mine, pset.method.recipe.get("top"))
+    method = pset.method
+    if method is None:  # _pinned_map refused it already; the reading's depth is the method's
+        raise NotACountMapSet(f"prediction set {pset.id} names no method")
+    rows = _recomputed(maps, mine, method.recipe.get("top"))
     if sorted((r.go_id, r.score) for r in rows) != sorted((r.go_id, r.score) for r in stored):
         return f"{NOT_AVAILABLE}: the recomputed scores differ from the stored ones", scores_only
     return COMPUTED, rows
