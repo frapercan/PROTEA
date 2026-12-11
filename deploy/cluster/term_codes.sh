@@ -36,6 +36,8 @@ MODEL=${5:?model dir}; OUT=${6:?out}; REV=${7:?revision}; MODE=${8:?mode}; NOT_A
 export PYTHONPATH=$CODE
 # The compute nodes cannot reach the internet: the encoder is read from MODEL_DIR only.
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# torch's deterministic algorithms on a card need cuBLAS's fixed workspace.
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
 log() { echo "$(date -Is) $*"; }
 case $MODE in
   text|ontology|typed_relation_profile) mode=$MODE; record= ;;

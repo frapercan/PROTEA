@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -213,6 +214,35 @@ def test_the_manifest_is_refused_unless_whole_and_complete(
         read_manifest(out, hashlib.sha256(blob).hexdigest())
 
 
+def test_the_manifest_lists_only_the_files_of_its_own_build(
+    stage: list[str], tmp_path: Path, encoder: list[int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reviewer's case: the text built at revision A, the typed profile and the
+    manifest at B. The manifest refuses the text file, as a resumed build would."""
+    assert _run("text", stage, revision="a" * 16) == 0
+    assert _run("typed_relation_profile", stage, revision="b" * 16) == 0
+    capsys.readouterr()
+    assert _run("manifest", stage, revision="b" * 16) == 2
+    assert "text-211.npz is the file of another build" in capsys.readouterr().out
+    assert not (tmp_path / "out" / MANIFEST_FILE).exists()
+
+
+def test_a_build_on_a_card_runs_deterministic_algorithms(monkeypatch: pytest.MonkeyPatch) -> None:
+    torch = pytest.importorskip("torch")
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG", raising=False)
+    before = (
+        torch.are_deterministic_algorithms_enabled(),
+        torch.is_deterministic_algorithms_warn_only_enabled(),
+    )
+    try:
+        build.deterministic_on_a_card()
+        assert torch.are_deterministic_algorithms_enabled()
+        assert torch.is_deterministic_algorithms_warn_only_enabled()
+        assert os.environ["CUBLAS_WORKSPACE_CONFIG"] == ":4096:8"
+    finally:
+        torch.use_deterministic_algorithms(before[0], warn_only=before[1])
+
+
 def test_the_manifest_lists_a_source_for_every_cut_or_not_at_all(
     tmp_path: Path, encoder: list[int], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -251,4 +281,8 @@ def test_a_written_file_reads_back(stage: list[str], tmp_path: Path) -> None:
     assert _run("ontology", stage) == 0
     codes = read_term_codes(tmp_path / "out" / "ontology-211.npz")
     assert codes.source == "ontology" and codes.whitening.record["rule"] == "signal_subspace"
-    assert codes.document["construction"]["settings"]["epochs"] == 100
+    construction = codes.document["construction"]
+    assert construction["settings"]["epochs"] == 100
+    # on the CPU nothing sets torch's deterministic algorithms, and nothing is reported
+    assert construction["nondeterministic_operations"] == []
+    assert construction["deterministic_algorithms"] is False

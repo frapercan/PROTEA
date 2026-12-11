@@ -57,8 +57,9 @@ Rules the script assumes
   ``term_codes_environment.txt``, an environment of its own; its Python is the job's
   first argument.
 - **Nothing is dated after the instance's cut.** ``NOT_AFTER`` is the instance's cut date
-  (2022-09-16 for instance 211). ``fetch_source.sh`` fetches a GO file only from a dated
-  release folder at or before it and removes one whose ``data-version`` is later; the tool
+  (2022-09-16 for instance 211). ``fetch_source.sh`` fetches a GO file (any URL of
+  geneontology or obolibrary, or of an ``.obo``) only from a dated release folder at or
+  before it and removes one whose ``data-version`` is later; the tool
   refuses any archived or full OBO dated after it, and ``load_term_codes`` refuses a
   release dated after the cut it serves and an encoder released after the instance's cut.
 - **The full release is found by its ``data-version``.** ``FULL_OBO_DIR`` holds one folder
@@ -82,9 +83,22 @@ Rules the script assumes
 - **A build resumes.** A file the same build already wrote (same cut, release, archived
   OBO and revision) is kept, so a job its limit stopped is submitted again as it was; a
   file of another build is refused. Texts are encoded once, cached by their sha256 in
-  ``OUT/text-cache.npz``.
+  ``OUT/text-cache.npz``, which records the encoder's revision and is refused under
+  another.
+- **One revision per build.** ``manifest`` refuses a file another build wrote, as the
+  resume does, so every source and the manifest run from the same shipped revision; code
+  shipped again means a new ``OUT``. ``load_term_codes`` refuses a file whose revision is
+  not the manifest's.
 - **The manifest is whole.** ``manifest`` lists a source only if it has a file for every
   archived OBO, and the manifest's sha256 is what ``load_term_codes`` is given.
+- **Determinism.** On a card the tool runs torch's deterministic algorithms, and the
+  script sets ``CUBLAS_WORKSPACE_CONFIG=:4096:8``, which cuBLAS needs for them. An
+  operation without a deterministic implementation warns instead of stopping the job, and
+  each ontology file names those it met in ``construction.nondeterministic_operations``:
+  when the list is empty, a rerun on the same card and software gives the same bytes; when
+  it is not, the ontology source is not bit-reproducible on a card. Codes trained on a card
+  are not bit-equal to the CPU's. The typed profile's signs are fixed (each column's
+  largest component positive), so its codes do not depend on the solver's sign choice.
 - **One word per outcome.** The log names it after the pass: ``complete`` (or
   ``measurement`` for ``SAMPLE``) after an exit 0, ``refused`` after an exit 2 (the inputs
   did not hold; nothing was written), ``failed`` otherwise. A written manifest or sample
@@ -133,7 +147,8 @@ Steps
    memory: about twice the projected time, plus the measured tail. A sample is never
    loaded.
 7. **Build** every source of every cut in one job (``all``), or one job per source and a
-   last one for ``manifest``, with the time and memory the sample sized.
+   last one for ``manifest``, all at the same revision, with the time and memory the
+   sample sized.
 8. **Fetch** ``OUT`` whole: ``term-codes.json`` and the ``.npz`` files it lists (the text
    cache is not needed).
 9. **Load**: ``load_term_codes`` with ``term_codes_dir`` (the fetched folder on the
@@ -161,7 +176,10 @@ What a refusal means
      - The files it names are missing from ``MODEL_DIR`` or do not hash as the pinned
        revision's: fetch them again at the revision.
    * - ``REFUSED: ... is the file of another build``
-     - ``OUT`` holds a file of another revision or archived OBO: build into a new ``OUT``.
+     - ``OUT`` holds a file of another revision or archived OBO, met by a build or by
+       ``manifest``: build every source into a new ``OUT`` at one revision.
+   * - ``REFUSED: the text cache ... holds the vectors of ...``
+     - ``OUT`` holds a text cache of another encoder revision: build into a new ``OUT``.
    * - ``REFUSED: the <source> files are of the cuts ...``
      - A source misses a cut: run that source again, then ``manifest``.
    * - ``fetch_source.sh``: ``REFUSED: the GO release of ... is after ...``
@@ -170,6 +188,12 @@ What a refusal means
        from an OBO hashing to ...``
      - The build read another snapshot than the cut's photo reads: send that snapshot's
        archived OBO and build again. Nothing was registered.
+   * - ``load_term_codes``: ``was built at ...; its manifest names the revision ...``
+     - A file of the manifest is of another revision than the manifest: build again at one
+       revision. Nothing was registered.
+   * - ``load_term_codes``: ``is whitened by the rule 'parity'``
+     - The file was reduced by the laboratory's whitener, kept for the port check only.
+       Nothing was registered.
    * - ``load_term_codes``: ``is already registered``
      - Another build's codes of that cut and source are registered: one set per cut and
        source is kept. Nothing was registered.

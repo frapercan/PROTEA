@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from protea.core.operations.load_ontology_snapshot import LoadOntologySnapshotOperation
+from protea.core.term_codes import typed_relations
 from protea.core.term_codes.codes import TermCodesRefused
 from protea.core.term_codes.ontology import (
     ANCESTOR_RELATIONS,
@@ -32,6 +33,7 @@ from protea.core.term_codes.ontology import (
 )
 from protea.core.term_codes.text import (
     FIXTURE_TEXTS,
+    TEXT_ENCODER,
     TEXT_ENCODER_FILES,
     TextCache,
     _batches,
@@ -153,6 +155,25 @@ def test_the_typed_relation_profile_is_the_laboratorys(laboratory: dict[str, np.
     assert np.abs(ours @ ours.T - theirs @ theirs.T).max() <= TYPED_GRAM_TOLERANCE
 
 
+def test_the_typed_codes_do_not_depend_on_the_signs_the_solver_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = typed_relation_profile(read_ontology_relations(OBO))
+    codes, rank = typed_relation_codes(profile)
+    columns = codes[:, :rank]
+    assert np.all(columns[np.argmax(np.abs(columns), axis=0), np.arange(rank)] > 0)
+    solver = typed_relations.svds
+
+    def flipped(*args, **kwargs):
+        left, values, right = solver(*args, **kwargs)
+        signs = np.where(np.arange(left.shape[1]) % 2 == 0, -1.0, 1.0)
+        return left * signs, values, right * signs[:, None]
+
+    monkeypatch.setattr(typed_relations, "svds", flipped)
+    again, _ = typed_relation_codes(profile)
+    assert np.array_equal(codes, again)
+
+
 # The text ----------------------------------------------------------------------------------
 
 
@@ -205,6 +226,19 @@ def test_the_cache_encodes_a_text_once_and_writes_the_same_bytes(tmp_path: Path)
     again.save()
     assert (tmp_path / "text-cache.npz").read_bytes() == first
     assert hashlib.sha256(texts[0].encode()).hexdigest() == text_sha256(texts[0])
+
+
+def test_a_cache_of_another_encoder_revision_is_refused(tmp_path: Path) -> None:
+    cache = TextCache(tmp_path / "text-cache.npz", revision="a" * 40)
+    cache.add(["molecular function: binding."], np.ones((1, 4), dtype=np.float32))
+    cache.save()
+    with pytest.raises(TermCodesRefused, match=f"holds the vectors of {TEXT_ENCODER}@{'a' * 40}"):
+        TextCache(tmp_path / "text-cache.npz")
+    assert TextCache(tmp_path / "text-cache.npz", revision="a" * 40).vectors
+    with np.load(tmp_path / "text-cache.npz") as stored:
+        np.savez(tmp_path / "unrecorded.npz", hashes=stored["hashes"], vectors=stored["vectors"])
+    with pytest.raises(TermCodesRefused, match="records no encoder"):
+        TextCache(tmp_path / "unrecorded.npz")
 
 
 def test_the_encoder_is_refused_unless_every_file_hashes_as_pinned(tmp_path: Path) -> None:

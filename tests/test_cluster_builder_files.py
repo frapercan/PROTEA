@@ -135,6 +135,14 @@ def test_the_download_refuses_a_source_past_the_mark(url: str, tmp_path: Path) -
             "the GO release of 2022-11-03 is after 2022-09-16",
         ),
         ("https://current.geneontology.org/ontology/go.obo", "2022-09-16", "dated release folder"),
+        # A purl resolves to a release folder, but only the folder's own URL is dated here.
+        (
+            "http://purl.obolibrary.org/obo/go/releases/2022-11-03/go.obo",
+            "2022-09-16",
+            "dated release folder",
+        ),
+        ("http://purl.obolibrary.org/obo/go.obo", "2022-09-16", "dated release folder"),
+        ("https://example.org/mirror/go-basic.obo", "2022-09-16", "dated release folder"),
         ("https://release.geneontology.org/2016-11-01/ontology/go.obo", "", "needs NOT_AFTER"),
     ],
 )

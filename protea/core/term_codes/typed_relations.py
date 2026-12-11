@@ -15,8 +15,9 @@ reachability, the term itself included), as the laboratory's ``terms/typed.py`` 
 
 The term by feature matrix (0 or 1) gets positive pointwise mutual information with
 context smoothing (``alpha`` 0.75), and a truncated singular value decomposition of at most
-512 values gives each term ``U S^(1/2)``; columns past the rank stay zero, and the rank kept
-is recorded. A softmax over a term's typed features, which a typed anc2vec would train,
+512 values gives each term ``U S^(1/2)``, each column's largest component positive (the
+decomposition leaves the signs open); columns past the rank stay zero, and the rank kept is
+recorded. A softmax over a term's typed features, which a typed anc2vec would train,
 factorises the same shifted mutual information implicitly (Levy and Goldberg, 2014; Qiu
 and others, 2018, for graph embeddings); here it is explicit and deterministic.
 
@@ -125,6 +126,12 @@ def typed_relation_codes(
         raise ValueError("the typed relational profile is too small to decompose")
     left, values, _ = svds(positive, k=rank, random_state=seed)
     order = np.argsort(-values)
+    left = left[:, order]
+    # The decomposition leaves each singular vector's sign open, and scipy releases choose
+    # differently; each column's largest component is made positive, as the space
+    # statistics' eigenvectors are, so the codes do not depend on the solver's choice.
+    signs = np.sign(left[np.argmax(np.abs(left), axis=0), np.arange(rank)])
+    left = left * np.where(signs == 0.0, 1.0, signs)
     codes = np.zeros((counts.shape[0], dimension), dtype=np.float32)
-    codes[:, :rank] = left[:, order] * np.sqrt(values[order])
+    codes[:, :rank] = left * np.sqrt(values[order])
     return codes, int(rank)

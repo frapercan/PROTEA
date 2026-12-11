@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -89,6 +90,7 @@ __all__ = [
     "ArchivedSnapshot",
     "Build",
     "archived_snapshots",
+    "deterministic_on_a_card",
     "full_release_of",
     "main",
 ]
@@ -214,16 +216,22 @@ class Build:
             "code_revision": self.revision,
         }
 
+    def refuse_another_build(
+        self, path: Path, codes: TermCodes, snapshot: ArchivedSnapshot
+    ) -> None:
+        """A file is this build's when it states this build's source, cut, release, archived
+        OBO and revision; any other is refused."""
+        mine = self.identity(codes.source, snapshot, {})
+        stated = {key: codes.document[key] for key in mine if key != "construction"}
+        if stated != {key: value for key, value in mine.items() if key != "construction"}:
+            raise TermCodesRefused(f"{path} is the file of another build: {stated}")
+
     def kept(self, source: str, snapshot: ArchivedSnapshot) -> bool:
         """Whether this build already wrote the file; a file of another build is refused."""
         path = self.out / file_name(source, snapshot.cut_release)
         if not path.exists():
             return False
-        codes = read_term_codes(path)
-        mine = self.identity(source, snapshot, {})
-        stated = {key: codes.document[key] for key in mine if key != "construction"}
-        if stated != {key: value for key, value in mine.items() if key != "construction"}:
-            raise TermCodesRefused(f"{path} is the file of another build: {stated}")
+        self.refuse_another_build(path, read_term_codes(path), snapshot)
         print(f"kept {path.name}", flush=True)
         return True
 
@@ -278,6 +286,8 @@ def build_ontology(build: Build, snapshots: Sequence[ArchivedSnapshot]) -> None:
             "losses": list(training.losses),
             "cycles": [list(c) for c in graph.cycles],
             "device": build.device,
+            "deterministic_algorithms": _deterministic_algorithms(),
+            "nondeterministic_operations": list(training.nondeterministic_operations),
             "environment": build.run_environment(),
             "seconds": round(time.monotonic() - started, 1),
         }
@@ -356,14 +366,24 @@ def build_text(build: Build, snapshots: Sequence[ArchivedSnapshot]) -> None:
 def build_manifest(build: Build, snapshots: Sequence[ArchivedSnapshot]) -> str:
     """``term-codes.json`` over the files of the folder; returns its sha256.
 
-    Refused unless every source the folder holds has a file for every archived snapshot and
-    for no other cut, so a source is listed for the whole instance or not at all."""
+    Refused unless every file is this build's, as :meth:`Build.kept` refuses one (so a file
+    written by another revision is never listed under this one), and every source the folder
+    holds has a file for every archived snapshot and for no other cut, so a source is listed
+    for the whole instance or not at all."""
+    by_cut = {s.cut_release: s for s in snapshots}
     entries = []
     for path in sorted(build.out.glob("*.npz")):
         if path.name == TEXT_CACHE:
             continue
-        entries.append(manifest_entry(path, read_term_codes(path)))
-    cuts = sorted(s.cut_release for s in snapshots)
+        codes = read_term_codes(path)
+        snapshot = by_cut.get(codes.cut_release)
+        if snapshot is None:
+            raise TermCodesRefused(
+                f"{path} is of cut {codes.cut_release}, which no archived OBO is"
+            )
+        build.refuse_another_build(path, codes, snapshot)
+        entries.append(manifest_entry(path, codes))
+    cuts = sorted(by_cut)
     for source in sorted({e["term_code_source"] for e in entries}):
         held = sorted(e["cut_release"] for e in entries if e["term_code_source"] == source)
         if held != cuts:
@@ -459,6 +479,27 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def deterministic_on_a_card() -> None:
+    """torch's deterministic algorithms for a run on a card, set before its first call.
+
+    cuBLAS reads its workspace setting when its first handle is made, so it is set here, at
+    the start, as ``term_codes.sh`` also exports it. An operation without a deterministic
+    implementation warns instead of stopping the job, and the ontology source's file names
+    it (``construction.nondeterministic_operations``)."""
+    import torch
+
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.use_deterministic_algorithms(True, warn_only=True)
+
+
+def _deterministic_algorithms() -> bool:
+    try:
+        import torch
+    except ImportError:
+        return False
+    return bool(torch.are_deterministic_algorithms_enabled())
+
+
 def _device(asked: str | None) -> str:
     if asked:
         return asked
@@ -482,6 +523,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.not_after,
         _device(args.device),
     )
+    if build.device != "cpu":
+        deterministic_on_a_card()
     try:
         snapshots = archived_snapshots(build.archived_obo_dir, build.not_after)
         for step in _STEPS[args.mode]:

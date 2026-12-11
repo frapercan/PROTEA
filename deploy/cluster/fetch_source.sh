@@ -16,7 +16,8 @@
 # A GOA release after the mark and a UniProt release at or after the ceiling are
 # refused before any byte is fetched (protea.core.marks: GOA 227, UniProt 2025_04).
 #
-# A GO file (the GO term codes, ADR-D69) comes only from a dated release folder,
+# A GO file (the GO term codes, ADR-D69: any URL of geneontology or obolibrary, a purl
+# included, and any .obo) comes only from a dated release folder,
 # https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo, and needs NOT_AFTER, the
 # instance's cut date: a folder dated after it is refused before any byte is fetched, and a
 # file whose data-version header is dated after it is refused once fetched, and removed. The
@@ -36,7 +37,7 @@ if [[ "$URL" =~ release-(2025_0[4-9]|2025_1[0-9]|20[3-9][0-9]_[0-9]+|202[6-9]_[0
   log "REFUSED: UniProt ${BASH_REMATCH[1]} is at or after the ceiling 2025_04"; exit 2
 fi
 GO_RELEASE=
-if [[ "$URL" == *geneontology.org* ]]; then
+if [[ "$URL" == *geneontology* || "$URL" == *obolibrary* || "$URL" =~ \.obo(\.gz)?([?#].*)?$ ]]; then
   if [[ ! "$URL" =~ ^https://release\.geneontology\.org/([0-9]{4}-[0-9]{2}-[0-9]{2})/ontology/[a-z-]+\.obo$ ]]; then
     log "REFUSED: a GO file comes from a dated release folder, https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo"; exit 2
   fi

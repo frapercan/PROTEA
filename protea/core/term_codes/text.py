@@ -192,13 +192,25 @@ def snapshot_term_texts(obo_text: str) -> tuple[TermText, ...]:
 
 
 class TextCache:
-    """sha256 of a text -> its vector, one file per encoder revision, read and written whole."""
+    """sha256 of a text -> its vector, read and written whole, for one encoder revision.
 
-    def __init__(self, path: Path) -> None:
+    The file records the encoder and the revision its vectors are of; a cache of another
+    revision, or one that records none, is refused rather than read."""
+
+    def __init__(self, path: Path, revision: str = TEXT_ENCODER_REVISION) -> None:
         self.path = path
+        self.encoder = np.asarray([TEXT_ENCODER, revision], dtype=np.str_)
         self.vectors: dict[str, np.ndarray] = {}
         if path.exists():
             with np.load(path, allow_pickle=False) as stored:
+                if "encoder" not in stored.files:
+                    raise TermCodesRefused(f"the text cache {path} records no encoder")
+                encoder = [str(part) for part in stored["encoder"]]
+                if encoder != self.encoder.tolist():
+                    raise TermCodesRefused(
+                        f"the text cache {path} holds the vectors of {'@'.join(encoder)}, not "
+                        f"of {'@'.join(self.encoder.tolist())}"
+                    )
                 hashes = [str(h) for h in stored["hashes"]]
                 vectors = np.asarray(stored["vectors"], dtype=np.float32)
             if len(hashes) != len(vectors):
@@ -227,6 +239,7 @@ class TextCache:
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
             for name, array in (
+                ("encoder", self.encoder),
                 ("hashes", np.asarray(hashes, dtype=np.str_)),
                 ("vectors", np.stack([self.vectors[h] for h in hashes]).astype(np.float32)),
             ):

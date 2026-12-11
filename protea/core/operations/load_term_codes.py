@@ -7,7 +7,8 @@ anything unless:
 
 - the manifest hashes to the sha256 the payload names, its status is ``complete``, and
   every file it lists hashes and weighs as listed and states what the manifest says
-  (:func:`protea.core.term_codes.manifest.verified_files`);
+  (:func:`protea.core.term_codes.manifest.verified_files`), was built at the revision the
+  manifest names, and is reduced by the signal-subspace rule (never the parity whitener);
 - each file's cut has a loaded photo, at or before the mark, whose ontology snapshot is the
   file's: the same ``data-version``, an archived OBO hashing to the sha256 the file records,
   and the same live GO terms, the file's axis;
@@ -78,6 +79,7 @@ from protea.core.term_codes.manifest import (
 )
 from protea.core.term_codes.ontology import release_date
 from protea.core.term_codes.text import TEXT_ENCODER, TEXT_ENCODER_RELEASED, TEXT_ENCODER_REVISION
+from protea.core.term_codes.whitening import SIGNAL_SUBSPACE
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
@@ -179,6 +181,27 @@ def refuse_another_encoder(codes: TermCodes, instance_cut_date: date) -> None:
         )
 
 
+def refuse_another_revision(file: VerifiedFile, manifest_revision: Any) -> None:
+    """A file must be of the revision its manifest names: one build, one code."""
+    revision = file.codes.document["code_revision"]
+    if not isinstance(manifest_revision, str) or revision != manifest_revision:
+        raise TermCodesRefused(
+            f"{file.path.name} was built at {revision}; its manifest names the revision "
+            f"{manifest_revision}"
+        )
+
+
+def refuse_the_parity_rule(file: VerifiedFile) -> None:
+    """Only codes reduced by the signal-subspace rule are registered; the laboratory's
+    whitener is for the port check alone."""
+    rule = file.codes.whitening.record.get("rule")
+    if rule != SIGNAL_SUBSPACE:
+        raise TermCodesRefused(
+            f"{file.path.name} is whitened by the rule {rule!r}; only {SIGNAL_SUBSPACE!r} codes "
+            "are registered"
+        )
+
+
 def verify(
     session: Session, payload: LoadTermCodesPayload
 ) -> list[tuple[VerifiedFile, OntologySnapshot]]:
@@ -186,6 +209,9 @@ def verify(
     directory = Path(payload.term_codes_dir)
     document = read_manifest(directory, payload.manifest_sha256)
     files = verified_files(directory, document)
+    for file in files:
+        refuse_another_revision(file, document.get("code_revision"))
+        refuse_the_parity_rule(file)
     instance_cut = max(f.codes.cut_release for f in files)
     instance_cut_date = _photo_of(session, instance_cut).cut_date
     checked = []
@@ -374,7 +400,9 @@ __all__ = [
     "LoadTermCodesOperation",
     "LoadTermCodesPayload",
     "refuse_another_encoder",
+    "refuse_another_revision",
     "refuse_another_snapshot",
+    "refuse_the_parity_rule",
     "registered_term_codes",
     "term_codes_weights_of_cut",
     "verify",

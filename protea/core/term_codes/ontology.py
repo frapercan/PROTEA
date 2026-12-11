@@ -33,6 +33,7 @@ numpy and scipy; torch only inside :func:`train_ontology_codes`, which runs on t
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
@@ -300,11 +301,17 @@ class OntologyTrainingSettings:
 
 @dataclass(frozen=True, eq=False)
 class OntologyTraining:
-    """The codes of the epoch with the lowest training loss, and every epoch's loss."""
+    """The codes of the epoch with the lowest training loss, and every epoch's loss.
+
+    ``nondeterministic_operations`` names each operation torch reported as having no
+    deterministic implementation while it trained (on a card, under
+    ``torch.use_deterministic_algorithms(True, warn_only=True)``): when it is empty the
+    training is reproducible bit for bit on the same card and software."""
 
     vectors: np.ndarray
     best_epoch: int
     losses: tuple[float, ...]
+    nondeterministic_operations: tuple[str, ...] = ()
 
     @property
     def best_loss(self) -> float:
@@ -384,22 +391,35 @@ def train_ontology_codes(
     )
     rng = np.random.default_rng(settings.seed)
     best, best_loss, best_epoch, losses = None, math.inf, 0, []
-    for epoch in range(1, settings.epochs + 1):
-        rng.shuffle(inputs)
-        total, count = torch.zeros((), device=device), 0
-        for start in range(0, len(inputs), settings.batch):
-            rows = torch.from_numpy(inputs[start : start + settings.batch]).to(device)
-            loss = _batch_loss(layers, rows, (indptr, indices), aspects)
-            optimiser.zero_grad()
-            loss.backward()
-            optimiser.step()
-            total += loss.detach() * len(rows)
-            count += len(rows)
-        losses.append(float(total) / count)
-        if losses[-1] < best_loss:
-            best_loss, best_epoch = losses[-1], epoch
-            best = layers[0].weight.detach().clone()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        for epoch in range(1, settings.epochs + 1):
+            rng.shuffle(inputs)
+            total, count = torch.zeros((), device=device), 0
+            for start in range(0, len(inputs), settings.batch):
+                rows = torch.from_numpy(inputs[start : start + settings.batch]).to(device)
+                loss = _batch_loss(layers, rows, (indptr, indices), aspects)
+                optimiser.zero_grad()
+                loss.backward()
+                optimiser.step()
+                total += loss.detach() * len(rows)
+                count += len(rows)
+            losses.append(float(total) / count)
+            if losses[-1] < best_loss:
+                best_loss, best_epoch = losses[-1], epoch
+                best = layers[0].weight.detach().clone()
     if best is None:
         raise ValueError("the ontology codes need at least one epoch over one input term")
     vectors = best.cpu().numpy().astype(np.float32)
-    return OntologyTraining(vectors, best_epoch, tuple(losses))
+    alerts = set()
+    for caught_warning in caught:
+        if "deterministic" in str(caught_warning.message):
+            alerts.add(str(caught_warning.message).split("\n")[0])
+        else:  # any other warning is shown as it would have been
+            warnings.warn_explicit(
+                caught_warning.message,
+                caught_warning.category,
+                caught_warning.filename,
+                caught_warning.lineno,
+            )
+    return OntologyTraining(vectors, best_epoch, tuple(losses), tuple(sorted(alerts)))
