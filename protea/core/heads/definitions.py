@@ -134,7 +134,19 @@ ROOTS: frozenset[str] = frozenset(ROOT_OF.values())
 LABEL_RULE = "own_graph_cut_state"
 #: Each label rule's part of a head's method code. The rule every head of the ladder is fitted
 #: on adds none; a rule without an entry has no method code, so a head fitted on it is refused.
-LABEL_RULE_CODE: dict[str, str] = {LABEL_RULE: ""}
+#: The label rule by evidence group (:mod:`protea.core.heads.evidence_labels`), whose head
+#: is applied one block at a time: its method code names the block's group in place of a
+#: rule part.
+EVIDENCE_LABEL_RULE = "own_graph_cut_state_by_evidence_group"
+LABEL_RULE_CODE: dict[str, str] = {LABEL_RULE: "", EVIDENCE_LABEL_RULE: ""}
+#: The evidence rule's population without a declared set: every member of the photo with a
+#: sequence that holds a label in some evidence group (the author's decision E1).
+EVERY_ANNOTATED_MEMBER = "every-annotated-member"
+#: Each label rule's canonical population, the one its method code leaves unnamed.
+CANONICAL_POPULATION_OF: dict[str, str] = {
+    LABEL_RULE: "every-experimental-member",
+    EVIDENCE_LABEL_RULE: EVERY_ANNOTATED_MEMBER,
+}
 #: The label rule in words: what the training set records.
 LABEL_RULE_TEXT = (
     "per protein and aspect, the experimental terms of the cut's own annotation set, named "
@@ -288,13 +300,20 @@ def population_name(members: int, experimental_members: int, members_sha256: str
     return f"sample-{members}-{members_sha256[:8]}"
 
 
-def method_code(kind: str, population: str, label_rule: str) -> str:
-    """A head's method code: its kind's, then its population's name and its label rule's part
-    where they are not the canonical ones."""
+def method_code(kind: str, population: str, label_rule: str, group: str | None = None) -> str:
+    """A head's method code: its kind's, then the evidence group of the block applied (a head
+    by evidence is one method per group), then its population's name and its label rule's
+    part where they are not the rule's canonical ones."""
     if label_rule not in LABEL_RULE_CODE:
         raise ValueError(f"the label rule {label_rule!r} has no method code")
+    if (group is None) != (label_rule != EVIDENCE_LABEL_RULE):
+        raise ValueError(
+            "a head by evidence group is applied one group's block at a time, and only it"
+        )
     parts = [METHOD_CODE[kind]]
-    if population != CANONICAL_POPULATION:
+    if group is not None:
+        parts.append(group.replace("_", "-"))
+    if population != CANONICAL_POPULATION_OF[label_rule]:
         parts.append(population)
     if LABEL_RULE_CODE[label_rule]:
         parts.append(LABEL_RULE_CODE[label_rule])
@@ -305,6 +324,9 @@ __all__ = [
     "population_name",
     "method_code",
     "LABEL_RULE_CODE",
+    "CANONICAL_POPULATION_OF",
+    "EVERY_ANNOTATED_MEMBER",
+    "EVIDENCE_LABEL_RULE",
     "CANONICAL_POPULATION",
     "ASPECTS",
     "BATCH_SIZE",

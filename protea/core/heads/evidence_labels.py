@@ -52,6 +52,7 @@ from sqlalchemy import text
 from protea.core import own_graph_frame
 from protea.core._own_graph_frame_data import load_end_ontology
 from protea.core.cut_photo.channels import CHANNELS
+from protea.core.heads import definitions
 from protea.core.heads.definitions import ASPECTS, ROOT_OF, ROOTS
 from protea.core.heads.labels import END, LabelsRefused, cut_vocabulary
 
@@ -62,7 +63,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 
 #: The label rule of this module, as a payload names it.
-EVIDENCE_LABEL_RULE: Final[str] = "own_graph_cut_state_by_evidence_group"
+EVIDENCE_LABEL_RULE: Final[str] = definitions.EVIDENCE_LABEL_RULE
 
 #: The channel whose rows name a root only, counted and entered in no group.
 NO_DATA: Final[str] = "no_data"

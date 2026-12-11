@@ -87,7 +87,8 @@ from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPaylo
 from protea.core.count_map.inputs import member_md5s
 from protea.core.count_map.reading import GRID_FLOOR
 from protea.core.heads import definitions
-from protea.core.heads.apply import Head, floor_rows
+from protea.core.heads.apply import Head, block_of, floor_rows
+from protea.core.heads.files import HeadArrays, HeadInputsRefused
 from protea.core.method_write import (
     DeclaredTargets,
     ReuseDecision,
@@ -135,6 +136,9 @@ class ApplySupervisedHeadPayload(ProteaPayload, frozen=True):
     evaluation_set_id: str
     embedding_config_id: str
     embedding_transform: EmbeddingTransform | None = None
+    #: The block of a head grouped by evidence this apply writes, one method per group
+    #: (the author's decision E4); required for such a head, refused for any other.
+    evidence_group: str | None = None
 
     @field_validator("model_weights_id", "evaluation_set_id", "embedding_config_id", mode="before")
     @classmethod
@@ -179,6 +183,10 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
     """
     meta = row.meta or {}
     members = int(meta["members"]["count"])
+    if meta["training_set"].get("members_query_set_id") is None:
+        # Without a declared set the export trained on every annotated member of the photo,
+        # the evidence rule's canonical population; no other rule exports without one.
+        return {"name": definitions.EVERY_ANNOTATED_MEMBER, "members": members}
     photo_id = uuid.UUID(str(meta["cut_photo_id"]))
     experimental = session.execute(
         select(func.count(func.distinct(CutPhotoMember.accession))).where(
@@ -196,15 +204,23 @@ def training_population(session: Session, row: ModelWeights) -> dict[str, Any]:
             "population cannot be named"
         )
     name = definitions.population_name(members, int(experimental), str(members_set.content_sha256))
+    if meta["training_set"].get("label_rule") == definitions.EVIDENCE_LABEL_RULE:
+        # A declared set under the evidence rule is a sample of the annotated members, named
+        # by its size and its set whatever its count.
+        name = f"sample-{members}-{str(members_set.content_sha256)[:8]}"
     return {"name": name, "members": members}
 
 
-def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodSpec:
+def method_spec(
+    session: Session, row: ModelWeights, photo: CutPhoto, group: str | None = None
+) -> MethodSpec:
     """The method a head's apply is: its code at the cut, pinning the head and its bank.
 
-    The code names the head's training population and label rule where they are not the
-    canonical ones (:func:`protea.core.heads.definitions.method_code`), so a head fitted on
-    a sample and one fitted on every experimental member are two methods at one cut.
+    The code names the evidence group of the block applied, and the head's training
+    population and label rule where they are not the rule's canonical ones
+    (:func:`protea.core.heads.definitions.method_code`), so a head fitted on a sample and one
+    fitted on every experimental member are two methods at one cut, and each block of a head
+    by evidence is a method of its own.
     """
     meta = row.meta or {}
     kind = str(meta["head"])
@@ -213,7 +229,7 @@ def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodS
     population = training_population(session, row)
     label_rule = str(meta["training_set"]["label_rule"])
     try:
-        code = definitions.method_code(kind, population["name"], label_rule)
+        code = definitions.method_code(kind, population["name"], label_rule, group)
     except ValueError as refused:
         raise SupervisedHeadRefused(f"the head {row.name}: {refused}") from refused
     recipe: dict[str, Any] = {
@@ -226,7 +242,9 @@ def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodS
         "floor": f"every term whose four-decimal rendering is at or above {GRID_FLOOR}, the "
         "first element of the evaluator's grid; no top-N cap",
     }
-    if population["name"] != definitions.CANONICAL_POPULATION:
+    if group is not None:
+        recipe["evidence_group"] = group
+    if population["name"] != definitions.CANONICAL_POPULATION_OF[label_rule]:
         # Only a population other than the canonical one joins the recipe, so a canonical
         # head keeps the identity it had before populations were named.
         recipe["training_population"] = population
@@ -244,6 +262,27 @@ def method_spec(session: Session, row: ModelWeights, photo: CutPhoto) -> MethodS
     )
 
 
+def evidence_block(arrays: HeadArrays, group: str | None, name: str) -> HeadArrays:
+    """The head this apply scores with: a grouped head's block of ``group``, or the head
+    itself. Refused when a grouped head is asked for no group or a group it lacks, or a head
+    that is not grouped is asked for one."""
+    if not arrays.groups:
+        if group is not None:
+            raise SupervisedHeadRefused(
+                f"the head {name} is not grouped by evidence; it has no block {group!r}"
+            )
+        return arrays
+    if group is None:
+        raise SupervisedHeadRefused(
+            f"the head {name} is grouped by evidence: an apply writes one group's block, "
+            f"named by evidence_group (one of {sorted(set(arrays.groups))})"
+        )
+    try:
+        return block_of(arrays, group)
+    except HeadInputsRefused as refused:
+        raise SupervisedHeadRefused(f"the head {name}: {refused}") from refused
+
+
 def head_method(session: Session, spec: MethodSpec) -> Method:
     """The method row of ``spec``, refusing a short name another head's apply already holds."""
     clash = session.execute(
@@ -252,7 +291,7 @@ def head_method(session: Session, spec: MethodSpec) -> Method:
     if clash is not None and clash.id != spec.method_id:
         raise SupervisedHeadRefused(
             f"the method name {clash.short_name} is already another head's ({clash.id}): one "
-            "head per kind, training population and label rule is applied at a cut"
+            "head per kind, training population, label rule and evidence group is applied at a cut"
         )
     return ensure_method(session, spec)
 
@@ -294,8 +333,13 @@ def set_context(
         description=(
             f"The supervised head {head.kind} (rung {definitions.LADDER_POSITIONS[head.kind]}) "
             f"fitted at cut {photo.cut_release}, applied to the targets of window {eset.id} by "
-            f"the cross-fitting rule: {len(head.terms):,} terms, every one at or above "
-            f"{GRID_FLOOR}."
+            f"the cross-fitting rule: {len(head.terms):,} terms"
+            + (
+                f" of the block of the evidence group {head.arrays.groups[0]}"
+                if head.arrays.groups
+                else ""
+            )
+            + f", every one at or above {GRID_FLOOR}."
         ),
         meta={"evaluation_set_id": str(eset.id), "model_weights_id": str(row.id)},
         job_id=job_id,
@@ -363,8 +407,9 @@ class ApplySupervisedHeadOperation:
         eset, photo = resolve_own_graph_window(session, p.evaluation_set_id, SupervisedHeadRefused)
         refuse_another_instance(row, photo)
         refuse_another_space(row, p)
+        arrays = evidence_block(arrays, p.evidence_group, row.name)
         declared = declared_window_targets(session, eset, SupervisedHeadRefused)
-        method = head_method(session, method_spec(session, row, photo))
+        method = head_method(session, method_spec(session, row, photo, p.evidence_group))
         reuse = applied_set(session, method, eset, declared)
         if reuse.reused is not None:
             emit("apply_supervised_head.already_applied", None, reuse.reuse_record(), "info")
