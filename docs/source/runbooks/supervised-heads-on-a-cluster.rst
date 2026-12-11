@@ -76,10 +76,11 @@ Rules the script assumes
   kind, as one exported by an earlier revision does, or whose terms table is not the
   vocabulary the manifest records: export it again.
 - **A training set by evidence group is 10b's alone.** Run it with ``KIND``
-  ``multilayer_perceptron``: the per-term logistic refuses it (exit 2) only after the set
-  and its vectors have been read, leaving its folder empty, so with ``both`` the job
-  spends that read twice and ends with exit 2 and without ``SUPERVISED_HEAD_BUILT``,
-  although 10b's head is written.
+  ``multilayer_perceptron``. A call that asks the per-term logistic of it (``KIND``
+  ``both`` or ``per_term_logistic``) is refused by the label rule the set's manifest names
+  (``label_rule``), before anything is read or run: the job logs ``REFUSED`` and exits 2
+  without fitting any head. The trainer, run alone, refuses it the same way, from the
+  manifest alone, before it reads a table or a vector or makes a folder.
 - **Arguments are positional**, in this order::
 
       PYTHON CODE_DIR BANK_DIR OUT REVISION KIND SAMPLE DEVICE TRAINING_DIR [TRAINING_DIR ...]
@@ -90,8 +91,12 @@ Rules the script assumes
 - **A head's folder is written once.** The job writes ``OUT/<cut>/<kind>/``:
   ``models.npz`` (the five fold models and the full model), ``check-scores.npz`` and
   ``head.json``, the record, last. A folder that holds a ``head.json`` is refused, so a
-  rerun writes into a new ``OUT``. The folder names the cut and the kind only, so a head
-  by evidence group and the experimental 10b of the same cut need two ``OUT``.
+  rerun writes into a new ``OUT``. A head whose training set names a label rule other than
+  the experimental one has a folder that carries the rule,
+  ``OUT/<cut>/<kind>-<label rule>/``
+  (``OUT/211/multilayer_perceptron-own_graph_cut_state_by_evidence_group/``), and its
+  log lines name that folder, so a head by evidence group and the experimental 10b of the
+  same cut share an ``OUT``. The experimental heads' folders and log lines are unchanged.
 - **A success line means every head succeeded.** The log names each head's outcome in
   one word: ``complete`` (or ``measurement`` for a sample) as its ``head.json`` records it
   after an exit 0, ``refused`` after an exit 2 (its inputs did not hold; nothing was
@@ -164,7 +169,8 @@ Steps
    ``at_the_bound_after_doubling`` (10b) in the record's ``nested``: either one true
    means a pick still lies at the widened edge, and the grid itself is the author's to
    revise; no rerun with another bound is part of this procedure.
-7. **Fetch** each head's folder, ``<out>/<cut>/<kind>/``, whole.
+7. **Fetch** each head's folder, ``<out>/<cut>/<kind>/`` (or
+   ``<out>/<cut>/<kind>-<label rule>/`` for a head by evidence group), whole.
 8. **Load** each head: ``load_head_weights`` with ``head_dir`` (the fetched folder on the
    server) and ``manifest_sha256`` (its ``head.json``'s sha256, as the job logged it). It
    refuses a record that does not hash as named, a fit that is not complete, a training
@@ -219,12 +225,17 @@ ones above, with these differences.
    228 MB, ``folds.parquet`` of 31 MB and ``terms.parquet`` of 0.47 MB for 1,507,641
    members and 116,970 columns.
 3. **Ship the code and send the training set** as in steps 3 and 4.
-4. **Measure, then fit, 10b alone**, into an ``OUT`` of its own, with at least 32 GB of
-   host memory::
+4. **Measure, then fit, 10b alone** (``KIND`` ``multilayer_perceptron``), with at least
+   32 GB of host memory::
 
       sbatch -p gpu_partition --gres=gpu:1 -c 8 --mem=32G -t <time> \
         <code-dir>/deploy/cluster/supervised_head.sh <python> <code-dir> <bank-dir> \
-        <out-by-evidence>-sample <revision> multilayer_perceptron 1 cuda <training-dir>
+        <out>-sample <revision> multilayer_perceptron 1 cuda <training-dir>
+
+   The head's folder is
+   ``<out>/<cut>/multilayer_perceptron-own_graph_cut_state_by_evidence_group/``, so an
+   ``OUT`` that holds the experimental heads of the cut takes it too; fetch that folder in
+   step 7.
 
    The trainer reads the whole training set on the host before anything goes to the
    card: at cut 211 that read took 187 s with a resident peak of 10,835 MiB, after which
@@ -286,16 +297,24 @@ What a refusal means
    * - The log or the job says
      - Meaning and fix
    * - ``train <cut> <kind> exit 2 ... (refused)``
-     - The trainer's inputs did not hold: a table or the bank that does not hash as its
-       manifest records, a bank that is not complete, a member without a vector, a
-       training set whose vocabulary is of another rule or is not the one its manifest
-       records (``vocabulary rule``, ``is not the vocabulary``: export it again with the
-       revision shipped), or a folder that already holds a head. Its error stream names
-       which; nothing was written.
-   * - ``train <cut> per_term_logistic exit 2`` with ``the per-term logistic is fitted on
-       the experimental label rule only``
-     - A training set by evidence group was given to 10a: run ``KIND``
-       ``multilayer_perceptron``. 10a's folder holds no record and no weights.
+     - The trainer's inputs did not hold: a label rule the head is not fitted on
+       (``names the label rule``, read from the manifest alone), a table or the bank that
+       does not hash as its manifest records, a bank that is not complete, a member
+       without a vector, a training set whose vocabulary is of another rule or is not the
+       one its manifest records (``vocabulary rule``, ``is not the vocabulary``: export it
+       again with the revision shipped), or a folder that already holds a head. Its error
+       stream names which; nothing was written.
+   * - ``REFUSED: <dir>/head-training.json names the label rule <rule>, and
+       per_term_logistic is fitted on own_graph_cut_state only``
+     - A training set of another rule than the experimental one was given with ``KIND``
+       ``both`` or ``per_term_logistic``: run it with ``KIND`` ``multilayer_perceptron``.
+       Nothing was read or run. The trainer run alone says ``the training set names the
+       label rule <rule>, and per_term_logistic is fitted on own_graph_cut_state only``
+       (exit 2) and makes no folder.
+   * - ``REFUSED: <dir>/head-training.json names no label rule``
+     - The manifest is not one ``export_head_training_set`` wrote: that set is refused and
+       the job goes on with the others, whichever ``KIND`` was asked, as it does for a
+       manifest that names no cut; send it whole again.
    * - ``names no evidence groups``, ``names a group outside``, ``is not block by block in
        the groups' order``, ``which the vocabulary lacks in its group``, ``whose root it
        does not hold in that group``

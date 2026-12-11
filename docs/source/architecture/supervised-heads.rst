@@ -318,8 +318,12 @@ column's group and aspect, so the mask has one column per (group, aspect), eight
 all; the training loss is the binary cross-entropy over each batch's labelled (protein,
 column) pairs, and the selection loss averages each column over the proteins labelled in
 its group and aspect, then over the columns the inner fit's training folds hold. The
-per-term logistic refuses such a set (``the per-term logistic is fitted on the
-experimental label rule only``): it stays on the experimental rule.
+per-term logistic stays on the experimental rule
+(:data:`~protea.core.heads.definitions.LABEL_RULES_OF`): the cluster stage refuses it such
+a set by the label rule the set's manifest names, before it reads anything else
+(``per_term_logistic is fitted on own_graph_cut_state only``), and the fit refuses grouped
+labels handed to it directly (``the per-term logistic is fitted on the experimental label
+rule only``).
 
 Nested selection
 ----------------
@@ -556,17 +560,22 @@ A training set by evidence group has the same four files in another form
   outside the instance's fold assignment. ``members.query_set_id`` is null for the
   canonical population.
 
-``python -m protea.core.heads.train`` reads the training set and the bank's folder,
-refuses inputs that do not hash to what their manifests record and a vocabulary of
-another rule than this revision's for its kind (``cut_ontology_live_terms`` for an
-ungrouped set, ``evidence_group_held_terms`` for a grouped one) or other than the one the
-manifest records (exit 2), fits the head nested in the folds and writes, into a folder
-written once, ``models.npz`` (the six models, the vocabulary, the members and their
-folds), ``check-scores.npz`` (the scores of the first 20 members of each fold by their
-fold model and by the full model, with their vectors) and ``head.json``, its record, last,
-which names the vocabulary by its size, the terms a member holds and its sha256. A sample
-(``--outer-folds``) fits and times the first outer folds only and writes a record of
-status ``measurement`` that projects the full fit's time; nothing of it is ever loaded.
+``python -m protea.core.heads.train`` reads the training set and the bank's folder. It
+refuses first, from the manifest alone and before any table, vector or folder, a label
+rule the head is not fitted on and a vocabulary rule that is not that label rule's
+(:func:`~protea.core.heads.train.label_rule_of`); then inputs that do not hash to what
+their manifests record and a vocabulary of another rule than this revision's for its kind
+(``cut_ontology_live_terms`` for an ungrouped set, ``evidence_group_held_terms`` for a
+grouped one) or other than the one the manifest records (exit 2). It fits the head nested
+in the folds and writes, into a folder written once (``OUT/<cut>/<kind>/`` in the cluster
+job, ``OUT/<cut>/<kind>-<label rule>/`` for a rule other than the experimental one, so the
+heads of both rules at one cut share an ``OUT``), ``models.npz`` (the six models, the
+vocabulary, the members and their folds), ``check-scores.npz`` (the scores of the first
+20 members of each fold by their fold model and by the full model, with their vectors)
+and ``head.json``, its record, last, which names the vocabulary by its size, the terms a
+member holds and its sha256. A sample (``--outer-folds``) fits and times the first outer
+folds only and writes a record of status ``measurement`` that projects the full fit's
+time; nothing of it is ever loaded.
 
 A head fitted on a training set by evidence group writes ``models.npz`` in format 2:
 format 1 plus ``groups``, each column's group, in the vocabulary's order. An ungrouped
@@ -574,9 +583,13 @@ head is written in format 1, as before; a reader refuses format 2 without ``grou
 format 1 with them. Its ``head.json`` names its labelled members per mask column
 (``members.labelled``, ``<group>:<aspect>``), its vocabulary's grouped digest
 (``terms.sha256``) and its label rule (``training_set.label_rule``). Its ``constants``
-name the experimental ``label_rule`` and ``vocabulary_rule`` whatever the training set's
-(:func:`~protea.core.heads.definitions.constants`): the rule a head was fitted on is
-``training_set.label_rule``, and its vocabulary the one ``terms.sha256`` names.
+name the same label rule and that rule's vocabulary rule
+(:func:`~protea.core.heads.definitions.constants`,
+:data:`~protea.core.heads.definitions.VOCABULARY_RULE_OF`):
+``own_graph_cut_state_by_evidence_group`` and ``evidence_group_held_terms``. An
+experimental head's ``constants`` are the bytes every experimental head has recorded
+(``own_graph_cut_state`` and ``cut_ontology_live_terms``), which a test pins by sha256,
+since the development store pins each loaded head's ``head.json`` by its sha256.
 
 The load
 --------
@@ -595,7 +608,10 @@ nothing is registered. For a head by evidence group the check covers every colum
 every block. The record and the check go to the store under ``supervised-head/<cut>/<record
 sha256>/``, and ``models.npz`` is registered once as weights of kind ``supervised_head``,
 named by the head's kind at the cut (``per-term-logistic-211``), fitted on the cut's
-annotation set. Loading the same record again does nothing.
+annotation set. Its description names the labels the training set's label rule reads: the
+experimental members' labels over the vocabulary's terms, in the words every experimental
+head was registered with, or the annotated members' labels by evidence group over one
+block of terms per group. Loading the same record again does nothing.
 
 The apply
 ---------

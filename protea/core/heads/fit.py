@@ -628,7 +628,9 @@ def fit_perceptron_head(data: HeadData, count: int, bound: int = d.EPOCH_BOUND) 
 def refuse_grouped_logistic(kind: str, data: HeadData) -> None:
     """Refuse 10a on labels grouped by evidence: the per-term logistic stays on the
     experimental rule (the author's decision E3 of 2026-12-10), and only 10b reads every
-    group's block at once."""
+    group's block at once. The cluster stage refuses such a set earlier, by the label rule
+    its manifest names, before it reads anything else
+    (:func:`protea.core.heads.train.label_rule_of`); this holds a fit called on its data."""
     if kind == "per_term_logistic" and tuple(data.mask_names) != d.ASPECTS:
         raise HeadFitRefused(
             "the per-term logistic is fitted on the experimental label rule only; a training "
