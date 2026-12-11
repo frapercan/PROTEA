@@ -46,7 +46,9 @@ copy.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 #: The two heads, in the ladder's order (10a, then 10b).
@@ -290,14 +292,65 @@ def constants(kind: str, epoch_bound: int = EPOCH_BOUND) -> dict[str, Any]:
     raise ValueError(f"unknown head {kind!r}; the heads are {HEAD_KINDS}")
 
 
-def population_name(members: int, experimental_members: int, members_sha256: str) -> str:
-    """The name of a head's training population: the canonical one when its members are every
-    experimental member of the photo (the training set holds only those), else a sample named
-    by its size and the first eight hex digits of its members' set, so two samples of one size
-    are two populations."""
-    if members == experimental_members:
+#: The fields of a members' set's declaration (``declare_photo_member_set``) that say which
+#: members it chooses, whatever the cut: its flag rule and its sample.
+DECLARATION_FIELDS: tuple[str, ...] = ("any_of", "all_of", "none_of", "sample")
+
+
+def declaration_digest(declaration: Mapping[str, Any]) -> str:
+    """The sha256 of a declaration's rule (:data:`DECLARATION_FIELDS`, as canonical JSON, each
+    flag list sorted): the same at every cut, while the members it chooses differ."""
+    text = json.dumps(_rule(declaration), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+#: The canonical population's declaration: every member entered by truth, no sample.
+CANONICAL_DECLARATION: dict[str, Any] = {
+    "any_of": ["truth"],
+    "all_of": [],
+    "none_of": [],
+    "sample": None,
+}
+
+
+def _rule(declaration: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "any_of": sorted(declaration.get("any_of") or []),
+        "all_of": sorted(declaration.get("all_of") or []),
+        "none_of": sorted(declaration.get("none_of") or []),
+        "sample": declaration.get("sample") or None,
+    }
+
+
+def population_name(
+    members: int,
+    experimental_members: int,
+    declaration: Mapping[str, Any] | None,
+    *,
+    canonical_possible: bool = True,
+) -> str:
+    """The name of a head's training population, read from the rule that declared its set, so
+    one rule names one population at every cut (a recipe reads a head across windows opening
+    at different cuts, whose members differ).
+
+    With the declaration: the canonical population when the rule is the canonical one
+    (:data:`CANONICAL_DECLARATION`; ``canonical_possible`` is false under any rule but the
+    experimental one), else ``sample-<size>-<8 hex>`` for a sample and ``members-<8 hex>``
+    otherwise, the hex the first eight of :func:`declaration_digest`. Without one (a set
+    declared before its job was kept): the canonical population when its members are every
+    experimental member of the photo, refused otherwise (``ValueError``), since nothing else
+    names its rule."""
+    if declaration is None:
+        if canonical_possible and members == experimental_members:
+            return CANONICAL_POPULATION
+        raise ValueError("a population that is not every experimental member needs its declaration")
+    if canonical_possible and _rule(declaration) == _rule(CANONICAL_DECLARATION):
         return CANONICAL_POPULATION
-    return f"sample-{members}-{members_sha256[:8]}"
+    digest = declaration_digest(declaration)[:8]
+    sample = declaration.get("sample")
+    if sample:
+        return f"sample-{int(sample['size'])}-{digest}"
+    return f"members-{digest}"
 
 
 def method_code(kind: str, population: str, label_rule: str, group: str | None = None) -> str:
@@ -322,6 +375,9 @@ def method_code(kind: str, population: str, label_rule: str, group: str | None =
 
 __all__ = [
     "population_name",
+    "declaration_digest",
+    "CANONICAL_DECLARATION",
+    "DECLARATION_FIELDS",
     "method_code",
     "LABEL_RULE_CODE",
     "CANONICAL_POPULATION_OF",
