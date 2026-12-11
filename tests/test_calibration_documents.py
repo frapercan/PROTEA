@@ -75,6 +75,21 @@ class TestDeclaredThresholdsPerSource:
         assert applied_label({}) is None and applied_label(None) is None
 
 
+def test_every_fit_that_declares_thresholds_names_its_weights_as_the_weights_its_sets_applied() -> (
+    None
+):
+    """A set is read at its own fit's thresholds only when its method pins the fit's weights
+    under a role the check names (``APPLIED_PIN_ROLES``); every kind that declares them and is
+    applied through its fitted method has its role there. The trees over the sources' role was
+    missing, so a set of the trees was refused at the thresholds its own fit declared."""
+    from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
+    from protea.core.operations._calibration_records import method_name_of_kind
+
+    fitted = [kind for kind in DECLARING_WEIGHT_KINDS if kind != "operating_threshold"]
+    assert "reranker_over_sources" in fitted
+    assert [kind for kind in fitted if method_name_of_kind(kind) not in APPLIED_PIN_ROLES] == []
+
+
 def test_a_method_code_is_the_kind_with_the_fits_content_digest() -> None:
     digest = "0123456789ab" + "f" * 52
     assert method_code("regime_calibration", digest) == "regime-calibration-0123456789ab"
