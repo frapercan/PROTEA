@@ -40,7 +40,8 @@ Fits the own-annotation ranker (rung 9) on the fitting windows and registers
 ``own_annotation_ranker`` weights: LightGBM over each own term's features at t0, its
 leaves, minimum leaf and rounds chosen by nested selection in the shared folds. A job on
 ``protea.training``, of the explainable-units family; the apply is the method runtime
-image's predict (code ``own-annotation-ranker-container``).
+image's predict, by a method named by the fit (code
+``own-annotation-ranker-<the first twelve characters of the fit's content digest>-container``).
 
 Only windows of role ``training`` of the own-graph frame are read: their own annotations
 sets (the candidates), their truth (the gains of their benchmark pairs and the

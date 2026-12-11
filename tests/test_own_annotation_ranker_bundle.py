@@ -9,11 +9,18 @@ ending at 211). Then:
   fit's booster as the store holds it, how it reads the table, the window's candidates
   with their features at t0, and each candidate term's ancestors in the window's
   ontology;
-- ``build_method_bundle`` packages them; the method it writes is
-  ``own-annotation-ranker-container`` at the window's cut, pins the bundle and the fit (the weights it applies), and names
-  the fit's window as its training window;
+- ``build_method_bundle`` packages them; the method it writes is named by the fit, the
+  fit's code (its weights kind and the first twelve characters of its content digest) plus
+  ``-container``, at the window's cut, pins the bundle and the fit (the weights it
+  applies), and names the fit's window as its training window;
 - the bundle runs through the image's predict verb, in-process, and writes one row per
   candidate;
+- the same fit exported and built again on the window, at one revision, finds the method
+  it already has, and a second fit at the same cut with other weights (a later stage's, or
+  a refit at another revision) is a second method under a code of its own, the first one
+  left as it was;
+- a payload exported for one fit that carries another fit's code is refused before
+  anything is stored, so the other fit's own build still writes its method;
 - a bundle whose inputs name no fit, or two, is refused before anything is stored.
 """
 
@@ -29,6 +36,7 @@ from typing import Any
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core import method_write
@@ -36,6 +44,7 @@ from protea.core.method_runtime import own_annotation_ranker as ranker
 from protea.core.method_runtime import verbs
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.operations import _calibration_frame as frame
+from protea.core.operations import _calibration_records as records
 from protea.core.operations import build_method_bundle as build
 from protea.core.operations import export_bundle_inputs as export
 from protea.core.operations import run_own_annotations as own
@@ -97,9 +106,12 @@ def _fitting_window(pg: Session, world: World) -> EvaluationSet:  # noqa: F811
     return window
 
 
-def _fit(pg: Session, world: World, windows: list[str]) -> ModelWeights:  # noqa: F811
-    """A registered fit of the ranker: a booster on the ranker's features, and its document."""
-    rng = np.random.default_rng(5)
+def _fit(pg: Session, world: World, windows: list[str], seed: int = 5) -> ModelWeights:  # noqa: F811
+    """A registered fit of the ranker: a booster on the ranker's features, and its document.
+
+    Another ``seed`` trains another booster, so the fit has other weights.
+    """
+    rng = np.random.default_rng(seed)
     n = 400
     matrix = rng.integers(0, 3, size=(n, len(FEATURE_NAMES))).astype(np.float64)
     labels = (rng.random(n) < 0.4).astype(np.float64)
@@ -119,22 +131,36 @@ def _fit(pg: Session, world: World, windows: list[str]) -> ModelWeights:  # noqa
         "fitting_windows": windows,
     }
     blob = json.dumps(document, sort_keys=True).encode()
-    doc_key = f"model-weights/{KIND}/ranker-toy.json"
+    blob_sha = hashlib.sha256(blob).hexdigest()
+    doc_key = weights_service.content_key(KIND, "ranker-toy", blob_sha, ".json")
     world.store.put(doc_key, blob)
     info = weights_service.WeightsInfo(
         kind=KIND, name="ranker-toy", trained_on_annotation_set_id=world.photo.annotation_set_id
     )
-    weights = weights_service.register_by_reference(
-        pg, world.store, info, doc_key, hashlib.sha256(blob).hexdigest()
-    )
+    weights = weights_service.register_by_reference(pg, world.store, info, doc_key, blob_sha)
     pg.commit()
     return weights
+
+
+def _code_of(world: World, weights: ModelWeights) -> str:
+    """The code of the method that applies a fit: the fit's code, as every fitted method's is
+    spelled from its document, plus ``-container``."""
+    document = json.loads(world.store.get(weights.uri))
+    return f"{records.method_code(KIND, records.content_digest(document))}-container"
 
 
 def _export(pg: Session, weights: ModelWeights, set_id: str) -> dict[str, Any]:  # noqa: F811
     payload = {"prediction_set_id": set_id, "model_weights_id": str(weights.id)}
     result = export.ExportBundleInputsOperation().execute(pg, payload, emit=lambda *a, **k: None)
     return result.result
+
+
+def _applied(pg: Session, weights: ModelWeights, set_id: str) -> dict[str, Any]:  # noqa: F811
+    """A stage's two steps for a fit: its bundle inputs exported, then built into its method."""
+    payload = _export(pg, weights, set_id)["payload"]
+    built = build.BuildMethodBundleOperation().execute(pg, payload, emit=lambda *a, **k: None)
+    pg.commit()
+    return built.result
 
 
 @pytest.mark.integration
@@ -148,10 +174,9 @@ def test_a_fit_is_exported_built_pinned_and_run(
     weights = _fit(pg, world, [str(fitted_on.id)])
     exported = _export(pg, weights, set_id)
     payload = exported["payload"]
-    assert (payload["method_code"], payload["evaluation_set_id"]) == (
-        "own-annotation-ranker-container",
-        str(world.window.id),
-    )
+    code = _code_of(world, weights)
+    assert ranker.CODE.fullmatch(code)
+    assert (payload["method_code"], payload["evaluation_set_id"]) == (code, str(world.window.id))
     files = {i["path"]: i for i in payload["inputs"]}
     assert sorted(files) == sorted(ranker.FILES)
     assert files[ranker.BOOSTER_FILE]["refs"] == [
@@ -167,11 +192,7 @@ def test_a_fit_is_exported_built_pinned_and_run(
     built = build.BuildMethodBundleOperation().execute(pg, payload, emit=lambda *a, **k: None)
     pg.commit()
     method = pg.get(Method, uuid.UUID(built.result["method_id"]))
-    assert (method.code, method.short_name, method.runtime) == (
-        "own-annotation-ranker-container",
-        "own-annotation-ranker-container-211",
-        "container",
-    )
+    assert (method.code, method.short_name, method.runtime) == (code, f"{code}-211", "container")
     pins = {pin.role: pin for pin in method.pins}
     assert set(pins) == {"bundle", "own-annotation-ranker"}
     assert pins["own-annotation-ranker"].refs == [f"model_weights:{weights.id}"]
@@ -185,6 +206,68 @@ def test_a_fit_is_exported_built_pinned_and_run(
     fasta.write_text(">T1\nMA\n>T2\nMA\n>T3\nMA\n")
     record = verbs.predict(bundle, fasta, tmp_path / "predictions.tsv")
     assert record["predictions"]["rows"] == 9 and record["queries"]["with_rows"] == 3
+
+
+@pytest.mark.integration
+def test_a_fit_applied_again_finds_the_method_it_already_has(
+    pg: Session,  # noqa: F811
+    world: World,
+) -> None:
+    set_id = _candidates(pg, world)
+    fit = _fit(pg, world, [str(_fitting_window(pg, world).id)])
+    first = _applied(pg, fit, set_id)
+    again = _applied(pg, fit, set_id)
+    assert not first["compartment_found"] and again["compartment_found"]
+    named = ("method_id", "method", "bundle_sha256")
+    assert {key: again[key] for key in named} == {key: first[key] for key in named}
+
+
+@pytest.mark.integration
+def test_a_second_fit_at_the_same_cut_is_a_second_method_under_a_code_of_its_own(
+    pg: Session,  # noqa: F811
+    world: World,
+) -> None:
+    """A later stage, or a refit at another revision, fits the ranker again at the cut with
+    other weights. Its method is built beside the first one, which stays as it was; under a
+    fixed code the second bundle was refused (``BundleRefused``) on the first method."""
+    set_id = _candidates(pg, world)
+    windows = [str(_fitting_window(pg, world).id)]
+    fits = [_fit(pg, world, windows, seed) for seed in (5, 6)]
+    assert fits[0].sha256 != fits[1].sha256
+    built = [_applied(pg, fit, set_id) for fit in fits]
+    assert [b["method"] for b in built] == [f"{_code_of(world, fit)}-211" for fit in fits]
+    assert built[0]["method"] != built[1]["method"]
+    rows = pg.scalars(select(Method).where(Method.instance_release == 211)).all()
+    applied = {
+        row.short_name: [pin.refs for pin in row.pins if pin.role == "own-annotation-ranker"]
+        for row in rows
+        if row.code.startswith("own-annotation-ranker-")
+    }
+    assert applied == {
+        b["method"]: [[f"model_weights:{fit.id}"]] for b, fit in zip(built, fits, strict=True)
+    }
+
+
+@pytest.mark.integration
+def test_a_code_that_names_another_fit_is_refused(
+    pg: Session,  # noqa: F811
+    world: World,
+) -> None:
+    """A payload exported for one fit that carries another fit's code would write a method of
+    the second fit's name that applies the first fit's model, and the second fit's own build
+    would then be refused on it (``BundleRefused``, a method of that code already applies
+    another bundle). It is refused before anything is written."""
+    set_id = _candidates(pg, world)
+    windows = [str(_fitting_window(pg, world).id)]
+    fits = [_fit(pg, world, windows, seed) for seed in (5, 6)]
+    payload = _export(pg, fits[0], set_id)["payload"]
+    payload["method_code"] = _code_of(world, fits[1])
+    with pytest.raises(BundleRefused, match="a method named by a fit applies that fit's model"):
+        build.BuildMethodBundleOperation().execute(pg, payload, emit=lambda *a, **k: None)
+    written = pg.scalars(select(Method).where(Method.instance_release == 211)).all()
+    assert not [row for row in written if row.code.startswith("own-annotation-ranker-")]
+    built = _applied(pg, fits[1], set_id)
+    assert built["method"] == f"{_code_of(world, fits[1])}-211"
 
 
 @pytest.mark.integration

@@ -25,6 +25,14 @@ import pytest
 from pydantic import ValidationError
 
 from protea.core import semantic_model
+from protea.core.heads.definitions import (
+    CANONICAL_POPULATION_OF,
+    EVIDENCE_LABEL_RULE,
+    HEAD_KINDS,
+    LABEL_RULES_OF,
+    method_code,
+)
+from protea.core.heads.evidence_labels import EVIDENCE_GROUPS
 from protea.core.ladder_declaration import (
     ADOPTION_ROLES,
     CHOICE_RUNGS,
@@ -114,6 +122,7 @@ class TestTheVocabularyIsTheModels:
         assert CHOICE_RUNGS["co_annotation_reading"] == "regime_calibration"
         assert CHOICE_RUNGS["order_within_blocks"] == "regime_calibration"
         assert CHOICE_RUNGS["reranker_objective"] == "reranker_over_sources"
+        assert CHOICE_RUNGS["mixture_members"] == "stratum_mixture"
         for choice, rung in CHOICE_RUNGS.items():
             assert choice in LABELS[rung]["choice_confirmation"].labels
         # A label two rungs listed would name one rung's choice only.
@@ -237,6 +246,12 @@ class TestWhatADeclarationMaySay:
                 "stack_version": 2,
                 "choice_pick_job_id": _PICK,
             },
+            {
+                "rung": "stratum_mixture",
+                "role": "choice_confirmation",
+                "label": "mixture_members",
+                "choice_pick_job_id": _PICK,
+            },
             {"rung": "count_map", "role": "against_secondary_reference"},
             {"rung": "segment_encoder", "variant": "recipe_variant"},
             {"rung": "segment_encoder", "role": "lexicon_comparison"},
@@ -355,6 +370,37 @@ class TestWhatADeclarationMaySay:
                 },
                 "declare stack_version",
             ),
+            # The mixture's members are confirmed on the stratum mixture's rung, which reads
+            # no stack version, and that rung confirms no other choice.
+            (
+                {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "stack_version": 3,
+                    "choice_pick_job_id": _PICK,
+                },
+                "reads no stack version",
+            ),
+            (
+                {
+                    "rung": "reranker_over_sources",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "stack_version": 2,
+                    "choice_pick_job_id": _PICK,
+                },
+                "is not a label",
+            ),
+            (
+                {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "reranker_objective",
+                    "choice_pick_job_id": _PICK,
+                },
+                "is not a label",
+            ),
         ],
     )
     def test_what_the_names_do_not_allow_is_refused(
@@ -393,6 +439,115 @@ class TestWhatADeclarationMaySay:
             field = "variant" if kind in READING_VARIANTS else "role"
             with pytest.raises(ValidationError, match=re.escape(f"has no {kind!r}")):
                 _declare(rung=rung, **{field: kind})
+
+
+class TestTheBlocksOfAHeadByEvidenceGroup:
+    """Rung 10 declares a reading of each block of a head fitted by evidence group.
+
+    Such a head is applied one group's block at a time, each block a method of its own whose
+    code names the head and then the group (``protea.core.heads.definitions.method_code``).
+    A reading of a block is labelled by that head and group, spelled with underscores. The
+    labels are held to the heads' own definitions, so a head or a group they add or rename
+    fails here rather than at a stage's read.
+    """
+
+    def test_the_rung_lists_each_block_after_the_two_heads(self) -> None:
+        population = CANONICAL_POPULATION_OF[EVIDENCE_LABEL_RULE]
+        blocks = tuple(
+            method_code(kind, population, EVIDENCE_LABEL_RULE, group).replace("-", "_")
+            for kind in HEAD_KINDS
+            if EVIDENCE_LABEL_RULE in LABEL_RULES_OF[kind]
+            for group in EVIDENCE_GROUPS
+        )
+        assert blocks == tuple(f"multilayer_perceptron_{group}" for group in EVIDENCE_GROUPS)
+        rules = LABELS["supervised_head"]
+        assert rules["comparison_arm"].labels == (
+            "per_term_logistic",
+            "multilayer_perceptron",
+            *blocks,
+        )
+        assert rules["comparison_arm"].patterns == ()
+        assert rules["against_reference"].labels == ("per_term_logistic", "multilayer_perceptron")
+
+    @pytest.mark.parametrize("group", EVIDENCE_GROUPS)
+    def test_a_reading_of_each_block_declares_its_rung(self, group: str) -> None:
+        label = f"multilayer_perceptron_{group}"
+        payload = {
+            **_READ,
+            "ladder_declaration": {
+                "rung": "supervised_head",
+                "variant": "comparison_arm",
+                "label": label,
+            },
+        }
+        declared = ReadOperatingPointPayload.model_validate(payload).ladder_declaration
+        assert declared is not None and declared.is_reading and not declared.adopts
+        assert declared.record() == {
+            "rung": "supervised_head",
+            "role": None,
+            "variant": "comparison_arm",
+            "label": label,
+            "stack_version": None,
+            "choice_pick_job_id": None,
+        }
+        summary = ReadOperatingPointOperation().summarize_payload(payload)
+        assert summary.startswith(f"rung supervised_head, comparison_arm {label}: ")
+
+    @pytest.mark.parametrize(
+        ("fields", "refusal"),
+        [
+            # no_data rows enter no group, so no head has a no_data block.
+            (
+                {
+                    "rung": "supervised_head",
+                    "variant": "comparison_arm",
+                    "label": "multilayer_perceptron_no_data",
+                },
+                "is not a label",
+            ),
+            # The per-term logistic is fitted on the experimental rule alone: it has no block.
+            (
+                {
+                    "rung": "supervised_head",
+                    "variant": "comparison_arm",
+                    "label": "per_term_logistic_truth",
+                },
+                "is not a label",
+            ),
+            (
+                {
+                    "rung": "supervised_head",
+                    "variant": "comparison_arm",
+                    "label": "multilayer_perceptron_electronic",
+                },
+                "is not a label",
+            ),
+            # A label is spelled with underscores, never as the block's method code.
+            (
+                {
+                    "rung": "supervised_head",
+                    "variant": "comparison_arm",
+                    "label": "multilayer-perceptron-truth",
+                },
+                "is not a label",
+            ),
+            # A comparison against the reference names one of the two heads, not a block.
+            (
+                {
+                    "rung": "supervised_head",
+                    "role": "against_reference",
+                    "label": "multilayer_perceptron_truth",
+                },
+                "is not a label",
+            ),
+            ({"rung": "supervised_head", "variant": "comparison_arm"}, "names its label"),
+        ],
+    )
+    def test_what_is_not_a_blocks_reading_is_refused(
+        self, fields: dict[str, Any], refusal: str
+    ) -> None:
+        with pytest.raises(ValidationError, match=refusal):
+            _declare(**fields)
 
 
 class TestTheRegimeCalibrationsChoices:
@@ -465,6 +620,51 @@ class TestTheRegimeCalibrationsChoices:
             )
         assert "'co_annotation_reading'" in str(refused.value)
         assert "'order_within_blocks'" in str(refused.value)
+
+
+class TestTheStratumMixturesChoice:
+    """The stratum mixture declares one choice, its members, picked and confirmed on its rung.
+
+    The candidates are mixtures that differ in their members alone; the rung reads no stack
+    version, so its confirmation declares none.
+    """
+
+    def test_the_stratum_mixture_lists_its_one_choice(self) -> None:
+        rule = LABELS["stratum_mixture"]["choice_confirmation"]
+        assert rule.labels == ("mixture_members",)
+        assert rule.patterns == ()
+        assert "stratum_mixture" not in STACK_VERSION_RUNGS
+
+    def test_a_members_pick_declares_the_choice_and_its_confirmation_names_the_pick(
+        self,
+    ) -> None:
+        pick = PickOnFittingWindowsPayload.model_validate(
+            {
+                "choice": "mixture_members",
+                "candidates": [
+                    {"label": "without_the_comparators", "weights_id": str(uuid.uuid4())},
+                    {"label": "with_the_consensus", "weights_id": str(uuid.uuid4())},
+                ],
+                "reference": "without_the_comparators",
+                "order": ["without_the_comparators", "with_the_consensus"],
+            }
+        )
+        assert pick.choice_declaration()["choice"] == "mixture_members"
+        confirmation = ComparePairedPanelsPayload.model_validate(
+            {
+                **_IDS,
+                "ladder_declaration": {
+                    "rung": "stratum_mixture",
+                    "role": "choice_confirmation",
+                    "label": "mixture_members",
+                    "choice_pick_job_id": _PICK,
+                },
+            }
+        )
+        declared = confirmation.ladder_declaration
+        assert declared is not None and declared.adopts
+        assert declared.record()["label"] == "mixture_members"
+        assert declared.record()["stack_version"] is None
 
 
 class TestTheDeclarationOnTheTwoOperations:

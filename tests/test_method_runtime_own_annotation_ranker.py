@@ -9,7 +9,11 @@ terms' ancestors) and run through ``verbs.predict`` as the image runs it:
 - a query the table does not name receives no row, and a query's rows depend on its own
   candidates alone: any subset of the queries gives the whole run's rows restricted;
 - two runs write the same bytes;
-- the inputs must name the booster's features, in its order.
+- the inputs must name the booster's features, in its order;
+- the method is named by its fit (the fit's code plus ``-container``), and the runtime
+  declares every fit by the form of that code: two fits have two codes, and a code of
+  another form is refused, the fixed code an earlier revision gave every fit among them,
+  by a refusal that names the form.
 """
 
 from __future__ import annotations
@@ -49,6 +53,10 @@ from protea.core.own_annotation_ranker.features import (
 from protea.core.own_annotation_ranker.fit import GridPoint, TrainingRows, train_booster
 
 SNAPSHOT = "5c1a2b3c-0000-4000-8000-000000000211"
+#: A fit's code (its weights kind and the first twelve characters of its content digest),
+#: and the code of the method that applies it through the image.
+FIT = "own-annotation-ranker-0123456789ab"
+CODE = f"{FIT}-container"
 PHOTO = "cut_photo:4f2c6f0e-8a5b-4b0e-9a3e-2d6f1c0b7a11"
 PARENTS = {"B": {"A"}, "C": {"A"}, "D": {"B"}}
 ASPECT_OF = {"A": "P", "B": "P", "C": "P", "D": "P", "E": "F"}
@@ -108,10 +116,8 @@ def _bundle(folder: Path, table: pa.Table, inputs: ModelInputs = INPUTS) -> Path
     for name in ranker.FILES:
         blob = (files / name).read_bytes()
         listed.append(BundleInput(name, hashlib.sha256(blob).hexdigest(), len(blob), (PHOTO,)))
-    manifest = write_inputs_manifest(
-        files, InputsManifest(ranker.CODE, 211, SNAPSHOT, tuple(listed))
-    )
-    build_bundle(manifest, folder / "bundle", declaration(ranker.CODE))
+    manifest = write_inputs_manifest(files, InputsManifest(CODE, 211, SNAPSHOT, tuple(listed)))
+    build_bundle(manifest, folder / "bundle", declaration(CODE))
     return folder / "bundle"
 
 
@@ -127,8 +133,10 @@ def _predict(bundle: Path, folder: Path, queries: list[str]) -> tuple[list[tuple
     ], tsv.read_bytes()
 
 
-def test_the_ranker_is_declared_with_its_four_files() -> None:
-    declared = DECLARED[ranker.CODE]
+def test_a_fit_is_declared_by_its_code_with_the_four_files() -> None:
+    assert ranker.CODE.fullmatch(CODE)
+    declared = declaration(CODE)
+    assert (declared.code, declared.reproduces) == (CODE, FIT)
     assert [i.path for i in declared.inputs] == list(ranker.FILES)
     assert (declared.family, declared.device, declared.explains) == (
         "explainable-units",
@@ -136,8 +144,23 @@ def test_the_ranker_is_declared_with_its_four_files() -> None:
         False,
     )
     assert declared.applies_weights == "own_annotation_ranker"
-    assert ranker.CODE == "own-annotation-ranker-container"
-    assert declared.reproduces == "own-annotation-ranker"
+    assert not [code for code in DECLARED if code.startswith("own-annotation-ranker")]
+
+
+def test_two_fits_have_two_codes_and_a_code_of_another_form_is_refused() -> None:
+    other = declaration("own-annotation-ranker-ba9876543210-container")
+    assert other.code != CODE and other.reproduces == "own-annotation-ranker-ba9876543210"
+    for code in (
+        "own-annotation-ranker-container",
+        FIT,
+        "own-annotation-ranker-0123456789AB-container",
+        "own-annotation-ranker-0123456789a-container",
+        "own-annotation-ranker-0123456789abc-container",
+        "regime-calibration-0123456789ab-container",
+    ):
+        with pytest.raises(BundleRefused, match="declares no method") as refused:
+            declaration(code)
+        assert ranker.CODE.pattern in str(refused.value)
 
 
 def test_predict_writes_the_applys_rows_in_query_order(tmp_path: Path) -> None:
@@ -179,8 +202,8 @@ def test_inputs_that_misname_the_boosters_features_are_refused(tmp_path: Path) -
 
 
 def test_describe_names_the_files_and_the_resources(tmp_path: Path) -> None:
-    document = verbs.describe_document(ranker.CODE, _bundle(tmp_path, _table()))
-    assert document["method"]["code"] == ranker.CODE
+    document = verbs.describe_document(CODE, _bundle(tmp_path, _table()))
+    assert document["method"]["code"] == CODE
     assert [i["path"] for i in document["inputs"]] == list(ranker.FILES)
     assert document["resources"] == {"device": "cpu", "memory_gb": 8}
     stored = json.loads((tmp_path / "bundle" / ranker.MODEL_INPUTS_FILE).read_text())

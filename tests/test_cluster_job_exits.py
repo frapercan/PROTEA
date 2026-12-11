@@ -18,7 +18,10 @@ nvidia-smi, sstat) and without BASH_ENV, so what is checked is what a cluster ru
   or failed (``manifest exit 3 (refused)``), not a legend of exit codes that reads like
   counts;
 - that status is read by one helper, which every such job sources from its CODE_DIR before
-  its first pass and which alone defines ``manifest_status``.
+  its first pass and which alone defines ``manifest_status``;
+- the supervised heads' job refuses, before anything runs, a call that asks the per-term
+  logistic of a training set of another label rule than the experimental one, and writes a
+  head of such a rule into a folder that names it, beside the experimental head's.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -36,6 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+
+from protea.core.heads import definitions as d
 
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "deploy" / "cluster"
@@ -676,19 +682,31 @@ HEADS = ("per_term_logistic", "multilayer_perceptron")
 
 
 def _heads(
-    tmp_path: Path, kind: str = "both", sample: str = "full", device: str = "cpu"
+    tmp_path: Path,
+    kind: str = "both",
+    sample: str = "full",
+    device: str = "cpu",
+    rules: tuple[str | None, ...] = (d.LABEL_RULE,),
 ) -> list[str]:
-    """CODE_DIR BANK_DIR OUT REVISION KIND SAMPLE DEVICE TRAINING_DIR, one training set of cut
-    211; a head's record (head.json, its manifest) is written by the test before the run."""
-    manifest = b'{"status": "complete", "photo": {"cut_release": 211}}\n'
-    training = _file(tmp_path / "training" / "head-training.json", manifest).parent
+    """CODE_DIR BANK_DIR OUT REVISION KIND SAMPLE DEVICE TRAINING_DIR..., one training set of
+    cut 211 per label rule (``training``, then ``training-1`` and on; None names no rule); a
+    head's record (head.json, its manifest) is written by the test before the run."""
+    trainings = []
+    for k, rule in enumerate(rules):
+        named: dict[str, object] = {"status": "complete", "photo": {"cut_release": 211}}
+        if rule is not None:
+            named["label_rule"] = rule
+        folder = tmp_path / (f"training-{k}" if k else "training")
+        manifest = (json.dumps(named) + "\n").encode()
+        trainings.append(str(_file(folder / "head-training.json", manifest).parent))
     (tmp_path / "bank").mkdir(exist_ok=True)
     folders = [str(tmp_path / "code"), str(tmp_path / "bank"), str(tmp_path / "out"), "rev"]
-    return [*folders, kind, sample, device, str(training)]
+    return [*folders, kind, sample, device, *trainings]
 
 
-def _head_record(tmp_path: Path, kind: str, status: str) -> Path:
-    path = tmp_path / "out" / "211" / kind / "head.json"
+def _head_record(tmp_path: Path, name: str, status: str) -> Path:
+    """The record of the head whose folder of cut 211 is ``name``."""
+    path = tmp_path / "out" / "211" / name / "head.json"
     return _file(path, f'{{"status": "{status}"}}\n'.encode())
 
 
@@ -755,6 +773,78 @@ def test_the_supervised_heads_refuse_a_call_they_do_not_take(
     assert run.has("REFUSED"), run
 
 
+#: The folder of 10b fitted on a training set by evidence group at cut 211.
+GROUPED_HEAD = f"multilayer_perceptron-{d.EVIDENCE_LABEL_RULE}"
+
+
+def test_the_scripts_experimental_rule_is_the_one_the_heads_define() -> None:
+    script = (CLUSTER / "supervised_head.sh").read_text()
+    assert re.findall(r"^EXPERIMENTAL_RULE=(\S+)$", script, re.MULTILINE) == [d.LABEL_RULE]
+
+
+@pytest.mark.parametrize("kind", ["both", "per_term_logistic"])
+def test_the_per_term_logistic_of_a_set_of_another_rule_is_refused_before_anything_runs(
+    kind: str, tmp_path: Path
+) -> None:
+    arguments = _heads(tmp_path, kind=kind, rules=(d.LABEL_RULE, d.EVIDENCE_LABEL_RULE))
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert (run.code, run.passes) == (2, []), run
+    said = (
+        f"REFUSED: .*/training-1/head-training.json names the label rule {d.EVIDENCE_LABEL_RULE}, "
+        f"and per_term_logistic is fitted on {d.LABEL_RULE} only"
+    )
+    assert run.has(said), run
+    assert not run.has("start supervised heads"), run
+
+
+def test_the_heads_of_two_rules_at_one_cut_share_an_out_in_folders_of_their_own(
+    tmp_path: Path,
+) -> None:
+    names = ("multilayer_perceptron", GROUPED_HEAD)
+    records = [_head_record(tmp_path, name, "complete") for name in names]
+    rules = (d.LABEL_RULE, d.EVIDENCE_LABEL_RULE)
+    arguments = _heads(tmp_path, "multilayer_perceptron", rules=rules)
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert (run.code, run.passes) == (0, ["train", "train"]), run
+    # The experimental head's folder and log line are as they were; the other's name its rule.
+    for name, record in zip(names, records, strict=True):
+        assert run.has(rf" train 211 {name} exit 0 in \d+ s \(complete\)$"), run
+        assert run.has(rf" record {record} sha256 {_sha256(record)}$"), run
+    assert run.lines[-1].endswith(f" SUPERVISED_HEAD_BUILT {tmp_path / 'out'}"), run
+
+
+@pytest.mark.parametrize("kind", ["multilayer_perceptron", "both"])
+@pytest.mark.parametrize(
+    ("manifest", "said"),
+    [
+        pytest.param(
+            b'{"status": "complete", "photo": {"cut_release": 211}}\n',
+            "names no label rule",
+            id="no-label-rule",
+        ),
+        pytest.param(b"{not json\n", "names no cut", id="not-json"),
+    ],
+)
+def test_a_training_set_whose_rule_cannot_be_read_is_refused_alone(
+    kind: str, manifest: bytes, said: str, tmp_path: Path
+) -> None:
+    # Whichever heads are asked, that set is refused by name, the others are fitted, and the
+    # job exits 2, as before the rule was read: only a rule read, and not the experimental
+    # one, refuses a call that asks the per-term logistic before anything runs.
+    for name in HEADS:
+        _head_record(tmp_path, name, "complete")
+    arguments = _heads(tmp_path, kind, rules=(d.LABEL_RULE, d.LABEL_RULE))
+    (tmp_path / "training" / "head-training.json").write_bytes(manifest)
+    run = _run(tmp_path, "supervised_head.sh", arguments)
+    heads = HEADS if kind == "both" else (kind,)
+    assert (run.code, run.passes) == (2, ["train"] * len(heads)), run
+    assert run.has(rf"REFUSED: .*/training/head-training.json {said}$"), run
+    for name in heads:
+        assert run.has(rf" train 211 {name} exit 0 in \d+ s \(complete\)$"), run
+    assert not run.has("label rule none"), run
+    assert not run.has("SUPERVISED_HEAD_BUILT"), run
+
+
 def test_the_supervised_heads_stop_without_a_training_set_or_the_helper(tmp_path: Path) -> None:
     arguments = _heads(tmp_path)
     (tmp_path / "training" / "head-training.json").unlink()
@@ -764,6 +854,99 @@ def test_the_supervised_heads_stop_without_a_training_set_or_the_helper(tmp_path
     arguments = _heads(tmp_path)
     arguments[0] = str(tmp_path / "unshipped")
     run = _run(tmp_path, "supervised_head.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert "manifest_status.sh" in run.stderr, run
+
+
+# ---------------------------------------------------------------- the trees over the sources
+
+OBJECTIVES = ("binary", "lambdarank")
+EXPORT_SHA = "e" * 64
+
+
+def _trees(tmp_path: Path, objective: str = "both", sha: str = EXPORT_SHA) -> list[str]:
+    """CODE_DIR EXPORT_DIR MANIFEST_SHA256 OUT REVISION OBJECTIVE, one export; a fit's record
+    (trees.json) is written by the test before the run."""
+    export = _file(tmp_path / "export" / "reranker-dataset.json", b'{"status": "complete"}\n')
+    folders = [str(tmp_path / "code"), str(export.parent), sha, str(tmp_path / "out"), "rev"]
+    return [*folders, objective]
+
+
+def _trees_record(tmp_path: Path, objective: str, status: str) -> Path:
+    path = tmp_path / "out" / objective / "trees.json"
+    return _file(path, f'{{"status": "{status}"}}\n'.encode())
+
+
+@pytest.mark.parametrize(
+    ("exits", "statuses", "said", "code"),
+    [
+        pytest.param("", ("complete", "complete"), "complete", 0, id="complete"),
+        pytest.param("", None, "failed", 1, id="exit-0-without-a-record"),
+        # The trees have no sample: a record that says measurement is not a fit.
+        pytest.param("", ("measurement", "measurement"), "failed", 1, id="exit-0-a-measurement"),
+        # Only a stage that exits 2 is refused: a refusal recorded after an exit 0 is failed.
+        pytest.param("", ("refused", "refused"), "failed", 1, id="exit-0-a-refused-record"),
+        pytest.param("train=2", None, "refused", 2, id="inputs-refused"),
+        # A complete record of an earlier run is never read after another exit.
+        pytest.param("train=1", ("complete", "complete"), "failed", 1, id="crash"),
+    ],
+)
+def test_the_trees_name_each_outcome_and_exit_with_the_first_failure(
+    exits: str, statuses: tuple[str, str] | None, said: str, code: int, tmp_path: Path
+) -> None:
+    if statuses is not None:
+        for objective, status in zip(OBJECTIVES, statuses, strict=True):
+            _trees_record(tmp_path, objective, status)
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path), exits=exits)
+    logged = int(exits.partition("=")[2] or 0)
+    assert run.code == code, run
+    # Every objective is fitted, even after one fails.
+    assert run.passes == ["train", "train"], run
+    for objective in OBJECTIVES:
+        assert run.has(rf" train {objective} exit {logged} in \d+ s \({said}\)$"), run
+    if code == 0:
+        for objective in OBJECTIVES:
+            record = tmp_path / "out" / objective / "trees.json"
+            assert run.has(rf" record {record} sha256 {_sha256(record)}$"), run
+        assert run.lines[-1].endswith(f" RERANKER_OVER_SOURCES_FITTED {tmp_path / 'out'}"), run
+    else:
+        assert not run.has("RERANKER_OVER_SOURCES_FITTED"), run
+        assert not run.has(" record "), run
+
+
+def test_one_objective_runs_alone(tmp_path: Path) -> None:
+    _trees_record(tmp_path, "lambdarank", "complete")
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path, "lambdarank"))
+    assert run.code == 0, run
+    assert run.passes == ["train"], run
+    assert run.has(r" train lambdarank exit 0 in \d+ s \(complete\)$"), run
+    assert run.lines[-1].endswith(f" RERANKER_OVER_SOURCES_FITTED {tmp_path / 'out'}"), run
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param({"objective": "regression"}, id="unknown-objective"),
+        pytest.param({"sha": "E" * 64}, id="sha-not-lowercase"),
+        pytest.param({"sha": "e" * 63}, id="sha-too-short"),
+    ],
+)
+def test_the_trees_refuse_a_call_they_do_not_take(call: dict[str, str], tmp_path: Path) -> None:
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", _trees(tmp_path, **call))
+    assert run.code == 2, run
+    assert run.passes == [], run
+    assert run.has("REFUSED"), run
+
+
+def test_the_trees_stop_without_an_export_or_the_helper(tmp_path: Path) -> None:
+    arguments = _trees(tmp_path)
+    (tmp_path / "export" / "reranker-dataset.json").unlink()
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert run.has("MISSING .*reranker-dataset.json"), run
+    arguments = _trees(tmp_path)
+    arguments[0] = str(tmp_path / "unshipped")
+    run = _run(tmp_path, "reranker_over_sources_fit.sh", arguments)
     assert (run.code, run.passes) == (1, []), run
     assert "manifest_status.sh" in run.stderr, run
 
@@ -846,6 +1029,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "homology_self_scores.sh",
         "lexicon_bank.sh",
         "own_encoder_bank.sh",
+        "reranker_over_sources_fit.sh",
         "segment_families.sh",
         "supervised_head.sh",
     ]
