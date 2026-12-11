@@ -91,6 +91,7 @@ from protea.infrastructure.orm.models.embedding.model_weights import ModelWeight
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.embedding.sequence_embedding import SequenceEmbedding
+from protea.infrastructure.orm.models.job import Job
 from protea.infrastructure.orm.models.method.method import Method
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 from protea.infrastructure.orm.models.sequence.sequence import Sequence
@@ -779,8 +780,12 @@ def _sample_members(pg: Session, world: HeadWorld, size: int) -> str:
         "any_of": ["truth"],
         "sample": {"size": size, "seed": "a-sample"},
         "output_name": f"head-members-experimental-sample-{size}-211",
-        "_job_id": str(make_job(pg, "declare_photo_member_set")),
     }
+    # The job row keeps its payload, as the worker that runs the declaration stores it: the
+    # head's population is named by the rule the payload declares.
+    job = pg.get(Job, make_job(pg, "declare_photo_member_set"))
+    job.payload = dict(payload)
+    payload["_job_id"] = str(job.id)
     result = DeclarePhotoMemberSetOperation().execute(pg, payload, emit=_quiet)
     pg.commit()
     return str(result.result["query_set_id"])
@@ -801,8 +806,8 @@ def test_a_head_fitted_on_a_sample_is_a_method_of_its_own_beside_the_canonical_o
     training = _fetched(world, exported, tmp_path / "sample-training")
     sampled = _fit(world, training, tmp_path / "sample-heads" / kind, kind)
     applied = _apply(pg, world, _load(pg, sampled)["model_weights_id"])
-    members = pg.get(QuerySet, uuid.UUID(members_id))
-    name = f"sample-{size}-{members.content_sha256[:8]}"
+    rule = {"any_of": ["truth"], "sample": {"size": size, "seed": "a-sample"}}
+    name = f"sample-{size}-{d.declaration_digest(rule)[:8]}"
     assert applied["method"] == f"{d.METHOD_CODE[kind]}-{name}-211"
     assert applied["prediction_set_id"] != canonical["prediction_set_id"]
     pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
