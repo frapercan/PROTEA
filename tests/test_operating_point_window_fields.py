@@ -188,6 +188,25 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
         with pytest.raises(WindowArmsDiffer, match="method_id"):
             assert_one_arm(self._with_specs(specs))
 
+    def test_an_image_run_methods_bundle_is_built_at_each_window(self) -> None:
+        """build_method_bundle builds a bundle at each window's instance; its fit is one."""
+        from protea.core.operations.build_method_bundle import BUNDLE_ROLE
+
+        def image_run(window: str, fit: str = "6" * 64) -> dict[str, Any]:
+            pins = [
+                {"role": BUNDLE_ROLE, "sha256": window * 4, "refs": [f"model_weights:{window}"]},
+                {"role": "own-annotation-ranker", "sha256": fit, "refs": ["model_weights:fit"]},
+            ]
+            code = "own-annotation-ranker-0123456789ab-container"
+            return _spec(window, code=code, runtime="container", pins=pins)
+
+        assert BUNDLE_ROLE in WINDOW_VARYING_PIN_ROLES
+        assert_one_arm(self._with_specs({w: image_run(w) for w in _WINDOWS}))
+        specs = {w: image_run(w) for w in _WINDOWS}
+        specs["194-211"] = image_run("194-211", fit="7" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
     def test_a_pin_not_dated_by_the_cut_must_agree(self) -> None:
         specs = {w: _spec(w) for w in _WINDOWS}
         moved = _spec("160-194")
