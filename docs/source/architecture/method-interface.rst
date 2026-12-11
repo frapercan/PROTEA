@@ -462,7 +462,9 @@ answers that window's targets.
        sequence's, scored by the cross-fitting rule through ``floor_rows``
        (:mod:`protea.core.heads.apply`), the native apply's function; a sequence the
        bundle does not hold is embedded by the named backend when the image can, and
-       otherwise receives no row (:doc:`supervised-heads`).
+       otherwise receives no row (:doc:`supervised-heads`). A head grouped by evidence
+       has no bundle in this revision: ``export_bundle_inputs`` refuses a set of one of
+       its blocks, and the image refuses a ``models.npz`` that holds groups.
    * - ``regime-calibration-60a95e96e3b7-<truth, curated, phylogenetic, orthology or
        reviewed-field>-container`` (rung 7)
      - ``calibration.json`` (the fit's document as its weights store it: the strata and,

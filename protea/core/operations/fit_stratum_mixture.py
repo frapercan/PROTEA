@@ -1,15 +1,20 @@
 """Fit the stratum mixture on the fitting windows: weights per stratum over calibrated members.
 
-The members are read through their out-of-fold artifacts: each member names the
-calibration whose artifact holds its calibrated, restored probabilities on the fitting
-windows (``out_of_fold_weights_id``) and its label there (``label_in_weights``), fitted
-on the same windows under the same fold assignment; a member without a calibration of
-its own is given a regime calibration with the cell as its only key before the fit, so
-every member is read as a probability. On every fitting window's benchmark pairs the
-members' rows are put side by side (0 where a member wrote none), each row keyed by its
-stratum at t0 (:mod:`protea.core.stratum_mixture.table`): its t0 category and aspect,
-then the identity band of its protein's closest truth member and its length band, both
-read from the window's placement, the placement every reading is stratified on.
+The members are read through their out-of-fold artifacts: each member names the fit
+whose artifact holds its out-of-fold scores on the fitting windows
+(``out_of_fold_weights_id``) and its label there (``label_in_weights``), fitted on the
+same windows under the same fold assignment: a regime calibration, the calibrated
+maximum, the own-annotation ranker or the trees over the sources (:data:`MEMBER_KINDS`).
+A calibration's, the maximum's and the trees' artifacts hold probabilities restored
+under each window's ancestry; the ranker's holds its fold models' restored scores. The
+fit reads whatever scores an artifact holds: the recipe gives a member without a
+calibration of its own a regime calibration with the cell as its only key before the
+fit, so every member is read as a probability. On every
+fitting window's benchmark pairs the members' rows are put side by side (0 where a
+member wrote none), each row keyed by its stratum at t0
+(:mod:`protea.core.stratum_mixture.table`): its t0 category and aspect, then the
+identity band of its protein's closest truth member and its length band, both read
+from the window's placement, the placement every reading is stratified on.
 
 The weights (:mod:`protea.core.stratum_mixture.fit`) are fitted out of fold on the
 fitting windows pooled, nested in the shared folds: on the simplex per stratum, by the
@@ -24,9 +29,12 @@ The weights (kind ``stratum_mixture_weights``) carry the members by weights and 
 the table (every stratum's key, level, decision, weights at nine decimals, fitting rows,
 information-accretion mass and pooled inner-loss gain, with the strength chosen) and
 its sha256 over canonical bytes, the nested record, the declared block and the records
-of every fitting window; the table is also written as parquet beside them. The method
-they make is ``stratum-mixture-<digest>``, of the embedding-reranker family, explaining
-each row it writes, pinned to the weights and to every member's calibration it read.
+of every fitting window; the table is also written as parquet beside them. The declared
+block's cells are the mixture's fitting-window image, on which ``pick_on_fitting_windows``
+picks a mixture's members among mixtures that differ in them alone (``mixture_members``).
+The method they make is ``stratum-mixture-<digest>``, of the embedding-reranker family,
+explaining each row it writes, pinned to the weights and to every member's calibration it
+read.
 
 Fits the stratum mixture on the fitting windows and registers ``stratum_mixture_weights``.
 A job on ``protea.training``, of the embedding-reranker family. Payload fields: ``name``,
@@ -96,11 +104,20 @@ from protea.infrastructure.orm.models.method.method import Method, MethodPin
 #: The weights kind this operation registers.
 KIND = "stratum_mixture_weights"
 
+#: The kinds a member's weights may be: a lower level's (``LOWER_KINDS``: a regime
+#: calibration, the calibrated maximum, the own-annotation ranker) or the trees over the
+#: sources' (rung 11a). The trees' out-of-fold artifact holds their scores mapped per cell by
+#: maps fitted out of fold and restored under each window's ancestry, under one label, their
+#: kind, as the calibrated maximum's holds its own; their document records the fitting
+#: windows and the fold assignment a member is checked against. They are a member of the
+#: mixture, and not a lower level of a calibration, of a maximum or of another stack.
+MEMBER_KINDS: tuple[str, ...] = (*LOWER_KINDS, "reranker_over_sources")
+
 
 def refuse_member(
     lower: records.Registered, member: MixtureMember, windows: list[str], instance: Instance
 ) -> None:
-    """A member's calibration is read only on its own fitting windows, folds and label."""
+    """A member's fit is read only on its own fitting windows, folds and label."""
     document = lower.document
     what = f"the out-of-fold artifact of weights {lower.weights.id}"
     refuse_other_assignment(document.get("fold_assignment") or {}, instance.folds, what=what)
@@ -119,10 +136,10 @@ def refuse_member(
 def member_levels(
     session: Session, store: Any, p: FitStratumMixturePayload, instance: Instance
 ) -> dict[str, LowerLevel]:
-    """Each member's calibration, checked against this fit, and its out-of-fold artifact."""
+    """Each member's fit, checked against this fit, and its out-of-fold artifact."""
     found: dict[str, LowerLevel] = {}
     for member in p.members:
-        lower = records.read_fit(session, store, member.out_of_fold_weights_id, LOWER_KINDS)
+        lower = records.read_fit(session, store, member.out_of_fold_weights_id, MEMBER_KINDS)
         refuse_member(lower, member, p.fitting_windows, instance)
         artifact = records.out_of_fold_artifact(store, lower)
         artifact.refuse_unless_held(member.label_in_weights)
@@ -131,7 +148,7 @@ def member_levels(
 
 
 def member_method(session: Session, registered: records.Registered) -> str | None:
-    """The first method that applies a member's calibration: it pins the weights in its role."""
+    """The first method that applies a member's fit: it pins the weights in its kind's role."""
     role = records.method_name_of_kind(str(registered.weights.kind))
     found = session.execute(
         select(Method.id)
@@ -520,6 +537,7 @@ class FitStratumMixtureOperation:
 
 __all__ = [
     "KIND",
+    "MEMBER_KINDS",
     "FitStratumMixtureOperation",
     "MixtureRows",
     "information_accretion",

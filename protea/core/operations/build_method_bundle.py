@@ -144,6 +144,7 @@ from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import MethodDeclaration, declaration
 from protea.core.method_write import artifact_store, ensure_method
 from protea.core.operations import _calibration_records as records
+from protea.core.operations._calibration_records import method_name_of_kind
 from protea.core.operations.run_method import HEARTBEAT_SECONDS, beating, scratch_root
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
@@ -429,7 +430,8 @@ def applied_pins(
 
     A method the image applies in place of a native apply (``applies_weights``) names
     the fit's weights row among its inputs' references; the method pins it under the
-    role its kind spells (``own_annotation_ranker`` as ``own-annotation-ranker``), the
+    role of the kind's fitted method (:func:`method_name_of_kind`: ``own_annotation_ranker``
+    as ``own-annotation-ranker``, ``stratum_mixture_weights`` as ``stratum-mixture``), the
     role by which a set's method says which weights it applied, so the set is read at
     the fit's declared thresholds. Refused unless exactly one row of that kind is named.
     """
@@ -448,7 +450,7 @@ def applied_pins(
             f"{declared.code} applies the model of a {declared.applies_weights} fit, and its "
             f"inputs name {len(fitted)} weights rows of that kind; a bundle holds one fit's model"
         )
-    role = declared.applies_weights.replace("_", "-")
+    role = method_name_of_kind(declared.applies_weights)
     return (Pin(role, fitted[0].sha256, (f"model_weights:{fitted[0].id}",)),)
 
 
