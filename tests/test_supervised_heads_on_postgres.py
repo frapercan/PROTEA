@@ -53,7 +53,7 @@ from protea.core.calibration.folds import fold_assignment, instance_photos
 from protea.core.contracts.method import Pin
 from protea.core.heads import definitions as d
 from protea.core.heads import train
-from protea.core.heads.apply import Head, floor_rows
+from protea.core.heads.apply import Head, block_of, floor_rows
 from protea.core.heads.evidence_labels import (
     EVIDENCE_GROUPS,
     EVIDENCE_LABEL_RULE,
@@ -77,6 +77,7 @@ from protea.core.operations import declare_photo_member_set as member_sets
 from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import export_head_training_set as export
 from protea.core.operations import load_head_weights as load
+from protea.core.operations._supervised_head_inputs import supervised_head_inputs
 from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
     declared_window_targets,
@@ -358,6 +359,48 @@ def test_a_declared_set_under_the_evidence_rule_leaves_out_its_members_without_a
         _export_payload(world, str(uuid.uuid4()))
     )
     assert export.resolve(pg, experimental).members == declared
+
+
+@pytest.mark.integration
+def test_a_head_by_evidence_is_fitted_once_and_applied_one_block_per_method(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(method_write, "code_revision", lambda: "a" * 40)
+    exported = _export(pg, world, None, label_rule=EVIDENCE_LABEL_RULE)
+    training = _fetched(world, exported, tmp_path / "training")
+    kind = "multilayer_perceptron"
+    head = _fit(world, training, tmp_path / "heads" / kind, kind)
+    loaded = _load(pg, head)
+    assert loaded["check"]["within"]
+    arrays = read_models(head / MODELS_FILE)
+    assert arrays.groups and arrays.document["format_version"] == 2
+    with pytest.raises(apply.SupervisedHeadRefused, match="named by evidence_group"):
+        _apply(pg, world, loaded["model_weights_id"])
+    pg.rollback()
+    readable = ["T1", "T2"]
+    vectors = np.stack([world.vectors[md5(a)] for a in readable])
+    methods = set()
+    for group in sorted(set(arrays.groups)):
+        applied = _apply(pg, world, loaded["model_weights_id"], evidence_group=group)
+        assert applied["method"] == f"{d.METHOD_CODE[kind]}-{group.replace('_', '-')}-211"
+        block = Head.of(block_of(arrays, group))
+        expected = {(a, g): s for a, g, _, s, _ in floor_rows(block, readable, vectors)}
+        stored = _stored_rows(pg, applied["prediction_set_id"])
+        assert stored.keys() == expected.keys()
+        for key, score in expected.items():
+            assert stored[key] == pytest.approx(score, abs=1e-12)
+        method = pg.get(Method, uuid.UUID(applied["method_id"]))
+        assert method.recipe["evidence_group"] == group
+        assert "training_population" not in method.recipe
+        methods.add(applied["method_id"])
+    assert len(methods) == len(set(arrays.groups))
+    with pytest.raises(apply.SupervisedHeadRefused, match="no block of the group"):
+        _apply(pg, world, loaded["model_weights_id"], evidence_group="no_such_group")
+    pg.rollback()
+    # A block's set has no bundle yet: the runtime scores ungrouped heads only.
+    one = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    with pytest.raises(BundleRefused, match="grouped by evidence"):
+        supervised_head_inputs(pg, world.store, one, world.window, tmp_path / "bundle")
 
 
 @pytest.mark.integration
