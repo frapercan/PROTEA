@@ -22,8 +22,11 @@ an embedding configuration and its loaded bank):
 - ``apply_supervised_head`` scores the targets the window declares by the cross-fitting
   rule (T1, a member, by the fold model that excluded it; T2 by the full model; T3,
   without a vector, not at all), once, without reading the window's truth, and refuses a
-  window that declares no targets, another space, weights of another kind and a second
-  head of one kind at the cut, whose method would take the first one's name;
+  window that declares no targets, another space, weights of another kind, a head fitted on
+  a configuration with no accepted base name and a second head of one kind and base at the
+  cut, whose method would take the first one's name; a head on an accepted base other than
+  the canonical one names that base in its method, beside a row of the same head under the
+  plain code;
 - one head's bundle, exported from its set and built, runs through the image's predict
   verb in-process and writes the native set's rows; the bundle of a set the apply wrote,
   once its window declares no targets, is refused before a file is written, without
@@ -116,6 +119,10 @@ _TRUTH_STORE = "protea.core._evaluation_groundtruth._store"
 #: The photo's experimental members: the native cut's truth members and the added ones.
 MEMBERS = tuple(sorted({a for a, f in native.FLAGS.items() if "t" in f} | set(EXTRAS)))
 ASPECT_OF = {go_id: aspect for go_id, (aspect, _) in native.TERMS.items()}
+#: The embedding bases this revision declares, read before any test swaps in the world's own
+#: configuration (the ``world`` fixture), and the name of Ankh base cut at 1,022 tokens.
+DECLARED_BASES = dict(d.EMBEDDING_BASE_CODE)
+TRUNCATED_BASE_NAME = DECLARED_BASES["e7ba37da-c18d-5261-b5b4-49a3093d9d4d"]
 
 
 @pytest.fixture()
@@ -132,6 +139,9 @@ def pg(postgres_url: str) -> Iterator[Session]:
 @pytest.fixture()
 def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[HeadWorld]:
     built = make_head_world(pg, tmp_path)
+    # The world's configuration is its canonical embedding base: a head fitted on it keeps
+    # the plain names a head on Ankh base at full length has.
+    monkeypatch.setattr(d, "EMBEDDING_BASE_CODE", {str(built.config.id): ""})
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(_TRUTH_STORE, lambda: built.store)
@@ -766,20 +776,69 @@ def test_the_apply_refuses_another_space_and_other_weights(
         _apply(pg, world, str(uuid.uuid4()))
 
 
+@pytest.mark.parametrize("base", ["", TRUNCATED_BASE_NAME], ids=["canonical-base", "another-base"])
 @pytest.mark.integration
 def test_a_second_head_of_one_kind_at_a_cut_is_refused_the_ladders_method_name(
-    pg: Session, world: HeadWorld, tmp_path: Path
+    base: str, pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Another head of the same kind, applied first at the cut, holds the method's name.
+    # Another head of the same kind and base, applied first at the cut, holds the method's
+    # name, on the canonical base as on any other.
+    monkeypatch.setattr(d, "EMBEDDING_BASE_CODE", {str(world.config.id): base})
     _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
     weights = _load(pg, head)["model_weights_id"]
     spec = apply.method_spec(pg, pg.get(ModelWeights, uuid.UUID(weights)), world.photo)
+    assert spec.code == "-".join(part for part in ("per-term-logistic", base) if part)
     other = Pin(apply.HEAD_ROLE, "1" * 64, (f"model_weights:{uuid.uuid4()}",))
     kept = tuple(pin for pin in spec.pins if pin.role != apply.HEAD_ROLE)
     method_write.ensure_method(pg, replace(spec, pins=(other, *kept)))
     pg.commit()
     with pytest.raises(SupervisedHeadRefused, match="is already another head's"):
         _apply(pg, world, weights)
+
+
+@pytest.mark.integration
+def test_a_head_on_another_accepted_base_names_it_beside_the_rows_of_the_plain_code(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, "per_term_logistic")
+    weights = _load(pg, head)["model_weights_id"]
+    row = pg.get(ModelWeights, uuid.UUID(weights))
+    plain = apply.method_spec(pg, row, world.photo)
+    # The world's configuration now stands for Ankh base cut at 1,022 tokens.
+    monkeypatch.setattr(d, "EMBEDDING_BASE_CODE", {str(world.config.id): TRUNCATED_BASE_NAME})
+    spec = apply.method_spec(pg, row, world.photo)
+    assert spec.code == f"per-term-logistic-{TRUNCATED_BASE_NAME}"
+    # Only the code names the base: the recipe already holds its configuration, and the pins
+    # its bank.
+    document = spec.document()
+    assert {k: v for k, v in document.items() if k != "code"} == {
+        k: v for k, v in plain.document().items() if k != "code"
+    }
+    # The same head's method written under the plain code before the base was named, its
+    # short name given the base after the cut by hand, keeps its row and its name: the apply
+    # writes a method of its own beside it, whose short name ends in the cut.
+    earlier = method_write.ensure_method(pg, plain)
+    earlier.short_name = f"per-term-logistic-211-{TRUNCATED_BASE_NAME}"
+    pg.commit()
+    applied = _apply(pg, world, weights)
+    assert applied["method"] == f"per-term-logistic-{TRUNCATED_BASE_NAME}-211"
+    assert applied["method_id"] == str(spec.method_id) != str(earlier.id)
+    assert pg.get(Method, earlier.id).short_name == f"per-term-logistic-211-{TRUNCATED_BASE_NAME}"
+
+
+@pytest.mark.integration
+def test_a_head_on_a_configuration_with_no_accepted_base_name_is_refused(
+    pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, head = _fitted(pg, world, tmp_path, "multilayer_perceptron")
+    weights = _load(pg, head)["model_weights_id"]
+    # The bases this revision declares, none of them the world's configuration.
+    monkeypatch.setattr(d, "EMBEDDING_BASE_CODE", DECLARED_BASES)
+    with pytest.raises(SupervisedHeadRefused, match="has no accepted base name"):
+        _apply(pg, world, weights)
+    pg.rollback()
+    assert pg.execute(select(func.count()).select_from(Method)).scalar_one() == 0
+    assert pg.execute(select(func.count()).select_from(PredictionSet)).scalar_one() == 0
 
 
 def _sample_members(pg: Session, world: HeadWorld, size: int) -> str:

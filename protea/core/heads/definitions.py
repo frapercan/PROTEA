@@ -381,12 +381,47 @@ def population_name(
     return f"members-{digest}"
 
 
-def method_code(kind: str, population: str, label_rule: str, group: str | None = None) -> str:
+# The embedding base ----------------------------------------------------------------------
+
+#: The embedding configuration a head's plain method code stands for: Ankh base at full
+#: length (``ankh_base_full_length``), which reads every residue of a sequence. The author
+#: made it the base of the heads and of the nearest-neighbour rungs on 2026-12-11.
+CANONICAL_EMBEDDING_BASE = "52f3d682-73fd-5c6b-aac0-dd060c3bb800"
+#: Each accepted embedding base's part of a head's method code, by the id of the
+#: configuration a head's training set names. The canonical base adds none. A configuration
+#: without an entry has no method code, so a head fitted on it is refused rather than named
+#: ad hoc: a base is named here before a head fitted on it is applied. Ankh base cut at 1,022
+#: tokens (``ankh_base``), the base of the first heads the ladder read, is
+#: ``ankh-base-1022-tokens``.
+EMBEDDING_BASE_CODE: dict[str, str] = {
+    CANONICAL_EMBEDDING_BASE: "",
+    "e7ba37da-c18d-5261-b5b4-49a3093d9d4d": "ankh-base-1022-tokens",
+}
+
+
+def method_code(
+    kind: str,
+    population: str,
+    label_rule: str,
+    group: str | None = None,
+    *,
+    embedding_config_id: str,
+) -> str:
     """A head's method code: its kind's, then the evidence group of the block applied (a head
     by evidence is one method per group), then its population's name and its label rule's
-    part where they are not the rule's canonical ones."""
+    part where they are not the rule's canonical ones, then the embedding base it was fitted
+    on where that is not the canonical one (:data:`EMBEDDING_BASE_CODE`), so two heads of one
+    kind at one cut fitted on two bases are two methods. A label rule or a configuration with
+    no entry has no code, and is refused."""
     if label_rule not in LABEL_RULE_CODE:
         raise ValueError(f"the label rule {label_rule!r} has no method code")
+    base = EMBEDDING_BASE_CODE.get(str(embedding_config_id))
+    if base is None:
+        raise ValueError(
+            f"the embedding configuration {embedding_config_id} has no accepted base name "
+            "(EMBEDDING_BASE_CODE in protea.core.heads.definitions), so a head fitted on it "
+            "has no method code"
+        )
     if (group is None) != (label_rule != EVIDENCE_LABEL_RULE):
         raise ValueError(
             "a head by evidence group is applied one group's block at a time, and only it"
@@ -398,6 +433,8 @@ def method_code(kind: str, population: str, label_rule: str, group: str | None =
         parts.append(population)
     if LABEL_RULE_CODE[label_rule]:
         parts.append(LABEL_RULE_CODE[label_rule])
+    if base:
+        parts.append(base)
     return "-".join(parts)
 
 
@@ -407,6 +444,8 @@ __all__ = [
     "CANONICAL_DECLARATION",
     "DECLARATION_FIELDS",
     "method_code",
+    "CANONICAL_EMBEDDING_BASE",
+    "EMBEDDING_BASE_CODE",
     "LABEL_RULE_CODE",
     "CANONICAL_POPULATION_OF",
     "EVERY_ANNOTATED_MEMBER",
