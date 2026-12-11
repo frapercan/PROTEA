@@ -189,7 +189,11 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
             assert_one_arm(self._with_specs(specs))
 
     def test_an_image_run_methods_bundle_is_built_at_each_window(self) -> None:
-        """build_method_bundle builds a bundle at each window's instance; its fit is one."""
+        """build_method_bundle builds a bundle at each window's instance; its fit is one.
+
+        The spec's pins only: an ingested set also carries ``producer`` and
+        ``predictions_sha256``, which still tell its windows apart.
+        """
         from protea.core.operations.build_method_bundle import BUNDLE_ROLE
 
         def image_run(window: str, fit: str = "6" * 64) -> dict[str, Any]:
