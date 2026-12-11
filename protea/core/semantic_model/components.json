@@ -72,6 +72,9 @@
    "table:evidence_channel_empty_go_ref",
    "table:evidence_channel_table"
   ],
+  "evidence_tokens": [
+   "operation:export_evidence_tokens"
+  ],
   "exploration": [
    "table:experiment_run",
    "table:exploration",
@@ -933,6 +936,24 @@
     "publishes_to": [],
     "purity": "database",
     "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "evidence_tokens"
+   ],
+   "defined_in": "protea.core.operations.export_evidence_tokens",
+   "kind": "operation",
+   "name": "export_evidence_tokens",
+   "spec": {
+    "domain": "method",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
     "resource": "cpu",
     "status": "active"
    }

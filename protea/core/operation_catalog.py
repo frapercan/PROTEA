@@ -99,9 +99,8 @@ from protea.core.operations.encode_residue_vocabulary import (
 )
 from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetOperation
 from protea.core.operations.export_bundle_inputs import ExportBundleInputsOperation
-from protea.core.operations.export_evaluation_targets import (
-    ExportEvaluationTargetsOperation,
-)
+from protea.core.operations.export_evaluation_targets import ExportEvaluationTargetsOperation
+from protea.core.operations.export_evidence_tokens import ExportEvidenceTokensOperation
 from protea.core.operations.export_gate_bundle import ExportGateBundleOperation
 from protea.core.operations.export_head_training_set import ExportHeadTrainingSetOperation
 from protea.core.operations.export_minijobs import (
@@ -113,9 +112,7 @@ from protea.core.operations.export_minijobs import (
 from protea.core.operations.export_reranker_dataset_from_sources import (
     ExportRerankerDatasetFromSourcesOperation,
 )
-from protea.core.operations.export_research_dataset import (
-    ExportResearchDatasetOperation,
-)
+from protea.core.operations.export_research_dataset import ExportResearchDatasetOperation
 from protea.core.operations.export_segment_encoder_inputs import (
     ExportSegmentEncoderInputsOperation,
 )
@@ -488,6 +485,7 @@ _METHOD_JOB = OperationSpec(
 _CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 #: A dataset export, one at a time on the training queue.
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
+_EVIDENCE_TOKENS = replace(_EXPORT, family="world-model", implements=("evidence_tokens",))
 _REGIME_CALIBRATION = replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm"))
 _TREES_OVER_SOURCES = replace(_CALIBRATION, implements=("reranker_over_sources",))  # rung 11a
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
@@ -609,6 +607,7 @@ _METHOD: tuple[_Row, ...] = (
     (ExportRerankerDatasetFromSourcesOperation, _TREES_OVER_SOURCES),
     (FitRerankerOverSourcesOperation, _TREES_OVER_SOURCES),
     (ApplyRerankerOverSourcesOperation, _TREES_OVER_SOURCES),
+    (ExportEvidenceTokensOperation, _EVIDENCE_TOKENS),  # rung 11b, on the trees' rows
     # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
     (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
