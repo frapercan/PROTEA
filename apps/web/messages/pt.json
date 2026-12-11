@@ -1104,11 +1104,44 @@
       "witness": "Testemunha",
       "via": "Via (ref.)",
       "predEv": "Ev. prev.",
-      "knownEv": "Ev. conhecida",
+      "knownEv": "Ev. conhe\u00adcida",
       "dist": "Dist.",
+      "identity": "Identi\u00addade",
       "markExperimental": "já conhecido (experimental)",
       "markImplied": "implícito por {term}",
       "markAnnotated": "já anotado"
+    },
+    "donor": {
+      "identity": "{identity} de identidade",
+      "identityWithAlignment": "{identity} de identidade, {identical} de {columns} posições alinhadas idênticas",
+      "alignment": "{identical} de {columns} posições alinhadas idênticas",
+      "relation": {
+        "same": "mesmo táxon",
+        "lineage": "mesma linhagem",
+        "close": "táxon próximo",
+        "intermediate": "táxon intermédio",
+        "distant": "táxon distante",
+        "rootOnly": "só partilham a raiz",
+        "queryTaxonUnknown": "táxon da consulta desconhecido",
+        "donorTaxonUnknown": "táxon do dador desconhecido",
+        "notMeasured": "linhagem não lida"
+      },
+      "filter": {
+        "label": "Identidade mínima do dador",
+        "showingAll": "{total, plural, one {Mostra-se a única previsão.} other {Mostram-se as # previsões.}}",
+        "hiding": "{hidden, plural, one {Oculta-se #} other {Ocultam-se #}} de {total, plural, one {# previsão} other {# previsões}}: identidade do dador abaixo de {minimum}%{withoutIdentity, plural, =0 {} other {, # delas sem identidade medida}}.",
+        "showAll": "Mostrar todas",
+        "hiddenInAspect": "{count, plural, one {# previsão oculta} other {# previsões ocultas}} pela identidade mínima do dador."
+      },
+      "origin": {
+        "named": "Origem provável: <taxon>táxon {taxonId}</taxon>, {organism}.",
+        "unnamed": "Origem provável: <taxon>táxon {taxonId}</taxon>.",
+        "fromIdentity": "É uma inferência, não uma observação: a consulta não está no armazém, por isso o seu próprio táxon é desconhecido, e este é o táxon do seu dador mais parecido, <donor>{donorAccession}</donor>, com {identity} de identidade.",
+        "fromDistance": "É uma inferência, não uma observação: a consulta não está no armazém, por isso o seu próprio táxon é desconhecido, e este é o táxon do seu dador mais próximo, <donor>{donorAccession}</donor>, à distância {distance}, sem alinhamento medido.",
+        "unknownOutsideStore": "A consulta não está no armazém, por isso o seu táxon é desconhecido e não se mediu nenhuma relação taxonómica.",
+        "unknownInStore": "O armazém não regista nenhum táxon para a consulta, por isso não se mediu nenhuma relação taxonómica."
+      },
+      "tie": "{count} dadores empatam à distância 0 ({donors}): as sequências idênticas empatam, e a sua ordem entre elas é arbitrária."
     }
   },
   "evaluation": {
