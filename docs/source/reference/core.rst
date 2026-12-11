@@ -770,6 +770,32 @@ artifact (``artifacts``).
    :members:
    :show-inheritance:
 
+``protea.core.calibration_files`` fits rungs 7 and 8 and the stratum mixture through files,
+as a cluster stage (:doc:`/runbooks/calibration-fits-on-a-cluster`): the inputs an export
+writes and a stage reads (``inputs``), the fits the stage writes and the platform reads
+back, held to the export (``fits``), and the stage (``stage``,
+``python -m protea.core.calibration_files.stage``). ``protea.core.fit_files`` holds what
+every cluster stage's files share: a file hashed, a JSON document read by its sha256, a
+record written last.
+
+.. automodule:: protea.core.calibration_files
+   :members:
+
+.. automodule:: protea.core.calibration_files.inputs
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.fits
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.stage
+   :members:
+
+.. automodule:: protea.core.fit_files
+   :members:
+   :show-inheritance:
+
 The own-annotation ranker
 -------------------------
 

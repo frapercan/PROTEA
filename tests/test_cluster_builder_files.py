@@ -49,6 +49,9 @@ ENTRY_POINTS = {
     "protea.core.reranker_sources.train": frozenset(
         {"pyarrow", "numpy", "lightgbm", "protea_contracts"}
     ),
+    # The calibration fits of stage G run on a CPU node of a fits-only environment with the
+    # platform's numpy, scipy and pyarrow, whose cores they fit with.
+    "protea.core.calibration_files.stage": frozenset({"pyarrow", "numpy", "scipy"}),
 }
 
 
@@ -81,6 +84,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/own_encoder_bank.sh",
         "deploy/cluster/supervised_head.sh",
         "deploy/cluster/reranker_over_sources_fit.sh",
+        "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

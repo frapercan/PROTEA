@@ -125,6 +125,17 @@ every lower level it read.
        by: computed on the window's own graph (its pivot) from a corpus dated at or
        before its start, or refused. The document records each set, and two candidates of
        a choice are comparable only under the same sets.
+   * - ``export_inputs``
+     - False by default. True writes the rows the fit would fit on to the store for a
+       cluster stage and fits nothing (:mod:`protea.core.calibration_files`); a fitting
+       window that ends after cut 211 is refused before any of its truth is read.
+   * - ``fit_dir``, ``record_sha256``
+     - Together: a cluster stage's fit of this payload's export, read instead of fitted
+       and held to the export the platform would write now
+       (:doc:`/runbooks/calibration-fits-on-a-cluster`).
+   * - ``reproduces_weights_id``
+     - With ``fit_dir``: the read is refused, and nothing registered, unless its document
+       and artifact are these weights', a fit made on the platform.
 """
 
 from __future__ import annotations
@@ -144,7 +155,14 @@ from protea.core.calibration.artifacts import ordered_artifact_bytes
 from protea.core.calibration.calibration_stratum import UNDECLARED
 from protea.core.calibration.folds import FoldAssignment, refuse_other_assignment
 from protea.core.calibration.regime import RegimeFit, fit_source, seen_values
+from protea.core.calibration_files.fits import (
+    RegimeSourceFit,
+    regime_held,
+    regime_source_fit,
+)
+from protea.core.calibration_files.inputs import regime_table
 from protea.core.contracts.operation import EmitFn, OperationResult
+from protea.core.fit_files import FilesRefused
 from protea.core.operating_point.hierarchy import restore_with_counts
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_attribute_columns import WindowAttributes
@@ -182,6 +200,12 @@ from protea.core.operations._calibration_rows import (
     protein_batches,
     set_row,
     stored_score_batches,
+)
+from protea.core.operations._calibration_stage import (
+    InputsExport,
+    Stage,
+    refuse_other_rows,
+    stage_cuts,
 )
 from protea.core.operations._method_node import scratch_root
 from protea.core.utils import contract_payload
@@ -250,6 +274,17 @@ class LowerLevel:
 
     registered: records.Registered
     artifact: records.OutOfFoldRows
+
+
+def spilled_levels(levels: dict[str, LowerLevel], folder: Path) -> dict[str, LowerLevel]:
+    """The same lower levels with their artifacts read from files in ``folder``, one file per
+    artifact however many levels read it, so their bytes are no longer held."""
+    out: dict[str, LowerLevel] = {}
+    for label, level in levels.items():
+        sha = (level.registered.document.get("out_of_fold_artifact") or {}).get("sha256")
+        name = f"{sha}.parquet" if sha else f"{label}.parquet"
+        out[label] = LowerLevel(level.registered, level.artifact.spilled(folder / name))
+    return out
 
 
 def lower_levels(
@@ -366,7 +401,7 @@ def _pair_codes(proteins: np.ndarray, aspects: np.ndarray) -> np.ndarray:
 
 def source_document(
     source: SourceDeclaration,
-    fitted: RegimeFit,
+    fitted: RegimeFit | RegimeSourceFit,
     rows: SourceRows,
     mapped: int,
     coverage: dict[str, Any],
@@ -398,7 +433,11 @@ class ScoredSource:
 
 
 def fit_one(
-    ctx: FitContext, source: SourceDeclaration, rows: SourceRows, workdir: Path
+    ctx: FitContext,
+    source: SourceDeclaration,
+    rows: SourceRows,
+    workdir: Path,
+    cluster: RegimeSourceFit | None = None,
 ) -> ScoredSource:
     """One source fitted, and each window's rows scored out of fold, restored and written.
 
@@ -407,16 +446,23 @@ def fit_one(
     window at a time, its rows are scored out of fold, restored and written as a piece
     of the out-of-fold artifact to ``workdir / "out_of_fold"``. Nothing returned holds
     the rows: once the caller drops them, the windows are evaluated from their files
-    (:func:`declared_thresholds`).
+    (:func:`declared_thresholds`). A cluster stage's fit of the source (``cluster``, held
+    to these rows by :func:`cluster_source`) is read instead of fitted: its full model,
+    its record and each window's out-of-fold scores, and everything after them is the same.
     """
-    fitted = fit_source(
-        rows.frame,
-        ctx.p.folds.count,
-        keep_raw_order_within_blocks=ctx.p.keep_raw_order_within_blocks,
-    )
+    fitted: RegimeFit | RegimeSourceFit
+    if cluster is None:
+        fitted = fit_source(
+            rows.frame,
+            ctx.p.folds.count,
+            keep_raw_order_within_blocks=ctx.p.keep_raw_order_within_blocks,
+        )
+    else:
+        fitted = cluster
     coverage = coverage_record(rows)
     rows.frame = rows.frame.released()
-    fitted = replace(fitted, frame=rows.frame)
+    if isinstance(fitted, RegimeFit):
+        fitted = replace(fitted, frame=rows.frame)
     pieces: list[SpilledPiece] = []
     mapped = 0
     for span in rows.windows:
@@ -433,6 +479,72 @@ def fit_one(
         pieces.append(piece.spill(workdir / "out_of_fold" / source.label / span.window))
         del piece
     return ScoredSource(source_document(source, fitted, rows, mapped, coverage), pieces)
+
+
+def stage_options(p: FitRegimeCalibrationPayload) -> dict[str, Any]:
+    """What a cluster stage's fit of a source reads of the payload besides the rows."""
+    return {"count": p.folds.count, "keep_raw_order_within_blocks": p.keep_raw_order_within_blocks}
+
+
+def export_sources(
+    session: Session, ctx: FitContext, store: Any, root: Path, stage: Stage
+) -> dict[str, Any]:
+    """Every source's scoring rows written as a cluster stage's export, one source at a time;
+    the job's result (:class:`~protea.core.operations._calibration_stage.InputsExport`)."""
+    export = InputsExport(root / "export")
+    for index, source in enumerate(ctx.p.sources):
+        rows = source_rows(session, ctx, source)
+        entry = {
+            "label": source.label,
+            "keys": [key.text() for key in rows.frame.keys],
+            "windows": [
+                {"window": span.window, "start": span.start, "stop": span.stop}
+                for span in rows.windows
+            ],
+        }
+        export.add(regime_table(rows.frame), f"source-{index}.parquet", entry)
+        del rows
+    return export.finish(store, ctx.p, stage.expected, ctx.instance)
+
+
+def cluster_source(
+    stage: Stage, index: int, source: SourceDeclaration, rows: SourceRows
+) -> RegimeSourceFit | None:
+    """The cluster stage's fit of the ``index``-th source, held to the rows read now; None for
+    a fit made here. What the read checked (the rows reproduced from the folds' maps, the
+    largest gap) goes to the stage, by source.
+
+    Refused unless the export's file of the source is these rows (its label, its keys, each
+    window's span and its file written again), its models trained on the rows the folds
+    give and they give the stored scores of the first rows of every outer fold.
+    """
+    fit = stage.cluster
+    if fit is None:
+        return None
+    unit = fit.manifest["units"][index]
+    spans = [
+        {"window": span.window, "start": span.start, "stop": span.stop} for span in rows.windows
+    ]
+    keys = [key.text() for key in rows.frame.keys]
+    if (
+        unit.get("label") != source.label
+        or unit.get("keys") != keys
+        or unit.get("windows") != spans
+    ):
+        raise CalibrationRefused(
+            f"the cluster fit in {fit.folder} read source {unit.get('label')!r} with other keys "
+            f"or windows than the platform reads for {source.label!r} now"
+        )
+    refuse_other_rows(fit, index, regime_table(rows.frame))
+    try:
+        read = regime_source_fit(fit, index)
+        checked = regime_held(read, rows.frame, stage.p.folds.count)
+    except FilesRefused as refused:
+        raise CalibrationRefused(
+            f"the cluster fit in {fit.folder}, source {source.label!r}: {refused}"
+        ) from refused
+    stage.checked.setdefault("sources", {})[source.label] = checked
+    return read
 
 
 def declared_thresholds(
@@ -543,11 +655,13 @@ class FitRegimeCalibrationOperation:
     ) -> OperationResult:
         p = FitRegimeCalibrationPayload.model_validate(contract_payload(payload))
         windows = fitting_windows(session, p.fitting_windows)
+        cuts = stage_cuts(session, p, windows)
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         certify_inputs(session, p.sources, windows)
         lower = lower_levels(session, store, p.sources, p.fitting_windows, instance)
+        stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
         with tempfile.TemporaryDirectory(prefix="protea_calibration_", dir=scratch_root()) as tmp:
             root = Path(tmp)
             fits = [
@@ -558,14 +672,17 @@ class FitRegimeCalibrationOperation:
                 str(f.window.id): AttributeReader(session, f.side, p.identity, store) for f in fits
             }
             ctx = FitContext(p, fits, instance, lower, readers, accretion, FitCodes())
+            if p.export_inputs:
+                return stage.exported(export_sources(session, ctx, store, root, stage), emit)
             sources: dict[str, Any] = {}
             pieces: list[SpilledPiece] = []
             covered: dict[str, set[tuple[str, str]]] = {str(f.window.id): set() for f in fits}
-            for source in p.sources:
+            for index, source in enumerate(p.sources):
                 rows = source_rows(session, ctx, source)
                 for span in rows.windows:
                     covered[span.window] |= span.pairs
-                scored = fit_one(ctx, source, rows, root)
+                read = cluster_source(stage, index, source, rows)
+                scored = fit_one(ctx, source, rows, root, read)
                 # The source's rows go before its windows are evaluated from their files.
                 del rows
                 thresholds = declared_thresholds(
@@ -576,9 +693,8 @@ class FitRegimeCalibrationOperation:
                 emit("fit_regime_calibration.source", None, {"label": source.label}, "info")
             windows_record = [window_record(f, covered[str(f.window.id)]) for f in fits]
             artifact = artifact_of(pieces, ctx.codes, instance.folds)
-        registered = records.register_fit(
-            session, store, KIND, document(ctx, sources, windows_record), artifact
-        )
+        written = stage.document(session, document(ctx, sources, windows_record), artifact, emit)
+        registered = records.register_fit(session, store, KIND, written, artifact)
         method = records.fitted_method(session, registered)
         result = {
             "weights_id": str(registered.weights.id),
@@ -606,4 +722,5 @@ __all__ = [
     "recipe",
     "refuse_lower",
     "source_rows",
+    "spilled_levels",
 ]

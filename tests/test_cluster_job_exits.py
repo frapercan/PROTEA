@@ -951,6 +951,91 @@ def test_the_trees_stop_without_an_export_or_the_helper(tmp_path: Path) -> None:
     assert "manifest_status.sh" in run.stderr, run
 
 
+def _calibration(tmp_path: Path, sha: str = EXPORT_SHA) -> list[str]:
+    """CODE_DIR EXPORT_DIR MANIFEST_SHA256 OUT REVISION, one export; a fit's record
+    (calibration-fit.json) is written by the test before the run."""
+    export = _file(tmp_path / "export" / "fit-inputs.json", b'{"status": "complete"}\n')
+    return [str(tmp_path / "code"), str(export.parent), sha, str(tmp_path / "out"), "rev"]
+
+
+def _calibration_record(tmp_path: Path, status: str) -> Path:
+    return _file(tmp_path / "out" / "calibration-fit.json", f'{{"status": "{status}"}}\n'.encode())
+
+
+@pytest.mark.parametrize(
+    ("exits", "status", "said", "code"),
+    [
+        pytest.param("", "complete", "complete", 0, id="complete"),
+        pytest.param("", None, "failed", 1, id="exit-0-without-a-record"),
+        pytest.param("", "measurement", "failed", 1, id="exit-0-a-measurement"),
+        pytest.param("", "refused", "failed", 1, id="exit-0-a-refused-record"),
+        pytest.param("stage=2", None, "refused", 2, id="export-refused"),
+        # A complete record of an earlier run is never read after another exit.
+        pytest.param("stage=1", "complete", "failed", 1, id="crash"),
+    ],
+)
+def test_a_calibration_fit_names_its_outcome_and_exits_with_it(
+    exits: str, status: str | None, said: str, code: int, tmp_path: Path
+) -> None:
+    if status is not None:
+        _calibration_record(tmp_path, status)
+    run = _run(tmp_path, "calibration_fit.sh", _calibration(tmp_path), exits=exits)
+    logged = int(exits.partition("=")[2] or 0)
+    assert run.code == code, run
+    assert run.passes == ["stage"], run
+    assert run.has(rf" stage exit {logged} in \d+ s \({said}\)$"), run
+    if code == 0:
+        record = tmp_path / "out" / "calibration-fit.json"
+        assert run.has(rf" record {record} sha256 {_sha256(record)}$"), run
+        assert run.lines[-1].endswith(f" CALIBRATION_FITTED {tmp_path / 'out'}"), run
+    else:
+        assert not run.has("CALIBRATION_FITTED"), run
+        assert not run.has(" record "), run
+
+
+@pytest.mark.parametrize(
+    "sha",
+    [pytest.param("E" * 64, id="sha-not-lowercase"), pytest.param("e" * 63, id="sha-too-short")],
+)
+def test_a_calibration_fit_refuses_a_call_it_does_not_take(sha: str, tmp_path: Path) -> None:
+    run = _run(tmp_path, "calibration_fit.sh", _calibration(tmp_path, sha))
+    assert (run.code, run.passes) == (2, []), run
+    assert run.has("REFUSED"), run
+
+
+def test_a_calibration_fit_stops_without_an_export_or_the_helper(tmp_path: Path) -> None:
+    arguments = _calibration(tmp_path)
+    (tmp_path / "export" / "fit-inputs.json").unlink()
+    run = _run(tmp_path, "calibration_fit.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert run.has("MISSING .*fit-inputs.json"), run
+    arguments = _calibration(tmp_path)
+    arguments[0] = str(tmp_path / "unshipped")
+    run = _run(tmp_path, "calibration_fit.sh", arguments)
+    assert (run.code, run.passes) == (1, []), run
+    assert "manifest_status.sh" in run.stderr, run
+
+
+def test_a_calibration_fit_pins_numpy_to_targets_numpy_dispatches() -> None:
+    """The job disables numpy's targets above X86_V3 by the names this numpy dispatches: a
+    name it does not dispatch is ignored with a warning, and the pin with it."""
+    text = (CLUSTER / "calibration_fit.sh").read_text(encoding="utf-8")
+    found = re.search(r'^export NPY_DISABLE_CPU_FEATURES="([^"]+)"$', text, re.MULTILINE)
+    assert found is not None
+    assert re.search(r"^export OPENBLAS_CORETYPE=Haswell$", text, re.MULTILINE)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("NPY_")}
+    env["NPY_DISABLE_CPU_FEATURES"] = found.group(1)
+    done = subprocess.run(
+        [sys.executable, "-W", "error::ImportWarning", "-c", "import numpy"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr
+
+
 # ---------------------------------------------------------------- the one helper
 
 
@@ -1021,6 +1106,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
     assert defined == [HELPER.name]
     readers = sorted(name for name, text in scripts.items() if "$(manifest_status " in text)
     assert readers == [
+        "calibration_fit.sh",
         "cut_photo_build.sh",
         "cut_photo_truth.sh",
         "embedding_bank.sh",

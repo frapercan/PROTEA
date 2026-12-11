@@ -36,14 +36,14 @@ the pairs :func:`disagreement_table` counts.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from protea.core import own_graph_frame
 from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core.domain.aspect import Aspect
-from protea.core.domain.category import CATEGORY_CODES, Category
+from protea.core.domain.category import CATEGORY_CODES, Category, categories_of
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from sqlalchemy.orm import Session
@@ -54,24 +54,6 @@ ASPECT_CODES: tuple[str, ...] = tuple(aspect.code for aspect in Aspect)
 
 class T0CategoryUndefined(ValueError):
     """The window does not state its t0 end alone, so no t0 category can be read from it."""
-
-
-def categories_of(
-    accessions: Iterable[str], state: Mapping[str, Mapping[str, Collection[str]]]
-) -> dict[tuple[str, str], Category]:
-    """Each protein's category in each aspect, from its closed t0 state by aspect code."""
-    out: dict[tuple[str, str], Category] = {}
-    for accession in sorted(set(accessions)):
-        held = {aspect for aspect, terms in (state.get(accession) or {}).items() if terms}
-        for aspect in ASPECT_CODES:
-            if aspect in held:
-                category = Category.PARTIAL_KNOWLEDGE
-            elif held:
-                category = Category.LIMITED_KNOWLEDGE
-            else:
-                category = Category.NO_KNOWLEDGE
-            out[(accession, aspect)] = category
-    return out
 
 
 @dataclass(frozen=True)

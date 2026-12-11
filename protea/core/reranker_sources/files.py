@@ -48,6 +48,8 @@ import pyarrow.parquet as pq
 
 from protea.core.calibration.nested import FoldFit, FoldLayout, NestedFit
 from protea.core.code_revision import dependency_conflicts, dependency_revisions
+from protea.core.fit_files import FilesRefused, sha256_of
+from protea.core.fit_files import plain as _plain
 from protea.core.own_annotation_ranker.fit import Candidate
 from protea.core.reranker_sources.columns import (
     SOURCE_CATEGORICAL_COLUMNS,
@@ -89,24 +91,6 @@ REPRODUCED_ROWS = 512
 #: How far a reproduced score may stray from the stored one: the same model text read by
 #: the same LightGBM on the same features, so only the order of a sum may differ.
 REPRODUCED_TOLERANCE = 1e-9
-
-
-class FilesRefused(ValueError):
-    """A folder that is not the export or the fit it is taken for: nothing is read from it."""
-
-
-def sha256_of(path: Path) -> str:
-    """The sha256 of a file, read in blocks."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def _plain(value: Any) -> Any:
-    """``value`` as its JSON reads back, so a record compares with what the code computes."""
-    return json.loads(json.dumps(value))
 
 
 def search_document(search: TreeSearch) -> dict[str, Any]:

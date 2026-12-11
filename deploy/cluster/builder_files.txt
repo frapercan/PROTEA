@@ -1,8 +1,9 @@
 # The files a cluster needs to measure and build a cut photo, its homology table, the
 # self-alignment scores of its queries and the homology diagnostics of the toy windows, the
 # embedding and lexicon banks of the photos, a cut's segment families, the own segment
-# encoder's UniRef50 sample and its bank, a cut's supervised heads, and the job scripts that
-# run them: the import closure inside protea/ of protea.core.cut_photo.measure and .build and of
+# encoder's UniRef50 sample and its bank, a cut's supervised heads, the trees over the sources
+# and the calibration fits, and the job scripts that run them: the import closure inside
+# protea/ of protea.core.cut_photo.measure and .build and of
 # protea.core.homology.build, .self_scores and .diagnostics (the standard library, pyarrow
 # and a pinned MMseqs2 binary are all they need), of protea.core.embedding_bank.build
 # (which also needs numpy, and torch with the
@@ -12,7 +13,8 @@
 # protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch) and of
 # protea.core.heads.train, the supervised heads' nested fit (pyarrow, numpy and torch), and of
 # protea.core.reranker_sources.train, the trees over the sources' nested fit (pyarrow, numpy,
-# LightGBM and protea-contracts), with
+# LightGBM and protea-contracts), and of protea.core.calibration_files.stage, the calibration
+# fits of stage G (pyarrow, numpy and scipy), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
 # manifest_status.sh, which the jobs that read a manifest's status source, and
 # fetch_source.sh, which downloads the public sources on the login node.
@@ -21,7 +23,17 @@
 protea/__init__.py
 protea/core/__init__.py
 protea/core/calibration/__init__.py
+protea/core/calibration/calibration_stratum.py
+protea/core/calibration/isotonic.py
+protea/core/calibration/maximum.py
+protea/core/calibration/merging.py
 protea/core/calibration/nested.py
+protea/core/calibration/regime.py
+protea/core/calibration/venn_abers.py
+protea/core/calibration_files/__init__.py
+protea/core/calibration_files/fits.py
+protea/core/calibration_files/inputs.py
+protea/core/calibration_files/stage.py
 protea/core/code_revision.py
 protea/core/cut_photo/__init__.py
 protea/core/cut_photo/build.py
@@ -32,12 +44,17 @@ protea/core/cut_photo/members.py
 protea/core/cut_photo/photo_io.py
 protea/core/cut_photo/rows.py
 protea/core/cut_photo/sequences.py
+protea/core/domain/__init__.py
+protea/core/domain/aspect.py
+protea/core/domain/category.py
+protea/core/domain/cell.py
 protea/core/embedding_bank/__init__.py
 protea/core/embedding_bank/build.py
 protea/core/embedding_bank/vector_storage.py
 protea/core/embedding_identity.py
 protea/core/evidence_codes.py
 protea/core/file_stage.py
+protea/core/fit_files.py
 protea/core/heads/__init__.py
 protea/core/heads/definitions.py
 protea/core/heads/files.py
@@ -90,6 +107,11 @@ protea/core/segment_families/algorithms.py
 protea/core/segment_families/build.py
 protea/core/segment_families/searches.py
 protea/core/source_guards.py
+protea/core/strata.py
+protea/core/stratum_mixture/__init__.py
+protea/core/stratum_mixture/apply.py
+protea/core/stratum_mixture/fit.py
+protea/core/stratum_mixture/table.py
 protea/core/swissprot_table.py
 deploy/cluster/cut_photo_measure.sh
 deploy/cluster/cut_photo_build.sh
@@ -104,6 +126,7 @@ deploy/cluster/segment_families.sh
 deploy/cluster/own_encoder_bank.sh
 deploy/cluster/supervised_head.sh
 deploy/cluster/reranker_over_sources_fit.sh
+deploy/cluster/calibration_fit.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh
