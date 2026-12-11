@@ -6,6 +6,9 @@ What is held here, on the processor and on a tiny synthetic training set
 - the definitions: the grids, the constants ``head.json`` records (an experimental head's
   pinned to the bytes every such head has recorded, a head by evidence group's naming its
   own label and vocabulary rules), the roots;
+- the method codes: a training population and an embedding base that are not the canonical
+  ones named in a head's code, the base before the cut, and a label rule or a configuration
+  without a name refused;
 - the vocabulary: every live term of the cut's ontology but the roots, whether or not a
   member holds it, read from the ontology alone;
 - the files: a training set and a head's weights read back as written, and every table
@@ -38,6 +41,7 @@ import hashlib
 import json
 import math
 import shutil
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -51,6 +55,7 @@ from protea.core import term_frequency
 from protea.core._end_ontology import EndOntology
 from protea.core.calibration.folds import assign_folds
 from protea.core.calibration.nested import FoldLayout
+from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.count_map.reading import FLOOR_CUT
 from protea.core.heads import definitions as d
 from protea.core.heads import fit as fitting
@@ -97,6 +102,7 @@ from protea.core.operations._supervised_head_records import (
     refuse_other_member_folds,
 )
 from protea.core.operations.load_head_weights import refuse_another_head, weights_description
+from protea.infrastructure.orm.models.method.method import method_short_name
 from tests.helpers import supervised_heads as world
 
 # The definitions --------------------------------------------------------------------------
@@ -1144,12 +1150,93 @@ def test_a_heads_code_names_a_population_and_a_label_rule_that_are_not_the_canon
     assert d.population_name(120, 120, rule, canonical_possible=False) == f"sample-20000-{digest}"
     plain = d.population_name(120, 120, {"any_of": ["truth"]}, canonical_possible=False)
     assert plain.startswith("members-")
-    canonical = d.method_code("per_term_logistic", d.CANONICAL_POPULATION, d.LABEL_RULE)
+    base = d.CANONICAL_EMBEDDING_BASE
+    canonical = d.method_code(
+        "per_term_logistic", d.CANONICAL_POPULATION, d.LABEL_RULE, embedding_config_id=base
+    )
     assert canonical == d.METHOD_CODE["per_term_logistic"]
-    sampled = d.method_code("multilayer_perceptron", one, d.LABEL_RULE)
+    sampled = d.method_code("multilayer_perceptron", one, d.LABEL_RULE, embedding_config_id=base)
     assert sampled == f"multilayer-perceptron-sample-20000-{digest}"
     with pytest.raises(ValueError, match="has no method code"):
-        d.method_code("per_term_logistic", d.CANONICAL_POPULATION, "a-rule-of-no-code")
+        d.method_code(
+            "per_term_logistic",
+            d.CANONICAL_POPULATION,
+            "a-rule-of-no-code",
+            embedding_config_id=base,
+        )
+
+
+#: Ankh base cut at 1,022 tokens, the one base besides the canonical one that has a name.
+TRUNCATED_BASE = "e7ba37da-c18d-5261-b5b4-49a3093d9d4d"
+#: The cuts of the ladder's fitting windows and the window that confirms them.
+CUTS = (160, 177, 194, 211)
+
+
+def _short_names(embedding_config_id: str) -> list[str]:
+    """The short names (``Method.from_spec``) of both heads on every experimental member at
+    each cut, fitted on ``embedding_config_id``."""
+    return [
+        method_short_name(
+            MethodSpec(
+                family=Family.EMBEDDING_RERANKER,
+                code=d.method_code(
+                    kind,
+                    d.CANONICAL_POPULATION,
+                    d.LABEL_RULE,
+                    embedding_config_id=embedding_config_id,
+                ),
+                instance=InstanceCut(cut, uuid.UUID(int=cut)),
+                recipe={},
+                pins=(Pin(d.HEAD_PIN_ROLE, "a" * 64),),
+                runtime="native",
+                explains=False,
+            )
+        )
+        for cut in CUTS
+        for kind in d.HEAD_KINDS
+    ]
+
+
+def test_a_heads_code_names_an_embedding_base_that_is_not_the_canonical_one() -> None:
+    # One accepted base adds nothing, the canonical one; every other names itself, and no
+    # two bases share a name.
+    named = d.EMBEDDING_BASE_CODE
+    assert [base for base, part in named.items() if not part] == [d.CANONICAL_EMBEDDING_BASE]
+    parts = [part for part in named.values() if part]
+    assert len(parts) == len(set(parts))
+    assert named[TRUNCATED_BASE] == "ankh-base-1022-tokens"
+    # The heads on every experimental member fitted on the canonical base keep their plain
+    # names; on Ankh base cut at 1,022 tokens their code names that base, before the cut,
+    # where a method's short name ends (ADR-D58).
+    assert _short_names(d.CANONICAL_EMBEDDING_BASE) == [
+        f"{d.METHOD_CODE[kind]}-{cut}" for cut in CUTS for kind in d.HEAD_KINDS
+    ]
+    assert _short_names(TRUNCATED_BASE) == [
+        "per-term-logistic-ankh-base-1022-tokens-160",
+        "multilayer-perceptron-ankh-base-1022-tokens-160",
+        "per-term-logistic-ankh-base-1022-tokens-177",
+        "multilayer-perceptron-ankh-base-1022-tokens-177",
+        "per-term-logistic-ankh-base-1022-tokens-194",
+        "multilayer-perceptron-ankh-base-1022-tokens-194",
+        "per-term-logistic-ankh-base-1022-tokens-211",
+        "multilayer-perceptron-ankh-base-1022-tokens-211",
+    ]
+    # The base comes last in the code: after a population that is not the canonical one.
+    sampled = d.method_code(
+        "multilayer_perceptron",
+        "sample-20000-1234abcd",
+        d.LABEL_RULE,
+        embedding_config_id=TRUNCATED_BASE,
+    )
+    assert sampled == "multilayer-perceptron-sample-20000-1234abcd-ankh-base-1022-tokens"
+    # A configuration with no accepted name has no code: it is refused, never named ad hoc.
+    with pytest.raises(ValueError, match="has no accepted base name"):
+        d.method_code(
+            "per_term_logistic",
+            d.CANONICAL_POPULATION,
+            d.LABEL_RULE,
+            embedding_config_id=str(uuid.uuid4()),
+        )
 
 
 def test_the_sparse_positives_read_as_the_dense_matrix_they_replace() -> None:

@@ -36,10 +36,13 @@ reaches it, with no top-N cap, written on the window's pivot. The method's code 
 head's kind (``per-term-logistic`` or ``multilayer-perceptron``), then the evidence group
 of the block applied, then the head's training population where it is not its label
 rule's canonical one (every experimental member, or every annotated member for a head by
-evidence group), named by the rule that declared its set
+evidence group), named by the rule that declared its set, then the embedding base the
+head was fitted on where it is not the canonical one (Ankh base at full length), by the
+name its configuration is declared with
 (:func:`protea.core.heads.definitions.method_code`); its short name adds the cut
 (``multilayer-perceptron-211``, ``multilayer-perceptron-signature-electronic-211``,
-``multilayer-perceptron-sample-20000-<8 hex>-211``). Its instance is the cut and no
+``multilayer-perceptron-sample-20000-<8 hex>-211``,
+``per-term-logistic-ankh-base-1022-tokens-211``). Its instance is the cut and no
 training window, and it pins the head's weights (``supervised-head``) and the bank its
 vectors come from (``embedding-bank``); its recipe adds the block's ``evidence_group`` and
 a population other than the canonical one (``training_population``). The set's evidence
@@ -51,8 +54,9 @@ targets again, and the result names the set it did not reuse (``sets_not_reused`
 It refuses, before a row is written, besides the checks above: a head whose members' set
 no longer exists; a head whose set names no declaring job, unless it is an experimental
 head whose members are every experimental member of the photo; a label rule without a
-method code; and a method name another head's apply already holds (one head per kind,
-training population, label rule and evidence group is applied at a cut).
+method code; a head fitted on a configuration that has no accepted base name; and a method
+name another head's apply already holds (one head per kind, training population, label
+rule, evidence group and embedding base is applied at a cut).
 
 Applies a supervised head (rung 10) to the targets a window declares, the window opening
 at the cut the head was fitted at, by the cross-fitting rule: a training member by the
@@ -259,11 +263,12 @@ def method_spec(
 ) -> MethodSpec:
     """The method a head's apply is: its code at the cut, pinning the head and its bank.
 
-    The code names the evidence group of the block applied, and the head's training
-    population and label rule where they are not the rule's canonical ones
+    The code names the evidence group of the block applied, the head's training population
+    and label rule where they are not the rule's canonical ones, and the embedding base its
+    training set names where that is not the canonical one
     (:func:`protea.core.heads.definitions.method_code`), so a head fitted on a sample and one
-    fitted on every experimental member are two methods at one cut, and each block of a head
-    by evidence is a method of its own.
+    fitted on every experimental member are two methods at one cut, as are two heads fitted
+    on two bases, and each block of a head by evidence is a method of its own.
     """
     meta = row.meta or {}
     kind = str(meta["head"])
@@ -272,7 +277,13 @@ def method_spec(
     population = training_population(session, row)
     label_rule = str(meta["training_set"]["label_rule"])
     try:
-        code = definitions.method_code(kind, population["name"], label_rule, group)
+        code = definitions.method_code(
+            kind,
+            population["name"],
+            label_rule,
+            group,
+            embedding_config_id=str(embedding["embedding_config_id"]),
+        )
     except ValueError as refused:
         raise SupervisedHeadRefused(f"the head {row.name}: {refused}") from refused
     recipe: dict[str, Any] = {
@@ -334,7 +345,8 @@ def head_method(session: Session, spec: MethodSpec) -> Method:
     if clash is not None and clash.id != spec.method_id:
         raise SupervisedHeadRefused(
             f"the method name {clash.short_name} is already another head's ({clash.id}): one "
-            "head per kind, training population, label rule and evidence group is applied at a cut"
+            "head per kind, training population, label rule, evidence group and embedding base "
+            "is applied at a cut"
         )
     return ensure_method(session, spec)
 

@@ -183,7 +183,9 @@ Steps
    declare its targets first (``export_evaluation_targets``, or a toy window's sample):
    the apply scores those and never reads the window's truth, so a window that declares
    none is refused. The method's short name is the head's code at the cut
-   (``multilayer-perceptron-211`` for the canonical population).
+   (``multilayer-perceptron-211`` for the canonical population on the canonical base, Ankh
+   base at full length; ``multilayer-perceptron-ankh-base-1022-tokens-211`` on Ankh base
+   cut at 1,022 tokens).
 
 The heads by evidence group, end to end
 ---------------------------------------
@@ -368,8 +370,13 @@ What a refusal means
        ``cut_photo_id`` (an experimental head whose member count equals the photo's
        experimental members is then the canonical population, and is not refused).
        Nothing was written.
+   * - ``apply_supervised_head``: ``has no accepted base name``
+     - The head was fitted on a configuration the heads' declaration of embedding bases
+       does not name (``EMBEDDING_BASE_CODE`` in ``protea.core.heads.definitions``), so it
+       has no method code. Name the base there, in a pull request, before the apply.
+       Nothing was written.
    * - ``apply_supervised_head``: ``is already another head's``
-     - Another head of the same kind, training population, label rule and group was
+     - Another head of the same kind, training population, label rule, group and base was
        applied at this cut under the same method name. Nothing was written.
    * - ``export_bundle_inputs`` or the image: ``grouped by evidence``
      - A head by evidence group has no bundle: its blocks are applied natively only.
