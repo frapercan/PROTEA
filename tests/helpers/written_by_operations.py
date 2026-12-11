@@ -32,8 +32,13 @@ object whose meta the same statement assigns.
 not a function of the package; a name bound or changed in place any other way; the meta of
 any other object; a parameter of a method or of a nested function; a parameter no call
 gives; a reference to a followed function that is not a call of it; a call that spreads its
-arguments: each raises :class:`UnreadWrite`, naming the file and the line. A writer this
-reading does not follow fails its test rather than passing unread.
+arguments: each raises :class:`UnreadWrite`, naming the file and the line.
+
+**What it does not see.** A followed dictionary handed to another function that fills it
+(``_fill(meta, counts)``), a second name bound to it (``alias = meta``), ``setattr(pset,
+"meta", ...)`` and ``dataclasses.replace(context, meta=...)`` are neither read nor refused. No
+writer of the package uses them today; a writer that starts to is not covered until this
+reading follows or refuses that form.
 
 **Values.** :meth:`Reading.origins` follows a value through the same names and parameters
 to the expressions it comes from, and :meth:`Reading.strings_of` reads the strings it holds:
