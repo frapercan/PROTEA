@@ -78,10 +78,14 @@ WINDOW_VARYING_SUBFIELDS: Mapping[str, tuple[str, ...]] = {
 #: world model of each window's opening cut, and ``term-codes`` the GO term codes of that
 #: cut a method reads (one row per cut and source). ``bundle``
 #: (``build_method_bundle.BUNDLE_ROLE``) is an image-run method's packaged inputs:
-#: each window's bundle is built at that window's instance from inputs dated by
-#: its t0, and its root covers ``inputs.json``, which records the instance, so no
-#: two windows share one. The fit a bundle applies is pinned beside it under its
-#: own role, which is compared.
+#: a bundle is built at its window's instance from inputs dated by its t0, and its
+#: root covers ``inputs.json``, which records the instance, so windows that open
+#: at different cuts pin different bundles. A fit the bundle applies stays
+#: compared only where its role is not dated by the cut (the ranker, a regime
+#: calibration); a head's is pinned under ``HEAD_PIN_ROLE``. Listing the role is
+#: not enough for an image-run arm to pool: its ingested sets also carry
+#: ``producer`` (which names the bundle and the method) and ``predictions_sha256``
+#: in their identity meta, and some codes state settings only in their bundle.
 WINDOW_VARYING_PIN_ROLES: tuple[str, ...] = (
     "photo",
     "donor-set",
