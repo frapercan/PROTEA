@@ -48,6 +48,7 @@ from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS
+from protea.core.reranker_sources.trainer import GRID, fit_steps
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from tests.helpers.calibration_world import (
     TARGETS,
@@ -102,10 +103,12 @@ def _quiet(*_args: Any, **_kwargs: Any) -> None:
     return None
 
 
-def _run(pg: Session, operation: Any, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
+def _run(  # noqa: F811
+    pg: Session, operation: Any, payload: dict[str, Any], emit: Any = _quiet
+) -> dict[str, Any]:
     """One operation run from its payload with its job, as a worker runs it, committed."""
     job = str(make_job(pg, operation.name))
-    result = operation.execute(pg, {**payload, "_job_id": job}, emit=_quiet).result
+    result = operation.execute(pg, {**payload, "_job_id": job}, emit=emit).result
     pg.commit()
     return result
 
@@ -185,6 +188,13 @@ def trees(pg: Session, world: CalibrationWorld) -> dict[str, Any]:  # noqa: F811
         export_trees.ExportRerankerDatasetFromSourcesOperation(),
         {"name": "toy-trees-over-sources", "sub_sources": sub_sources, **common},
     )
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def record(
+        event: str, _message: str | None = None, fields: Any = None, _level: str = "info"
+    ) -> None:
+        events.append((event, dict(fields or {})))
+
     fitted = _run(
         pg,
         fit_trees.FitRerankerOverSourcesOperation(),
@@ -193,11 +203,13 @@ def trees(pg: Session, world: CalibrationWorld) -> dict[str, Any]:  # noqa: F811
             "dataset": exported["prefix"],
             "objective": "binary",
         },
+        emit=record,
     )
     return {
         "calibrated": {label: applied["sets"][label]["prediction_set_id"] for label in SOURCES},
         "exported": exported,
         "fitted": fitted,
+        "fit_events": events,
     }
 
 
@@ -222,6 +234,19 @@ def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_trut
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     exported, fitted = trees["exported"], trees["fitted"]
+    # Each grid point's curves and each outer fold's model end with an event carrying the
+    # job's progress, which the worker writes on the job; the fit is the next to last step
+    # and the done event, after the registration, the last.
+    progress = [(event, f) for event, f in trees["fit_events"] if "_progress_current" in f]
+    steps = fit_trees.job_steps(5)
+    assert steps == fit_steps(GRID, 5) + 1
+    assert [event for event, _ in progress] == (
+        ["fit_reranker_over_sources.curve"] * len(GRID)
+        + ["fit_reranker_over_sources.fold"] * 5
+        + ["fit_reranker_over_sources.fitted", "fit_reranker_over_sources.done"]
+    )
+    assert [f["_progress_current"] for _, f in progress] == list(range(1, steps + 1))
+    assert all(f["_progress_total"] == steps for _, f in progress)
     assert exported["prefix"].split("/")[0] == "reranker-over-sources"
     assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
     registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))
