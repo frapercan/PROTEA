@@ -372,8 +372,9 @@ def test_the_guarantee_completes_a_mixtures_set_at_the_thresholds_its_fit_declar
     row = _delivered_at_the_arms_thresholds(
         pg, world, delivered, completed, mixture["weights_id"], MIXTURE
     )
-    # The delivered set writes no explanations; the mixture's stay with the set it completed.
-    assert mixed["explanations"] > 0 and _explanations(pg, completed) == mixed["explanations"]
+    # Neither set writes explanation rows: the mixture's are recomputed on request from the
+    # set it completed, which the delivered set names among its inputs.
+    assert _explanations(pg, completed) == 0
     assert _explanations(pg, delivered["prediction_set_id"]) == 0
     # The cost comparison moves the method and the inputs only, the mixture's table digest
     # being execution.

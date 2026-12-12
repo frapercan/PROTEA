@@ -11,10 +11,13 @@ key. The mixture of the two:
   ``stratum-mixture-<digest>``, explains its rows and pins the table and both members'
   calibrations; the table's parquet rendering is kept under its sha256;
 - fitted again is the same weights row, the same table;
-- applied to the selection window, writes one set whose every row is explained by its
-  stratum, the level and weights that mixed it and its top member, with the evidence
-  parquet recorded in the set's meta, and refuses a set not applied from a member's
-  calibration;
+- applied to the selection window, writes one compact set and no explanation row, the
+  evidence parquet recorded in the set's meta, and refuses a set not applied from a
+  member's calibration; every row's explanation (its stratum, the level and weights that
+  mixed it and its top member) is recomputed on request
+  (:mod:`protea.core.explainers.stratum_mixture`) equal to the payload the writer used to
+  store per row, and is not available, with the stored scores, under other mixture code or
+  without a readable input; a set written with explanation rows serves them as stored;
 - as the one-member-per-stratum selector, is fitted as a diagnostic and refused on any
   window but its own fitting windows;
 - beside a mixture that also takes rung 11a's consensus over the two readings, is a
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import uuid
 from pathlib import Path
 from typing import Any
@@ -40,11 +44,13 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core.explainers import stratum_mixture as explainer
 from protea.core.method_seal import method_identity
 from protea.core.operating_point.declared_for import applied_weights
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import _operating_point_reads as reads
+from protea.core.operations import apply_stratum_mixture as mixture_apply
 from protea.core.operations import run_homology_transfer as homology
 from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
@@ -58,6 +64,7 @@ from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOp
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation, table_key
 from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
+from protea.core.operations.run_count_map import term_ids
 from protea.core.stratum_mixture import MixtureTable
 from protea.core.stratum_mixture.table import read_parquet_header
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -205,10 +212,68 @@ def _apply(pg: Session, window: Any, weights: str, inputs: dict[str, str]) -> di
     return result
 
 
+def _written_by_the_apply(monkeypatch: pytest.MonkeyPatch) -> list[mixture_apply.MixedWindow]:
+    """Every window the apply mixes, kept as it reaches ``write_mixed``."""
+    kept: list[mixture_apply.MixedWindow] = []
+    write = mixture_apply.write_mixed
+
+    def keep(session: Session, mixed: mixture_apply.MixedWindow, job_id: Any) -> Any:
+        kept.append(mixed)
+        return write(session, mixed, job_id)
+
+    monkeypatch.setattr(mixture_apply, "write_mixed", keep)
+    return kept
+
+
+def _payloads_written(mixed: mixture_apply.MixedWindow) -> dict[tuple[str, str], Any]:
+    """(accession, go_id) to the payload the apply stored per row before, as jsonb hands it back."""
+    pairs = zip(
+        mixed.restored["protein_accession"].to_pylist(),
+        mixed.restored["go_id"].to_pylist(),
+        strict=True,
+    )
+    return {
+        (str(p), str(t)): json.loads(json.dumps(payload))
+        for (p, t), payload in zip(pairs, mixed.explained.payloads, strict=True)
+    }
+
+
+def _explanation_rows(pg: Session, set_id: Any) -> int:  # noqa: F811
+    found = pg.execute(
+        text("SELECT count(*) FROM prediction_explanation WHERE prediction_set_id = :s"),
+        {"s": set_id},
+    )
+    return int(found.scalar_one())
+
+
+def _every_row_explained_as_written(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    set_id: Any,
+    expected: dict[tuple[str, str], Any],
+    status: str = explainer.COMPUTED,
+) -> None:
+    """Every target's rows explained on request, row by row the payload the writer stored."""
+    explainer._CACHE.clear()
+    seen: dict[tuple[str, str], Any] = {}
+    for accession in sorted({p for p, _ in expected}):
+        found = explainer.explain_target(pg, set_id, accession, store=world.store)
+        assert found.status == status, found.status
+        scores = [r.score for r in found.rows]
+        assert scores == sorted(scores, reverse=True)
+        for row in found.rows:
+            seen[(accession, row.go_id)] = row.explanation
+    assert seen == expected
+    accession, go_id = next(iter(expected))
+    one = explainer.explain_target(pg, set_id, accession, go_id, store=world.store)
+    assert [(r.go_id, r.explanation) for r in one.rows] == [(go_id, expected[accession, go_id])]
+
+
 @pytest.mark.integration
 def test_the_mixture_is_fitted_applied_and_every_row_explained(
     pg: Session,  # noqa: F811
     world: CalibrationWorld,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     raw = _raw(pg, world)
     readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
@@ -248,9 +313,9 @@ def test_the_mixture_is_fitted_applied_and_every_row_explained(
         label: _calibrated(pg, selection, readings[label], label, raw[label][str(selection.id)])
         for label in MEMBERS
     }
+    written = _written_by_the_apply(monkeypatch)
     applied = _apply(pg, selection, fitted["weights_id"], inputs)
     assert applied["rows"] > 0
-    assert applied["explanations"] == applied["rows"]
     assert sum(applied["rows_by_level"].values()) == applied["rows"]
     pset = pg.get(PredictionSet, applied["prediction_set_id"])
     assert pset is not None and pset.method_id == method.id
@@ -259,21 +324,22 @@ def test_the_mixture_is_fitted_applied_and_every_row_explained(
     # The seal classifies every key the apply writes, so a comparison can read the mixture.
     method_identity({c.name: getattr(pset, c.key) for c in PredictionSet.__table__.columns})
     evidence = pset.meta["evidence_artifact"]
+    assert applied["evidence_artifact"] == evidence
     blob = Path(str(evidence["uri"]).removeprefix("file://")).read_bytes()
     assert hashlib.sha256(blob).hexdigest() == evidence["sha256"]
-    assert pq.read_table(io.BytesIO(blob)).num_rows == applied["rows"]
-    payloads = [
-        row[0]
-        for row in pg.execute(
-            text("SELECT payload FROM prediction_explanation WHERE prediction_set_id = :s"),
-            {"s": pset.id},
-        )
-    ]
-    assert len(payloads) == applied["rows"]
-    for payload in payloads:
+    facts = pq.read_table(io.BytesIO(blob))
+    assert facts.num_rows == applied["rows"]
+    assert (
+        facts.schema.metadata[explainer.MIXTURE_CODE_KEY] == explainer.MIXTURE_CODE_SHA256.encode()
+    )
+    assert _explanation_rows(pg, pset.id) == 0
+    expected = _payloads_written(written[0])
+    assert len(expected) == applied["rows"]
+    for payload in expected.values():
         assert set(payload) == {"stratum", "level", "weights", "top_member"}
         assert set(payload["weights"]) == set(MEMBERS)
         assert payload["top_member"] in (*MEMBERS, None)
+    _every_row_explained_as_written(pg, world, pset.id, expected)
     assert fitted["weights_id"] in applied_weights(pg, method.id)
 
     again_applied = _apply(pg, selection, fitted["weights_id"], inputs)
@@ -532,3 +598,82 @@ def test_a_members_pick_is_confirmed_on_the_selection_window_by_its_mixtures_set
         refuse_unless_its_pick(pg, confirmation, None, arms, windows)
     # The comparison's own job is not an earlier read of itself.
     refuse_unless_its_pick(pg, confirmation, str(queued.id), arms, windows)
+
+
+@pytest.mark.integration
+def test_a_mixtures_explanation_is_not_available_without_its_inputs_or_its_code(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _raw(pg, world)
+    readings = {label: _reading(pg, world, raw[label], label) for label in MEMBERS}
+    fitted = _mixture(pg, world, readings)
+    selection = world.selection
+    inputs = {
+        label: _calibrated(pg, selection, readings[label], label, raw[label][str(selection.id)])
+        for label in MEMBERS
+    }
+    written = _written_by_the_apply(monkeypatch)
+    applied = _apply(pg, selection, fitted["weights_id"], inputs)
+    set_id = applied["prediction_set_id"]
+    expected = _payloads_written(written[0])
+    accession = next(iter(expected))[0]
+    stored = {t: s for (p, t), s in _stored_scores(pg, set_id).items() if p == accession}
+
+    def answer(reason: str) -> None:
+        explainer._CACHE.clear()
+        found = explainer.explain_target(pg, set_id, accession, store=world.store)
+        assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: {reason}"), found.status
+        assert {r.go_id: r.score for r in found.rows} == stored
+        assert all(r.explanation is None for r in found.rows)
+
+    outside = explainer.explain_target(pg, set_id, "P00000", store=world.store)
+    assert outside.status == f"{explainer.NOT_AVAILABLE}: P00000 is not a target the set read"
+    assert outside.rows == ()
+
+    with monkeypatch.context() as other:
+        other.setattr(explainer, "MIXTURE_CODE_SHA256", "0" * 64)
+        answer("the set was explained by mixture code")
+
+    path = Path(str(applied["evidence_artifact"]["uri"]).removeprefix("file://"))
+    kept = path.read_bytes()
+    path.write_bytes(kept[:-1] + bytes([kept[-1] ^ 1]))
+    answer("a stored input could not be read")
+    path.unlink()
+    answer("a stored input could not be read")
+    path.write_bytes(kept)
+    _every_row_explained_as_written(pg, world, set_id, expected)
+
+    pset = pg.get(PredictionSet, set_id)
+    assert pset is not None
+    ids = term_ids(pg, selection.pivot_snapshot_id)
+    rows = ((p, ids[t], payload) for (p, t), payload in expected.items())
+    assert method_write.copy_explanations(pg, pset, rows) == len(expected)
+    pg.commit()
+    path.unlink()
+    _every_row_explained_as_written(pg, world, set_id, expected, explainer.STORED)
+
+
+def _stored_scores(pg: Session, set_id: Any) -> dict[tuple[str, str], float]:  # noqa: F811
+    found = pg.execute(
+        text(
+            "SELECT s.protein_accession, t.go_id, u.score FROM prediction_score s "
+            "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+            "JOIN go_term t ON t.id = u.go_term_id WHERE s.prediction_set_id = CAST(:s AS uuid)"
+        ),
+        {"s": str(set_id)},
+    )
+    return {(str(p), str(t)): float(s) for p, t, s in found}
+
+
+def test_the_explainers_cache_holds_its_byte_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(explainer, "CACHED_BYTES", 100)
+    monkeypatch.setattr(explainer, "_CACHE", type(explainer._CACHE)())
+    for i in range(10):
+        assert explainer._cached(f"{i:064x}", lambda i=i: (i, 40)) == i
+        assert sum(size for _, size in explainer._CACHE.values()) <= 100
+    assert list(explainer._CACHE) == [f"{i:064x}" for i in (8, 9)]
+    assert explainer._cached(f"{9:064x}", lambda: ("reloaded", 40)) == 9
+    assert explainer._cached("f" * 64, lambda: ("alone", 500)) == "alone"
+    assert list(explainer._CACHE) == ["f" * 64]
