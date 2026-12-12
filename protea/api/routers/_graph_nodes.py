@@ -322,6 +322,12 @@ def _bank_node(
     )
 
 
+def _about(candidates: int | None) -> str:
+    """The candidate total as the sentence states it: the catalog's estimate,
+    never presented as an exact count, or unknown before the table is analysed."""
+    return "An unknown number of" if candidates is None else f"About {candidates:,}"
+
+
 def _donor_required(record: dict[str, list[dict[str, Any]]]) -> bool:
     """Whether the candidate table can hold a term that arrived without a donor.
 
@@ -363,7 +369,8 @@ def _retriever_node(
     sets = record["prediction_sets"]
     levels = {_retriever_level(p) for p in sets}
     setting_of = _level_by_set(sets, _retriever_level)
-    candidates = sum(int(c["candidates"]) for c in record["candidates"])
+    counts = [int(c["candidates"]) for c in record["candidates"]]
+    candidates = sum(counts) if counts and min(counts) >= 0 else None
     depths = sorted({p["depth"] for p in sets if p["depth"]})
     edge = Edge(
         produced=bool(sets),
@@ -386,7 +393,8 @@ def _retriever_node(
         )
         setting = "setting" if len(levels) == 1 else "settings"
         reason = (
-            f"{donor}{candidates} candidates sit under {len(levels)} retrieval {setting} at "
+            f"{donor}{_about(candidates)} candidates sit under {len(levels)} retrieval "
+            f"{setting} at "
             f"depth {', '.join(depths) or 'unrecorded'}. No registry of retrievers exists, so "
             "there was never a level to choose against: the setting is the one it has always "
             "been."
