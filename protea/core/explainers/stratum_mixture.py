@@ -39,7 +39,8 @@ deploys that leave the mixture's code untouched; the mix itself
 ``explained_by`` also names the revisions the set recorded (``written_under``). A stored
 input that cannot be read (deleted after a backup, or replaced) answers ``not available``
 the same way; the store is asked on every request whether it still holds each input, so
-a deleted file is not served from the cache (:func:`_load`).
+a deleted file is not served from the cache
+(:func:`~protea.core.explainers.shared.load_checked`).
 
 A set written before this (one ``prediction_explanation`` per row) keeps its stored
 explanations, served as ``stored``.
@@ -51,10 +52,7 @@ import hashlib
 import importlib.util
 import io
 import json
-import threading
 import uuid
-from collections import OrderedDict
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -65,13 +63,17 @@ import pyarrow.parquet as pq
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from protea.core._artifact_identity import fetch_and_verify
-from protea.core.explainers.count_map import (
+from protea.core.explainers.shared import (
     COMPUTED,
     NOT_AVAILABLE,
     STORED,
+    STORED_SCORES,
     ExplainedRow,
     ExplainedTarget,
+    highest_first,
+    load_checked,
+    not_a_target,
+    not_available,
 )
 from protea.core.method_write import artifact_store, revisions_of
 from protea.core.stratum_mixture.apply import mixed_scores, row_explanation
@@ -94,10 +96,6 @@ MIXTURE_CODE_MODULES = (
     "protea.core.stratum_mixture.table",
     "protea.core.operations.apply_stratum_mixture",
 )
-#: The bytes of parsed tables and evidence files a process keeps, newest first, by their
-#: sha256. A full set's evidence is 27-28 MB and a table about 90 KB, so this holds the
-#: few sets a page explains at once; one file larger than the cap is kept alone.
-CACHED_BYTES = 256 << 20
 
 
 def mixture_code_sha256() -> str:
@@ -124,30 +122,6 @@ class _Differs(ValueError):
     """The recomputation does not give back what the writer recorded."""
 
 
-_CACHE: OrderedDict[str, tuple[Any, int]] = OrderedDict()
-_CACHE_LOCK = threading.Lock()
-
-
-def _cached(sha256: str, load: Callable[[], tuple[Any, int]]) -> Any:
-    """``load()``'s value kept by the sha256 of the bytes it parsed, within :data:`CACHED_BYTES`.
-
-    ``load`` returns the value and about how many bytes it holds. Every read and change
-    of the cache holds :data:`_CACHE_LOCK`; the load runs outside it, and two threads
-    that load the same file at once keep one copy.
-    """
-    with _CACHE_LOCK:
-        if sha256 in _CACHE:
-            _CACHE.move_to_end(sha256)
-            return _CACHE[sha256][0]
-    value, size = load()
-    with _CACHE_LOCK:
-        _CACHE[sha256] = (value, size)
-        _CACHE.move_to_end(sha256)
-        while len(_CACHE) > 1 and sum(held for _, held in _CACHE.values()) > CACHED_BYTES:
-            _CACHE.popitem(last=False)
-    return value
-
-
 def _parsed_table(blob: bytes) -> tuple[MixtureTable, int]:
     return MixtureTable.from_document(json.loads(blob)["table"]), len(blob)
 
@@ -155,22 +129,6 @@ def _parsed_table(blob: bytes) -> tuple[MixtureTable, int]:
 def _parsed_evidence(blob: bytes) -> tuple[pa.Table, int]:
     found = pq.read_table(io.BytesIO(blob))
     return found, int(found.nbytes)
-
-
-def _load(
-    store: Any, uri: str, sha256: str, label: str, parse: Callable[[bytes], tuple[Any, int]]
-) -> Any:
-    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256.
-
-    The store is asked on every request whether it still holds ``uri`` (one existence
-    check, no read), so a file deleted after it was cached answers as a missing one and
-    is never served from the cache. A file replaced in place is refused when it is next
-    read from the store, its bytes no longer hashing to ``sha256``; until the cache drops
-    it, the cache serves the bytes that were checked against that sha256.
-    """
-    if not store.exists(uri):
-        raise FileNotFoundError(f"the {label} file {uri} is no longer in the artifact store")
-    return _cached(sha256, lambda: parse(fetch_and_verify(store, uri, sha256, label)))
 
 
 def _pinned_table(session: Session, pset: PredictionSet) -> ModelWeights:
@@ -190,12 +148,6 @@ def _pinned_table(session: Session, pset: PredictionSet) -> ModelWeights:
     raise NotAMixtureSet(f"the mixture pinned by set {pset.id} is not registered as pinned")
 
 
-_STORED_SCORES = text(
-    "SELECT t.go_id, t.aspect, u.score FROM prediction_score s "
-    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
-    "JOIN go_term t ON t.id = u.go_term_id "
-    "WHERE s.prediction_set_id = :s AND s.protein_accession = :a"
-)
 _STORED_EXPLANATIONS = text(
     "SELECT t.go_id, t.aspect, u.score, e.payload FROM prediction_score s "
     "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
@@ -209,30 +161,22 @@ _HOLDS_STORED_EXPLANATIONS = text(
 )
 
 
-def _ordered(rows: list[ExplainedRow]) -> list[ExplainedRow]:
-    return sorted(rows, key=lambda r: (-r.score, r.go_id))
-
-
-def _not_a_target(accession: str) -> str:
-    return f"{NOT_AVAILABLE}: {accession} is not a target the set read"
-
-
 def _legacy(
     session: Session, pset: PredictionSet, accession: str
 ) -> tuple[str, list[ExplainedRow]]:
     """A set written with one explanation per row: the target's rows with the ones it stored."""
-    found = _ordered(
+    found = highest_first(
         [
             ExplainedRow(str(g), str(a), float(s), w)
             for g, a, s, w in session.execute(_STORED_EXPLANATIONS, {"s": pset.id, "a": accession})
         ]
     )
     if not found:
-        return _not_a_target(accession), []
+        return not_a_target(accession), []
     missing = sum(1 for r in found if r.explanation is None)
     if missing:
         reason = f"{missing} of the target's {len(found)} rows hold no stored explanation"
-        return f"{NOT_AVAILABLE}: {reason}", [
+        return not_available(reason), [
             ExplainedRow(r.go_id, r.aspect, r.score, None) for r in found
         ]
     return STORED, found
@@ -295,26 +239,26 @@ def _explained(
     session: Session, pset: PredictionSet, weights: ModelWeights, accession: str, store: Any
 ) -> tuple[str, list[ExplainedRow]]:
     """A compact set's target: its rows recomputed with their explanations, or why they are not."""
-    stored = _ordered(
+    stored = highest_first(
         [
             ExplainedRow(str(g), str(a), float(s), None)
-            for g, a, s in session.execute(_STORED_SCORES, {"s": pset.id, "a": accession})
+            for g, a, s in session.execute(STORED_SCORES, {"s": pset.id, "a": accession})
         ]
     )
     meta = pset.meta or {}
     evidence = meta.get("evidence_artifact")
     if not evidence:
-        return f"{NOT_AVAILABLE}: the set records no evidence artifact", stored
+        return not_available("the set records no evidence artifact"), stored
     try:
-        table = _load(store, weights.uri, weights.sha256, "mixture weights", _parsed_table)
-        facts = _load(
+        table = load_checked(store, weights.uri, weights.sha256, "mixture weights", _parsed_table)
+        facts = load_checked(
             store, evidence["uri"], evidence["sha256"], "mixture evidence", _parsed_evidence
         )
     except Exception as exc:  # any store's missing object, a digest mismatch, a bad file
         reason = f"a stored input could not be read ({type(exc).__name__}: {exc})"
-        return f"{NOT_AVAILABLE}: {reason}", stored
+        return not_available(reason), stored
     if table.sha256 != meta.get("table_sha256"):
-        return f"{NOT_AVAILABLE}: the pinned table is not the one the set records", stored
+        return not_available("the pinned table is not the one the set records"), stored
     held = facts.schema.metadata or {}
     recorded = held.get(MIXTURE_CODE_KEY, b"").decode()
     if recorded != MIXTURE_CODE_SHA256:
@@ -322,20 +266,20 @@ def _explained(
             f"the set was explained by mixture code {recorded or 'it did not record'}, and the "
             f"running mixture code is {MIXTURE_CODE_SHA256}"
         )
-        return f"{NOT_AVAILABLE}: {reason}", stored
+        return not_available(reason), stored
     if held.get(b"members", b"").decode() != ",".join(table.members):
-        return f"{NOT_AVAILABLE}: the evidence's members are not the table's", stored
+        return not_available("the evidence's members are not the table's"), stored
     mine = facts.filter(pc.equal(facts.column("accession"), accession))
     if mine.num_rows == 0 and not stored:
-        return _not_a_target(accession), stored
+        return not_a_target(accession), stored
     try:
         recomputed = recomputed_payloads(table, mine)
     except Exception as exc:  # a row the writer's code does not give back
         reason = f"the recomputation differs from the evidence ({type(exc).__name__}: {exc})"
-        return f"{NOT_AVAILABLE}: {reason}", stored
+        return not_available(reason), stored
     written = sorted((r.go_id, r.score) for r in stored)
     if sorted((go_id, score) for go_id, score, _ in recomputed) != written:
-        return f"{NOT_AVAILABLE}: the evidence's scores differ from the stored ones", stored
+        return not_available("the evidence's scores differ from the stored ones"), stored
     payload_of = {go_id: payload for go_id, _, payload in recomputed}
     return COMPUTED, [ExplainedRow(r.go_id, r.aspect, r.score, payload_of[r.go_id]) for r in stored]
 
@@ -382,10 +326,12 @@ def explain_target(
 
 
 __all__ = [
-    "CACHED_BYTES",
+    "COMPUTED",
     "EXPLAINER",
     "MIXTURE_CODE_KEY",
     "MIXTURE_CODE_SHA256",
+    "NOT_AVAILABLE",
+    "STORED",
     "NotAMixtureSet",
     "explain_target",
     "mixture_code_sha256",

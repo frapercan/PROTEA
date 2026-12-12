@@ -228,6 +228,29 @@ def list_weights(session: Session, kind: str | None = None) -> list[dict[str, An
     return out
 
 
+@dataclass(frozen=True)
+class WeightsDocument:
+    """Where a weight's document lives in the artifact store, and what it must hash to."""
+
+    uri: str
+    sha256: str
+    filename: str
+
+
+def weights_document(session: Session, weights_id: uuid.UUID) -> WeightsDocument | None:
+    """The weight's stored document, or None when no weight has the id.
+
+    Raises :class:`WeightsNotFound` for a weight that names no document.
+    """
+    row = session.get(ModelWeights, weights_id)
+    if row is None:
+        return None
+    if not row.uri or not row.sha256:
+        raise WeightsNotFound(f"model weights {weights_id} hold no stored document")
+    suffix = f".{row.format}" if row.format else ""
+    return WeightsDocument(str(row.uri), str(row.sha256), f"{row.name}{suffix}")
+
+
 def weights_detail(session: Session, weights_id: uuid.UUID) -> dict[str, Any] | None:
     """One weight with what uses it: configurations made from it and jobs naming its key."""
     row = session.get(ModelWeights, weights_id)

@@ -9,6 +9,10 @@ Reads are public, like the other registries. Every write is for operators:
   proxy caps a request at 100 MB and vocabulary v1 alone is 260 MB;
 * ``DELETE /model-weights/uploads/{id}`` abandons an upload.
 
+``GET /model-weights/{id}/document`` streams a weight's stored document (a mixture's
+table, a trees booster, a count map's npz) in chunks, never whole in memory, with the
+sha256 the registry recorded in the ``X-Content-SHA256`` header.
+
 The logic lives in :mod:`protea.services.model_weights_service`; this module maps its
 errors to status codes: a wrong request is 422, a missing upload or store object 404, a key
 already registered 409 with the existing id.
@@ -20,6 +24,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -132,6 +137,49 @@ def get_model_weights(
     if detail is None:
         raise HTTPException(status_code=404, detail=f"no model weights {weights_id}")
     return detail
+
+
+#: The response header that carries the sha256 the registry recorded for a document.
+SHA256_HEADER = "X-Content-SHA256"
+
+
+@router.get(
+    "/{weights_id}/document",
+    summary="Stream one model weight's stored document",
+    response_class=StreamingResponse,
+)
+def stream_model_weights_document(
+    weights_id: uuid.UUID,
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    """The document's bytes as the artifact store holds them, streamed in chunks.
+
+    The ``X-Content-SHA256`` header carries the sha256 the registry recorded when it
+    hashed the document; a client checks the bytes against it. A weight that does not
+    exist, names no document, or whose document is no longer in the store is 404.
+    """
+    try:
+        with session_scope(factory) as session:
+            document = svc.weights_document(session, weights_id)
+    except svc.WeightsNotFound as exc:
+        raise _http(exc) from exc
+    if document is None:
+        raise HTTPException(status_code=404, detail=f"no model weights {weights_id}")
+    store = get_artifact_store(settings)
+    if not store.exists(document.uri):
+        raise HTTPException(
+            status_code=404,
+            detail=f"the document of model weights {weights_id} is not in the artifact store",
+        )
+    return StreamingResponse(
+        store.iter_chunks(document.uri),
+        media_type="application/octet-stream",
+        headers={
+            SHA256_HEADER: document.sha256,
+            "Content-Disposition": f'attachment; filename="{document.filename}"',
+        },
+    )
 
 
 @router.post(
