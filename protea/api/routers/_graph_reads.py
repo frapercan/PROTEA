@@ -388,12 +388,19 @@ _Q_PANELS = text(
     )
 )
 
+#: The candidate rows, as the planner's estimate from the catalog. An exact
+#: ``count(*) ... GROUP BY prediction_set_id`` reads the whole of go_prediction:
+#: on the development store (93 GB, 355 million rows) it took about 100 s on every
+#: request, past the web proxy's patience, so the evaluation page never loaded.
+#: The node states only the total, in a sentence, so the estimate (refreshed by
+#: every ANALYZE and autovacuum) is enough and is labelled as one. A table never
+#: analysed reports -1, read as unknown.
 _Q_CANDIDATES = text(
     """
-    SELECT prediction_set_id::text AS prediction_set_id,
-           count(*)                AS candidates
-    FROM go_prediction
-    GROUP BY prediction_set_id
+    SELECT NULL::text          AS prediction_set_id,
+           c.reltuples::bigint AS candidates
+    FROM pg_class c
+    WHERE c.oid = 'go_prediction'::regclass
     """
 )
 
