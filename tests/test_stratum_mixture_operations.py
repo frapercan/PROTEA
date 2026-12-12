@@ -638,9 +638,18 @@ def test_a_mixtures_explanation_is_not_available_without_its_inputs_or_its_code(
 
     path = Path(str(applied["evidence_artifact"]["uri"]).removeprefix("file://"))
     kept = path.read_bytes()
-    path.write_bytes(kept[:-1] + bytes([kept[-1] ^ 1]))
-    answer("a stored input could not be read")
+    # Deleted after a read: the cache is kept and the store's existence check refuses it.
+    explainer._CACHE.clear()
+    first = explainer.explain_target(pg, set_id, accession, store=world.store)
+    assert first.status == explainer.COMPUTED
     path.unlink()
+    found = explainer.explain_target(pg, set_id, accession, store=world.store)
+    assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: a stored input could not be read")
+    assert {r.go_id: r.score for r in found.rows} == stored
+    assert all(r.explanation is None for r in found.rows)
+    answer("a stored input could not be read")
+    # Replaced in place: refused when it is next read from the store.
+    path.write_bytes(kept[:-1] + bytes([kept[-1] ^ 1]))
     answer("a stored input could not be read")
     path.write_bytes(kept)
     _every_row_explained_as_written(pg, world, set_id, expected)
@@ -677,3 +686,16 @@ def test_the_explainers_cache_holds_its_byte_cap(monkeypatch: pytest.MonkeyPatch
     assert explainer._cached(f"{9:064x}", lambda: ("reloaded", 40)) == 9
     assert explainer._cached("f" * 64, lambda: ("alone", 500)) == "alone"
     assert list(explainer._CACHE) == ["f" * 64]
+
+
+def test_the_mixture_code_digest_covers_the_writers_three_files() -> None:
+    root = Path(explainer.__file__).resolve().parents[3]
+    digest = hashlib.sha256()
+    for name in (
+        "protea.core.stratum_mixture.apply",
+        "protea.core.stratum_mixture.table",
+        "protea.core.operations.apply_stratum_mixture",
+    ):
+        digest.update(name.encode() + b"\0")
+        digest.update((root / (name.replace(".", "/") + ".py")).read_bytes())
+    assert explainer.mixture_code_sha256() == digest.hexdigest() == explainer.MIXTURE_CODE_SHA256

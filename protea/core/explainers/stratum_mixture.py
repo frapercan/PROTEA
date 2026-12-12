@@ -28,16 +28,18 @@ probability and the node a path reads are rules of the code, which no score can 
 So the parquet records the sha256 of the mixture's explaining code
 (:data:`MIXTURE_CODE_SHA256`, over the bytes of :mod:`protea.core.stratum_mixture.apply`,
 where :func:`~protea.core.stratum_mixture.explanation`, ``row_explanation`` and the top
-member's rule live, and of :mod:`protea.core.stratum_mixture.table`, where the node a
-path reads, the weights' rendering and the stratum's spelling live) in its schema
-metadata, and a target is explained only when the running code is that code; under any
+member's rule live, of :mod:`protea.core.stratum_mixture.table`, where the node a path
+reads, the weights' rendering and the stratum's spelling live, and of
+:mod:`protea.core.operations.apply_stratum_mixture`, whose ``explained_rows`` picks the
+score and the top member each row is explained with) in its schema metadata, and a target is explained only when the running code is that code; under any
 other the answer is ``not available``, with the stored scores. A digest of those two
 files, rather than the set's recorded revision, keeps explanations available across
 deploys that leave the mixture's code untouched; the mix itself
 (:func:`~protea.core.stratum_mixture.mix`) is covered by the mixed-score check.
 ``explained_by`` also names the revisions the set recorded (``written_under``). A stored
 input that cannot be read (deleted after a backup, or replaced) answers ``not available``
-the same way.
+the same way; the store is asked on every request whether it still holds each input, so
+a deleted file is not served from the cache (:func:`_load`).
 
 A set written before this (one ``prediction_explanation`` per row) keeps its stored
 explanations, served as ``stored``.
@@ -46,6 +48,7 @@ explanations, served as ``stored``.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import threading
@@ -71,8 +74,6 @@ from protea.core.explainers.count_map import (
     ExplainedTarget,
 )
 from protea.core.method_write import artifact_store, revisions_of
-from protea.core.stratum_mixture import apply as mixture_apply
-from protea.core.stratum_mixture import table as mixture_table
 from protea.core.stratum_mixture.apply import mixed_scores, row_explanation
 from protea.core.stratum_mixture.table import MixtureTable, key_text
 from protea.core.stratum_mixture.table import Path as LeafPath
@@ -86,8 +87,13 @@ WEIGHTS_KIND = "stratum_mixture_weights"
 PIN_ROLE = "stratum-mixture"
 #: The schema metadata key of the mixture code's sha256 in the set's evidence parquet.
 MIXTURE_CODE_KEY = b"mixture_code_sha256"
-#: The modules whose bytes the mixture code's sha256 covers (see the module docstring).
-MIXTURE_CODE_MODULES = (mixture_apply, mixture_table)
+#: The modules whose bytes the mixture code's sha256 covers (see the module docstring),
+#: found without importing them: the apply operation imports this module.
+MIXTURE_CODE_MODULES = (
+    "protea.core.stratum_mixture.apply",
+    "protea.core.stratum_mixture.table",
+    "protea.core.operations.apply_stratum_mixture",
+)
 #: The bytes of parsed tables and evidence files a process keeps, newest first, by their
 #: sha256. A full set's evidence is 27-28 MB and a table about 90 KB, so this holds the
 #: few sets a page explains at once; one file larger than the cap is kept alone.
@@ -97,9 +103,12 @@ CACHED_BYTES = 256 << 20
 def mixture_code_sha256() -> str:
     """The sha256 of the mixture's explaining code: each module's name and bytes, in order."""
     digest = hashlib.sha256()
-    for module in MIXTURE_CODE_MODULES:
-        digest.update(module.__name__.encode() + b"\0")
-        digest.update(Path(str(module.__file__)).read_bytes())
+    for name in MIXTURE_CODE_MODULES:
+        spec = importlib.util.find_spec(name)
+        if spec is None or spec.origin is None:
+            raise ImportError(f"the mixture's code module {name} cannot be found")
+        digest.update(name.encode() + b"\0")
+        digest.update(Path(spec.origin).read_bytes())
     return digest.hexdigest()
 
 
@@ -151,7 +160,16 @@ def _parsed_evidence(blob: bytes) -> tuple[pa.Table, int]:
 def _load(
     store: Any, uri: str, sha256: str, label: str, parse: Callable[[bytes], tuple[Any, int]]
 ) -> Any:
-    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256."""
+    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256.
+
+    The store is asked on every request whether it still holds ``uri`` (one existence
+    check, no read), so a file deleted after it was cached answers as a missing one and
+    is never served from the cache. A file replaced in place is refused when it is next
+    read from the store, its bytes no longer hashing to ``sha256``; until the cache drops
+    it, the cache serves the bytes that were checked against that sha256.
+    """
+    if not store.exists(uri):
+        raise FileNotFoundError(f"the {label} file {uri} is no longer in the artifact store")
     return _cached(sha256, lambda: parse(fetch_and_verify(store, uri, sha256, label)))
 
 

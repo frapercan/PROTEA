@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.calibration.guarantee import written_threshold
 from protea.core.contracts.method import InstanceCut, Pin
+from protea.core.explainers.stratum_mixture import NOT_AVAILABLE, explain_target
 from protea.core.method_seal import CrossedMethodAxes, assert_gate, identity_digest
 from protea.core.operating_point import (
     DECLARING_WEIGHT_KINDS,
@@ -219,6 +220,17 @@ def _explanations(pg: Session, set_id: str) -> int:  # noqa: F811
     return int(found.scalar_one())
 
 
+def _stored_accessions(pg: Session, set_id: str) -> list[str]:  # noqa: F811
+    found = pg.execute(
+        text(
+            "SELECT protein_accession FROM prediction_score "
+            "WHERE prediction_set_id = CAST(:s AS uuid) ORDER BY protein_accession"
+        ),
+        {"s": set_id},
+    )
+    return [str(a) for a in found.scalars()]
+
+
 def _cost(rung: str, **declared: Any) -> ComparePairedPanelsPayload:
     return ComparePairedPanelsPayload.model_validate(
         {
@@ -372,10 +384,17 @@ def test_the_guarantee_completes_a_mixtures_set_at_the_thresholds_its_fit_declar
     row = _delivered_at_the_arms_thresholds(
         pg, world, delivered, completed, mixture["weights_id"], MIXTURE
     )
-    # Neither set writes explanation rows: the mixture's are recomputed on request from the
-    # set it completed, which the delivered set names among its inputs.
+    # Neither set writes explanation rows. The mixture's are recomputed on request only
+    # while its stored scores are the ones it wrote; _lowered rescaled them in place, so
+    # the recomputation refuses them, and the delivered set holds none.
     assert _explanations(pg, completed) == 0
     assert _explanations(pg, delivered["prediction_set_id"]) == 0
+    target = next(iter(_stored_accessions(pg, completed)))
+    found = explain_target(pg, completed, target, store=world.store)
+    assert found.status == (
+        f"{NOT_AVAILABLE}: the evidence's scores differ from the stored ones"
+    ), found.status
+    assert found.rows and all(r.explanation is None for r in found.rows)
     # The cost comparison moves the method and the inputs only, the mixture's table digest
     # being execution.
     mixture_row = prediction_set_row(pg, completed)
