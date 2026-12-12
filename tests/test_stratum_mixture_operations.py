@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core.explainers import shared
 from protea.core.explainers import stratum_mixture as explainer
 from protea.core.method_seal import method_identity
 from protea.core.operating_point.declared_for import applied_weights
@@ -254,7 +255,7 @@ def _every_row_explained_as_written(
     status: str = explainer.COMPUTED,
 ) -> None:
     """Every target's rows explained on request, row by row the payload the writer stored."""
-    explainer._CACHE.clear()
+    shared.clear_cache()
     seen: dict[tuple[str, str], Any] = {}
     for accession in sorted({p for p, _ in expected}):
         found = explainer.explain_target(pg, set_id, accession, store=world.store)
@@ -622,7 +623,7 @@ def test_a_mixtures_explanation_is_not_available_without_its_inputs_or_its_code(
     stored = {t: s for (p, t), s in _stored_scores(pg, set_id).items() if p == accession}
 
     def answer(reason: str) -> None:
-        explainer._CACHE.clear()
+        shared.clear_cache()
         found = explainer.explain_target(pg, set_id, accession, store=world.store)
         assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: {reason}"), found.status
         assert {r.go_id: r.score for r in found.rows} == stored
@@ -639,7 +640,7 @@ def test_a_mixtures_explanation_is_not_available_without_its_inputs_or_its_code(
     path = Path(str(applied["evidence_artifact"]["uri"]).removeprefix("file://"))
     kept = path.read_bytes()
     # Deleted after a read: the cache is kept and the store's existence check refuses it.
-    explainer._CACHE.clear()
+    shared.clear_cache()
     first = explainer.explain_target(pg, set_id, accession, store=world.store)
     assert first.status == explainer.COMPUTED
     path.unlink()
@@ -677,15 +678,16 @@ def _stored_scores(pg: Session, set_id: Any) -> dict[tuple[str, str], float]:  #
 
 
 def test_the_explainers_cache_holds_its_byte_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(explainer, "CACHED_BYTES", 100)
-    monkeypatch.setattr(explainer, "_CACHE", type(explainer._CACHE)())
+    shared.clear_cache()
+    monkeypatch.setattr(shared, "CACHED_BYTES", 100)
     for i in range(10):
-        assert explainer._cached(f"{i:064x}", lambda i=i: (i, 40)) == i
-        assert sum(size for _, size in explainer._CACHE.values()) <= 100
-    assert list(explainer._CACHE) == [f"{i:064x}" for i in (8, 9)]
-    assert explainer._cached(f"{9:064x}", lambda: ("reloaded", 40)) == 9
-    assert explainer._cached("f" * 64, lambda: ("alone", 500)) == "alone"
-    assert list(explainer._CACHE) == ["f" * 64]
+        assert shared.cached(f"{i:064x}", lambda i=i: (i, 40)) == i
+        assert sum(shared.cached_sizes()) <= 100
+    assert shared.cached_keys() == [f"{i:064x}" for i in (8, 9)]
+    assert shared.cached(f"{9:064x}", lambda: ("reloaded", 40)) == 9
+    assert shared.cached("f" * 64, lambda: ("alone", 500)) == "alone"
+    assert shared.cached_keys() == ["f" * 64]
+    shared.clear_cache()
 
 
 def test_the_mixture_code_digest_covers_the_writers_three_files() -> None:

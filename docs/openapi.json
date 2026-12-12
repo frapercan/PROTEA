@@ -7855,7 +7855,7 @@
     },
     "/v1/embeddings/prediction-sets/{set_id}/proteins/{accession}": {
       "get": {
-        "description": "Return all predicted GO terms for a protein in a prediction set, sorted by distance (nearest first).\nIncludes GO term details plus optional alignment (NW/SW) and taxonomy fields when computed.",
+        "description": "Return the predicted GO terms of a protein in a prediction set, from either form.\n\nA candidate set's own rows come sorted by distance (nearest first), with GO term\ndetails plus optional alignment (NW/SW) and taxonomy fields when computed. A scored\nset's rows are its candidate set's with the scores it stored, and a compact set's\n(a native method's scores) one row per term with its stored score; both highest\nscore first.\n\nEvery row carries ``explanation``, ``explained_by`` (the explainer and the sha256 of\nthe inputs it read) and ``explanation_status``: ``stored`` (written with the set),\n``computed`` (recomputed on request from the inputs the set names, with a score\nequal to the stored one) or ``not available: <reason>``. A kind without an\nexplainer answers scores only. The fields the route served before stay as they were.",
         "operationId": "get_protein_predictions_v1_embeddings_prediction_sets__set_id__proteins__accession__get",
         "parameters": [
           {
@@ -7875,6 +7875,38 @@
             "schema": {
               "title": "Accession",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only this GO term's rows, e.g. GO:0003824; explained whatever its rank.",
+            "in": "query",
+            "name": "go_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this GO term's rows, e.g. GO:0003824; explained whatever its rank.",
+              "title": "Go Id"
+            }
+          },
+          {
+            "description": "How many of the best rows by score to explain; the rest carry their scores with the status that says so.",
+            "in": "query",
+            "name": "top",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many of the best rows by score to explain; the rest carry their scores with the status that says so.",
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Top",
+              "type": "integer"
             }
           }
         ],
@@ -11092,6 +11124,48 @@
           }
         },
         "summary": "Get one model weight and what uses it",
+        "tags": [
+          "model-weights"
+        ]
+      }
+    },
+    "/v1/model-weights/{weights_id}/document": {
+      "get": {
+        "description": "The document's bytes as the artifact store holds them, streamed in chunks.\n\nThe ``X-Content-SHA256`` header carries the sha256 the registry recorded when it\nhashed the document; a client checks the bytes against it. A weight that does not\nexist, names no document, or whose document is no longer in the store is 404; one whose\naddress is not this store's (another backend's, or outside its root) is 409.",
+        "operationId": "stream_model_weights_document_v1_model_weights__weights_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "weights_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Weights Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream one model weight's stored document",
         "tags": [
           "model-weights"
         ]

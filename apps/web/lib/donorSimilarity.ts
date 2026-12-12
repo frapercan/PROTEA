@@ -150,6 +150,7 @@ export function donorsOf(predictions: Prediction[]): Donor[] {
   for (const p of predictions) {
     const identity = donorIdentity(p);
     if (p.distance == null && identity == null) continue;
+    if (p.ref_protein_accession == null) continue; // a compact row: a method's score, no donor
     if (donors.has(p.ref_protein_accession)) continue;
     donors.set(p.ref_protein_accession, {
       accession: p.ref_protein_accession,

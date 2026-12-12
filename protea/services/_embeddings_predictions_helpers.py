@@ -14,16 +14,18 @@ import csv
 import io
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core import explainers
+from protea.core.explainers.shared import ExplainedRow, not_available
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
-from protea.infrastructure.orm.models.method.prediction_explanation import PredictionExplanation
 from protea.infrastructure.session import session_scope
 
 PREDICTIONS_TSV_COLUMNS: tuple[str, ...] = (
@@ -226,20 +228,72 @@ def _prediction_row_to_dict(
     }
 
 
+#: The fields of a wide row that a compact row has no value for: the neighbour, the
+#: alignments and the taxonomy belong to a candidate a neighbour gave.
+_WIDE_ONLY_FIELDS: tuple[str, ...] = (
+    "distance",
+    "ref_protein_accession",
+    "qualifier",
+    "evidence_code",
+    "identity_nw",
+    "similarity_nw",
+    "alignment_score_nw",
+    "gaps_pct_nw",
+    "alignment_length_nw",
+    "identity_sw",
+    "similarity_sw",
+    "alignment_score_sw",
+    "gaps_pct_sw",
+    "alignment_length_sw",
+    "length_query",
+    "length_ref",
+    "query_taxonomy_id",
+    "ref_taxonomy_id",
+    "taxonomic_lca",
+    "taxonomic_distance",
+    "taxonomic_common_ancestors",
+    "taxonomic_relation",
+    "vote_count",
+    "k_position",
+    "go_term_frequency",
+    "ref_annotation_density",
+    "neighbor_distance_std",
+)
+
+
+#: How many of a protein's best rows by score the route explains when not told.
+EXPLAINED_ROWS_DEFAULT = 50
+
+
 def build_predictions_for_protein(
     session: Session,
     *,
     prediction_set_id: uuid.UUID,
     accession: str,
+    go_id: str | None = None,
+    top: int = EXPLAINED_ROWS_DEFAULT,
+    store: Any = None,
 ) -> list[dict[str, Any]]:
-    """Return all predicted GO terms for one protein.
+    """Return the predicted GO terms of one protein, from either form, each with its explanation.
 
-    A candidate set's rows are its own, sorted by distance, then by the method's
-    score. A scored set holds no rows of its own (``score_prediction_set``): its
-    rows are its candidate set's, each with the score it stored, highest first,
-    and a candidate the scoring removed is left out, because the scored set does
-    not hold it. Read here, a scored set shows the scores the evaluator read
-    rather than nothing.
+    The rows come from whichever form the set holds:
+
+    * a candidate set's own wide rows (``go_prediction``), sorted by distance, then by
+      the method's score;
+    * a scored set's (``meta.scored_from``): its candidate set's wide rows, each with the
+      score it stored, highest first; a candidate the scoring removed is left out;
+    * a compact set's (``prediction_score``, a native method's scores): one row per
+      term, highest score first, the stored score as both ``method_score`` and
+      ``score`` and every neighbour field None. Before this, such a set answered no
+      rows at all.
+
+    ``go_id`` keeps that term's rows only. Each row gains ``explanation``,
+    ``explained_by`` and ``explanation_status`` (``stored``, ``computed`` or
+    ``not available: <reason>``) from the registry (:mod:`protea.core.explainers`);
+    only the ``top`` best rows by score are explained, and the rest carry their scores
+    with the status that says so. An explanation is served only for a row whose score
+    the explainer gives back equal to the stored one. ``store`` is the artifact store
+    the explainers read; the checkout's when None.
 
     The PredictionSet existence check stays in the service layer (so
     the domain exception type lives next to the rest of the validation
@@ -248,56 +302,175 @@ def build_predictions_for_protein(
     pset = session.get(PredictionSet, prediction_set_id)
     scored_from = (pset.meta or {}).get("scored_from") if pset is not None else None
     rows_of = uuid.UUID(str(scored_from)) if scored_from else prediction_set_id
-    rows = (
+    rows = _wide_rows(session, rows_of, accession, go_id)
+    compact: list[ExplainedRow] | None = None
+    if scored_from:
+        stored = _stored_scores(session, prediction_set_id, accession)
+        kept = [(pred, gt) for pred, gt in rows if pred.go_term_id in stored]
+        kept.sort(key=lambda row: (-stored[row[0].go_term_id], row[1].go_id))
+        found = [
+            _prediction_row_to_dict(pred, gt, score=stored[pred.go_term_id]) for pred, gt in kept
+        ]
+    elif rows:
+        found = [_prediction_row_to_dict(pred, gt) for pred, gt in rows]
+    else:
+        every = _compact_rows(session, prediction_set_id, accession)
+        compact = [ExplainedRow(r["go_id"], r["aspect"], r["score"], None) for r in every]
+        found = [r for r in every if go_id is None or r["go_id"] == go_id]
+    if pset is None:
+        return found
+    asked = _Asked(go_id, top, explainers.Asked(store, compact))
+    return _with_explanations(session, pset, accession, found, asked)
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """What a request asked of the explanations: one term, how many rows, what to hand over."""
+
+    go_id: str | None
+    top: int
+    handed: explainers.Asked
+
+
+def _wide_rows(
+    session: Session, rows_of: uuid.UUID, accession: str, go_id: str | None
+) -> list[Any]:
+    """One protein's wide rows (``go_prediction``) of a set, by distance, then method score."""
+    query = (
         session.query(GOPrediction, GOTerm)
         .join(GOTerm, GOPrediction.go_term_id == GOTerm.id)
         .filter(
             GOPrediction.prediction_set_id == rows_of,
             GOPrediction.protein_accession == accession,
         )
-        .order_by(GOPrediction.distance, GOPrediction.method_score.desc())
-        .all()
     )
-    if scored_from:
-        stored = _stored_scores(session, prediction_set_id, accession)
-        kept = [(pred, gt) for pred, gt in rows if pred.go_term_id in stored]
-        kept.sort(key=lambda row: (-stored[row[0].go_term_id], row[1].go_id))
-        return [
-            _prediction_row_to_dict(pred, gt, score=stored[pred.go_term_id]) for pred, gt in kept
-        ]
-    why = _explanations(session, prediction_set_id, accession) if _from_a_method(rows) else {}
-    return [_prediction_row_to_dict(pred, gt, why.get(gt.go_id)) for pred, gt in rows]
+    if go_id is not None:
+        query = query.filter(GOTerm.go_id == go_id)
+    return query.order_by(GOPrediction.distance, GOPrediction.method_score.desc()).all()
+
+
+def _compact_row_to_dict(gt: GOTerm, score: float) -> dict[str, Any]:
+    """A compact row in the wire shape of :func:`_prediction_row_to_dict`: no neighbour fields."""
+    row: dict[str, Any] = dict.fromkeys(_WIDE_ONLY_FIELDS)
+    row.update(
+        {
+            "go_id": gt.go_id,
+            "name": gt.name,
+            "aspect": gt.aspect,
+            "method_score": score,
+            "explanation": None,
+            "score": score,
+        }
+    )
+    return row
+
+
+def _compact_rows(
+    session: Session, prediction_set_id: uuid.UUID, accession: str
+) -> list[dict[str, Any]]:
+    """One protein's rows of a compact set (``prediction_score``), highest score first."""
+    stored = _stored_scores(session, prediction_set_id, accession)
+    if not stored:
+        return []
+    terms = session.execute(select(GOTerm).where(GOTerm.id.in_(list(stored)))).scalars().all()
+    found = [_compact_row_to_dict(gt, stored[int(gt.id)]) for gt in terms]
+    found.sort(key=lambda row: (-row["score"], row["go_id"]))
+    return found
+
+
+def _score_of(row: dict[str, Any]) -> float | None:
+    """The row's stored score: a scored set's ``score``, else the method's own."""
+    return row["score"] if row["score"] is not None else row["method_score"]
+
+
+def _with_explanations(
+    session: Session,
+    pset: PredictionSet,
+    accession: str,
+    rows: list[dict[str, Any]],
+    asked: _Asked,
+) -> list[dict[str, Any]]:
+    """The rows, each with ``explanation``, ``explained_by`` and ``explanation_status``.
+
+    Every scored row is asked of the registry. ``top`` bounds only what an explainer
+    recomputes (``computed``): the best ``top`` rows by stored score, ties by term, keep
+    their explanations and the rest carry their scores with the status that says so.
+    Explanations a set stored are served in full, as they cost nothing to serve, and
+    with ``go_id`` the term's rows are explained whatever their rank.
+    """
+    scored = sorted(
+        (i for i, row in enumerate(rows) if _score_of(row) is not None),
+        key=lambda i: (-float(_score_of(rows[i])), rows[i]["go_id"]),  # type: ignore[arg-type]
+    )
+    answer = _answer(session, pset, accession, [rows[i] for i in scored], asked)
+    bounded = asked.go_id is None and answer is not None and answer.status == explainers.COMPUTED
+    kept = set(scored[: max(asked.top, 0)]) if bounded else set(scored)
+    beyond = not_available(f"beyond the top {asked.top} rows by score; ask for its term with go_id")
+    for i, row in enumerate(rows):
+        if i in kept:
+            row.update(_explained(answer, row))
+            continue
+        status = beyond if _score_of(row) is not None else explainers.NO_EXPLAINER
+        row.update(explanation=None, explained_by=None, explanation_status=status)
+    return rows
+
+
+def _answer(
+    session: Session,
+    pset: PredictionSet,
+    accession: str,
+    wanted: list[dict[str, Any]],
+    asked: _Asked,
+) -> explainers.ExplainedTarget | None:
+    """The registry's answer for the target's ``wanted`` rows; None when there are none."""
+    if not wanted:
+        return None
+    named = [(row["go_id"], row["aspect"], float(_score_of(row))) for row in wanted]  # type: ignore[arg-type]
+    try:
+        return explainers.explain(session, pset, accession, named, asked.go_id, asked.handed)
+    except ValueError as exc:  # the set names a family's pin it does not carry as pinned
+        status = not_available(f"the set's explainer refused it ({exc})")
+        return explainers.ExplainedTarget(str(pset.id), accession, status, None)
+
+
+def _explained(answer: explainers.ExplainedTarget | None, row: dict[str, Any]) -> dict[str, Any]:
+    """One wanted row's three explanation fields, from the registry's answer for its target."""
+    if answer is None:
+        return {"explanation": None, "explained_by": None, "explanation_status": None}
+    if answer.status not in (explainers.COMPUTED, explainers.STORED):
+        return {
+            "explanation": None,
+            "explained_by": answer.explained_by,
+            "explanation_status": answer.status,
+        }
+    found = next((r for r in answer.rows if r.go_id == row["go_id"]), None)
+    if found is None:
+        status = not_available("the explainer gave back no row of this term")
+    elif found.score != _score_of(row):
+        status = not_available("the explained score differs from the stored one")
+    elif found.explanation is None:
+        status = explainers.NO_STORED_EXPLANATION
+    else:
+        return {
+            "explanation": found.explanation,
+            "explained_by": answer.explained_by,
+            "explanation_status": answer.status,
+        }
+    return {"explanation": None, "explained_by": answer.explained_by, "explanation_status": status}
 
 
 def _stored_scores(
     session: Session, prediction_set_id: uuid.UUID, accession: str
 ) -> dict[int, float]:
-    """go_term_id -> the score a scored set stored for one protein; empty when none."""
-    row = session.get(PredictionScore, (prediction_set_id, accession))
-    if row is None:
-        return {}
-    return {int(t): float(s) for t, s in zip(row.go_term_ids, row.scores, strict=True)}
-
-
-def _from_a_method(rows: list[Any]) -> bool:
-    """Whether the rows carry a method's own score, the only ones that may be explained."""
-    return any(getattr(pred, "method_score", None) is not None for pred, _ in rows)
-
-
-def _explanations(
-    session: Session, prediction_set_id: uuid.UUID, accession: str
-) -> dict[str, dict[str, Any]]:
-    """go_id -> the explanation the method wrote for one protein's row.
-
-    Keyed by the term's go_id, never by ``go_term_id``: the surrogate is per
-    snapshot, and two tables are only compared through the accession it names.
-    """
+    """go_term_id -> the score a set stored in ``prediction_score`` for one protein; empty when none."""
     found = session.execute(
-        select(GOTerm.go_id, PredictionExplanation.payload)
-        .join(GOTerm, GOTerm.id == PredictionExplanation.go_term_id)
-        .where(
-            PredictionExplanation.prediction_set_id == prediction_set_id,
-            PredictionExplanation.accession == accession,
+        select(PredictionScore.go_term_ids, PredictionScore.scores).where(
+            PredictionScore.prediction_set_id == prediction_set_id,
+            PredictionScore.protein_accession == accession,
         )
     ).all()
-    return {str(go_id): payload for go_id, payload in found}
+    return {
+        int(t): float(s)
+        for go_term_ids, scores in found
+        for t, s in zip(go_term_ids, scores, strict=True)
+    }

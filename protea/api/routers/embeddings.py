@@ -24,6 +24,7 @@ from protea.infrastructure.orm.models.user import User
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.services.embeddings_service import (
+    EXPLAINED_ROWS_DEFAULT,
     EntityNotFoundError,
     InvalidEmbeddingConfigError,
     InvalidUUIDFieldError,
@@ -550,14 +551,38 @@ def list_prediction_set_proteins(
 def get_protein_predictions(
     set_id: UUID,
     accession: str,
+    go_id: str | None = Query(
+        None, description="Only this GO term's rows, e.g. GO:0003824; explained whatever its rank."
+    ),
+    top: int = Query(
+        EXPLAINED_ROWS_DEFAULT,
+        ge=0,
+        le=10000,
+        description=(
+            "How many of the best rows by score to explain; the rest carry their scores "
+            "with the status that says so."
+        ),
+    ),
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> list[dict[str, Any]]:
-    """Return all predicted GO terms for a protein in a prediction set, sorted by distance (nearest first).
-    Includes GO term details plus optional alignment (NW/SW) and taxonomy fields when computed."""
+    """Return the predicted GO terms of a protein in a prediction set, from either form.
+
+    A candidate set's own rows come sorted by distance (nearest first), with GO term
+    details plus optional alignment (NW/SW) and taxonomy fields when computed. A scored
+    set's rows are its candidate set's with the scores it stored, and a compact set's
+    (a native method's scores) one row per term with its stored score; both highest
+    score first.
+
+    Every row carries ``explanation``, ``explained_by`` (the explainer and the sha256 of
+    the inputs it read) and ``explanation_status``: ``stored`` (written with the set),
+    ``computed`` (recomputed on request from the inputs the set names, with a score
+    equal to the stored one) or ``not available: <reason>``. A kind without an
+    explainer answers scores only. The fields the route served before stay as they were.
+    """
     try:
         with session_scope(factory) as session:
             return get_predictions_for_protein(
-                session, prediction_set_id=set_id, accession=accession
+                session, prediction_set_id=set_id, accession=accession, go_id=go_id, top=top
             )
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
