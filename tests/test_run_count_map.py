@@ -1,9 +1,10 @@
-"""The count map's operation writes a method, its weights, its predictions and their witnesses.
+"""The count map's operation writes a method, its weights, its scores and its reading's inputs.
 
 The heavy reads (the state at the cut, the members' sequences, the bank's units)
 are replaced by a small cut; everything the operation writes goes to Postgres:
-the ``count_map`` weights in a local store, the ``method`` row derived from its
-spec, one prediction set with ``method_score`` rows and one explanation per row.
+the ``count_map`` weights and the reading-inputs file in a local store, the
+``method`` row derived from its spec, one prediction set of compact scores
+(``prediction_score``, one row per target) and no explanation row.
 A second run over the same window hands back the set the running code wrote; under other
 code it writes again, on the map's weights row reused. A set read on a window's declared
 sample names that query set and no digest, the window's truth never read, and the
@@ -32,7 +33,6 @@ from protea.core.query_population import population_of
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
-from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.orm.models.method.method import Method
@@ -45,6 +45,36 @@ from tests.helpers.windows import make_window
 
 #: A prediction set as ``SELECT *`` returns it, which is what the method seal reads.
 _WHOLE_ROW = text("SELECT * FROM prediction_set WHERE id = :p")
+#: A compact set's rows: protein, GO id and score.
+_SCORES = text(
+    "SELECT s.protein_accession, t.go_id, u.score FROM prediction_score s "
+    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+    "JOIN go_term t ON t.id = u.go_term_id WHERE s.prediction_set_id = :p"
+)
+
+
+def as_legacy_wide_set(session: Session, set_id: uuid.UUID | str) -> None:
+    """Move a compact set's rows to the wide form a count map wrote before (``go_prediction``).
+
+    The rows a set written before compact count maps holds, with the same scores: what
+    the readers that accept both forms are tested on.
+    """
+    session.execute(
+        text(
+            "INSERT INTO go_prediction (prediction_set_id, protein_accession, go_term_id, "
+            "ref_protein_accession, method_score) "
+            "SELECT s.prediction_set_id, s.protein_accession, u.go_term_id, ps.meta->>'method', "
+            "u.score FROM prediction_score s "
+            "JOIN prediction_set ps ON ps.id = s.prediction_set_id "
+            "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+            "WHERE s.prediction_set_id = :p"
+        ),
+        {"p": str(set_id)},
+    )
+    session.execute(
+        text("DELETE FROM prediction_score WHERE prediction_set_id = :p"), {"p": str(set_id)}
+    )
+
 
 TERMS = {
     "GO:0000001": "P",
@@ -149,27 +179,19 @@ def test_a_run_writes_its_method_weights_predictions_and_witnesses(
     assert pset.meta["query_population"] == population_of(["D1", "T1", "T2", "T3"])
     # And the seal can read it whole: nothing unclassified, nothing unrecorded.
     method_identity(dict(pg.execute(_WHOLE_ROW, {"p": pset.id}).mappings().one()))
-    rows = pg.execute(
-        select(func.count(GOPrediction.id)).where(GOPrediction.prediction_set_id == pset.id)
-    ).scalar_one()
-    why = pg.execute(
-        select(func.count())
-        .select_from(PredictionExplanation)
-        .where(PredictionExplanation.prediction_set_id == pset.id)
-    ).scalar_one()
-    assert rows == why == result["rows"] > 0
+    rows = pg.execute(_SCORES, {"p": pset.id}).all()
+    assert len(rows) == result["rows"] > 0
+    # Compact rows only: no wide row and no explanation row; the reading's inputs instead.
+    assert pg.execute(text("SELECT count(*) FROM go_prediction")).scalar_one() == 0
+    why = pg.execute(select(func.count()).select_from(PredictionExplanation)).scalar_one()
+    assert why == 0
+    evidence = pset.meta["evidence_artifact"]
+    assert result["evidence_artifact"] == evidence and evidence["rows"] == 4 * len(
+        pset.meta["aspects"]
+    )
     # T2 is denied GO:0000002 at the cut, and no root is ever predicted
-    denied = pg.execute(
-        select(func.count(GOPrediction.id))
-        .join(GOTerm, GOTerm.id == GOPrediction.go_term_id)
-        .where(GOPrediction.prediction_set_id == pset.id)
-        .where(
-            ((GOPrediction.protein_accession == "T2") & (GOTerm.go_id == "GO:0000002"))
-            | GOTerm.go_id.in_(["GO:0008150", "GO:0003674"])
-        )
-    ).scalar_one()
-    assert denied == 0
-    assert all(s is not None for (s,) in pg.execute(select(GOPrediction.method_score)))
+    assert ("T2", "GO:0000002") not in {(a, g) for a, g, _ in rows}
+    assert not {g for _, g, _ in rows} & {"GO:0008150", "GO:0003674"}
 
 
 @pytest.mark.integration
@@ -305,8 +327,8 @@ def test_the_count_maps_set_names_a_declared_sample_and_the_seal_reads_it(
     assert result["method"] == "count-map-themes-lexico-test-accession-grid-211"
     per_target = pg.execute(
         text(
-            "SELECT max(n) FROM (SELECT count(*) AS n FROM go_prediction "
-            "WHERE prediction_set_id = :p GROUP BY protein_accession) counted"
+            "SELECT max(cardinality(go_term_ids)) FROM prediction_score "
+            "WHERE prediction_set_id = :p"
         ),
         {"p": pset.id},
     ).scalar_one()

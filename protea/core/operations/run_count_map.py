@@ -26,9 +26,15 @@ For the window named by ``evaluation_set_id`` (t0 -> t1):
 5. The map is registered as ``count_map`` weights fitted on t0's annotation set;
    the method row is derived from its spec (instance at t0; pins: the lexicon,
    the bank's manifest, the families' manifest when they give the units, the
-   map); one prediction set holds its ``method_score``
-   rows and one explanation per row, and names the targets by the query set that
-   declares them when one does, by their digest otherwise.
+   map); one prediction set holds its scores as compact rows (``prediction_score``,
+   one per target, through ``protea.core.method_write.copy_scores``), and names the
+   targets by the query set that declares them when one does, by their digest
+   otherwise. No explanation is stored per row: what the reading read of every target
+   (its units, what its exclusion group takes out, its denied terms) goes to the
+   artifact store as the set's ``evidence_artifact``, the reading-inputs file of
+   ``protea.core.explainers.count_map``, which recomputes any target's rows with
+   their witnesses along this reading, bit for bit. Sets written before stored
+   ``go_prediction`` rows and one explanation per row, and every reader reads both.
 
 It reads GO labels at t0 and nothing later, so its instance is the cut and it
 names no training window. The same method over the same window again hands back
@@ -67,15 +73,16 @@ from protea.core.count_map.inputs import (
 )
 from protea.core.count_map.reading import GRID_FLOOR
 from protea.core.count_map.run import AspectResult, fit_and_read, map_bytes
+from protea.core.explainers.count_map import reading_inputs_table
 from protea.core.method_write import (
     DeclaredTargets,
     SetContext,
-    copy_explanations,
-    copy_predictions,
+    copy_scores,
     decide_reuse_on_window,
     ensure_method,
     new_prediction_set,
     population_spelling,
+    store_evidence,
     window_targets,
 )
 from protea.core.source_guards import SourceGuardError
@@ -387,26 +394,43 @@ def method_spec(src: Sources, weights: ModelWeights, p: RunCountMapPayload) -> M
     )
 
 
-def _rows(
+#: The targets whose rows go to the store at once: one ``copy_scores`` call each.
+TARGETS_PER_BLOCK = 2_000
+
+
+def score_blocks(
     results: list[AspectResult], targets: list[str], term_ids: dict[str, int]
-) -> Iterator[tuple[str, int, float, dict[str, Any]]]:
-    """(accession, go_term_id, score, explanation) for every row of every aspect."""
+) -> Iterator[list[tuple[str, int, float]]]:
+    """(accession, go_term_id, score) for every row of every aspect, a block of targets at a time.
+
+    A block holds every aspect's rows of :data:`TARGETS_PER_BLOCK` targets, so
+    ``copy_scores`` writes each target's one compact row whole and never holds the
+    reading's rows at once.
+    """
+    by_target = []
     for result in results:
-        terms, rows, cmap = result.columns.terms, result.rows, result.cmap
-        for i in range(len(rows)):
-            go_id = terms[int(rows.term[i])]
-            pi = float(cmap.base_rate[int(rows.term[i])])
-            unit = int(rows.unit[i])
-            why: dict[str, Any] = {"prior": True, "base_rate": pi}
-            if unit >= 0:
-                why = {
-                    "unit": unit,
-                    "k": float(rows.k[i]),
-                    "n": float(rows.n[i]),
-                    "strength": cmap.strength,
-                    "base_rate": pi,
-                }
-            yield targets[int(rows.target[i])], term_ids[go_id], float(rows.score[i]), why
+        order = np.argsort(result.rows.target, kind="stable")
+        by_target.append((result, order, result.rows.target[order]))
+    for low in range(0, len(targets), TARGETS_PER_BLOCK):
+        block: list[tuple[str, int, float]] = []
+        for result, order, target in by_target:
+            start, end = np.searchsorted(target, [low, low + TARGETS_PER_BLOCK])
+            terms, rows = result.columns.terms, result.rows
+            for i in order[start:end].tolist():
+                go_id = terms[int(rows.term[i])]
+                block.append((targets[int(rows.target[i])], term_ids[go_id], float(rows.score[i])))
+        if block:
+            yield block
+
+
+def reading_inputs(results: list[AspectResult], targets: list[str]) -> Any:
+    """The reading-inputs file of the set: what each aspect's reading read of every target."""
+    readings = []
+    for result in results:
+        if result.targets is None:
+            raise ValueError(f"aspect {result.columns.aspect}'s reading kept no targets' view")
+        readings.append((result.columns.aspect, result.targets))
+    return reading_inputs_table(readings, targets)
 
 
 def written_depth(results: list[AspectResult], top: int | None) -> int:
@@ -439,7 +463,8 @@ class RunCountMapOperation:
     description = (
         "Fit the explainable-units family's count map at a window's start (donors, states and "
         "lexicon units at t0) and write its reading of the window's targets as a method's "
-        "prediction set with explanations (ADR-D64, ADR-D65)."
+        "prediction set of compact scores, with the inputs that explain them on request "
+        "(ADR-D64, ADR-D65)."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -479,7 +504,7 @@ class RunCountMapOperation:
         if reuse.reused is not None:
             emit("run_count_map.already_read", None, reuse.reuse_record(), "info")
             return OperationResult(result=reuse.reuse_result())
-        return self._write(session, (src, data, results, method, reuse), p, payload, emit)
+        return self._write(session, (src, data, results, method, reuse, store), p, payload, emit)
 
     @staticmethod
     def _write(
@@ -489,7 +514,13 @@ class RunCountMapOperation:
         payload: dict[str, Any],
         emit: EmitFn,
     ) -> OperationResult:
-        src, data, results, method, reuse = run
+        src, data, results, method, reuse, store = run
+        evidence = store_evidence(
+            store,
+            reading_inputs(results, data.targets),
+            method_name=method.short_name,
+            evaluation_set_id=src.eset.id,
+        )
         pset = new_prediction_set(
             session,
             method,
@@ -508,24 +539,22 @@ class RunCountMapOperation:
                         r.columns.aspect: {k: v for k, v in r.record.items() if k != "grid"}
                         for r in results
                     },
+                    "evidence_artifact": evidence,
                 },
                 job_id=job_id_from_payload(payload),
                 **population_spelling(data.targets, data.declared),
             ),
         )
         ids = term_ids(session, src.eset.pivot_snapshot_id)
-        written = copy_predictions(
-            session, pset, ((a, t, s) for a, t, s, _ in _rows(results, data.targets, ids))
-        )
-        explained = copy_explanations(
-            session, pset, ((a, t, w) for a, t, _, w in _rows(results, data.targets, ids))
+        written = sum(
+            copy_scores(session, pset, block) for block in score_blocks(results, data.targets, ids)
         )
         result = {
             "prediction_set_id": str(pset.id),
             "method_id": str(method.id),
             "method": method.short_name,
             "rows": written,
-            "explanations": explained,
+            "evidence_artifact": evidence,
             **reuse.rerun_record(),
         }
         emit("run_count_map.done", reuse.rerun_message(f"{written} rows"), result, "info")
