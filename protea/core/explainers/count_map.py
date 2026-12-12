@@ -35,7 +35,9 @@ in its schema metadata, and a target is explained only when the running reading 
 that code: under any other the answer is ``not available``, with the stored scores,
 rather than a witness the writer may not have read. ``explained_by`` also names the
 revisions the set recorded (``written_under``). A stored input that cannot be read
-(deleted after a backup, or replaced) answers ``not available`` the same way.
+(deleted after a backup, or replaced) answers ``not available`` the same way; the
+store is asked on every request whether it still holds each input, so a deleted file
+is not served from the cache (:func:`_load`).
 
 A set written before this (go_prediction rows and one ``prediction_explanation``
 per row, the wide form) keeps its stored explanations, served as ``stored``.
@@ -282,7 +284,16 @@ def _legacy(
 
 
 def _load(store: Any, uri: str, sha256: str, label: str, parse: Callable[[bytes], Any]) -> Any:
-    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256."""
+    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256.
+
+    The store is asked on every request whether it still holds ``uri`` (one existence
+    check, no read), so a file deleted after it was cached answers as a missing one and
+    is never served from the cache. A file replaced in place is refused when it is next
+    read from the store, its bytes no longer hashing to ``sha256``; until the cache drops
+    it, the cache serves the bytes that were checked against that sha256.
+    """
+    if not store.exists(uri):
+        raise FileNotFoundError(f"the {label} file {uri} is no longer in the artifact store")
     return _cached(sha256, lambda: parse(fetch_and_verify(store, uri, sha256, label)))
 
 
