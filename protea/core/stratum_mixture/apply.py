@@ -93,6 +93,25 @@ def explanation(
     }
 
 
+def row_explanation(
+    table: MixtureTable,
+    path: Path,
+    node: int,
+    mixed_score: float | None,
+    score: float,
+    top_member: int | None,
+) -> dict[str, Any]:
+    """A written row's explanation: :func:`explanation`, naming the top member of its own rows.
+
+    ``mixed_score`` is the row's mixed score (None for a row the restoration added) and
+    ``score`` the one written; a row whose written score is not its mixed one (the
+    restoration raised or added it) names no top member. The writer explains every row
+    through here, and so does :mod:`protea.core.explainers.stratum_mixture` on request.
+    """
+    own = mixed_score is not None and mixed_score == score
+    return explanation(table, path, node, top_member if own else None)
+
+
 def path_outside_photo(
     accession: str,
     aspect: str,
@@ -111,4 +130,4 @@ def path_outside_photo(
     return leaf_path(category, _THREE_LETTER_CODE[aspect], identity, residues)
 
 
-__all__ = ["Mixed", "explanation", "mixed_scores", "path_outside_photo"]
+__all__ = ["Mixed", "explanation", "mixed_scores", "path_outside_photo", "row_explanation"]

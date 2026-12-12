@@ -12,12 +12,17 @@ as one compact set named by the fitted method, recording every input and coverin
 knowledge category one of them covers (``covered_knowledge_categories``,
 :mod:`protea.core.declared_coverage`, left out when that is all three).
 
-Each written row is explained (``prediction_explanation``): the protein's stratum in the
+Each written row is explained on request, not stored: the protein's stratum in the
 aspect, the level whose weights mixed it, those weights and the row's top contributing
-member (none for a row the restoration raised or added). The facts behind every row,
+member (none for a row the restoration raised or added), as
+:func:`protea.core.stratum_mixture.row_explanation` says it. The facts behind every row,
 each member's probability among them, are kept as one parquet whose uri and sha256 the
-set's ``evidence_artifact`` records. The coverage guarantee is applied afterwards, as the
-recipe's last step.
+set's ``evidence_artifact`` records, with the sha256 of the mixture's code that explained
+them (:data:`~protea.core.explainers.stratum_mixture.MIXTURE_CODE_SHA256`) in its schema
+metadata; :func:`protea.core.explainers.stratum_mixture.explain_target` recomputes a
+protein's explanations from that parquet and the pinned table, equal to the ones this
+operation stored per row in ``prediction_explanation`` before. The coverage guarantee is
+applied afterwards, as the recipe's last step.
 
 Applies ``stratum_mixture_weights`` to a window. A job on ``protea.training``, of the
 embedding-reranker family. Weights of the one-member-per-stratum selector are a
@@ -33,7 +38,6 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,7 +47,8 @@ import pyarrow as pa
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult
-from protea.core.method_write import copy_explanations, store_evidence
+from protea.core.explainers.stratum_mixture import MIXTURE_CODE_KEY, MIXTURE_CODE_SHA256
+from protea.core.method_write import store_evidence
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_apply import (
     ApplyContext,
@@ -58,14 +63,13 @@ from protea.core.operations._calibration_payload import ApplyPayload
 from protea.core.operations._calibration_provenance import refuse_unless_applied_from
 from protea.core.operations._calibration_rows import restored_scores
 from protea.core.operations._maximum_rows import SideBySide, side_by_side
-from protea.core.operations.run_count_map import term_ids
 from protea.core.stratum_mixture import (
     SIMPLEX,
     Mixed,
     MixtureTable,
-    explanation,
     key_text,
     mixed_scores,
+    row_explanation,
 )
 from protea.core.stratum_mixture.table import Path as LeafPath
 from protea.core.stratum_mixture.table import leaf_path
@@ -177,9 +181,8 @@ def explained_rows(
         node = node_of_path[path_index]
         row = at.get((protein, term))
         mixed_score = None if row is None else float(mixed.scores[row])
-        own = mixed_score is not None and mixed_score == score
-        top = int(mixed.top_members[row]) if own and row is not None else None
-        said = explanation(table, path, node, top)
+        top = None if row is None else int(mixed.top_members[row])
+        said = row_explanation(table, path, node, mixed_score, score, top)
         payloads.append(said)
         for name, value in zip(
             EVIDENCE_TYPES,
@@ -198,7 +201,12 @@ def explained_rows(
             columns[name].append(value)
     evidence = pa.table(
         {name: pa.array(values, EVIDENCE_TYPES[name]) for name, values in columns.items()}
-    ).replace_schema_metadata({b"members": ",".join(table.members).encode()})
+    ).replace_schema_metadata(
+        {
+            b"members": ",".join(table.members).encode(),
+            MIXTURE_CODE_KEY: MIXTURE_CODE_SHA256.encode(),
+        }
+    )
     return Explained(payloads, evidence)
 
 
@@ -213,13 +221,6 @@ EVIDENCE_TYPES: dict[str, pa.DataType] = {
     "mixed_score": pa.float64(),
     "member_probabilities": pa.list_(pa.float64()),
 }
-
-
-def _explanations(
-    proteins: list[str], terms: list[str], payloads: list[dict[str, Any]], ids: dict[str, int]
-) -> Iterator[tuple[str, int, dict[str, Any]]]:
-    for protein, term, payload in zip(proteins, terms, payloads, strict=True):
-        yield protein, ids[term], payload
 
 
 def open_mixture(session: Session, p: ApplyPayload, workdir: Path) -> ApplyContext:
@@ -297,8 +298,8 @@ def written_counts(mixed: MixedWindow) -> dict[str, Any]:
 
 def write_mixed(
     session: Session, mixed: MixedWindow, job_id: uuid.UUID | None
-) -> tuple[Any, dict[str, Any], int]:
-    """The set, its explanations and its evidence: the set row, its counts, the explanations."""
+) -> tuple[Any, dict[str, Any]]:
+    """The set and its evidence, and no explanation row: the set row and its counts."""
     ctx = mixed.ctx
     window = str(ctx.side.window.id)
     evidence = store_evidence(
@@ -322,13 +323,7 @@ def write_mixed(
     }
     applied = applied_rows(mixed.restored, description, meta)
     pset = records.write_applied(session, ctx.method, ctx.side, ctx.declared, applied, job_id)
-    ids = term_ids(session, ctx.side.window.pivot_snapshot_id)
-    written = copy_explanations(
-        session,
-        pset,
-        _explanations(list(applied.proteins), list(applied.terms), mixed.explained.payloads, ids),
-    )
-    return pset, counts, written
+    return pset, counts
 
 
 class ApplyStratumMixtureOperation:
@@ -338,7 +333,8 @@ class ApplyStratumMixtureOperation:
     description = (
         "Apply stratum_mixture_weights to a window: the members' calibrated sets on its declared "
         "targets mixed by each stratum's weights, restored and written as one compact set named "
-        "by the fitted method, each row explained by its stratum, weights and top member."
+        "by the fitted method, each row explained on request by its stratum, weights and top "
+        "member."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -357,12 +353,12 @@ class ApplyStratumMixtureOperation:
             if reuse.reused is not None:
                 return OperationResult(result=reuse.reuse_result())
             mixed = mix_window(session, ctx, p.inputs)
-        pset, counts, written = write_mixed(session, mixed, job_id_from_payload(payload))
+        pset, counts = write_mixed(session, mixed, job_id_from_payload(payload))
         result = {
             "prediction_set_id": str(pset.id),
             "method_id": str(ctx.method.id),
             **counts,
-            "explanations": written,
+            "evidence_artifact": pset.meta["evidence_artifact"],
             **reuse.rerun_record(),
         }
         emit("apply_stratum_mixture.done", reuse.rerun_message(), result, "info")

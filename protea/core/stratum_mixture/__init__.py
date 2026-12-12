@@ -31,6 +31,7 @@ from protea.core.stratum_mixture.apply import (
     explanation,
     mixed_scores,
     path_outside_photo,
+    row_explanation,
 )
 from protea.core.stratum_mixture.fit import (
     ONE_MEMBER_PER_STRATUM,
@@ -74,4 +75,5 @@ __all__ = [
     "mix",
     "mixed_scores",
     "path_outside_photo",
+    "row_explanation",
 ]
