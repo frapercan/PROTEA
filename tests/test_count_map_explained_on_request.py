@@ -444,10 +444,13 @@ def test_a_reading_inputs_file_that_cannot_be_read_explains_nothing(
     eset_id, data, store = _world(pg, tmp_path, monkeypatch, 15, "themes")
     result = _run(pg, _payload(eset_id, "themes", "sequence", 5), "b" * 40, monkeypatch)
     path = Path(result["evidence_artifact"]["uri"].removeprefix("file://"))
+    first = explainer.explain_target(pg, result["prediction_set_id"], data.targets[0], store=store)
+    assert first.status == explainer.COMPUTED  # the inputs are now in the cache
     if damage == "deleted":  # as after a backup to Zenodo under the storage policy
-        path.unlink()
+        path.unlink()  # the cache is kept: the store's existence check refuses the file
     else:
         path.write_bytes(b"not the file the set recorded")
+        explainer._CACHE.clear()  # a file replaced in place is refused when next read
     found = explainer.explain_target(pg, result["prediction_set_id"], data.targets[0], store=store)
     assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: a stored input could not be read")
     assert found.rows and all(r.explanation is None for r in found.rows)
