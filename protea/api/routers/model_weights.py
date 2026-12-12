@@ -20,8 +20,10 @@ already registered 409 with the existing id.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -157,7 +159,8 @@ def stream_model_weights_document(
 
     The ``X-Content-SHA256`` header carries the sha256 the registry recorded when it
     hashed the document; a client checks the bytes against it. A weight that does not
-    exist, names no document, or whose document is no longer in the store is 404.
+    exist, names no document, or whose document is no longer in the store is 404; one whose
+    address is not this store's (another backend's, or outside its root) is 409.
     """
     try:
         with session_scope(factory) as session:
@@ -167,7 +170,17 @@ def stream_model_weights_document(
     if document is None:
         raise HTTPException(status_code=404, detail=f"no model weights {weights_id}")
     store = get_artifact_store(settings)
-    if not store.exists(document.uri):
+    try:
+        held = store.exists(document.uri)
+    except ValueError as exc:  # another backend's address, or a path outside the store
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"the document of model weights {weights_id} is not an address of this "
+                f"artifact store ({exc})"
+            ),
+        ) from exc
+    if not held:
         raise HTTPException(
             status_code=404,
             detail=f"the document of model weights {weights_id} is not in the artifact store",
@@ -177,9 +190,19 @@ def stream_model_weights_document(
         media_type="application/octet-stream",
         headers={
             SHA256_HEADER: document.sha256,
-            "Content-Disposition": f'attachment; filename="{document.filename}"',
+            "Content-Disposition": content_disposition(document.filename),
         },
     )
+
+
+def content_disposition(filename: str) -> str:
+    """An attachment header for any file name (RFC 6266 and RFC 5987).
+
+    ``filename`` carries an ASCII fallback (every other character an underscore), and
+    ``filename*`` the name itself, percent-encoded as UTF-8.
+    """
+    fallback = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "document"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 @router.post(

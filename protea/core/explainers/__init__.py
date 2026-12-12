@@ -49,6 +49,19 @@ NO_STORED_EXPLANATION = not_available("the row holds no stored explanation")
 
 
 @dataclass(frozen=True)
+class Asked:
+    """What an explainer is handed besides the target: the store, and the stored scores.
+
+    ``stored`` is the target's every stored score of the compact form (highest first)
+    when the caller read them, so the explainer does not read them again; None
+    otherwise. ``store`` is the artifact store; the checkout's when None.
+    """
+
+    store: Any = None
+    stored: list[ExplainedRow] | None = None
+
+
+@dataclass(frozen=True)
 class Explainer:
     """One method family's explainer: the pin role that marks the family and its module.
 
@@ -66,11 +79,13 @@ class Explainer:
         prediction_set_id: uuid.UUID | str,
         accession: str,
         go_id: str | None,
-        store: Any,
+        asked: Asked,
     ) -> ExplainedTarget:
         """The module's ``explain_target`` for one target of one set."""
         found = importlib.import_module(self.module)
-        return found.explain_target(session, prediction_set_id, accession, go_id, store=store)
+        return found.explain_target(
+            session, prediction_set_id, accession, go_id, store=asked.store, stored=asked.stored
+        )
 
 
 #: Every registered explainer. Deploy 20 adds the co-annotation, homology, term
@@ -123,19 +138,19 @@ def explain(
     accession: str,
     rows: list[tuple[str, str, float]],
     go_id: str | None = None,
-    *,
-    store: Any = None,
+    asked: Asked | None = None,
 ) -> ExplainedTarget:
     """One target of any set explained: by its kind's explainer, or what the set stored.
 
     ``rows`` are the target's (go_id, aspect, stored score) as the caller read them; a
     kind without an explainer answers them, with the explanations the set stored for
-    them (``stored``) or with none (:data:`NO_EXPLAINER`). ``store`` is the artifact
-    store; the checkout's when None.
+    them (``stored``) or with none (:data:`NO_EXPLAINER`). ``asked`` is handed to the
+    explainer: the store and the stored scores (:class:`Asked`); the checkout's store
+    and none when None.
     """
     chosen = explainer_for(pset)
     if chosen is not None:
-        return chosen.explain_target(session, pset.id, accession, go_id, store)
+        return chosen.explain_target(session, pset.id, accession, go_id, asked or Asked())
     picked = [r for r in rows if go_id is None or r[0] == go_id]
     stored = _stored_explanations(session, pset.id, accession) if picked else {}
     if not stored:
@@ -148,6 +163,7 @@ def explain(
 
 __all__ = [
     "COMPUTED",
+    "Asked",
     "EXPLAINERS",
     "NATIVE_ALGORITHM",
     "NOT_AVAILABLE",

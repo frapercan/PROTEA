@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from protea.api.routers import embeddings as embeddings_router
 from protea.api.routers import model_weights as weights_router
 from protea.core import explainers, method_write
+from protea.core.explainers import count_map as count_map_explainer
 from protea.core.explainers import shared
 from protea.core.operations import run_count_map as count_map_operation
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -159,6 +160,22 @@ def test_a_count_maps_rows_are_served_from_the_compact_form_and_explained(
         (last["go_id"], last["score"], last["explanation"])
     ]
     assert _route(pg, set_id, target, go_id="GO:9999999", store=store) == []
+    # go_id with top=0: the term is still explained, top does not apply to it.
+    zero = _route(pg, set_id, target, go_id=last["go_id"], top=0, store=store)
+    assert [r["explanation_status"] for r in zero] == [explainers.COMPUTED]
+
+    # A recomputation that fails answers not available with the stored scores, never a 500.
+    with monkeypatch.context() as broken:
+
+        def fail(*_args: Any, **_kwargs: Any) -> Any:
+            raise IndexError("index 7 is out of bounds")
+
+        broken.setattr(count_map_explainer, "_recomputed", fail)
+        failed = _route(pg, set_id, target, store=store)
+    assert {r["go_id"]: r["score"] for r in failed} == _stored(pg, set_id, target)
+    assert {r["explanation_status"] for r in failed} == {
+        "not available: the recomputation failed (IndexError: index 7 is out of bounds)"
+    }
 
     # A missing input: the stored scores, and why there is no explanation.
     pset = pg.get(PredictionSet, uuid.UUID(set_id))
@@ -202,6 +219,11 @@ def test_a_wide_set_written_before_serves_its_stored_explanations(
         assert row["explanation"] == written[row["go_id"]]
         assert row["explained_by"]["explainer"] == "prediction_explanation"
         assert row["score"] is None  # a wide method row: its score is method_score, as before
+    # Stored explanations cost nothing to serve: top does not cut them.
+    assert len(rows) > 1
+    limited = _route(pg, wide.id, target, top=1, store=store)
+    assert {r["explanation_status"] for r in limited} == {explainers.STORED}
+    assert [r["explanation"] for r in limited] == [r["explanation"] for r in rows]
 
 
 # --- the stratum mixture, compact native sets without an explainer, a stored wide one ----
@@ -372,3 +394,51 @@ def test_the_document_route_refuses_a_weight_without_its_document(weights_client
     session.get.return_value = SimpleNamespace(uri=missing, sha256="0" * 64, name="n", format="npz")
     response = client.get(f"/model-weights/{uuid.uuid4()}/document")
     assert response.status_code == 404 and "not in the artifact store" in response.json()["detail"]
+
+
+def test_the_cache_keeps_one_object_per_parser_of_the_same_bytes(tmp_path: Path) -> None:
+    store = LocalFsArtifactStore(tmp_path / "store")
+    blob = b"the same bytes"
+    uri = store.put("evidence/same.bin", blob)
+    sha256 = hashlib.sha256(blob).hexdigest()
+
+    def as_text(found: bytes) -> tuple[Any, int]:
+        return found.decode(), len(found)
+
+    def as_length(found: bytes) -> tuple[Any, int]:
+        return len(found), 8
+
+    shared.clear_cache()
+    assert shared.load_checked(store, uri, sha256, "evidence", as_text) == "the same bytes"
+    assert shared.load_checked(store, uri, sha256, "evidence", as_length) == len(blob)
+    assert shared.load_checked(store, uri, sha256, "evidence", as_text) == "the same bytes"
+    assert len(shared.cached_keys()) == 2
+    shared.clear_cache()
+
+
+def test_the_document_route_answers_another_backends_address_with_409(weights_client) -> None:
+    client, session, _store = weights_client
+    for uri in ("s3://bucket/count-map/map.npz", "../outside.npz"):
+        session.get.return_value = SimpleNamespace(uri=uri, sha256="0" * 64, name="n", format="npz")
+        response = client.get(f"/model-weights/{uuid.uuid4()}/document")
+        assert response.status_code == 409, uri
+        assert "not an address of this artifact store" in response.json()["detail"]
+
+
+def test_the_document_route_names_any_file_safely(weights_client) -> None:
+    client, session, store = weights_client
+    uri = store.put("stratum-mixture/odd.json", b"{}")
+    name = 'mezcla "estratos" \u00e1\u4e2d'
+    session.get.return_value = SimpleNamespace(
+        uri=uri, sha256=hashlib.sha256(b"{}").hexdigest(), name=name, format="json"
+    )
+    response = client.get(f"/model-weights/{uuid.uuid4()}/document")
+    assert response.status_code == 200 and response.content == b"{}"
+    header = response.headers["content-disposition"]
+    assert header.isascii()
+    assert 'filename="mezcla__estratos____.json"' in header
+    assert "filename*=UTF-8''mezcla%20%22estratos%22%20%C3%A1%E4%B8%AD.json" in header
+    assert (
+        weights_router.content_disposition("")
+        == "attachment; filename=\"document\"; filename*=UTF-8''"
+    )

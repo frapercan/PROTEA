@@ -11131,7 +11131,7 @@
     },
     "/v1/model-weights/{weights_id}/document": {
       "get": {
-        "description": "The document's bytes as the artifact store holds them, streamed in chunks.\n\nThe ``X-Content-SHA256`` header carries the sha256 the registry recorded when it\nhashed the document; a client checks the bytes against it. A weight that does not\nexist, names no document, or whose document is no longer in the store is 404.",
+        "description": "The document's bytes as the artifact store holds them, streamed in chunks.\n\nThe ``X-Content-SHA256`` header carries the sha256 the registry recorded when it\nhashed the document; a client checks the bytes against it. A weight that does not\nexist, names no document, or whose document is no longer in the store is 404; one whose\naddress is not this store's (another backend's, or outside its root) is 409.",
         "operationId": "stream_model_weights_document_v1_model_weights__weights_id__document_get",
         "parameters": [
           {

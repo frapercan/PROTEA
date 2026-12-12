@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core import explainers
-from protea.core.explainers.shared import not_available
+from protea.core.explainers.shared import ExplainedRow, not_available
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
@@ -303,6 +303,7 @@ def build_predictions_for_protein(
     scored_from = (pset.meta or {}).get("scored_from") if pset is not None else None
     rows_of = uuid.UUID(str(scored_from)) if scored_from else prediction_set_id
     rows = _wide_rows(session, rows_of, accession, go_id)
+    compact: list[ExplainedRow] | None = None
     if scored_from:
         stored = _stored_scores(session, prediction_set_id, accession)
         kept = [(pred, gt) for pred, gt in rows if pred.go_term_id in stored]
@@ -313,19 +314,22 @@ def build_predictions_for_protein(
     elif rows:
         found = [_prediction_row_to_dict(pred, gt) for pred, gt in rows]
     else:
-        found = _compact_rows(session, prediction_set_id, accession, go_id)
+        every = _compact_rows(session, prediction_set_id, accession)
+        compact = [ExplainedRow(r["go_id"], r["aspect"], r["score"], None) for r in every]
+        found = [r for r in every if go_id is None or r["go_id"] == go_id]
     if pset is None:
         return found
-    return _with_explanations(session, pset, accession, found, _Asked(go_id, top, store))
+    asked = _Asked(go_id, top, explainers.Asked(store, compact))
+    return _with_explanations(session, pset, accession, found, asked)
 
 
 @dataclass(frozen=True)
 class _Asked:
-    """What a request asked of the explanations: one term, how many rows, which store."""
+    """What a request asked of the explanations: one term, how many rows, what to hand over."""
 
     go_id: str | None
     top: int
-    store: Any
+    handed: explainers.Asked
 
 
 def _wide_rows(
@@ -362,16 +366,13 @@ def _compact_row_to_dict(gt: GOTerm, score: float) -> dict[str, Any]:
 
 
 def _compact_rows(
-    session: Session, prediction_set_id: uuid.UUID, accession: str, go_id: str | None
+    session: Session, prediction_set_id: uuid.UUID, accession: str
 ) -> list[dict[str, Any]]:
     """One protein's rows of a compact set (``prediction_score``), highest score first."""
     stored = _stored_scores(session, prediction_set_id, accession)
     if not stored:
         return []
-    query = select(GOTerm).where(GOTerm.id.in_(list(stored)))
-    if go_id is not None:
-        query = query.where(GOTerm.go_id == go_id)
-    terms = session.execute(query).scalars().all()
+    terms = session.execute(select(GOTerm).where(GOTerm.id.in_(list(stored)))).scalars().all()
     found = [_compact_row_to_dict(gt, stored[int(gt.id)]) for gt in terms]
     found.sort(key=lambda row: (-row["score"], row["go_id"]))
     return found
@@ -391,22 +392,26 @@ def _with_explanations(
 ) -> list[dict[str, Any]]:
     """The rows, each with ``explanation``, ``explained_by`` and ``explanation_status``.
 
-    The ``top`` best rows by stored score (ties by term) are asked of the registry; the
-    rest, and rows without a score, are answered without asking it.
+    Every scored row is asked of the registry. ``top`` bounds only what an explainer
+    recomputes (``computed``): the best ``top`` rows by stored score, ties by term, keep
+    their explanations and the rest carry their scores with the status that says so.
+    Explanations a set stored are served in full, as they cost nothing to serve, and
+    with ``go_id`` the term's rows are explained whatever their rank.
     """
     scored = sorted(
         (i for i, row in enumerate(rows) if _score_of(row) is not None),
         key=lambda i: (-float(_score_of(rows[i])), rows[i]["go_id"]),  # type: ignore[arg-type]
     )
-    wanted = set(scored[: max(asked.top, 0)])
+    answer = _answer(session, pset, accession, [rows[i] for i in scored], asked)
+    bounded = asked.go_id is None and answer is not None and answer.status == explainers.COMPUTED
+    kept = set(scored[: max(asked.top, 0)]) if bounded else set(scored)
     beyond = not_available(f"beyond the top {asked.top} rows by score; ask for its term with go_id")
-    answer = _answer(session, pset, accession, [rows[i] for i in sorted(wanted)], asked)
     for i, row in enumerate(rows):
-        if i not in wanted:
-            status = beyond if _score_of(row) is not None else explainers.NO_EXPLAINER
-            row.update(explanation=None, explained_by=None, explanation_status=status)
+        if i in kept:
+            row.update(_explained(answer, row))
             continue
-        row.update(_explained(answer, row))
+        status = beyond if _score_of(row) is not None else explainers.NO_EXPLAINER
+        row.update(explanation=None, explained_by=None, explanation_status=status)
     return rows
 
 
@@ -422,7 +427,7 @@ def _answer(
         return None
     named = [(row["go_id"], row["aspect"], float(_score_of(row))) for row in wanted]  # type: ignore[arg-type]
     try:
-        return explainers.explain(session, pset, accession, named, asked.go_id, store=asked.store)
+        return explainers.explain(session, pset, accession, named, asked.go_id, asked.handed)
     except ValueError as exc:  # the set names a family's pin it does not carry as pinned
         status = not_available(f"the set's explainer refused it ({exc})")
         return explainers.ExplainedTarget(str(pset.id), accession, status, None)

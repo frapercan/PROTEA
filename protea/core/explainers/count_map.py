@@ -66,12 +66,12 @@ from protea.core.explainers.shared import (
     COMPUTED,
     NOT_AVAILABLE,
     STORED,
-    STORED_SCORES,
     ExplainedRow,
     ExplainedTarget,
     load_checked,
     not_a_target,
     not_available,
+    stored_rows,
 )
 from protea.core.method_runtime.count_map import AspectMap, read_map
 from protea.core.method_write import artifact_store, revisions_of
@@ -237,15 +237,18 @@ def _legacy(
 
 
 def _explained(
-    session: Session, pset: PredictionSet, weights: ModelWeights, accession: str, store: Any
+    pset: PredictionSet,
+    weights: ModelWeights,
+    accession: str,
+    store: Any,
+    stored: list[ExplainedRow],
 ) -> tuple[str, list[ExplainedRow]]:
-    """A compact set's target: its rows recomputed with their witnesses, or why they are not."""
+    """A compact set's target: its rows recomputed with their witnesses, or why they are not.
+
+    ``stored`` is the target's stored scores, highest first.
+    """
     evidence = pset.meta["evidence_artifact"]
-    stored = [
-        ExplainedRow(str(g), str(a), float(s), None)
-        for g, a, s in session.execute(STORED_SCORES, {"s": pset.id, "a": accession})
-    ]
-    scores_only = sorted(stored, key=lambda r: (-r.score, r.go_id))
+    scores_only = list(stored)
     try:
         maps = load_checked(store, weights.uri, weights.sha256, "count map", _parsed_map)
         table = load_checked(
@@ -261,13 +264,19 @@ def _explained(
             f"running reading is {READING_CODE_SHA256}"
         )
         return not_available(reason), scores_only
+    # One vectorised pass over the cached file's accession column: about a millisecond per
+    # hundred thousand rows (INFERRED), against a file of one row per target and aspect.
     mine = table.filter(pc.equal(table.column("accession"), accession))
     if mine.num_rows == 0:
         return not_a_target(accession), scores_only
     method = pset.method
     if method is None:  # _pinned_map refused it already; the reading's depth is the method's
         raise NotACountMapSet(f"prediction set {pset.id} names no method")
-    rows = _recomputed(maps, mine, method.recipe.get("top"))
+    try:
+        rows = _recomputed(maps, mine, method.recipe.get("top"))
+    except Exception as exc:  # a row the reading cannot read back (a bad index, a missing key)
+        reason = f"the recomputation failed ({type(exc).__name__}: {exc})"
+        return not_available(reason), scores_only
     if sorted((r.go_id, r.score) for r in rows) != sorted((r.go_id, r.score) for r in stored):
         return not_available("the recomputed scores differ from the stored ones"), scores_only
     return COMPUTED, rows
@@ -280,6 +289,7 @@ def explain_target(
     go_id: str | None = None,
     *,
     store: Any = None,
+    stored: list[ExplainedRow] | None = None,
 ) -> ExplainedTarget:
     """One target's rows of a count map's set with their witnesses; one term's with ``go_id``.
 
@@ -290,7 +300,9 @@ def explain_target(
     be read or the running reading is not the code the file records. A wide set's stored
     explanations are served ``stored``; a protein it holds no row of, or a row without its
     stored explanation, answers ``not available`` as a compact set does. ``store`` is the
-    artifact store; the checkout's when None.
+    artifact store; the checkout's when None. ``stored`` is the target's stored scores
+    of the compact form, when the caller has read them already (every term, highest
+    first); read here when None.
     """
     pset = session.get(PredictionSet, uuid.UUID(str(prediction_set_id)))
     if pset is None:
@@ -301,7 +313,8 @@ def explain_target(
         status, rows = _legacy(session, pset, accession)
         by: dict[str, Any] = {"explainer": "prediction_explanation", "inputs": {}}
     else:
-        status, rows = _explained(session, pset, weights, accession, store or artifact_store())
+        scores = stored if stored is not None else stored_rows(session, pset.id, accession)
+        status, rows = _explained(pset, weights, accession, store or artifact_store(), scores)
         by = {
             "explainer": EXPLAINER,
             "inputs": {"count_map": weights.sha256, "reading_inputs": evidence["sha256"]},

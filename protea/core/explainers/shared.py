@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from protea.core._artifact_identity import fetch_and_verify
 
@@ -135,7 +136,24 @@ def load_checked(
     """
     if not store.exists(uri):
         raise FileNotFoundError(f"the {label} file {uri} is no longer in the artifact store")
-    return cached(sha256, lambda: parse(fetch_and_verify(store, uri, sha256, label)))
+    return cached(
+        cache_key(sha256, parse), lambda: parse(fetch_and_verify(store, uri, sha256, label))
+    )
+
+
+def cache_key(sha256: str, parse: Callable[..., Any]) -> str:
+    """The cache's key of bytes parsed by ``parse``: their sha256 and the parser's identity.
+
+    Two explainers that parse the same bytes differently keep two objects, never each
+    other's.
+    """
+    return f"{sha256}:{parse.__module__}.{parse.__qualname__}"
+
+
+def stored_rows(session: Session, prediction_set_id: Any, accession: str) -> list[ExplainedRow]:
+    """A protein's stored scores in a compact set, without explanations, highest first."""
+    found = session.execute(STORED_SCORES, {"s": prediction_set_id, "a": accession})
+    return highest_first([ExplainedRow(str(g), str(a), float(v), None) for g, a, v in found])
 
 
 __all__ = [
@@ -146,6 +164,7 @@ __all__ = [
     "STORED_SCORES",
     "ExplainedRow",
     "ExplainedTarget",
+    "cache_key",
     "cached",
     "cached_keys",
     "cached_sizes",
@@ -154,4 +173,5 @@ __all__ = [
     "load_checked",
     "not_a_target",
     "not_available",
+    "stored_rows",
 ]

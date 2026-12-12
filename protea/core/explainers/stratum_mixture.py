@@ -67,13 +67,13 @@ from protea.core.explainers.shared import (
     COMPUTED,
     NOT_AVAILABLE,
     STORED,
-    STORED_SCORES,
     ExplainedRow,
     ExplainedTarget,
     highest_first,
     load_checked,
     not_a_target,
     not_available,
+    stored_rows,
 )
 from protea.core.method_write import artifact_store, revisions_of
 from protea.core.stratum_mixture.apply import mixed_scores, row_explanation
@@ -236,15 +236,16 @@ def recomputed_payloads(table: MixtureTable, rows: pa.Table) -> list[tuple[str, 
 
 
 def _explained(
-    session: Session, pset: PredictionSet, weights: ModelWeights, accession: str, store: Any
+    pset: PredictionSet,
+    weights: ModelWeights,
+    accession: str,
+    store: Any,
+    stored: list[ExplainedRow],
 ) -> tuple[str, list[ExplainedRow]]:
-    """A compact set's target: its rows recomputed with their explanations, or why they are not."""
-    stored = highest_first(
-        [
-            ExplainedRow(str(g), str(a), float(s), None)
-            for g, a, s in session.execute(STORED_SCORES, {"s": pset.id, "a": accession})
-        ]
-    )
+    """A compact set's target: its rows recomputed with their explanations, or why they are not.
+
+    ``stored`` is the target's stored scores, highest first.
+    """
     meta = pset.meta or {}
     evidence = meta.get("evidence_artifact")
     if not evidence:
@@ -269,6 +270,8 @@ def _explained(
         return not_available(reason), stored
     if held.get(b"members", b"").decode() != ",".join(table.members):
         return not_available("the evidence's members are not the table's"), stored
+    # One vectorised pass over the cached evidence's accession column: about a millisecond
+    # per hundred thousand rows (INFERRED); a full set's evidence is one row per written row.
     mine = facts.filter(pc.equal(facts.column("accession"), accession))
     if mine.num_rows == 0 and not stored:
         return not_a_target(accession), stored
@@ -291,6 +294,7 @@ def explain_target(
     go_id: str | None = None,
     *,
     store: Any = None,
+    stored: list[ExplainedRow] | None = None,
 ) -> ExplainedTarget:
     """One target's rows of a mixture's set with their explanations; one term's with ``go_id``.
 
@@ -302,7 +306,8 @@ def explain_target(
     mixture code is not the code the parquet records. A set written with one explanation
     per row has them served ``stored``; a protein it holds no row of answers
     ``not available`` as the other form does. Rows come highest score first. ``store`` is
-    the artifact store; the checkout's when None.
+    the artifact store; the checkout's when None. ``stored`` is the target's stored scores,
+    when the caller has read them already (every term, highest first); read here when None.
     """
     pset = session.get(PredictionSet, uuid.UUID(str(prediction_set_id)))
     if pset is None:
@@ -313,7 +318,8 @@ def explain_target(
         status, rows = _legacy(session, pset, accession)
         by = {"explainer": "prediction_explanation", "inputs": {}}
     else:
-        status, rows = _explained(session, pset, weights, accession, store or artifact_store())
+        scores = stored if stored is not None else stored_rows(session, pset.id, accession)
+        status, rows = _explained(pset, weights, accession, store or artifact_store(), scores)
         evidence = (pset.meta or {}).get("evidence_artifact") or {}
         by = {
             "explainer": EXPLAINER,
