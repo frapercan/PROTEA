@@ -18,6 +18,7 @@ with the compact set, the reuse of each).
 from __future__ import annotations
 
 import io
+import threading
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -215,6 +216,8 @@ def _world(
     store = LocalFsArtifactStore(tmp_path / "store")
     monkeypatch.setattr(op, "get_artifact_store", lambda settings: store)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
+    monkeypatch.setattr(op, "TARGETS_PER_BLOCK", 3)  # many copy_scores blocks per set
+    explainer._CACHE.clear()
     return str(eset.id), data, store
 
 
@@ -302,7 +305,12 @@ def test_every_row_recomputed_equals_the_written_score_and_the_stored_witness(
     for target, rows in expected.items():
         found = explainer.explain_target(pg, pset.id, target, store=store)
         assert found.status == explainer.COMPUTED, (target, found.status)
-        assert found.explained_by == {"explainer": "count_map", "inputs": by}
+        assert found.explained_by == {
+            "explainer": "count_map",
+            "inputs": by,
+            "reading_code": explainer.READING_CODE_SHA256,
+            "written_under": method_write.revisions_of(pset),
+        }
         assert _as_tuples(found) == rows, target  # scores bit for bit, order and ties as written
     target, rows = next((t, r) for t, r in expected.items() if r)
     one = explainer.explain_target(pg, pset.id, target, rows[-1][0], store=store)
@@ -353,6 +361,27 @@ def test_a_wide_set_written_before_still_reads_and_reuse_sees_both_forms(
             == sorted(rows, key=str)
             == sorted(_as_tuples(new), key=str)
         )
+    # A protein the wide set holds no row of answers as the compact form answers it.
+    for set_id in (wide.id, compact["prediction_set_id"]):
+        missing = explainer.explain_target(pg, set_id, "NOT-A-TARGET", store=store)
+        assert (
+            missing.status
+            == f"{explainer.NOT_AVAILABLE}: NOT-A-TARGET is not a target the set read"
+        )
+        assert missing.rows == ()
+    # A wide row without its stored explanation leaves the target's explanation not available.
+    target = next(t for t, rows in expected.items() if rows)
+    pg.execute(
+        text(
+            "DELETE FROM prediction_explanation WHERE prediction_set_id = :s AND accession = :a "
+            "AND go_term_id = (SELECT min(go_term_id) FROM prediction_explanation "
+            "WHERE prediction_set_id = :s AND accession = :a)"
+        ),
+        {"s": wide.id, "a": target},
+    )
+    gap = explainer.explain_target(pg, wide.id, target, store=store)
+    assert gap.status.startswith(f"{explainer.NOT_AVAILABLE}: 1 of the target's ")
+    assert len(gap.rows) == len(expected[target]) and all(r.explanation is None for r in gap.rows)
     # decide_reuse hands back the compact set to the code that wrote it, the wide one to its own.
     again = _run(pg, payload, "b" * 40, monkeypatch)
     assert again["skipped"] and again["prediction_set_id"] == compact["prediction_set_id"]
@@ -382,3 +411,93 @@ def test_a_recomputed_score_that_differs_is_not_explained(
         == f"{explainer.NOT_AVAILABLE}: the recomputed scores differ from the stored ones"
     )
     assert found.rows and all(r.explanation is None for r in found.rows)
+
+
+@pytest.mark.integration
+def test_a_reading_code_other_than_the_writers_explains_nothing(
+    pg: Session,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Equal scores cannot tell which of two tied units the writer read: the code must match."""
+    eset_id, data, store = _world(pg, tmp_path, monkeypatch, 14, "themes")
+    result = _run(pg, _payload(eset_id, "themes", "sequence", 5), "b" * 40, monkeypatch)
+    written = explainer.READING_CODE_SHA256
+    monkeypatch.setattr(explainer, "READING_CODE_SHA256", "f" * 64)
+    found = explainer.explain_target(pg, result["prediction_set_id"], data.targets[0], store=store)
+    assert found.status == (
+        f"{explainer.NOT_AVAILABLE}: the set was read by reading code {written}, and the "
+        f"running reading is {'f' * 64}"
+    )
+    assert found.rows and all(r.explanation is None for r in found.rows)
+    assert found.explained_by["written_under"]["code_revision"] == "b" * 40
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("damage", ["deleted", "replaced"])
+def test_a_reading_inputs_file_that_cannot_be_read_explains_nothing(
+    pg: Session,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    damage: str,
+) -> None:
+    eset_id, data, store = _world(pg, tmp_path, monkeypatch, 15, "themes")
+    result = _run(pg, _payload(eset_id, "themes", "sequence", 5), "b" * 40, monkeypatch)
+    path = Path(result["evidence_artifact"]["uri"].removeprefix("file://"))
+    if damage == "deleted":  # as after a backup to Zenodo under the storage policy
+        path.unlink()
+    else:
+        path.write_bytes(b"not the file the set recorded")
+    found = explainer.explain_target(pg, result["prediction_set_id"], data.targets[0], store=store)
+    assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: a stored input could not be read")
+    assert found.rows and all(r.explanation is None for r in found.rows)
+
+
+def test_the_cache_holds_its_byte_cap_under_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyarrow as pa
+
+    explainer._CACHE.clear()
+    monkeypatch.setattr(explainer, "CACHED_BYTES", 3 * 800)
+    tables = {f"{i:064x}": pa.table({"x": np.arange(100, dtype=np.int64) + i}) for i in range(8)}
+    errors: list[BaseException] = []
+
+    def ask(seed: int) -> None:
+        rng = np.random.default_rng(seed)
+        try:
+            for _ in range(300):
+                key = list(tables)[int(rng.integers(len(tables)))]
+                assert explainer._cached(key, lambda k=key: tables[k]) is tables[key]
+        except BaseException as exc:  # noqa: BLE001  (any failure in a thread fails the test)
+            errors.append(exc)
+
+    threads = [threading.Thread(target=ask, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert sum(size for _, size in explainer._CACHE.values()) <= explainer.CACHED_BYTES
+    assert 1 <= len(explainer._CACHE) <= 3
+
+
+def test_score_blocks_cut_at_targets_give_the_rows_of_one_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = _cut(16)
+    results = op.fit_all(
+        data,
+        op.RunCountMapPayload(
+            evaluation_set_id=str(uuid.uuid4()), lexicon_bank_id=str(uuid.uuid4()), top=None
+        ),
+        lambda *e: None,
+    )
+    ids = {go_id: i for i, go_id in enumerate(sorted(TERMS))}
+    whole = list(op.score_blocks(results, data.targets, ids))
+    monkeypatch.setattr(op, "TARGETS_PER_BLOCK", 3)
+    blocks = list(op.score_blocks(results, data.targets, ids))
+    assert len(whole) == 1 and len(blocks) > 1
+    assert sorted(r for b in blocks for r in b) == sorted(whole[0])
+    for block in blocks:  # a target's rows of every aspect are in one block, as copy_scores needs
+        assert len({a for a, _, _ in block}) <= 3
+    owners = [{a for a, _, _ in b} for b in blocks]
+    assert all(not (x & y) for i, x in enumerate(owners) for y in owners[i + 1 :])
