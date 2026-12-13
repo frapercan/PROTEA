@@ -100,11 +100,13 @@ KIND_SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "supervised_head": ("head_per_term_logistic", "head_multilayer_perceptron"),
         "count_map": ("count_map", "theme_count_map"),
         "co_annotation": ("co_annotation",),
+        # The contract has no world-model source yet: a sub-source of this kind names none.
+        "world_model": (),
     }
 )
 assert tuple(KIND_SOURCES) == SOURCE_KINDS
 #: The kinds whose sub-sources name the source they feed: no source of theirs is the default.
-DECLARED_KINDS: frozenset[str] = frozenset({"supervised_head"})
+DECLARED_KINDS: frozenset[str] = frozenset({"supervised_head", "world_model"})
 #: The kinds whose rows name a donor, read for the donor's route and band.
 DONOR_KINDS: frozenset[str] = frozenset({"homology_vote", "nearest_neighbour"})
 #: The evidence columns of a homology vote the source columns read.

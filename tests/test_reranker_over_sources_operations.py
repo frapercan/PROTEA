@@ -139,12 +139,19 @@ class TestTheStackAndTheSourcesItFeeds:
         ]
 
     def test_a_named_source_is_read_and_a_head_must_name_one(self) -> None:
-        assert DECLARED_KINDS == {"supervised_head"}
+        assert DECLARED_KINDS == {"supervised_head", "world_model"}
         head = _declaration("head", "supervised_head")
         with pytest.raises(CalibrationRefused, match="names no source it feeds"):
             stack_sub_sources([head], {})
         stack = stack_sub_sources([head], {"head": "head_multilayer_perceptron"})
         assert stack[0].source == "head_multilayer_perceptron"
+
+    def test_a_world_model_sub_source_feeds_no_source_of_the_contract_yet(self) -> None:
+        world = _declaration("world", "world_model")
+        with pytest.raises(CalibrationRefused, match="names no source it feeds"):
+            stack_sub_sources([world], {})
+        with pytest.raises(CalibrationRefused, match="cannot feed"):
+            stack_sub_sources([world], {"world": "head_multilayer_perceptron"})
 
     def test_a_source_the_kind_cannot_feed_and_an_unknown_label_are_refused(self) -> None:
         vote = _declaration("vote", "homology_vote")

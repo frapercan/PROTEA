@@ -11,7 +11,9 @@
    "table:protein_go_annotation"
   ],
   "annotation_world_model": [
-   "operation:export_world_model_training_set"
+   "operation:apply_world_model",
+   "operation:export_world_model_training_set",
+   "operation:load_world_model_weights"
   ],
   "arm": [
    "operation:register_ingested_method"
@@ -431,6 +433,24 @@
    "spec": {
     "domain": "method",
     "family": "embedding-reranker",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "annotation_world_model"
+   ],
+   "defined_in": "protea.core.operations.apply_world_model",
+   "kind": "operation",
+   "name": "apply_world_model",
+   "spec": {
+    "domain": "method",
+    "family": "world-model",
     "kind": "job",
     "publishes_to": [],
     "purity": "database",
@@ -1573,6 +1593,24 @@
    "name": "load_term_codes",
    "spec": {
     "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "annotation_world_model"
+   ],
+   "defined_in": "protea.core.operations.load_world_model_weights",
+   "kind": "operation",
+   "name": "load_world_model_weights",
+   "spec": {
+    "domain": "method",
     "family": "world-model",
     "kind": "job",
     "publishes_to": [],
