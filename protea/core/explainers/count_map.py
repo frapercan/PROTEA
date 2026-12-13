@@ -37,7 +37,8 @@ rather than a witness the writer may not have read. ``explained_by`` also names 
 revisions the set recorded (``written_under``). A stored input that cannot be read
 (deleted after a backup, or replaced) answers ``not available`` the same way; the
 store is asked on every request whether it still holds each input, so a deleted file
-is not served from the cache (:func:`_load`).
+is not served from the cache
+(:func:`~protea.core.explainers.shared.load_checked`).
 
 A set written before this (go_prediction rows and one ``prediction_explanation``
 per row, the wide form) keeps its stored explanations, served as ``stored``.
@@ -47,11 +48,8 @@ from __future__ import annotations
 
 import hashlib
 import io
-import threading
 import uuid
-from collections import OrderedDict
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +60,19 @@ import pyarrow.parquet as pq
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from protea.core._artifact_identity import fetch_and_verify
 from protea.core.count_map import reading as reading_code
 from protea.core.count_map.reading import CountMap, Targets, one_target, read, witness
+from protea.core.explainers.shared import (
+    COMPUTED,
+    NOT_AVAILABLE,
+    STORED,
+    ExplainedRow,
+    ExplainedTarget,
+    load_checked,
+    not_a_target,
+    not_available,
+    stored_rows,
+)
 from protea.core.method_runtime.count_map import AspectMap, read_map
 from protea.core.method_write import artifact_store, revisions_of
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
@@ -84,16 +92,8 @@ READING_INPUTS_SCHEMA = pa.schema(
         ("denied_terms", pa.list_(pa.int64())),
     ]
 )
-#: The bytes of parsed maps and reading-inputs files a process keeps, newest first, by their
-#: sha256. A full set's file is a few MB and a map tens of MB (INFERRED), so this holds the
-#: few sets a page explains at once; one file larger than the cap is kept alone.
-CACHED_BYTES = 256 << 20
 #: The schema metadata key of the reading code's sha256 in the reading-inputs file.
 READING_CODE_KEY = b"reading_code_sha256"
-
-COMPUTED = "computed"
-STORED = "stored"
-NOT_AVAILABLE = "not available"
 
 
 def reading_code_sha256() -> str:
@@ -107,27 +107,6 @@ READING_CODE_SHA256 = reading_code_sha256()
 
 class NotACountMapSet(ValueError):
     """The set named is not a count map's, or is not there."""
-
-
-@dataclass(frozen=True)
-class ExplainedRow:
-    """One row of a target: the term, its aspect, the stored score and its explanation."""
-
-    go_id: str
-    aspect: str
-    score: float
-    explanation: dict[str, Any] | None
-
-
-@dataclass(frozen=True)
-class ExplainedTarget:
-    """A target's rows, how they were explained (``status``) and from which inputs."""
-
-    prediction_set_id: str
-    accession: str
-    status: str
-    explained_by: dict[str, Any]
-    rows: tuple[ExplainedRow, ...] = field(default_factory=tuple)
 
 
 def _rows_of(targets: Targets) -> Iterator[tuple[np.ndarray, ...]]:
@@ -158,16 +137,10 @@ def reading_inputs_table(readings: list[tuple[str, Targets]], accessions: list[s
     return pa.table(columns, schema=schema)
 
 
-_CACHE: OrderedDict[str, tuple[Any, int]] = OrderedDict()
-_CACHE_LOCK = threading.Lock()
-
-
-def _bytes_of(value: Any) -> int:
-    """About how many bytes a parsed file holds: a table's buffers, or a map's arrays."""
-    if isinstance(value, pa.Table):
-        return int(value.nbytes)
+def _bytes_of(maps: dict[str, AspectMap]) -> int:
+    """About how many bytes a parsed map holds: its arrays and its term names."""
     total = 0
-    for found in value.values():
+    for found in maps.values():
         counts = found.cmap.counts
         arrays = (counts.data, counts.indices, counts.indptr, found.cmap.carried)
         total += sum(a.nbytes for a in (*arrays, found.cmap.base_rate))
@@ -175,24 +148,14 @@ def _bytes_of(value: Any) -> int:
     return total
 
 
-def _cached(sha256: str, load: Callable[[], Any]) -> Any:
-    """``load()`` kept by the sha256 of the bytes it parsed, within :data:`CACHED_BYTES`.
+def _parsed_map(blob: bytes) -> tuple[dict[str, AspectMap], int]:
+    maps = read_map(io.BytesIO(blob))
+    return maps, _bytes_of(maps)
 
-    The cache is shared by the threads of one process, so every read and change of it
-    holds :data:`_CACHE_LOCK`; the load runs outside it, and two threads that load the
-    same file at once keep one copy.
-    """
-    with _CACHE_LOCK:
-        if sha256 in _CACHE:
-            _CACHE.move_to_end(sha256)
-            return _CACHE[sha256][0]
-    value = load()
-    with _CACHE_LOCK:
-        _CACHE[sha256] = (value, _bytes_of(value))
-        _CACHE.move_to_end(sha256)
-        while len(_CACHE) > 1 and sum(size for _, size in _CACHE.values()) > CACHED_BYTES:
-            _CACHE.popitem(last=False)
-    return value
+
+def _parsed_inputs(blob: bytes) -> tuple[pa.Table, int]:
+    found = pq.read_table(io.BytesIO(blob))
+    return found, int(found.nbytes)
 
 
 def _pinned_map(session: Session, pset: PredictionSet) -> ModelWeights:
@@ -210,12 +173,6 @@ def _pinned_map(session: Session, pset: PredictionSet) -> ModelWeights:
     raise NotACountMapSet(f"the count map pinned by set {pset.id} is not registered as pinned")
 
 
-_STORED_SCORES = text(
-    "SELECT t.go_id, t.aspect, u.score FROM prediction_score s "
-    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
-    "JOIN go_term t ON t.id = u.go_term_id "
-    "WHERE s.prediction_set_id = :s AND s.protein_accession = :a"
-)
 _STORED_EXPLANATIONS = text(
     "SELECT t.go_id, t.aspect, p.method_score, e.payload FROM go_prediction p "
     "JOIN go_term t ON t.id = p.go_term_id "
@@ -254,10 +211,6 @@ def _recomputed(
     return out
 
 
-def _not_a_target(accession: str) -> str:
-    return f"{NOT_AVAILABLE}: {accession} is not a target the set read"
-
-
 def _legacy(
     session: Session, pset: PredictionSet, accession: str
 ) -> tuple[str, list[ExplainedRow]]:
@@ -273,70 +226,59 @@ def _legacy(
         for g, a, s, w in session.execute(_STORED_EXPLANATIONS, {"s": pset.id, "a": accession})
     ]
     if not found:
-        return _not_a_target(accession), []
+        return not_a_target(accession), []
     missing = sum(1 for r in found if r.explanation is None)
     if missing:
         reason = f"{missing} of the target's {len(found)} rows hold no stored explanation"
-        return f"{NOT_AVAILABLE}: {reason}", [
+        return not_available(reason), [
             ExplainedRow(r.go_id, r.aspect, r.score, None) for r in found
         ]
     return STORED, found
 
 
-def _load(store: Any, uri: str, sha256: str, label: str, parse: Callable[[bytes], Any]) -> Any:
-    """The file at ``uri`` checked against ``sha256`` and parsed, kept by its sha256.
-
-    The store is asked on every request whether it still holds ``uri`` (one existence
-    check, no read), so a file deleted after it was cached answers as a missing one and
-    is never served from the cache. A file replaced in place is refused when it is next
-    read from the store, its bytes no longer hashing to ``sha256``; until the cache drops
-    it, the cache serves the bytes that were checked against that sha256.
-    """
-    if not store.exists(uri):
-        raise FileNotFoundError(f"the {label} file {uri} is no longer in the artifact store")
-    return _cached(sha256, lambda: parse(fetch_and_verify(store, uri, sha256, label)))
-
-
 def _explained(
-    session: Session, pset: PredictionSet, weights: ModelWeights, accession: str, store: Any
+    pset: PredictionSet,
+    weights: ModelWeights,
+    accession: str,
+    store: Any,
+    stored: list[ExplainedRow],
 ) -> tuple[str, list[ExplainedRow]]:
-    """A compact set's target: its rows recomputed with their witnesses, or why they are not."""
+    """A compact set's target: its rows recomputed with their witnesses, or why they are not.
+
+    ``stored`` is the target's stored scores, highest first.
+    """
     evidence = pset.meta["evidence_artifact"]
-    stored = [
-        ExplainedRow(str(g), str(a), float(s), None)
-        for g, a, s in session.execute(_STORED_SCORES, {"s": pset.id, "a": accession})
-    ]
-    scores_only = sorted(stored, key=lambda r: (-r.score, r.go_id))
+    scores_only = list(stored)
     try:
-        maps = _load(
-            store, weights.uri, weights.sha256, "count map", lambda b: read_map(io.BytesIO(b))
-        )
-        table = _load(
-            store,
-            evidence["uri"],
-            evidence["sha256"],
-            "reading inputs",
-            lambda b: pq.read_table(io.BytesIO(b)),
+        maps = load_checked(store, weights.uri, weights.sha256, "count map", _parsed_map)
+        table = load_checked(
+            store, evidence["uri"], evidence["sha256"], "reading inputs", _parsed_inputs
         )
     except Exception as exc:  # any store's missing object, a digest mismatch, a bad file
         reason = f"a stored input could not be read ({type(exc).__name__}: {exc})"
-        return f"{NOT_AVAILABLE}: {reason}", scores_only
+        return not_available(reason), scores_only
     recorded = (table.schema.metadata or {}).get(READING_CODE_KEY, b"").decode()
     if recorded != READING_CODE_SHA256:
         reason = (
             f"the set was read by reading code {recorded or 'it did not record'}, and the "
             f"running reading is {READING_CODE_SHA256}"
         )
-        return f"{NOT_AVAILABLE}: {reason}", scores_only
+        return not_available(reason), scores_only
+    # One vectorised pass over the cached file's accession column: about a millisecond per
+    # hundred thousand rows (INFERRED), against a file of one row per target and aspect.
     mine = table.filter(pc.equal(table.column("accession"), accession))
     if mine.num_rows == 0:
-        return _not_a_target(accession), scores_only
+        return not_a_target(accession), scores_only
     method = pset.method
     if method is None:  # _pinned_map refused it already; the reading's depth is the method's
         raise NotACountMapSet(f"prediction set {pset.id} names no method")
-    rows = _recomputed(maps, mine, method.recipe.get("top"))
+    try:
+        rows = _recomputed(maps, mine, method.recipe.get("top"))
+    except Exception as exc:  # a row the reading cannot read back (a bad index, a missing key)
+        reason = f"the recomputation failed ({type(exc).__name__}: {exc})"
+        return not_available(reason), scores_only
     if sorted((r.go_id, r.score) for r in rows) != sorted((r.go_id, r.score) for r in stored):
-        return f"{NOT_AVAILABLE}: the recomputed scores differ from the stored ones", scores_only
+        return not_available("the recomputed scores differ from the stored ones"), scores_only
     return COMPUTED, rows
 
 
@@ -347,6 +289,7 @@ def explain_target(
     go_id: str | None = None,
     *,
     store: Any = None,
+    stored: list[ExplainedRow] | None = None,
 ) -> ExplainedTarget:
     """One target's rows of a count map's set with their witnesses; one term's with ``go_id``.
 
@@ -357,7 +300,9 @@ def explain_target(
     be read or the running reading is not the code the file records. A wide set's stored
     explanations are served ``stored``; a protein it holds no row of, or a row without its
     stored explanation, answers ``not available`` as a compact set does. ``store`` is the
-    artifact store; the checkout's when None.
+    artifact store; the checkout's when None. ``stored`` is the target's stored scores
+    of the compact form, when the caller has read them already (every term, highest
+    first); read here when None.
     """
     pset = session.get(PredictionSet, uuid.UUID(str(prediction_set_id)))
     if pset is None:
@@ -368,7 +313,8 @@ def explain_target(
         status, rows = _legacy(session, pset, accession)
         by: dict[str, Any] = {"explainer": "prediction_explanation", "inputs": {}}
     else:
-        status, rows = _explained(session, pset, weights, accession, store or artifact_store())
+        scores = stored if stored is not None else stored_rows(session, pset.id, accession)
+        status, rows = _explained(pset, weights, accession, store or artifact_store(), scores)
         by = {
             "explainer": EXPLAINER,
             "inputs": {"count_map": weights.sha256, "reading_inputs": evidence["sha256"]},
@@ -380,7 +326,6 @@ def explain_target(
 
 
 __all__ = [
-    "CACHED_BYTES",
     "COMPUTED",
     "EXPLAINER",
     "NOT_AVAILABLE",

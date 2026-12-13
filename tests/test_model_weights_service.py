@@ -255,7 +255,7 @@ def test_a_reference_is_hashed_in_the_store_and_must_match(tmp_path: Path) -> No
         digest,
     )
     assert (row.sha256, row.size_bytes, row.format) == (digest, len(data), "npz")
-    with pytest.raises(svc.WeightsError, match="hashes to"):
+    with pytest.raises(svc.WeightsError, match="does not hash to") as refused:
         svc.register_by_reference(
             _session_without_rows(),
             store,
@@ -263,6 +263,7 @@ def test_a_reference_is_hashed_in_the_store_and_must_match(tmp_path: Path) -> No
             "residue-vocabulary/vocabulary-v1-0123456789ab.npz",
             "1" * 64,
         )
+    assert digest not in str(refused.value)  # a wrong guess learns nothing of the file
 
 
 def test_a_reference_to_nothing_or_to_a_path_is_refused(tmp_path: Path) -> None:
@@ -279,6 +280,23 @@ def test_a_reference_to_nothing_or_to_a_path_is_refused(tmp_path: Path) -> None:
         svc.register_by_reference(
             _session_without_rows(), store, svc.WeightsInfo("reader", "r"), "/etc/passwd", "a" * 64
         )
+    for climbing in ("readers/../../etc/passwd", f"{store.url('readers')}/../../../etc/passwd"):
+        with pytest.raises(svc.WeightsError, match="climb out"):
+            svc.register_by_reference(
+                _session_without_rows(), store, svc.WeightsInfo("reader", "r"), climbing, "a" * 64
+            )
+
+
+def test_the_local_store_refuses_a_key_outside_its_root(tmp_path: Path) -> None:
+    store = LocalFsArtifactStore(tmp_path / "s")
+    (tmp_path / "secret").write_bytes(b"outside")
+    for key in ("../secret", "a/../../secret", f"file://{tmp_path / 's'}/../secret"):
+        with pytest.raises(ValueError):
+            store.get(key)
+        with pytest.raises(ValueError):
+            store.exists(key)
+    store.put("a/b.bin", b"inside")
+    assert store.get("a/../a/b.bin") == b"inside"
 
 
 def test_the_local_store_streams_what_it_holds(tmp_path: Path) -> None:
