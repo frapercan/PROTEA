@@ -43,7 +43,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import numpy as np
 import pyarrow as pa
@@ -185,8 +185,12 @@ def read_reading(bundle: Path, native_code: str) -> Reading:
     return reading
 
 
-def read_map(path: Path) -> dict[str, AspectMap]:
-    """Each aspect the map holds, in :data:`ASPECTS` order, as the native fit left it."""
+def read_map(path: Path | IO[bytes]) -> dict[str, AspectMap]:
+    """Each aspect the map holds, in :data:`ASPECTS` order, as the native fit left it.
+
+    ``path`` is the map's file, or its bytes as a binary stream (the explainer reads
+    them from the artifact store, :mod:`protea.core.explainers.count_map`).
+    """
     found: dict[str, AspectMap] = {}
     with np.load(path, allow_pickle=False) as archive:
         names = set(archive.files)

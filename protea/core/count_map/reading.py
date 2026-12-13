@@ -21,6 +21,12 @@ evaluator reads it, is at or above the first threshold of its grid
 prior's candidates are then every term whose base rate passes that floor. A lower
 score never counts at any threshold, so the floor changes no metric of the raw reading.
 
+ONE TARGET ON REQUEST. :func:`target_slice` cuts one target out of the targets'
+matrices, and :func:`one_target` builds the same one-row view from what the
+reading-inputs file keeps of it; :func:`read` on either gives that target's rows of
+the whole reading, and :func:`witness` each row's explanation. The writer stores no
+explanation; :mod:`protea.core.explainers.count_map` recomputes them this way.
+
 THE TARGETS' MATRICES. :func:`target_view` builds what a reading reads of its targets
 (their units, what their exclusion takes out, their denied terms) from plain mappings,
 and :func:`unit_matrix` and :func:`state_matrix` the binary matrices it is made of. The
@@ -38,6 +44,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
@@ -295,6 +302,69 @@ def read(cmap: CountMap, targets: Targets, top: int | None = TOP) -> Rows:
     return concat(parts)
 
 
+def target_slice(targets: Targets, index: int) -> Targets:
+    """Target ``index`` alone, as a one-row :class:`Targets` that :func:`read` reads as it read it.
+
+    A target's rows depend on its own row of each matrix and on nothing of the other
+    targets': :func:`read` cuts its chunks at target boundaries, and every step after
+    the pairs (the best unit per term, the prior, the floor, the denied terms, the
+    depth) is per target. So reading this slice gives the target's rows of the whole
+    reading, bit for bit, in the same order and with the same witnesses.
+    """
+    return Targets(
+        targets.units.tocsr()[index : index + 1],
+        targets.excluded.tocsr()[index : index + 1],
+        np.asarray(targets.excluded_n[index : index + 1], dtype=np.float64),
+        targets.denied.tocsr()[index : index + 1],
+    )
+
+
+def one_target(
+    shape: tuple[int, int],
+    units: np.ndarray,
+    excluded: tuple[np.ndarray, np.ndarray, float],
+    denied: np.ndarray,
+) -> Targets:
+    """One target's :class:`Targets` from its stored row; ``shape`` is (units, terms) of the map.
+
+    ``units`` are its unit columns, ``excluded`` the term columns and states its
+    exclusion group sums with the group's count, and ``denied`` its denied term
+    columns: the row :func:`target_slice` cuts, as the reading-inputs file keeps it.
+    """
+    n_units, n_terms = shape
+    terms, states, count = excluded
+
+    def row(columns: np.ndarray, data: np.ndarray, width: int) -> sp.csr_matrix:
+        indptr = np.asarray([0, len(columns)], dtype=np.int64)
+        return sp.csr_matrix((data, np.asarray(columns, dtype=np.int64), indptr), shape=(1, width))
+
+    return Targets(
+        row(units, np.ones(len(units)), n_units),
+        row(terms, np.asarray(states, dtype=np.float64), n_terms),
+        np.asarray([count], dtype=np.float64),
+        row(denied, np.ones(len(denied)), n_terms),
+    )
+
+
+def witness(cmap: CountMap, rows: Rows, i: int) -> dict[str, Any]:
+    """Row ``i``'s explanation: its unit, K and N, the strength and the base rate; or the prior.
+
+    The payload ``run_count_map`` stored per row while it wrote explanations, and the
+    one :mod:`protea.core.explainers.count_map` computes now that it writes none.
+    """
+    pi = float(cmap.base_rate[int(rows.term[i])])
+    unit = int(rows.unit[i])
+    if unit < 0:
+        return {"prior": True, "base_rate": pi}
+    return {
+        "unit": unit,
+        "k": float(rows.k[i]),
+        "n": float(rows.n[i]),
+        "strength": cmap.strength,
+        "base_rate": pi,
+    }
+
+
 def ranks(rows: Rows) -> np.ndarray:
     """Each row's rank within its target, from 1, in the reading's order (score down, then term)."""
     order = np.lexsort((rows.term, -rows.score, rows.target))
@@ -315,9 +385,12 @@ __all__ = [
     "Targets",
     "concat",
     "first_score_rendered_at_or_above",
+    "one_target",
     "ranks",
     "read",
     "state_matrix",
+    "target_slice",
     "target_view",
     "unit_matrix",
+    "witness",
 ]

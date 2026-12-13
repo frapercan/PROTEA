@@ -271,11 +271,6 @@ def _row_from_prediction(
     # step 4). NULL when no reranker ran: the set holds candidates, and
     # score_prediction_set scores them.
     row["method_score"] = _clean_float(pred.get("reranker_score"))
-    # T3.1 dual-write: mirror the prediction tuple (go_term_id, score,
-    # evidence) into the ``predictions_jsonb`` blob. Gated by
-    # ``PROTEA_GO_PREDICTION_JSONB_WRITE_ENABLED``; when the flag is
-    # off (default) ``maybe_jsonb`` returns ``None`` and the column
-    # stays NULL.
     # The donor ledger. These are arrays and a plain integer, not floats, so
     # they cannot ride ``_STORE_FLOAT_KEYS``: ``_clean_float`` would turn each
     # list into None and the columns would fill with the silence they exist to
@@ -284,6 +279,11 @@ def _row_from_prediction(
     # because something donated it, so it never has zero donors.
     for key in _STORE_DONOR_KEYS:
         row[key] = pred.get(key)
+    # T3.1 dual-write: mirror the prediction tuple (go_term_id, score,
+    # evidence) into the ``predictions_jsonb`` blob. Gated by
+    # ``PROTEA_GO_PREDICTION_JSONB_WRITE_ENABLED``; when the flag is
+    # off (default) ``maybe_jsonb`` returns ``None``, which the column
+    # (``JSONB(none_as_null=True)``) writes as SQL NULL, not as JSON null.
     row["predictions_jsonb"] = maybe_jsonb(
         [(row["go_term_id"], row["distance"], row.get("evidence_code"))]
     )

@@ -167,6 +167,10 @@ _IDENTITY_META: tuple[str, ...] = (
     "faiss",
     "features",
     "fused_exact_cosine",  # ADR-D73: other components, weights or words, another method
+    # The information-accretion table an apply step weighted its columns by
+    # (apply_reranker_over_sources): another table gives other columns, so other
+    # scores, which is also why the apply's reuse keys on it.
+    "information_accretion_set",
     # What an apply step applied its fitted method to (rungs 5, 7, 8 and the
     # coverage guarantee): each input label with the sha256 of its set's method
     # identity (identity_digest). One fitted method applied to other inputs is

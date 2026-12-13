@@ -23,6 +23,7 @@ Every operation runs from its payload, as a worker would run it.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import uuid
@@ -36,6 +37,11 @@ from sqlalchemy.orm import Session
 
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
+from protea.core._artifact_identity import fetch_verified_to_file
+from protea.core.method_seal import method_identity
+from protea.core.operating_point import ReadAt, load_declared_threshold_for
+from protea.core.operating_point.declared_for import applied_weights
+from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import _operating_point_reads as reads
@@ -47,7 +53,10 @@ from protea.core.operations import run_term_frequency as term_frequency
 from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
+from protea.core.reranker_sources import train as cluster_stage
 from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS
+from protea.core.reranker_sources.files import FITTED_RECORD, MANIFEST
+from protea.core.reranker_sources.trainer import GRID, fit_steps
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from tests.helpers.calibration_world import (
     TARGETS,
@@ -102,10 +111,12 @@ def _quiet(*_args: Any, **_kwargs: Any) -> None:
     return None
 
 
-def _run(pg: Session, operation: Any, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
+def _run(  # noqa: F811
+    pg: Session, operation: Any, payload: dict[str, Any], emit: Any = _quiet
+) -> dict[str, Any]:
     """One operation run from its payload with its job, as a worker runs it, committed."""
     job = str(make_job(pg, operation.name))
-    result = operation.execute(pg, {**payload, "_job_id": job}, emit=_quiet).result
+    result = operation.execute(pg, {**payload, "_job_id": job}, emit=emit).result
     pg.commit()
     return result
 
@@ -185,6 +196,13 @@ def trees(pg: Session, world: CalibrationWorld) -> dict[str, Any]:  # noqa: F811
         export_trees.ExportRerankerDatasetFromSourcesOperation(),
         {"name": "toy-trees-over-sources", "sub_sources": sub_sources, **common},
     )
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def record(
+        event: str, _message: str | None = None, fields: Any = None, _level: str = "info"
+    ) -> None:
+        events.append((event, dict(fields or {})))
+
     fitted = _run(
         pg,
         fit_trees.FitRerankerOverSourcesOperation(),
@@ -193,11 +211,13 @@ def trees(pg: Session, world: CalibrationWorld) -> dict[str, Any]:  # noqa: F811
             "dataset": exported["prefix"],
             "objective": "binary",
         },
+        emit=record,
     )
     return {
         "calibrated": {label: applied["sets"][label]["prediction_set_id"] for label in SOURCES},
         "exported": exported,
         "fitted": fitted,
+        "fit_events": events,
     }
 
 
@@ -222,6 +242,19 @@ def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_trut
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     exported, fitted = trees["exported"], trees["fitted"]
+    # Each grid point's curves and each outer fold's model end with an event carrying the
+    # job's progress, which the worker writes on the job; the fit is the next to last step
+    # and the done event, after the registration, the last.
+    progress = [(event, f) for event, f in trees["fit_events"] if "_progress_current" in f]
+    steps = fit_trees.job_steps(5)
+    assert steps == fit_steps(GRID, 5) + 1
+    assert [event for event, _ in progress] == (
+        ["fit_reranker_over_sources.curve"] * len(GRID)
+        + ["fit_reranker_over_sources.fold"] * 5
+        + ["fit_reranker_over_sources.fitted", "fit_reranker_over_sources.done"]
+    )
+    assert [f["_progress_current"] for _, f in progress] == list(range(1, steps + 1))
+    assert all(f["_progress_total"] == steps for _, f in progress)
     assert exported["prefix"].split("/")[0] == "reranker-over-sources"
     assert exported["fitting_rows"] and exported["rows"] >= exported["fitting_rows"]
     registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))
@@ -269,6 +302,120 @@ def test_the_trees_are_fitted_on_the_export_and_applied_without_the_windows_trut
 
     again = _run(pg, operation, payload)
     assert again["prediction_set_id"] == applied["prediction_set_id"] and again["skipped"]
+
+
+def _cluster_fit(world: CalibrationWorld, prefix: str, root: Path) -> tuple[Path, str]:
+    """The export copied out of the store as the cluster gets it, and the cluster stage's
+    binary fit of it; the fit's folder and its record's sha256."""
+    export, out = root / "export", root / "fit"
+    export.mkdir(parents=True)
+    sha = prefix.rsplit("/", 1)[1]
+    manifest = fit_trees.read_manifest(world.store, prefix)
+    fit_trees.export_files(world.store, prefix, manifest, export)
+    fetch_verified_to_file(world.store, f"{prefix}/{MANIFEST}", sha, export / MANIFEST, "it")
+    stage = ["--export", str(export), "--manifest-sha256", sha, "--objective", "binary"]
+    assert cluster_stage.run([*stage, "--out", str(out), "--revision", "cluster"]) == 0
+    return out, hashlib.sha256((out / FITTED_RECORD).read_bytes()).hexdigest()
+
+
+def _comparable(document: dict[str, Any]) -> dict[str, Any]:
+    """A fit's document without what names the fit or says where it ran."""
+    kept = {k: v for k, v in document.items() if k not in ("name", "description", "cluster_fit")}
+    return {**kept, "run": {k: v for k, v in document["run"].items() if k != "run_id"}}
+
+
+@pytest.mark.integration
+def test_a_fit_read_from_the_cluster_registers_the_fit_made_here(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    trees: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """The cluster stage fits a copy of the export with the platform's code; read back and
+    held to the export, its fit registers the document the platform's own fit registered:
+    the same boosters, choices, curves, cell maps, thresholds and run record."""
+    prefix = trees["exported"]["prefix"]
+    folder, sha = _cluster_fit(world, prefix, tmp_path / "cluster")
+    payload = {"name": "toy-trees-from-the-cluster", "dataset": prefix, "objective": "binary"}
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def record(event: str, _message: Any = None, fields: Any = None, _level: Any = None) -> None:
+        events.append((event, dict(fields or {})))
+
+    read = _run(
+        pg,
+        fit_trees.FitRerankerOverSourcesOperation(),
+        {**payload, "trees_dir": str(folder), "record_sha256": sha},
+        emit=record,
+    )
+    here = records.read_fit(pg, world.store, trees["fitted"]["weights_id"], (fit_trees.KIND,))
+    there = records.read_fit(pg, world.store, read["weights_id"], (fit_trees.KIND,))
+    assert _comparable(there.document) == _comparable(here.document)
+    # A fit made here records no cluster run, so its document is the one it was before.
+    assert "cluster_fit" not in here.document
+    ran = there.document["cluster_fit"]
+    assert (ran["record_sha256"], ran["revision"], ran["largest_gap"]) == (sha, "cluster", 0.0)
+    assert ran["reproduced_rows"] > 0
+    assert there.document["description"].endswith("read back, held to the export.")
+    # Nothing is fitted here: no curve and no fold, the read and then the fit's end.
+    named = [event for event, _ in events if event.startswith("fit_reranker_over_sources.")]
+    assert named == [
+        "fit_reranker_over_sources.cluster_fit",
+        "fit_reranker_over_sources.fitted",
+        "fit_reranker_over_sources.done",
+    ]
+    # Where a fit was computed is not part of its identity: read under the name the platform
+    # fitted it with, the cluster's fit is the platform's own weights.
+    cluster = {"trees_dir": str(folder), "record_sha256": sha}
+    same = _run(
+        pg,
+        fit_trees.FitRerankerOverSourcesOperation(),
+        {**payload, **cluster, "name": "toy-trees-over-sources-binary"},
+    )
+    assert same["weights_id"] == trees["fitted"]["weights_id"]
+    # A fit of another objective than the payload's, or a record that is not the one named,
+    # is refused before anything is registered.
+    weights = text("SELECT count(*) FROM model_weights WHERE kind = :kind")
+    before = pg.execute(weights, {"kind": fit_trees.KIND}).scalar_one()
+    refused = [
+        ({**cluster, "objective": "lambdarank"}, "its \\['objective', 'parameters'\\] differ"),
+        ({**cluster, "record_sha256": "0" * 64}, "the cluster fit in .* hashes to"),
+    ]
+    for change, match in refused:
+        with pytest.raises(CalibrationRefused, match=match):
+            _run(
+                pg,
+                fit_trees.FitRerankerOverSourcesOperation(),
+                {**payload, "name": "refused", **change},
+            )
+        pg.rollback()
+    assert pg.execute(weights, {"kind": fit_trees.KIND}).scalar_one() == before
+
+
+@pytest.mark.integration
+def test_a_set_of_the_trees_is_read_at_the_thresholds_its_fit_declared(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    trees: dict[str, Any],
+) -> None:
+    """The path a reading and a comparison at a fixed point read a declared threshold by: the
+    trees' set names their weights as the weights it applied, so it is read at the thresholds
+    the fit declared, on the window it was applied to. A comparison first holds both sets to
+    the method seal, which classifies every field the trees' set carries."""
+    fitted = trees["fitted"]
+    operation = apply_trees.ApplyRerankerOverSourcesOperation()
+    applied = _run(pg, operation, _apply_payload(world, trees))
+    row = prediction_set_row(pg, applied["prediction_set_id"])
+    assert row is not None
+    assert fitted["weights_id"] in applied_weights(pg, row["method_id"])
+    read = ReadAt(row, str(world.selection.id))
+    declared = load_declared_threshold_for(pg, fitted["weights_id"], world.store, read)
+    registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))
+    block = registered.document["declared_thresholds"]
+    assert declared.kind == fit_trees.KIND and declared.weights_id == fitted["weights_id"]
+    assert declared.taus == {cell: float(entry["tau"]) for cell, entry in block.items()}
+    identity = method_identity(row)
+    assert identity["information_accretion_set"] == row["meta"]["information_accretion_set"]
 
 
 @pytest.mark.integration

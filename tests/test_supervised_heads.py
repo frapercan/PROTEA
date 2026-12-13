@@ -3,7 +3,9 @@
 What is held here, on the processor and on a tiny synthetic training set
 (:mod:`tests.helpers.supervised_heads`):
 
-- the definitions: the grids, the constants ``head.json`` records, the roots;
+- the definitions: the grids, the constants ``head.json`` records (an experimental head's
+  pinned to the bytes every such head has recorded, a head by evidence group's naming its
+  own label and vocabulary rules), the roots;
 - the vocabulary: every live term of the cut's ontology but the roots, whether or not a
   member holds it, read from the ontology alone;
 - the files: a training set and a head's weights read back as written, and every table
@@ -23,9 +25,11 @@ What is held here, on the processor and on a tiny synthetic training set
   epochs read; 10a's L-BFGS is capped by the declared evaluations, so its iteration bound,
   not torch's default cap, ends it;
 - the cluster stage end to end (``python -m protea.core.heads.train``), its refusals of a
-  bank or a training set that does not hold, the load's refusal of models whose vocabulary
-  is not the training set's, and the apply, which reproduces the stage's own scores of its
-  check within 1e-5 and scores a member by the fold model that excluded it.
+  bank or a training set that does not hold, and of a label rule the head is not fitted on
+  by its name, before anything else is read; the load's refusal of models whose vocabulary
+  is not the training set's and its description by the head's label rule; and the apply,
+  which reproduces the stage's own scores of its check within 1e-5 and scores a member by
+  the fold model that excluded it.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -56,6 +61,7 @@ from protea.core.heads.files import (
     FOLDS_FILE,
     HEAD_RECORD,
     MODELS_FILE,
+    TRAINING_FILES,
     TRAINING_MANIFEST,
     HeadArrays,
     HeadInputsRefused,
@@ -73,6 +79,7 @@ from protea.core.heads.fit import (
     HeadFitRefused,
     LogisticProblem,
     PerceptronProblem,
+    compressed_rows,
     fit_logistic,
     fit_logistic_head,
     fit_perceptron_head,
@@ -89,7 +96,7 @@ from protea.core.operations._supervised_head_records import (
     SupervisedHeadRefused,
     refuse_other_member_folds,
 )
-from protea.core.operations.load_head_weights import refuse_another_head
+from protea.core.operations.load_head_weights import refuse_another_head, weights_description
 from tests.helpers import supervised_heads as world
 
 # The definitions --------------------------------------------------------------------------
@@ -144,6 +151,43 @@ def test_the_record_names_every_constant_of_each_head() -> None:
     assert "a column of negatives" not in logistic["training_loss"]
     with pytest.raises(ValueError, match="unknown head"):
         d.constants("random_forest")
+
+
+#: The sha256 of each head's constants under the experimental rule, serialized as
+#: ``head.json`` serializes its record (sorted keys, indented by two): the bytes every
+#: experimental head has recorded, whose ``head.json`` the development store pins by sha256.
+EXPERIMENTAL_CONSTANTS_SHA256 = {
+    "per_term_logistic": "ae408f1078abf8bed8c25c0e2e50e04e8fcf7ff4598013394dad75789fd5eff1",
+    "multilayer_perceptron": "617768bd47bf42221007e74b1bf327e8a28d7ef1dd7acf3000aee33849fa8853",
+}
+
+
+@pytest.mark.parametrize("kind", d.HEAD_KINDS)
+def test_an_experimental_heads_constants_keep_the_bytes_every_such_head_recorded(
+    kind: str,
+) -> None:
+    for constants in (d.constants(kind), d.constants(kind, label_rule=d.LABEL_RULE)):
+        text = json.dumps(constants, indent=2, sort_keys=True)
+        assert hashlib.sha256(text.encode()).hexdigest() == EXPERIMENTAL_CONSTANTS_SHA256[kind]
+
+
+def test_a_head_by_evidence_group_records_its_own_label_and_vocabulary_rules() -> None:
+    rules = ("label_rule", "vocabulary_rule")
+    experimental = d.constants("multilayer_perceptron", epoch_bound=7)
+    grouped = d.constants("multilayer_perceptron", epoch_bound=7, label_rule=d.EVIDENCE_LABEL_RULE)
+    assert (grouped["label_rule"], grouped["vocabulary_rule"]) == (
+        d.EVIDENCE_LABEL_RULE,
+        d.GROUPED_VOCABULARY_RULE,
+    )
+    # Every other constant is the experimental head's.
+    assert {k: v for k, v in grouped.items() if k not in rules} == {
+        k: v for k, v in experimental.items() if k not in rules
+    }
+    # The per-term logistic stays on the experimental rule; a rule of no head is refused.
+    with pytest.raises(ValueError, match="fitted on own_graph_cut_state only"):
+        d.constants("per_term_logistic", label_rule=d.EVIDENCE_LABEL_RULE)
+    with pytest.raises(ValueError, match="not on 'another_rule'"):
+        d.constants("multilayer_perceptron", label_rule="another_rule")
 
 
 def test_a_head_keeps_five_fold_models_and_the_full_model() -> None:
@@ -417,9 +461,9 @@ def _held_to_the_shared_folds(record: dict, count: int = world.COUNT) -> None:
 def _other_labels(data: HeadData, fold: int) -> HeadData:
     """``data`` with every labelled pair of ``fold``'s members flipped, their masks kept."""
     rows = torch.from_numpy(np.flatnonzero(data.folds == fold))
-    positives = data.positives.clone()
+    positives = data.dense_positives().clone()
     positives[rows] = positives[rows] ^ data.mask(rows)
-    return HeadData(**{**data.__dict__, "positives": positives})
+    return data.with_positives(positives)
 
 
 def _every_label_changed(data: HeadData, fold: int) -> HeadData:
@@ -430,9 +474,9 @@ def _every_label_changed(data: HeadData, fold: int) -> HeadData:
     labelled = data.labelled.clone()
     labelled[rows] = ~labelled[rows]
     changed = HeadData(**{**data.__dict__, "labelled": labelled})
-    positives = data.positives.clone()
+    positives = changed.dense_positives().clone()
     positives[rows] = ~positives[rows] & changed.mask(rows)
-    return HeadData(**{**changed.__dict__, "positives": positives})
+    return changed.with_positives(positives)
 
 
 def _fitted(kind: str, data: HeadData) -> HeadFit:
@@ -569,7 +613,7 @@ def _mean_by_hand(
     module.eval()
     with torch.no_grad():
         logits = module(data.vectors[index].to(dtype)).to(torch.float64).numpy()
-    labels = data.positives[index].numpy().astype(np.float64)
+    labels = data.positives_of(index).numpy().astype(np.float64)
     mask = data.mask(index).numpy()
     loss = np.logaddexp(0.0, logits) - labels * logits
     return float(np.mean([loss[mask[:, j], j].mean() for j in columns if mask[:, j].any()]))
@@ -612,12 +656,12 @@ def test_an_inner_curve_averages_over_the_terms_its_training_folds_hold(
     # One member of the inner fold, labelled in both aspects, gains the terms no member
     # holds: no curve moves. It then loses a term the training folds hold: the curve moves.
     member = next(int(i) for i in inner if bool(data.labelled[i, :2].all()))
-    gained = data.positives.clone()
+    gained = data.dense_positives().clone()
     gained[member, unheld] = True
-    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) == curve
-    held = int(np.flatnonzero(data.positives[member].numpy() & columns.numpy())[0])
+    assert _curve(kind, data.with_positives(gained), fold) == curve
+    held = int(np.flatnonzero(gained[member].numpy() & columns.numpy())[0])
     gained[member, held] = False
-    assert _curve(kind, HeadData(**{**data.__dict__, "positives": gained}), fold) != curve
+    assert _curve(kind, data.with_positives(gained), fold) != curve
 
 
 def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: Path) -> None:
@@ -639,13 +683,10 @@ def test_a_term_no_training_protein_holds_is_left_at_its_start_by_10a(tmp_path: 
         scores = torch.sigmoid(fitted(vectors))[:, unheld]
     assert torch.allclose(scores, torch.full_like(scores, 1e-6), rtol=1e-9, atol=0.0)
     keep = torch.nonzero(columns).squeeze(1)
-    without = HeadData(
-        **{
-            **data.__dict__,
-            "positives": data.positives[:, keep],
-            "term_aspect": data.term_aspect[keep],
-        }
+    narrowed = HeadData(
+        **{**data.__dict__, "term_count": int(keep.numel()), "term_aspect": data.term_aspect[keep]}
     )
+    without = narrowed.with_positives(data.dense_positives()[:, keep])
     alone = fit_logistic(without, rows, d.PENALTY_GRID[0])
     assert torch.equal(fitted.linear.weight[keep], alone.module.linear.weight)
     assert torch.equal(fitted.linear.bias[keep], alone.module.linear.bias)
@@ -996,6 +1037,76 @@ def test_a_heads_folder_is_written_once(
     assert (out / HEAD_RECORD).read_text() == "{}"
 
 
+@pytest.mark.parametrize(
+    ("kind", "change", "said"),
+    [
+        pytest.param(
+            "per_term_logistic",
+            {"label_rule": d.EVIDENCE_LABEL_RULE},
+            "per_term_logistic is fitted on own_graph_cut_state only",
+            id="the-logistic-on-the-evidence-rule",
+        ),
+        pytest.param(
+            "multilayer_perceptron",
+            {"label_rule": "another_rule"},
+            "names the label rule 'another_rule'",
+            id="a-rule-of-no-head",
+        ),
+        pytest.param(
+            "multilayer_perceptron",
+            {"label_rule": d.EVIDENCE_LABEL_RULE},
+            "vocabulary rule is 'cut_ontology_live_terms', not 'evidence_group_held_terms'",
+            id="the-vocabulary-of-another-rule",
+        ),
+    ],
+)
+def test_the_stage_refuses_a_label_rule_by_its_name_before_it_reads_anything(
+    kind: str,
+    change: dict[str, Any],
+    said: str,
+    tmp_path: Path,
+    deterministic: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Only the manifest is left: a refusal that read a table or the bank would say so.
+    bank, training = world.write_inputs(tmp_path)
+    _manifest_changed(training, lambda manifest: manifest.update(change))
+    for name in TRAINING_FILES:
+        (training / name).unlink()
+    shutil.rmtree(bank)
+    out = tmp_path / "out" / "211" / kind
+    assert _stage(bank, training, out, kind) == 2
+    assert said in capsys.readouterr().err
+    assert not out.exists()
+
+
+def _verified(label_rule: str, terms: int, members: int) -> Any:
+    """What the load's description reads of a verified head."""
+    record = {"kind": "multilayer_perceptron", "terms": {"count": terms}}
+    return SimpleNamespace(
+        record={**record, "members": {"count": members}},
+        training={"label_rule": label_rule},
+        photo=SimpleNamespace(cut_release=211),
+    )
+
+
+def test_the_weights_description_names_the_labels_the_heads_rule_reads() -> None:
+    # The experimental words are the ones every experimental head was registered with.
+    assert weights_description(_verified(d.LABEL_RULE, 43555, 142502)) == (
+        "The supervised head multilayer_perceptron (rung 10b) at cut 211: five fold models "
+        "and the full model over 43,555 terms, fitted on 142,502 experimental members' labels "
+        "at the cut, nested in the instance's shared folds, on the cluster."
+    )
+    assert weights_description(_verified(d.EVIDENCE_LABEL_RULE, 116970, 1507641)) == (
+        "The supervised head multilayer_perceptron (rung 10b) at cut 211: five fold models "
+        "and the full model over 116,970 columns, one block of terms per evidence group, "
+        "fitted on 1,507,641 annotated members' labels by evidence group at the cut, nested "
+        "in the instance's shared folds, on the cluster."
+    )
+    with pytest.raises(SupervisedHeadRefused, match="not a rule this revision loads"):
+        weights_description(_verified("another_rule", 1, 1))
+
+
 def test_the_bank_vectors_come_back_in_member_order(tmp_path: Path) -> None:
     data = world.synthetic()
     bank, training = world.write_inputs(tmp_path, data)
@@ -1007,13 +1118,62 @@ def test_the_bank_vectors_come_back_in_member_order(tmp_path: Path) -> None:
 
 
 def test_a_heads_code_names_a_population_and_a_label_rule_that_are_not_the_canonical_ones() -> None:
-    assert d.population_name(120, 120, "a" * 64) == d.CANONICAL_POPULATION
-    one = d.population_name(20_000, 118_957, "1234abcd" + "0" * 56)
-    other = d.population_name(20_000, 118_957, "9876fedc" + "0" * 56)
-    assert one == "sample-20000-1234abcd" and other != one
+    rule = {"any_of": ["truth"], "sample": {"size": 20_000, "seed": "ladder-toy-heads-1"}}
+    # The canonical rule is canonical whatever the counts; no other rule is, even when it
+    # happens to choose every experimental member at one cut.
+    assert d.population_name(120, 999, {"any_of": ["truth"]}) == d.CANONICAL_POPULATION
+    narrower = {"any_of": ["truth"], "none_of": ["curated"]}
+    assert d.population_name(120, 120, narrower) == d.population_name(110, 120, narrower)
+    assert d.population_name(120, 120, narrower).startswith("members-")
+    assert d.population_name(120, 120, rule) != d.CANONICAL_POPULATION
+    # A set declared before its job was kept: canonical by its count, refused otherwise.
+    assert d.population_name(120, 120, None) == d.CANONICAL_POPULATION
+    with pytest.raises(ValueError, match="needs its declaration"):
+        d.population_name(100, 120, None)
+    one = d.population_name(20_000, 118_957, rule)
+    digest = d.declaration_digest(rule)[:8]
+    assert one == f"sample-20000-{digest}"
+    # One rule names one population at every cut, whatever members it chose there; another
+    # seed or another flag rule is another population.
+    assert d.population_name(20_000, 142_502, {**rule, "output_name": "at-211"}) == one
+    assert d.population_name(20_000, 118_957, {**rule, "any_of": ["truth", "superset"]}) != one
+    other = {**rule, "sample": {"size": 20_000, "seed": "another"}}
+    assert d.population_name(20_000, 118_957, other) != one
+    assert d.population_name(500, 120, {"any_of": ["truth", "superset"]}).startswith("members-")
+    # Under the evidence rule no declared set is the canonical population.
+    assert d.population_name(120, 120, rule, canonical_possible=False) == f"sample-20000-{digest}"
+    plain = d.population_name(120, 120, {"any_of": ["truth"]}, canonical_possible=False)
+    assert plain.startswith("members-")
     canonical = d.method_code("per_term_logistic", d.CANONICAL_POPULATION, d.LABEL_RULE)
     assert canonical == d.METHOD_CODE["per_term_logistic"]
     sampled = d.method_code("multilayer_perceptron", one, d.LABEL_RULE)
-    assert sampled == "multilayer-perceptron-sample-20000-1234abcd"
+    assert sampled == f"multilayer-perceptron-sample-20000-{digest}"
     with pytest.raises(ValueError, match="has no method code"):
         d.method_code("per_term_logistic", d.CANONICAL_POPULATION, "a-rule-of-no-code")
+
+
+def test_the_sparse_positives_read_as_the_dense_matrix_they_replace() -> None:
+    # Any batch, in any order, with members of no positive, reads the matrix a dense scatter
+    # of the same pairs gives: every loss sees the same labels as before.
+    generator = np.random.default_rng(7)
+    members, terms = 40, 25
+    held = generator.random((members, terms)) < 0.2
+    held[[3, 17, 39]] = False
+    rows, columns = np.nonzero(held)
+    shuffled = generator.permutation(rows.size)
+    starts, ordered = compressed_rows(rows[shuffled], columns[shuffled], members)
+    data = HeadData(
+        vectors=torch.zeros((members, 2)),
+        positive_starts=torch.from_numpy(starts),
+        positive_columns=torch.from_numpy(ordered),
+        term_count=terms,
+        labelled=torch.ones((members, len(d.ASPECTS)), dtype=torch.bool),
+        term_aspect=torch.zeros(terms, dtype=torch.int64),
+        folds=np.zeros(members, dtype=np.int64),
+        device=torch.device("cpu"),
+    )
+    dense = torch.from_numpy(held)
+    for batch in (np.arange(members), generator.permutation(members)[:13], np.array([17, 3])):
+        index = torch.from_numpy(batch)
+        assert torch.equal(data.positives_of(index), dense[index])
+    assert torch.equal(data.with_positives(~dense).dense_positives(), ~dense)

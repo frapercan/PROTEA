@@ -169,6 +169,21 @@ _LEXICON_VARIANTS = (
     "lexico_93k_themes",
     "lexico_final_families_permissive",
 )
+#: The blocks of a head fitted on the label rule by evidence group
+#: (``own_graph_cut_state_by_evidence_group``), one per evidence group in the groups' order
+#: (:mod:`protea.core.heads.evidence_labels`). Each block is applied as a method of its own,
+#: whose code names the head and then the group (``multilayer-perceptron-truth``), and a
+#: reading of a block is labelled by that head and group, spelled with underscores. The
+#: multilayer perceptron alone is fitted on that rule, and ``no_data`` rows enter no group,
+#: so the per-term logistic has no block and no head has a ``no_data`` one.
+_EVIDENCE_GROUP_BLOCKS = (
+    "multilayer_perceptron_truth",
+    "multilayer_perceptron_curated",
+    "multilayer_perceptron_phylogenetic",
+    "multilayer_perceptron_orthology_electronic",
+    "multilayer_perceptron_reviewed_field_electronic",
+    "multilayer_perceptron_signature_electronic",
+)
 
 #: Rung 12c's candidates of its choice of term-code sources: one source, or two joined.
 _TERM_CODE_SOURCE_CANDIDATES = ("ontology", "typed_relation_profile", "text", "text_and_ontology")
@@ -277,8 +292,12 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "recipe_variant": _NONE,
         "against_reference": _NONE,
     },
+    # Rung 10: a reading of each head and of each block of a head by evidence group; a
+    # comparison against the reference names one of the two heads.
     "supervised_head": {
-        "comparison_arm": LabelRule(("per_term_logistic", "multilayer_perceptron")),
+        "comparison_arm": LabelRule(
+            ("per_term_logistic", "multilayer_perceptron", *_EVIDENCE_GROUP_BLOCKS)
+        ),
         "against_reference": LabelRule(("per_term_logistic", "multilayer_perceptron")),
     },
     "reranker_over_sources": {
@@ -313,10 +332,13 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "choice_confirmation": LabelRule(("term_code_sources", "latent_loss_weight")),
     },
     # Rung 13, the stratum mixture: a reading of its set, its confirmation against the
-    # recipe's final arm, and the coverage guarantee's cost when it is applied over it.
+    # recipe's final arm, the coverage guarantee's cost when it is applied over it, and one
+    # choice, its members (``mixture_members``): mixtures that differ in their members
+    # alone, picked on their own out-of-fold images.
     "stratum_mixture": {
         "recipe_variant": _NONE,
         "against_reference": _NONE,
+        "choice_confirmation": LabelRule(("mixture_members",)),
         "coverage_guarantee_cost": _NONE,
     },
 }

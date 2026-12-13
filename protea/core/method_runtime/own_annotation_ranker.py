@@ -15,6 +15,17 @@ was built for, read at that window's t0 by the platform
 - ``term-ancestors.parquet``: each candidate term's ancestors under the window's
   ontology, as the evaluator reads them, for the restoration.
 
+THE CODE NAMES THE FIT. A fit of the ranker has a code as every fitted method has one:
+its weights kind and the first twelve characters of its content digest
+(``own-annotation-ranker-<12 hex>``). The method that applies the fit's model through the
+image is that code plus ``-container`` (:data:`CODE`), and the runtime declares a method of
+that form whatever the fit it names
+(:func:`protea.core.method_runtime.methods.declaration`). Each stage that reads the ranker
+fits it again, so two fits at one cut are two methods. A fit applied again to the same
+window finds the method it already has while the export writes the same bytes; at a later
+revision (another pyarrow, which writes its version into the parquet files, or other
+feature code) it can be another bundle under the same code, refused as before.
+
 THE APPLY is :func:`protea.core.own_annotation_ranker.apply.ranked_rows`, the function
 the fit calls to write its out-of-fold scores: each query's candidates scored by the
 booster, then restored within the query's candidates. A query the table does not name
@@ -27,6 +38,7 @@ Reads the bundle with pyarrow and LightGBM, which the image installs.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -39,8 +51,11 @@ import pyarrow.parquet as pq
 from protea.core.hierarchy_restoration import Ancestry
 from protea.core.own_annotation_ranker.apply import ModelInputs, candidate_ancestry, ranked_rows
 
-#: The image-run method's code: the ranker's, plus ``-container`` as every image-run code.
-CODE = "own-annotation-ranker-container"
+#: The image-run code of the method that applies a fit, a pattern since it names the fit:
+#: the fit's code (its weights kind as a slug, then the first twelve characters of its
+#: content digest, as every fitted method's code is spelled by
+#: ``protea.core.operations._calibration_records.method_code``) plus ``-container``.
+CODE = re.compile(r"own-annotation-ranker-[0-9a-f]{12}-container")
 #: The weights kind of the fit whose model its bundle holds.
 APPLIED_KIND = "own_annotation_ranker"
 #: The fit's full model.

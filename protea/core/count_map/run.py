@@ -19,7 +19,7 @@ import numpy as np
 
 from protea.core.count_map.fit import StrengthFit
 from protea.core.count_map.inputs import AspectProblem, Columns
-from protea.core.count_map.reading import TOP, CountMap, Rows, ranks, read
+from protea.core.count_map.reading import TOP, CountMap, Rows, Targets, ranks, read
 
 #: Every entry's date: the format's earliest, so the bytes do not carry the run's time.
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
@@ -33,6 +33,8 @@ class AspectResult:
     cmap: CountMap
     rows: Rows
     record: dict[str, Any]
+    #: What the reading read of the targets; the reading-inputs file keeps it.
+    targets: Targets | None = None
 
 
 def fit_and_read(columns: Columns, problem: AspectProblem, top: int | None) -> AspectResult:
@@ -59,7 +61,7 @@ def fit_and_read(columns: Columns, problem: AspectProblem, top: int | None) -> A
     }
     if top is None:
         record["rows_past_rank_100"] = int((ranks(rows) > TOP).sum())
-    return AspectResult(columns, cmap, rows, record)
+    return AspectResult(columns, cmap, rows, record, problem.target_view)
 
 
 def _arrays(result: AspectResult) -> dict[str, np.ndarray]:
