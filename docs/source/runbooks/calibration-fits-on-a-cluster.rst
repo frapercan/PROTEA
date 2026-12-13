@@ -99,18 +99,24 @@ Rules the script assumes
   ``protea/core/domain/``, ``protea/core/strata.py`` and ``protea/core/fit_files.py``),
   which ``tests/test_cluster_builder_files.py`` holds to the closure. The stage imports
   numpy, scipy and pyarrow only: no database, no store, no protea-backends
-  (``tests/test_calibration_files.py`` imports it with those refused).
+  (``tests/test_calibration_files.py`` imports it with those refused). Its record names the
+  code it ran (``code_closure``: every ``protea/`` file it loaded, with its sha256, and one
+  sha256 over them), and the read refuses a fit any of whose files the platform's checkout
+  holds with other bytes, naming them: the revision the job is given is a label, the
+  closure is what binds the fit to its code.
 - **The environment is the platform's.** Python 3.12 with the platform's numpy, scipy and
   pyarrow (numpy 2.4.6, scipy 1.17.1 and pyarrow 23.0.1 when this was written); scipy must be
   pinned, since a fits-only environment that resolves it freely may take another. The
   platform reads only a fit whose record names its own numpy and scipy.
-- **The kernels are the platform's.** The script pins OpenBLAS to its Haswell kernels
-  (``OPENBLAS_CORETYPE``) and numpy's dispatch to its AVX2 loops
+- **The kernels are the platform's.** The script pins OpenBLAS to its Haswell kernels on
+  one thread (``OPENBLAS_CORETYPE``, ``OPENBLAS_NUM_THREADS=1``) and numpy's dispatch to its
+  AVX2 loops
   (``NPY_DISABLE_CPU_FEATURES`` names the targets numpy 2.4 dispatches above ``X86_V3``),
   so a node with AVX-512 runs the loops the platform's AVX2 machine runs. The fits' long
   sums are pairwise in numpy, never a BLAS dot product, whose result depends on the kernel
   and the threads; only the stratum mixture's SLSQP steps call BLAS, on vectors as long as
-  its members. The record names the host, its processor and C library and these variables.
+  its members. The record names the host, its processor and C library, numpy's BLAS build
+  (``numpy_blas``: its name, version and configuration) and these variables.
 - **The export is the store's.** The manifest must hash to the sha256 that ends the
   export's prefix (``MANIFEST_SHA256``), say it is complete, name no window that ends after
   cut 211, and every file must hash to what the manifest records; otherwise the stage
@@ -136,7 +142,8 @@ Rules the script assumes
 Steps
 -----
 
-1. **Prove parity on the toy first**, once per revision and environment: fit on the
+1. **Prove parity on the toy first**, once per closure digest and environment (the
+   record's ``code_closure`` sha256 and ``environment``): fit on the
    platform, export, fit on the cluster, and read the fit back with
    ``reproduces_weights_id`` naming the platform's weights. The read is refused unless the
    document's content digest and the out-of-fold artifact are the platform's, byte for byte.
@@ -162,9 +169,14 @@ Steps
    worker runs on.
 7. **Read** the fit: the same operation with the same payload, ``fit_dir`` (the fetched
    folder) and ``record_sha256`` (its ``calibration-fit.json``'s sha256, as the job logged
-   it). The event ``<operation>.cluster_fit`` names the record, the run's revision,
-   environment and seconds, and the rows whose scores were reproduced. Then the ladder goes
-   on as after a fit made on the platform.
+   it). The event ``<operation>.cluster_fit`` names the record, the run's revision, the
+   sha256 of the code it ran (``code_closure_sha256``), its environment and seconds, the
+   rows whose scores were reproduced (the first of every outer fold in each window) and the
+   largest gap of the model the weights serve (``served_model_largest_gap``: a regime
+   calibration's full maps, the full combination, the mixture's table, each held to the
+   rows it was fitted on). A mixture's table rendering names that run (``cluster_fit``)
+   instead of the platform's revision. Then the ladder goes on as after a fit made on the
+   platform.
 
 Memory at full scale
 --------------------
@@ -222,8 +234,12 @@ stratum mixture one batch of one window's rows side by side:
   maximum) or 200 plus 36 a member (the mixture); the batches, one after the other, are the
   window's rows side by side in its order, and the mixture numbers a window's new leaf paths
   before its first batch, as the window read whole numbers them.
-- Each lower level's rows are read a million rows at a time, from its artifact written to a
-  scratch file, and grouped by batch in scratch files; a batch is read back from them.
+- Each lower level's artifact is streamed from the store into a scratch file named by its
+  sha256, a chunk of 8 MiB at a time, hashed as it is written and fetched once however many
+  levels read it; its rows are read from the file a million rows at a time and grouped by
+  batch in scratch files, and a batch is read back from them. No artifact is held whole
+  (read whole, the artifacts of a fit's lower levels come to about 2.4 to 12.9 GB at once
+  at full scale, INFERRED); the disk holds each distinct artifact once.
 - A window's file is written a row group at a time as its batches come
   (``calibration_files.inputs.TableStream``): the same bytes as the window's table written
   at once, so the export's files and its manifest hash as they did read whole. The read of
@@ -259,7 +275,10 @@ by side (about 1.3 GB for the calibrated maximum's 165 M rows, 2.0 GB for the mi
 about 255 M), the fit's scores mapped from its file, and each window's restoration, about
 48 bytes a restored row (about 3.8 GB for a window of 79 M rows), which was already one
 window at a time. It peaks at about 5.5 GB for the calibrated maximum and 6.5 GB for the
-mixture (INFERRED), within the 16 GiB training worker.
+mixture (INFERRED), within the 16 GiB training worker. Holding the served model to its rows
+adds little: a regime calibration's full maps are read against the source's rows four
+million at a time (about 0.2 GB), the full combination against each batch's fitting rows
+(8 bytes a row of the batch), and the mixture's table against a count per leaf.
 
 What a refusal means
 --------------------
@@ -290,16 +309,32 @@ What a refusal means
        scipy: the entry names which. Fit again with the platform's revision and
        environment. Nothing was registered.
    * - The read: ``does not read as a fit's``
-     - The record hashes as named but lacks a key, or a file it names does not parse: the
-       folder was not written by the stage. Nothing was registered.
+     - The record hashes as named but lacks a key (a record without ``code_closure`` was
+       written by a stage before the closure was recorded), or a file it names does not
+       parse: the folder was not written by this stage. Nothing was registered.
+   * - The read: ``other code than the platform's checkout``
+     - A ``protea/`` file the stage loaded differs from the platform's checkout (the entry
+       names each): the code changed since the run. Ship the code the platform runs and fit
+       again. Nothing was registered.
+   * - The read: ``ends after it``
+     - The export the fit read names a window that ends after cut 211, whatever the
+       payload names: no fit of it is read. Nothing was registered.
    * - The read: ``rows the platform does not read now`` or ``other keys or windows``
      - The rows the platform reads now, written again, do not hash as the export's: the
        store changed since the export, or the fit is of another export. Export again.
        Nothing was registered.
-   * - The read: ``trained on other rows`` or ``not its models'``
-     - The fit's models trained on other rows than the export's folds give, or its stored
-       out-of-fold scores are not what its models give a sample of every outer fold's rows:
-       the fit is not this export's. Nothing was registered.
+   * - The read: ``trained on other rows``, ``scored other rows`` or ``not its models'``
+     - The fit's models trained on other rows than the export's folds give, its stored
+       out-of-fold scores are not one a row of the frame, or they are not what its models
+       give a sample of every outer fold's rows in each window: the fit is not this
+       export's. Nothing was registered.
+   * - The read: ``fitted on other rows``, ``not the maps it serves``, ``maps cells`` or
+       ``not the table's``
+     - The model the weights would serve (a regime calibration's full maps, the full
+       combination, the mixture's table) was not fitted on these rows: a block of a map
+       holds none of them, does not start or end at their scores or its level is not their
+       labels' mean, or a stratum does not count their fitting rows and mass. Nothing was
+       registered.
    * - The read: ``does not reproduce weights``
      - Held to a platform fit (``reproduces_weights_id``), the read's document or artifact
        differs from it: the cluster computed other numbers (the entry gives both digests).

@@ -41,6 +41,7 @@ from pathlib import Path
 
 import pytest
 
+from protea.core.calibration_files.fits import KERNEL_VARIABLES
 from protea.core.heads import definitions as d
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1034,6 +1035,15 @@ def test_a_calibration_fit_pins_numpy_to_targets_numpy_dispatches() -> None:
         env=env,
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_a_calibration_fit_sets_every_kernel_variable_its_record_names() -> None:
+    """Each variable the stage's record names as pinning the numeric kernels is set by the
+    job, OpenBLAS to one thread among them."""
+    text = (CLUSTER / "calibration_fit.sh").read_text(encoding="utf-8")
+    exported = dict(re.findall(r"^export ([A-Z_]+)=(.*)$", text, re.MULTILINE))
+    assert set(KERNEL_VARIABLES) <= set(exported), sorted(set(KERNEL_VARIABLES) - set(exported))
+    assert exported["OPENBLAS_NUM_THREADS"] == "1"
 
 
 # ---------------------------------------------------------------- the one helper

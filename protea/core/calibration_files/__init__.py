@@ -13,11 +13,13 @@ worker's memory, which the full corpus outgrows. Each can instead run as three s
    the export, written as a folder with its record last
    (:mod:`~protea.core.calibration_files.fits`).
 3. **Read back**, on the platform (the fit's payload with ``fit_dir`` and
-   ``record_sha256``): the folder held to the export, to the rows the platform reads now
-   and to its own models, then everything after the fit (the restored pieces, the
-   thresholds, the out-of-fold artifact and the document) computed as for a fit made on
-   the platform. With ``reproduces_weights_id`` the read is refused, and nothing
-   registered, unless it is that fit made on the platform, to the byte.
+   ``record_sha256``): the folder held to the export, to the code of the platform's
+   checkout, to the rows the platform reads now, to its own models and to the model it
+   serves (:mod:`~protea.core.calibration_files.served`), then everything after the fit
+   (the restored pieces, the thresholds, the out-of-fold artifact and the document)
+   computed as for a fit made on the platform. With ``reproduces_weights_id`` the read is
+   refused, and nothing registered, unless it is that fit made on the platform, to the
+   byte.
 
 The modules here are pure (numpy, pyarrow, scipy and the calibration and mixture cores),
 so the cluster runs them from the same files the platform does.

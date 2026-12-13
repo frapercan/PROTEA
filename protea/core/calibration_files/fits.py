@@ -15,16 +15,21 @@ its folder:
   folds), ``fold-models.npy`` (each outer fold's weights, a row per node) and
   ``out-of-fold.npy``;
 - :data:`RECORD`, last: the export read (its manifest's sha256, kind, payload digest, windows,
-  fold assignment and options), every file's sha256 and bytes, and the revision, the
-  environment (the host, its processor and C library, Python, numpy, scipy and pyarrow, and
-  the variables that pin the numeric kernels) and the seconds of the run.
+  fold assignment and options), every file's sha256 and bytes, and the revision, the code
+  the stage ran (``code_closure``, :func:`~protea.core.fit_files.code_closure`), the
+  environment (the host, its processor and C library, Python, numpy and its BLAS build,
+  scipy and pyarrow, and the variables that pin the numeric kernels) and the seconds of the
+  run.
 
 :func:`read_fit` reads such a folder back, refused unless the record hashes to the sha256 it
 is given and every file to what the record names; :func:`held_to_the_export` refuses it
 unless it is the fit of the export the platform would write now, by the platform's numpy and
-scipy; :func:`regime_held`, :func:`combination_held` and :func:`mixture_held` refuse a fit
-whose models did not train on the rows the folds give, or whose stored out-of-fold scores are
-not what its models give a sample of every outer fold's rows.
+scipy, and :func:`code_held` unless every ``protea/`` file the stage loaded is the file the
+platform's checkout holds; :func:`regime_held`, :func:`combination_held` and
+:func:`mixture_held` refuse a fit whose models did not train on the rows the folds give, or
+whose stored out-of-fold scores are not what its models give a sample of every outer fold's
+rows of every window (:mod:`~protea.core.calibration_files.served` holds the model a fit
+serves to its rows).
 
 Pure, so the cluster writes with the file the platform reads with.
 """
@@ -57,7 +62,15 @@ from protea.core.calibration_files.inputs import (
     mixture_inputs,
     regime_frame,
 )
-from protea.core.fit_files import FilesRefused, plain, read_named, verified_paths
+from protea.core.fit_files import (
+    CODE_ROOT,
+    FilesRefused,
+    code_differs,
+    code_sha256,
+    plain,
+    read_named,
+    verified_paths,
+)
 from protea.core.stratum_mixture.fit import MixtureInputs, fit_mixture, mix
 from protea.core.stratum_mixture.table import MixtureTable, StratumTree
 
@@ -240,8 +253,10 @@ class ClusterFit:
         return np.load(self.folder / name, mmap_mode="r", allow_pickle=False)
 
     def run(self) -> dict[str, Any]:
-        """What a document records of the run: its revision, environment and seconds."""
-        return {key: self.record[key] for key in ("revision", "environment", "seconds")}
+        """What a document records of the run: its revision, the sha256 of the code it ran,
+        its environment and seconds."""
+        found = {key: self.record[key] for key in ("revision", "environment", "seconds")}
+        return {**found, "code_closure_sha256": self.record["code_closure"]["sha256"]}
 
 
 def read_fit(folder: Path, record_sha256: str) -> ClusterFit:
@@ -261,6 +276,7 @@ def read_fit(folder: Path, record_sha256: str) -> ClusterFit:
         )
         for key in ("revision", "environment", "seconds"):
             record[key]  # noqa: B018 - a record that lacks one is not a fit's
+        record["code_closure"]["sha256"]  # noqa: B018 - nor one that names no code
     except FilesRefused:
         raise
     except (KeyError, TypeError, ValueError) as error:
@@ -293,6 +309,29 @@ def held_to_the_export(
         raise FilesRefused(
             f"the fit in {fit.folder} is not this export's by this platform: it differs in "
             + ", ".join(differs)
+        )
+
+
+def code_held(fit: ClusterFit, root: Path = CODE_ROOT) -> None:
+    """Refuse a fit whose stage ran other code than the platform's checkout at ``root``.
+
+    The record names every ``protea/`` file the stage loaded, with its sha256, and one sha256
+    over them (``code_closure``); the read hashes the same files in the checkout, so a file
+    changed since the run (``calibration/merging.py`` edited after the stage ran, say) refuses
+    the fit, and is named.
+    """
+    closure = fit.record["code_closure"]
+    files = closure.get("files") if isinstance(closure, Mapping) else None
+    if not isinstance(files, Mapping) or not files or code_sha256(files) != closure["sha256"]:
+        raise FilesRefused(
+            f"the fit in {fit.folder} names no code closure that hashes as the files it lists"
+        )
+    differs = code_differs(files, root)
+    if differs:
+        raise FilesRefused(
+            f"the fit in {fit.folder} was made by other code than the platform's checkout "
+            f"(code closure {str(closure['sha256'])[:12]}): {', '.join(differs)} "
+            f"{'differs' if len(differs) == 1 else 'differ'} from the stage's"
         )
 
 
@@ -398,13 +437,27 @@ def regime_source_fit(fit: ClusterFit, index: int) -> RegimeSourceFit:
         ) from error
 
 
-def regime_held(source: RegimeSourceFit, frame: SourceFrame, count: int) -> dict[str, Any]:
-    """Refuse a source's fit unless its models trained on the frame's rows as the folds give
-    them and give the stored scores of the first rows of every outer fold; what was checked.
+def regime_held(
+    source: RegimeSourceFit,
+    frame: SourceFrame,
+    count: int,
+    spans: Sequence[tuple[int, int]],
+) -> dict[str, Any]:
+    """Refuse a source's fit unless it scored every row of the frame, its models trained on
+    the frame's rows as the folds give them and they give the stored scores of the first rows
+    of every outer fold in each window; what was checked.
 
     ``frame`` is the source's frame as the platform reads it now, before its fit's labels and
-    fitting flags are released.
+    fitting flags are released, and ``spans`` each window's rows in it, ``[start, stop)``.
     """
+    rows = int(frame.key_index.shape[0])
+    if source.out_of_fold.shape != (rows,):
+        raise FilesRefused(
+            f"the fit stored {source.out_of_fold.shape[0]} out-of-fold scores for a frame of "
+            f"{rows} rows: it scored other rows"
+        )
+    if sorted(source.source_map_rows) != sorted((int(a), int(b)) for a, b in spans):
+        raise FilesRefused(f"the fit scored windows {sorted(source.source_map_rows)}")
     nested = source.record["nested"]
     _training_rows_held(nested["outer_folds"], training_rows(frame.folds, frame.fitting, count))
     if int(nested["full"]["rows"]) != int(np.count_nonzero(frame.fitting)):
@@ -415,12 +468,14 @@ def regime_held(source: RegimeSourceFit, frame: SourceFrame, count: int) -> dict
     if sorted(source.fold_models) != list(range(count)):
         raise FilesRefused(f"the fit holds models of folds {sorted(source.fold_models)}")
     reproduced, gap = 0, 0.0
-    for fold in range(count):
-        rows = _sample(frame.folds, fold)
-        model = StrataMaps.from_document(source.fold_models[fold])
-        found, _ = model.apply_keys(frame.keys, frame.key_index[rows], frame.scores[rows])
-        gap = max(gap, _reproduced(source.out_of_fold[rows], found, f"fold {fold}"))
-        reproduced += int(rows.size)
+    models = {fold: StrataMaps.from_document(source.fold_models[fold]) for fold in range(count)}
+    for start, stop in spans:
+        for fold, model in models.items():
+            mine = int(start) + _sample(frame.folds[int(start) : int(stop)], fold)
+            found, _ = model.apply_keys(frame.keys, frame.key_index[mine], frame.scores[mine])
+            what = f"fold {fold} on rows {start} to {stop}"
+            gap = max(gap, _reproduced(source.out_of_fold[mine], found, what))
+            reproduced += int(mine.size)
     return {"reproduced_rows": reproduced, "largest_gap": gap}
 
 
@@ -590,6 +645,7 @@ __all__ = [
     "MixtureFitRead",
     "MixtureSample",
     "RegimeSourceFit",
+    "code_held",
     "combination_fit",
     "combination_held",
     "combination_training_held",

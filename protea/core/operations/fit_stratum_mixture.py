@@ -68,6 +68,7 @@ from protea.core.calibration_files.fits import (
     mixture_sample,
 )
 from protea.core.calibration_files.inputs import mixture_table
+from protea.core.calibration_files.served import LeafTally, mixture_table_held
 from protea.core.code_revision import code_revision
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.fit_files import FilesRefused, plain
@@ -115,7 +116,6 @@ from protea.core.operations.fit_regime_calibration import (
     LowerLevel,
     artifact_of,
     declared_thresholds,
-    spilled_levels,
 )
 from protea.core.stratum_mixture import (
     LEVELS,
@@ -162,14 +162,19 @@ def refuse_member(
 
 
 def member_levels(
-    session: Session, store: Any, p: FitStratumMixturePayload, instance: Instance
+    session: Session,
+    store: Any,
+    p: FitStratumMixturePayload,
+    instance: Instance,
+    folder: Path | None = None,
 ) -> dict[str, LowerLevel]:
-    """Each member's fit, checked against this fit, and its out-of-fold artifact."""
+    """Each member's fit, checked against this fit, and its out-of-fold artifact: with
+    ``folder``, streamed to a file there under its sha256 and never held whole."""
     found: dict[str, LowerLevel] = {}
     for member in p.members:
         lower = records.read_fit(session, store, member.out_of_fold_weights_id, MEMBER_KINDS)
         refuse_member(lower, member, p.fitting_windows, instance)
-        artifact = records.out_of_fold_artifact(store, lower)
+        artifact = records.out_of_fold_artifact(store, lower, folder)
         artifact.refuse_unless_held(member.label_in_weights)
         found[member.label] = LowerLevel(lower, artifact)
     return found
@@ -467,9 +472,9 @@ def cluster_windows(
     goes to the stage.
 
     Refused unless every window's file is these rows (written again, it hashes as the
-    export's) and the export's leaf paths are theirs, the table's root counts their fitting
-    rows, each fold's weights give the stored scores of each window's first rows of every
-    outer fold, and the fit scored every row.
+    export's) and the export's leaf paths are theirs, the table it serves counts their
+    fitting rows and mass (:func:`~.served.mixture_table_held`), each fold's weights give the
+    stored scores of each window's first rows of every outer fold, and it scored every row.
     """
     fit = stage.cluster
     if fit is None:
@@ -478,12 +483,12 @@ def cluster_windows(
         read = mixture_fit(fit)
     except FilesRefused as refused:
         raise CalibrationRefused(str(refused)) from refused
-    paths, count = LeafPaths(), ctx.p.folds.count
+    paths, count, tally = LeafPaths(), ctx.p.folds.count, LeafTally()
     proteins: list[np.ndarray] = []
     terms: list[np.ndarray] = []
     parts: list[WindowPart] = []
     samples: list[MixtureSample] = []
-    fitting_rows, start = 0, 0
+    start = 0
     try:
         for index, window_fit in enumerate(ctx.fits):
             check, taken = RowsCheck(fit, index), {}
@@ -495,7 +500,7 @@ def cluster_windows(
                 folds = np.asarray(table.column("fold").to_numpy(), dtype=np.int64)
                 found = (window.probabilities, window.path, count, taken)
                 samples.append(mixture_sample(start, folds, *found))
-                fitting_rows += int(np.count_nonzero(window.fitting))
+                tally.add(window.path, window.fitting, window.mass)
                 proteins.append(window.proteins.astype(np.int32))
                 terms.append(window.terms.astype(np.int32))
                 part.pairs.update(pairs)
@@ -504,7 +509,8 @@ def cluster_windows(
             parts.append(replace(part, stop=start))
         if plain(fit.manifest.get("paths")) != [list(path) for path in paths.paths]:
             raise FilesRefused("its export names other leaf paths than the windows' rows have")
-        reproduced, gap = mixture_held(read, paths.paths, samples, fitting_rows)
+        reproduced, gap = mixture_held(read, paths.paths, samples, int(tally.rows.sum()))
+        served = mixture_table_held(read, paths.paths, tally)
     except FilesRefused as refused:
         raise CalibrationRefused(f"the cluster fit in {fit.folder}: {refused}") from refused
     if read.out_of_fold.shape[0] != start:
@@ -513,6 +519,7 @@ def cluster_windows(
             f"windows hold {start}"
         )
     stage.checked.update(reproduced_rows=reproduced, largest_gap=gap)
+    stage.checked["served_model_largest_gap"] = served
     out_of_fold = np.asarray(read.out_of_fold, dtype=np.float64)
     return ScoredWindows(
         np.concatenate(proteins), np.concatenate(terms), parts, out_of_fold, read.record, read.table
@@ -557,8 +564,18 @@ def restored_windows(
     return pieces
 
 
-def table_header(ctx: MixtureContext, methods: dict[str, str | None]) -> dict[str, Any]:
-    """What the table's parquet rendering says it was fitted on."""
+def table_header(
+    ctx: MixtureContext, methods: dict[str, str | None], run: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """What the table's parquet rendering says it was fitted on, and by which code: the
+    platform's revision, or for a table a cluster stage computed (``run``, the document's
+    ``cluster_fit``) that run, its record's sha256, the revision it was given and the sha256
+    of the code it ran, which the read held to the platform's checkout."""
+    if run is None:
+        made: dict[str, Any] = {"code_revision": code_revision()}
+    else:
+        named = ("record_sha256", "revision", "code_closure_sha256")
+        made = {"cluster_fit": {key: run[key] for key in named}}
     return {
         "rule_version": RULE_VERSION,
         "levels": list(LEVELS),
@@ -574,7 +591,7 @@ def table_header(ctx: MixtureContext, methods: dict[str, str | None]) -> dict[st
         },
         "fold_assignment_digest": ctx.instance.folds.digest,
         "fitting_windows": sorted(ctx.p.fitting_windows),
-        "code_revision": code_revision(),
+        **made,
     }
 
 
@@ -644,13 +661,17 @@ def document(
 
 
 def put_table(
-    store: Any, ctx: MixtureContext, table: MixtureTable, methods: dict[str, str | None]
+    store: Any,
+    ctx: MixtureContext,
+    table: MixtureTable,
+    methods: dict[str, str | None],
+    run: Mapping[str, Any] | None = None,
 ) -> None:
     """The table's parquet rendering, written once under its sha256: a rebuild keeps the first."""
     key = table_key(table.sha256)
     if store.exists(key):
         return
-    store.put(key, table.parquet(table_header(ctx, methods), methods))
+    store.put(key, table.parquet(table_header(ctx, methods, run), methods))
 
 
 class FitStratumMixtureOperation:
@@ -679,17 +700,16 @@ class FitStratumMixtureOperation:
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
-        members = member_levels(session, store, p, instance)
-        stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
         with tempfile.TemporaryDirectory(
             prefix="protea_stratum_mixture_", dir=scratch_root()
         ) as tmp:
             root = Path(tmp)
+            members = member_levels(session, store, p, instance, root / "lower")
+            stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
-            members = spilled_levels(members, root / "lower")
             ctx = MixtureContext(p, fits, instance, members, store, accretion, FitCodes())
             if p.export_inputs:
                 return stage.exported(export_windows(session, ctx, root, stage), emit)
@@ -711,7 +731,7 @@ class FitStratumMixtureOperation:
         methods = {
             label: member_method(session, level.registered) for label, level in members.items()
         }
-        put_table(store, ctx, table, methods)
+        put_table(store, ctx, table, methods, written.get("cluster_fit"))
         method = records.fitted_method(session, registered)
         table = registered.document["table"]
         children = [node for node in table["nodes"] if node["level"] > 0]

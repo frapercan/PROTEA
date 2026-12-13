@@ -83,6 +83,7 @@ from protea.core.calibration_files.fits import (
     rows_of_other_folds,
 )
 from protea.core.calibration_files.inputs import FEATURE_RULES, maximum_table
+from protea.core.calibration_files.served import ServedCombination
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.fit_files import FilesRefused
 from protea.core.operations import _calibration_records as records
@@ -133,7 +134,6 @@ from protea.core.operations.fit_regime_calibration import (
     artifact_of,
     declared_thresholds,
     refuse_lower,
-    spilled_levels,
 )
 from protea.core.utils import contract_payload
 
@@ -150,13 +150,18 @@ def labels_by_kind(p: FitCalibratedMaximumPayload) -> dict[str, str]:
 
 
 def sub_sources(
-    session: Session, store: Any, p: FitCalibratedMaximumPayload, instance: Instance
+    session: Session,
+    store: Any,
+    p: FitCalibratedMaximumPayload,
+    instance: Instance,
+    folder: Path | None = None,
 ) -> dict[str, LowerLevel]:
     """Each sub-source's calibration, checked against this fit, and its out-of-fold artifact.
 
-    The artifact is kept as its checked bytes and read one window at a time
-    (:func:`sub_source_columns`); a calibration that holds no row of the label the
-    sub-source names is refused here.
+    The artifact is read one window at a time (:func:`sub_source_columns`): with ``folder``
+    from the file it was streamed to there, under its sha256, and never held whole, or else
+    from its checked bytes; a calibration that holds no row of the label the sub-source
+    names is refused here.
     """
     found: dict[str, LowerLevel] = {}
     for source in p.sub_sources:
@@ -171,7 +176,7 @@ def sub_sources(
                 f"source {source.label!r} is declared {source.kind!r} and its calibration fitted "
                 f"{label!r} as {declared_kind!r}"
             )
-        artifact = records.out_of_fold_artifact(store, lower)
+        artifact = records.out_of_fold_artifact(store, lower, folder)
         artifact.refuse_unless_held(label)
         found[source.label] = LowerLevel(lower, artifact)
     return found
@@ -435,19 +440,20 @@ def cluster_windows(
     goes to the stage.
 
     Refused unless every window's file is these rows (written again, it hashes as the
-    export's), each fold's combination trained on the fitting rows of every other fold and
-    gives the stored scores of each window's first rows of every outer fold, and the fit
-    scored every row.
+    export's), each fold's combination trained on the other folds' fitting rows and gives
+    the stored scores of each window's first rows of every outer fold, the combination it
+    serves maps each cell as fitted on its rows (:class:`~.served.ServedCombination`), and
+    the fit scored every row.
     """
     fit = stage.cluster
     if fit is None:
         raise CalibrationRefused("no cluster fit was read")
     try:
         read = combination_fit(fit)
+        served = ServedCombination(read, fit.manifest["options"])
     except FilesRefused as refused:
         raise CalibrationRefused(str(refused)) from refused
-    features = ctx.p.rule in FEATURE_RULES
-    count = ctx.p.folds.count
+    features, count = ctx.p.rule in FEATURE_RULES, ctx.p.folds.count
     proteins: list[np.ndarray] = []
     terms: list[np.ndarray] = []
     parts: list[WindowPart] = []
@@ -462,6 +468,7 @@ def cluster_windows(
                     maximum_table(rows.kept.rows, (rows.label, rows.folds, rows.fits), features)
                 )
                 found, largest = combination_held(read, rows.kept.rows, rows.folds, start, taken)
+                served.add(rows.kept.rows, rows.label, rows.fits)
                 reproduced, gap = reproduced + found, max(gap, largest)
                 held += np.bincount(rows.folds[rows.fits], minlength=count)[:count]
                 proteins.append(rows.kept.proteins)
@@ -471,6 +478,7 @@ def cluster_windows(
             check.close()
             parts.append(replace(part, stop=start))
         combination_training_held(read, rows_of_other_folds(held))
+        served_gap = served.held()
     except FilesRefused as refused:
         raise CalibrationRefused(f"the cluster fit in {fit.folder}: {refused}") from refused
     if read.out_of_fold.shape[0] != start:
@@ -479,6 +487,7 @@ def cluster_windows(
             f"windows hold {start}"
         )
     stage.checked.update(reproduced_rows=reproduced, largest_gap=gap)
+    stage.checked["served_model_largest_gap"] = served_gap
     out_of_fold = np.asarray(read.out_of_fold, dtype=np.float64)
     return ScoredWindows(
         np.concatenate(proteins), np.concatenate(terms), parts, out_of_fold, read.record
@@ -606,15 +615,14 @@ class FitCalibratedMaximumOperation:
         accretion = information_accretion_sets(session, windows, p.information_accretion_set_ids)
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
-        subs = sub_sources(session, store, p, instance)
-        stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
         with tempfile.TemporaryDirectory(prefix="protea_maximum_", dir=scratch_root()) as tmp:
             root = Path(tmp)
+            subs = sub_sources(session, store, p, instance, root / "lower")
+            stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
             ]
-            subs = spilled_levels(subs, root / "lower")
             ctx = MaximumContext(p, fits, instance, subs, store, accretion, FitCodes())
             if p.export_inputs:
                 return stage.exported(export_windows(session, ctx, root, stage), emit)

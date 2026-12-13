@@ -1035,8 +1035,10 @@ is refused before any of its truth is read). The stage fits a copy with the plat
 core and writes the fit with a record; the same operation, given the fit's folder and its
 record's sha256, reads it back instead of fitting, holds it to the export it would write
 now (the rows written again must hash as the export's, the models must have trained on the
-rows the folds give and reproduce the stored scores of a sample) and computes everything
-after it as for a fit made on the platform. Its document is that fit's, with
+rows the folds give and reproduce the stored scores of a sample in each window, and the
+model the weights serve must be the one fitted on those rows), to the code of its own
+checkout (every ``protea/`` file the stage loaded, which the record names with its sha256)
+and to its 211 bound, and computes everything after it as for a fit made on the platform. Its document is that fit's, with
 ``cluster_fit`` naming the run, which is not part of the fit's identity; held to a fit made
 on the platform (``reproduces_weights_id``), it is refused unless it is that fit to the
 byte. The sums the fits take over long arrays are pairwise, never a BLAS dot product, whose

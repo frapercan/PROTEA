@@ -773,10 +773,11 @@ artifact (``artifacts``).
 ``protea.core.calibration_files`` fits rungs 7 and 8 and the stratum mixture through files,
 as a cluster stage (:doc:`/runbooks/calibration-fits-on-a-cluster`): the inputs an export
 writes and a stage reads (``inputs``), the fits the stage writes and the platform reads
-back, held to the export (``fits``), and the stage (``stage``,
+back, held to the export and to the code the stage ran (``fits``), the model a fit serves
+held to the rows it was fitted on (``served``), and the stage (``stage``,
 ``python -m protea.core.calibration_files.stage``). ``protea.core.fit_files`` holds what
 every cluster stage's files share: a file hashed, a JSON document read by its sha256, a
-record written last.
+record written last, the ``protea/`` files a process loaded (its code closure).
 
 .. automodule:: protea.core.calibration_files
    :members:
@@ -786,6 +787,10 @@ record written last.
    :show-inheritance:
 
 .. automodule:: protea.core.calibration_files.fits
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.served
    :members:
    :show-inheritance:
 

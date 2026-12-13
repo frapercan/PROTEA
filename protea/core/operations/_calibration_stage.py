@@ -8,11 +8,13 @@ it (:mod:`protea.core.calibration_files` says the whole path):
   hands it, one at a time, and its manifest, and puts them in the store under
   ``fit-inputs/<kind>/<instance release>/<manifest sha256>/``;
 - **the read** (``fit_dir`` and ``record_sha256``): :func:`read_cluster_fit` reads the
-  folder and holds it to the export the platform would write now (the kind, the payload's
-  digest, the windows, the fold assignment, the options) and to the platform's numpy and
-  scipy; :class:`RowsCheck` holds each file the fit read to the rows the platform reads
-  now, by writing them again a batch at a time and hashing them; :func:`cluster_fit_record`
-  is what the document records of the run;
+  folder, refuses it when its export names a window that ends after cut 211, and holds it
+  to the export the platform would write now (the kind, the payload's digest, the windows,
+  the fold assignment, the options), to the platform's numpy and scipy and to the code of
+  the platform's checkout (every ``protea/`` file the stage loaded); :class:`RowsCheck`
+  holds each file the fit read to the rows the platform reads now, by writing them again a
+  batch at a time and hashing them; :func:`cluster_fit_record` is what the document
+  records of the run;
 - **the parity** (``reproduces_weights_id``): :func:`refuse_unless_reproduces` refuses a
   read, before anything is registered, unless its document and out-of-fold artifact are a
   fit's made on the platform, to the byte.
@@ -36,7 +38,12 @@ import scipy
 from sqlalchemy.orm import Session
 
 from protea.core._evaluation_leakage import frame_of
-from protea.core.calibration_files.fits import ClusterFit, held_to_the_export, read_fit
+from protea.core.calibration_files.fits import (
+    ClusterFit,
+    code_held,
+    held_to_the_export,
+    read_fit,
+)
 from protea.core.calibration_files.inputs import (
     MANIFEST,
     Sha256Sink,
@@ -196,13 +203,19 @@ class InputsExport:
 
 
 def read_cluster_fit(p: _StagedFitPayload, expected: Mapping[str, Any]) -> ClusterFit:
-    """The cluster's fit the payload names, held to the export the platform would write now
-    and to the platform's numerics."""
+    """The cluster's fit the payload names, held to the export the platform would write now,
+    to the platform's numerics and to the code of the platform's checkout.
+
+    Refused first when the export it read names a window that ends after cut 211, whatever
+    the payload names: no fit of such an export is read.
+    """
     if p.fit_dir is None or p.record_sha256 is None:
         raise CalibrationRefused("a cluster's fit is named by fit_dir and record_sha256")
     try:
         fit = read_fit(Path(p.fit_dir), p.record_sha256)
+        refuse_late_truth(fit.manifest.get("windows") or [])
         held_to_the_export(fit, expected, platform_numerics())
+        code_held(fit)
     except FilesRefused as refused:
         raise CalibrationRefused(f"the cluster fit in {p.fit_dir}: {refused}") from refused
     return fit

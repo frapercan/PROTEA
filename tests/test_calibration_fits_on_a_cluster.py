@@ -19,15 +19,22 @@ label's rows read seven at a time, is the export of each window read whole, to t
 as it was written before batches; and their read in such batches is held to the
 platform's fit as the read in one batch is. An export
 refuses a fitting window that ends after cut 211, writing nothing.
+
+The read records the sha256 of the code the stage ran and what it held the served model to,
+and a mixture's table read back names the cluster run, not the platform's revision. The lower
+levels a fit reads (a calibration's, the maximum's sub-sources, the mixture's members) are
+streamed from the store into scratch files, once per artifact, and never read whole.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -41,17 +48,24 @@ from protea.core.operations import _calibration_records, _window_batches
 from protea.core.operations import fit_calibrated_maximum as maximum
 from protea.core.operations import fit_stratum_mixture as mixture
 from protea.core.operations._calibration_frame import CalibrationRefused
+from protea.core.operations._calibration_payload import FitCalibratedMaximumPayload
 from protea.core.operations._calibration_stage import InputsExport, Stage, row_folds
 from protea.core.operations._mixture_leaves import LeafPaths
 from protea.core.operations.fit_calibrated_maximum import FitCalibratedMaximumOperation
-from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
-from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
+from protea.core.operations.fit_calibrated_maximum import sub_sources as maximum_sub_sources
+from protea.core.operations.fit_regime_calibration import (
+    FitRegimeCalibrationOperation,
+    lower_levels,
+)
+from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation, member_levels
+from protea.core.stratum_mixture.table import read_parquet_header
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.embedding.model_weights import ModelWeights
 from tests.helpers.calibration_world import SEED, CalibrationWorld
 from tests.helpers.cut_photos import make_job
 from tests.test_build_method_bundle import pg  # noqa: F401
 from tests.test_stratum_mixture_operations import MEMBERS, _raw, _reading, world  # noqa: F401
+from tests.test_trees_as_a_stratum_mixture_member import WINDOWS, _folds, _payload, _Toy
 
 OPERATIONS = {
     "fit_regime_calibration": FitRegimeCalibrationOperation,
@@ -191,8 +205,22 @@ def test_a_fit_through_the_cluster_stage_is_the_fit_made_on_the_platform(
     read = _run(pg, operation, {**payload, "name": "toy-on-the-cluster", **stage_fields}, events)
     run = events.found[f"{operation}.cluster_fit"][0]
     assert run["record_sha256"] == record and run["revision"] == "toy"
+    closure = json.loads((Path(fit_dir) / fits.RECORD).read_text())["code_closure"]
+    assert run["code_closure_sha256"] == closure["sha256"]
+    checked = list(run["sources"].values()) if "sources" in run else [run]
+    assert all(0.0 <= found["served_model_largest_gap"] <= 1e-6 for found in checked)
     weights = pg.get(ModelWeights, uuid.UUID(read["weights_id"]))
     assert weights is not None and weights.description.endswith("held to the export.")
+    if operation == "fit_stratum_mixture":
+        # The table's rendering names the cluster run that computed it.
+        table = json.loads(world.store.get(weights.uri))["table_artifact"]["uri"]
+        header = read_parquet_header(world.store.get(table))
+        assert "code_revision" not in header
+        assert header["cluster_fit"] == {
+            "record_sha256": record,
+            "revision": "toy",
+            "code_closure_sha256": closure["sha256"],
+        }
 
     # The platform's fit of the same payload is that fit: the same weights row.
     made = _run(pg, operation, payload)
@@ -267,6 +295,78 @@ def test_an_export_refuses_a_window_that_ends_after_cut_211_and_writes_nothing(
     with pytest.raises(CalibrationRefused, match="211 to 227"):
         _run(pg, operation, {**late, **bodies[operation]})
     assert not (world.store.root / "fit-inputs").exists()
+
+
+# ------------------------------------------------------------------ the lower levels, streamed
+
+
+class _ChunkedStore(dict[str, bytes]):
+    """A toy store that gives an out-of-fold artifact only a chunk at a time: reading one whole
+    fails the test."""
+
+    def __init__(self, blobs: dict[str, bytes]) -> None:
+        super().__init__(blobs)
+        self.streamed: list[str] = []
+
+    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
+        assert "out-of-fold" not in key, f"{key} was read whole"
+        return super().get(key, default)
+
+    def iter_chunks(self, key: str, chunk_size: int = 7) -> Iterator[bytes]:
+        self.streamed.append(key)
+        blob = self[key]
+        for start in range(0, len(blob), chunk_size):
+            yield blob[start : start + chunk_size]
+
+
+def test_the_lower_levels_are_streamed_to_files_once_each_and_never_read_whole(
+    tmp_path: Path,
+) -> None:
+    toy = _Toy()
+    calibration = toy.fit("regime_calibration", ("homology-truth", "term-frequency"))
+    uri = f"toy/{calibration}/out-of-fold.parquet"
+    stored = tmp_path / "lower" / f"{hashlib.sha256(toy.store[uri]).hexdigest()}.parquet"
+    instance = SimpleNamespace(folds=_folds())
+    labels = {"a": "homology-truth", "b": "term-frequency"}
+    store = _ChunkedStore(toy.store)
+    members = _payload({label: (calibration, inner) for label, inner in labels.items()})
+    folder = tmp_path / "lower"
+    mixture = member_levels(toy, store, members, instance, folder)  # type: ignore[arg-type]
+    maximum = FitCalibratedMaximumPayload.model_validate(
+        {
+            "name": "toy-maximum",
+            "fitting_windows": WINDOWS,
+            "sub_sources": [
+                {
+                    "label": label,
+                    "kind": "prior",
+                    "fit_inputs": {
+                        "out_of_fold_weights_id": calibration,
+                        "label_in_weights": inner,
+                    },
+                }
+                for label, inner in labels.items()
+            ],
+            "folds": {"count": 5, "seed": "toy-folds"},
+            "information_accretion_set_ids": {w: str(uuid.uuid4()) for w in WINDOWS},
+        }
+    )
+    subs = maximum_sub_sources(toy, store, maximum, instance, folder)  # type: ignore[arg-type]
+    sources = list(maximum.sub_sources)
+    lower = lower_levels(toy, store, sources, WINDOWS, instance, folder)  # type: ignore[arg-type]
+    for found in (mixture, subs, lower):
+        assert {level.artifact.path for level in found.values()} == {stored}
+        assert found["a"].artifact.rows("homology-truth", WINDOWS[0]).num_rows == 1
+    # One file for the artifact every level read, fetched once into it.
+    assert store.streamed == [uri]
+    assert sorted(path.name for path in folder.iterdir()) == [stored.name]
+
+    # An artifact whose bytes are not the ones its document names is refused, and no file
+    # is left of it.
+    changed = _ChunkedStore({**toy.store, uri: toy.store[uri][:-1] + b"x"})
+    with pytest.raises(CalibrationRefused, match="does not hash to the sha256 its document"):
+        member_levels(toy, changed, members, instance, tmp_path / "other")  # type: ignore[arg-type]
+    assert not any((tmp_path / "other").iterdir())
 
 
 # ------------------------------------------------------------------ windows read in batches

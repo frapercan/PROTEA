@@ -8,7 +8,9 @@ manifest records, and fitted by its kind's core, the platform's own: a regime ca
 source by source, a calibrated maximum or a stratum mixture over every window at once. The
 folder ``OUT`` receives the results, a copy of the manifest and the record, last
 (:mod:`~protea.core.calibration_files.fits`); the record names the export, every file, the
-revision, the environment and the seconds.
+revision, the code the stage ran (``code_closure``: every ``protea/`` file it loaded, its
+import closure, with its sha256, and one sha256 over them, which the platform's read holds
+to its own checkout), the environment (with numpy's BLAS build) and the seconds.
 
 Exits 0 once the record is written; 2 when the export or the folder is refused, before any
 fit and with nothing written (a manifest that does not hash as named, is not complete, names
@@ -35,7 +37,23 @@ import scipy
 
 from protea.core.calibration_files.fits import KERNEL_VARIABLES, RECORD, fit_export
 from protea.core.calibration_files.inputs import MANIFEST, read_export
-from protea.core.fit_files import FilesRefused, entry_of, sha256_of, write_record_last
+from protea.core.fit_files import (
+    FilesRefused,
+    code_closure,
+    entry_of,
+    sha256_of,
+    write_record_last,
+)
+
+
+def numpy_blas() -> dict[str, str]:
+    """The BLAS numpy was built with, as numpy names it: its name, version and configuration."""
+    try:
+        found: dict[str, Any] = dict(np.show_config(mode="dicts")["Build Dependencies"]["blas"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    named = {"name": "name", "version": "version", "configuration": "openblas configuration"}
+    return {key: str(found[field]) for key, field in named.items() if field in found}
 
 
 def processor() -> str:
@@ -59,6 +77,7 @@ def environment() -> dict[str, Any]:
         "c_library": f"{library} {version}".strip(),
         "python": platform.python_version(),
         "numpy": np.__version__,
+        "numpy_blas": numpy_blas(),
         "scipy": scipy.__version__,
         "pyarrow": pa.__version__,
         "variables": {name: os.environ.get(name) for name in KERNEL_VARIABLES},
@@ -99,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
                 ],
             },
             "revision": args.revision,
+            "code_closure": code_closure(),
             "environment": environment(),
             "seconds": round(time.monotonic() - started, 1),
             "files": {name: entry_of(out / name) for name in (*written, MANIFEST)},

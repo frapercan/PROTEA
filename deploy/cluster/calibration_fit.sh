@@ -13,10 +13,11 @@
 # calibration-fit.json, its record, written last. A fit's folder is written once: one that
 # holds a record is refused.
 #
-# The numeric kernels are pinned to the platform's: OpenBLAS to its Haswell kernels and
-# numpy's dispatch to its X86_V3 (AVX2) loops, so a node with AVX-512 computes the bits the
-# platform's AVX2 machine computes. The environment needs the platform's Python, numpy,
-# scipy and pyarrow: the platform reads only a fit of its own numpy and scipy.
+# The numeric kernels are pinned to the platform's: OpenBLAS to its Haswell kernels on one
+# thread and numpy's dispatch to its X86_V3 (AVX2) loops, so a node with AVX-512 computes the
+# bits the platform's AVX2 machine computes. The environment needs the platform's Python,
+# numpy, scipy and pyarrow: the platform reads only a fit of its own numpy and scipy, made
+# by the code of its own checkout (the record names every protea/ file the stage loaded).
 #
 # The log names the fit's outcome in one word: complete, as calibration-fit.json records it
 # after an exit 0; refused after an exit 2 (the export did not hold, nothing was written);
@@ -38,9 +39,11 @@ set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; EXPORT=${3:?export dir}; SHA=${4:?manifest sha256}
 OUT=${5:?out}; REV=${6:?revision}
 export PYTHONPATH=$CODE
-# The platform's kernels on any node: OpenBLAS's Haswell kernels and numpy's AVX2 loops (the
-# targets numpy 2.4 dispatches above X86_V3, disabled; a node without them runs X86_V3 anyway).
+# The platform's kernels on any node: OpenBLAS's Haswell kernels on one thread and numpy's
+# AVX2 loops (the targets numpy 2.4 dispatches above X86_V3, disabled; a node without them
+# runs X86_V3 anyway). The stage's record names each of these variables as it ran.
 export OPENBLAS_CORETYPE=Haswell
+export OPENBLAS_NUM_THREADS=1
 export NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"
 log() { echo "$(date -Is) $*"; }
 [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { log "REFUSED: MANIFEST_SHA256 is 64 lowercase hexadecimal characters"; exit 2; }

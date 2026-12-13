@@ -9,21 +9,29 @@ out-of-fold scores are the in-memory fit's, to the bit (serialised as a content 
 serialises them). The stage refuses an export that is not the one named, that holds a
 window ending after cut 211, or a folder that already holds a fit, writing nothing; a fit
 read back is refused when its record or a file is not the one named, when it is of another
-export or another numpy or scipy, when its models trained on other rows, or when its stored
-scores are not its models'. A file written in batches of rows is the file written at once,
-to the byte, and a window is cut into batches of whole proteins by their bytes. A payload
-names one way through the stage, and an export, its fit and its read name one fit; the stage
-imports no database, store or backend.
+export or another numpy or scipy, when its stage ran other code than the platform's checkout
+(a file of its import closure differs, and is named), when its export holds truth past cut
+211, when its models trained on other rows, when its stored scores are not its models' in
+any window or do not number the frame's rows, or when the model it serves (a source's full
+maps, the full combination, the mixture's table) was not fitted on its rows. A file written
+in batches of rows is the file written at once, to the byte, and a window is cut into
+batches of whole proteins by their bytes. A payload names one way through the stage, and an
+export, its fit and its read name one fit; the stage imports no database, store or backend.
 """
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -40,10 +48,18 @@ from protea.core.calibration.maximum import (
     subset_rows,
 )
 from protea.core.calibration.regime import SourceFrame, fit_source
-from protea.core.calibration_files import fits, inputs, stage
-from protea.core.fit_files import FilesRefused, entry_of, sha256_of
+from protea.core.calibration_files import fits, inputs, served, stage
+from protea.core.fit_files import (
+    FilesRefused,
+    code_sha256,
+    entry_of,
+    sha256_of,
+    write_record_last,
+)
 from protea.core.operating_point import canonical_document
+from protea.core.operations._calibration_frame import CalibrationRefused
 from protea.core.operations._calibration_payload import FitRegimeCalibrationPayload
+from protea.core.operations._calibration_stage import read_cluster_fit
 from protea.core.operations._window_batches import protein_batches
 from protea.core.stratum_mixture.fit import MixtureInputs, fit_mixture
 from protea.core.stratum_mixture.table import CATEGORIES, IDENTITY_BANDS, LENGTH_BANDS
@@ -94,16 +110,24 @@ def _fitted(export: Path, manifest: dict[str, Any], out: Path) -> tuple[fits.Clu
     return fit, record_sha
 
 
-def _resealed(out: Path, name: str) -> str:
-    """The record rewritten to name a file changed after the fit, and its new sha256."""
+def _rewritten(out: Path, change: Callable[[dict[str, Any]], None]) -> str:
+    """The record changed by ``change`` and written again, and its new sha256."""
     path = out / fits.RECORD
     record = json.loads(path.read_text())
-    record["files"][name] = entry_of(out / name)
+    change(record)
     path.unlink()
-    from protea.core.fit_files import write_record_last
-
     write_record_last(path, record)
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _resealed(out: Path, name: str) -> str:
+    """The record rewritten to name a file changed after the fit, and its new sha256."""
+    return _rewritten(out, lambda record: record["files"].update({name: entry_of(out / name)}))
+
+
+def _moved(values: list[float]) -> None:
+    """A map's last level moved within its neighbours, so the map still reads as one."""
+    values[-1] = values[-1] * 0.9 if len(values) == 1 else (values[-1] + values[-2]) / 2
 
 
 # ------------------------------------------------------------------ a regime calibration
@@ -158,9 +182,11 @@ def test_a_source_fitted_through_files_is_the_fit_made_in_memory(
     manifest = _regime_export(tmp_path / "export", frame, spans, keep)
     fit, _ = _fitted(tmp_path / "export", manifest, tmp_path / "out")
     source = fits.regime_source_fit(fit, 0)
-    checked = fits.regime_held(source, frame, COUNT)
+    checked = fits.regime_held(source, frame, COUNT, spans)
     assert checked["reproduced_rows"] > 0
     assert checked["largest_gap"] == 0.0
+
+    assert served.regime_full_held(source, frame) <= fits.REPRODUCED_TOLERANCE
 
     here = fit_source(frame, COUNT, keep_raw_order_within_blocks=keep)
     assert _same_bytes(source.full.document(), here.full.document())
@@ -190,7 +216,7 @@ def test_a_source_read_back_is_refused_when_its_models_or_rows_are_not_its_own(
     # Another frame's rows: the models trained on rows the folds do not give.
     fewer = SourceFrame(**{**frame.__dict__, "fitting": frame.fitting & (frame.scores > 0.01)})
     with pytest.raises(FilesRefused, match="trained on other rows"):
-        fits.regime_held(source, fewer, COUNT)
+        fits.regime_held(source, fewer, COUNT, spans)
 
     # A stored score changed, the record resealed to name the changed file.
     name = f"{fits.source_folder(0)}/{fits.OUT_OF_FOLD}"
@@ -204,7 +230,116 @@ def test_a_source_read_back_is_refused_when_its_models_or_rows_are_not_its_own(
         )
     resealed = fits.read_fit(tmp_path / "out", _resealed(tmp_path / "out", name))
     with pytest.raises(FilesRefused, match="not its models'"):
-        fits.regime_held(fits.regime_source_fit(resealed, 0), frame, COUNT)
+        fits.regime_held(fits.regime_source_fit(resealed, 0), frame, COUNT, spans)
+
+
+def test_a_source_read_back_is_held_in_every_window_and_on_every_row(tmp_path: Path) -> None:
+    frame, spans = _frame()
+    manifest = _regime_export(tmp_path / "export", frame, spans, False)
+    out = tmp_path / "out"
+    _fitted(tmp_path / "export", manifest, out)
+    name = f"{fits.source_folder(0)}/{fits.OUT_OF_FOLD}"
+    values = np.load(out / name)
+
+    # The second window's first row of fold 0 changed: a sample of the whole source's first
+    # rows of each fold never reaches the second window, a sample within each window does.
+    start, stop = spans[1]
+    row = start + int(np.flatnonzero(frame.folds[start:stop] == 0)[0])
+    changed = values.copy()
+    changed[row] = 1.0 - changed[row]
+    np.save(out / name, changed)
+    read = fits.read_fit(out, _resealed(out, name))
+    with pytest.raises(FilesRefused, match=f"fold 0 on rows {start} to {stop}"):
+        fits.regime_held(fits.regime_source_fit(read, 0), frame, COUNT, spans)
+
+    # One score short of the frame's rows: the fit scored other rows.
+    np.save(out / name, values[:-1])
+    short = fits.read_fit(out, _resealed(out, name))
+    with pytest.raises(FilesRefused, match="out-of-fold scores for a frame of 6000 rows"):
+        fits.regime_held(fits.regime_source_fit(short, 0), frame, COUNT, spans)
+
+
+@pytest.mark.parametrize("keep", [False, True], ids=["plain", "keeping-the-raw-order"])
+def test_the_maps_a_source_serves_are_held_to_its_fitting_rows(keep: bool, tmp_path: Path) -> None:
+    frame, spans = _frame(n=3000)
+    manifest = _regime_export(tmp_path / "export", frame, spans, keep)
+    fit, _ = _fitted(tmp_path / "export", manifest, tmp_path / "out")
+    source = fits.regime_source_fit(fit, 0)
+    assert served.regime_full_held(source, frame) <= fits.REPRODUCED_TOLERANCE
+
+    # A level moved in the maps it serves and in its record alike: not its rows' mean.
+    body, record = copy.deepcopy(source.full.document()), copy.deepcopy(source.record)
+    _moved(body["maps"][0]["values"])
+    record["after"][0]["map"] = body["maps"][0]
+    moved = dataclasses.replace(source, full=type(source.full)(body), record=record)
+    with pytest.raises(FilesRefused, match="levels are not its rows' label means"):
+        served.regime_full_held(moved, frame)
+    # The maps it serves are not its record's.
+    other = dataclasses.replace(source, full=type(source.full)(body))
+    with pytest.raises(FilesRefused, match="record's maps are not the maps it serves"):
+        served.regime_full_held(other, frame)
+    # Fewer fitting rows than the maps were fitted on: some block holds none of them.
+    fewer = SourceFrame(**{**frame.__dict__, "fitting": frame.fitting & (frame.scores > 0.5)})
+    with pytest.raises(FilesRefused, match="fitted on other rows"):
+        served.regime_full_held(source, fewer)
+
+
+def test_a_fit_is_read_only_under_the_code_its_stage_ran(tmp_path: Path) -> None:
+    frame, spans = _frame(n=600)
+    manifest = _regime_export(tmp_path / "export", frame, spans, False)
+    out = tmp_path / "out"
+    fit, _ = _fitted(tmp_path / "export", manifest, out)
+    closure = fit.record["code_closure"]
+    merging = "protea/core/calibration/merging.py"
+    assert {merging, "protea/core/calibration_files/stage.py"} <= set(closure["files"])
+    assert closure["sha256"] == code_sha256(closure["files"])
+    assert fit.run()["code_closure_sha256"] == closure["sha256"]
+    blas = fit.record["environment"]["numpy_blas"]
+    assert blas == stage.numpy_blas() and blas["name"] and blas["version"]
+    fits.code_held(fit, ROOT)
+
+    # The platform's checkout after the run: merging.py edited, every other file the same.
+    checkout = tmp_path / "checkout"
+    for name in closure["files"]:
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, checkout / name)
+    edited = checkout / merging
+    edited.write_text(edited.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
+    with pytest.raises(FilesRefused, match=r"merging\.py differs from the stage's"):
+        fits.code_held(fit, checkout)
+
+    # The platform's read: a stage that loaded another merging.py is refused, by name.
+    def other_merging(record: dict[str, Any]) -> None:
+        files = record["code_closure"]["files"]
+        files[merging] = "0" * 64
+        record["code_closure"]["sha256"] = code_sha256(files)
+
+    named = SimpleNamespace(fit_dir=str(out), record_sha256=_rewritten(out, other_merging))
+    with pytest.raises(CalibrationRefused, match=r"merging\.py differs from the stage's"):
+        read_cluster_fit(named, _expected(manifest))  # type: ignore[arg-type]
+    # A record that names no code is not a fit's.
+    unnamed = _rewritten(out, lambda record: record.pop("code_closure"))
+    with pytest.raises(FilesRefused, match="does not read as a fit's"):
+        fits.read_fit(out, unnamed)
+
+
+def test_a_fit_of_an_export_past_cut_211_is_never_read(tmp_path: Path) -> None:
+    frame, spans = _frame(n=600)
+    manifest = _regime_export(tmp_path / "export", frame, spans, False)
+    out = tmp_path / "out"
+    _fitted(tmp_path / "export", manifest, out)
+    # The fit's copy of its export now names the selection window: whatever the payload
+    # names, the read refuses it before anything else.
+    late = {**manifest, "windows": [*WINDOWS, {"id": "w3", "start": 211, "end": 227}]}
+    sha = inputs.write_manifest(out / inputs.MANIFEST, late)
+
+    def to_late(record: dict[str, Any]) -> None:
+        record["export"]["manifest_sha256"] = sha
+        record["files"][inputs.MANIFEST] = entry_of(out / inputs.MANIFEST)
+
+    named = SimpleNamespace(fit_dir=str(out), record_sha256=_rewritten(out, to_late))
+    with pytest.raises(CalibrationRefused, match=r"w3 \(211 to 227\) ends after it"):
+        read_cluster_fit(named, _expected(late))  # type: ignore[arg-type]
 
 
 def test_a_fit_read_back_is_held_to_its_export_and_the_platforms_numerics(
@@ -362,6 +497,21 @@ def test_a_combination_fitted_through_files_is_the_fit_made_in_memory(
         start += len(rows.cells)
     with pytest.raises(FilesRefused, match="trained on other rows"):
         fits.combination_training_held(read, {**counts, 0: counts[0] + 1})
+
+    # The full combination it serves, held to every window's fitting rows; a level moved
+    # in it is not its cell's rows' mean.
+    check = served.ServedCombination(read, options)
+    for rows, (labels, _, fitting) in windows:
+        check.add(rows, labels, fitting)
+    assert check.held() <= fits.REPRODUCED_TOLERANCE
+    tampered = copy.deepcopy(read.record)
+    cell_maps = tampered["combination"]["cell_maps"]
+    _moved(cell_maps[sorted(cell_maps)[0]]["values"])
+    moved = served.ServedCombination(dataclasses.replace(read, record=tampered), options)
+    for rows, (labels, _, fitting) in windows:
+        moved.add(rows, labels, fitting)
+    with pytest.raises(FilesRefused, match="levels are not its rows' label means"):
+        moved.held()
     rows, (_, folds, _) = windows[1]
     with pytest.raises(FilesRefused, match="not its models'"):
         fits.combination_held(
@@ -436,6 +586,19 @@ def test_a_mixture_fitted_through_files_is_the_fit_made_in_memory(
     assert reproduced == sum(s.rows.size for s in samples) and gap == 0.0
     with pytest.raises(FilesRefused, match="fitted on other rows"):
         fits.mixture_held(read, leaf_paths, samples, fitting_rows - 1)
+
+    # The table it serves, held to every stratum's fitting rows and mass.
+    tally, short = served.LeafTally(), served.LeafTally()
+    for _, path_of_row, (_, _, fitting), mass in windows:
+        tally.add(path_of_row, fitting, mass)
+        short.add(path_of_row, fitting & (np.arange(fitting.size) > 0), mass)
+    assert served.mixture_table_held(read, leaf_paths, tally) <= served.MASS_TOLERANCE
+    with pytest.raises(FilesRefused, match="fitted on other rows"):
+        served.mixture_table_held(read, leaf_paths, short)
+    full = {**read.record["full"], "kept_strata": read.record["full"]["kept_strata"] + 1}
+    other = dataclasses.replace(read, record={**read.record, "full": full})
+    with pytest.raises(FilesRefused, match="choice of the full fit is not the table's"):
+        served.mixture_table_held(other, leaf_paths, tally)
     swapped = [
         fits.MixtureSample(s.start, s.rows, s.folds, s.probabilities[:, ::-1], s.path_of_row)
         for s in samples

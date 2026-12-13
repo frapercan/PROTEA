@@ -14,7 +14,10 @@ back only as that record names them. The trees over the sources
 - :func:`entry_of` and :func:`verified_paths`: a file's sha256 and bytes as a record names
   them, and the files a record names, each checked against them in blocks, so a file of
   gigabytes is never held whole;
-- :func:`write_record_last`: a folder's record, written once, after every file it names.
+- :func:`write_record_last`: a folder's record, written once, after every file it names;
+- :func:`code_closure` and :func:`code_differs`: the ``protea/`` files a process loaded (its
+  import closure), each with its sha256, and one sha256 over them, so a stage's record names
+  the code it ran and the platform names the files its own checkout holds otherwise.
 
 Standard library only, so every stage's environment has it.
 """
@@ -23,12 +26,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 #: Bytes read at a time when a file is hashed.
 _BLOCK = 1 << 22
+#: The folder that holds the ``protea`` package: the code a stage ships on the cluster, the
+#: checkout the platform runs.
+CODE_ROOT = Path(__file__).resolve().parents[2]
 
 
 class FilesRefused(ValueError):
@@ -105,8 +112,45 @@ def write_record_last(path: Path, record: Mapping[str, Any]) -> None:
     partial.replace(path)
 
 
+def code_sha256(files: Mapping[str, str]) -> str:
+    """One sha256 over a closure's files: each path and its file's sha256, a line each, in
+    path order."""
+    lines = "".join(f"{path} {sha}\n" for path, sha in sorted(files.items()))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def code_closure(root: Path = CODE_ROOT) -> dict[str, Any]:
+    """The ``protea/`` files this process has loaded so far, its import closure, each by its
+    path under ``root`` with its sha256 (``files``), and :func:`code_sha256` over them."""
+    package = root / "protea"
+    files: dict[str, str] = {}
+    for module in list(sys.modules.values()):
+        name = getattr(module, "__file__", None)
+        path = Path(name).resolve() if name else None
+        if path is not None and path.is_relative_to(package) and path.is_file():
+            files[path.relative_to(root).as_posix()] = sha256_of(path)
+    files = dict(sorted(files.items()))
+    return {"sha256": code_sha256(files), "files": files}
+
+
+def code_differs(files: Mapping[str, str], root: Path = CODE_ROOT) -> list[str]:
+    """The files of a closure (a path under ``root`` to its sha256) that ``root`` lacks or
+    holds with other bytes; a path outside ``protea/`` is never read and differs."""
+    differ = []
+    for path, sha in sorted(files.items()):
+        where = root / path
+        inside = path.startswith("protea/") and ".." not in Path(path).parts
+        if not inside or not where.is_file() or sha256_of(where) != sha:
+            differ.append(path)
+    return differ
+
+
 __all__ = [
+    "CODE_ROOT",
     "FilesRefused",
+    "code_closure",
+    "code_differs",
+    "code_sha256",
     "entry_of",
     "plain",
     "read_named",

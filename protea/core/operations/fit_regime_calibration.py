@@ -161,6 +161,7 @@ from protea.core.calibration_files.fits import (
     regime_source_fit,
 )
 from protea.core.calibration_files.inputs import regime_table
+from protea.core.calibration_files.served import regime_full_held
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.fit_files import FilesRefused
 from protea.core.operating_point.hierarchy import restore_with_counts
@@ -276,25 +277,20 @@ class LowerLevel:
     artifact: records.OutOfFoldRows
 
 
-def spilled_levels(levels: dict[str, LowerLevel], folder: Path) -> dict[str, LowerLevel]:
-    """The same lower levels with their artifacts read from files in ``folder``, one file per
-    artifact however many levels read it, so their bytes are no longer held."""
-    out: dict[str, LowerLevel] = {}
-    for label, level in levels.items():
-        sha = (level.registered.document.get("out_of_fold_artifact") or {}).get("sha256")
-        name = f"{sha}.parquet" if sha else f"{label}.parquet"
-        out[label] = LowerLevel(level.registered, level.artifact.spilled(folder / name))
-    return out
-
-
 def lower_levels(
     session: Session,
     store: Any,
     sources: list[SourceDeclaration],
     fitting_window_ids: list[str],
     instance: Instance,
+    folder: Path | None = None,
 ) -> dict[str, LowerLevel]:
-    """The lower levels the fit reads through their artifacts, checked against this fit."""
+    """The lower levels the fit reads through their artifacts, checked against this fit.
+
+    With ``folder`` each artifact is streamed from the store into a file there under its
+    sha256, once however many levels read it, and never held whole
+    (:func:`~protea.core.operations._calibration_records.out_of_fold_artifact`).
+    """
     found: dict[str, LowerLevel] = {}
     for source in sources:
         weights_id = source.fit_inputs.out_of_fold_weights_id
@@ -302,7 +298,8 @@ def lower_levels(
             continue
         lower = records.read_fit(session, store, weights_id, LOWER_KINDS)
         refuse_lower(lower, source, fitting_window_ids, instance)
-        found[source.label] = LowerLevel(lower, records.out_of_fold_artifact(store, lower))
+        artifact = records.out_of_fold_artifact(store, lower, folder)
+        found[source.label] = LowerLevel(lower, artifact)
     return found
 
 
@@ -515,8 +512,10 @@ def cluster_source(
     largest gap) goes to the stage, by source.
 
     Refused unless the export's file of the source is these rows (its label, its keys, each
-    window's span and its file written again), its models trained on the rows the folds
-    give and they give the stored scores of the first rows of every outer fold.
+    window's span and its file written again), the fit scored every row, its models trained
+    on the rows the folds give and they give the stored scores of the first rows of every
+    outer fold in each window, and the full model it serves is fitted on the rows' fitting
+    rows (:func:`~protea.core.calibration_files.served.regime_full_held`).
     """
     fit = stage.cluster
     if fit is None:
@@ -538,7 +537,9 @@ def cluster_source(
     refuse_other_rows(fit, index, regime_table(rows.frame))
     try:
         read = regime_source_fit(fit, index)
-        checked = regime_held(read, rows.frame, stage.p.folds.count)
+        bounds = [(span.start, span.stop) for span in rows.windows]
+        checked = regime_held(read, rows.frame, stage.p.folds.count, bounds)
+        checked["served_model_largest_gap"] = regime_full_held(read, rows.frame)
     except FilesRefused as refused:
         raise CalibrationRefused(
             f"the cluster fit in {fit.folder}, source {source.label!r}: {refused}"
@@ -660,10 +661,11 @@ class FitRegimeCalibrationOperation:
         store = records.calibration_store()
         instance = fit_instance(session, windows, p.folds.seed, p.folds.count, store)
         certify_inputs(session, p.sources, windows)
-        lower = lower_levels(session, store, p.sources, p.fitting_windows, instance)
-        stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
         with tempfile.TemporaryDirectory(prefix="protea_calibration_", dir=scratch_root()) as tmp:
             root = Path(tmp)
+            folder = root / "lower"
+            lower = lower_levels(session, store, p.sources, p.fitting_windows, instance, folder)
+            stage = Stage(self.name, KIND, p).holding(cuts, instance, stage_options)
             fits = [
                 fit_window(session, w, root / str(w.id), accretion[str(w.id)]["id"], emit)
                 for w in windows
@@ -722,5 +724,4 @@ __all__ = [
     "recipe",
     "refuse_lower",
     "source_rows",
-    "spilled_levels",
 ]

@@ -309,11 +309,11 @@ def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
 
 @dataclass(frozen=True)
 class OutOfFoldRows:
-    """A fit's out-of-fold artifact kept as its checked bytes, read one source and window at a time.
+    """A fit's out-of-fold artifact, its checked bytes or the file they were streamed to
+    (``path``), read one source and window at a time.
 
     The artifact is ordered by source and window, so a read of one (source, window)
-    decompresses only the row groups that hold it. Spilled to a file (:meth:`spilled`), it
-    is read from the file and no longer held: the same rows, read the same way.
+    decompresses only the row groups that hold it; read from a file, it is never held.
     """
 
     blob: bytes
@@ -321,15 +321,6 @@ class OutOfFoldRows:
 
     def _file(self) -> Any:
         return str(self.path) if self.path is not None else io.BytesIO(self.blob)
-
-    def spilled(self, path: Path) -> OutOfFoldRows:
-        """The same artifact read from ``path``, its bytes written there unless they are."""
-        if self.path is not None:
-            return self
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.blob)
-        return OutOfFoldRows(b"", path)
 
     def sources(self) -> list[str]:
         """The source labels the artifact holds, read one row group at a time.
@@ -427,11 +418,40 @@ def _equal_to(column: pa.Array, value: str) -> np.ndarray:
     return np.isin(indices, np.asarray(at, dtype=indices.dtype))
 
 
-def out_of_fold_artifact(store: Any, registered: Registered) -> OutOfFoldRows:
-    """A fit's out-of-fold artifact as :class:`OutOfFoldRows`, its bytes checked first."""
-    blob = _checked_artifact(store, registered)
-    read_artifact_schema(blob)
-    return OutOfFoldRows(blob)
+def out_of_fold_artifact(
+    store: Any, registered: Registered, folder: Path | None = None
+) -> OutOfFoldRows:
+    """A fit's out-of-fold artifact as :class:`OutOfFoldRows`, its bytes checked first.
+
+    With ``folder`` the artifact is streamed from the store into ``folder`` a chunk at a time,
+    hashed as it is written, under its sha256: refused unless it hashes to the sha256 its
+    document names, and fetched once however many levels read it, so no artifact is ever
+    held whole. Without, its bytes are read whole.
+    """
+    if folder is None:
+        blob = _checked_artifact(store, registered)
+        read_artifact_schema(blob)
+        return OutOfFoldRows(blob)
+    named = registered.document.get("out_of_fold_artifact") or {}
+    sha = str(named.get("sha256") or "")
+    path = folder / f"{sha}.parquet"
+    if not sha or not path.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = folder / f"{registered.weights.id}.partial"
+        digest = hashlib.sha256()
+        with partial.open("wb") as handle:
+            for chunk in store.iter_chunks(named["uri"]):
+                digest.update(chunk)
+                handle.write(chunk)
+        if not sha or digest.hexdigest() != sha:
+            partial.unlink()
+            raise CalibrationRefused(
+                f"the out-of-fold artifact of weights {registered.weights.id} does not hash to "
+                "the sha256 its document names"
+            )
+        partial.replace(path)
+    read_artifact_schema(path)
+    return OutOfFoldRows(b"", path)
 
 
 # ---------------------------------------------------------------------------
