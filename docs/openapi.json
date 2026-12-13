@@ -7345,7 +7345,7 @@
         ]
       },
       "get": {
-        "description": "Retrieve a prediction set with its prediction and protein counts.\n\nThe counts are the set's summary, counted on its first read and kept.\n``per_protein_counts`` is ``None`` unless ``per_protein`` asks for it.",
+        "description": "Retrieve a prediction set with its prediction and protein counts.\n\nThe counts are the set's summary, counted on its first read and kept.\n``per_protein_counts`` is ``None`` unless ``per_protein`` asks for it.\n``stored_form`` names the form its rows are stored in: ``wide``, the\nneighbour-transfer rows ``predictions.tsv`` writes, ``compact``, exported in three\ncolumns, or ``both``, which no export serves; ``None`` while the set holds no rows.",
         "operationId": "get_prediction_set_v1_embeddings_prediction_sets__set_id__get",
         "parameters": [
           {
@@ -7666,7 +7666,7 @@
     },
     "/v1/embeddings/prediction-sets/{set_id}/predictions.tsv": {
       "get": {
-        "description": "Stream all GO predictions for a prediction set as a tab-separated file.\n\nEach row is one (protein, GO term, reference protein) triple. Columns include\nembedding distance, GO term metadata, annotation fields, and optional alignment\nand taxonomy features (columns are present but empty when not computed).\n\nOptional filters: ``accession``, ``aspect`` (F/P/C), ``max_distance``.\n\nThe response streams rows directly from the database; suitable for large\nprediction sets without loading everything into memory.",
+        "description": "Stream a set's neighbour-transfer rows (``go_prediction``) as a tab-separated file.\n\nEach row is one (protein, GO term, reference protein) triple. Columns include\nembedding distance, GO term metadata, annotation fields, and optional alignment\nand taxonomy features (columns are present but empty when not computed).\n\nA set stored in the compact form (``prediction_score``: per protein, its terms and\ntheir scores, as ``score_prediction_set`` and the native methods write them) holds\nnone of these rows. It is refused (409) with the route that exports its scores, in\nthree columns, ``/v1/embeddings/prediction-sets/{set_id}/predictions-three-columns.tsv``.\nSo is a set still being written, until its job has finished, and a set holding both\nforms, whose compact rows this export would leave out. A set with no rows in either\nform answers the header line alone.\n\nOptional filters: ``accession``, ``aspect`` (F/P/C), ``max_distance``.\n\nThe response streams rows directly from the database; suitable for large\nprediction sets without loading everything into memory.",
         "operationId": "download_predictions_tsv_v1_embeddings_prediction_sets__set_id__predictions_tsv_get",
         "parameters": [
           {
@@ -7754,7 +7754,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Download predictions as TSV",
+        "summary": "Download a set's neighbour-transfer rows as TSV; a compact set is exported in three columns",
         "tags": [
           "embeddings"
         ]
