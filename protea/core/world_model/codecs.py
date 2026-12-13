@@ -133,6 +133,14 @@ def _pick(
 class TermCodec(nn.Module):
     """C7: u_t = perceptron(code, mean parent code, log1p information); reads back parents and code."""
 
+    #: Buffers that :meth:`set_frame` registers, typed for the static checker.
+    codes: torch.Tensor
+    aspect: torch.Tensor
+    parent_indptr: torch.Tensor
+    edge_parent: torch.Tensor
+    child_indptr: torch.Tensor
+    child_terms: torch.Tensor
+
     def __init__(self, frame: TermFrame, d: int = 256) -> None:
         super().__init__()
         d_e = int(frame.codes.shape[1])

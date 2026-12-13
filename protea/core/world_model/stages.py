@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 #: The trained parts of the model, by their names in ``WorldModel.parts``.
 PARTS: tuple[str, ...] = ("terms", "sets", "fusion", "head", "probe")
@@ -137,7 +138,7 @@ def default_stages(
     )
 
 
-def curves(log: Sequence[Mapping[str, object]], stage: Stage) -> dict[int, float]:
+def curves(log: Sequence[Mapping[str, Any]], stage: Stage) -> dict[int, float]:
     """The stage's criterion by stage step, from a fit's validation log."""
     return {
         int(entry["stage_step"]): float(entry[stage.criterion])

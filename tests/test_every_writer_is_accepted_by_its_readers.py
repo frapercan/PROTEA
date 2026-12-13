@@ -299,6 +299,14 @@ VARYING_AHEAD_OF_A_WRITER: dict[str, str] = {
     "space-statistics": (
         "listed with the window fields (#1318) for a method that pins its search space's statistics"
     ),
+    "term-codes": (
+        "listed with the window fields for the annotation world model, whose apply pins the term "
+        "codes it read once apply_world_model is registered"
+    ),
+    "world-model-weights": (
+        "listed with the window fields for the annotation world model, whose apply pins the "
+        "weights it loaded once apply_world_model is registered"
+    ),
 }
 
 #: The pin roles that name no weights a set applied, each with why.
