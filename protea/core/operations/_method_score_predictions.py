@@ -11,6 +11,11 @@ query reads both:
 - a scored set, one ``prediction_score`` row per protein with its terms and
   their scores, written by ``score_prediction_set`` from a candidate set.
 
+Which forms a set holds is read by one probe, :func:`forms_held`. The check the
+evaluator and the three-column export run, :func:`refuse_unless_scored`, reads it,
+and so does :func:`stored_form`, which names the form for the API's wide export and
+the set's detail.
+
 Nothing here scores, cuts, reranks or filters, and the bank's denials are the
 method's to honour. The rows are streamed with COPY into a temporary file and
 read in one pass, ordered by protein and term, and written as the four-decimal
@@ -67,25 +72,82 @@ _SCORE_IT = (
     "(docs: architecture/scoring)"
 )
 
+#: The form of a set that stores one ``go_prediction`` row per (protein, term), with
+#: the neighbour or the method that gave it.
+WIDE_FORM = "wide"
+#: The form of a set that stores one ``prediction_score`` row per protein, its terms
+#: and their scores, and nothing else.
+COMPACT_FORM = "compact"
+#: A set holding rows of both forms, which one set never should: the evaluator and
+#: both exports refuse it.
+BOTH_FORMS = "both"
+
+
+#: Each table's unique key after the set: its rows are found by the index on
+#: ``(prediction_set_id, ...)`` and taken in this order.
+KEY_AFTER_THE_SET = {
+    "go_prediction": ("protein_accession", "go_term_id"),
+    "prediction_score": ("protein_accession",),
+}
+
+
+def _holds_a_row(table: str, condition: str = "") -> str:
+    """Whether a set holds a row of ``table`` (meeting ``condition``): one index probe.
+
+    The set's rows are taken in the order of the rest of the table's unique key
+    (:data:`KEY_AFTER_THE_SET`) and cut at the first, so the planner reads the start
+    of the set's range in that key's index. Two shorter forms read whole tables on
+    the development store. A bare ``EXISTS`` is costed to its first row, and for a
+    set of millions of rows the planner picks a sequential scan of the table: tens of
+    GB. An order by ``protein_accession`` alone is served by the index on that column
+    too, which the planner may then walk across every set's rows. ``EXISTS`` around an
+    ``ORDER BY ... LIMIT 1`` does not help either: the planner drops both clauses.
+    """
+    order = ", ".join(KEY_AFTER_THE_SET[table])
+    return (
+        f"(SELECT 1 FROM {table} WHERE prediction_set_id = :s{condition} "
+        f"ORDER BY {order} LIMIT 1) IS NOT NULL"
+    )
+
+
+#: Whether a set holds rows of each form, the wide one first: two index probes.
+_FORMS_HELD = text(f"SELECT {_holds_a_row('go_prediction')}, {_holds_a_row('prediction_score')}")
+#: Whether any of a set's wide rows carries no score: the same probe, its rows filtered.
+_UNSCORED = text(f"SELECT {_holds_a_row('go_prediction', ' AND method_score IS NULL')}")
+
+
+def forms_held(session: Session, pred_set_id: uuid.UUID) -> tuple[bool, bool]:
+    """Whether a set holds wide rows (``go_prediction``) and compact rows (``prediction_score``)."""
+    wide, compact = session.execute(_FORMS_HELD, {"s": pred_set_id}).one()
+    return bool(wide), bool(compact)
+
+
+def stored_form(session: Session, pred_set_id: uuid.UUID) -> str | None:
+    """The form a set's rows are stored in, from the probes :func:`refuse_unless_scored` reads.
+
+    :data:`WIDE_FORM` when the set holds ``go_prediction`` rows alone,
+    :data:`COMPACT_FORM` when it holds ``prediction_score`` rows alone,
+    :data:`BOTH_FORMS` when it holds both, which the evaluator refuses, and None
+    when it holds neither (a set not written yet, or written empty).
+    """
+    wide, compact = forms_held(session, pred_set_id)
+    if wide and compact:
+        return BOTH_FORMS
+    if wide:
+        return WIDE_FORM
+    return COMPACT_FORM if compact else None
+
 
 def refuse_unless_scored(session: Session, pred_set_id: uuid.UUID) -> None:
     """Refuse, before anything is staged, a set that does not store a score per pair.
 
-    Three existence probes: whether the set holds rows, whether any of them
-    lacks a score, and whether it holds a scored set's rows. A set of
+    Three existence probes: which forms the set holds (:func:`forms_held`), and,
+    for a set of wide rows alone, whether any of them lacks a score. A set of
     candidates is the common case, and the refusal names the step that scores
     it. A set holding both forms is refused too: the union would count its
     pairs twice.
     """
-    has_rows, unscored, scored = session.execute(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM go_prediction WHERE prediction_set_id = :s), "
-            "EXISTS (SELECT 1 FROM go_prediction "
-            "        WHERE prediction_set_id = :s AND method_score IS NULL), "
-            "EXISTS (SELECT 1 FROM prediction_score WHERE prediction_set_id = :s)"
-        ),
-        {"s": pred_set_id},
-    ).one()
+    has_rows, scored = forms_held(session, pred_set_id)
     if scored and has_rows:
         raise MethodScoreMissing(
             f"prediction set {pred_set_id} stores scores in both forms, as rows and as a "
@@ -95,7 +157,7 @@ def refuse_unless_scored(session: Session, pred_set_id: uuid.UUID) -> None:
         return
     if not has_rows:
         raise MethodScoreMissing(f"prediction set {pred_set_id} holds no predictions to score")
-    if unscored:
+    if session.execute(_UNSCORED, {"s": pred_set_id}).scalar_one():
         raise MethodScoreMissing(
             f"prediction set {pred_set_id} stores candidates without scores (rows with no "
             f"method_score), and the evaluator scores what a method stored: {_SCORE_IT}"
@@ -165,9 +227,15 @@ def proteins_of(session: Session, pred_set_id: uuid.UUID) -> set[str]:
 
 
 __all__ = [
+    "BOTH_FORMS",
+    "COMPACT_FORM",
+    "KEY_AFTER_THE_SET",
+    "WIDE_FORM",
+    "forms_held",
     "method_rows",
     "proteins_of",
     "refuse_unless_scored",
     "scored_table",
+    "stored_form",
     "write_method_predictions",
 ]
