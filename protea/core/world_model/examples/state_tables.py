@@ -3,8 +3,8 @@
 Ported from the laboratory's ``StateTable`` and ``leaf_classes`` (``fit/sampler.py``, sf-jepa
 ``e2ea695``). A state table holds, per protein row and over the cut's term indices:
 
-- ``closed``: the closed experimental state (the cut's t0 rules: the direct experimental rows,
-  the binding rule, the closure through the cut's graph, minus everything under a NOT term);
+- ``closed``: the closed experimental state (the cut's t0 rules: the direct experimental rows
+  less everything under a NOT term, the closure through the cut's graph, the binding rule);
 - ``negated``: everything under the protein's NOT terms (never a negative of the decoder);
 - ``leaves``: the leaves of the closed set on the condensation, each with its evidence class
   (:func:`leaf_classes`);

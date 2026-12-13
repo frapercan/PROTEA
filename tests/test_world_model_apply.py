@@ -1,15 +1,16 @@
 """The world model's training-set readers and its apply over bundle files.
 
 - :func:`protea.core.world_model.files.ontology` makes the cut's graph from ``terms.parquet``:
-  the reflexive ancestors, the roots, the binding subtree, the parents of the term frame,
+  the reflexive ancestors, the roots, the binding terms, the parents of the term frame,
   and refuses an axis out of ascending GO id order;
 - :func:`~protea.core.world_model.files.states` makes the members' state arrays: the closed
   state, its leaves with their evidence classes, the denials by information accretion and
   everything under them;
 - :func:`~protea.core.world_model.files.neighbour_lists` ranks each query's donors per aspect;
-- :func:`protea.core.world_model.cut_states.cut_states` names the rows, applies the binding
-  rule and the ``NOT`` terms, and rebuilds the past from the rows' dates (an undated row
-  counts as earlier), inside the cut's state;
+- :func:`protea.core.world_model.cut_states.cut_states` names the rows, applies the ``NOT``
+  terms and the binding rule (``tests/test_world_model_binding_rule.py`` pins it against the
+  platform's truth), and rebuilds the past from the rows' dates (an undated row counts as
+  earlier), inside the cut's state;
 - a bundle written and read back scores each target by the cross-fitting rule's model, the
   scores those of the model itself, and refuses another axis or a changed file;
 - a target's known terms and its denied terms (a ``NOT`` term and everything under it) never
@@ -79,7 +80,8 @@ class TestTheOntology:
         expected = {"GO:0050789", "GO:0065007", "GO:0009987", "GO:0008150"}
         assert {go_ids[i] for i in graph.ancestor_indices[start:end]} == expected
         assert [go_ids[r] for r in graph.roots] == ["GO:0008150", "GO:0003674", "GO:0005575"]
-        assert [go_ids[i] for i in np.flatnonzero(graph.binding)] == ["GO:0005515"]
+        binding = ["GO:0003674", "GO:0005488", "GO:0005515"]
+        assert [go_ids[i] for i in np.flatnonzero(graph.binding)] == binding
         assert len(set(graph.component.tolist())) == len(go_ids)
         parents = frame.parent_indices[
             frame.parent_indptr[regulation] : frame.parent_indptr[regulation + 1]
@@ -151,18 +153,18 @@ class TestTheCutStates:
             DatedRow("P1", "GO:0050789", "IMP", "20210101"),
             DatedRow("P1", "GO:0005515", "IPI", None),  # binding alone: its F side goes
             DatedRow("P2", "GO:0005737", "IDA", "20200101"),
-            DatedRow("P2", "GO:0005515", "IPI", "20200101"),
-            DatedRow("P2", "GO:0005488", "IDA", "20200101"),
+            DatedRow("P2", "GO:0005515", "IPI", "20200101"),  # with its ancestor: binding
+            DatedRow("P2", "GO:0005488", "IDA", "20200101"),  # alone too, its F side goes
             DatedRow("P2", "GO:0009987", "EXP", None),
         ]
         last = earlier_date(date(2022, 1, 1), 1096)
         assert last == "20190101"
         states = cut_states(_end_ontology(), rows, {"P2": {"GO:0009987"}}, last)
-        assert states.binding_only_function == {"P1"}
+        assert states.binding_only_function == {"P1", "P2"}
         assert states.closed["P1"] == {"GO:0008150", "GO:0009987", "GO:0050789", "GO:0065007"}
         assert states.earlier["P1"] == {"GO:0008150", "GO:0009987"}
         assert "GO:0009987" not in states.closed["P2"]
-        assert {"GO:0005515", "GO:0005488", "GO:0003674"} <= states.closed["P2"]
+        assert states.closed["P2"] == {"GO:0005575", "GO:0005737"}
         assert "P2" not in states.earlier or states.earlier["P2"] <= states.closed["P2"]
         assert states.denials == {"P2": frozenset({"GO:0009987"})}
         assert states.counts["undated_rows"] == 2

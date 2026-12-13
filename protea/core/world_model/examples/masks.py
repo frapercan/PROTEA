@@ -16,9 +16,10 @@ knowledge), then a member eligible for it:
   deepens: each hidden leaf is replaced by an ancestor inside the state (the anchor, at the gap
   drawn from the real deepenings when the calibration has them), else at least one leaf stays.
   The visible part is the closure of the kept leaves and the anchors; the binding rule applies
-  to it (a function side left with binding terms alone is dropped and flagged); the targets are
-  the non-root terms of the aspect outside the visible part. A partial-knowledge example whose
-  visible part keeps no non-root term becomes a limited-knowledge example.
+  to it (a function side left with binding terms alone, protein binding and its ancestors as
+  the platform's truth reads them, is dropped and flagged); the targets are the non-root terms
+  of the aspect outside the visible part. A partial-knowledge example whose visible part keeps
+  no non-root term becomes a limited-knowledge example.
 
 Denied terms are never hidden by a partial-knowledge mask. torch only.
 """

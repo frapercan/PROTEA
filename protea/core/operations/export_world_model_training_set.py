@@ -10,8 +10,9 @@ those files on the platform. For the photo named by ``cut_photo_id``:
    opens on the photo's annotation set), each with its sequence at the cut; a target
    without one is counted and left out.
 3. **The states**: every member's and target's experimental rows at the cut, named under
-   the photo's ontology, the binding rule and the ``NOT`` terms applied, closed inside each
-   aspect (:func:`protea.core.world_model.cut_states.cut_states`), and the ``NOT`` terms.
+   the photo's ontology, the ``NOT`` terms applied, closed inside each aspect, and the
+   platform truth's binding rule applied to the closed function side
+   (:func:`protea.core.world_model.cut_states.cut_states`), and the ``NOT`` terms.
 4. **The terms**: every live term of the photo's ontology in ascending GO id order (the
    axis of the term codes), with its aspect, its parents in its aspect and its information
    accretion from ``information_accretion_set_id`` (a table of the photo's own ontology and

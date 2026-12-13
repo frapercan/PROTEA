@@ -1,9 +1,11 @@
 """A small synthetic cut for the world model's tests and its port check.
 
-Three aspects of a dozen terms each under their roots (a few terms with two parents, a
-binding subtree in the function aspect), forty proteins with random direct experimental terms,
-a few NOT terms and the binding rule, closed under the graph, their leaves and evidence classes,
-sequence vectors, term codes with two uncovered terms, and ranked neighbour lists with twins.
+Three aspects of a dozen terms each under their roots (a few terms with two parents, a stand-in
+for protein binding under the function root), forty proteins with random direct experimental
+terms, a few NOT terms, closed under the graph, with the platform truth's binding rule (a closed
+function side of the stand-in and its ancestors alone is dropped), their leaves and evidence
+classes, sequence vectors, term codes with two uncovered terms, and ranked neighbour lists with
+twins.
 Everything is drawn from one seed with numpy, so two calls give equal arrays.
 :func:`centre_on_the_floor` moves a random model's scores around the grid floor.
 """
@@ -16,7 +18,9 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
+from protea.core._binding_rule import binding_step, drop_propagated_binding_only_mfo
 from protea.core.count_map.reading import FLOOR_CUT
+from protea.core.own_graph_frame import BINDING_RULE
 from protea.core.world_model.codecs import N_ASPECTS, TermFrame
 from protea.core.world_model.definitions import FusionConfig, WorldConfig
 from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig, ExampleInputs
@@ -34,6 +38,8 @@ from protea.core.world_model.network import WorldModel
 TERMS_PER_ASPECT = 13
 PROTEINS = 40
 D_IN, D_E = 16, 8
+#: The platform truth's binding rule as the export takes it on a closed state.
+BINDING_STEP = binding_step(BINDING_RULE, t1_side=True)
 
 
 @dataclass
@@ -93,8 +99,9 @@ def toy_graph(seed: int = 0) -> tuple[GraphArrays, list[list[int]], np.ndarray]:
     parents, aspect, roots = _parents(rng)
     ancestors = _ancestors(parents)
     n = len(parents)
-    binding_top = int(roots[1]) + 1
-    binding = np.array([binding_top in ancestors[t] for t in range(n)], dtype=bool)
+    # The stand-in for protein binding and its ancestors: the binding rule's terms.
+    binding = np.zeros(n, dtype=bool)
+    binding[ancestors[int(roots[1]) + 1]] = True
     indptr, indices = _csr(ancestors)
     graph = GraphArrays(
         ancestor_indptr=indptr,
@@ -117,6 +124,7 @@ def _protein_states(
             descendants[a].add(t)
     closed, facts, denied, earlier = [], [], [], []
     binding_only = np.zeros(PROTEINS, dtype=bool)
+    binding_terms = frozenset(int(t) for t in np.flatnonzero(graph.binding))
     for p in range(PROTEINS):
         direct: list[tuple[int, int]] = []
         for a in range(3):
@@ -132,17 +140,20 @@ def _protein_states(
             nots.add(
                 int(graph.roots[int(rng.integers(0, 3))]) + int(rng.integers(1, TERMS_PER_ASPECT))
             )
-        function = [t for t, _ in direct if graph.aspect[t] == 1]
-        if function and all(graph.binding[t] for t in function):
-            binding_only[p] = True
-            direct = [(t, c) for t, c in direct if graph.aspect[t] != 1]
-        state = set()
-        for t, _ in direct:
-            state.update(ancestors[t])
         under = set()
         for t in nots:
             under |= descendants[t]
-        closed.append(state - under)
+        state = set()
+        for t, _ in direct:
+            state.update(ancestors[t])
+        state -= under
+        function = {t for t in state if graph.aspect[t] == 1}
+        side = {p: {"F": set(function)}} if function else {}
+        if drop_propagated_binding_only_mfo(side, BINDING_STEP, binding_terms):
+            binding_only[p] = True
+            state -= function
+            direct = [(t, c) for t, c in direct if graph.aspect[t] != 1]
+        closed.append(state)
         facts.append(direct)
         denied.append(nots)
         before = set()

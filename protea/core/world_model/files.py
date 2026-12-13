@@ -7,8 +7,9 @@ apply read them back through the pure readers here:
 - ``terms.parquet``: the cut's live terms in ascending GO id order (the term codes' axis), each
   with its aspect, its direct parents in the same aspect and its information accretion;
   :func:`ontology` makes the graph (:class:`~protea.core.world_model.examples.graph.GraphArrays`:
-  the reflexive ancestors, the strongly connected components, the roots, the binding subtree
-  under GO:0005515) and the term frame without its codes;
+  the reflexive ancestors, the strongly connected components, the roots, and the binding
+  terms, GO:0005515 and its ancestors as the platform's truth reads them) and the term frame
+  without its codes;
 - ``members.parquet``: the training members (accession, sequence md5, fold, and whether the
   binding rule dropped the function side), in accession order; ``targets.parquet`` the
   window's targets alike, without a fold;
@@ -33,6 +34,7 @@ import pyarrow as pa
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
+from protea.core._binding_rule import PROTEIN_BINDING
 from protea.core.world_model.codecs import TermFrame
 from protea.core.world_model.examples.graph import GraphArrays
 from protea.core.world_model.examples.state_tables import (
@@ -67,8 +69,6 @@ FILES: tuple[str, ...] = (
 #: The aspects in the order of every per-aspect array, and their roots.
 ASPECT_CODES: tuple[str, ...] = ("P", "F", "C")
 ROOT_TERMS: dict[str, str] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
-#: The top of the binding subtree the binding rule reads.
-BINDING_TERM = "GO:0005515"
 #: The evidence class of each truth code: low throughput, high throughput, author statements.
 EVIDENCE_CLASS_OF_CODE: dict[str, int] = {
     **dict.fromkeys(("EXP", "IDA", "IPI", "IMP", "IGI", "IEP"), 0),
@@ -120,8 +120,11 @@ def ontology(terms: pa.Table) -> tuple[tuple[str, ...], GraphArrays, TermFrame]:
     )
     _, component = connected_components(edges, directed=True, connection="strong")
     roots = np.asarray([index.get(ROOT_TERMS[a], -1) for a in ASPECT_CODES], dtype=np.int64)
-    top = index.get(BINDING_TERM, -1)
-    binding = np.asarray([top >= 0 and top in set(a) for a in ancestors], dtype=bool)
+    # The binding rule's terms, the platform truth's: protein binding and its ancestors
+    # (protea.core.own_graph_frame.binding_terms walks the same parents).
+    binding = np.zeros(n, dtype=bool)
+    if (top := index.get(PROTEIN_BINDING, -1)) >= 0:
+        binding[ancestors[top]] = True
     graph = GraphArrays(indptr, indices, component.astype(np.int64), roots, aspect, binding)
     parent_indptr = np.concatenate([[0], np.cumsum([len(p) for p in parents])]).astype(np.int64)
     frame = TermFrame(
@@ -280,7 +283,6 @@ def neighbour_lists(
 
 __all__ = [
     "ASPECT_CODES",
-    "BINDING_TERM",
     "EVIDENCE_CLASS_OF_CODE",
     "FILES",
     "PREFIX",

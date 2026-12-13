@@ -16,7 +16,7 @@ card:
 Nothing multiplies matrices: every operator expands CSR rows of the pairs present and
 scatters into a dense map. The graph comes as plain arrays (:class:`GraphArrays`), the
 reflexive ancestor table of every live term with its component, aspect, the roots and the
-binding subtree, so the platform's export and a test build it alike. torch and numpy only.
+binding terms, so the platform's export and a test build it alike. torch and numpy only.
 """
 
 from __future__ import annotations
@@ -34,7 +34,8 @@ class GraphArrays:
     ``ancestor_indptr`` and ``ancestor_indices``: the reflexive ancestor closure of every term
     as a CSR table (a term that is not live has an empty row); ``component``: the strongly
     connected component of each term; ``roots``: the three roots (P, F, C), -1 where absent;
-    ``aspect``: 0, 1 or 2 (-1 when not live); ``binding``: the protein binding subtree.
+    ``aspect``: 0, 1 or 2 (-1 when not live); ``binding``: the binding rule's terms, protein
+    binding and its ancestors (the platform truth's set).
     """
 
     ancestor_indptr: np.ndarray

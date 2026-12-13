@@ -34,8 +34,9 @@ on the processor, and checks, each to a gap of exactly 0.0 unless ``--tolerance`
 What the port changes by design is not compared, and the record lists it (``not_compared``):
 the neighbours' walk and the laboratory's near-identical rule (the platform's lists replace
 them), the instant front and the transitions' examples (not ported), the store's state
-operator (the platform's t0 rules give the states) and the top-N cut (the apply keeps every
-term at or above the grid floor).
+operator (the platform's t0 rules give the states), the binding terms (the platform truth's:
+protein binding and its ancestors) and the top-N cut (the apply keeps every term at or above
+the grid floor).
 
 The record goes to ``--out`` as JSON; the exit status is 0 when every gap is within the
 tolerance, 1 otherwise. Not a test: the laboratory's package is not in this repository. Export
@@ -152,6 +153,9 @@ NOT_COMPARED = {
     "apply keeps every term at or above the grid floor, and the check passes n = every candidate",
     "instant front, transitions": "not ported: the holes arm reads neither",
     "state operator": "the platform's t0 rules give the states; the tables built from them are compared",
+    "binding terms": "the laboratory read protein binding and its descendants; the platform's "
+    "truth reads protein binding and its ancestors (decided 2026-12-13), and both samplers mask "
+    "with the platform's terms and flags",
     "store-backed calibration": "the laboratory read its transitions from its store; the pieces "
     "are compared on the same pseudo-gains",
 }
