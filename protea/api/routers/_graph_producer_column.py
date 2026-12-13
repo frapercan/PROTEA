@@ -106,3 +106,16 @@ def sentinel_sentence(record: dict[str, list[dict[str, Any]]]) -> str:
         f" {sentinel} of {all_sets} prediction sets were produced by an ingested method, "
         "so their producer column names the method and not a donor protein."
     )
+
+
+def candidate_total(record: dict[str, list[dict[str, Any]]]) -> str:
+    """The candidate total as the retriever's sentence states it.
+
+    Each table's count is the catalog's estimate (``pg_class.reltuples``), so the
+    total is said as an estimate, never as an exact count. A table not analysed
+    yet reports -1, and then the total is unknown rather than a negative number.
+    """
+    counts = [int(c["candidates"]) for c in record["candidates"]]
+    if not counts or min(counts) < 0:
+        return "An unknown number of"
+    return f"About {sum(counts):,}"
