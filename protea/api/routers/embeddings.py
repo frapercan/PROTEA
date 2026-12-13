@@ -24,6 +24,7 @@ from protea.infrastructure.orm.models.user import User
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.services.embeddings_service import (
+    COMPACT_FORM,
     EXPLAINED_ROWS_DEFAULT,
     EntityNotFoundError,
     InvalidEmbeddingConfigError,
@@ -41,6 +42,7 @@ from protea.services.embeddings_service import (
     list_prediction_sets_data,
     list_proteins_in_prediction_set,
     prepare_three_column_export,
+    stored_form,
     validate_embedding_config_body,
     validate_predict_request,
 )
@@ -501,6 +503,9 @@ def get_prediction_set(
 
     The counts are the set's summary, counted on its first read and kept.
     ``per_protein_counts`` is ``None`` unless ``per_protein`` asks for it.
+    ``stored_form`` names the form its rows are stored in: ``wide``, the
+    neighbour-transfer rows ``predictions.tsv`` writes, or ``compact``, exported in
+    three columns; ``None`` while the set holds no rows.
     """
     try:
         with session_scope(factory) as session:
@@ -610,7 +615,8 @@ def get_go_term_distribution(
 
 @router.get(
     "/prediction-sets/{set_id}/predictions.tsv",
-    summary="Download predictions as TSV",
+    summary="Download a set's neighbour-transfer rows as TSV; a compact set is exported in "
+    "three columns",
     response_class=StreamingResponse,
 )
 def download_predictions_tsv(
@@ -622,11 +628,17 @@ def download_predictions_tsv(
     ),
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> StreamingResponse:
-    """Stream all GO predictions for a prediction set as a tab-separated file.
+    """Stream a set's neighbour-transfer rows (``go_prediction``) as a tab-separated file.
 
     Each row is one (protein, GO term, reference protein) triple. Columns include
     embedding distance, GO term metadata, annotation fields, and optional alignment
     and taxonomy features (columns are present but empty when not computed).
+
+    A set stored in the compact form (``prediction_score``: per protein, its terms and
+    their scores, as ``score_prediction_set`` and the native methods write them) holds
+    none of these rows. It is refused (409) with the route that exports its scores, in
+    three columns, ``/v1/embeddings/prediction-sets/{set_id}/predictions-three-columns.tsv``.
+    A set with no rows in either form answers the header line alone.
 
     Optional filters: ``accession``, ``aspect`` (F/P/C), ``max_distance``.
 
@@ -636,8 +648,20 @@ def download_predictions_tsv(
     try:
         with session_scope(factory) as _check:
             assert_prediction_set_exists(_check, set_id)
+            form = stored_form(_check, set_id)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if form == COMPACT_FORM:
+        three_columns = THREE_COLUMN_ROUTE.replace("{set_id}", str(set_id))
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"prediction set {set_id} is stored in the {COMPACT_FORM} form: one "
+                "prediction_score row per protein with its terms and their scores, and no "
+                "neighbour-transfer rows (go_prediction), the only rows this export writes. "
+                f"Its scores are exported in three columns: GET /v1{router.prefix}{three_columns}"
+            ),
+        )
 
     filename = f"predictions_{set_id}.tsv"
     return StreamingResponse(

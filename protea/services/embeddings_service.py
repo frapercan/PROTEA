@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
 from protea.core.embedding_identity import IDENTITY_FIELDS
+from protea.core.operations._method_score_predictions import COMPACT_FORM, stored_form
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -426,6 +427,10 @@ def get_prediction_set_data(
         "scoring_config_name": _scoring_config_names(session, [config_id]).get(config_id or ""),
         # A candidate set is scored by score_prediction_set, one set per scoring.
         "scored_sets": scored_sets_of(session, ps.id),
+        # The form its rows are stored in: wide (go_prediction, the rows the wide
+        # export writes) or compact (prediction_score, exported in three columns);
+        # None while the set holds no rows.
+        "stored_form": stored_form(session, ps.id),
     }
 
 
@@ -579,6 +584,7 @@ def get_go_term_distribution_data(
 
 
 __all__ = [
+    "COMPACT_FORM",
     "PREDICTIONS_TSV_COLUMNS",
     "VALID_BACKENDS",
     "VALID_LAYER_AGG",
@@ -601,6 +607,7 @@ __all__ = [
     "list_prediction_sets_data",
     "list_proteins_in_prediction_set",
     "prepare_three_column_export",
+    "stored_form",
     "validate_embedding_config_body",
     "validate_predict_request",
 ]

@@ -11,6 +11,11 @@ query reads both:
 - a scored set, one ``prediction_score`` row per protein with its terms and
   their scores, written by ``score_prediction_set`` from a candidate set.
 
+Which forms a set holds is read by one probe, :func:`forms_held`. The check the
+evaluator and the three-column export run, :func:`refuse_unless_scored`, reads it,
+and so does :func:`stored_form`, which names the form for the API's wide export and
+the set's detail.
+
 Nothing here scores, cuts, reranks or filters, and the bank's denials are the
 method's to honour. The rows are streamed with COPY into a temporary file and
 read in one pass, ordered by protein and term, and written as the four-decimal
@@ -67,25 +72,55 @@ _SCORE_IT = (
     "(docs: architecture/scoring)"
 )
 
+#: The form of a set that stores one ``go_prediction`` row per (protein, term), with
+#: the neighbour or the method that gave it.
+WIDE_FORM = "wide"
+#: The form of a set that stores one ``prediction_score`` row per protein, its terms
+#: and their scores, and nothing else.
+COMPACT_FORM = "compact"
+
+#: Whether a set holds rows of each form, the wide one first: two index probes.
+_FORMS_HELD = text(
+    "SELECT EXISTS (SELECT 1 FROM go_prediction WHERE prediction_set_id = :s), "
+    "EXISTS (SELECT 1 FROM prediction_score WHERE prediction_set_id = :s)"
+)
+#: Whether any of a set's wide rows carries no score.
+_UNSCORED = text(
+    "SELECT EXISTS (SELECT 1 FROM go_prediction "
+    "WHERE prediction_set_id = :s AND method_score IS NULL)"
+)
+
+
+def forms_held(session: Session, pred_set_id: uuid.UUID) -> tuple[bool, bool]:
+    """Whether a set holds wide rows (``go_prediction``) and compact rows (``prediction_score``)."""
+    wide, compact = session.execute(_FORMS_HELD, {"s": pred_set_id}).one()
+    return bool(wide), bool(compact)
+
+
+def stored_form(session: Session, pred_set_id: uuid.UUID) -> str | None:
+    """The form a set's rows are stored in, from the probes :func:`refuse_unless_scored` reads.
+
+    :data:`WIDE_FORM` when the set holds any ``go_prediction`` row, else
+    :data:`COMPACT_FORM` when it holds ``prediction_score`` rows, and None when it
+    holds neither (a set not written yet, or written empty). A set holding both
+    forms, which the evaluator refuses, reads as wide: its wide rows are there.
+    """
+    wide, compact = forms_held(session, pred_set_id)
+    if wide:
+        return WIDE_FORM
+    return COMPACT_FORM if compact else None
+
 
 def refuse_unless_scored(session: Session, pred_set_id: uuid.UUID) -> None:
     """Refuse, before anything is staged, a set that does not store a score per pair.
 
-    Three existence probes: whether the set holds rows, whether any of them
-    lacks a score, and whether it holds a scored set's rows. A set of
+    Three existence probes: which forms the set holds (:func:`forms_held`), and,
+    for a set of wide rows alone, whether any of them lacks a score. A set of
     candidates is the common case, and the refusal names the step that scores
     it. A set holding both forms is refused too: the union would count its
     pairs twice.
     """
-    has_rows, unscored, scored = session.execute(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM go_prediction WHERE prediction_set_id = :s), "
-            "EXISTS (SELECT 1 FROM go_prediction "
-            "        WHERE prediction_set_id = :s AND method_score IS NULL), "
-            "EXISTS (SELECT 1 FROM prediction_score WHERE prediction_set_id = :s)"
-        ),
-        {"s": pred_set_id},
-    ).one()
+    has_rows, scored = forms_held(session, pred_set_id)
     if scored and has_rows:
         raise MethodScoreMissing(
             f"prediction set {pred_set_id} stores scores in both forms, as rows and as a "
@@ -95,7 +130,7 @@ def refuse_unless_scored(session: Session, pred_set_id: uuid.UUID) -> None:
         return
     if not has_rows:
         raise MethodScoreMissing(f"prediction set {pred_set_id} holds no predictions to score")
-    if unscored:
+    if session.execute(_UNSCORED, {"s": pred_set_id}).scalar_one():
         raise MethodScoreMissing(
             f"prediction set {pred_set_id} stores candidates without scores (rows with no "
             f"method_score), and the evaluator scores what a method stored: {_SCORE_IT}"
@@ -165,9 +200,13 @@ def proteins_of(session: Session, pred_set_id: uuid.UUID) -> set[str]:
 
 
 __all__ = [
+    "COMPACT_FORM",
+    "WIDE_FORM",
+    "forms_held",
     "method_rows",
     "proteins_of",
     "refuse_unless_scored",
     "scored_table",
+    "stored_form",
     "write_method_predictions",
 ]

@@ -28,6 +28,7 @@ import {
   ProteinAnnotation,
   GoSubgraph,
   ScoredSetSummary,
+  StoredForm,
 } from "@/lib/api";
 
 import dynamic from "next/dynamic";
@@ -682,19 +683,26 @@ function ProteinDetail({
   );
 }
 
-function DownloadButton({ setId }: { setId: string }) {
+/**
+ * A set's download. A wide set's file is its neighbour-transfer rows (predictions.tsv).
+ * A compact set holds none of those rows and the API refuses that file (409), so its
+ * download is the three-column export of its stored scores, which takes no distance.
+ */
+function DownloadButton({ setId, storedForm }: { setId: string; storedForm: StoredForm | null }) {
   const [open, setOpen] = useState(false);
   const [aspect, setAspect] = useState("");
   const [maxDist, setMaxDist] = useState("");
+  const compact = storedForm === "compact";
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "";
 
   function buildRawUrl() {
     const params = new URLSearchParams();
     if (aspect) params.set("aspect", aspect);
-    if (maxDist) params.set("max_distance", maxDist);
+    if (maxDist && !compact) params.set("max_distance", maxDist);
     const qs = params.toString();
-    return `${apiBase}/embeddings/prediction-sets/${setId}/predictions.tsv${qs ? `?${qs}` : ""}`;
+    const file = compact ? "predictions-three-columns.tsv" : "predictions.tsv";
+    return `${apiBase}/embeddings/prediction-sets/${setId}/${file}${qs ? `?${qs}` : ""}`;
   }
 
   return (
@@ -721,25 +729,36 @@ function DownloadButton({ setId }: { setId: string }) {
             <option value="C">C — Cellular Component</option>
           </select>
 
-          <label className="block text-xs text-slate-600 mb-1">Max distance</label>
-          <input
-            type="number"
-            min="0"
-            max="2"
-            step="0.01"
-            placeholder="e.g. 0.3 (no limit)"
-            value={maxDist}
-            onChange={(e) => setMaxDist(e.target.value)}
-            className="w-full rounded border px-2 py-1.5 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <p className="text-[11px] text-slate-500 mb-3">
-            The candidates with their evidence. A set&apos;s stored scores, in CAFA format, are at{" "}
-            <code className="font-mono">predictions-three-columns.tsv</code>.
-          </p>
+          {compact ? (
+            <p className="text-[11px] text-slate-500 mb-3" data-testid="compact-set-download-note">
+              This set stores its scores in the compact form, one row per protein with its
+              terms and scores, and holds no neighbour-transfer rows, so it has no{" "}
+              <code className="font-mono">predictions.tsv</code>. Its download is its stored
+              scores in three columns: protein, GO term, score.
+            </p>
+          ) : (
+            <>
+              <label className="block text-xs text-slate-600 mb-1">Max distance</label>
+              <input
+                type="number"
+                min="0"
+                max="2"
+                step="0.01"
+                placeholder="e.g. 0.3 (no limit)"
+                value={maxDist}
+                onChange={(e) => setMaxDist(e.target.value)}
+                className="w-full rounded border px-2 py-1.5 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p className="text-[11px] text-slate-500 mb-3">
+                The candidates with their evidence. A set&apos;s stored scores, in CAFA format, are at{" "}
+                <code className="font-mono">predictions-three-columns.tsv</code>.
+              </p>
+            </>
+          )}
 
           <a
             href={buildRawUrl()}
-            download={`predictions_${setId.slice(0, 8)}.tsv`}
+            download={`${compact ? "predictions_three_columns" : "predictions"}_${setId.slice(0, 8)}.tsv`}
             onClick={() => setOpen(false)}
             className="block w-full rounded-md bg-blue-600 px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-700"
           >
@@ -767,6 +786,8 @@ const tToast = useTranslations("toasts");
   const [setScoringConfigName, setSetScoringConfigName] = useState<string | null>(null);
   // A candidate set: the scored sets made from it, one per scoring job.
   const [scoredSets, setScoredSets] = useState<ScoredSetSummary[]>([]);
+  // How the set stores its rows: a compact set's download is its three columns.
+  const [storedForm, setStoredForm] = useState<StoredForm | null>(null);
   // Until the set's record arrives, the page says it is loading rather than
   // stating anything about the set: on a large set the record takes seconds.
   const [setLoaded, setSetLoaded] = useState(false);
@@ -816,6 +837,7 @@ const tToast = useTranslations("toasts");
         setSetScoringConfigId(ps.scoring_config_id ?? null);
         setSetScoringConfigName(ps.scoring_config_name ?? null);
         setScoredSets(ps.scored_sets ?? []);
+        setStoredForm(ps.stored_form ?? null);
         setCountsProvisional(Boolean(ps.counts_provisional));
         setSetLoaded(true);
       })
@@ -943,7 +965,7 @@ const tToast = useTranslations("toasts");
               </Link>
               .
             </p>
-            <DownloadButton setId={setId} />
+            <DownloadButton setId={setId} storedForm={storedForm} />
           </div>
         ) : (
           <div className="flex flex-wrap items-start gap-2">
@@ -975,7 +997,7 @@ const tToast = useTranslations("toasts");
                 </ul>
               )}
             </div>
-            <DownloadButton setId={setId} />
+            <DownloadButton setId={setId} storedForm={storedForm} />
           </div>
         )}
       </div>
