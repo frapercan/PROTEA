@@ -28,11 +28,12 @@ import hashlib
 import io
 import json
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -197,6 +198,22 @@ class Registered:
     document: dict[str, Any]
 
 
+def with_out_of_fold_artifact(
+    kind: str, document: Mapping[str, Any], artifact: bytes
+) -> dict[str, Any]:
+    """A fit's document with what it records of its out-of-fold artifact: where the store
+    keeps it (under the kind, by its sha256), its sha256 and its bytes."""
+    sha = hashlib.sha256(artifact).hexdigest()
+    return {
+        **document,
+        "out_of_fold_artifact": {
+            "uri": f"model-weights/{kind}/out-of-fold-{sha}.parquet",
+            "sha256": sha,
+            "bytes": len(artifact),
+        },
+    }
+
+
 def register_fit(
     session: Session,
     store: Any,
@@ -211,17 +228,8 @@ def register_fit(
     first row registered for it and the document stored with it, so it is one method; two
     registrations that raced each other leave two rows and every later one reads the first.
     """
-    artifact_sha = hashlib.sha256(artifact).hexdigest()
-    artifact_key = f"model-weights/{kind}/out-of-fold-{artifact_sha}.parquet"
-    store.put(artifact_key, artifact)
-    document = {
-        **document,
-        "out_of_fold_artifact": {
-            "uri": artifact_key,
-            "sha256": artifact_sha,
-            "bytes": len(artifact),
-        },
-    }
+    document = with_out_of_fold_artifact(kind, document, artifact)
+    store.put(document["out_of_fold_artifact"]["uri"], artifact)
     digest = content_digest(document)
     existing = (
         session.execute(
@@ -301,13 +309,18 @@ def out_of_fold_rows(store: Any, registered: Registered) -> pa.Table:
 
 @dataclass(frozen=True)
 class OutOfFoldRows:
-    """A fit's out-of-fold artifact kept as its checked bytes, read one source and window at a time.
+    """A fit's out-of-fold artifact, its checked bytes or the file they were streamed to
+    (``path``), read one source and window at a time.
 
     The artifact is ordered by source and window, so a read of one (source, window)
-    decompresses only the row groups that hold it.
+    decompresses only the row groups that hold it; read from a file, it is never held.
     """
 
     blob: bytes
+    path: Path | None = None
+
+    def _file(self) -> Any:
+        return str(self.path) if self.path is not None else io.BytesIO(self.blob)
 
     def sources(self) -> list[str]:
         """The source labels the artifact holds, read one row group at a time.
@@ -315,7 +328,7 @@ class OutOfFoldRows:
         Only the source column of one row group is read at a time, as a dictionary (each
         label once, and a small code per row), so the column is never held whole.
         """
-        parquet = pq.ParquetFile(io.BytesIO(self.blob), read_dictionary=["source"])
+        parquet = pq.ParquetFile(self._file(), read_dictionary=["source"])
         held: set[str] = set()
         for group in range(parquet.num_row_groups):
             column = parquet.read_row_group(group, columns=["source"]).column("source")
@@ -325,12 +338,51 @@ class OutOfFoldRows:
                 )
         return sorted(held)
 
-    def rows(self, source: str, window: str) -> pa.Table:
-        """The artifact's rows of ``source`` on ``window``, in the artifact's order."""
+    def rows(
+        self,
+        source: str,
+        window: str,
+        columns: Sequence[str] | None = None,
+        dictionary: Sequence[str] = (),
+    ) -> pa.Table:
+        """The artifact's rows of ``source`` on ``window``, in the artifact's order: every
+        column, or ``columns``, those in ``dictionary`` read as dictionaries."""
         return pq.read_table(
-            io.BytesIO(self.blob),
+            self._file(),
+            columns=None if columns is None else list(columns),
             filters=[("source", "=", source), ("window", "=", window)],
+            read_dictionary=list(dictionary) or None,
         )
+
+    def batches(
+        self,
+        source: str,
+        window: str,
+        columns: Sequence[str],
+        dictionary: Sequence[str] = (),
+        rows: int | None = None,
+    ) -> Iterator[pa.Table]:
+        """:meth:`rows` of ``source`` on ``window`` read a run of the file at a time: tables of
+        at most ``rows`` rows (:data:`READ_ROWS` unless given), one after the other the rows
+        :meth:`rows` reads, in its order.
+
+        Only the row groups whose statistics may hold the source on the window are read,
+        their source and window read as dictionaries, so no column is ever held whole.
+        """
+        keys = {"source": source, "window": window}
+        parquet = pq.ParquetFile(self._file(), read_dictionary=[*dictionary, *keys])
+        groups = [
+            group for group in range(parquet.num_row_groups) if _may_hold(parquet, group, keys)
+        ]
+        wanted = list(columns)
+        read = [*wanted, *(key for key in keys if key not in wanted)]
+        size = rows or READ_ROWS
+        for batch in parquet.iter_batches(batch_size=size, row_groups=groups, columns=read):
+            keep = np.ones(batch.num_rows, dtype=bool)
+            for key, value in keys.items():
+                keep &= _equal_to(batch.column(key), value)
+            if keep.any():
+                yield pa.Table.from_batches([batch]).filter(pa.array(keep)).select(wanted)
 
     def refuse_unless_held(self, source: str) -> None:
         """Refuse a source the artifact holds no row of (as :func:`rows_of` does)."""
@@ -341,11 +393,65 @@ class OutOfFoldRows:
             )
 
 
-def out_of_fold_artifact(store: Any, registered: Registered) -> OutOfFoldRows:
-    """A fit's out-of-fold artifact as :class:`OutOfFoldRows`, its bytes checked first."""
-    blob = _checked_artifact(store, registered)
-    read_artifact_schema(blob)
-    return OutOfFoldRows(blob)
+#: The rows a read of an out-of-fold artifact holds at a time (:meth:`OutOfFoldRows.batches`).
+READ_ROWS = 1 << 20
+
+
+def _may_hold(parquet: pq.ParquetFile, group: int, keys: Mapping[str, str]) -> bool:
+    """Whether row group ``group`` may hold rows with every column of ``keys`` at its value:
+    not unless each value is within the column's statistics, where it has them."""
+    found = parquet.metadata.row_group(group)
+    for key, value in keys.items():
+        statistics = found.column(parquet.schema_arrow.get_field_index(key)).statistics
+        if statistics is not None and statistics.has_min_max:
+            if not str(statistics.min) <= value <= str(statistics.max):
+                return False
+    return True
+
+
+def _equal_to(column: pa.Array, value: str) -> np.ndarray:
+    """Which rows of a string column, read as a dictionary, are ``value``."""
+    if not pa.types.is_dictionary(column.type):
+        return np.asarray(pc.equal(column, value).fill_null(False).to_numpy(zero_copy_only=False))
+    at = [i for i, word in enumerate(column.dictionary.to_pylist()) if word == value]
+    indices = column.indices.fill_null(-1).to_numpy(zero_copy_only=False)
+    return np.isin(indices, np.asarray(at, dtype=indices.dtype))
+
+
+def out_of_fold_artifact(
+    store: Any, registered: Registered, folder: Path | None = None
+) -> OutOfFoldRows:
+    """A fit's out-of-fold artifact as :class:`OutOfFoldRows`, its bytes checked first.
+
+    With ``folder`` the artifact is streamed from the store into ``folder`` a chunk at a time,
+    hashed as it is written, under its sha256: refused unless it hashes to the sha256 its
+    document names, and fetched once however many levels read it, so no artifact is ever
+    held whole. Without, its bytes are read whole.
+    """
+    if folder is None:
+        blob = _checked_artifact(store, registered)
+        read_artifact_schema(blob)
+        return OutOfFoldRows(blob)
+    named = registered.document.get("out_of_fold_artifact") or {}
+    sha = str(named.get("sha256") or "")
+    path = folder / f"{sha}.parquet"
+    if not sha or not path.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = folder / f"{registered.weights.id}.partial"
+        digest = hashlib.sha256()
+        with partial.open("wb") as handle:
+            for chunk in store.iter_chunks(named["uri"]):
+                digest.update(chunk)
+                handle.write(chunk)
+        if not sha or digest.hexdigest() != sha:
+            partial.unlink()
+            raise CalibrationRefused(
+                f"the out-of-fold artifact of weights {registered.weights.id} does not hash to "
+                "the sha256 its document names"
+            )
+        partial.replace(path)
+    read_artifact_schema(path)
+    return OutOfFoldRows(b"", path)
 
 
 # ---------------------------------------------------------------------------
@@ -532,6 +638,7 @@ def write_applied(
 __all__ = [
     "EXPLAINING_KINDS",
     "METHOD_NAME_OF_KIND",
+    "READ_ROWS",
     "TH_STEP",
     "AppliedRows",
     "Registered",
@@ -554,6 +661,7 @@ __all__ = [
     "pooled_thresholds",
     "read_fit",
     "register_fit",
+    "with_out_of_fold_artifact",
     "threshold_document",
     "window_panels",
     "write_applied",

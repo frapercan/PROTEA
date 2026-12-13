@@ -177,11 +177,16 @@ def test_a_fit_works_in_the_nodes_scratch_folder(
         made.append(kwargs.get("dir"))
         raise Stop
 
+    # A fit made here: no export of its inputs and no cluster fit read back.
     payload = SimpleNamespace(
         fitting_windows=[],
         information_accretion_set_ids={},
         folds=SimpleNamespace(seed="ladder-folds-1", count=5),
         sources=[],
+        export_inputs=False,
+        fit_dir=None,
+        record_sha256=None,
+        reproduces_weights_id=None,
     )
     for name in ("FitRegimeCalibrationPayload", "FitCalibratedMaximumPayload"):
         if hasattr(operation, name):

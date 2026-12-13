@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from protea.core.domain.category import categories_of
 from protea.core.stratum_mixture.fit import mix
 from protea.core.stratum_mixture.table import (
     MixtureTable,
@@ -31,7 +32,6 @@ from protea.core.stratum_mixture.table import (
     key_text,
     leaf_path,
 )
-from protea.core.t0_category import categories_of
 
 #: An aspect's single-character code to its three-letter code.
 _THREE_LETTER_CODE = {"F": "MFO", "P": "BPO", "C": "CCO"}
