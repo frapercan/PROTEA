@@ -90,6 +90,65 @@ def test_a_choice_of_rounds_is_rescaled_to_the_rows_it_trains_on() -> None:
     assert labels.sum() == 0 and seen
 
 
+def test_every_candidate_of_an_outer_fold_is_handed_the_same_rows() -> None:
+    """An outer fold's inner rows are found once: every candidate gets the same two
+    read-only arrays, so a problem can recognise them by identity (the trees read a
+    candidate's inner loss off a curve, and a curve holds a candidate per round)."""
+    rng = np.random.default_rng(3)
+    folds = rng.permutation(np.repeat(np.arange(5), 12))
+    labels = (rng.random(folds.size) < 0.5).astype(float)
+    mean = _mean_problem(labels)
+    fitted: list[np.ndarray] = []
+    scored: list[np.ndarray] = []
+
+    def fit(rows: np.ndarray, shrink: float) -> float:
+        fitted.append(rows)
+        return mean.fit(rows, shrink)
+
+    def loss(model: float, rows: np.ndarray) -> float:
+        scored.append(rows)
+        return mean.loss(model, rows)
+
+    grid = [0.9, 0.7, 0.5, 0.3, 0.0]
+    nested_grid_selection(folds, grid, GridProblem(fit=fit, loss=loss), count=5)
+    layout = FoldLayout(5)
+    for outer in layout.all:
+        train = np.flatnonzero(in_folds(folds, layout.inner_training(outer)))
+        held = np.flatnonzero(in_folds(folds, (layout.inner(outer),)))
+        trains = [rows for rows in fitted if np.array_equal(rows, train)]
+        helds = [rows for rows in scored if np.array_equal(rows, held)]
+        assert len(trains) == len(helds) == len(grid)
+        assert len({id(rows) for rows in trains}) == 1
+        assert len({id(rows) for rows in helds}) == 1
+        assert not trains[0].flags.writeable and not helds[0].flags.writeable
+
+
+def test_each_outer_fold_is_reported_once_its_model_is_trained() -> None:
+    """Fold ``f``'s report follows its fold model's fit (on four folds' rows) at once, and
+    comes before fold ``f + 1``'s first inner fit (on three) or, last, the full model's."""
+    folds = np.repeat(np.arange(5), 20)
+    labels = (np.random.default_rng(4).random(folds.size) < 0.3).astype(float)
+    mean = _mean_problem(labels)
+    happened: list[object] = []
+
+    def fit(rows: np.ndarray, shrink: float) -> float:
+        happened.append(("fit", int(rows.size)))
+        return mean.fit(rows, shrink)
+
+    nested = nested_grid_selection(
+        folds,
+        [0.5, 0.0],
+        GridProblem(fit=fit, loss=mean.loss),
+        count=5,
+        on_fold=happened.append,
+    )
+    at = [i for i, seen in enumerate(happened) if not isinstance(seen, tuple)]
+    assert len(at) == len(nested.fold_fits) == 5
+    assert all(happened[i] is fit for i, fit in zip(at, nested.fold_fits, strict=True))
+    assert [happened[i - 1] for i in at] == [("fit", 80)] * 5
+    assert [happened[i + 1] for i in at] == [("fit", 60)] * 4 + [("fit", 100)]
+
+
 def test_a_cross_validated_choice_reads_only_the_other_folds() -> None:
     folds = np.repeat(np.arange(5), 3)
     asked: list[tuple[int, ...]] = []

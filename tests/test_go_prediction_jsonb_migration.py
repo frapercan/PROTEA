@@ -318,6 +318,8 @@ def test_orm_declares_predictions_jsonb_nullable_jsonb() -> None:
     assert isinstance(col.type, JSONB), (
         f"expected JSONB, got {type(col.type)!r}"
     )
+    # A Python None is written as SQL NULL, not as the JSON value null.
+    assert col.type.none_as_null is True
 
 
 def test_migration_module_loads_and_pins_revisions() -> None:
@@ -375,7 +377,7 @@ def test_dual_write_roundtrip(
     """End-to-end: insert a batch with the flag off, then on, and
     verify the persisted ``predictions_jsonb`` matches expectations.
     """
-    from sqlalchemy import create_engine
+    from sqlalchemy import create_engine, text
     from sqlalchemy.orm import Session
 
     import protea.infrastructure.orm.models  # noqa: F401
@@ -488,8 +490,17 @@ def test_dual_write_roundtrip(
         assert row.go_term_id == go_term_id
         assert row.distance == pytest.approx(0.20)
         assert row.evidence_code == "IEA"
-        # JSONB stays NULL when the flag is off.
+        # JSONB stays NULL when the flag is off: SQL NULL, not the JSON
+        # value null, which the ORM would also read back as None.
         assert row.predictions_jsonb is None
+        is_sql_null = session.execute(
+            text(
+                "SELECT predictions_jsonb IS NULL FROM go_prediction "
+                "WHERE prediction_set_id = :set_id AND protein_accession = 'P_OFF_1'"
+            ),
+            {"set_id": pred_set_id},
+        ).scalar_one()
+        assert is_sql_null is True
 
     # --- Flag ON: row inserts; predictions_jsonb populated; content matches. ---
     monkeypatch.setenv(JSONB_DUAL_WRITE_ENV, "1")

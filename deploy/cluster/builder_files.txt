@@ -10,7 +10,9 @@
 # protea.core.lexicon_bank.build (numpy, torch and Triton), of
 # protea.core.segment_families.build (pyarrow, numpy and a pinned MMseqs2 binary), of
 # protea.core.own_encoder.train, .vectors and .uniref50 (pyarrow, numpy and torch) and of
-# protea.core.heads.train, the supervised heads' nested fit (pyarrow, numpy and torch), with
+# protea.core.heads.train, the supervised heads' nested fit (pyarrow, numpy and torch), and of
+# protea.core.reranker_sources.train, the trees over the sources' nested fit (pyarrow, numpy,
+# LightGBM and protea-contracts), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
 # manifest_status.sh, which the jobs that read a manifest's status source, and
 # fetch_source.sh, which downloads the public sources on the login node.
@@ -20,6 +22,7 @@ protea/__init__.py
 protea/core/__init__.py
 protea/core/calibration/__init__.py
 protea/core/calibration/nested.py
+protea/core/code_revision.py
 protea/core/cut_photo/__init__.py
 protea/core/cut_photo/build.py
 protea/core/cut_photo/channels.py
@@ -58,6 +61,8 @@ protea/core/lexicon_bank/build.py
 protea/core/lexicon_bank/plan.py
 protea/core/marks.py
 protea/core/model_licences.py
+protea/core/own_annotation_ranker/__init__.py
+protea/core/own_annotation_ranker/fit.py
 protea/core/own_encoder/__init__.py
 protea/core/own_encoder/corpus.py
 protea/core/own_encoder/hard_negatives.py
@@ -74,6 +79,11 @@ protea/core/own_encoder/uniref50.py
 protea/core/own_encoder/variants.py
 protea/core/own_encoder/vectors.py
 protea/core/plugins.py
+protea/core/reranker_sources/__init__.py
+protea/core/reranker_sources/columns.py
+protea/core/reranker_sources/files.py
+protea/core/reranker_sources/train.py
+protea/core/reranker_sources/trainer.py
 protea/core/row_alignment.py
 protea/core/segment_families/__init__.py
 protea/core/segment_families/algorithms.py
@@ -93,6 +103,7 @@ deploy/cluster/lexicon_bank.sh
 deploy/cluster/segment_families.sh
 deploy/cluster/own_encoder_bank.sh
 deploy/cluster/supervised_head.sh
+deploy/cluster/reranker_over_sources_fit.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh

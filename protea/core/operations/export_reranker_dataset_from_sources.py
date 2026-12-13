@@ -70,24 +70,11 @@ from protea.core.operations.fit_calibrated_maximum import MaximumContext, sub_so
 from protea.core.operations.fit_regime_calibration import LowerLevel
 from protea.core.reranker_sources.columns import SOURCE_FEATURE_COLUMNS, SOURCE_FEATURE_FAMILIES
 from protea.core.reranker_sources.encoding import as_floats, category_record
+from protea.core.reranker_sources.files import KEY_COLUMNS, MANIFEST
 from protea.core.utils import contract_payload
 
 #: Where an export's files live in the store.
 PREFIX = "reranker-over-sources"
-#: The export's manifest.
-MANIFEST = "reranker-dataset.json"
-#: The columns of a file before the source columns.
-KEY_COLUMNS: tuple[str, ...] = (
-    "window",
-    "accession",
-    "aspect",
-    "go_id",
-    "cell",
-    "fitting",
-    "label",
-    "fold",
-    "group",
-)
 #: Rows per row group: what the trainer's sequence reads at once.
 ROW_GROUP = 65_536
 

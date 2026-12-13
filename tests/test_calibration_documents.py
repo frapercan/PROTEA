@@ -75,6 +75,45 @@ class TestDeclaredThresholdsPerSource:
         assert applied_label({}) is None and applied_label(None) is None
 
 
+def test_every_fit_that_declares_thresholds_names_its_weights_as_the_weights_its_sets_applied() -> (
+    None
+):
+    """A set is read at its own fit's thresholds only when its method pins the fit's weights
+    under a role the check names (``APPLIED_PIN_ROLES``). Both methods that apply a fit's weights
+    pin them under the role :func:`method_name_of_kind` spells: the fitted method
+    (``fitted_spec``) and the method of an image's bundle (``applied_pins``). So every kind that
+    declares thresholds has that role there. The trees over the sources' role was missing, so a
+    set of the trees was refused at the thresholds its own fit declared."""
+    from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
+    from protea.core.operations._calibration_records import method_name_of_kind
+
+    fitted = [kind for kind in DECLARING_WEIGHT_KINDS if kind != "operating_threshold"]
+    assert "reranker_over_sources" in fitted
+    assert [kind for kind in fitted if method_name_of_kind(kind) not in APPLIED_PIN_ROLES] == []
+
+
+def test_a_bundle_pins_the_weights_it_applies_under_their_fitted_methods_role() -> None:
+    """An image's method that applies a fit's weights pins them under the fitted method's role,
+    not under the kind's spelling: ``stratum_mixture_weights`` is ``stratum-mixture``, the role
+    the check names, where the kind spelled with hyphens would be read at no fit's thresholds."""
+    import uuid
+    from types import SimpleNamespace
+
+    from protea.core.operating_point.declared_for import APPLIED_PIN_ROLES
+    from protea.core.operations.build_method_bundle import applied_pins
+
+    weights = SimpleNamespace(id=uuid.uuid4(), kind="stratum_mixture_weights", sha256="f" * 64)
+
+    class _Session:
+        def get(self, _model: object, row_id: object) -> object:
+            return weights if row_id == weights.id else None
+
+    declared = SimpleNamespace(code="mixture-image", applies_weights=weights.kind)
+    item = SimpleNamespace(refs=[f"model_weights:{weights.id}"])
+    (pin,) = applied_pins(_Session(), declared, [item])  # type: ignore[arg-type]
+    assert pin.role == "stratum-mixture" and pin.role in APPLIED_PIN_ROLES
+
+
 def test_a_method_code_is_the_kind_with_the_fits_content_digest() -> None:
     digest = "0123456789ab" + "f" * 52
     assert method_code("regime_calibration", digest) == "regime-calibration-0123456789ab"

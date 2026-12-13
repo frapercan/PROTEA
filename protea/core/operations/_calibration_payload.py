@@ -259,9 +259,10 @@ class FitCalibratedMaximumPayload(_FitPayload, frozen=True):
 class MixtureMember(_Strict):
     """One member of a stratum mixture: its label and its calibrated out-of-fold image.
 
-    The image is a calibration's out-of-fold artifact (``out_of_fold_weights_id``) and the
-    label inside it: the member's own calibration, or the regime calibration fitted for
-    it on the same fitting windows and folds.
+    The image is a fit's out-of-fold artifact (``out_of_fold_weights_id``) and the label
+    inside it: the member's own calibration, the regime calibration fitted for it on the
+    same fitting windows and folds, or the trees over the sources, whose artifact holds
+    one label, their kind (``reranker_over_sources``).
     """
 
     label: Annotated[str, Field(pattern=_LABEL_PATTERN)]

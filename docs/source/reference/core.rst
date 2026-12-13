@@ -862,10 +862,13 @@ The trees over the sources
 ``protea.core.reranker_sources`` holds rung 11a's pure pieces: the contract's source
 families and their columns (``columns``), the columns computed from what each sub-source
 of a stack stored (``features``), a categorical column's codes (``encoding``), the cells'
-isotonic maps fitted out of fold (``cells``) and the nested LightGBM trainer streamed from
-an export's files (``trainer``). The operations ``export_reranker_dataset_from_sources``,
-``fit_reranker_over_sources`` and ``apply_reranker_over_sources`` read the database and the
-store around them.
+isotonic maps fitted out of fold (``cells``), the nested LightGBM trainer streamed from
+an export's files (``trainer``), an export read from a folder and a fit written and read
+as files, held to its export (``files``), and the cluster stage that fits an export's copy
+(``train``, ``python -m protea.core.reranker_sources.train``;
+:doc:`/runbooks/trees-over-the-sources-on-a-cluster`). The operations
+``export_reranker_dataset_from_sources``, ``fit_reranker_over_sources`` and
+``apply_reranker_over_sources`` read the database and the store around them.
 
 .. automodule:: protea.core.reranker_sources
    :members:
@@ -889,6 +892,13 @@ store around them.
 .. automodule:: protea.core.reranker_sources.trainer
    :members:
    :show-inheritance:
+
+.. automodule:: protea.core.reranker_sources.files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.reranker_sources.train
+   :members:
 
 Declared samples
 ----------------
