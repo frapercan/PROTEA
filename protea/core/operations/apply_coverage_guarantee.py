@@ -16,8 +16,10 @@ completed set covers and every setting a declared threshold names
 (``covered_knowledge_categories``, :mod:`protea.core.declared_coverage`, left out when that
 is all three, as it is when the final arm declares a threshold in every cell), recording both
 inputs, the flags as its evidence artifact and the counts per cell. It writes no
-explanations: those of an explained set (the stratum mixture's) stay with the set it
-completed, which its ``input_sets`` names. Every adoption comparison reads arms without
+explanations: an explained set's (the stratum mixture's) are read from the set it
+completed, which its ``input_sets`` names, and are recomputed there on request
+(:mod:`protea.core.explainers.stratum_mixture`) while that set's stored scores are the
+ones it wrote. Every adoption comparison reads arms without
 it; its own comparison (``coverage_guarantee_cost``) reads it against the set it
 completed, through the direct gate on the fields the guarantee moves: its method and its
 inputs (``method_id``, ``input_identities``) and, for a set of the trees,
