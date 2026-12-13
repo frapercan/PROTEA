@@ -79,6 +79,20 @@ def _spec(window: str, **changes: Any) -> dict[str, Any]:
     return spec
 
 
+def _world_model(window: str, bank: str = "6" * 64, sources: str = "ontology") -> dict[str, Any]:
+    """A world model's spec at one window: its two choices in the recipe, its weights and its
+    term codes those of the window's opening cut."""
+    from protea.core.world_model.definitions import PIN_ROLE, TERM_CODES_PIN_ROLE
+
+    pins = [
+        {"role": "embedding-bank", "sha256": bank, "refs": ["embedding_bank:bank"]},
+        {"role": PIN_ROLE, "sha256": window * 4, "refs": [f"model_weights:{window}"]},
+        {"role": TERM_CODES_PIN_ROLE, "sha256": window * 3, "refs": [f"model_weights:{window}"]},
+    ]
+    recipe = {"term_code_sources": sources, "latent_loss_weight": "latent_loss_weight_0_25"}
+    return _spec(window, code="annotation-world-model", recipe=recipe, pins=pins)
+
+
 def _arms(**per_window: Any) -> dict[str, ArmAtWindow]:
     return {window: ArmAtWindow(row=_row(window, **per_window)) for window in _WINDOWS}
 
@@ -185,6 +199,24 @@ class TestAMethodsSpecDropsItsInstanceAndItsDatedPins:
         assert_one_arm(self._with_specs({w: head(w) for w in _WINDOWS}))
         specs = {w: head(w) for w in _WINDOWS}
         specs["194-211"] = head("194-211", bank="5" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
+    def test_a_world_model_and_its_term_codes_are_those_of_each_cut(self) -> None:
+        """The world model of each window's opening cut, and that cut's term codes, vary."""
+        from protea.core.world_model.definitions import PIN_ROLE, TERM_CODES_PIN_ROLE
+
+        assert {PIN_ROLE, TERM_CODES_PIN_ROLE} <= set(WINDOW_VARYING_PIN_ROLES)
+        assert_one_arm(self._with_specs({w: _world_model(w) for w in _WINDOWS}))
+        specs = {w: _world_model(w) for w in _WINDOWS}
+        specs["194-211"] = _world_model("194-211", bank="7" * 64)
+        with pytest.raises(WindowArmsDiffer, match="method_id"):
+            assert_one_arm(self._with_specs(specs))
+
+    def test_world_models_of_other_term_code_sources_are_other_arms(self) -> None:
+        """Rung 12c's first choice is in the recipe: one window's other sources is refused."""
+        specs = {w: _world_model(w) for w in _WINDOWS}
+        specs["177-205"] = _world_model("177-205", sources="text")
         with pytest.raises(WindowArmsDiffer, match="method_id"):
             assert_one_arm(self._with_specs(specs))
 
