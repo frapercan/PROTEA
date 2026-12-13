@@ -101,6 +101,8 @@ COPY apps/method_runtime/__init__.py /app/__init__.py
 # protea-backends plugin the bundle names.
 COPY protea/__init__.py /app/protea/__init__.py
 COPY protea/core/__init__.py /app/protea/core/__init__.py
+COPY protea/core/_artifact_identity.py /app/protea/core/_artifact_identity.py
+COPY protea/core/_binding_rule.py /app/protea/core/_binding_rule.py
 COPY protea/core/calibration/__init__.py /app/protea/core/calibration/__init__.py
 COPY protea/core/calibration/calibration_stratum.py /app/protea/core/calibration/calibration_stratum.py
 COPY protea/core/calibration/isotonic.py /app/protea/core/calibration/isotonic.py
@@ -115,9 +117,13 @@ COPY protea/core/domain/__init__.py /app/protea/core/domain/__init__.py
 COPY protea/core/domain/aspect.py /app/protea/core/domain/aspect.py
 COPY protea/core/domain/category.py /app/protea/core/domain/category.py
 COPY protea/core/domain/cell.py /app/protea/core/domain/cell.py
+COPY protea/core/earlier_names.py /app/protea/core/earlier_names.py
 COPY protea/core/embedding_bank/__init__.py /app/protea/core/embedding_bank/__init__.py
 COPY protea/core/embedding_bank/build.py /app/protea/core/embedding_bank/build.py
 COPY protea/core/embedding_identity.py /app/protea/core/embedding_identity.py
+COPY protea/core/embedding_space/__init__.py /app/protea/core/embedding_space/__init__.py
+COPY protea/core/embedding_space/statistics.py /app/protea/core/embedding_space/statistics.py
+COPY protea/core/embedding_space/transforms.py /app/protea/core/embedding_space/transforms.py
 COPY protea/core/file_stage.py /app/protea/core/file_stage.py
 COPY protea/core/heads/__init__.py /app/protea/core/heads/__init__.py
 COPY protea/core/heads/apply.py /app/protea/core/heads/apply.py
@@ -143,12 +149,34 @@ COPY protea/core/method_runtime/segment_encoder.py /app/protea/core/method_runti
 COPY protea/core/method_runtime/supervised_head.py /app/protea/core/method_runtime/supervised_head.py
 COPY protea/core/method_runtime/term_frequency.py /app/protea/core/method_runtime/term_frequency.py
 COPY protea/core/method_runtime/verbs.py /app/protea/core/method_runtime/verbs.py
+COPY protea/core/method_runtime/world_model.py /app/protea/core/method_runtime/world_model.py
 COPY protea/core/model_licences.py /app/protea/core/model_licences.py
 COPY protea/core/own_annotation_ranker/__init__.py /app/protea/core/own_annotation_ranker/__init__.py
 COPY protea/core/own_annotation_ranker/apply.py /app/protea/core/own_annotation_ranker/apply.py
 COPY protea/core/plugins.py /app/protea/core/plugins.py
 COPY protea/core/row_alignment.py /app/protea/core/row_alignment.py
 COPY protea/core/strata.py /app/protea/core/strata.py
+COPY protea/core/term_codes/__init__.py /app/protea/core/term_codes/__init__.py
+COPY protea/core/term_codes/codes.py /app/protea/core/term_codes/codes.py
+COPY protea/core/term_codes/whitening.py /app/protea/core/term_codes/whitening.py
+COPY protea/core/world_model/__init__.py /app/protea/core/world_model/__init__.py
+COPY protea/core/world_model/application.py /app/protea/core/world_model/application.py
+COPY protea/core/world_model/apply.py /app/protea/core/world_model/apply.py
+COPY protea/core/world_model/codecs.py /app/protea/core/world_model/codecs.py
+COPY protea/core/world_model/cut_inputs.py /app/protea/core/world_model/cut_inputs.py
+COPY protea/core/world_model/definitions.py /app/protea/core/world_model/definitions.py
+COPY protea/core/world_model/examples/__init__.py /app/protea/core/world_model/examples/__init__.py
+COPY protea/core/world_model/examples/batches.py /app/protea/core/world_model/examples/batches.py
+COPY protea/core/world_model/examples/graph.py /app/protea/core/world_model/examples/graph.py
+COPY protea/core/world_model/examples/masks.py /app/protea/core/world_model/examples/masks.py
+COPY protea/core/world_model/examples/state_tables.py /app/protea/core/world_model/examples/state_tables.py
+COPY protea/core/world_model/examples/twins.py /app/protea/core/world_model/examples/twins.py
+COPY protea/core/world_model/files.py /app/protea/core/world_model/files.py
+COPY protea/core/world_model/fusion.py /app/protea/core/world_model/fusion.py
+COPY protea/core/world_model/losses.py /app/protea/core/world_model/losses.py
+COPY protea/core/world_model/neighbours.py /app/protea/core/world_model/neighbours.py
+COPY protea/core/world_model/network.py /app/protea/core/world_model/network.py
+COPY protea/core/world_model/sequence_head.py /app/protea/core/world_model/sequence_head.py
 
 # The image holds no .git, so it declares the revision it was built from: what
 # protea.core.code_revision reports and every record of the verbs carries.

@@ -299,14 +299,6 @@ VARYING_AHEAD_OF_A_WRITER: dict[str, str] = {
     "space-statistics": (
         "listed with the window fields (#1318) for a method that pins its search space's statistics"
     ),
-    "term-codes": (
-        "listed with the window fields for the annotation world model, whose apply pins the term "
-        "codes it read once apply_world_model is registered"
-    ),
-    "world-model-weights": (
-        "listed with the window fields for the annotation world model, whose apply pins the "
-        "weights it loaded once apply_world_model is registered"
-    ),
 }
 
 #: The pin roles that name no weights a set applied, each with why.
@@ -319,6 +311,8 @@ NOT_APPLIED_PIN_ROLES: dict[str, str] = {
     "segment-families": "label-free segment families: data",
     "count-map": "a count map's weights, which declare no threshold",
     "supervised-head": "a head's weights, which declare no threshold",
+    "world-model-weights": "a world model's weights, which declare no threshold",
+    "term-codes": "the GO term codes of a cut, label-free: data",
     "embedding-bank": "stored vectors: data",
     "calibration-input": (
         "a lower level that a fit read: a fit's set is not read at a sub-source's thresholds"

@@ -37,6 +37,9 @@ OUTSIDE = tuple(f"T{i:03d}" for i in range(12))
 TARGETS = tuple(sorted(OUTSIDE + MEMBERS[:4]))
 #: A target outside the members with a donor's sequence: the twin of that donor.
 TWIN, TWIN_OF = "T000", "A005"
+#: Proteins whose only function at the cut is binding (``binding_only_function``): a target
+#: outside the members and a member that is a target, so both sides carry the flag.
+BINDING_ONLY = ("T003", "A001")
 
 
 def _terms() -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -89,7 +92,7 @@ def write_small_export(root: Path, seed: int = 0) -> SmallExport:
     proteins = sorted({*DONORS, *TARGETS})
     md5 = {a: _md5(a) for a in proteins}
     leaves: dict[str, set[str]] = {}
-    for i, accession in enumerate(proteins):
+    for accession in proteins:
         held = [c for c in ROOTS if rng.random() < 0.8] or ["P"]
         chosen = set()
         for code in held:
@@ -97,6 +100,9 @@ def write_small_export(root: Path, seed: int = 0) -> SmallExport:
             chosen |= set(rng.choice(leaves_of[code], size=k, replace=False).tolist())
         leaves[accession] = chosen
     leaves[TWIN] = set(leaves[TWIN_OF])
+    for accession in BINDING_ONLY:  # binding alone in function, which the export drops
+        kept = {t for t in leaves[accession] if aspect[t] != "F"}
+        leaves[accession] = kept or {leaves_of["P"][0]}
     closed = {a: _closed(leaves[a], parents) for a in proteins}
     earlier = {}
     for i, member in enumerate(MEMBERS):
@@ -125,21 +131,21 @@ def write_small_export(root: Path, seed: int = 0) -> SmallExport:
                 "accession": list(MEMBERS),
                 "sequence_md5": [md5[a] for a in MEMBERS],
                 "fold": pa.array([i % 5 for i in range(len(MEMBERS))], pa.int16()),
-                "binding_only_function": [False] * len(MEMBERS),
+                "binding_only_function": [a in BINDING_ONLY for a in MEMBERS],
             }
         ),
         files.TARGETS: pa.table(
             {
                 "accession": list(TARGETS),
                 "sequence_md5": [md5[a] for a in TARGETS],
-                "binding_only_function": [False] * len(TARGETS),
+                "binding_only_function": [a in BINDING_ONLY for a in TARGETS],
             }
         ),
         files.DONORS: pa.table(
             {
                 "accession": list(DONORS),
                 "sequence_md5": [md5[a] for a in DONORS],
-                "binding_only_function": [False] * len(DONORS),
+                "binding_only_function": [a in BINDING_ONLY for a in DONORS],
             }
         ),
         files.STATES: pairs(closed, everyone),
