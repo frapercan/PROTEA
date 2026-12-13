@@ -244,12 +244,14 @@ export default async function ScorePage({
                   {predsForPair.map((p, i) => (
                     <tr key={`${p.ref_protein_accession}-${i}`} className="border-b border-[var(--border)]">
                       <th scope="row" className="py-2.5 pr-4 text-left font-mono text-[14px] font-normal">
-                        <Link
-                          href={`/${locale}/instrument/proteins/${encodeURIComponent(p.ref_protein_accession)}`}
-                          className="text-[var(--primary)] underline decoration-[var(--border)] decoration-1 underline-offset-2 hover:decoration-[var(--primary)]"
-                        >
-                          {p.ref_protein_accession}
-                        </Link>
+                        {p.ref_protein_accession ? (
+                          <Link
+                            href={`/${locale}/instrument/proteins/${encodeURIComponent(p.ref_protein_accession)}`}
+                            className="text-[var(--primary)] underline decoration-[var(--border)] decoration-1 underline-offset-2 hover:decoration-[var(--primary)]"
+                          >
+                            {p.ref_protein_accession}
+                          </Link>
+                        ) : null}
                       </th>
                       <td className="py-2.5 pl-4 text-right font-mono tabular-nums text-[15px] text-[var(--foreground)]">
                         {fmt(p.distance)}
@@ -352,9 +354,12 @@ export default async function ScorePage({
                   </tbody>
                 </table>
               </div>
-              <figcaption className="mt-2.5 protea-eyebrow text-[11px] uppercase text-[var(--subtle)]">
-                {t("evidence.caption", { neighbour: nearest.ref_protein_accession })}
-              </figcaption>
+              {/* A compact row (a native method's score) has no neighbour to name. */}
+              {nearest.ref_protein_accession && (
+                <figcaption className="mt-2.5 protea-eyebrow text-[11px] uppercase text-[var(--subtle)]">
+                  {t("evidence.caption", { neighbour: nearest.ref_protein_accession })}
+                </figcaption>
+              )}
             </figure>
             <Link
               href={`/${locale}/feature-registry`}
