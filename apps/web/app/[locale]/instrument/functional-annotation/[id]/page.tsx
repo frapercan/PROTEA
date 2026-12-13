@@ -687,12 +687,14 @@ function ProteinDetail({
  * A set's download. A wide set's file is its neighbour-transfer rows (predictions.tsv).
  * A compact set holds none of those rows and the API refuses that file (409), so its
  * download is the three-column export of its stored scores, which takes no distance.
+ * A set holding both forms is refused by both exports, so it is offered no file.
  */
 function DownloadButton({ setId, storedForm }: { setId: string; storedForm: StoredForm | null }) {
   const [open, setOpen] = useState(false);
   const [aspect, setAspect] = useState("");
   const [maxDist, setMaxDist] = useState("");
   const compact = storedForm === "compact";
+  const bothForms = storedForm === "both";
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -714,7 +716,17 @@ function DownloadButton({ setId, storedForm }: { setId: string; storedForm: Stor
         ↓ Download TSV
       </button>
 
-      {open && (
+      {open && bothForms && (
+        <div className="absolute right-0 top-10 z-20 w-64 rounded-lg border bg-white p-4 shadow-lg">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3">Download options</p>
+          <p className="text-[11px] text-slate-500" data-testid="both-forms-download-note">
+            This set holds rows of both forms, neighbour-transfer rows and compact scores,
+            which one set never should, and no export serves it.
+          </p>
+        </div>
+      )}
+
+      {open && !bothForms && (
         <div className="absolute right-0 top-10 z-20 w-64 rounded-lg border bg-white p-4 shadow-lg">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3">Download options</p>
           <label className="block text-xs text-slate-600 mb-1">GO Aspect</label>
@@ -965,7 +977,8 @@ const tToast = useTranslations("toasts");
               </Link>
               .
             </p>
-            <DownloadButton setId={setId} storedForm={storedForm} />
+            {/* A set still being written has no complete file yet; the API refuses it. */}
+            {!countsProvisional && <DownloadButton setId={setId} storedForm={storedForm} />}
           </div>
         ) : (
           <div className="flex flex-wrap items-start gap-2">
@@ -997,7 +1010,8 @@ const tToast = useTranslations("toasts");
                 </ul>
               )}
             </div>
-            <DownloadButton setId={setId} storedForm={storedForm} />
+            {/* A set still being written has no complete file yet; the API refuses it. */}
+            {!countsProvisional && <DownloadButton setId={setId} storedForm={storedForm} />}
           </div>
         )}
       </div>

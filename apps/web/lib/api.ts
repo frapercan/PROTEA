@@ -353,10 +353,11 @@ export type PredictionSet = {
 
 /**
  * How a set stores its rows: "wide", one neighbour-transfer row per protein, term and
- * neighbour (go_prediction, the rows predictions.tsv writes), or "compact", one row per
- * protein with its terms and scores (prediction_score, exported in three columns).
+ * neighbour (go_prediction, the rows predictions.tsv writes), "compact", one row per
+ * protein with its terms and scores (prediction_score, exported in three columns), or
+ * "both", which one set never should hold and no export serves.
  */
-export type StoredForm = "wide" | "compact";
+export type StoredForm = "wide" | "compact" | "both";
 
 /** One scored set made from a candidate set by score_prediction_set. */
 export type ScoredSetSummary = {

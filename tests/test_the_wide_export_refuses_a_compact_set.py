@@ -8,6 +8,11 @@ set's form and the three-column route, and that route serves the set. A wide set
 file is the one it was, a set with no rows in either form still answers its header
 alone, and the set's detail names its form (``stored_form``), so the web links the
 file that exists.
+
+Two sets have no wide file either. One holding both forms would lose its compact rows
+from the file, so it is refused and its detail reads ``both``. One still being written
+by its job may hold none of its rows yet, or some, so it is refused until the job has
+finished.
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from protea.api.routers.embeddings import THREE_COLUMN_ROUTE, router
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
+from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+from protea.infrastructure.orm.models.job import Job, JobStatus
 from protea.services.embeddings_service import PREDICTIONS_TSV_COLUMNS
 from tests.helpers.prediction_sets import make_parents, make_prediction_set
 
@@ -36,7 +43,8 @@ HEADER = "\t".join(PREDICTIONS_TSV_COLUMNS) + "\n"
 
 @pytest.fixture()
 def sets(postgres_url: str):
-    """A wide set, a compact native set, a scored set of the wide one and an empty set."""
+    """A wide set, a compact native set, a scored set of the wide one, an empty set, a set
+    holding both forms, and a set its running job is still writing."""
     engine = create_engine(postgres_url, future=True)
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
@@ -46,6 +54,14 @@ def sets(postgres_url: str):
         native = make_prediction_set(session, parents, {"algorithm": "native_method"})
         scored = make_prediction_set(session, parents, {"scored_from": str(wide)})
         empty = make_prediction_set(session, parents, {})
+        both = make_prediction_set(session, parents, {})
+        writing = make_prediction_set(session, parents, {"algorithm": "native_method"})
+        job = Job(operation="run_native_method", queue_name="test", status=JobStatus.RUNNING)
+        session.add(job)
+        session.flush()
+        job_id = job.id
+        session.get(PredictionSet, writing).job_id = job_id
+        session.flush()
         session.execute(text("SET session_replication_role = 'replica'"))
         for term_id, go_id, distance in CANDIDATES:
             session.execute(
@@ -63,17 +79,26 @@ def sets(postgres_url: str):
                 {"p": wide, "t": term_id, "d": distance},
             )
         session.execute(
+            text(
+                "INSERT INTO go_prediction (prediction_set_id, protein_accession, go_term_id, "
+                "ref_protein_accession, distance) VALUES (:p, 'P1', 3, 'R1', 0.1)"
+            ),
+            {"p": both},
+        )
+        session.execute(
             insert(PredictionScore.__table__),
             [
                 {"prediction_set_id": native, "protein_accession": "P1", **NATIVE_SCORES},
                 {"prediction_set_id": scored, "protein_accession": "P1", **SCORED},
+                {"prediction_set_id": both, "protein_accession": "P2", **NATIVE_SCORES},
             ],
         )
         session.commit()
     app = FastAPI()
     app.state.session_factory = sessionmaker(engine, future=True)
     app.include_router(router, prefix="/v1")
-    yield TestClient(app), {"wide": wide, "native": native, "scored": scored, "empty": empty}
+    ids = {"wide": wide, "native": native, "scored": scored, "empty": empty}
+    yield TestClient(app), {**ids, "both": both, "writing": writing, "job": job_id}
     Base.metadata.drop_all(engine)
     engine.dispose()
 
@@ -136,3 +161,36 @@ class TestTheWideExport:
         assert answer.status_code == 200, answer.text
         assert answer.text == HEADER
         assert _stored_form(client, ids["empty"]) is None
+
+    def test_a_set_holding_both_forms_is_refused_and_its_detail_says_both(self, sets) -> None:
+        client, ids = sets
+        set_id = ids["both"]
+        answer = client.get(f"/v1/embeddings/prediction-sets/{set_id}/predictions.tsv")
+        assert answer.status_code == 409, answer.text
+        detail = answer.json()["detail"]
+        assert f"prediction set {set_id} stores rows in both forms" in detail
+        assert "would leave the second out" in detail
+        assert _stored_form(client, set_id) == "both"
+        # The three-column export refuses it too, as it did.
+        route = "/v1/embeddings" + THREE_COLUMN_ROUTE.replace("{set_id}", str(set_id))
+        assert client.get(route).status_code == 409
+
+    def test_a_set_still_being_written_is_refused_until_its_job_has_finished(
+        self, sets, postgres_url: str
+    ) -> None:
+        client, ids = sets
+        export = f"/v1/embeddings/prediction-sets/{ids['writing']}/predictions.tsv"
+        answer = client.get(export)
+        assert answer.status_code == 409, answer.text
+        assert "is still being written by its job" in answer.json()["detail"]
+
+        # Its job finishes having written nothing: the file is the header, as for any set
+        # with no rows.
+        engine = create_engine(postgres_url, future=True)
+        with Session(engine, future=True) as session:
+            session.get(Job, ids["job"]).status = JobStatus.SUCCEEDED
+            session.commit()
+        engine.dispose()
+        answer = client.get(export)
+        assert answer.status_code == 200, answer.text
+        assert answer.text == HEADER

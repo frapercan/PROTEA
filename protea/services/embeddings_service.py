@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
 from protea.core.embedding_identity import IDENTITY_FIELDS
-from protea.core.operations._method_score_predictions import COMPACT_FORM, stored_form
+from protea.core.operations._method_score_predictions import stored_form
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -199,6 +199,7 @@ from protea.services._embeddings_predictions_helpers import (  # noqa: E402,F401
     _format_optional,
     build_predictions_for_protein,
     iter_predictions_tsv,
+    wide_export_refusal,
 )
 
 #: The one field an operator may correct after the fact (``PATCH /embeddings/configs/{config_id}``):
@@ -584,7 +585,6 @@ def get_go_term_distribution_data(
 
 
 __all__ = [
-    "COMPACT_FORM",
     "PREDICTIONS_TSV_COLUMNS",
     "VALID_BACKENDS",
     "VALID_LAYER_AGG",
@@ -607,7 +607,7 @@ __all__ = [
     "list_prediction_sets_data",
     "list_proteins_in_prediction_set",
     "prepare_three_column_export",
-    "stored_form",
     "validate_embedding_config_body",
     "validate_predict_request",
+    "wide_export_refusal",
 ]

@@ -22,11 +22,13 @@ from sqlalchemy.orm import Session
 
 from protea.core import explainers
 from protea.core.explainers.shared import ExplainedRow, not_available
+from protea.core.operations._method_score_predictions import BOTH_FORMS, COMPACT_FORM, stored_form
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.session import session_scope
+from protea.services._prediction_set_summary import still_being_written
 
 PREDICTIONS_TSV_COLUMNS: tuple[str, ...] = (
     "protein_accession",
@@ -133,6 +135,39 @@ def _format_prediction_row(pred: GOPrediction, gt: GOTerm) -> list[Any]:
         _format_optional(pred.ref_annotation_density),
         _format_float(pred.neighbor_distance_std),
     ]
+
+
+def wide_export_refusal(
+    session: Session, prediction_set_id: uuid.UUID, three_columns: str
+) -> str | None:
+    """Why the wide export writes no file for a set, or None when it writes the set's rows.
+
+    The export writes neighbour-transfer rows (``go_prediction``). A set still being
+    written (its counts read as provisional) may hold none of its rows yet, or some; a
+    compact set holds none, and its scores are the three-column export's
+    (``three_columns``); a set holding both forms holds rows this export would leave out.
+    """
+    if still_being_written(session, prediction_set_id):
+        return (
+            f"prediction set {prediction_set_id} is still being written by its job, and its "
+            "rows are not all stored yet; it is exported once the job has finished"
+        )
+    form = stored_form(session, prediction_set_id)
+    if form == COMPACT_FORM:
+        return (
+            f"prediction set {prediction_set_id} is stored in the {COMPACT_FORM} form: one "
+            "prediction_score row per protein with its terms and their scores, and no "
+            "neighbour-transfer rows (go_prediction), the only rows this export writes. "
+            f"Its scores are exported in three columns: GET {three_columns}"
+        )
+    if form == BOTH_FORMS:
+        return (
+            f"prediction set {prediction_set_id} stores rows in {BOTH_FORMS} forms, "
+            "neighbour-transfer rows (go_prediction) and compact rows (prediction_score), "
+            "and one set stores one form: this export writes the first and would leave the "
+            "second out"
+        )
+    return None
 
 
 def iter_predictions_tsv(

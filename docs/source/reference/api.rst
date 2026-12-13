@@ -178,9 +178,11 @@ result set into memory. A set stored in the compact form (``prediction_score``:
 per protein, its terms and their scores, as ``score_prediction_set`` and the
 native methods write them) holds no such rows, so that endpoint refuses it
 (409) and names the export that serves it, in three columns:
-``GET /embeddings/prediction-sets/{id}/predictions-three-columns.tsv``. The
-set's detail names the form its rows are stored in (``stored_form``: ``wide``
-or ``compact``).
+``GET /embeddings/prediction-sets/{id}/predictions-three-columns.tsv``. It
+refuses (409) a set still being written by its job, until the job has finished,
+and a set holding both forms, whose compact rows its file would leave out. The
+set's detail names the form its rows are stored in (``stored_form``: ``wide``,
+``compact`` or ``both``).
 
 .. automodule:: protea.api.routers.embeddings
    :members:
@@ -805,7 +807,7 @@ Endpoints summary
      - GO term distribution in a prediction set.
    * - ``GET``
      - ``/embeddings/prediction-sets/{id}/predictions.tsv``
-     - Stream a set's neighbour-transfer rows as TSV (filtered by accession / aspect / distance). A compact set is refused (409) and exported in three columns instead.
+     - Stream a set's neighbour-transfer rows as TSV (filtered by accession / aspect / distance). A compact set is refused (409) and exported in three columns instead; so are a set still being written and a set holding both forms.
    * - ``GET``
      - ``/embeddings/prediction-sets/{id}/predictions-three-columns.tsv``
      - Download a set's stored scores as three columns (protein, GO term, score), the CAFA submission format, as the evaluator writes them.
