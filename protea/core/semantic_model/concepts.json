@@ -1,8 +1,8 @@
 {
  "id": "protein_function_prediction_semantic_model",
  "title": "Semantic model of protein function prediction",
- "version": "0.2.31",
- "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on. Version 0.2.15 records the names of PROTEA #1379 to #1388, which the author accepted with their merges on 2026-12-01 and 2026-12-03, each on the card of the concept it implements and each entry saying what kind of name it is: on the code revision, the stale job reaper's startup line; on the adoption rule and the exploration, the names of an exploration that reads the ladder (the rules it may name, the verdict below the effect with its migration and web words, the receipt's and the report's keys and code); on the count map, the segment encoder and the own-annotation ranker, their image-run method codes, bundle files and predict paths through the method runtime image (route step B3 and rung 9); on the own-annotation ranker, its feature table, its nested fit on the fitting windows, its laboratory parity script and the two private modules export_bundle_inputs was split into when rung 9 joined route step B3; on the segment encoder, the declared variants behind --variant (residues inside each segment, the spread terms, the learned summary, the homologous pairs and the pairs at full weight), the retrieval over a protein's several segment vectors, the pairs' sources, flags, arguments, record keys and code; on the hierarchy restoration, its module; and on the method, the test of a rootless container. A name the model already records keeps its card and is not repeated. Version 0.2.16 adds two accepted cards, the residue word fingerprint and the weighted cosine fusion, the two label-free producers of embedding banks of PROTEA #1391 that rung 12b's declared research arm (question Q08) reads, with their names: the backend values, the model_name conventions, the modules and command lines, the flags, the keys of the folding table, of their banks' blocks and of their shard and run records, the display names, the short names of their banks, the code, the loader's check of a fusion's parts and the test modules, and on the fingerprint a naming conflict (huella and generator). On the embedding bank, it records the check of a population the two producers share, the loader's table of producers and, as existing names, the spellings of the bank's writer the producers reuse; on the embedding configuration, a review note on its definition. The author accepts new names in bulk from this version on (his rule of 2026-12-04), with the list left for his review. Version 0.2.17 records three lists of new names, accepted in bulk under the same rule with the lists left for his review. On the segment encoder, the names of PROTEA #1392, its hard negatives for the homologous pairs: the variant that continues a summary-and-pairs encoder with hard negatives in the pairs' contrastive loss, the miner and the reader of the negatives with their flags, the job argument, the mined files' columns, names and record, a training's keys, the code and the runbook's names, with the existing spellings they reuse. It adds twelve accepted cards for the ladder's two learned combiners and the world model (ADR-D69), among them the copy-refine-generate reader (rung 11b) and the annotation world model (rung 12c), which make the ladder's rung cards eighteen, with the ladder design's names for them on the cards of their concepts and the names PROTEA #1394 adds for the feature coverage parity rule; the reranker over sources is now defined as rung 11a, the first of the two learned combiners, the method family names the reader by its canonical name, and latent_term_weight, term_code_channel and seed_stability are retired. On the supervised head, the names of PROTEA #1393, rung 10's two supervised heads, a logistic regression per GO term (10a) and the laboratory's multilayer perceptron (10b): the modules and the command line, the cluster job and its arguments, payload fields, method codes and short names, the ladder positions, pin roles, files, store keys, model names, the weights file's arrays and parameter names, the keys of the records and metas, events, code names, pages and test modules; and on the nested selection, the names of the grid selection's widening. Spellings an earlier entry records are mostly named beside the new names as ones the model already records and are not repeated: among them kept, a count of the hard negatives' mining, beside the world model's values, and the seven spellings of version 0.2.16 that PROTEA #1393 shares. Five are recorded again, with another meaning or on another card: world_model, GO term text vectors, TARGETS, candidates and grid. Version 0.2.18 records the names of PROTEA #1401 and #1399, which the author accepted on 2026-12-05 with one change: theme_count for the count of themes. It adds one accepted card, the standardised residue words, which PROTEA #1401 proposed: a protein's frequencies of its words of five residues, each standardised over one photo's member sequences, and two proteins as near as the exact cosine of their standardised frequencies, counted at the search, with no bank and no stored vector (ADR-D71). The card holds the names of #1401: the operation that computes a photo's word statistics, the receipt key, the statistics' columns, the backend value, the model_name convention and the declaration's keys, the store folders and the two batch events with their fields. On the embedding configuration, the names of the storage of #1399: the column of sequence_embedding that holds a sparse vector, the column vector_storage of embedding_config with its values dense and sparse, their two checks and the batch events of a configuration stored sparse; its review note counts nine producer tags. On the lexicon bank, whose mass pass the lexicon theme mass copies into an embedding bank: the backend value, the model_name convention, the declaration's keys, the manifest block and its keys, the shards' columns and the records' keys, with a review note on whether the theme mass takes a card of its own. Spellings the model already records with the same meaning are not repeated; two it records with another meaning are recorded again: mean and entries. Version 0.2.19 records the names of PROTEA #1406, the fused exact cosine (ADR-D73), which the author accepted on 2026-12-06: a configuration whose search adds its components' exact cosines by weight, with no vector of its own. They are recorded on the weighted cosine fusion card, with a review note on whether the fused exact cosine takes a card of its own: the backend value, the model_name convention, the store folders (the pick's records included, proposed by the pull request's plan), the declaration's, a component's and the weight pick's keys, the kind stored-sparse, the receipt key, the two batch events and their new field, two tuning fields of the operation category, and the code names of the module, the fused search, the exact cosine path and the leakage guard's reading of an encoding's training cut. The author accepted the three flags of the module's command line on 2026-12-06 after the names list (--component, --pick-record-sha256 and --last-release-read); they are recorded in a where label of their own on the same card. Two spellings it records with another meaning are recorded again: components and record_sha256. Version 0.2.20 records the names of PROTEA #1409, which makes a memoized writer hand back a stored prediction set only when the running code wrote it, on the code revision card: the three stored names the author accepted on 2026-12-06 (same_revision, sets_not_reused and its entries' key differs_in), and the pull request's code names, accepted in bulk under his rule of 2026-12-04, the list left for his review. Version 0.2.21 records the names of PROTEA #1411, in which the stale job reaper settles at its next pass a job whose worker process is gone, on the code revision card: the six stored names the author accepted on 2026-12-06 (the job.started keys pid, process_start_ticks, boot_id and pid_namespace, the error code worker_died and the job event job.worker_died), and the pull request's code names, accepted in bulk under his rule of 2026-12-04, the list left for his review. Version 0.2.22 adds the card of co-annotation from known GO terms, the native source for partial knowledge of PROTEA #1414, with the names the author accepted for it on 2026-12-07 and its calibration source kind, accepted on 2026-12-08, and records the names of the platform's deploy 14: the restoration record of the regime calibration apply (#1415), the stored component names of the fused exact cosine (#1416), the option that keeps the raw order within a map's blocks (#1417), the gain origin axis of the strata (#1419), the calibration fits' finished windows kept in files (#1420) and the ladder's stage boards in the web (#1421), with the names of the ladder's toy driver; the stored names accepted by the author on 2026-12-08, the code names in bulk under his rule of 2026-12-04, the lists left for his review. Version 0.2.23 records two more choice labels of the ladder declaration on the regime calibration's rung, accepted by the author on 2026-12-08 for PROTEA #1423: the reading of co-annotation from known GO terms (its join and its shrinkage) and the order within a map's blocks (a calibration that keeps the raw order within each block against the plain one), with the pull request's code names in bulk under his rule of 2026-12-04. Version 0.2.24 records the names of protea-contracts #58 (release 2.0.0, feature schema v7): the nine source feature families of the trees over the sources and their 57 columns, the declared values of the column maximum_winner, and whiten_above_storage_noise, the sixth search-space transform, accepted by the author on 2026-12-09 in one addendum. Version 0.2.25 adds the card of the stratum mixture, the ladder's third learned combiner, at rung 13 (order 190, after the world model and before the coverage guarantee), with the names of PROTEA #1424: its concept, method code, pin role and weights kind (accepted on 2026-12-08), its operations, payload fields, document and table keys, stratum spellings, parquet columns and store key (accepted on 2026-12-09), and its code names in bulk under the author's rule of 2026-12-04, the list left for his review; the table's header names the fold assignment by the digest the calibration's records already use, fold_assignment_digest, never the retired fold_digest. It also records four names of PROTEA #1427 on the card of the reranker over sources (the export's feature_sources and group, the fit's objective and the homology vote's best_bits), with its weights kind and store prefix, accepted on 2026-12-09. Version 0.2.26 records the names of PROTEA #1427's native apply of the trees over the sources on a window (its operation and payload, its event, the keys of what it wrote, and the code names of the apply and of the reading it shares with the export), accepted in bulk under the author's rule of 2026-12-09 for the apply's names composed of names the model records, the list left for his review. Version 0.2.27 records the names stage S8 of the literature ladder stores: the sub-source labels of its new members, the candidate labels of its picks on the fitting windows, and the weights names of its readings, rung 7's groups, rung 8's maxima and rung 9's ranker, accepted in bulk under the same rule, the list left for his review. Version 0.2.28 records rung 11a's two comparators, which PROTEA #1428 fits as rules of the calibrated maximum: the rule values weighted_vote_by_out_of_fold_average_precision and consensus, which the author accepted as spelled on 2026-12-09, on the cards of the calibrated maximum and of the reranker over sources (the ladder declaration's labels); the key of the fit's record that holds a weighted vote's average precisions; and the code names of the rules, accepted in bulk under the author's rule of 2026-12-04, the list left for his review. Version 0.2.29 records the declared coverage of a prediction set, which PROTEA #1430 adds to the evaluator: the knowledge categories a set declares it writes rows for (covered_knowledge_categories), the results key and the readers' label of a setting recorded outside that coverage, its job events and its code names, all accepted by the author on 2026-12-09. Version 0.2.30 records the trees over the sources fitted on a cluster and read back, which PROTEA #1446 adds: the payload field that names a cluster fit's folder (trees_dir), accepted by the author on 2026-12-10; the stage's modules, command line, job, files and record keys, the weights document's key and the job event that name the run (cluster_fit), and the code names; and the job events of PROTEA #1445 that report a fit's progress, with their code names, those accepted in bulk under the author's rule of 2026-12-04, the list left for his review. Version 0.2.31 records the names of the platform's deploy 18, under the same rule: the pin role under which the trees' fitted method pins their weights, which PROTEA #1447 adds to the roles a set is read at its own fit's thresholds by, and the trees' fitted method code; the label rule by evidence group of PROTEA #1432 (its value, its vocabulary rule, its group column, the keys of its label record and the names of its mask columns), the event of PROTEA #1437 that reports each part of the labels an export reads and the record of how the members of a training set by evidence group were drawn, the field of PROTEA #1438 that names the group whose block an apply scores, the method codes of the blocks and each label rule's canonical population, the names of PROTEA #1439 for any other training population and the flag rule fields of a declared set of photo members, whose digest names it, and the labels of PROTEA #1448 that name a reading of each block; the stratum mixture's one choice of PROTEA #1440 (mixture_members, also an accepted choice label of the ladder declaration) with its code names, and the kinds of PROTEA #1450 it takes a member from (MEMBER_KINDS), the trees over the sources among them; and the own-annotation ranker's image-run method named by its fit, of PROTEA #1449, whose fixed code, short name and store key become deprecated names.",
+ "version": "0.2.32",
+ "description": "Version 0.2: the concept candidates of the closure map of 2026-11-20, imported as they were found and written in English, whose names the author has not chosen yet; the concepts of the literature ladder, whose names he accepted on 2026-11-28; and the sixteen rungs of the ladder, each a concept card with its order, its display position and, but for the reading of an arm, the family of its method, accepted the same day. It also records the code names of the ladder's third implementation batch, accepted the same evening. Version 0.2.1 records the rest of that batch's code names (method codes, recipe keys, record vocabulary, fields, store layout), accepted in bulk the same evening. Version 0.2.2 records the names of the own segment encoder's pretraining on a declared UniRef50 sample (corpus sources, record keys, stage scripts, arguments and files, the lexicon bank's pilot), accepted in bulk on 2026-11-28 and 2026-11-29, with the two spellings they replaced as retired names. Version 0.2.3 adds the file stage, states the segment encoder's pretraining in its definition, names the UniRef50 extract its lines everywhere, records the names of a last round of fixes to them and retires the old spellings of the renames of version 0.2.1 that no current name still uses, as the author accepted on 2026-11-29. Version 0.2.4 records the names of the calibration and the identity gate (rungs 7 and 8, the coverage guarantee and the pick on the fitting windows), accepted in bulk on 2026-11-29: the names new in its review and the current spellings of its renames, the old spellings retired unless a current name still uses them; and the calibration stratum's definition states the merge order the author confirmed the same day. It also records the accepted names that code uses and the model did not hold yet: those of the ladder design's names table (the fit's inputs, the calibrator, the merge rule, the identity, the fold keys, the rules of the identity gate, the method gate, an applied set's inputs and the source kinds) and the choices the ladder declaration's confirmations name. Last, it records names addendum 4, accepted in bulk on 2026-11-29: the words that code's surfaces carry and no accepted list held (payload fields, result keys, record and store keys, job events, pin roles, method codes, values and error codes), with one word of PROTEA #1329, six of them at the spellings accepted with it. Version 0.2.5 records names addendum 5, accepted in bulk on 2026-11-30: the names stage S9 of the literature ladder's toy driver writes (weights names, job descriptions, record keys and its recall record), the source label of a single-source reading, the cluster status helper's file, the homology diagnostics of the toy windows with their two settings at the spellings the author chose, the reader of recall beyond rank of PROTEA #1317 as existing names, and lexico-final beside lexico-93k. It also renames the window role test_spent to held_out_test, as the author decided the same night, and the card of the 227->230 test becomes the held-out test window. Version 0.2.6 records names addendum 6, accepted in bulk on 2026-11-30, each entry naming the pull request whose names it records: the segment encoder's plan of steps and its nested reading, the evaluation inputs stored once, the evidence channel stored at photo load, the literature ladder in the web, the lexicon bank's cut pilot by length and its replan, the evaluator's single parse of a window's pivot ontology and single read of a prediction file, and an operating point reading's single read of each grid file. It retires the spellings the plan of steps replaces, PLAN_MINUTES, plan_minutes and --plan-minutes, and the pilot's placement by shard number, spread, which those pull requests leave unused. Version 0.2.7 accepts the names of the 32 version-0 cards as the naming round of 2026-11-30 proposed them, which the author accepted the same day: 22 keep their name, 2 are renamed (experimental evidence codes, world model) and 8 are split, one card per concept, which gives 42 accepted cards; the two weighted F-measures take descriptive names, the weighted micro F-measure and the weighted maximum F-measure. Identifiers follow the canonical names, each split moves its current names with its concept, and the spellings the round replaces are retired on their cards. It also records names addendum 7, accepted the same day: the neighbourhood every nearest neighbour search returned, stored for the similarity-weighted vote. Version 0.2.8 records names addendum 8, accepted in bulk on 2026-11-30: the names of the method interface of PROTEA #1356 (ADR-D70), the runtime image and its three verbs, the bundle a method's apply reads and the operation that builds it, with the names of route question Q13 the author accepted the same day, on the cards of the method, GO term frequency, the code revision and the decision record. Version 0.2.9 records the operations and the tables in scope that PROTEA's develop declared and no card held (the names report against PROTEA 75d1752c: 67 of its 85 operations and 32 of its 56 tables in scope), as the author decided on 2026-11-30: each on the card of the concept it implements, under a where label naming the file that defines it, 49 operations and 25 tables on 30 cards. The pieces no card fits are not recorded; their concepts are proposed to the author. On the frame, the truth rule set t0-graph-frame of PROTEA #1358, accepted the same day, beside lafa-frame; its earlier name october-headline-frame is retired, kept in PROTEA only as an alias for stored records. On the evidence channel, the names of PROTEA #1360, accepted in bulk the same day: the operation store_evidence_channels that fills the channel column while the store runs, its payload keys, events and result keys, and the two columns of the cut photo that record how far it went. Version 0.2.10 adds the six concepts the author accepted on 2026-11-30 for the pieces of PROTEA no card fitted (the allowance of PROTEA #1363): the homology table, the embedding configuration, the prediction set, the current UniProt entry, the residue vocabulary and the model weights, with the 17 operations and 10 tables that implement or store them as current names. The four table spellings that sat on cards of another meaning move to their own: protein to the universe of a cut, prediction_set to the prediction set, model_weights to the model weights and embedding_config to the embedding configuration. The job system's probe ping stays outside the model, with the job tables. Version 0.2.11 gives the concepts public pages show, the sixteen rung cards of the literature ladder, labels in the other three locales of the user interface, German, Portuguese and Chinese, beside the English and the Spanish, so that the web reads every rung's label in five locales from the model; the author read and accepted the translations the same day. Version 0.2.12 adds the card of the component, which the author accepted on 2026-11-30: a piece of a project, such as an operation or a table of PROTEA, found by the ids of the concepts it declares. It records names he accepted in bulk the same day, each entry naming the pull request or the stage whose names it records. On the component, the names of PROTEA #1365 for the operations kept outside the model and the declaration check's exemptions, and the component map of PROTEA #1366, the concept id as the one component key: its file, its read routes, their response schemas and the script that writes it. From the same pull request, the read route of the ladder, its schemas and a rung's keys, on the literature ladder and the rung, and the map of the family registry's slugs, on the method family. From PROTEA #1368, the rungs' labels from the model: the web's namespace of the model's labels, its files and the script that writes them, on the rung. From PROTEA #1367, run_method, the parity gate and the predict paths of rungs 0, 1, 2a and 2b: the operation export_bundle_inputs, the payload field method_run, result keys, job events, the error code, store layouts, the parity gate's values, modules and code names, on the method, and each rung's method codes, bundle files and code names on its own card; the two method codes it retires before merging are not recorded. From stage S9b of the literature ladder's toy driver, the weights names of the three segment encoders' readings and transport thresholds, on the reading of an arm and the transport diagnostic. Last, it gives the segment encoder the two roles of a comparison its rung lacked, between two lexicons and between two corpus sizes (data scale), beside against_reference, with their visitor's words beside the eleven roles' on the adoption rule, as the author decided the same day. Version 0.2.13 records the final names of PROTEA #1367, which the author chose on 2026-11-30: on the cards of rungs 2a and 2b, the twelve image-run codes of the arms that share a native code, each named by its donors at cut 211, with their rule and code names on the method and the reused cut_release on the knowledge cut; on the cards of rungs 0 and 1, the three image-run codes named by their content. The codes they replace are retired on their cards, the one PROTEA #1356 gave the direct-rows arm and the two own-annotation codes version 0.2.12 recorded, and so are the two donorless codes the pull request dropped before merging. The native codes keep their spellings. On the component, it records the names of PROTEA #1363, the semantic model in the platform: the declarations, the copy pinned to a release tag, the names gate and the generated pages. Version 0.2.14 records the names of PROTEA #1372, which renames by its content every name that carried a competition's name, and of PROTEA #1373, which widens ADR-D58's limit on a short name to the longest one the platform derives, 77 characters, as the author accepted them on 2026-11-30, with five more of #1372 he accepted the same evening, when he decided that a set stored under an earlier code resolves by alias. Each new name sits on the card of its concept, and each earlier spelling is retired on that card unless another surface still uses it: PROTEA keeps the earlier spellings that stored records carry as aliases, and drops the earlier code names. It adds one accepted card, the short descriptor, which the author accepted the same night: the short, unique and stable identifier every entity carries, a lowercase slug of at most 77 characters, never rewritten once a row exists (ADR-D58), with labels in the five locales, the column short_name that holds it, and the names of #1373. It also records on the method the four fields of the laboratory payload that run_method refuses, which the names gate of PROTEA #1367 flagged, and, as the author decided the same night, the names #1372 renamed in its code without listing them: two code names of the own-graph frame's readers, a script's function, a validator, a constant of the stratum page, the private maps of the three-letter codes, the constants of the two migrations, two web constants, and the test modules it adds or renames. The model's own text no longer uses a competition's name as a name: its definitions, examples, spellings and where labels name variants, donors and codes by their content, and cite a competition only as a source. Last, it records the names of PROTEA #1377, which the author accepted in bulk the same night: on the prediction set, the fields of a receipt's run block and the code that reads the runs behind a set, whose earlier query _CAMPAIGN is retired; on the neighbourhood vote, the depth a scored set read; on the frame digest, the frame material of each result's record, the seal's code that resolves it and the web's provenance strip of a result; and on the evaluation window, the window a result was measured on. Version 0.2.15 records the names of PROTEA #1379 to #1388, which the author accepted with their merges on 2026-12-01 and 2026-12-03, each on the card of the concept it implements and each entry saying what kind of name it is: on the code revision, the stale job reaper's startup line; on the adoption rule and the exploration, the names of an exploration that reads the ladder (the rules it may name, the verdict below the effect with its migration and web words, the receipt's and the report's keys and code); on the count map, the segment encoder and the own-annotation ranker, their image-run method codes, bundle files and predict paths through the method runtime image (route step B3 and rung 9); on the own-annotation ranker, its feature table, its nested fit on the fitting windows, its laboratory parity script and the two private modules export_bundle_inputs was split into when rung 9 joined route step B3; on the segment encoder, the declared variants behind --variant (residues inside each segment, the spread terms, the learned summary, the homologous pairs and the pairs at full weight), the retrieval over a protein's several segment vectors, the pairs' sources, flags, arguments, record keys and code; on the hierarchy restoration, its module; and on the method, the test of a rootless container. A name the model already records keeps its card and is not repeated. Version 0.2.16 adds two accepted cards, the residue word fingerprint and the weighted cosine fusion, the two label-free producers of embedding banks of PROTEA #1391 that rung 12b's declared research arm (question Q08) reads, with their names: the backend values, the model_name conventions, the modules and command lines, the flags, the keys of the folding table, of their banks' blocks and of their shard and run records, the display names, the short names of their banks, the code, the loader's check of a fusion's parts and the test modules, and on the fingerprint a naming conflict (huella and generator). On the embedding bank, it records the check of a population the two producers share, the loader's table of producers and, as existing names, the spellings of the bank's writer the producers reuse; on the embedding configuration, a review note on its definition. The author accepts new names in bulk from this version on (his rule of 2026-12-04), with the list left for his review. Version 0.2.17 records three lists of new names, accepted in bulk under the same rule with the lists left for his review. On the segment encoder, the names of PROTEA #1392, its hard negatives for the homologous pairs: the variant that continues a summary-and-pairs encoder with hard negatives in the pairs' contrastive loss, the miner and the reader of the negatives with their flags, the job argument, the mined files' columns, names and record, a training's keys, the code and the runbook's names, with the existing spellings they reuse. It adds twelve accepted cards for the ladder's two learned combiners and the world model (ADR-D69), among them the copy-refine-generate reader (rung 11b) and the annotation world model (rung 12c), which make the ladder's rung cards eighteen, with the ladder design's names for them on the cards of their concepts and the names PROTEA #1394 adds for the feature coverage parity rule; the reranker over sources is now defined as rung 11a, the first of the two learned combiners, the method family names the reader by its canonical name, and latent_term_weight, term_code_channel and seed_stability are retired. On the supervised head, the names of PROTEA #1393, rung 10's two supervised heads, a logistic regression per GO term (10a) and the laboratory's multilayer perceptron (10b): the modules and the command line, the cluster job and its arguments, payload fields, method codes and short names, the ladder positions, pin roles, files, store keys, model names, the weights file's arrays and parameter names, the keys of the records and metas, events, code names, pages and test modules; and on the nested selection, the names of the grid selection's widening. Spellings an earlier entry records are mostly named beside the new names as ones the model already records and are not repeated: among them kept, a count of the hard negatives' mining, beside the world model's values, and the seven spellings of version 0.2.16 that PROTEA #1393 shares. Five are recorded again, with another meaning or on another card: world_model, GO term text vectors, TARGETS, candidates and grid. Version 0.2.18 records the names of PROTEA #1401 and #1399, which the author accepted on 2026-12-05 with one change: theme_count for the count of themes. It adds one accepted card, the standardised residue words, which PROTEA #1401 proposed: a protein's frequencies of its words of five residues, each standardised over one photo's member sequences, and two proteins as near as the exact cosine of their standardised frequencies, counted at the search, with no bank and no stored vector (ADR-D71). The card holds the names of #1401: the operation that computes a photo's word statistics, the receipt key, the statistics' columns, the backend value, the model_name convention and the declaration's keys, the store folders and the two batch events with their fields. On the embedding configuration, the names of the storage of #1399: the column of sequence_embedding that holds a sparse vector, the column vector_storage of embedding_config with its values dense and sparse, their two checks and the batch events of a configuration stored sparse; its review note counts nine producer tags. On the lexicon bank, whose mass pass the lexicon theme mass copies into an embedding bank: the backend value, the model_name convention, the declaration's keys, the manifest block and its keys, the shards' columns and the records' keys, with a review note on whether the theme mass takes a card of its own. Spellings the model already records with the same meaning are not repeated; two it records with another meaning are recorded again: mean and entries. Version 0.2.19 records the names of PROTEA #1406, the fused exact cosine (ADR-D73), which the author accepted on 2026-12-06: a configuration whose search adds its components' exact cosines by weight, with no vector of its own. They are recorded on the weighted cosine fusion card, with a review note on whether the fused exact cosine takes a card of its own: the backend value, the model_name convention, the store folders (the pick's records included, proposed by the pull request's plan), the declaration's, a component's and the weight pick's keys, the kind stored-sparse, the receipt key, the two batch events and their new field, two tuning fields of the operation category, and the code names of the module, the fused search, the exact cosine path and the leakage guard's reading of an encoding's training cut. The author accepted the three flags of the module's command line on 2026-12-06 after the names list (--component, --pick-record-sha256 and --last-release-read); they are recorded in a where label of their own on the same card. Two spellings it records with another meaning are recorded again: components and record_sha256. Version 0.2.20 records the names of PROTEA #1409, which makes a memoized writer hand back a stored prediction set only when the running code wrote it, on the code revision card: the three stored names the author accepted on 2026-12-06 (same_revision, sets_not_reused and its entries' key differs_in), and the pull request's code names, accepted in bulk under his rule of 2026-12-04, the list left for his review. Version 0.2.21 records the names of PROTEA #1411, in which the stale job reaper settles at its next pass a job whose worker process is gone, on the code revision card: the six stored names the author accepted on 2026-12-06 (the job.started keys pid, process_start_ticks, boot_id and pid_namespace, the error code worker_died and the job event job.worker_died), and the pull request's code names, accepted in bulk under his rule of 2026-12-04, the list left for his review. Version 0.2.22 adds the card of co-annotation from known GO terms, the native source for partial knowledge of PROTEA #1414, with the names the author accepted for it on 2026-12-07 and its calibration source kind, accepted on 2026-12-08, and records the names of the platform's deploy 14: the restoration record of the regime calibration apply (#1415), the stored component names of the fused exact cosine (#1416), the option that keeps the raw order within a map's blocks (#1417), the gain origin axis of the strata (#1419), the calibration fits' finished windows kept in files (#1420) and the ladder's stage boards in the web (#1421), with the names of the ladder's toy driver; the stored names accepted by the author on 2026-12-08, the code names in bulk under his rule of 2026-12-04, the lists left for his review. Version 0.2.23 records two more choice labels of the ladder declaration on the regime calibration's rung, accepted by the author on 2026-12-08 for PROTEA #1423: the reading of co-annotation from known GO terms (its join and its shrinkage) and the order within a map's blocks (a calibration that keeps the raw order within each block against the plain one), with the pull request's code names in bulk under his rule of 2026-12-04. Version 0.2.24 records the names of protea-contracts #58 (release 2.0.0, feature schema v7): the nine source feature families of the trees over the sources and their 57 columns, the declared values of the column maximum_winner, and whiten_above_storage_noise, the sixth search-space transform, accepted by the author on 2026-12-09 in one addendum. Version 0.2.25 adds the card of the stratum mixture, the ladder's third learned combiner, at rung 13 (order 190, after the world model and before the coverage guarantee), with the names of PROTEA #1424: its concept, method code, pin role and weights kind (accepted on 2026-12-08), its operations, payload fields, document and table keys, stratum spellings, parquet columns and store key (accepted on 2026-12-09), and its code names in bulk under the author's rule of 2026-12-04, the list left for his review; the table's header names the fold assignment by the digest the calibration's records already use, fold_assignment_digest, never the retired fold_digest. It also records four names of PROTEA #1427 on the card of the reranker over sources (the export's feature_sources and group, the fit's objective and the homology vote's best_bits), with its weights kind and store prefix, accepted on 2026-12-09. Version 0.2.26 records the names of PROTEA #1427's native apply of the trees over the sources on a window (its operation and payload, its event, the keys of what it wrote, and the code names of the apply and of the reading it shares with the export), accepted in bulk under the author's rule of 2026-12-09 for the apply's names composed of names the model records, the list left for his review. Version 0.2.27 records the names stage S8 of the literature ladder stores: the sub-source labels of its new members, the candidate labels of its picks on the fitting windows, and the weights names of its readings, rung 7's groups, rung 8's maxima and rung 9's ranker, accepted in bulk under the same rule, the list left for his review. Version 0.2.28 records rung 11a's two comparators, which PROTEA #1428 fits as rules of the calibrated maximum: the rule values weighted_vote_by_out_of_fold_average_precision and consensus, which the author accepted as spelled on 2026-12-09, on the cards of the calibrated maximum and of the reranker over sources (the ladder declaration's labels); the key of the fit's record that holds a weighted vote's average precisions; and the code names of the rules, accepted in bulk under the author's rule of 2026-12-04, the list left for his review. Version 0.2.29 records the declared coverage of a prediction set, which PROTEA #1430 adds to the evaluator: the knowledge categories a set declares it writes rows for (covered_knowledge_categories), the results key and the readers' label of a setting recorded outside that coverage, its job events and its code names, all accepted by the author on 2026-12-09. Version 0.2.30 records the trees over the sources fitted on a cluster and read back, which PROTEA #1446 adds: the payload field that names a cluster fit's folder (trees_dir), accepted by the author on 2026-12-10; the stage's modules, command line, job, files and record keys, the weights document's key and the job event that name the run (cluster_fit), and the code names; and the job events of PROTEA #1445 that report a fit's progress, with their code names, those accepted in bulk under the author's rule of 2026-12-04, the list left for his review. Version 0.2.31 records the names of the platform's deploy 18, under the same rule: the pin role under which the trees' fitted method pins their weights, which PROTEA #1447 adds to the roles a set is read at its own fit's thresholds by, and the trees' fitted method code; the label rule by evidence group of PROTEA #1432 (its value, its vocabulary rule, its group column, the keys of its label record and the names of its mask columns), the event of PROTEA #1437 that reports each part of the labels an export reads and the record of how the members of a training set by evidence group were drawn, the field of PROTEA #1438 that names the group whose block an apply scores, the method codes of the blocks and each label rule's canonical population, the names of PROTEA #1439 for any other training population and the flag rule fields of a declared set of photo members, whose digest names it, and the labels of PROTEA #1448 that name a reading of each block; the stratum mixture's one choice of PROTEA #1440 (mixture_members, also an accepted choice label of the ladder declaration) with its code names, and the kinds of PROTEA #1450 it takes a member from (MEMBER_KINDS), the trees over the sources among them; and the own-annotation ranker's image-run method named by its fit, of PROTEA #1449, whose fixed code, short name and store key become deprecated names. Version 0.2.32 records the names of the platform's deploy 19, under the same rule: the annotation world model of PROTEA #1455 (its seven losses, the labels of a reading of rung 12c and its two choices, which join the accepted choice labels of the ladder declaration, the training set's files, columns, record keys, store key and job event, the bundle's document and keys, the fit's criteria, setting and record, and the export's code names); the GO term codes of PROTEA #1456 (the file's identity keys, document key and arrays, the whitening record's keys and rule values, and the web's label of term_ontology_vectors) and of PROTEA #1457 (the manifest's entry keys, the load's payload field, meta key and job events, the weights name, the build's files, command line and cluster arguments, and two keys of the ontology source's construction); a head's embedding base named in its method code, of PROTEA #1458; the evidence tokens of PROTEA #1459 (the payload fields, the photo columns, the token families, the class of a new extra, the files, store key, columns, manifest keys and job event); the regime calibration, the calibrated maximum and the stratum mixture fitted through a cluster file stage, of PROTEA #1460 (the payload fields, job events, files, store key, record keys, modules, command line, job and success line); and the explanations computed on request of PROTEA #1462, #1463 and #1464 (the reading-inputs file's columns, the code digests in the evidence files' metadata, the fields, parameter and statuses the explanation route serves, the keys of what explained a row, and the route of a weights row's document).",
  "concepts": [
   {
    "id": "go_term",
@@ -3400,6 +3400,13 @@
      "names": [
       "model_weights"
      ]
+    },
+    {
+     "where": "PROTEA #1464, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the route that streams a weights row's stored document, and the response header that carries the sha256 the registry recorded",
+     "names": [
+      "GET /v1/model-weights/{weights_id}/document",
+      "X-Content-SHA256"
+     ]
     }
    ]
   },
@@ -3844,6 +3851,15 @@
       "count_map_rows",
       "count_map_inputs"
      ]
+    },
+    {
+     "where": "PROTEA #1462, compact count maps explained on request, accepted in bulk under the author's rule for a deploy's names, the list left for his review, stored names no report listed and the names gate cannot see: the columns of a count-map set's reading-inputs file, its evidence file, one row per target and aspect (READING_INPUTS_SCHEMA in protea/core/explainers/count_map.py), beside aspect, accession, units and denied_terms, which the model records: the term columns and summed states of the donors the target's exclusion group takes out, and how many donors that group holds; and the key of the file's schema metadata that holds the sha256 of the reading's code (protea/core/count_map/reading.py); under other code no target is explained",
+     "names": [
+      "excluded_terms",
+      "excluded_states",
+      "excluded_count",
+      "reading_code_sha256"
+     ]
     }
    ],
    "deprecated_names": [
@@ -4106,6 +4122,33 @@
      "where": "API",
      "names": [
       "sin ruta"
+     ]
+    },
+    {
+     "where": "PROTEA #1464, one route explains every set, accepted in bulk under the author's rule for a deploy's names, the list left for his review, served names no report listed and the names gate cannot see: the fields every row of a protein's predictions in a set carries (GET /v1/embeddings/prediction-sets/{set_id}/proteins/{accession}) beside explanation, which the model records: what explained the row, and the explanation's status; and the route's parameter that bounds how many of the best rows an explainer recomputes, beside go_id, which the model records",
+     "names": [
+      "explained_by",
+      "explanation_status",
+      "top"
+     ]
+    },
+    {
+     "where": "PROTEA #1462, #1463 and #1464, accepted under the same rule: the values of an explanation's status beside stored, which the model records (protea/core/explainers/shared.py): recomputed on request with a score equal to the stored one, and not available, with its reason, when the stored scores are served alone",
+     "names": [
+      "computed",
+      "not available: <reason>"
+     ]
+    },
+    {
+     "where": "PROTEA #1462 and #1463, accepted under the same rule: the keys of explained_by beside inputs, which the model records: the explainer, the sha256 of the reading's code of a count map and of the mixture's code, and the revisions the set was written under; the explainers' names beside count_map and stratum_mixture, which the model records, prediction_explanation naming the explanations a set stored; and the names of the inputs: the count map's reading-inputs file, and the mixture's weights and evidence",
+     "names": [
+      "explainer",
+      "reading_code",
+      "mixture_code",
+      "written_under",
+      "reading_inputs",
+      "mixture_weights",
+      "evidence"
      ]
     }
    ],
@@ -6178,6 +6221,60 @@
       "ladder-toy-regime-calibration-version-2-version-one",
       "ladder-toy-regime-calibration-version-2-version-one-keep-raw-order-within-blocks"
      ]
+    },
+    {
+     "where": "PROTEA #1460, the regime calibration, the calibrated maximum and the stratum mixture fitted through a cluster file stage, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the fields of the payload the three fits share (STAGE_FIELDS in protea/core/operations/_calibration_payload.py), beside record_sha256, which the model records: export the rows the fit would fit on and fit nothing; read the fit back from a cluster stage's folder; and refuse that read, registering nothing, unless it is the named platform fit to the byte",
+     "names": [
+      "export_inputs",
+      "fit_dir",
+      "reproduces_weights_id"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted under the same rule, stored names no report listed and the names gate cannot see: the job events of fit_regime_calibration when it exports its rows and when it reads a cluster fit back; the key cluster_fit, which the model records for the trees, now also on the documents of the three fits, with its key beside record_sha256, revision, environment, seconds, reproduced_rows and largest_gap, which the model records: the sha256 of the export's manifest; and keys of the run's environment: the processor, the C library and the variables that pin the kernels",
+     "names": [
+      "fit_regime_calibration.exported",
+      "fit_regime_calibration.cluster_fit",
+      "export_manifest_sha256",
+      "processor",
+      "c_library",
+      "variables"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted under the same rule: the store prefix of a fit's export and the store key of its files, by kind, instance release and the sha256 of its manifest (PREFIX in protea/core/operations/_calibration_stage.py); the export's files: its manifest, then one parquet file per source of a regime calibration and per fitting window of the other two, numbers only; and the files of the stage's fit folder beside out-of-fold.npy, which the model records: the record written last, the fit and the fold models (protea/core/calibration_files/)",
+     "names": [
+      "fit-inputs",
+      "fit-inputs/<kind>/<instance release>/<manifest sha256>/<file>",
+      "fit-inputs.json",
+      "source-<n>.parquet",
+      "window-<n>.parquet",
+      "calibration-fit.json",
+      "fit.json",
+      "fold-models.npy"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted under the same rule, stored names no report listed and the names gate cannot see: keys of the export's manifest beside the ones the model records: the payload's digest without its name and its stage fields (stage_digest), and the options the fit reads besides the rows; and keys of fit.json beside the ones the model records: the fold models' file and the rows of each source's map",
+     "names": [
+      "payload_digest",
+      "options",
+      "fold_models",
+      "source_map_rows"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted under the same rule: the package of the fits as files and its modules (the export's files, the stage's fit written and read back, the command line), the stage's command line, whose flags --export, --manifest-sha256, --out and --revision the model records, and the module of file helpers the two cluster stages share, moved from protea/core/reranker_sources/files.py; the cluster job, whose positional arguments PYTHON, CODE_DIR, EXPORT_DIR, MANIFEST_SHA256, OUT and REVISION the model records, and the line that ends a job whose fit succeeded",
+     "names": [
+      "protea/core/calibration_files/",
+      "protea.core.calibration_files.inputs",
+      "protea.core.calibration_files.fits",
+      "protea.core.calibration_files.stage",
+      "python -m protea.core.calibration_files.stage",
+      "protea.core.fit_files",
+      "deploy/cluster/calibration_fit.sh",
+      "CALIBRATION_FITTED"
+     ]
     }
    ],
    "deprecated_names": [
@@ -6448,6 +6545,13 @@
       "weighted_vote",
       "consensus",
       "Combination.average_precisions"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted in bulk under the author's rule for a deploy's names, the list left for his review, stored names no report listed and the names gate cannot see: the job events of fit_calibrated_maximum when it exports its rows and when it reads a cluster fit back",
+     "names": [
+      "fit_calibrated_maximum.exported",
+      "fit_calibrated_maximum.cluster_fit"
      ]
     }
    ],
@@ -7174,6 +7278,16 @@
       "multilayer_perceptron_reviewed_field_electronic",
       "multilayer_perceptron_signature_electronic"
      ]
+    },
+    {
+     "where": "PROTEA #1458, a head's method code names its embedding base, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the base's part of a head's method code for Ankh base cut at 1,022 tokens (configuration e7ba37da), the one accepted base beside the canonical one, Ankh base at full length, which adds nothing (EMBEDDING_BASE_CODE and CANONICAL_EMBEDDING_BASE in protea/core/heads/definitions.py); it comes last in the code, after the evidence group, the population and the label rule's part, each where the code has one, so before the cut in a short name; and the method codes of the two heads on that base, with their short names at a cut. A configuration the declaration does not name is refused",
+     "names": [
+      "ankh-base-1022-tokens",
+      "per-term-logistic-ankh-base-1022-tokens",
+      "multilayer-perceptron-ankh-base-1022-tokens",
+      "per-term-logistic-ankh-base-1022-tokens-<cut>",
+      "multilayer-perceptron-ankh-base-1022-tokens-<cut>"
+     ]
     }
    ],
    "ladder_order": 130,
@@ -7747,6 +7861,108 @@
       "extra:world_source",
       "extra:candidate_expansion"
      ]
+    },
+    {
+     "where": "PROTEA #1459, the evidence tokens of rung 11b, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the fields of export_evidence_tokens' payload (ExportEvidenceTokensPayload in protea/core/operations/export_evidence_tokens.py) beside mode, rows and sources, which the model records: the extras to write, the file of pair alignments they are read from, the world source's prediction set, and, nested in sources, the job of the trees' export",
+     "names": [
+      "extras",
+      "pair_alignments_file",
+      "world_source_set_id",
+      "job_id"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule: the columns of a cut photo's rows the export reads beside the ones the model records (PHOTO_ROW_COLUMNS in protea/core/operations/_evidence_token_reads.py): a row's database reference, its with/from field and whether it is a NOT row; the donor of a ledger entry and the donor's sequence md5 (protea/core/evidence_tokens/alignments.py); the token families the parity tables count (TOKEN_FIELDS in protea/core/evidence_tokens/coverage.py): the neighbour, homology and own tokens and the other neighbours' donors; and the sub-source of a neighbour field",
+     "names": [
+      "db_reference",
+      "with_from",
+      "negated",
+      "donor",
+      "donor_md5",
+      "neighbour_tokens",
+      "homology_tokens",
+      "own_tokens",
+      "other_neighbour_donors",
+      "sub_source"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule: the information class of the files of the extra other_neighbour_donors, every donor a ledger names for a nearest-neighbour sub-source whose scores the trees read and whose donors none of their columns reads (own_encoder_neighbor, residue_words_neighbor, theme_mass_neighbor), written as neighbour tokens",
+     "names": [
+      "extra:other_neighbour_donors"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule, stored names no report listed and the names gate cannot see: the files of an export of evidence tokens beside candidates.parquet, which the model records (protea/core/evidence_tokens/__init__.py): each sub-source's calibrated and raw scores on the rows, the three token files, the files of the extras (the known terms, the own summary, the donor detail, the pair alignments, the deeper donors, the other neighbours' donors, the world source and the expanded rows), and the parity tables; and the store key of each file, under the window, the mode and the sha256 of the export's manifest",
+     "names": [
+      "sub_source_scores.parquet",
+      "neighbour_tokens.parquet",
+      "homology_tokens.parquet",
+      "own_tokens.parquet",
+      "known_terms.parquet",
+      "own_summary.parquet",
+      "donor_detail.parquet",
+      "pair_alignments.parquet",
+      "retrieval_depth_donors.parquet",
+      "other_neighbour_donors.parquet",
+      "world_source.parquet",
+      "expanded_rows.parquet",
+      "coverage.json",
+      "evidence-tokens/<window>/<mode>/<manifest sha256>/<file>"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule, stored names no report listed and the names gate cannot see: columns of the export's files beside the ones the model records (protea/core/evidence_tokens/): the number of a token and of a candidate row, which the other per-candidate files name; whether a row was behind a sub-source's score, every row kept whatever its evidence channel; a neighbour or homology token's raw score; a homology token's hit md5, its twin flag and the hits carrying its term; a candidate's placement band; a sub-source's calibrated and raw scores; the world source's probability of a candidate and whether it holds the row; a donor-detail row's token file, the log of its reference's size and whether donor and target share a taxon; and whether an own-summary row has any own term",
+     "names": [
+      "token",
+      "candidate",
+      "behind_the_score",
+      "raw_score",
+      "hit_md5",
+      "twin",
+      "hits_carrying",
+      "placement_band",
+      "calibrated",
+      "raw",
+      "probability",
+      "present",
+      "token_file",
+      "log_reference_size",
+      "shared_taxon",
+      "any_own"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule, stored names no report listed and the names gate cannot see: the columns of the pair alignments, each named by the alignment it measures, global or local, read from compute_alignment's keys (ALIGNED_FROM in protea/core/evidence_tokens/alignments.py), and the lengths of the query and of the donor",
+     "names": [
+      "identity_global",
+      "similarity_global",
+      "alignment_score_global",
+      "gaps_percent_global",
+      "alignment_length_global",
+      "identity_local",
+      "similarity_local",
+      "alignment_score_local",
+      "gaps_percent_local",
+      "alignment_length_local",
+      "length_query",
+      "length_donor"
+     ]
+    },
+    {
+     "where": "PROTEA #1459, accepted under the same rule, stored names no report listed and the names gate cannot see: keys of the export's manifest beside the ones the model records: the trees' export it read, the stack, the raw sets by label, each file's information class, the counts per token file of the tokens behind the score and of the rows the photo's channel table does not classify, and the test of the same information, whose block holds the differing columns and the donor rows without a record beside columns, rows, differences and reproduced; and the job event the export emits when it ends",
+     "names": [
+      "trees_export",
+      "stack",
+      "raw_sets",
+      "class",
+      "<file>:behind_the_score",
+      "<file>:rows_without_a_channel",
+      "same_information",
+      "differing_columns",
+      "donor_rows_without_a_record",
+      "export_evidence_tokens.done"
+     ]
     }
    ]
   },
@@ -7916,6 +8132,107 @@
      "names": [
       "world_model"
      ]
+    },
+    {
+     "where": "PROTEA #1455, the annotation world model's port, its training set and its apply, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the world model's losses, each the key of the field of WorldConfig that weighs it (LOSS_WEIGHT_FIELDS in protea/core/world_model/definitions.py): the centroid loss, the decoding loss over the hidden GO terms, the latent prediction loss, the reconstruction loss of the GO term sets, the term codec's loss (also the terms stage's criterion), the readback probe's loss, each logged on its own (LOSSES), and the slot regulariser",
+     "names": [
+      "centroid",
+      "decoding",
+      "latent",
+      "reconstruction",
+      "term_codec",
+      "readback",
+      "slot_gaussianity"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the labels of a reading of rung 12c (comparison_arm in protea/core/ladder_declaration.py), one per candidate of its two choices, beside ontology, typed_relation_profile and text, the values of term_code_source, which the model records: the text codes joined with the ontology codes, and the latent prediction loss's weight at 0.25 and at 0. Its confirmations (choice_confirmation) are labelled by the two choices, term_code_sources and latent_loss_weight, which the model records as recipe keys and which join the accepted choice labels of the ladder declaration",
+     "names": [
+      "text_and_ontology",
+      "latent_loss_weight_0_25",
+      "latent_loss_weight_0"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the files of a cut's world-model training set that export_world_model_training_set writes beside denials.parquet, terms.parquet and manifest.json, which the model records (protea/core/world_model/files.py): the declared members with their folds, the targets of the window that opens at the cut, the experimental states at the cut, the dated experimental rows, and the rebuilt past's record; and the store key of each file, under the sha256 of the set's manifest (training_key_for in protea/core/operations/export_world_model_training_set.py)",
+     "names": [
+      "members.parquet",
+      "targets.parquet",
+      "states.parquet",
+      "dated_rows.parquet",
+      "calibration.json",
+      "world-model-training/<cut>/<manifest sha256>/<file>"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the column of members.parquet and targets.parquet that flags a protein whose named molecular function terms all lie under protein binding, so that it keeps no molecular function term (the binding rule); the keys of calibration.json beside rule, span_days and cut_date, which the model records: the date the rebuilt past ends at, the experimental rows without a date (counted as earlier) and the rebuilt past's pseudo-gains; and the keys of the export's result, the targets without a stored sequence and the (protein, GO term) pairs of the states, the second also a count of the manifest",
+     "names": [
+      "binding_only_function",
+      "earlier_date",
+      "undated_rows",
+      "pseudo_gains",
+      "targets_without_a_sequence",
+      "state_pairs"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule, stored names no report listed and the names gate cannot see: the column of terms.parquet that lists each live term's parents, the column of dated_rows.parquet that holds a row's annotation date, the manifest's counts of the denied pairs and of the dated rows, the key of the manifest's targets block that counts the targets without a stored sequence, and the key of the export's result that names the training set's store prefix (protea/core/operations/export_world_model_training_set.py and _world_model_training_files.py)",
+     "names": [
+      "parents",
+      "annotation_date",
+      "denials",
+      "dated_rows",
+      "without_a_sequence",
+      "prefix"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the job event export_world_model_training_set emits when a training set is written, with its result",
+     "names": [
+      "export_world_model_training_set.done"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the document of a world model's bundle (BUNDLE_DOCUMENT in protea/core/world_model/apply.py) and its keys beside fusion, members, models and roots, which the model records: the configuration of the codecs, the decoder and the loss weights (WorldConfig), the training's example configuration, and the sha256 of the GO term axis the models were fitted on (axis_digest); an apply over another axis is refused",
+     "names": [
+      "world-model.json",
+      "world",
+      "examples",
+      "axis_sha256"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, accepted under the same rule: the criteria a stage's step is chosen by beside term_codec, the terms stage's (CRITERIA in protea/core/world_model/stages.py): the sets stage's reconstruction and term codec losses under their training weights, and the masked stages' decoding loss per mask kind under the kind weights; the fit's setting that starts each stage from the previous stage's chosen weights, on by default; and the fit's record (protea/core/world_model/train.py) with its keys: the one selection rule (the argmin, the earliest step on ties), the kind weights, each stage's chosen step, whether a chosen step lies at its stage's bound, and the stage and step the kept model comes from",
+     "names": [
+      "reconstruction_and_term_codec",
+      "decoding_by_kind",
+      "continue_from_choice",
+      "world_fit.json",
+      "selection_rule",
+      "kind_weights",
+      "chosen",
+      "at_bound",
+      "model_from"
+     ]
+    },
+    {
+     "where": "PROTEA #1455, code names accepted under the same rule: the export's operation, payload, rebuilt-past setting and refusal, and its readers of the training members and of the experimental rows (protea/core/operations/export_world_model_training_set.py); the private module that writes the training files, and its names",
+     "names": [
+      "ExportWorldModelTrainingSetOperation",
+      "ExportWorldModelTrainingSetPayload",
+      "MaskCalibration",
+      "WorldModelTrainingRefused",
+      "training_members",
+      "experimental_rows",
+      "_world_model_training_files",
+      "KIND_NAMES",
+      "TrainingInputs",
+      "information_accretion_table",
+      "pseudo_gain_counts",
+      "states_of",
+      "terms_table",
+      "write_training_files"
+     ]
     }
    ],
    "deprecated_names": [
@@ -8079,6 +8396,80 @@
       "typed relation profile",
       "text codes"
      ]
+    },
+    {
+     "where": "PROTEA #1456, the GO term codes read per cut, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the keys of a term codes file's identity beside term_code_source, cut_release and code_revision, which the model records (IDENTITY_KEYS in protea/core/term_codes/codes.py): the sha256 of the archived ontology file the codes were built from, and how the vectors were made, a document of its own per source",
+     "names": [
+      "archived_obo_sha256",
+      "construction"
+     ]
+    },
+    {
+     "where": "PROTEA #1456, accepted under the same rule: the label of the weights kind term_ontology_vectors in the web (one vector per GO term, from its ontology's relations)",
+     "names": [
+      "GO term ontology vectors"
+     ]
+    },
+    {
+     "where": "PROTEA #1456, accepted under the same rule, stored names no report listed and the names gate cannot see: the key of a term codes file's document that holds the whitening record, and the arrays of the file beside document, vectors, mean and projection, which the model records: the snapshot's live GO ids in ascending order, and the eigenvalues of the kept directions (ARRAYS in protea/core/term_codes/codes.py)",
+     "names": [
+      "whitening",
+      "go_ids",
+      "eigenvalues"
+     ]
+    },
+    {
+     "where": "PROTEA #1457, the GO term codes built on a cluster and registered, accepted under the same rule: the keys of each entry of the build's manifest (ENTRY_KEYS in protea/core/term_codes/manifest.py) beside file, sha256, bytes, dimension and the file's identity, which the model records, also keys of a file's document and of the weights' meta: the snapshot's live GO terms, the rows the source gives no vector, and the raw vectors' dimension before the whitening; and the field of LoadTermCodesPayload (protea/core/operations/load_term_codes.py) that names the folder of the stage's output, beside manifest_sha256, which the model records",
+     "names": [
+      "live_terms",
+      "zero_vector_count",
+      "input_dimension",
+      "term_codes_dir"
+     ]
+    },
+    {
+     "where": "PROTEA #1457, accepted under the same rule: the key of a term codes weights row's meta that names the build's manifest in the store, by its uri and sha256; and two keys of the ontology source's construction: whether torch's deterministic algorithms were on, and the operations they did not cover while it trained",
+     "names": [
+      "term_codes_record",
+      "deterministic_algorithms",
+      "nondeterministic_operations"
+     ]
+    },
+    {
+     "where": "PROTEA #1457, accepted under the same rule, stored names no report listed and the names gate cannot see: the name of a term codes weights row, the source's underscores written as hyphens (weights_name in protea/core/operations/load_term_codes.py); the build's manifest and its store key; a source's file at a cut; the keys of the manifest beside code_revision, environment, format_version, status and files: the date no ontology file may be dated after, and the archived ontology files the build read; and the job events of load_term_codes for a set of codes already registered, for one registered, and for the job's end, whose result lists both",
+     "names": [
+      "term-codes-<source, hyphenated>-<cut>",
+      "term-codes.json",
+      "term-codes/<manifest sha256>/term-codes.json",
+      "<source, hyphenated>-<cut>.npz",
+      "not_after",
+      "archived_obo",
+      "load_term_codes.already_loaded",
+      "load_term_codes.registered",
+      "load_term_codes.done",
+      "registered",
+      "already_loaded"
+     ]
+    },
+    {
+     "where": "PROTEA #1457, accepted under the same rule: the stage's command line (protea/core/term_codes/build.py) and its flags beside --out and --revision, which the model records: the mode, the folders of the archived ontology files, of the releases' full ontology files and of the text encoder, the date no input may be dated after, and the device; the positional arguments of deploy/cluster/term_codes.sh beside PYTHON, CODE_DIR, OUT and REVISION, which the model records; the mode that writes the manifest, beside each source, all and SAMPLE, the pilot, which the model records; and the pilot's record and the text encoder's cache. deploy/cluster/fetch_source.sh takes NOT_AFTER as its last argument",
+     "names": [
+      "python -m protea.core.term_codes.build",
+      "--mode",
+      "--archived-obo-dir",
+      "--full-obo-dir",
+      "--model-dir",
+      "--not-after",
+      "--device",
+      "OBO_DIR",
+      "FULL_OBO_DIR",
+      "MODEL_DIR",
+      "MODE",
+      "NOT_AFTER",
+      "manifest",
+      "term-codes-sample.json",
+      "text-cache.npz"
+     ]
     }
    ],
    "deprecated_names": [
@@ -8109,6 +8500,20 @@
      "names": [
       "term-code signal subspace",
       "signal-subspace rule"
+     ]
+    },
+    {
+     "where": "PROTEA #1456, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the keys of the whitening record a term codes file and its weights' meta hold (protea/core/term_codes/whitening.py) beside rule, shrinkage, participation_ratio and normalised, which the model records, and input_dimension, recorded with the manifest's entries: the covered rows the reduction was fitted on, the mean eigenvalue, the shrinkage floor (the shrinkage intensity times the mean eigenvalue), the kept dimension, the raw variance share the kept directions hold, the whitened variance share the dropped directions would have had, and the directions the space statistics removed before the fit; and the two values of its rule: the signal-subspace rule, and parity, the laboratory's whitener, kept for the port check only and refused by the load",
+     "names": [
+      "fitted_terms",
+      "mean_eigenvalue",
+      "shrinkage_floor",
+      "kept_dimension",
+      "kept_variance_share",
+      "dropped_whitened_variance_share",
+      "removed_directions",
+      "signal_subspace",
+      "parity"
      ]
     }
    ]
@@ -8400,7 +8805,9 @@
       "lexicon_variant",
       "co_annotation_reading",
       "order_within_blocks",
-      "mixture_members"
+      "mixture_members",
+      "term_code_sources",
+      "latent_loss_weight"
      ]
     },
     {
@@ -11769,6 +12176,19 @@
      "where": "PROTEA #1450, accepted under the same rule: the weights kinds the mixture reads a member's fit as, the lower kinds (LOWER_KINDS: regime calibrations, calibrated maxima and the own-annotation ranker) and the trees over the sources (MEMBER_KINDS in protea/core/operations/fit_stratum_mixture.py), as the coverage guarantee's FINAL_KINDS is recorded on its card",
      "names": [
       "MEMBER_KINDS"
+     ]
+    },
+    {
+     "where": "PROTEA #1460, accepted in bulk under the author's rule for a deploy's names, the list left for his review, stored names no report listed and the names gate cannot see: the job events of fit_stratum_mixture when it exports its rows and when it reads a cluster fit back",
+     "names": [
+      "fit_stratum_mixture.exported",
+      "fit_stratum_mixture.cluster_fit"
+     ]
+    },
+    {
+     "where": "PROTEA #1463, the stratum mixture without explanation rows, accepted under the same rule, stored names no report listed and the names gate cannot see: the key of the evidence file's schema metadata that holds the sha256 of the mixture's code that writes an explanation and reads it back (apply.py and table.py of protea/core/stratum_mixture); under other code no explanation is given",
+     "names": [
+      "mixture_code_sha256"
      ]
     }
    ],

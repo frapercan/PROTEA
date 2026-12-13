@@ -10,6 +10,9 @@
    "table:annotation_set",
    "table:protein_go_annotation"
   ],
+  "annotation_world_model": [
+   "operation:export_world_model_training_set"
+  ],
   "arm": [
    "operation:register_ingested_method"
   ],
@@ -246,6 +249,9 @@
    "table:query_set_entry",
    "table:swissprot_membership",
    "table:swissprot_release"
+  ],
+  "term_codes": [
+   "operation:load_term_codes"
   ],
   "term_frequency": [
    "operation:run_term_frequency"
@@ -1088,6 +1094,24 @@
   },
   {
    "concepts": [
+    "annotation_world_model"
+   ],
+   "defined_in": "protea.core.operations.export_world_model_training_set",
+   "kind": "operation",
+   "name": "export_world_model_training_set",
+   "spec": {
+    "domain": "method",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
     "reranker_over_sources"
    ],
    "defined_in": "protea.core.operations.export_minijobs._export_write",
@@ -1537,6 +1561,24 @@
     "purity": "database",
     "queue": "protea.jobs",
     "resource": "network",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "term_codes"
+   ],
+   "defined_in": "protea.core.operations.load_term_codes",
+   "kind": "operation",
+   "name": "load_term_codes",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
     "status": "active"
    }
   },
@@ -2668,10 +2710,10 @@
   }
  },
  "model": {
-  "commit": "0dc54930a2fb47e1d9c8e6d4156f448e0bf7d6a9",
+  "commit": "2bd38c4c95f1d207550b5c7b0b1576e1d1ab8070",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.31",
-  "version": "0.2.31"
+  "tag": "v0.2.32",
+  "version": "0.2.32"
  },
  "outside_the_model": {
   "operations": [
