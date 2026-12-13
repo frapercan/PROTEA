@@ -87,6 +87,20 @@ def test_the_term_text_vectors_kind_is_accepted() -> None:
     } <= set(WEIGHT_KINDS)
 
 
+def test_each_term_code_source_registers_under_a_kind_the_registry_holds() -> None:
+    """The ontology's two sources share the new kind; the text keeps the existing one."""
+    from protea.core.term_codes import TERM_CODE_SOURCES, WEIGHTS_KIND_OF_SOURCE
+    from protea.infrastructure.orm.models.embedding.model_weights import WEIGHT_KINDS
+
+    assert set(WEIGHTS_KIND_OF_SOURCE) == set(TERM_CODE_SOURCES)
+    for kind in WEIGHTS_KIND_OF_SOURCE.values():
+        assert svc.validate_kind(kind) == kind
+        assert kind in WEIGHT_KINDS
+    assert WEIGHTS_KIND_OF_SOURCE["ontology"] == "term_ontology_vectors"
+    assert WEIGHTS_KIND_OF_SOURCE["typed_relation_profile"] == "term_ontology_vectors"
+    assert WEIGHTS_KIND_OF_SOURCE["text"] == "term_text_vectors"
+
+
 def test_the_weights_page_names_every_kind_the_registry_holds() -> None:
     """The web keeps its own copy of the kinds, to offer and to label them.
 

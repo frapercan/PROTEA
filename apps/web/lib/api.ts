@@ -666,6 +666,7 @@ export const WEIGHT_KINDS = [
   "generator",
   "method_bundle",
   "term_text_vectors",
+  "term_ontology_vectors",
   "lexicon",
   "count_map",
   "operating_threshold",
