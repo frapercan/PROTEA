@@ -1,0 +1,239 @@
+format-version: 1.2
+data-version: releases/2022-07-01
+subsetdef: goslim_generic "Generic GO slim"
+ontology: go
+
+[Term]
+id: GO:0000101
+name: metabolic process
+namespace: biological_process
+def: "The chemical reactions and pathways by which living organisms transform chemical substances." [GOC:go_curators]
+synonym: "metabolism" EXACT []
+is_a: GO:0008150 ! biological_process
+
+[Term]
+id: GO:0000102
+name: catabolic process
+namespace: biological_process
+def: "The chemical reactions and pathways resulting in the breakdown of substances." [GOC:go_curators]
+alt_id: GO:0000192
+is_a: GO:0000101 {source="GOC:test"} ! metabolic process
+relationship: part_of GO:0000199 ! obsolete process
+
+[Term]
+id: GO:0000103
+name: biosynthetic process
+namespace: biological_process
+def: "The chemical reactions and pathways resulting in the formation of substances." [GOC:go_curators]
+is_a: GO:0000101 ! metabolic process
+
+[Term]
+id: GO:0000104
+name: regulation of metabolic process
+namespace: biological_process
+def: "Any process that modulates the frequency, rate or extent of a metabolic process." [GOC:go_curators]
+is_a: GO:0000105 ! biological regulation
+intersection_of: GO:0000105 ! biological regulation
+intersection_of: regulates GO:0000101 ! metabolic process
+relationship: regulates GO:0000101 ! metabolic process
+
+[Term]
+id: GO:0000105
+name: biological regulation
+namespace: biological_process
+is_a: GO:0008150 ! biological_process
+
+[Term]
+id: GO:0000106
+name: positive regulation of catabolic process
+namespace: biological_process
+def: "Any process that activates or increases a catabolic process." [GOC:go_curators]
+is_a: GO:0000104 ! regulation of metabolic process
+relationship: positively_regulates GO:0000102 ! catabolic process
+
+[Term]
+id: GO:0000107
+name: negative regulation of biosynthetic process
+namespace: biological_process
+def: "Any process that stops, prevents or reduces a biosynthetic process." [GOC:go_curators]
+is_a: GO:0000104 ! regulation of metabolic process
+relationship: negatively_regulates GO:0000103 ! biosynthetic process
+
+[Term]
+id: GO:0000108
+name: cell cycle
+namespace: biological_process
+def: "The progression of biochemical and morphological phases and events that occur in a cell during successive cell replication or nuclear replication events." [GOC:go_curators]
+is_a: GO:0008150 ! biological_process
+
+[Term]
+id: GO:0000109
+name: cell cycle phase
+namespace: biological_process
+def: "One of the distinct periods into which a cell cycle is divided." [GOC:go_curators]
+relationship: part_of GO:0000108 ! cell cycle
+
+[Term]
+id: GO:0000110
+name: spindle assembly
+namespace: biological_process
+def: "The aggregation, arrangement and bonding together of a set of components to form a spindle." [GOC:go_curators]
+is_a: GO:0000111 ! organelle organization
+relationship: happens_during GO:0000109 ! cell cycle phase
+
+[Term]
+id: GO:0000111
+name: organelle organization
+namespace: biological_process
+def: "A process that results in the assembly, arrangement of constituent parts, or disassembly of an organelle." [GOC:go_curators]
+is_a: GO:0008150 ! biological_process
+relationship: occurs_in GO:0000203 ! nucleus
+
+[Term]
+id: GO:0000112
+name: cytokinesis
+namespace: biological_process
+def: "The division of the cytoplasm of a cell and its separation into two daughter cells." [GOC:go_curators]
+is_a: GO:0000108 ! cell cycle
+relationship: ends_during GO:0000109 ! cell cycle phase
+
+[Term]
+id: GO:0000113
+name: first process of a loop
+namespace: biological_process
+is_a: GO:0008150 ! biological_process
+relationship: part_of GO:0000114 ! second process of a loop
+
+[Term]
+id: GO:0000114
+name: second process of a loop
+namespace: biological_process
+is_a: GO:0008150 ! biological_process
+relationship: part_of GO:0000113 ! first process of a loop
+
+[Term]
+id: GO:0000115
+name: transport
+namespace: biological_process
+def: "The directed movement of substances into, out of or within a cell, or between cells." [GOC:go_curators]
+is_a: GO:0008150 ! biological_process
+relationship: has_part GO:0000303 ! transporter activity
+
+[Term]
+id: GO:0000199
+name: obsolete process
+namespace: biological_process
+def: "OBSOLETE. A process kept only as an identifier." [GOC:go_curators]
+is_obsolete: true
+replaced_by: GO:0000101
+
+[Term]
+id: GO:0000201
+name: cellular anatomical entity
+namespace: cellular_component
+def: "A part of a cellular organism that is either an immaterial entity or a material entity with granularity above the level of a protein complex." [GOC:go_curators]
+is_a: GO:0005575 ! cellular_component
+
+[Term]
+id: GO:0000202
+name: organelle
+namespace: cellular_component
+def: "Organized structure of distinctive morphology and function." [GOC:go_curators]
+is_a: GO:0005575 ! cellular_component
+
+[Term]
+id: GO:0000203
+name: nucleus
+namespace: cellular_component
+def: "A membrane-bounded organelle of eukaryotic cells in which chromosomes are housed and replicated." [GOC:go_curators]
+is_a: GO:0000202 ! organelle
+relationship: part_of GO:0000201 ! cellular anatomical entity
+
+[Term]
+id: GO:0000204
+name: nuclear membrane
+namespace: cellular_component
+def: "Either of the lipid bilayers that surround the nucleus and form the nuclear envelope." [GOC:go_curators]
+is_a: GO:0000205 ! membrane
+relationship: part_of GO:0000203 ! nucleus
+
+[Term]
+id: GO:0000205
+name: membrane
+namespace: cellular_component
+def: "A lipid bilayer along with all the proteins and protein complexes embedded in it." [GOC:go_curators]
+is_a: GO:0005575 ! cellular_component
+
+[Term]
+id: GO:0000301
+name: catalytic activity
+namespace: molecular_function
+def: "Catalysis of a biochemical reaction at physiological temperatures." [GOC:go_curators]
+is_a: GO:0003674 ! molecular_function
+
+[Term]
+id: GO:0000302
+name: hydrolase activity
+namespace: molecular_function
+def: "Catalysis of the hydrolysis of various bonds." [GOC:go_curators]
+is_a: GO:0000301 ! catalytic activity
+
+[Term]
+id: GO:0000303
+name: transporter activity
+namespace: molecular_function
+def: "Enables the directed movement of substances into, out of or within a cell, or between cells." [GOC:go_curators]
+is_a: GO:0003674 ! molecular_function
+
+[Term]
+id: GO:0000304
+name: binding
+namespace: molecular_function
+def: "The selective, non-covalent, often stoichiometric, interaction of a molecule with one or more specific sites on another molecule." [GOC:go_curators]
+is_a: GO:0003674 ! molecular_function
+
+[Term]
+id: GO:0000305
+name: protein binding
+namespace: molecular_function
+def: "Binding to a protein." [GOC:go_curators]
+is_a: GO:0000304 ! binding
+
+[Term]
+id: GO:0000306
+name: kinase activity
+namespace: molecular_function
+def: "Catalysis of the transfer of a phosphate group to a substrate molecule." [GOC:go_curators]
+is_a: GO:0000301 ! catalytic activity
+relationship: part_of GO:0000101 ! metabolic process
+
+[Term]
+id: GO:0000307
+name: enzyme regulator activity
+namespace: molecular_function
+def: "Binds to and modulates the activity of an enzyme." [GOC:go_curators]
+is_a: GO:0003674 ! molecular_function
+relationship: regulates GO:0000301 ! catalytic activity
+
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+def: "A molecular process that can be carried out by the action of a single macromolecular machine." [GOC:go_curators]
+
+[Term]
+id: GO:0005575
+name: cellular_component
+namespace: cellular_component
+def: "A location, relative to cellular compartments and structures, occupied by a macromolecular machine." [GOC:go_curators]
+
+[Term]
+id: GO:0008150
+name: biological_process
+namespace: biological_process
+def: "A biological process is the execution of a genetically-encoded biological module or program." [GOC:go_curators]
+
+[Typedef]
+id: part_of
+name: part of
+is_transitive: true

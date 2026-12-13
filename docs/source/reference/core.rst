@@ -645,7 +645,13 @@ GO term codes
 ``protea.core.term_codes`` holds the GO term codes per cut (ADR-D69, decision 3): one file
 per opening cut's ontology snapshot and source, its reader and the codes on a caller's GO-id
 axis (``codes``), and the reduction of a source's codes to their signal subspace
-(``whitening``), fitted without labels over the space statistics above.
+(``whitening``), fitted without labels over the space statistics above. The three sources
+are built on a cluster (``deploy/cluster/term_codes.sh``, ``python -m
+protea.core.term_codes.build``): the relations of a GO release and their closure, with the
+anc2vec rewrite of the source ``ontology`` (``ontology``), the typed relational profile
+(``typed_relations``) and the text of names and definitions through the admitted encoder
+(``text``); the build's manifest (``manifest``) is what ``load_term_codes`` verifies before it
+registers one weights row per cut and source (:doc:`/runbooks/term-codes-on-a-cluster`).
 
 .. automodule:: protea.core.term_codes
    :members:
@@ -655,6 +661,30 @@ axis (``codes``), and the reduction of a source's codes to their signal subspace
    :show-inheritance:
 
 .. automodule:: protea.core.term_codes.whitening
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.ontology
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.typed_relations
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.text
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.manifest
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.build
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.load_term_codes
    :members:
    :show-inheritance:
 

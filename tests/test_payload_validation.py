@@ -147,6 +147,9 @@ from protea.core.operations.export_segment_encoder_inputs import (
 from protea.core.operations.export_transitions_dataset import (
     ExportTransitionsDatasetPayload,
 )
+from protea.core.operations.export_world_model_training_set import (
+    ExportWorldModelTrainingSetPayload,
+)
 from protea.core.operations.extract_goa_universe import ExtractGoaUniversePayload
 from protea.core.operations.fetch_uniprot_metadata import (
     FetchUniProtMetadataPayload,
@@ -186,6 +189,7 @@ from protea.core.operations.load_segment_families import LoadSegmentFamiliesPayl
 from protea.core.operations.load_swissprot_release import (
     LoadSwissProtReleasePayload,
 )
+from protea.core.operations.load_term_codes import LoadTermCodesPayload
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudePayload,
 )
@@ -951,6 +955,22 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         },
         ("label_rule",),
     ),
+    # Rung 12c: the world model's rebuilt past has one rule, the rows' annotation dates.
+    (
+        "export_world_model_training_set",
+        ExportWorldModelTrainingSetPayload,
+        {
+            "cut_photo_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "members_query_set_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "8f3c2a71-0b44-4c55-9a51-7d2f0e9b1c33",
+            "embedding_config_id": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068",
+            "information_accretion_set_id": "1c9e5b7d-2a3f-4e6b-8c0d-9f8e7a6b5c4d",
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "instance_release": 211,
+            "mask_calibration": {"rule": "release_differences", "span_days": 1096},
+        },
+        ("mask_calibration", "rule"),
+    ),
     # its weights are named by their record's sha256,
     (
         "load_head_weights",
@@ -969,6 +989,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "embedding_transform": "rotate",
         },
         ("embedding_transform",),
+    ),
+    # The GO term codes are named by their manifest's sha256.
+    (
+        "load_term_codes",
+        LoadTermCodesPayload,
+        {"term_codes_dir": "/srv/term-codes", "manifest_sha256": "a" * 63},
+        ("manifest_sha256",),
     ),
     # The guarantee's rule is the one the recipe names.
     (

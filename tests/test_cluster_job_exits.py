@@ -1032,6 +1032,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "reranker_over_sources_fit.sh",
         "segment_families.sh",
         "supervised_head.sh",
+        "term_codes.sh",
     ]
     for name in readers:
         assert 'source "$CODE/deploy/cluster/manifest_status.sh"' in scripts[name], name
