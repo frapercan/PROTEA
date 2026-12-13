@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
@@ -132,9 +133,10 @@ def read_artifact(blob: bytes) -> pa.Table:
     return pq.read_table(io.BytesIO(blob))
 
 
-def read_artifact_schema(blob: bytes) -> pa.Schema:
-    """The artifact's schema, refusing a file without its columns (no row is read)."""
-    schema = pq.read_schema(io.BytesIO(blob))
+def read_artifact_schema(blob: bytes | Path) -> pa.Schema:
+    """The artifact's schema, from its bytes or its file, refusing a file without its columns
+    (no row is read)."""
+    schema = pq.read_schema(io.BytesIO(blob) if isinstance(blob, bytes) else str(blob))
     missing = [c for c in OUT_OF_FOLD_COLUMNS if c not in schema.names]
     if missing:
         raise ValueError(f"an out-of-fold artifact without {missing} is not one")

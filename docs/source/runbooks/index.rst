@@ -33,3 +33,4 @@ native reproduction of its champion are kept, dated, under
    supervised-heads-on-a-cluster
    trees-over-the-sources-on-a-cluster
    term-codes-on-a-cluster
+   calibration-fits-on-a-cluster
