@@ -117,6 +117,18 @@ def is_complete(job_status: str | None) -> bool:
     return job_status is None or job_status in FINISHED
 
 
+def still_being_written(session: Session, set_id: uuid.UUID) -> bool:
+    """Whether the set's job still writes it, so its rows are not all there yet.
+
+    The state the set's counts are read as provisional in (:func:`summarize`): no
+    summary kept, and a job that is not finished. Until it finishes a reader may see
+    none of the set's rows, or some: a native method inserts its compact rows in its
+    job's transaction (``copy_scores``).
+    """
+    state = session.execute(_STATE, {"s": str(set_id)}).first()
+    return state is not None and not state[0] and not is_complete(state[1])
+
+
 def summarize(session: Session, set_id: uuid.UUID) -> dict[str, Any]:
     """Count the set once, keep the counts, and return the summary the set now holds.
 

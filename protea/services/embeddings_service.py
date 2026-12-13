@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
 from protea.core.embedding_identity import IDENTITY_FIELDS
+from protea.core.operations._method_score_predictions import stored_form
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -198,6 +199,7 @@ from protea.services._embeddings_predictions_helpers import (  # noqa: E402,F401
     _format_optional,
     build_predictions_for_protein,
     iter_predictions_tsv,
+    wide_export_refusal,
 )
 
 #: The one field an operator may correct after the fact (``PATCH /embeddings/configs/{config_id}``):
@@ -426,6 +428,10 @@ def get_prediction_set_data(
         "scoring_config_name": _scoring_config_names(session, [config_id]).get(config_id or ""),
         # A candidate set is scored by score_prediction_set, one set per scoring.
         "scored_sets": scored_sets_of(session, ps.id),
+        # The form its rows are stored in: wide (go_prediction, the rows the wide
+        # export writes) or compact (prediction_score, exported in three columns);
+        # None while the set holds no rows.
+        "stored_form": stored_form(session, ps.id),
     }
 
 
@@ -603,4 +609,5 @@ __all__ = [
     "prepare_three_column_export",
     "validate_embedding_config_body",
     "validate_predict_request",
+    "wide_export_refusal",
 ]
