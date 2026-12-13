@@ -88,7 +88,7 @@ class TestTheModules:
         assert not [m for m in sys.modules if m == "sfjepa" or m.startswith("sfjepa.")]
 
     def test_the_fronts_and_their_laboratory_aliases_line_up(self) -> None:
-        assert definitions.DEFAULT_FRONTS == definitions.FRONTS[:4]
+        assert definitions.DEFAULT_FRONTS == definitions.FRONTS
         assert set(definitions.FRONTS) <= set(definitions.LABORATORY_FRONT_NAMES.values())
 
 

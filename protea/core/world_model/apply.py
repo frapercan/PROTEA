@@ -32,19 +32,20 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 import torch
 
 from protea.core.count_map.reading import FLOOR_CUT
 from protea.core.heads.definitions import FULL_MODEL, fold_model
 from protea.core.world_model.codecs import N_ASPECTS, TermFrame
 from protea.core.world_model.definitions import FusionConfig, WorldConfig
-from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig
+from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig, ExampleInputs
 from protea.core.world_model.examples.state_tables import StateTable
 from protea.core.world_model.fusion import FusionModel
 from protea.core.world_model.network import WorldModel
@@ -251,6 +252,38 @@ def scored(
             yield accession, names[i], [out[a][i] for a in range(N_ASPECTS)]
 
 
+def application_builder(inputs: ExampleInputs, config: ExampleConfig, cut: int) -> ExampleBuilder:
+    """The builder of a side's application examples, every row in its order.
+
+    An application example draws nothing (no kind, no mask, no dropout), so the builder is
+    made with no kind shares and no relabel probe: a set of targets need not hold a member
+    of every kind, as a training partition must.
+    """
+    quiet = dataclasses.replace(
+        config, shares=(0.0, 0.0, 0.0), compensate_relabel=False, gain_mix=0.0
+    )
+    every = {"fit": np.arange(inputs.table.m, dtype=np.int64)}
+    return ExampleBuilder(dataclasses.replace(inputs, partitions=every), quiet, cut, "fit")
+
+
+#: The columns of the rows a bundle writes (the parity scores and the apply's rows).
+ROW_COLUMNS: tuple[str, ...] = ("accession", "go_id", "aspect", "score", "model")
+
+
+def rows_table(rows: Iterable[tuple[str, str, str, float, str]]) -> pa.Table:
+    """:func:`floor_rows` as a table of :data:`ROW_COLUMNS`."""
+    found = list(rows)
+    return pa.table(
+        {
+            "accession": pa.array([r[0] for r in found], pa.string()),
+            "go_id": pa.array([r[1] for r in found], pa.string()),
+            "aspect": pa.array([r[2] for r in found], pa.string()),
+            "score": pa.array([r[3] for r in found], pa.float64()),
+            "model": pa.array([r[4] for r in found], pa.string()),
+        }
+    )
+
+
 def floor_rows(
     bundle: WorldModelBundle,
     builder: ExampleBuilder,
@@ -268,15 +301,18 @@ def floor_rows(
 
 __all__ = [
     "BUNDLE_DOCUMENT",
+    "ROW_COLUMNS",
     "SCORING_ROWS",
     "WorldModelBundle",
     "WorldModelRefused",
+    "application_builder",
     "axis_digest",
     "build_model",
     "configuration",
     "excluded",
     "floor_rows",
     "read_bundle",
+    "rows_table",
     "scored",
     "write_bundle",
 ]
