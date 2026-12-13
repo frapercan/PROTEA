@@ -16,6 +16,10 @@ commit is resolved and, with ``--commit``, must be the one given; the version th
 tag names must be the version its concepts declare. The copy and the pin record are
 then written, deterministically: the same tag gives the same bytes.
 
+The web app's front page names the pinned version too: the pull request that moves the
+pin sets ``semanticModelVersion`` in ``apps/web/lib/ladderStatus.json`` to the new
+version, which ``apps/web/tests/frontPageStory.test.ts`` holds equal to ``pin.json``.
+
 Check the copy::
 
     python scripts/sync_semantic_model.py --check            # offline: the files hash as pinned
