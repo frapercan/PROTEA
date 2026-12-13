@@ -92,7 +92,11 @@ def content_digest(document: Mapping[str, Any]) -> str:
 
 #: The weights kinds whose fitted method is named apart from the kind: the stratum
 #: mixture's weights are a table, and the method they make is the mixture.
-METHOD_NAME_OF_KIND: dict[str, str] = {"stratum_mixture_weights": "stratum-mixture"}
+METHOD_NAME_OF_KIND: dict[str, str] = {
+    "stratum_mixture_weights": "stratum-mixture",
+    # The world model's image-run method pins its weights under the native method's role.
+    "world_model": "world-model-weights",
+}
 #: The weights kinds whose fitted method explains each row it writes (ADR-D60, decision 3).
 EXPLAINING_KINDS: frozenset[str] = frozenset({"stratum_mixture_weights"})
 

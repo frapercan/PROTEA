@@ -65,6 +65,28 @@ VECTORS_FILE = "vectors.parquet"
 EMBEDDING_FILE = "embedding.json"
 #: Every file of a head's bundle, in the order a bundle lists them.
 FILES: tuple[str, ...] = (MODELS_FILE, VECTORS_FILE, EMBEDDING_FILE)
+#: What each file holds, as the image's declaration describes it.
+INPUTS: tuple[tuple[str, str], ...] = (
+    (
+        MODELS_FILE,
+        "A supervised head as load_head_weights registered it: the five fold models and "
+        "the full model, fitted nested in the instance's shared folds on the cut's own "
+        "experimental labels, with the vocabulary and the training members' folds the "
+        "cross-fitting rule reads.",
+    ),
+    (
+        VECTORS_FILE,
+        "The stored vector of each sequence the native apply read (every target of the "
+        "window, at the photo it opens on) and of each training member, by md5, in half "
+        "precision at the configuration's width.",
+    ),
+    (
+        EMBEDDING_FILE,
+        "The embedding backend the vectors come from: the configuration's id and the "
+        "recipe that derives it, the bank's manifest sha256, the width and the transform "
+        "(none); the image embeds a sequence the bundle does not hold through it.",
+    ),
+)
 #: The tokens one batch of a visitor's sequences may hold when the backend embeds them.
 LIVE_TOKEN_BUDGET = 8192
 #: Where the backend embeds a visitor's sequences: the image-run method's device.
@@ -221,6 +243,7 @@ __all__ = [
     "CODES",
     "EMBEDDING_FILE",
     "FILES",
+    "INPUTS",
     "LIVE_DEVICE",
     "LIVE_TOKEN_BUDGET",
     "MODELS_FILE",

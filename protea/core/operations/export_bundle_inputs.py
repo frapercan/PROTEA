@@ -173,6 +173,7 @@ from protea.core.operations._bundle_inputs_common import (
 from protea.core.operations._own_annotation_ranker_inputs import ranker_inputs
 from protea.core.operations._regime_calibration_inputs import calibration_inputs
 from protea.core.operations._supervised_head_inputs import supervised_head_inputs
+from protea.core.operations._world_model_inputs import WORLD_MODEL_FILES, world_model_inputs
 from protea.core.operations.predict_go_terms._aspect_rows import read_admitted_rows
 from protea.core.operations.run_method import scratch_root
 from protea.core.utils import contract_payload
@@ -691,6 +692,8 @@ class ExportBundleInputsOperation:
                 inputs = count_map_inputs(session, store, pset, declared, work)
             elif tuple(paths) == supervised_head.FILES:
                 inputs = supervised_head_inputs(session, store, pset, window, work)
+            elif tuple(paths) == WORLD_MODEL_FILES:
+                inputs = world_model_inputs(session, store, pset, window, work)
             else:
                 raise BundleRefused(f"{declared.code} reads {paths}, which no export writes")
         result = {

@@ -31,7 +31,9 @@ from protea.core import earlier_names, queues
 from protea.core.contracts.operation import Operation
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import OperationSpec
+from protea.core.operations import apply_world_model as world_model_apply
 from protea.core.operations import export_world_model_training_set as world_model_export
+from protea.core.operations import load_world_model_weights as world_model_load
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionOperation,
 )
@@ -491,8 +493,11 @@ _CALIBRATION = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-rer
 _EXPORT = replace(_METHOD_JOB, queue=queues.TRAINING, family="embedding-reranker")
 _REGIME_CALIBRATION = replace(_CALIBRATION, implements=("regime_calibration", "reading_of_an_arm"))
 _TREES_OVER_SOURCES = replace(_CALIBRATION, implements=("reranker_over_sources",))  # rung 11a
-#: The world model's training set, an export of its own family (rung 12c).
+#: The world model's training set, an export of its own family (rung 12c), its load and apply.
 _WORLD_MODEL_EXPORT = replace(_EXPORT, family="world-model", implements=("annotation_world_model",))
+_WORLD_MODEL_LOAD = replace(_WORLD_MODEL_EXPORT, queue=queues.JOBS)
+#: Rung 10's two heads: the load on the jobs' queue, the export and the apply on training's.
+_HEADS = replace(_METHOD_JOB, family="embedding-reranker", implements=("supervised_head",))
 #: A stage of the export minijobs (``PROTEA_EXPORT_MINIJOBS=1``), kept for review.
 _EXPORT_STAGE = replace(
     _EXPORT, kind="message_stage", queue=queues.TRAINING_KNN_BATCH, status="review"
@@ -625,21 +630,13 @@ _METHOD: tuple[_Row, ...] = (
     # the cluster (deploy/cluster/supervised_head.sh), the weights registered once the
     # platform reproduces the cluster's scores, and the cross-fitted apply on the processor.
     (ExportHeadTrainingSetOperation, replace(_EXPORT, implements=("supervised_head",))),
-    (
-        LoadHeadWeightsOperation,
-        replace(_METHOD_JOB, family="embedding-reranker", implements=("supervised_head",)),
-    ),
-    (
-        ApplySupervisedHeadOperation,
-        replace(
-            _METHOD_JOB,
-            queue=queues.TRAINING,
-            family="embedding-reranker",
-            implements=("supervised_head",),
-        ),
-    ),
-    # Rung 12c, the world model's training set, for its cluster stage (ADR-D69).
+    (LoadHeadWeightsOperation, _HEADS),
+    (ApplySupervisedHeadOperation, replace(_HEADS, queue=queues.TRAINING)),
+    # Rung 12c, the world model: its training set for its cluster stage (ADR-D69), the
+    # bundle the cluster fitted registered, and the cross-fitted apply on the processor.
     (world_model_export.ExportWorldModelTrainingSetOperation, _WORLD_MODEL_EXPORT),
+    (world_model_load.LoadWorldModelWeightsOperation, _WORLD_MODEL_LOAD),
+    (world_model_apply.ApplyWorldModelOperation, _WORLD_MODEL_EXPORT),
     (RegisterIngestedMethodOperation, replace(_METHOD_JOB, implements=("arm",))),
     # A method's bundle for the runtime image, packaged from registered inputs and stored
     # in its compartment (ADR-D70); one at a time, like the other long reads of the queue.
