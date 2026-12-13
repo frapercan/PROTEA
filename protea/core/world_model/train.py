@@ -40,7 +40,7 @@ import json
 import math
 import shutil
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -115,6 +115,16 @@ class FitConfig:
     max_steps: int | None = None
 
 
+class ValidationBatches(Protocol):
+    """A fixed validation set as a fit reads it: its length and its batches, in order (a list,
+    or :class:`~protea.core.world_model.examples.batches.ValidationSet`, which rebuilds each
+    batch from its seed when read)."""
+
+    def __len__(self) -> int: ...
+
+    def __iter__(self) -> Iterator[TokenBatch]: ...
+
+
 @dataclass
 class FitPlan:
     """What a fit reads: the stages, the batches, the fixed validation set and the cut.
@@ -128,7 +138,7 @@ class FitPlan:
 
     stages: Sequence[Stage]
     source: BatchSource
-    validation: Sequence[TokenBatch] | None
+    validation: ValidationBatches | None
     cut: int
     identity: Mapping[str, Any] = field(default_factory=dict)
     kind_weights: Mapping[str, float] | None = None
@@ -200,7 +210,7 @@ def _collapse(z: list[torch.Tensor], slots: list[torch.Tensor]) -> dict[str, flo
 @torch.no_grad()
 def validate(
     model: WorldModel,
-    validation: Sequence[TokenBatch] | None,
+    validation: ValidationBatches | None,
     use: Sequence[str],
     seed: int = 0,
     term_draws: int = 4,

@@ -17,15 +17,24 @@ apply read them back through the pure readers here:
   its NOT terms; ``dated_rows.parquet``: the direct experimental rows with their code and
   annotation date; :func:`states` makes the state arrays, the leaves on the condensation with
   the strongest evidence class of the rows under them;
-- the neighbour lists, per member or target and aspect, the donors ranked by a search with
-  their cosine distance and twin flag: :func:`neighbour_lists` reads such a table; this
-  revision's export does not write one yet (their source is still to be declared).
+- ``earlier_states.parquet``: each member's closed state in the rebuilt past (the rows dated
+  at or before the cut's date minus the calibration's span, and the undated ones), whose
+  difference from the state at the cut is the pseudo-gains the masks are calibrated on;
+- ``donors.parquet``: the donors of the neighbours front (the members of the cut's level-1
+  breadth set), their states in the state files beside the members' and the targets';
+- ``neighbours.parquet``: per member or target and aspect, the donors the platform's search
+  ranks nearest, with their cosine distance and twin flag
+  (:mod:`protea.core.world_model.neighbours`); :func:`neighbour_lists` reads it.
+
+The manifest declares the parity targets (:func:`parity_targets`): the targets whose scores
+the cluster stage writes beside the models, which the apply must reproduce.
 
 numpy, scipy and pyarrow only.
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -52,19 +61,32 @@ DENIALS = "denials.parquet"
 DATED_ROWS = "dated_rows.parquet"
 TERMS = "terms.parquet"
 TARGETS = "targets.parquet"
+EARLIER_STATES = "earlier_states.parquet"
+DONORS = "donors.parquet"
+NEIGHBOURS = "neighbours.parquet"
 CALIBRATION = "calibration.json"
 MANIFEST = "manifest.json"
-#: The files of a training set, the manifest last. The neighbour lists (the neighbours
-#: front) are not written by this revision: their source is still to be declared.
+#: The files of a training set, the manifest last.
 FILES: tuple[str, ...] = (
     MEMBERS,
     TARGETS,
+    DONORS,
     STATES,
     DENIALS,
     DATED_ROWS,
+    EARLIER_STATES,
     TERMS,
+    NEIGHBOURS,
     CALIBRATION,
     MANIFEST,
+)
+#: The parity targets: at most this many of the export's targets, chosen by
+#: :data:`PARITY_RULE` with :data:`PARITY_SALT`.
+PARITY_TARGETS = 100
+PARITY_SALT = "annotation-world-model-parity"
+PARITY_RULE = (
+    "the targets of least sha256(salt + accession) in hexadecimal order, at most count of "
+    "them, listed in accession order"
 )
 #: The aspects in the order of every per-aspect array, and their roots.
 ASPECT_CODES: tuple[str, ...] = ("P", "F", "C")
@@ -79,6 +101,14 @@ EVIDENCE_CLASS_OF_CODE: dict[str, int] = {
 
 class TrainingSetRefused(ValueError):
     """A training-set file the readers will not take."""
+
+
+def parity_targets(
+    targets: Sequence[str], count: int = PARITY_TARGETS, salt: str = PARITY_SALT
+) -> list[str]:
+    """:data:`PARITY_RULE`: the declared parity targets among ``targets``."""
+    ranked = sorted(set(targets), key=lambda a: hashlib.sha256(f"{salt}{a}".encode()).hexdigest())
+    return sorted(ranked[: max(0, int(count))])
 
 
 def _ancestors(parents: list[list[int]]) -> list[list[int]]:
@@ -176,6 +206,15 @@ def _csr(rows: np.ndarray, terms: np.ndarray, m: int) -> tuple[np.ndarray, np.nd
     return np.concatenate([[0], np.cumsum(np.bincount(r, minlength=m))]).astype(np.int64), t.astype(
         np.int64
     )
+
+
+def pairs_of(
+    table: pa.Table, accessions: Sequence[str], go_ids: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """(row, term) of a table's (accession, GO id) rows over ``accessions`` and ``go_ids``,
+    rows of other proteins or terms left out (the rebuilt past's closed pairs, read back)."""
+    rows = {a: i for i, a in enumerate(accessions)}
+    return _pairs(table, rows, {g: i for i, g in enumerate(go_ids)})
 
 
 def states(inputs: StateInputs) -> tuple[tuple[str, ...], StateArrays]:
@@ -285,11 +324,16 @@ __all__ = [
     "ASPECT_CODES",
     "EVIDENCE_CLASS_OF_CODE",
     "FILES",
+    "PARITY_RULE",
+    "PARITY_SALT",
+    "PARITY_TARGETS",
     "PREFIX",
     "ROOT_TERMS",
     "StateInputs",
     "TrainingSetRefused",
     "neighbour_lists",
     "ontology",
+    "pairs_of",
+    "parity_targets",
     "states",
 ]
