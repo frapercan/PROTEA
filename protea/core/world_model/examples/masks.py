@@ -27,6 +27,7 @@ Denied terms are never hidden by a partial-knowledge mask. torch only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -38,6 +39,9 @@ from protea.core.world_model.examples.state_tables import (
     lexsort,
     rank_in_segment,
 )
+
+if TYPE_CHECKING:  # pragma: no cover - typing only; batches imports this module
+    from protea.core.world_model.examples.batches import ExampleConfig
 from protea.core.world_model.fusion import (
     FUNCTION_ASPECT,
     LIMITED_KNOWLEDGE,
@@ -66,7 +70,7 @@ class MaskSettings:
     gap_on: torch.Tensor | None = None
 
     @classmethod
-    def of(cls, config: object, device: torch.device) -> MaskSettings:
+    def of(cls, config: ExampleConfig, device: torch.device) -> MaskSettings:
         """From an :class:`~protea.core.world_model.examples.batches.ExampleConfig`."""
         hide_cdf = gap_cdf = gap_on = None
         if config.hide_table is not None:
@@ -210,6 +214,8 @@ class Masker:
     def anchor_gaps(self, aspect: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
         """The target gap of each hidden leaf of a deepening mask, -1 for uniform anchors."""
         s = self.settings
+        if s.gap_cdf is None or s.gap_on is None:
+            raise ValueError("anchor gaps are drawn only from the configured anchor_gaps")
         u = torch.rand(
             aspect.numel(), 1, generator=generator, device=self.device, dtype=torch.float64
         )

@@ -128,7 +128,8 @@ class PseudoGains:
 
     def counts(self) -> tuple[int, int, int]:
         """The gainers per type, a protein counted once in each type it shows."""
-        return tuple(int((self.category == k).any(1).sum()) for k in range(3))
+        no, limited, partial = (int((self.category == k).any(1).sum()) for k in range(3))
+        return no, limited, partial
 
     def partial_sizes(self, aspect: int, term_aspect: np.ndarray) -> np.ndarray:
         """The gained terms per partial-knowledge gainer of one aspect."""
@@ -183,8 +184,13 @@ def _gained_leaves(
 ) -> tuple[GraphTensors, torch.Tensor, torch.Tensor]:
     tensors = GraphTensors.of(graph, "cpu")
     device = torch.device("cpu")
-    known = dense_pairs(*(torch.as_tensor(a) for a in gains.known), (m, graph.n), device)
-    gain = dense_pairs(*(torch.as_tensor(a) for a in gains.gain), (m, graph.n), device)
+    (known_rows, known_terms), (gain_rows, gain_terms) = gains.known, gains.gain
+    known = dense_pairs(
+        torch.as_tensor(known_rows), torch.as_tensor(known_terms), (m, graph.n), device
+    )
+    gain = dense_pairs(
+        torch.as_tensor(gain_rows), torch.as_tensor(gain_terms), (m, graph.n), device
+    )
     return tensors, known, gain
 
 

@@ -25,7 +25,7 @@ state as context, hides nothing and keeps every neighbour, twins whole and flagg
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -153,7 +153,7 @@ class _Parts:
 class ValidationSet:
     """A fixed list of batches, each rebuilt from its seed when read."""
 
-    def __init__(self, make: object, sizes: list[int]) -> None:
+    def __init__(self, make: Callable[[int], TokenBatch], sizes: list[int]) -> None:
         self.make, self.sizes = make, sizes
 
     def __len__(self) -> int:
@@ -400,21 +400,22 @@ class ExampleBuilder:
         inputs, policy = self.inputs, self.config.twin_tokens_in_training
         if "neighbours" not in self.config.fronts:
             return _empty_neighbours(b, inputs.vectors)
+        lists, donors = inputs.neighbours, inputs.donors
+        if lists is None or donors is None:
+            raise ValueError("the neighbours front reads the inputs' neighbour lists and donors")
         holes = masked is not None
-        slots = neighbour_slots(
-            inputs.neighbours, parts.rows, depth, holes and policy == "excluded"
-        )
+        slots = neighbour_slots(lists, parts.rows, depth, holes and policy == "excluded")
         if generator is not None and self.config.token_dropout > 0:
             filled = slots.donor >= 0
             draw = torch.rand(b, 3 * depth, generator=generator, device=self.device)
             slots.donor = slots.donor.masked_fill(filled & (draw < self.config.token_dropout), -1)
-        hidden = masked.targets if holes and policy == "hidden_terms_removed" else None
-        summaries, valid = neighbour_summaries(inputs.donors, slots, depth, hidden)
+        hidden = masked.targets if masked is not None and policy == "hidden_terms_removed" else None
+        summaries, valid = neighbour_summaries(donors, slots, depth, hidden)
         present = slots.donor >= 0
         e_i, s_i = present.nonzero(as_tuple=True)
-        vectors = torch.zeros(b, 3 * depth, inputs.donors.vectors.shape[1], device=self.device)
-        vectors = vectors.to(inputs.donors.vectors.dtype)
-        vectors[e_i, s_i] = inputs.donors.vectors[slots.donor[e_i, s_i]]
+        vectors = torch.zeros(b, 3 * depth, donors.vectors.shape[1], device=self.device)
+        vectors = vectors.to(donors.vectors.dtype)
+        vectors[e_i, s_i] = donors.vectors[slots.donor[e_i, s_i]]
         similarity = torch.zeros(b, 3 * depth, dtype=torch.float32, device=self.device)
         gap = (1.0 - slots.cosine[e_i, s_i] + SIMILARITY_FLOOR).clamp_min(SIMILARITY_FLOOR)
         similarity[e_i, s_i] = -torch.log(gap)
@@ -544,7 +545,6 @@ def _empty_neighbours(b: int, vectors: torch.Tensor) -> dict[str, torch.Tensor]:
         "neighbour_ranks": torch.zeros(b, 0, dtype=torch.int64, device=device),
         "neighbour_near_identical": torch.zeros(b, 0, dtype=torch.bool, device=device),
         "neighbour_present": torch.zeros(b, 0, dtype=torch.bool, device=device),
-        "neighbour_proteins": None,
     }
 
 

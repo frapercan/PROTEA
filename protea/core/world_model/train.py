@@ -141,7 +141,8 @@ def parameter_groups(model: nn.Module, weight_decay: float) -> list[dict]:
     for module in model.modules():
         if isinstance(module, (nn.Embedding, nn.LayerNorm)):
             no_decay.update(id(p) for p in module.parameters(recurse=False))
-    decay, rest = [], []
+    decay: list[nn.Parameter] = []
+    rest: list[nn.Parameter] = []
     for p in model.parameters():
         if not p.requires_grad:
             continue
@@ -210,7 +211,9 @@ def validate(
     device = next(model.parameters()).device
     averages, zs, slots, kept = _Averages(), [], [], 0
     with_batches = validation is not None and any(k != "term_codec" for k in use)
-    batches = list(validation) if with_batches else [None] * term_draws
+    batches: list[TokenBatch | None] = (
+        list(validation) if validation is not None and with_batches else [None] * term_draws
+    )
     for i, batch in enumerate(batches):
         generator = make_generator(device, seed_for(seed + LOSS_SEED, 0, i))
         output = model(batch) if batch is not None and needs_trunk(use) else None
@@ -223,7 +226,7 @@ def validate(
             if k in COUNT_STATISTICS or k.startswith("decoding_count_"):
                 continue
             averages.add(k, float(v), w)
-        if output is not None and kept < RANK_ROWS:
+        if output is not None and batch is not None and kept < RANK_ROWS:
             take = min(batch.size, RANK_ROWS - kept)
             zs.append(output.fusion.z[:take].float())
             slots.append(output.slots[:take].float())
@@ -272,7 +275,7 @@ def configured_kind_weights(source: BatchSource) -> dict[str, float] | None:
 
 
 def _random_state() -> dict:
-    out = {"torch": torch.get_rng_state()}
+    out: dict[str, torch.Tensor | list[torch.Tensor]] = {"torch": torch.get_rng_state()}
     if torch.cuda.is_available():
         out["cuda"] = torch.cuda.get_rng_state_all()
     return out
@@ -382,7 +385,7 @@ def _start(
         "selection_rule": SELECTION_RULE,
     }
     meta_sha = canonical_sha256(meta)
-    state = {
+    state: dict[str, Any] = {
         "stage": 0,
         "stage_step": 0,
         "best": {},

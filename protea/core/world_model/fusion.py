@@ -43,6 +43,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, fields
 from enum import IntEnum
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -136,7 +137,7 @@ class TokenBatch:
         return int(self.sequence_vectors.shape[0])
 
     def to(self, device: torch.device | str) -> TokenBatch:
-        def move(value: object) -> object:
+        def move(value: Any) -> Any:
             if isinstance(value, torch.Tensor):
                 return value.to(device, non_blocking=True)
             if isinstance(value, list):
@@ -403,7 +404,7 @@ class TokenEncoder(nn.Module):
         self, inputs: FrontInputs, r: torch.Tensor, s: torch.Tensor
     ) -> torch.Tensor:
         batch, dtype = inputs.batch, self.channel_type.weight.dtype
-        pooled, valid = zip(
+        pooled_per_aspect, valid_per_aspect = zip(
             *(
                 information_pool(
                     inputs.codes,
@@ -416,7 +417,8 @@ class TokenEncoder(nn.Module):
             ),
             strict=True,
         )
-        pooled, valid = torch.stack(pooled, 1)[r, s], torch.stack(valid, 1)[r, s]
+        pooled = torch.stack(pooled_per_aspect, 1)[r, s]
+        valid = torch.stack(valid_per_aspect, 1)[r, s]
         binding_only = (s == FUNCTION_ASPECT) & batch.binding_only_function.bool()[r]
         empty = torch.where(
             binding_only[:, None], self.binding_only_function, self.empty_summary(s)
@@ -485,13 +487,16 @@ class TokenEncoder(nn.Module):
         position = slots.long().cumsum(1) - 1
         n_max = int(n.max()) if size else 0
         t = max(bucket_length(n_max, self.cfg.buckets), n_max)
-        rows, cols, channels, offset = [], [], [], 0
+        row_parts: list[torch.Tensor] = []
+        col_parts: list[torch.Tensor] = []
+        channels: list[torch.Tensor] = []
+        offset = 0
         for m, r, s, _, channel in pieces:
-            rows.append(r)
-            cols.append(position[r, offset + s])
+            row_parts.append(r)
+            col_parts.append(position[r, offset + s])
             channels.append(torch.full_like(r, int(channel)))
             offset += m.shape[1]
-        rows, cols = torch.cat(rows), torch.cat(cols)
+        rows, cols = torch.cat(row_parts), torch.cat(col_parts)
         flat = torch.cat([tokens.to(dtype) for *_, tokens, _ in pieces])
         tokens = torch.zeros(size, t, d, dtype=dtype, device=device).index_put((rows, cols), flat)
         channel = torch.full((size, t), -1, dtype=torch.long, device=device)
@@ -503,6 +508,10 @@ class TokenEncoder(nn.Module):
 
 class FusionModel(nn.Module):
     """The trunk: the dense sequence head, the token encoder, the blocks and the latent head."""
+
+    #: Buffers the constructor registers, typed for the static checker.
+    term_codes: torch.Tensor
+    term_information: torch.Tensor
 
     def __init__(self, cfg: FusionConfig, codes: torch.Tensor, information: torch.Tensor) -> None:
         """``codes`` (n_terms, d_e) float32, zero where a term has none; ``information`` (n_terms,)."""
@@ -573,6 +582,8 @@ class FusionModel(nn.Module):
             order.append(idx)
             outputs.append(h)
             if need_weights:
+                if w is None:
+                    raise RuntimeError("the last block returned no attention weights")
                 weights.append(F.pad(w, (0, t - e)))
         inverse = torch.argsort(torch.cat(order))
         return torch.cat(outputs)[inverse], (torch.cat(weights)[inverse] if need_weights else None)

@@ -369,7 +369,9 @@ class WorldModel(nn.Module):
         """The stratum of each (example, aspect) group: aspect, kind, homology, sequence length."""
         b, a = batch.size, N_ASPECTS
         device = batch.sequence_vectors.device
-        out = {"aspect": (torch.arange(b * a, device=device) % a, ("P", "F", "C"))}
+        out: dict[str, tuple[torch.Tensor, tuple[str, ...]]] = {
+            "aspect": (torch.arange(b * a, device=device) % a, ("P", "F", "C"))
+        }
         if batch.kind is not None:
             out["kind"] = (batch.kind.repeat_interleave(a), tuple(n for n, _ in KIND_NAMES))
         width = batch.neighbour_present.shape[1]
@@ -426,6 +428,8 @@ class WorldModel(nn.Module):
         sets = self._sets(batch, u, "decoding" in use or "reconstruction" in use)
         if "centroid" in use and output is not None:
             y, valid = self.fusion.targets(batch)
+            if output.fusion.y_hat is None:
+                raise ValueError("the centroid loss reads the trunk's latent prediction")
             parts["centroid"] = centroid_loss(output.fusion.y_hat, y, valid)
         if output is not None:
             self._prediction_losses((batch, output, sets), draws, parts, stats)
@@ -537,7 +541,10 @@ class WorldModel(nn.Module):
                 parts["reconstruction"] = loss
 
     def total(self, parts: dict[str, torch.Tensor]) -> torch.Tensor:
-        return sum(self.cfg.weight(k) * v for k, v in parts.items())
+        total = sum(self.cfg.weight(k) * v for k, v in parts.items())
+        if not isinstance(total, torch.Tensor):
+            raise ValueError("a loss needs at least one part")
+        return total
 
     @torch.no_grad()
     def query_vectors(self) -> torch.Tensor:

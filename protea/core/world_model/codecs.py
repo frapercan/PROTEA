@@ -135,7 +135,11 @@ class TermCodec(nn.Module):
 
     #: Buffers that :meth:`set_frame` registers, typed for the static checker.
     codes: torch.Tensor
+    information: torch.Tensor
+    inputs: torch.Tensor
+    covered: torch.Tensor
     aspect: torch.Tensor
+    edge_child: torch.Tensor
     parent_indptr: torch.Tensor
     edge_parent: torch.Tensor
     child_indptr: torch.Tensor
@@ -332,7 +336,8 @@ class SetCodec(nn.Module):
         width = torch.pow(2, torch.ceil(torch.log2(count.double()))).long()
         width = torch.where(width < count, width * 2, width)
         sorted_q = q[order]
-        idx, values = [], []
+        positions: list[torch.Tensor] = []
+        values: list[torch.Tensor] = []
         for w in torch.unique(width).tolist():
             members = (width == w).nonzero(as_tuple=True)[0]
             local = torch.full((len(groups),), -1, dtype=torch.long, device=device)
@@ -345,9 +350,9 @@ class SetCodec(nn.Module):
             sim = torch.bmm(padded, slots[groups[members]].to(padded.dtype).transpose(1, 2))
             sim = sim.float() / d**0.5
             lse = tau * torch.logsumexp(sim / tau, dim=-1) + self.bias
-            idx.append(order[sel])
+            positions.append(order[sel])
             values.append(lse[lg, lp])
-        idx, flat = torch.cat(idx), torch.cat(values)
+        idx, flat = torch.cat(positions), torch.cat(values)
         return flat[torch.argsort(idx)]
 
     @torch.no_grad()
