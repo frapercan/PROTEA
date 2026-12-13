@@ -187,3 +187,81 @@ class TestTheScript:
 
     def test_the_offline_check_is_the_reader_s(self, sync: ModuleType) -> None:
         assert sync.check(semantic_model.HERE, remote=False) == []
+
+
+# The front page names the pinned version ------------------------------------------------------
+
+
+def _ladder_status(folder: Path, version: str | None) -> Path:
+    """A ladder status laid out as the web app's, naming ``version`` (no field for None)."""
+    field = "" if version is None else f'  "semanticModelVersion": "{version}",\n'
+    path = folder / "ladderStatus.json"
+    path.write_text(
+        "{\n"
+        '  "_about": "semanticModelVersion is the version of the pin.",\n'
+        '  "asOf": "2026-12-13",\n'
+        f"{field}"
+        '  "rungs": [\n'
+        '    {"concept": "term_frequency", "position": "0", "builtBy": [1320]}\n'
+        "  ]\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _copy_of_the_pinned_model(folder: Path) -> Path:
+    folder.mkdir()
+    for name in ("concepts.json", "pin.json"):
+        (folder / name).write_bytes((PACKAGE / name).read_bytes())
+    return folder
+
+
+class TestTheFrontPageNamesThePin:
+    def test_the_web_app_names_the_pinned_version(self, sync: ModuleType) -> None:
+        # The repository's own files, as the lint gate's --check reads them.
+        assert sync.LADDER_STATUS.is_file()
+        assert sync.check(semantic_model.HERE, remote=False, ladder_status=sync.LADDER_STATUS) == []
+        assert sync.main(["--check"]) == 0
+
+    def test_a_version_the_pin_does_not_name_is_a_problem(
+        self, sync: ModuleType, tmp_path: Path
+    ) -> None:
+        folder = _copy_of_the_pinned_model(tmp_path / "copy")
+        pinned = read_pin(folder / "pin.json").version
+        stale = _ladder_status(tmp_path, "0.0.0")
+        problems = sync.check(folder, remote=False, ladder_status=stale)
+        assert len(problems) == 1
+        assert "'0.0.0'" in problems[0] and f"not the pinned {pinned}" in problems[0]
+        assert sync.main(["--check", "--folder", str(folder), "--ladder-status", str(stale)]) == 1
+        current = _ladder_status(tmp_path, pinned)
+        assert sync.check(folder, remote=False, ladder_status=current) == []
+        assert sync.main(["--check", "--folder", str(folder), "--ladder-status", str(current)]) == 0
+
+    def test_a_refresh_moves_the_version_and_no_other_byte(
+        self, sync: ModuleType, repository: tuple[Path, str], tmp_path: Path
+    ) -> None:
+        repo, commit = repository
+        folder = tmp_path / "copy"
+        folder.mkdir()
+        ladder = _ladder_status(tmp_path, "0.2.32")
+        before = ladder.read_text(encoding="utf-8")
+        said = sync.refresh("v9.9.9", commit, str(repo), folder, ladder_status=ladder)
+        assert said.endswith("names 9.9.9")
+        assert ladder.read_text(encoding="utf-8") == before.replace(
+            '"semanticModelVersion": "0.2.32"', '"semanticModelVersion": "9.9.9"'
+        )
+        assert sync.check(folder, remote=False, ladder_status=ladder) == []
+
+    def test_a_ladder_status_without_the_field_stops_the_refresh_first(
+        self, sync: ModuleType, repository: tuple[Path, str], tmp_path: Path
+    ) -> None:
+        repo, commit = repository
+        folder = tmp_path / "copy"
+        folder.mkdir()
+        ladder = _ladder_status(tmp_path, None)
+        before = ladder.read_bytes()
+        with pytest.raises(SystemExit, match="does not hold one semanticModelVersion field"):
+            sync.refresh("v9.9.9", commit, str(repo), folder, ladder_status=ladder)
+        assert list(folder.iterdir()) == []
+        assert ladder.read_bytes() == before
