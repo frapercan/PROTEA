@@ -71,6 +71,7 @@ from protea.core.operations._depth_unit_guard import (
     assert_one_depth_unit,
 )
 from protea.core.operations._donor_recount import NeighbourhoodRequest, neighbourhood_request
+from protea.core.operations._kernel_bandwidth import kernel_bandwidth_of
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -332,7 +333,9 @@ class ScorePredictionSetOperation:
             max_k_position=p.max_k_position,
         )
         try:
-            return neighbourhood_request(config.weights or {}, source.meta, cut_of(p))
+            return neighbourhood_request(
+                config.weights or {}, source.meta, cut_of(p), kernel_bandwidth_of(config.params)
+            )
         except ValueError as exc:
             raise ValueError(
                 f"scoring config {config.id} ({config.name!r}) over prediction set "

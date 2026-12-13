@@ -35,7 +35,9 @@ each donor by how close it is, both fractions in [0, 1]:
   DiamondScore with similarities for bit scores);
 - ``neighbor_kernel_fraction``: for a term, the sum of ``h / (h + d)`` over the
   neighbours within the depth that carry it, divided by the depth (goPredSim's
-  reliability index over k neighbours, with its bandwidth ``h = 0.5``).
+  reliability index over k neighbours, with its bandwidth ``h = 0.5`` unless the
+  scoring configuration names one fitted on the fitting windows,
+  :mod:`protea.core.operations._kernel_bandwidth`).
 
 The kernel fraction needs the row alone. The similarity vote's denominator is
 the neighbourhood, which no candidate row stores: a ledger names only the
@@ -75,6 +77,7 @@ __all__ = (
     "RecordedNeighbourhood",
     "RecordedNeighbourhoodMismatch",
     "RecountedAggregates",
+    "distances_within",
     "kernel_fraction",
     "neighbourhood_request",
     "recount_at_depth",
@@ -100,7 +103,9 @@ NEIGHBOURHOODS_RECORDED = "neighbourhoods_recorded"
 _SAME_DISTANCE = 1e-6
 
 #: goPredSim's bandwidth (Littmann et al. 2021): a donor at distance d weighs
-#: h / (h + d). The published 0.5 is the only value the scoring uses.
+#: h / (h + d). The published 0.5 is the default; a scoring configuration may name
+#: a bandwidth fitted on the fitting windows' labels instead
+#: (:func:`protea.core.operations._kernel_bandwidth.kernel_bandwidth_of`).
 KERNEL_BANDWIDTH = 0.5
 
 
@@ -308,15 +313,21 @@ class NeighbourhoodRequest:
     when the set records every neighbour its search returned
     (:data:`NEIGHBOURHOODS_RECORDED`), so the similarity vote reads that record
     instead of rebuilding the neighbourhood from the candidates.
+    ``kernel_bandwidth`` is the h the kernel fraction weighs a donor with,
+    goPredSim's unless the configuration names a fitted one.
     """
 
     signals: frozenset[str]
     by_aspect: bool | None
     recorded: bool = False
+    kernel_bandwidth: float = KERNEL_BANDWIDTH
 
 
 def neighbourhood_request(
-    weights: Mapping[str, Any], meta: Mapping[str, Any] | None, cut: DepthCut | None
+    weights: Mapping[str, Any],
+    meta: Mapping[str, Any] | None,
+    cut: DepthCut | None,
+    kernel_bandwidth: float = KERNEL_BANDWIDTH,
 ) -> NeighbourhoodRequest | None:
     """The neighbourhood signals a configuration weights, or None when it weights neither.
 
@@ -325,6 +336,8 @@ def neighbourhood_request(
         meta: The candidate set's record, which says how its neighbours were
             ranked and whether every one of them was recorded.
         cut: The depth the scoring reads, or None when it names none.
+        kernel_bandwidth: The kernel fraction's h, goPredSim's unless the
+            configuration names a fitted one.
 
     Raises:
         ValueError: When a signal is weighted with no depth named, since both
@@ -353,6 +366,7 @@ def neighbourhood_request(
         signals=wanted,
         by_aspect=mode if isinstance(mode, bool) else None,
         recorded=(meta or {}).get(NEIGHBOURHOODS_RECORDED) is True,
+        kernel_bandwidth=kernel_bandwidth,
     )
 
 
@@ -386,12 +400,23 @@ def kernel_fraction(
     divides its count. None when the row carries no ledger in that unit or the
     depth is not positive.
     """
+    distances = distances_within(row, cut)
+    if distances is None:
+        return None
+    return math.fsum(bandwidth / (bandwidth + d) for d in distances) / _depth(cut)
+
+
+def distances_within(row: Mapping[str, Any], cut: DepthCut) -> list[float] | None:
+    """The distance of each of a row's donors within the depth, one per position.
+
+    What the kernel fraction weighs, in position order. None when the row carries
+    no ledger in the cut's unit or the depth is not positive.
+    """
     positions = _positions(row, cut)
     depth = _depth(cut)
     if positions is None or depth <= 0:
         return None
-    within = [bandwidth / (bandwidth + d) for p, d in positions.items() if p <= depth]
-    return math.fsum(within) / depth
+    return [d for p, d in sorted(positions.items()) if p <= depth]
 
 
 def similarity_votes(

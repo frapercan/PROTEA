@@ -141,7 +141,14 @@ _CHANNELS = f"({'|'.join(CHANNELS)})"
 _SOURCE_KINDS = f"({'|'.join(SOURCE_KINDS)})"
 #: A label read from an embedding configuration's model name: lowercase, other characters as underscores.
 _MODEL_LABEL = "[a-z0-9]+(_[a-z0-9]+)*"
-_PRESETS = "(embedding_only|vote_fraction|similarity_vote|kernel_fraction)"
+#: Rung 4's scorings. ``kernel_fraction`` weighs a donor at distance d by h / (h + d) with
+#: goPredSim's h = 0.5; ``kernel_fraction_fitted_bandwidth`` is the same signal under a
+#: configuration that names a bandwidth fitted on the fitting windows' labels, with those
+#: windows (``params.kernel_fraction``, :mod:`protea.core.operations._kernel_bandwidth`).
+_PRESETS = (
+    "(embedding_only|vote_fraction|similarity_vote|kernel_fraction"
+    "|kernel_fraction_fitted_bandwidth)"
+)
 _TRANSFORMS = (
     "raw",
     "center",
@@ -209,13 +216,16 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     },
     "homology_vote": {
         "recipe_variant": _NONE,
+        # The homology variant's candidates: the top hit's rule (``run_homology_transfer``
+        # with rule ``top_hit_identity``, local identity) and the votes' combinations.
         "comparison_arm": LabelRule(
+            ("top_hit_identity",),
             patterns=(
                 r"(bitscore_vote|bitscore_identity_vote)_(any_aspect|same_aspect)"
                 r"(_hit_cap_100)?(_by_sequence)?",
                 f"level_{_LEVELS}",
                 f"channel_{_CHANNELS}",
-            )
+            ),
         ),
         "against_reference": _NONE,
         "axis": LabelRule(
@@ -226,8 +236,15 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "axis_check": LabelRule(("cross_family",)),
     },
     "nearest_neighbour": {
+        # ``experimental_truth_depth_3`` is the experimental donors' literal read at three
+        # neighbours, its own run, so its key is not the five-neighbour reading's.
         "literal_variant": LabelRule(
-            ("fantasia", "reviewed_experimental_truth", "experimental_truth")
+            (
+                "fantasia",
+                "reviewed_experimental_truth",
+                "experimental_truth",
+                "experimental_truth_depth_3",
+            )
         ),
         "recipe_variant": _NONE,
         "mirror_arm": _NONE,
@@ -239,8 +256,10 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "axis": LabelRule(("mirror_arm", "level_experimental_truth_channel")),
         "choice_confirmation": LabelRule(("donor_pool_breadth", "recipe_channels")),
     },
+    # Depth 60 is the depth criterion's contingency: when depth 30 does not suffice, the
+    # neighbourhoods are written at depth 60 and the sweep is read again.
     "neighbourhood_vote": {
-        "comparison_arm": LabelRule(patterns=(f"depth_(1|2|3|5|10|20|30)_{_PRESETS}",)),
+        "comparison_arm": LabelRule(patterns=(f"depth_(1|2|3|5|10|20|30|60)_{_PRESETS}",)),
         "against_reference": _NONE,
         "choice_confirmation": LabelRule(("depth_and_preset",)),
     },

@@ -111,8 +111,11 @@ IA_PRIOR_SOURCE_FREQUENCY = "frequency"
 IA_PRIOR_SOURCE_IA = "ia"
 VALID_IA_PRIOR_SOURCES = (IA_PRIOR_SOURCE_FREQUENCY, IA_PRIOR_SOURCE_IA)
 
-#: Allowed top-level keys inside ``ScoringConfig.params``.
-VALID_PARAM_KEYS = ("ia_prior", "soft_vote", "calibration")
+#: Allowed top-level keys inside ``ScoringConfig.params``. ``kernel_fraction`` names a
+#: bandwidth for ``neighbor_kernel_fraction`` fitted on the fitting windows, with those
+#: windows; without it the signal weighs with goPredSim's 0.5
+#: (:mod:`protea.core.operations._kernel_bandwidth`).
+VALID_PARAM_KEYS = ("ia_prior", "soft_vote", "calibration", "kernel_fraction")
 
 #: Canonical default for every advanced knob (all off). Used for
 #: documentation and as the merge base when reading a partial params dict.

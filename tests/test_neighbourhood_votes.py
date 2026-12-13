@@ -711,6 +711,43 @@ class TestScoringACandidateSet:
             }
         )
 
+    def test_a_fitted_bandwidth_scores_the_kernel_fraction_and_is_recorded(
+        self, pg: Session
+    ) -> None:
+        """A configuration naming a bandwidth fitted on a fitting window scores with it."""
+        from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+
+        seeded = _seed(pg, {"aspect_separated_knn": True})
+        fitted = {"kernel_fraction": {"bandwidth": 0.2, "fitted_on": ["194-211"]}}
+        config = ScoringConfig(
+            name="kernel_fraction_fitted_bandwidth",
+            formula="linear",
+            weights={"neighbor_kernel_fraction": 1.0},
+            params=fitted,
+        )
+        pg.add(config)
+        pg.flush()
+        seeded["configs"][config.name] = config
+        got = _score(pg, seeded, config.name, max_k_position=4)
+
+        def weight(d: float) -> float:
+            return 0.2 / (0.2 + d)
+
+        assert got == pytest.approx(
+            {
+                9201: (weight(0.10) + weight(0.20)) / 4,
+                9202: (weight(0.10) + weight(0.30)) / 4,
+                9203: (weight(0.20) + weight(0.50)) / 4,
+                9204: weight(0.30) / 4,
+                9205: weight(0.40) / 4,
+                9206: weight(0.60) / 4,
+            }
+        )
+        scored = pg.execute(
+            select(PredictionSet).where(PredictionSet.id != seeded["source"])
+        ).scalar_one()
+        assert scored.meta["scoring"]["params"] == fitted
+
     def test_no_depth_is_refused_before_anything_is_written(self, pg: Session) -> None:
         seeded = _seed(pg, {"aspect_separated_knn": True})
         with pytest.raises(ValueError, match="read over the neighbourhood at a depth"):
