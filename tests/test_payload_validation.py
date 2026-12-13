@@ -186,6 +186,7 @@ from protea.core.operations.load_segment_families import LoadSegmentFamiliesPayl
 from protea.core.operations.load_swissprot_release import (
     LoadSwissProtReleasePayload,
 )
+from protea.core.operations.load_term_codes import LoadTermCodesPayload
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudePayload,
 )
@@ -969,6 +970,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "embedding_transform": "rotate",
         },
         ("embedding_transform",),
+    ),
+    # The GO term codes are named by their manifest's sha256.
+    (
+        "load_term_codes",
+        LoadTermCodesPayload,
+        {"term_codes_dir": "/srv/term-codes", "manifest_sha256": "a" * 63},
+        ("manifest_sha256",),
     ),
     # The guarantee's rule is the one the recipe names.
     (
