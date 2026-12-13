@@ -45,7 +45,7 @@
     {"concept": "copy_refine_generate_reader", "position": "11b", "family": "world-model", "builtBy": [], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "count_map", "position": "12a", "family": "explainable-units", "builtBy": [1225, 1317, 1380], "toy": {"state": "read", "stage": ["S9", "S8", "S10", "S10b"]}, "corpus": {"state": "not_started"}},
     {"concept": "segment_encoder", "position": "12b", "family": "world-model", "builtBy": [1317, 1351, 1382, 1387, 1388, 1398], "toy": {"state": "read", "stage": ["S9b", "S9c", "S10b"]}, "corpus": {"state": "not_started"}},
-    {"concept": "annotation_world_model", "position": "12c", "family": "world-model", "builtBy": [1455], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
+    {"concept": "annotation_world_model", "position": "12c", "family": "world-model", "builtBy": [1455, 1469], "toy": {"state": "not_started"}, "corpus": {"state": "not_started"}},
     {"concept": "stratum_mixture", "position": "13", "family": "embedding-reranker", "builtBy": [1424], "toy": {"state": "read", "stage": ["S10", "S10b"]}, "corpus": {"state": "not_started"}}
   ]
 }
