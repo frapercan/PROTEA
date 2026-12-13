@@ -39,9 +39,15 @@ from protea.infrastructure.orm.models.embedding.prediction_set import Prediction
 from protea.infrastructure.session import build_session_factory  # noqa: E402
 from protea.infrastructure.settings import load_settings  # noqa: E402
 
+#: The set's rows in either form: a count map's compact rows (``prediction_score``), or the
+#: ``go_prediction`` rows of a set written before count maps stored compact rows.
 _ROWS = text(
     "SELECT gp.protein_accession, gt.go_id, gp.method_score FROM go_prediction gp "
-    "JOIN go_term gt ON gt.id = gp.go_term_id WHERE gp.prediction_set_id = :p"
+    "JOIN go_term gt ON gt.id = gp.go_term_id WHERE gp.prediction_set_id = :p "
+    "UNION ALL "
+    "SELECT s.protein_accession, gt.go_id, u.score FROM prediction_score s "
+    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+    "JOIN go_term gt ON gt.id = u.go_term_id WHERE s.prediction_set_id = :p"
 )
 _ASPECTS = text("SELECT go_id, aspect FROM go_term WHERE ontology_snapshot_id = :s")
 

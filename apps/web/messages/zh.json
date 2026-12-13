@@ -1106,9 +1106,42 @@
       "predEv": "预测证据",
       "knownEv": "已知证据",
       "dist": "距离",
+      "identity": "一致性",
       "markExperimental": "已知（实验）",
       "markImplied": "由 {term} 推出",
       "markAnnotated": "已注释"
+    },
+    "donor": {
+      "identity": "一致性 {identity}",
+      "identityWithAlignment": "一致性 {identity}，{columns} 个比对位置中有 {identical} 个相同",
+      "alignment": "{columns} 个比对位置中有 {identical} 个相同",
+      "relation": {
+        "same": "同一分类单元",
+        "lineage": "同一谱系",
+        "close": "近缘分类单元",
+        "intermediate": "中等亲缘分类单元",
+        "distant": "远缘分类单元",
+        "rootOnly": "仅共享根节点",
+        "queryTaxonUnknown": "查询的分类单元未知",
+        "donorTaxonUnknown": "供体的分类单元未知",
+        "notMeasured": "未读取谱系"
+      },
+      "filter": {
+        "label": "供体最低一致性",
+        "showingAll": "显示全部 {total} 条预测。",
+        "hiding": "已隐藏 {total} 条预测中的 {hidden} 条：供体一致性低于 {minimum}%{withoutIdentity, plural, =0 {} other {，其中 # 条没有测得一致性}}。",
+        "showAll": "全部显示",
+        "hiddenInAspect": "{count} 条预测因供体最低一致性而隐藏。"
+      },
+      "origin": {
+        "named": "可能的来源：<taxon>分类单元 {taxonId}</taxon>，{organism}。",
+        "unnamed": "可能的来源：<taxon>分类单元 {taxonId}</taxon>。",
+        "fromIdentity": "这是推断，不是观测：查询不在库中，其自身的分类单元未知；这是与其最相似的供体 <donor>{donorAccession}</donor>（一致性 {identity}）的分类单元。",
+        "fromDistance": "这是推断，不是观测：查询不在库中，其自身的分类单元未知；这是其最近的供体 <donor>{donorAccession}</donor>（距离 {distance}，未测比对）的分类单元。",
+        "unknownOutsideStore": "查询不在库中，因此其分类单元未知，也未测量任何分类关系。",
+        "unknownInStore": "库中没有记录该查询的分类单元，因此未测量任何分类关系。"
+      },
+      "tie": "{count} 个供体在距离 0 处并列（{donors}）：相同的序列会并列，它们之间的顺序是任意的。"
     }
   },
   "evaluation": {
@@ -2656,6 +2689,7 @@
       "regime_calibration": "分区校准",
       "calibrated_maximum": "校准最大值",
       "own_annotation_ranker": "自身注释排序器",
+      "stratum_mixture_weights": "分层混合",
       "supervised_head": "监督头",
       "reranker_over_sources": "基于多来源的重排序器"
     }

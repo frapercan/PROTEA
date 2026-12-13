@@ -29,8 +29,9 @@ how a bundle is made, as a platform job, for a method the runtime declares
    ``bundle`` that names the bundle's root sha256 and its weights row. A method the
    image applies in place of a native apply (the own-annotation ranker) also pins the
    fit whose model the bundle holds, under the role of its weights kind, so its sets are
-   read at the fit's declared thresholds. The windows the inputs name
-   (``evaluation_set:<uuid>``) are its training windows.
+   read at the fit's declared thresholds; the ranker's method is named by that fit, and a
+   code that names another fit is refused (``refuse_another_fit``). The windows the
+   inputs name (``evaluation_set:<uuid>``) are its training windows.
 
 It packages and never fits: a bundle holds a fit's registered outputs or label-free
 inputs. Built again from the same inputs it finds its compartment registered, stores
@@ -53,7 +54,8 @@ ends after t0 or cannot be dated. Each input is then fetched by its key and chec
 against its sha256, the inputs manifest is written, and the bundle is built in-process
 by :func:`protea.core.method_runtime.bundle.build_bundle`, the function the image's
 ``build`` verb runs. A second method of the same code at the same cut (another bundle
-or another recipe) is refused before anything is stored. The bundle goes to
+or another recipe) is refused before anything is stored, and so is a method named by a
+fit (the own-annotation ranker's) whose inputs name another fit. The bundle goes to
 ``methods/<family>/<code>/bundle/<bundle_sha256>/``, ``SHA256SUMS`` last, and is
 registered as ``model_weights`` of kind ``method_bundle`` (its key the compartment's
 ``SHA256SUMS``, its sha256 the root, its corpus the latest one the inputs reach).
@@ -77,7 +79,8 @@ same weights row and method. Events: ``build_method_bundle.fetching`` and
      - Meaning
    * - ``method_code``
      - A code the runtime of this revision declares
-       (:data:`protea.core.method_runtime.methods.DECLARED`).
+       (:func:`protea.core.method_runtime.methods.declaration`: one of its ``DECLARED``, or
+       a fit of the own-annotation ranker's code plus ``-container``).
    * - ``evaluation_set_id``
      - The window: it opens on a loaded full photo, the bundle's instance, and its
        t0 bounds every reference.
@@ -124,6 +127,7 @@ from protea.core.contracts.method import (
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.file_stage import file_sha256
 from protea.core.leakage_guard import Frame, LeakageRefusal, training_cut_verdict
+from protea.core.method_runtime import own_annotation_ranker
 from protea.core.method_runtime.bundle import (
     INPUTS_FILE,
     LINES_FILE,
@@ -139,6 +143,7 @@ from protea.core.method_runtime.bundle import (
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import MethodDeclaration, declaration
 from protea.core.method_write import artifact_store, ensure_method
+from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_records import method_name_of_kind
 from protea.core.operations.run_method import HEARTBEAT_SECONDS, beating, scratch_root
 from protea.core.utils import contract_payload
@@ -449,6 +454,36 @@ def applied_pins(
     return (Pin(role, fitted[0].sha256, (f"model_weights:{fitted[0].id}",)),)
 
 
+def refuse_another_fit(
+    session: Session, store: Any, declared: MethodDeclaration, applied: tuple[Pin, ...]
+) -> None:
+    """Refused when the method is named by a fit and its inputs name another fit.
+
+    The own-annotation ranker's method is named by the fit it applies
+    (:data:`protea.core.method_runtime.own_annotation_ranker.CODE`): its code is the code of
+    the fit it pins, the weights kind and the first twelve characters of the fit's content
+    digest (:func:`protea.core.operations._calibration_records.method_code`), plus
+    ``-container``. A payload that carried another fit's code would write a method under
+    that fit's name that applies this fit's model, and the named fit's own bundle would then
+    be refused on it. A regime calibration's source holds the same rule in its bundle
+    (:func:`protea.core.method_runtime.regime_calibration.read_source`).
+    """
+    if not own_annotation_ranker.CODE.fullmatch(declared.code):
+        return
+    pinned = row_reference(applied[0].refs[0]) if applied else None
+    if pinned is None:
+        raise BundleRefused(f"{declared.code} is named by a fit, and it pins no fit's weights")
+    weights_id = pinned[1]
+    fit = records.read_fit(session, store, str(weights_id), (own_annotation_ranker.APPLIED_KIND,))
+    named = records.method_code(fit.weights.kind, records.content_digest(fit.document))
+    if f"{named}-container" != declared.code:
+        raise BundleRefused(
+            f"{declared.code} is named by the fit {declared.reproduces}, and its inputs name the "
+            f"fit {named} (model_weights:{weights_id}); a method named by a fit applies that "
+            "fit's model"
+        )
+
+
 def method_spec(
     declared: MethodDeclaration,
     photo: CutPhoto,
@@ -502,6 +537,7 @@ class BuildMethodBundleOperation:
         fitted_on = latest_corpus(date_inputs(session, inputs, frame))
         applied = applied_pins(session, declared, inputs)
         store = artifact_store()
+        refuse_another_fit(session, store, declared, applied)
         with tempfile.TemporaryDirectory(prefix="protea-bundle-", dir=scratch_root()) as scratch:
             work = Path(scratch)
             record = self._build(store, declared, photo, inputs, work, emit)
