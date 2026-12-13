@@ -161,7 +161,7 @@ def pseudo_gain_counts(terms: pa.Table, states: CutStates, members: list[str]) -
         return rows, np.asarray([t for _, t in flat], dtype=np.int64)
 
     gains = gain_categories(pairs(states.closed), pairs(states.earlier), graph, len(members))
-    return dict(zip(KIND_NAMES, gains.counts(), strict=True))
+    return {name: count for name, count in zip(KIND_NAMES, gains.counts(), strict=True)}
 
 
 def write_training_files(folder: Path, inputs: TrainingInputs) -> dict[str, Any]:
