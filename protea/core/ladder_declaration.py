@@ -217,7 +217,11 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
     "homology_vote": {
         "recipe_variant": _NONE,
         # The homology variant's candidates: the top hit's rule (``run_homology_transfer``
-        # with rule ``top_hit_identity``, local identity) and the votes' combinations.
+        # with rule ``top_hit_identity``, local identity) and the votes' combinations. Over
+        # level-1 truth donors the top hit's run is rung 2a's literal set, which the transfer
+        # hands back: that candidate is read from rung 2a's reading, whose row refuses a
+        # second declaration. ``top_hit_identity`` is declared here only on a run whose
+        # donors make a set of its own.
         "comparison_arm": LabelRule(
             ("top_hit_identity",),
             patterns=(

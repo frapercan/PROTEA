@@ -34,7 +34,16 @@ a thousand times the largest. Below that range every weight is h / d to within 0
 so L only falls as h falls once any row is gained. Above it every weight is 1 to
 within 0.1 %, which is the unweighted vote fraction. The search scans the range, then
 refines around the scan's best point by golden section. A maximum at either end is
-reported (``at_bound``).
+refused, since there is then no bandwidth inside the range to name: at the top every
+weight is 1, so the labels prefer the unweighted vote to every bandwidth, and at the
+bottom every weight is h / d, so every score vanishes with h.
+
+**Fits on different windows are different methods.** The block is part of the
+configuration's arithmetic, which a scored set records as its ``scoring``, one of the
+keys of method identity (:mod:`protea.core.method_seal`): two fits on different windows
+give two scored sets, never one. A fitted-bandwidth candidate read on a
+fitting window is therefore fitted on the other fitting windows, so that window's
+labels never enter its own image.
 """
 
 from __future__ import annotations
@@ -70,18 +79,22 @@ PARAMS_BLOCK = "kernel_fraction"
 #: and 194-211, and nothing learned after 211 enters a fit.
 LAST_FITTING_CUT = 211
 
-_WINDOW = re.compile(r"(\d+)-(\d+)")
+#: A window by its two cuts, in ASCII digits without a leading zero.
+_WINDOW = re.compile(r"([1-9][0-9]*)-([1-9][0-9]*)")
 #: How far past the distances the search runs: a weight is then within 0.1 % of a limit.
 _PAST_THE_DISTANCES = 1_000.0
 #: Scan points per decade of h before the refinement, and the refinement's stop.
 _SCAN_PER_DECADE = 8
 _LOG_TOLERANCE = 1e-9
-#: How close to an end of the range, in log h, a maximum is reported as at the bound.
+#: How close to an end of the range, in log h, a maximum counts as at the bound.
 _AT_THE_BOUND = 1e-6
 
 
 def fitting_window(window: str) -> tuple[int, int]:
     """A window a bandwidth may be fitted on, ``<start cut>-<end cut>``, as its two cuts.
+
+    Each cut is spelt in ASCII digits without a leading zero, so one window has one
+    spelling.
 
     Raises:
         ValueError: When it is not spelt so, when it does not open before it closes, or
@@ -90,7 +103,8 @@ def fitting_window(window: str) -> tuple[int, int]:
     match = _WINDOW.fullmatch(window) if isinstance(window, str) else None
     if match is None:
         raise ValueError(
-            f"a fitting window is spelt <start cut>-<end cut>, like 194-211, not {window!r}"
+            f"a fitting window is spelt <start cut>-<end cut> in ASCII digits without a "
+            f"leading zero, like 194-211, not {window!r}"
         )
     start, end = int(match.group(1)), int(match.group(2))
     if start >= end:
@@ -119,20 +133,27 @@ def check_kernel_fraction_params(block: Any) -> tuple[float, tuple[str, ...]]:
             f"params.{PARAMS_BLOCK} names a fitted bandwidth and the windows it was fitted "
             f"on, exactly the keys ['bandwidth', 'fitted_on'], not {sorted(keys)}"
         )
-    bandwidth = block["bandwidth"]
-    if (
-        isinstance(bandwidth, bool)
-        or not isinstance(bandwidth, int | float)
-        or not math.isfinite(bandwidth)
-        or bandwidth <= 0
-    ):
-        raise ValueError(
-            f"params.{PARAMS_BLOCK}.bandwidth must be a positive finite number, not {bandwidth!r}"
-        )
+    bandwidth = _positive_finite(block["bandwidth"])
     windows = block["fitted_on"]
     if not isinstance(windows, list):
         raise ValueError(f"params.{PARAMS_BLOCK}.fitted_on must be a list of fitting windows")
     return float(bandwidth), _fitting_windows(windows)
+
+
+def _positive_finite(bandwidth: Any) -> float:
+    """A bandwidth as a float: a positive finite number, never a boolean."""
+    refused = ValueError(
+        f"params.{PARAMS_BLOCK}.bandwidth must be a positive finite number, not {bandwidth!r}"
+    )
+    if isinstance(bandwidth, bool) or not isinstance(bandwidth, int | float):
+        raise refused
+    try:
+        value = float(bandwidth)
+    except OverflowError:
+        raise refused from None
+    if not math.isfinite(value) or value <= 0:
+        raise refused
+    return value
 
 
 def _fitting_windows(windows: Sequence[str]) -> tuple[str, ...]:
@@ -142,9 +163,8 @@ def _fitting_windows(windows: Sequence[str]) -> tuple[str, ...]:
             f"params.{PARAMS_BLOCK}.fitted_on lists the fitting windows the bandwidth was "
             "fitted on, at least one"
         )
-    for window in windows:
-        fitting_window(window)
-    if len(set(windows)) != len(windows):
+    pairs = [fitting_window(window) for window in windows]
+    if len(set(pairs)) != len(pairs):
         raise ValueError(f"params.{PARAMS_BLOCK}.fitted_on names a window twice: {list(windows)}")
     return tuple(windows)
 
@@ -165,8 +185,7 @@ class KernelBandwidthFit:
     """A fitted bandwidth, with the windows its labels came from and what it was fitted on.
 
     ``rows`` counts the rows whose kernel fraction moves with h and ``gained`` those of
-    them the windows gained. ``at_bound`` is True when the maximum sits at an end of
-    the searched range, so the labels prefer a limit of the kernel to any bandwidth.
+    them the windows gained.
     """
 
     bandwidth: float
@@ -174,7 +193,6 @@ class KernelBandwidthFit:
     rows: int
     gained: int
     log_likelihood: float
-    at_bound: bool
 
     def params(self) -> dict[str, Any]:
         """The ``params`` block a scoring configuration names this bandwidth with."""
@@ -196,9 +214,10 @@ def fit_kernel_bandwidth(
         fitted_on: The windows the rows and their labels come from.
 
     Raises:
-        ValueError: When a window is not a fitting window (:func:`fitting_window`),
-            or when the rows whose kernel fraction moves with h are all gained or
-            all not gained, so the likelihood has no maximum inside the range.
+        ValueError: When a window is not a fitting window (:func:`fitting_window`);
+            when the rows whose kernel fraction moves with h are all gained or all
+            not gained; or when the likelihood is largest at an end of the searched
+            range. In each case there is no bandwidth inside the range to name.
     """
     windows = _fitting_windows(tuple(fitted_on))
     depth = cut.max_k_position or cut.max_sequence_rank or 0
@@ -212,13 +231,18 @@ def fit_kernel_bandwidth(
     low = math.log(float(d[d > 0].min()) / _PAST_THE_DISTANCES)
     high = math.log(float(d.max()) * _PAST_THE_DISTANCES)
     value, log_h = _largest(log_likelihood, low, high)
+    if min(log_h - low, high - log_h) <= _AT_THE_BOUND:
+        raise ValueError(
+            f"the likelihood of the {len(y)} rows is largest at an end of the searched "
+            f"range, h = {math.exp(log_h):.6g} in [{math.exp(low):.6g}, {math.exp(high):.6g}]: "
+            "there is no bandwidth inside the range to name"
+        )
     return KernelBandwidthFit(
         bandwidth=math.exp(log_h),
         fitted_on=windows,
         rows=len(y),
         gained=int(y.sum()),
         log_likelihood=value,
-        at_bound=min(log_h - low, high - log_h) <= _AT_THE_BOUND,
     )
 
 

@@ -139,7 +139,12 @@ in [0, 1].
 ``neighbor_kernel_fraction``
    For a term, the sum of ``h / (h + d)`` over the neighbours within the depth
    that carry it, divided by the depth: goPredSim's reliability index over
-   ``k`` neighbours, with its bandwidth ``h = 0.5``.
+   ``k`` neighbours, with its bandwidth ``h = 0.5``. A configuration may name
+   another bandwidth in its ``params`` block ``kernel_fraction``, together
+   with the fitting windows it was fitted on (each closing at or before cut
+   211; :mod:`protea.core.operations._kernel_bandwidth`). The scored set
+   records the block in its scoring, so fits on different windows are
+   different methods.
 
 No candidate row holds the similarity vote's denominator, the neighbourhood: a
 ledger names only the donors of its own term, and a neighbour leaves no
