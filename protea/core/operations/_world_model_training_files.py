@@ -1,9 +1,10 @@
 """The files of a world model's training set, written from rows already read.
 
 :func:`write_training_files` turns what ``export_world_model_training_set`` read (the cut's
-ontology, its information accretion, the experimental rows of the members and the targets,
-the members' folds) into the files :mod:`protea.core.world_model.files` names, and returns
-each file's sha256, the counts and the calibration record the manifest carries. The states
+ontology, its information accretion, the experimental rows of the members, the targets and
+the donors, the members' folds) into the files :mod:`protea.core.world_model.files` names but
+the neighbour lists and the manifest, and returns each file's sha256, the counts and the
+calibration record the manifest carries. The states
 are :func:`protea.core.world_model.cut_states.cut_states`; the pseudo-gains are counted on
 the graph the cluster stage reads back (:func:`protea.core.world_model.files.ontology`), so
 the record holds the numbers the cluster's calibration starts from. No database here.
@@ -16,7 +17,7 @@ import json
 import os
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -53,8 +54,8 @@ class TrainingInputs:
     """What one export read: the ontology, the accretion, the rows, the members, the targets.
 
     ``rows`` are (accession, GO id, evidence code, annotation date, denied) of every
-    experimental row of a member or a target; ``members`` maps an accession to its
-    sequence md5 and its fold, ``targets`` to its sequence md5.
+    experimental row of a member, a target or a donor; ``members`` maps an accession to its
+    sequence md5 and its fold, ``targets`` and ``donors`` to its sequence md5.
     """
 
     ontology: EndOntology
@@ -64,6 +65,7 @@ class TrainingInputs:
     targets: dict[str, str]
     cut_date: date
     span_days: int
+    donors: dict[str, str] = field(default_factory=dict)
 
 
 def information_accretion_table(row: InformationAccretionSet) -> dict[str, float]:
@@ -115,10 +117,39 @@ def _pairs_table(found: dict[str, frozenset[str]], keep: set[str]) -> pa.Table:
     return pa.table({"accession": [a for a, _ in pairs], "go_id": [t for _, t in pairs]})
 
 
+def aspects_held(states: CutStates, ontology: EndOntology, accessions: Any) -> dict[str, set[int]]:
+    """The aspects (0 P, 1 F, 2 C) each protein holds a closed state in."""
+    out: dict[str, set[int]] = {}
+    for accession in accessions:
+        terms = states.closed.get(accession, frozenset())
+        out[accession] = {
+            files.ASPECT_CODES.index(ontology.live[t]) for t in terms if t in ontology.live
+        }
+    return out
+
+
+def silent_donors(
+    rows: Any, ontology: EndOntology, held: dict[str, set[int]], donors: Any
+) -> dict[str, list[str]]:
+    """Per aspect (P, F, C), the donors silent in it: a positive experimental row on a live term
+    of the aspect and no closed state there (a ``NOT`` cancelled it in the closure). The world
+    model's pool, as the laboratory's, holds the donors with a state in the aspect, so these are
+    the donors the predict path's pool (every donor with a row in the aspect) holds beside it."""
+    pool = set(donors)
+    found: dict[str, set[str]] = {code: set() for code in files.ASPECT_CODES}
+    for accession, go_id, _code, _when, denied in rows:
+        code = ontology.live.get(go_id)
+        if denied or code is None or accession not in pool:
+            continue
+        if files.ASPECT_CODES.index(code) not in held.get(accession, set()):
+            found[code].add(accession)
+    return {code: sorted(found[code]) for code in files.ASPECT_CODES}
+
+
 def _tables(inputs: TrainingInputs, states: CutStates) -> dict[str, pa.Table]:
-    members, targets = sorted(inputs.members), sorted(inputs.targets)
+    members, targets, donors = sorted(inputs.members), sorted(inputs.targets), sorted(inputs.donors)
     flagged = states.binding_only_function
-    everyone = set(members) | set(targets)
+    everyone = set(members) | set(targets) | set(donors)
     rows = [r for r in states.rows if r.accession in everyone]
     return {
         files.MEMBERS: pa.table(
@@ -136,7 +167,15 @@ def _tables(inputs: TrainingInputs, states: CutStates) -> dict[str, pa.Table]:
                 "binding_only_function": [a in flagged for a in targets],
             }
         ),
+        files.DONORS: pa.table(
+            {
+                "accession": pa.array(donors, pa.string()),
+                "sequence_md5": pa.array([inputs.donors[a] for a in donors], pa.string()),
+                "binding_only_function": pa.array([a in flagged for a in donors], pa.bool_()),
+            }
+        ),
         files.STATES: _pairs_table(states.closed, everyone),
+        files.EARLIER_STATES: _pairs_table(states.earlier, set(members)),
         files.DENIALS: _pairs_table(states.denials, everyone),
         files.DATED_ROWS: pa.table(
             {
@@ -164,9 +203,12 @@ def pseudo_gain_counts(terms: pa.Table, states: CutStates, members: list[str]) -
     return {name: count for name, count in zip(KIND_NAMES, gains.counts(), strict=True)}
 
 
-def write_training_files(folder: Path, inputs: TrainingInputs) -> dict[str, Any]:
-    """Write every file but the manifest; returns their sha256, the counts and the calibration."""
-    states = states_of(inputs)
+def write_training_files(
+    folder: Path, inputs: TrainingInputs, states: CutStates | None = None
+) -> dict[str, Any]:
+    """Write every file but the neighbour lists and the manifest; returns their sha256, the
+    counts and the calibration. ``states``: :func:`states_of` of the inputs, when already made."""
+    states = states_of(inputs) if states is None else states
     tables = _tables(inputs, states)
     for name, table in tables.items():
         pq.write_table(table, folder / name, compression="zstd")
@@ -186,6 +228,8 @@ def write_training_files(folder: Path, inputs: TrainingInputs) -> dict[str, Any]
     counts = {
         "terms": tables[files.TERMS].num_rows,
         "state_pairs": tables[files.STATES].num_rows,
+        "donors": tables[files.DONORS].num_rows,
+        "earlier_state_pairs": tables[files.EARLIER_STATES].num_rows,
         "denials": tables[files.DENIALS].num_rows,
         "dated_rows": tables[files.DATED_ROWS].num_rows,
         "members_per_fold": [per_fold.get(f, 0) for f in range(max(per_fold, default=-1) + 1)],
@@ -201,8 +245,10 @@ def write_training_files(folder: Path, inputs: TrainingInputs) -> dict[str, Any]
 __all__ = [
     "KIND_NAMES",
     "TrainingInputs",
+    "aspects_held",
     "information_accretion_table",
     "pseudo_gain_counts",
+    "silent_donors",
     "states_of",
     "terms_table",
     "write_training_files",

@@ -510,9 +510,16 @@ class ExampleBuilder:
         return relabelled / max(1, total)
 
     def simulate_partial_sizes(
-        self, aspect: int, lam: float | None, n: int = 100_000, seed: int = 0
+        self,
+        aspect: int,
+        lam: float | None,
+        n: int = 100_000,
+        seed: int = 0,
+        use_table: bool = False,
     ) -> np.ndarray:
-        """The target sizes of ``n`` simulated partial-knowledge masks of one aspect (Poisson)."""
+        """The target sizes of ``n`` simulated partial-knowledge masks of one aspect: Poisson
+        at ``lam``, or, with ``lam`` None and ``use_table``, the configuration's hide table
+        where it covers the aspect (the calibration's re-measure of its fallback)."""
         part = self.partition
         every = self.eligible_partial_aspect[part][aspect]
         if not every.numel():
@@ -524,7 +531,9 @@ class ExampleBuilder:
             k = min(size, int(n) - lo)
             drawn = self._mix_rows(rows, k, generator, self.gain_mix[part])
             kinds = torch.full((k,), PARTIAL_KNOWLEDGE, dtype=torch.int64, device=self.device)
-            options = MaskOptions(force_aspect=aspect, lam=lam, want_leaves=False, use_table=False)
+            options = MaskOptions(
+                force_aspect=aspect, lam=lam, want_leaves=False, use_table=use_table
+            )
             masked = self.masker.mask(drawn, kinds, generator, options)
             tr, tg = masked.targets
             hits = (self.inputs.graph.aspect[tg] == aspect).long()

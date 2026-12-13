@@ -57,6 +57,8 @@ ENTRY_POINTS = {
     # The calibration fits of stage G run on a CPU node of a fits-only environment with the
     # platform's numpy, scipy and pyarrow, whose cores they fit with.
     "protea.core.calibration_files.stage": frozenset({"pyarrow", "numpy", "scipy"}),
+    # The annotation world model is fitted, nested, on a card of the heads' environment.
+    "protea.core.world_model.build": frozenset({"pyarrow", "numpy", "scipy", "torch"}),
 }
 
 
@@ -91,6 +93,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/reranker_over_sources_fit.sh",
         "deploy/cluster/term_codes.sh",
         "deploy/cluster/calibration_fit.sh",
+        "deploy/cluster/world_model.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.
@@ -196,6 +199,24 @@ def test_the_term_codes_job_refuses_an_unknown_mode_or_bound(
 ) -> None:
     args = ["python", str(tmp_path)] + [str(tmp_path)] * 4 + ["rev", mode, not_after]
     done = _run("term_codes.sh", *args)
+    assert done.returncode == 2
+    assert said in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("seed", "mode", "part", "said"),
+    [
+        ("x", "train", "all", "SEED is"),
+        ("0", "everything", "all", "MODE is"),
+        ("0", "train", "inner:9-", "PART is"),
+        ("0", "SAMPLE", "outer", "a SAMPLE runs PART all"),
+    ],
+)
+def test_the_world_model_job_refuses_an_unknown_seed_mode_or_part(
+    seed: str, mode: str, part: str, said: str, tmp_path: Path
+) -> None:
+    args = ["python", str(tmp_path)] + [str(tmp_path)] * 4 + ["rev", seed, mode, part]
+    done = _run("world_model.sh", *args)
     assert done.returncode == 2
     assert said in done.stdout
 
