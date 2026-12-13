@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core.calibration.artifacts import artifact_bytes, out_of_fold_table
 from protea.core.calibration.folds import FoldAssignment, FoldsDiffer
+from protea.core.explainers.stratum_mixture import COMPUTED, explain_target
 from protea.core.method_seal import identity_digest, method_identity
 from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations import _calibration_records as records
@@ -299,7 +300,7 @@ def test_the_trees_are_mixed_with_a_sub_source_and_their_set_is_read_as_a_member
     }
     apply = {"calibration_weights_id": mixture["weights_id"], "evaluation_set_id": selection}
     mixed = _run(pg, ApplyStratumMixtureOperation(), {**apply, "inputs": sets})
-    assert mixed["rows"] > 0 and mixed["explanations"] == mixed["rows"]
+    assert mixed["rows"] > 0 and mixed["evidence_artifact"]["rows"] == mixed["rows"]
     row = prediction_set_row(pg, mixed["prediction_set_id"])
     assert row is not None and str(row["method_id"]) == mixture["method_id"]
     assert row["meta"]["input_sets"] == dict(sorted(sets.items()))
@@ -315,13 +316,22 @@ def test_the_trees_are_mixed_with_a_sub_source_and_their_set_is_read_as_a_member
         "trees": identity_digest(trees_row),
     }
     assert method_identity(row)["input_identities"] == row["meta"]["input_identities"]
-    payloads = [
-        found[0]
-        for found in pg.execute(
-            text("SELECT payload FROM prediction_explanation WHERE prediction_set_id = :s"),
-            {"s": mixed["prediction_set_id"]},
-        )
+    # No explanation row is written; each row's is recomputed on request, weighing both members.
+    stored = pg.execute(
+        text("SELECT count(*) FROM prediction_explanation WHERE prediction_set_id = :s"),
+        {"s": mixed["prediction_set_id"]},
+    )
+    assert stored.scalar_one() == 0
+    accessions = pg.execute(
+        text("SELECT protein_accession FROM prediction_score WHERE prediction_set_id = :s"),
+        {"s": mixed["prediction_set_id"]},
+    ).scalars()
+    explained = [
+        explain_target(pg, mixed["prediction_set_id"], str(a), store=world.store)
+        for a in accessions
     ]
+    assert {found.status for found in explained} == {COMPUTED}
+    payloads = [r.explanation for found in explained for r in found.rows]
     assert len(payloads) == mixed["rows"]
     assert all(set(p["weights"]) == {"homology-truth", "trees"} for p in payloads)
 
