@@ -121,6 +121,8 @@ TODAY: dict[str, str] = {
     # protea.training, the weights' load on protea.jobs).
     "export_head_training_set": queues.TRAINING,
     "load_head_weights": queues.JOBS,
+    # The GO term codes per cut, built on the cluster and registered on protea.jobs.
+    "load_term_codes": queues.JOBS,
     "apply_supervised_head": queues.TRAINING,
     # Rung 12c's training set (its module docstring: a job on protea.training).
     "export_world_model_training_set": queues.TRAINING,

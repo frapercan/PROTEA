@@ -250,6 +250,9 @@
    "table:swissprot_membership",
    "table:swissprot_release"
   ],
+  "term_codes": [
+   "operation:load_term_codes"
+  ],
   "term_frequency": [
    "operation:run_term_frequency"
   ],
@@ -1563,6 +1566,24 @@
   },
   {
    "concepts": [
+    "term_codes"
+   ],
+   "defined_in": "protea.core.operations.load_term_codes",
+   "kind": "operation",
+   "name": "load_term_codes",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
     "embedding_configuration"
    ],
    "defined_in": "protea.core.operations.measure_embedding_magnitude",
@@ -2689,10 +2710,10 @@
   }
  },
  "model": {
-  "commit": "0dc54930a2fb47e1d9c8e6d4156f448e0bf7d6a9",
+  "commit": "2bd38c4c95f1d207550b5c7b0b1576e1d1ab8070",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
-  "tag": "v0.2.31",
-  "version": "0.2.31"
+  "tag": "v0.2.32",
+  "version": "0.2.32"
  },
  "outside_the_model": {
   "operations": [

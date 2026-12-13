@@ -666,6 +666,7 @@ export const WEIGHT_KINDS = [
   "generator",
   "method_bundle",
   "term_text_vectors",
+  "term_ontology_vectors",
   "lexicon",
   "count_map",
   "operating_threshold",
@@ -872,7 +873,8 @@ export type Prediction = {
    * set ac1d4f00: 0 of 12.159.300 rows carry one.
    */
   distance: number | null;
-  ref_protein_accession: string;
+  /** The donor; null on a compact row (a native method's score), which has no neighbour. */
+  ref_protein_accession: string | null;
   qualifier: string | null;
   evidence_code: string | null;
   // Alignment — NW
@@ -916,6 +918,10 @@ export type Prediction = {
    * gave, and `{prior: true, base_rate}` for a row floored at the base rate.
    */
   explanation: Record<string, unknown> | null;
+  /** The explainer and the sha256 of the inputs it read; null when none was asked. */
+  explained_by?: Record<string, unknown> | null;
+  /** "stored", "computed", or "not available: <reason>". */
+  explanation_status?: string | null;
 };
 
 export function getProteinPredictions(setId: string, accession: string) {

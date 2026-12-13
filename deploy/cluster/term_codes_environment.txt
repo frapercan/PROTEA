@@ -1,0 +1,20 @@
+# The pinned environment of deploy/cluster/term_codes.sh, the GO term codes' cluster stage
+# (ADR-D69, decision 6), kept apart from the embedding bank's so neither moves the other.
+# numpy, scipy and pyarrow read the ontology and the space statistics; torch trains the source
+# ontology and runs the text encoder, sentence-transformers/all-mpnet-base-v2 at
+# bd44305fd6a1b43c16baf96765e2ecb20bca8e1d, which transformers and tokenizers read from a
+# local folder (an MPNet model: transformers 4.x reads it as the platform does). The versions
+# are those of the platform's environment the stage's tests run in.
+#
+# Built once on the login node, into a folder of the cluster's scratch, with Python 3.12 and
+# no cache in the home directory:
+#   python3.12 -m venv $ENV && $ENV/bin/pip install --no-cache-dir -r term_codes_environment.txt
+# torch from PyPI carries the CUDA libraries its cards need.
+numpy==2.4.6
+scipy==1.17.1
+pyarrow==23.0.1
+torch==2.12.0
+transformers==4.48.1
+tokenizers==0.21.4
+safetensors==0.8.0
+huggingface-hub==0.36.2

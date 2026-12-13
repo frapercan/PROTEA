@@ -91,7 +91,11 @@ exact or prefix accession lookup first, a trigram index on names, the gene name
 filled from the metadata, and a capped count.
 
 **The experiment graph** (``GET /v1/graph``) rebuilds its record on every
-request, uncached: a ``GROUP BY`` over the 20.2 M stored vectors, a count of
-sequences and counts of every query set. Measured: no answer within 60 s. A
+request, uncached: a ``GROUP BY`` over the stored vectors, a count of sequences,
+counts of every query set and the candidate total. The total was an exact count
+over ``go_prediction`` (about 100 s at 355 M rows); it now reads the catalog's
+estimate, in under 1 ms. Measured after that change: 14.8 s for the seventeen
+reads, 13.5 s of them the substrates' ``GROUP BY``, a parallel sequential scan
+of 27.5 M stored vectors (17 GB) that grows with every stored embedding. A
 public page calls it by default before its first request for strata. Levers: a
 time-to-live cache like the other aggregates, or no default caller.
