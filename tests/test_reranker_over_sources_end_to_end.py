@@ -38,6 +38,10 @@ from sqlalchemy.orm import Session
 import protea.infrastructure.orm.models  # noqa: F401  (registers every table)
 from protea.core import method_write
 from protea.core._artifact_identity import fetch_verified_to_file
+from protea.core.method_seal import method_identity
+from protea.core.operating_point import ReadAt, load_declared_threshold_for
+from protea.core.operating_point.declared_for import applied_weights
+from protea.core.operating_point.window_fields import prediction_set_row
 from protea.core.operations import _calibration_frame as frame
 from protea.core.operations import _calibration_records as records
 from protea.core.operations import _operating_point_reads as reads
@@ -386,6 +390,32 @@ def test_a_fit_read_from_the_cluster_registers_the_fit_made_here(
             )
         pg.rollback()
     assert pg.execute(weights, {"kind": fit_trees.KIND}).scalar_one() == before
+
+
+@pytest.mark.integration
+def test_a_set_of_the_trees_is_read_at_the_thresholds_its_fit_declared(
+    pg: Session,  # noqa: F811
+    world: CalibrationWorld,
+    trees: dict[str, Any],
+) -> None:
+    """The path a reading and a comparison at a fixed point read a declared threshold by: the
+    trees' set names their weights as the weights it applied, so it is read at the thresholds
+    the fit declared, on the window it was applied to. A comparison first holds both sets to
+    the method seal, which classifies every field the trees' set carries."""
+    fitted = trees["fitted"]
+    operation = apply_trees.ApplyRerankerOverSourcesOperation()
+    applied = _run(pg, operation, _apply_payload(world, trees))
+    row = prediction_set_row(pg, applied["prediction_set_id"])
+    assert row is not None
+    assert fitted["weights_id"] in applied_weights(pg, row["method_id"])
+    read = ReadAt(row, str(world.selection.id))
+    declared = load_declared_threshold_for(pg, fitted["weights_id"], world.store, read)
+    registered = records.read_fit(pg, world.store, fitted["weights_id"], (fit_trees.KIND,))
+    block = registered.document["declared_thresholds"]
+    assert declared.kind == fit_trees.KIND and declared.weights_id == fitted["weights_id"]
+    assert declared.taus == {cell: float(entry["tau"]) for cell, entry in block.items()}
+    identity = method_identity(row)
+    assert identity["information_accretion_set"] == row["meta"]["information_accretion_set"]
 
 
 @pytest.mark.integration

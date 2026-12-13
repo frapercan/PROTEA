@@ -251,9 +251,18 @@ An image-run method is a method of its own. Its spec's runtime differs from the
 native method it reproduces, and so does its code, since a method's short name is
 its code and instance release, unique among methods (ADR-D58): its code ends in
 ``-container``. A method whose only apply is the image's, its fit native and writing
-no prediction set (the own-annotation ranker, rung 9), is named the same way: its code
-is the method's plus ``-container`` (``own-annotation-ranker-container``). A composite
-method pins its members' bundle sha256 values and copies nothing.
+no prediction set (the own-annotation ranker, rung 9), is named by its fit: its code is
+the fit's code (the weights kind and the first twelve characters of the fit's content
+digest, as every fitted method's code) plus ``-container``,
+``own-annotation-ranker-<12 hex>-container``. Each stage that reads the ranker fits it
+again, so a second fit at one cut is a second method under a code of its own. The same
+fit applied again to the same window finds the method it already has while the export
+writes the same bytes; at a later revision (another pyarrow, which writes its version
+into the parquet files, or other feature code) it can be another bundle under the same
+code, refused as before. The runtime declares every fit by the form of its code, and
+``build_method_bundle`` refuses a code that names another fit than the one whose model
+the bundle holds. A composite method pins its members' bundle sha256 values and copies
+nothing.
 
 The record of a run
 -------------------
@@ -433,7 +442,8 @@ answers that window's targets.
        distance, the denied terms out; a query whose sequence has no vector in the bundle
        receives no row.
 
-   * - ``own-annotation-ranker-container`` (rung 9)
+   * - ``own-annotation-ranker-<12 hex of the fit's content digest>-container`` (rung 9,
+       one method per fit)
      - ``booster.txt`` (the fit's full model), ``model-inputs.json`` (each feature's
        column and the categories), ``candidates.parquet`` (the window's own terms with
        their features at its t0), ``term-ancestors.parquet`` (each candidate term's

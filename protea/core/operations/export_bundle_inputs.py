@@ -48,7 +48,11 @@ each input by its path, key, sha256 and references.
   recipe is the fit's. The model names the fit's weights and its fitting windows, so
   the method that applies the bundle pins the fit and names those windows as its
   training windows, and a window that one of them reaches past is refused by the
-  bundle's leakage guard.
+  bundle's leakage guard. That method is named by the fit, the fit's code plus
+  ``-container`` (``own-annotation-ranker-<the first twelve characters of the fit's
+  content digest>-container``,
+  :data:`protea.core.method_runtime.own_annotation_ranker.CODE`): another fit at the
+  same cut is another method, and the same fit exported again names the same one.
 - **A source of a regime calibration (rung 7)**, given its fit (``model_weights_id``): the
   set is one ``apply_regime_calibration`` wrote, whose input names the source by its label
   and picks the image-run method of that source
@@ -144,7 +148,6 @@ from protea.core.method_runtime import (
     supervised_head,
     term_frequency,
 )
-from protea.core.method_runtime import own_annotation_ranker as ranker
 from protea.core.method_runtime.contract import BundleRefused
 from protea.core.method_runtime.methods import (
     MethodDeclaration,
@@ -734,10 +737,11 @@ class ExportBundleInputsOperation:
 
     @staticmethod
     def _ranker(session: Session, p: ExportBundleInputsPayload, emit: EmitFn) -> OperationResult:
-        """Rung 9's inputs: the fit's model and the window's candidates (:func:`ranker_inputs`)."""
+        """Rung 9's inputs: the fit's model and the window's candidates (:func:`ranker_inputs`),
+        for the method named by the fit."""
         store = artifact_store()
         with tempfile.TemporaryDirectory(prefix="protea-inputs-", dir=scratch_root()) as scratch:
-            window, recipe, inputs = ranker_inputs(
+            window, declared, recipe, inputs = ranker_inputs(
                 session, store, str(p.model_weights_id), p.prediction_set_id, Path(scratch)
             )
         result = {
@@ -745,13 +749,13 @@ class ExportBundleInputsOperation:
             "prediction_set_id": p.prediction_set_id,
             "model_weights_id": p.model_weights_id,
             "payload": {
-                "method_code": ranker.CODE,
+                "method_code": declared.code,
                 "evaluation_set_id": str(window.id),
                 "recipe": recipe,
                 "inputs": inputs,
             },
         }
-        emit("export_bundle_inputs.done", ranker.CODE, result, "info")
+        emit("export_bundle_inputs.done", declared.code, result, "info")
         return OperationResult(result=result)
 
     @staticmethod

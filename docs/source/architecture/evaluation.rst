@@ -967,8 +967,11 @@ maps; it records each column's share of rows with a value, which the fit records
 fitting window.
 
 **The stratum mixture (routing by stratum).** ``fit_stratum_mixture`` mixes its members'
-calibrated probabilities (their out-of-fold artifacts, 0 where a member wrote no row) by
-weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then
+out-of-fold scores (their out-of-fold artifacts, 0 where a member wrote no row; a member
+is a regime calibration, the calibrated maximum, the own-annotation ranker or the trees
+over the sources, fitted on the mixture's fitting windows under its folds; all but the
+ranker hold probabilities, and the recipe gives a member without a calibration of its own
+a regime calibration before the fit) by weights on the simplex per stratum at t0: every row, then the t0 category and aspect, then
 the identity band of the closest truth member, then the length band, both read from the
 window's placement (:mod:`protea.core.stratum_mixture`). The weights minimise the
 information-accretion weighted cross-entropy of the mixed score, each stratum's pulled
@@ -979,7 +982,10 @@ mass and gain) is in the weights document with its sha256, and as parquet beside
 ``apply_stratum_mixture`` applies it to a window's declared targets and explains every row
 it writes: the protein's stratum, the level and weights that mixed it and its top
 contributing member. The one-member-per-stratum selector is the same fit with one-hot
-weights, applied only as a check on its own fitting windows.
+weights, applied only as a check on its own fitting windows. Which members a mixture takes
+is a choice (``mixture_members``), picked by ``pick_on_fitting_windows`` among mixtures
+that differ in their members alone, each read on its own fitting-window image: the cells
+of its declared block.
 
 **How a fit holds its rows.** A fit's rows are columns: each row is a protein code and a
 term code (one vocabulary of each per fit), its score in float64 (the precision the maps'
@@ -1048,9 +1054,16 @@ starts at or after the labels the threshold was declared on end
 target's best term not known at t0, read as the evaluator reads it (written with four
 decimals), is raised to the smallest four-decimal value the evaluator counts at its
 cell's declared threshold (or the reserve's best term is forced). It completes only a set
-applied from the final arm's weights (the calibrated maximum), no apply reads a set it
-wrote, and every adoption comparison reads arms without it, at any depth of their inputs;
-its cost is read by its own comparison (role ``coverage_guarantee_cost``).
+applied from the weights of a fit that can be the final arm (the calibrated maximum, the
+trees over the sources or the stratum mixture), at the thresholds that fit declared, the
+ones the completed set is read at; no apply reads a set it wrote, and every adoption
+comparison reads arms without it, at any depth of their inputs; its cost is read by its
+own comparison (role ``coverage_guarantee_cost``) of the delivered set against the set it
+completed. The two differ in their method and inputs (``method_id``,
+``input_identities``) and, for a set of the trees, in ``information_accretion_set``, the
+table the trees weighted their columns by, which the delivered set holds only inside its
+input's identity. The delivered set writes no explanations; a mixture's stay with the set
+it completed.
 
 **Choices among candidates.** ``pick_on_fitting_windows`` picks among a choice's declared
 candidates on their fitting-window images (:mod:`protea.core.operating_point.choice`); the
@@ -1078,7 +1091,16 @@ co-annotation from known GO terms (its join and its shrinkage,
 blocks (``keep_raw_order_within_blocks``) against the plain one. Both take the pick's
 general path, which checks that the candidates were fitted on the same windows, folds,
 grid and accretion sets, and not, as the identity's path does, that they differ in the
-choice alone.
+choice alone. The stratum mixture declares one choice, ``mixture_members``: which members
+a mixture takes. Every candidate is a stratum mixture with weights on the simplex, read on
+its own fitting-window image, which its fit records as every other candidate's fit does;
+the candidates differ in their members alone (the rest of their recipes, the combination
+rule and its version, the objective, the weighting, the levels of the strata, the folds
+and the fitting windows, is the same in each, and a key that differs is named), no two
+take the same members, and the result records each candidate's members (``members``).
+Weights of another kind, the one-member-per-stratum selector (a diagnostic never applied to
+the selection window) and a stratum mixture under any other choice are refused. Its
+confirmation declares rung ``stratum_mixture``, which reads no stack version.
 
 **The gate through a reading.** ``compare_paired_panels`` takes ``method_gate``:
 ``direct`` holds the two sets to the declared axis; ``through_reading`` holds two readings
