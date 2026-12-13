@@ -247,6 +247,9 @@
    "table:swissprot_membership",
    "table:swissprot_release"
   ],
+  "term_codes": [
+   "operation:load_term_codes"
+  ],
   "term_frequency": [
    "operation:run_term_frequency"
   ],
@@ -1537,6 +1540,24 @@
     "purity": "database",
     "queue": "protea.jobs",
     "resource": "network",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "term_codes"
+   ],
+   "defined_in": "protea.core.operations.load_term_codes",
+   "kind": "operation",
+   "name": "load_term_codes",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
     "status": "active"
    }
   },
