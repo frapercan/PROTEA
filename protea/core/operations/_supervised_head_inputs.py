@@ -80,6 +80,12 @@ def supervised_head_inputs(
 ) -> list[dict[str, Any]]:
     """Rung 10: the head's weights, the vectors its apply read and their backend."""
     row, head = registered_head(session, store, applied_weights_id(pset))
+    if head.groups:
+        raise BundleRefused(
+            f"the head {row.name} is grouped by evidence: the platform applies its blocks one "
+            "group at a time (apply_supervised_head with evidence_group), and the method "
+            "runtime's predict path scores an ungrouped head only, so it has no bundle yet"
+        )
     photo = head_photo(session, row)
     if window.old_annotation_set_id != photo.annotation_set_id:
         raise BundleRefused(f"window {window.id} does not open at the head's cut")

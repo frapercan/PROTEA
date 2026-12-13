@@ -98,6 +98,17 @@ def test_the_apply_keys_are_classified() -> None:
     assert "input_sets" in EXECUTION_ONLY_FIELDS
 
 
+def test_the_information_accretion_table_of_an_apply_is_its_identity() -> None:
+    """The trees over the sources weight their columns by a window's information-accretion
+    table, so a set applied with another table is another method, and a comparison of two
+    such sets names the difference rather than meeting a field nobody classified."""
+    assert "information_accretion_set" in METHOD_IDENTITY_FIELDS
+    table = {"id": "accretion-211", "sha256": "e" * 64}
+    trees = _row("trees", information_accretion_set=table)
+    other = _row("trees", information_accretion_set={**table, "id": "accretion-other"})
+    assert identity_digest(trees) != identity_digest(other)
+
+
 def test_the_identity_digest_is_the_canonical_identity() -> None:
     a = _input("a", "embedding_only")
     assert identity_digest(a) == identity_digest(dict(reversed(list(a.items()))))

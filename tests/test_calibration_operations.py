@@ -968,7 +968,7 @@ def test_the_identity_gate_and_the_guarantee_complete_a_stack(
             pg, selection, delivered["prediction_set_id"], fitted["weights_id"], raw["prior"][own]
         )
     pg.rollback()
-    with pytest.raises(CalibrationRefused, match=r"this step reads \['calibrated_maximum'\]"):
+    with pytest.raises(CalibrationRefused, match="of kind 'regime_calibration'; this step reads"):
         _guarantee(pg, selection, inputs["prior"], readings["prior"], raw["naive"][own])
     pg.rollback()
     with pytest.raises(DeclaredThresholdUnreadable, match="was not applied from weights"):
