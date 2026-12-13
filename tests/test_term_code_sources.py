@@ -47,7 +47,7 @@ from protea.core.term_codes.typed_relations import typed_relation_codes, typed_r
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "term_codes"
 OBO = (FIXTURES / "thirty_terms.obo").read_text(encoding="utf-8")
 #: The tolerances the fixtures' README records, measured between the two environments.
-ONTOLOGY_TOLERANCE = 1e-6
+ONTOLOGY_TOLERANCE = 1e-5
 TYPED_GRAM_TOLERANCE = 1e-5
 
 

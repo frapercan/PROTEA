@@ -25,7 +25,7 @@ The same code ran again in PROTEA's dev environment (Python 3.12.13, numpy 2.4.6
 
 | Source | Laboratory against dev environment | Port against dev environment | CI tolerance |
 |---|---|---|---|
-| `ontology`, the codes | 0.0 | 0.0 | 1e-6 on the codes |
+| `ontology`, the codes | 0.0 | 0.0 | 1e-5 on the codes |
 | `typed_relation_profile`, the codes | 4.57 | 0.0 | not compared |
 | `typed_relation_profile`, the Gram matrix | 5.4e-6 | 0.0 | 1e-5 on the Gram matrix |
 
@@ -35,6 +35,12 @@ nearly equal singular values turn slightly (1.6e-4 once the signs are aligned). 
 that source therefore reads the Gram matrix `X X^T` of its codes, which neither changes, and
 its tolerance is the largest difference rounded up to the next power of ten (block design
 3.10).
+
+The ontology codes are equal on the dev environment but not across processors: on the
+continuous-integration runner (another x86 processor, the same versions, one thread) the
+largest difference to the laboratory's codes is 1.1e-6, so by the same rule their tolerance
+is 1e-5. Codes built on a graphics card are recorded as equal within tolerance, not bit for
+bit.
 
 To regenerate, run the six files' `read_obo`, `build_dag` with `train_anc2vec(dag,
 device="cpu")`, and `typed_profile` with `ppmi_svd_rect(profile, d=512)` on
