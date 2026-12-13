@@ -48,8 +48,9 @@ LABORATORY_FRONT_NAMES: dict[str, str] = {
     "NBR": "neighbours",
     "QUERY": "aspect_queries",
 }
-#: The trunk's own default fronts (the laboratory's ``FusionConfig``).
-DEFAULT_FRONTS: tuple[str, ...] = FRONTS[:4]
+#: The trunk's default fronts: all five (block design 3.4), the neighbours front read from the
+#: export's lists. The laboratory's ``FusionConfig`` left the neighbours out by default.
+DEFAULT_FRONTS: tuple[str, ...] = FRONTS
 
 #: Experimental leaves per aspect (P, F, C) in the laboratory's slot layout.
 LEAF_CAPS: tuple[int, int, int] = (32, 12, 12)

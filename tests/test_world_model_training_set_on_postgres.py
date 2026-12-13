@@ -11,8 +11,12 @@ rows. The export:
   ascending GO id order with their accretion, and the rebuilt past's record, each file in
   the store under its sha256, the same bytes from the same inputs;
 - the cluster's readers take the files back into the graph and the state arrays;
-- refuses a members' set that is not one of the photo's, and an accretion table of another
-  corpus, before it writes anything.
+- writes the donors (the members of the level-1 set) with their states, and per member or
+  target and aspect the donors nearest by the stored vectors, the query's own accession left
+  out, at the declared depth; a target without a stored vector is left out and counted;
+- names the term codes it was given, their files' sha256, and the declared parity targets;
+- refuses a members' set that is not one of the photo's, an accretion table of another
+  corpus and term codes of another cut, before it writes anything.
 """
 
 from __future__ import annotations
@@ -22,8 +26,10 @@ import io
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pyarrow.parquet as pq
 import pytest
 from sqlalchemy import create_engine, text
@@ -34,6 +40,7 @@ from protea.core.operations import _world_model_training_files as training_files
 from protea.core.operations import declare_photo_member_set as member_sets
 from protea.core.operations import export_world_model_training_set as export
 from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSetOperation
+from protea.core.query_population import population_of
 from protea.core.world_model import files
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.information_accretion_set import (
@@ -42,15 +49,32 @@ from protea.infrastructure.orm.models.annotation.information_accretion_set impor
 from tests.helpers import native_methods as native
 from tests.helpers.cut_photos import make_job
 from tests.helpers.supervised_head_world import (
+    DENIED_MEMBER,
     EXTRAS,
     SEED,
     UNHELD_TERM,
+    WITHOUT_A_VECTOR,
     HeadWorld,
     make_head_world,
 )
+from tests.helpers.supervised_head_world import TARGETS as world_targets
 
 #: The last date of the rebuilt past: the photo's date (2022-01-01) minus 1,096 days.
 EARLIER = "20190101"
+#: The term-codes weights row the payload names, stood in for (``registered_term_codes``).
+TERM_CODES_ID = "00000000-0000-4000-8000-00000000c0de"
+DEPTH = 3
+
+
+def _term_codes(cut: int) -> Any:
+    """A stand-in for ``registered_term_codes``: the ontology codes of ``cut`` on the live terms."""
+    go_ids = tuple(sorted({*native.TERMS, UNHELD_TERM}))
+
+    def registered(_session: Session, _store: Any, weights_id: str) -> tuple[Any, Any]:
+        row = SimpleNamespace(id=weights_id, name=f"term-codes-ontology-{cut}", sha256="c" * 64)
+        return row, SimpleNamespace(source="ontology", cut_release=cut, go_ids=go_ids)
+
+    return registered
 
 
 @pytest.fixture()
@@ -73,6 +97,7 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
     monkeypatch.setattr(export, "scratch_root", lambda: str(scratch))
     monkeypatch.setattr(training_files, "scratch_root", lambda: str(scratch))
     monkeypatch.setattr(member_sets, "publish", lambda key, _blob: f"memory://{key}")
+    monkeypatch.setattr(export, "registered_term_codes", _term_codes(built.photo.cut_release))
     # D1's rows predate the rebuilt past's last date, T1's follow it, the rest are undated.
     pg.execute(
         text(
@@ -139,6 +164,9 @@ def _payload(world: HeadWorld, members: str, accretion: str, **changes: Any) -> 
         "information_accretion_set_id": accretion,
         "folds": {"count": 5, "seed": SEED},
         "instance_release": 211,
+        "donor_set_id": members,
+        "neighbour_depth": DEPTH,
+        "term_codes_weights_ids": [TERM_CODES_ID],
         **changes,
     }
 
@@ -185,8 +213,9 @@ class TestTheTrainingSet:
         assignment = fold_assignment(pg, instance_photos(pg, 211), SEED, 5, world.store)
         assert all(m["fold"] == assignment.fold_of(m["accession"]) for m in members)
         targets = _table(world, exported, files.TARGETS).column("accession").to_pylist()
-        assert targets == ["T1", "T2", "T3"]
+        assert targets == sorted({"T1", "T2", "T3"} - {WITHOUT_A_VECTOR})
         assert exported["targets_without_a_sequence"] == 0
+        assert exported["without_a_vector"]["targets"] == 1
 
     def test_the_states_the_denials_and_the_dated_rows(
         self, pg: Session, world: HeadWorld, tmp_path: Path
@@ -240,7 +269,74 @@ class TestTheTrainingSet:
         assert exported["pseudo_gains"] == record["pseudo_gains"]
 
 
+class TestTheNeighbours:
+    def test_the_lists_rank_the_nearest_donors_by_the_stored_vectors(
+        self, pg: Session, world: HeadWorld, tmp_path: Path
+    ) -> None:
+        exported = _export(
+            pg, _payload(world, _members(pg, world), _accretion(pg, world, tmp_path))
+        )
+        donors = _table(world, exported, files.DONORS).to_pylist()
+        md5 = {d["accession"]: d["sequence_md5"] for d in donors}
+        for side in (files.MEMBERS, files.TARGETS):
+            md5 |= {
+                r["accession"]: r["sequence_md5"] for r in _table(world, exported, side).to_pylist()
+            }
+        unit = {a: world.vectors[m] / np.linalg.norm(world.vectors[m]) for a, m in md5.items()}
+        rows = _table(world, exported, files.NEIGHBOURS).to_pylist()
+        assert rows and exported["neighbour_rows"] == len(rows)
+        lists: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for row in rows:
+            lists.setdefault((row["accession"], row["aspect"]), []).append(row)
+        for (query, _aspect), found in lists.items():
+            assert [r["rank"] for r in found] == list(range(len(found))) and len(found) <= DEPTH
+            assert query not in {r["donor_accession"] for r in found}
+            distances = [r["cosine_distance"] for r in found]
+            assert distances == sorted(distances)
+            for r in found:
+                cosine = float(np.dot(unit[query], unit[r["donor_accession"]]))
+                assert abs(1.0 - cosine - r["cosine_distance"]) < 1e-3
+                assert r["twin"] == (md5[r["donor_accession"]] == md5[query])
+        queried = {q for q, _ in lists}
+        assert WITHOUT_A_VECTOR not in queried and "T1" in queried
+
+    def test_the_manifest_names_the_codes_the_search_and_the_parity_targets(
+        self, pg: Session, world: HeadWorld, tmp_path: Path
+    ) -> None:
+        exported = _export(
+            pg, _payload(world, _members(pg, world), _accretion(pg, world, tmp_path))
+        )
+        manifest = json.loads(world.store.get(exported["files"][files.MANIFEST]["uri"]))
+        (codes,) = manifest["term_codes"]
+        assert codes["weights_id"] == TERM_CODES_ID and codes["file"] == "ontology-211.npz"
+        assert manifest["neighbours"]["depth"] == DEPTH
+        # The donors the predict path's pool holds beside the world model's: rows, no state.
+        assert manifest["neighbours"]["silent_donors"] == {"P": [], "F": [DENIED_MEMBER], "C": []}
+        assert manifest["neighbours"]["search"]["self_exclusion"] == "accession"
+        targets = _table(world, exported, files.TARGETS).column("accession").to_pylist()
+        parity = manifest["parity_targets"]
+        assert parity["accessions"] == files.parity_targets(targets) == sorted(targets)
+        assert manifest["coverage"]["targets"]["proteins"] == len(targets)
+        # The declared list, every target (T3 has no stored vector and is not exported).
+        declared = manifest["targets"]["declared_population"]
+        assert declared == population_of(world_targets) and len(targets) < declared["proteins"]
+        earlier = _table(world, exported, files.EARLIER_STATES)
+        assert set(earlier.column("accession").to_pylist()) <= set(md5_members(world, exported))
+
+
+def md5_members(world: HeadWorld, exported: dict[str, Any]) -> list[str]:
+    return _table(world, exported, files.MEMBERS).column("accession").to_pylist()
+
+
 class TestTheRefusals:
+    def test_term_codes_of_another_cut(
+        self, pg: Session, world: HeadWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(export, "registered_term_codes", _term_codes(194))
+        payload = _payload(world, _members(pg, world), _accretion(pg, world, tmp_path))
+        with pytest.raises(export.WorldModelTrainingRefused, match="of cut 194"):
+            _export(pg, payload)
+
     def test_a_set_that_is_not_the_photos_members(
         self, pg: Session, world: HeadWorld, tmp_path: Path
     ) -> None:

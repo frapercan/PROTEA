@@ -15,9 +15,10 @@
 # protea.core.reranker_sources.train, the trees over the sources' nested fit (pyarrow, numpy,
 # LightGBM and protea-contracts), of
 # protea.core.term_codes.build, the GO term codes (numpy, scipy, pyarrow, torch and
-# transformers, in the stage's own environment, term_codes_environment.txt), and of
+# transformers, in the stage's own environment, term_codes_environment.txt), of
 # protea.core.calibration_files.stage, the calibration fits of stage G (pyarrow, numpy and
-# scipy), with
+# scipy), and of protea.core.world_model.build, the annotation world model's nested fit
+# (pyarrow, numpy, scipy and torch), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
 # manifest_status.sh, which the jobs that read a manifest's status source, and
 # fetch_source.sh, which downloads the public sources on the login node.
@@ -26,6 +27,7 @@
 protea/__init__.py
 protea/core/__init__.py
 protea/core/_artifact_identity.py
+protea/core/_binding_rule.py
 protea/core/calibration/__init__.py
 protea/core/calibration/calibration_stratum.py
 protea/core/calibration/isotonic.py
@@ -39,6 +41,8 @@ protea/core/calibration_files/fits.py
 protea/core/calibration_files/inputs.py
 protea/core/calibration_files/stage.py
 protea/core/code_revision.py
+protea/core/count_map/__init__.py
+protea/core/count_map/reading.py
 protea/core/cut_photo/__init__.py
 protea/core/cut_photo/build.py
 protea/core/cut_photo/channels.py
@@ -52,6 +56,7 @@ protea/core/domain/__init__.py
 protea/core/domain/aspect.py
 protea/core/domain/category.py
 protea/core/domain/cell.py
+protea/core/earlier_names.py
 protea/core/embedding_bank/__init__.py
 protea/core/embedding_bank/build.py
 protea/core/embedding_bank/vector_storage.py
@@ -128,6 +133,27 @@ protea/core/term_codes/ontology.py
 protea/core/term_codes/text.py
 protea/core/term_codes/typed_relations.py
 protea/core/term_codes/whitening.py
+protea/core/world_model/__init__.py
+protea/core/world_model/apply.py
+protea/core/world_model/build.py
+protea/core/world_model/codecs.py
+protea/core/world_model/cut_inputs.py
+protea/core/world_model/definitions.py
+protea/core/world_model/examples/__init__.py
+protea/core/world_model/examples/batches.py
+protea/core/world_model/examples/calibration.py
+protea/core/world_model/examples/graph.py
+protea/core/world_model/examples/masks.py
+protea/core/world_model/examples/state_tables.py
+protea/core/world_model/examples/twins.py
+protea/core/world_model/files.py
+protea/core/world_model/fusion.py
+protea/core/world_model/losses.py
+protea/core/world_model/mask_calibration.py
+protea/core/world_model/network.py
+protea/core/world_model/sequence_head.py
+protea/core/world_model/stages.py
+protea/core/world_model/train.py
 deploy/cluster/cut_photo_measure.sh
 deploy/cluster/cut_photo_build.sh
 deploy/cluster/cut_photo_truth.sh
@@ -143,6 +169,7 @@ deploy/cluster/supervised_head.sh
 deploy/cluster/reranker_over_sources_fit.sh
 deploy/cluster/term_codes.sh
 deploy/cluster/calibration_fit.sh
+deploy/cluster/world_model.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh

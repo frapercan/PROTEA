@@ -204,7 +204,7 @@ def _go_ids(cut: ToyCut) -> list[str]:
 
 def _bundle(cut: ToyCut, folder: Path) -> tuple[dict[str, WorldModel], dict]:
     fusion, world, examples = small_configs(DEFAULT_FRONTS)
-    builder = ExampleBuilder(example_inputs(cut), examples, cut=211)
+    builder = ExampleBuilder(example_inputs(cut, neighbours=True), examples, cut=211)
     models = {}
     for seed, name in enumerate(("fold-0", "fold-1", "full")):
         torch.manual_seed(seed)
@@ -273,7 +273,9 @@ class TestTheApply:
         models, _ = _bundle(cut, tmp_path)
         bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
         assert bundle.example_configuration().compensate_relabel is False
-        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        builder = ExampleBuilder(
+            example_inputs(cut, neighbours=True), bundle.example_configuration(), cut=211
+        )
         accessions = _accessions(cut)
         found = {a: (m, s) for a, m, s in apply.scored(bundle, builder, accessions, size=16)}
         assert [found[a][0] for a in ("P000", "P001", "P002")] == ["fold-0", "fold-1", "full"]
@@ -297,7 +299,9 @@ class TestTheApply:
     def test_the_rows_at_the_floor(self, cut: ToyCut, tmp_path: Path) -> None:
         _bundle(cut, tmp_path)
         bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
-        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        builder = ExampleBuilder(
+            example_inputs(cut, neighbours=True), bundle.example_configuration(), cut=211
+        )
         rows = list(apply.floor_rows(bundle, builder, _accessions(cut)))
         assert rows and all(score >= FLOOR_CUT for *_, score, _ in rows)
         assert {model for *_, model in rows} == {"fold-0", "fold-1", "full"}
@@ -305,7 +309,9 @@ class TestTheApply:
     def test_known_and_denied_terms_never_come_out(self, cut: ToyCut, tmp_path: Path) -> None:
         models, _ = _bundle(cut, tmp_path)
         bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
-        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        builder = ExampleBuilder(
+            example_inputs(cut, neighbours=True), bundle.example_configuration(), cut=211
+        )
         accessions, go_ids = _accessions(cut), _go_ids(cut)
         rows = {(a, g) for a, g, *_ in apply.floor_rows(bundle, builder, accessions)}
         unmasked = _unmasked(models, bundle, builder, accessions)
@@ -333,7 +339,9 @@ class TestTheApply:
     ) -> None:
         _bundle(cut, tmp_path)
         bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
-        builder = ExampleBuilder(example_inputs(cut), bundle.example_configuration(), cut=211)
+        builder = ExampleBuilder(
+            example_inputs(cut, neighbours=True), bundle.example_configuration(), cut=211
+        )
         accessions, go_ids, descendants = _accessions(cut), _go_ids(cut), _descendants(cut)
         emitted: dict[str, set[str]] = {}
         for accession, go_id, *_ in apply.floor_rows(bundle, builder, accessions):
@@ -358,6 +366,6 @@ class TestTheApply:
         _bundle(cut, tmp_path)
         bundle = apply.read_bundle(tmp_path, cut.frame, _go_ids(cut))
         config = replace(bundle.example_configuration())
-        builder = ExampleBuilder(example_inputs(cut), config, cut=211)
+        builder = ExampleBuilder(example_inputs(cut, neighbours=True), config, cut=211)
         with pytest.raises(apply.WorldModelRefused, match="targets for"):
             list(apply.scored(bundle, builder, _accessions(cut)[:-1]))

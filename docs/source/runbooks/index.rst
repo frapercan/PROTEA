@@ -34,3 +34,4 @@ native reproduction of its champion are kept, dated, under
    trees-over-the-sources-on-a-cluster
    term-codes-on-a-cluster
    calibration-fits-on-a-cluster
+   world-model-on-a-cluster
