@@ -69,6 +69,7 @@ SOURCE_KINDS: tuple[str, ...] = (
     "supervised_head",
     "count_map",
     "co_annotation",
+    "world_model",
 )
 
 

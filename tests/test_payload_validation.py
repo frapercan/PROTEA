@@ -62,6 +62,7 @@ from protea.core.operations.analyze_annotation_evolution import (
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderPayload
 from protea.core.operations.apply_reranker_over_sources import ApplyRerankerOverSourcesPayload
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadPayload
+from protea.core.operations.apply_world_model import ApplyWorldModelPayload
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotPayload,
 )
@@ -190,6 +191,7 @@ from protea.core.operations.load_swissprot_release import (
     LoadSwissProtReleasePayload,
 )
 from protea.core.operations.load_term_codes import LoadTermCodesPayload
+from protea.core.operations.load_world_model_weights import LoadWorldModelWeightsPayload
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudePayload,
 )
@@ -996,6 +998,23 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         LoadTermCodesPayload,
         {"term_codes_dir": "/srv/term-codes", "manifest_sha256": "a" * 63},
         ("manifest_sha256",),
+    ),
+    # The annotation world model's weights are named by their record's lowercase sha256,
+    (
+        "load_world_model_weights",
+        LoadWorldModelWeightsPayload,
+        {"world_model_dir": "/srv/world-model/211/" + "a" * 64, "manifest_sha256": "A" * 64},
+        ("manifest_sha256",),
+    ),
+    # and its apply names its weights and its window by their ids.
+    (
+        "apply_world_model",
+        ApplyWorldModelPayload,
+        {
+            "model_weights_id": "not-a-uuid",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+        },
+        ("model_weights_id",),
     ),
     # The guarantee's rule is the one the recipe names.
     (

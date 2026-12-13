@@ -37,12 +37,22 @@ N_ASPECTS = 3
 
 
 class TermCodeMatrix(Protocol):
-    """A cut's term codes on a GO-id axis (``protea.core.term_codes.TermCodeMatrix``)."""
+    """A cut's term codes on a GO-id axis (``protea.core.term_codes.TermCodeMatrix``, a frozen
+    dataclass: read, never set, so the members are read-only)."""
 
-    go_ids: tuple[str, ...]
-    codes: np.ndarray  # (len(go_ids), dimension) float32, zero where not covered
-    covered: np.ndarray  # (len(go_ids),) bool
-    dimension: int
+    @property
+    def go_ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def codes(self) -> np.ndarray:  # (len(go_ids), dimension) float32, zero where not covered
+        ...
+
+    @property
+    def covered(self) -> np.ndarray:  # (len(go_ids),) bool
+        ...
+
+    @property
+    def dimension(self) -> int: ...
 
 
 @dataclass(frozen=True)
