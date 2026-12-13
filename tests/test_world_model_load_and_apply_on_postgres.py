@@ -35,8 +35,10 @@ from protea.core.operations import apply_world_model as applying
 from protea.core.operations import build_method_bundle as build_bundle
 from protea.core.operations import export_bundle_inputs as bundle_inputs
 from protea.core.operations import load_world_model_weights as loading
+from protea.core.semantic_model import load as load_semantic_model
 from protea.core.term_codes.codes import build_term_codes, term_codes_bytes
 from protea.core.world_model import build
+from protea.core.world_model.definitions import WorldConfig
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.services import model_weights_service as weights_service
 from tests.helpers import native_methods as native
@@ -188,6 +190,13 @@ def test_the_apply_reproduces_the_cluster_and_reads_no_truth(
     )
     assert set(applied["input_coverage"]) == {"t0"}
     pset = pg.get(PredictionSet, uuid.UUID(applied["prediction_set_id"]))
+    # The recipe names what the fit was by the semantic model's current names: the latent
+    # loss weight under its own name, and no key the model has retired.
+    assert pset.method is not None
+    recipe = pset.method.recipe
+    assert recipe["latent_loss_weight"] == WorldConfig().latent_loss_weight
+    retired = {n for c in load_semantic_model().concepts.values() for n in c.deprecated_names}
+    assert not set(recipe) & retired
     rows = pg.execute(
         text(
             "SELECT ps.protein_accession, gt.go_id, s.score FROM prediction_score ps "

@@ -105,7 +105,7 @@ def method_spec(row: ModelWeights, photo: CutPhoto) -> MethodSpec:
     recipe = {
         "arm": meta["arm"],
         "term_code_sources": [c["term_code_source"] for c in meta["term_codes"]],
-        "latent_term_weight": definitions.WorldConfig().latent_loss_weight,
+        "latent_loss_weight": definitions.WorldConfig().latent_loss_weight,
         "mask_calibration": meta["export"]["mask_calibration"],
         "twin_tokens_in_training": examples["twin_tokens_in_training"],
         "neighbour_depth": int(meta["export"]["neighbours"]["depth"]),
