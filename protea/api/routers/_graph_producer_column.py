@@ -19,6 +19,9 @@ a method's name) and three fixed strings the tree also writes, ``""``,
 ``"classifier"`` and ``"interpro"``. A sentinel legitimised BY WRITING is only
 legitimate while the writing covers its own inputs, so the list moved to one
 module with a test that reads the tree and fails when a seventh literal appears.
+
+The candidate total the retriever states is read here too (``candidate_total``):
+it is the other sentence the graph says about the candidate table.
 """
 
 from __future__ import annotations
@@ -106,3 +109,18 @@ def sentinel_sentence(record: dict[str, list[dict[str, Any]]]) -> str:
         f" {sentinel} of {all_sets} prediction sets were produced by an ingested method, "
         "so their producer column names the method and not a donor protein."
     )
+
+
+def candidate_total(record: dict[str, list[dict[str, Any]]]) -> str:
+    """The candidate total as the retriever's sentence states it.
+
+    The rows hold the catalog's estimate of the candidate table's rows
+    (``pg_class.reltuples``), so the total is said as an estimate, never as an
+    exact count. A table not analysed yet reports -1, and a parent with
+    partitions or children reports no row; either way the total is unknown
+    rather than a negative or a wrong number.
+    """
+    counts = [int(c["candidates"]) for c in record["candidates"]]
+    if not counts or min(counts) < 0:
+        return "An unknown number of"
+    return f"About {sum(counts):,}"

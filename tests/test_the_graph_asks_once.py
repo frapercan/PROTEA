@@ -16,9 +16,9 @@ and ran it ONCE PER CONFIGURATION: ten passes over 615,643 rows, 1,055,187
 blocks read, to answer what the aggregate already knew.
 
 After: substrates 0.059 s, query_sets 0.004 s, the sixteen reads 0.409 s.
-``candidates`` is unchanged because it is a real aggregate over
-``go_prediction``, and that table grows with every ingestion -- 18.4 M rows
-tonight -- so it is the next one to come back.
+``candidates`` was the next one to come back: an exact aggregate over
+``go_prediction`` that grew with every ingestion until it took about 100 s.
+It now reads the catalog's estimate (test_graph_candidates_from_the_catalog.py).
 
 The test is the INVARIANT and not the SQL text. A row's ``producible`` says
 the configuration has at least one stored embedding, and ``stored`` counts
