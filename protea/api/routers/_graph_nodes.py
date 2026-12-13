@@ -38,6 +38,7 @@ from protea.api.routers._graph_panels import (
 )
 from protea.api.routers._graph_producer_column import (
     NO_DONORLESS_ROW,
+    candidate_total,
     sentinel_sentence,
 )
 
@@ -363,7 +364,6 @@ def _retriever_node(
     sets = record["prediction_sets"]
     levels = {_retriever_level(p) for p in sets}
     setting_of = _level_by_set(sets, _retriever_level)
-    candidates = sum(int(c["candidates"]) for c in record["candidates"])
     depths = sorted({p["depth"] for p in sets if p["depth"]})
     edge = Edge(
         produced=bool(sets),
@@ -386,10 +386,10 @@ def _retriever_node(
         )
         setting = "setting" if len(levels) == 1 else "settings"
         reason = (
-            f"{donor}{candidates} candidates sit under {len(levels)} retrieval {setting} at "
-            f"depth {', '.join(depths) or 'unrecorded'}. No registry of retrievers exists, so "
-            "there was never a level to choose against: the setting is the one it has always "
-            "been."
+            f"{donor}{candidate_total(record)} candidates sit under {len(levels)} retrieval "
+            f"{setting} at depth {', '.join(depths) or 'unrecorded'}. No registry of retrievers "
+            "exists, so there was never a level to choose against: the setting is the one it "
+            "has always been."
         )
     return (
         _node(
