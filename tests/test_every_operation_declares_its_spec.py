@@ -343,7 +343,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 101
+    assert len(CATALOG) == len(registry._ops) == 102
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",
