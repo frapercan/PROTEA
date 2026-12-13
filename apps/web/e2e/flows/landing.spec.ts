@@ -10,6 +10,7 @@
 // revision could not be read, which is what the page must do when the API is
 // cold: say so, never print a dash.
 import { test, expect } from "./fixtures/mock-api";
+import { LADDER_STATUS, toyStages } from "../../lib/ladderStatus";
 
 test.describe("front page", () => {
   test("asks the thesis's question and offers the ways in", async ({ page }) => {
@@ -35,9 +36,15 @@ test.describe("front page", () => {
     for (const title of [/The literature ladder/i, /Where each rung stands/i, /What is read so far/i, /The five seeds/i, /What comes next/i]) {
       await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
     }
-    // The status block: one row per rung, the first read on the toy.
+    // The status block: one row per rung, the first read on the toy, with the stages that
+    // read it as the manifest names them, so a later stage does not stale this test.
     const table = page.getByRole("table", { name: /Where each rung of the literature ladder stands/i });
-    await expect(table.getByRole("row", { name: /GO term frequency/i })).toContainText(/read \(S4\)/);
+    const [first] = LADDER_STATUS.rungs;
+    expect(first.concept).toBe("term_frequency");
+    expect(first.toy.state).toBe("read");
+    await expect(table.getByRole("row", { name: /GO term frequency/i })).toContainText(
+      `read (${toyStages(first).join(", ")})`,
+    );
     await expect(table.getByRole("row", { name: /supervised head/i })).toContainText(/not yet/);
     await expect(page.getByText(/we do not win, we explain/i)).toHaveCount(0);
   });

@@ -3002,8 +3002,8 @@
     },
     "nextTitle": "Qué viene",
     "next": {
-      "toy": "Terminar la muestra: la etapa S6 lee los peldaños de calibración 7 y 8, construidos por #1324, el 7 a través de la imagen desde #1400, y la etapa S7 lee el peldaño 9, construido por #1383 a #1385. Las dos cabezas del peldaño 10 ya se leyeron por separado en S8; después S8 las lee en la versión 2 de la pila. El peldaño 11a todavía no está construido.",
-      "build": "Construir el peldaño 11a: el reordenador sobre las fuentes.",
+      "toy": "Leerlos sobre la muestra: las etapas S12 a S16, primero el modelo del mundo, el lector en S14 y la mezcla por estrato sobre todos los miembros en S16, cada etapa con un análisis caso por caso de sus fallos. Después se cierra la segunda ventana para métodos nuevos y se despliega la revisión final del código.",
+      "build": "Construir dentro de la plataforma los códigos de los términos GO, el modelo del mundo de las anotaciones (peldaño 12c) y el lector (peldaño 11b), y llevarlos juntos en el despliegue 19.",
       "corpus": "Leer cada peldaño sobre el corpus completo de 211->227, en el almacén público.",
       "release": "Después, la instancia 227 y su única prueba reservada, y los métodos elegidos servidos aquí, sobre tus secuencias, con su documentación en PyPI."
     },
