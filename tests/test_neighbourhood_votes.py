@@ -670,6 +670,21 @@ def _seed(session: Session, meta: dict[str, Any]) -> dict[str, Any]:
     return {"source": source.id, "configs": configs}
 
 
+def _fitted_bandwidth(session: Session, seeded: dict[str, Any], **depth: int) -> dict[str, Any]:
+    """A configuration weighing the kernel fraction with h = 0.2, fitted on 194-211 at ``depth``."""
+    fitted = {"kernel_fraction": {"bandwidth": 0.2, "fitted_on": ["194-211"], **depth}}
+    config = ScoringConfig(
+        name="kernel_fraction_fitted_bandwidth",
+        formula="linear",
+        weights={"neighbor_kernel_fraction": 1.0},
+        params=fitted,
+    )
+    session.add(config)
+    session.flush()
+    seeded["configs"][config.name] = config
+    return fitted
+
+
 def _score(session: Session, seeded: dict[str, Any], preset: str, **over: Any) -> dict[int, float]:
     from protea.core.operations.score_prediction_set import ScorePredictionSetOperation
     from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
@@ -710,6 +725,45 @@ class TestScoringACandidateSet:
                 9206: _kernel(0.60) / 4,
             }
         )
+
+    def test_a_fitted_bandwidth_scores_the_kernel_fraction_and_is_recorded(
+        self, pg: Session
+    ) -> None:
+        """A configuration naming a bandwidth fitted on a fitting window scores with it."""
+        from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
+
+        seeded = _seed(pg, {"aspect_separated_knn": True})
+        fitted = _fitted_bandwidth(pg, seeded, max_k_position=4)
+        got = _score(pg, seeded, "kernel_fraction_fitted_bandwidth", max_k_position=4)
+
+        def weight(d: float) -> float:
+            return 0.2 / (0.2 + d)
+
+        assert got == pytest.approx(
+            {
+                9201: (weight(0.10) + weight(0.20)) / 4,
+                9202: (weight(0.10) + weight(0.30)) / 4,
+                9203: (weight(0.20) + weight(0.50)) / 4,
+                9204: weight(0.30) / 4,
+                9205: weight(0.40) / 4,
+                9206: weight(0.60) / 4,
+            }
+        )
+        scored = pg.execute(
+            select(PredictionSet).where(PredictionSet.id != seeded["source"])
+        ).scalar_one()
+        assert scored.meta["scoring"]["params"] == fitted
+
+    def test_a_fitted_bandwidth_at_another_depth_is_refused_before_anything_is_written(
+        self, pg: Session
+    ) -> None:
+        """A bandwidth fitted at depth 4 is not depth 5's, nor depth 4's counted in sequences."""
+        seeded = _seed(pg, {"aspect_separated_knn": True})
+        _fitted_bandwidth(pg, seeded, max_k_position=4)
+        for depth in ({"max_k_position": 5}, {"max_sequence_rank": 4}):
+            with pytest.raises(ValueError, match="a bandwidth fitted at one depth is not another"):
+                _score(pg, seeded, "kernel_fraction_fitted_bandwidth", **depth)
+        assert pg.execute(text("SELECT count(*) FROM prediction_set")).scalar_one() == 1
 
     def test_no_depth_is_refused_before_anything_is_written(self, pg: Session) -> None:
         seeded = _seed(pg, {"aspect_separated_knn": True})

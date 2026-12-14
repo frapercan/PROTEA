@@ -187,7 +187,9 @@ def _neighbourhood_columns(
     """
     out: dict[str, list[Any]] = {}
     if KERNEL_FRACTION in request.signals:
-        out[KERNEL_FRACTION] = [kernel_fraction(ledger, cut) for ledger in ledgers]
+        out[KERNEL_FRACTION] = [
+            kernel_fraction(ledger, cut, request.kernel_bandwidth) for ledger in ledgers
+        ]
     if SIMILARITY_VOTE in request.signals:
         keys = ["protein_accession", "aspect"] if request.by_aspect else ["protein_accession"]
         votes: list[float | None] = [None] * len(ledgers)

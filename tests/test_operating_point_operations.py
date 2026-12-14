@@ -921,6 +921,59 @@ def test_a_declaration_is_not_added_to_or_changed_on_a_reading_made_before_it(
 
 
 @pytest.mark.integration
+def test_the_top_hit_candidate_over_level_1_truth_donors_is_read_from_rung_2a(
+    pg: Session, store: _MemoryStore, tmp_path: Path
+) -> None:
+    """Over level-1 truth donors, rung 2b's top-hit candidate is rung 2a's reading.
+
+    For the same rule and donors the transfer hands rung 2a's literal set back, so the
+    candidate's result is that set's, already read under rung 2a's declaration. Declaring
+    it again as rung 2b's ``top_hit_identity`` is refused, naming rung 2a's declaration,
+    so the candidate is read from rung 2a's reading. (A run on other donors is another
+    arm, with weights and a reading of its own.)
+    """
+    weights_id = _declare(pg, _fitting_results(pg, store, tmp_path))["weights_id"]
+    window = _window(pg, 211, 227, "validation")
+    level_1_truth = _result(pg, window, _arm(pg, window, 211))
+    _grids(store, level_1_truth.id, window.id, 0.6, tmp_path)
+    rung_2a = {
+        "rung": "top_hit_identity",
+        "variant": "literal_variant",
+        "label": "experimental_truth",
+    }
+    candidate = {"rung": "homology_vote", "variant": "comparison_arm", "label": "top_hit_identity"}
+
+    def read(result: EvaluationResult, declaration: dict[str, Any]) -> dict[str, Any]:
+        asked = {
+            "evaluation_result_id": str(result.id),
+            "declared_threshold_id": weights_id,
+            "axes": ["category", "aspect"],
+            "ladder_declaration": declaration,
+        }
+        job = Job(operation="read_operating_point", queue_name=queues.EVALUATIONS, payload=asked)
+        pg.add(job)
+        pg.flush()
+        out = ReadOperatingPointOperation().execute(
+            pg, {**asked, "_job_id": job.id}, emit=lambda *a, **k: None
+        )
+        return out.result
+
+    assert read(level_1_truth, rung_2a)["ladder_declaration"] == {
+        **rung_2a,
+        "role": None,
+        "stack_version": None,
+        "choice_pick_job_id": None,
+    }
+    with pytest.raises(reads.OperatingPointRefused, match="a declaration precedes its read") as no:
+        read(level_1_truth, candidate)
+    assert "'rung': 'top_hit_identity'" in str(no.value)
+    assert "'label': 'experimental_truth'" in str(no.value)
+    rows = pg.execute(select(EvaluationOperatingPoint)).scalars().all()
+    assert [
+        row.evaluation_result_id for row in rows if row.evaluation_result_id == level_1_truth.id
+    ] == [level_1_truth.id]
+
+
 def test_a_weights_row_that_declares_nothing_is_refused(pg: Session, store: _MemoryStore) -> None:
     from protea.core.operating_point import DeclaredThresholdUnreadable
 

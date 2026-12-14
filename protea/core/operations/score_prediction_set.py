@@ -71,6 +71,7 @@ from protea.core.operations._depth_unit_guard import (
     assert_one_depth_unit,
 )
 from protea.core.operations._donor_recount import NeighbourhoodRequest, neighbourhood_request
+from protea.core.operations._kernel_bandwidth import kernel_bandwidth_of
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
@@ -312,8 +313,9 @@ class ScorePredictionSetOperation:
         """Refuse arithmetic the candidates cannot answer, before anything is written.
 
         Every weighted signal needs a column the set fills, a depth needs a unit
-        the set carries, and the neighbourhood signals need a depth and, for the
-        similarity vote, the set's record of how its neighbours were ranked.
+        the set carries, the neighbourhood signals need a depth and, for the
+        similarity vote, the set's record of how its neighbours were ranked, and a
+        fitted bandwidth is read at the depth it was fitted at.
 
         Returns:
             The neighbourhood signals the configuration weights, or None.
@@ -331,8 +333,11 @@ class ScorePredictionSetOperation:
             max_sequence_rank=p.max_sequence_rank,
             max_k_position=p.max_k_position,
         )
+        cut = cut_of(p)
         try:
-            return neighbourhood_request(config.weights or {}, source.meta, cut_of(p))
+            return neighbourhood_request(
+                config.weights or {}, source.meta, cut, kernel_bandwidth_of(config.params, cut)
+            )
         except ValueError as exc:
             raise ValueError(
                 f"scoring config {config.id} ({config.name!r}) over prediction set "

@@ -196,8 +196,15 @@ class ScoringConfigCreate(BaseModel):
             "legacy behaviour exactly. Recognised blocks: ``ia_prior`` "
             "(term-specificity prior, axis E: ``enabled``/``gamma``/"
             "``source`` in {frequency, ia}), ``soft_vote`` (axis T "
-            "temperature; stored here but applied at predict time), and "
-            "``calibration`` (post-score hook; no-op stub)."
+            "temperature; stored here but applied at predict time), "
+            "``calibration`` (post-score hook; no-op stub), and "
+            "``kernel_fraction`` (``bandwidth``, a positive number the "
+            "laboratory fitted on the fitting windows; ``fitted_on``, those "
+            "windows as the laboratory states them, spelt "
+            "``<start cut>-<end cut>`` and closing at or before cut 211; and "
+            "``max_k_position`` or ``max_sequence_rank``, the depth it was "
+            "fitted at, the only depth a scoring reads it at; without it "
+            "``neighbor_kernel_fraction`` weighs with goPredSim's 0.5)."
         ),
     )
     description: str | None = Field(
@@ -245,12 +252,13 @@ class ScoringConfigCreate(BaseModel):
     @field_validator("params")
     @classmethod
     def validate_params(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
-        """Reject unknown top-level blocks and validate the IA-prior knob.
+        """Reject unknown top-level blocks and validate the knobs that change scores.
 
         Kept deliberately light: each block is otherwise free-form so
         A-SCORE.2 can grow it (e.g. calibration tables) without a schema
-        migration, but the ``ia_prior`` lever is checked because it changes
-        scores. ``None`` (legacy behaviour) is always valid.
+        migration, but the ``ia_prior`` lever and the ``kernel_fraction``
+        block (a fitted bandwidth, its fitting windows and its depth) are checked because
+        they change scores. ``None`` (legacy behaviour) is always valid.
         """
         if v is None:
             return None
@@ -271,6 +279,10 @@ class ScoringConfigCreate(BaseModel):
                 raise ValueError(
                     f"params.ia_prior.source must be one of {sorted(VALID_IA_PRIOR_SOURCES)}."
                 )
+        if "kernel_fraction" in v:
+            from protea.core.operations._kernel_bandwidth import check_kernel_fraction_params
+
+            check_kernel_fraction_params(v["kernel_fraction"])
         return v
 
 
@@ -297,7 +309,8 @@ class ScoringConfigResponse(BaseModel):
         default=None,
         description=(
             "Advanced scoring knobs (IA prior, soft-vote temperature, "
-            "calibration); ``None`` means none configured."
+            "calibration, the kernel fraction's fitted bandwidth); ``None`` means "
+            "none configured."
         ),
     )
     description: str | None = Field(
