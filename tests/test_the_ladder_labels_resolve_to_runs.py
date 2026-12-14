@@ -14,7 +14,11 @@ one the operation's payload accepts, so a reading under it can be produced end t
   ``embedding_only`` at depth 3, under a key apart from the five-neighbour reading's;
 - ``depth_<k>_kernel_fraction_fitted_bandwidth`` (rung 4): the kernel fraction under a
   configuration naming a bandwidth fitted on the fitting windows
-  (:mod:`protea.core.operations._kernel_bandwidth`, whose fit is tested here too).
+  (:mod:`protea.core.operations._kernel_bandwidth`, whose fit is tested here too);
+- the comparisons reported and never adopted (``reported_only``) that had no label:
+  ``literal_against_recipe`` on rungs 0 and 1, ``fantasia_literal_against_ours`` on rung 3,
+  and ``<model label>_whiten_against_raw`` on rung 6b, each a ``compare_paired_panels`` of
+  two readings its rung declares, through their readings.
 
 Every label declared before stays as it was.
 """
@@ -46,7 +50,13 @@ from protea.core.operations._kernel_bandwidth import (
     fitting_window,
     kernel_bandwidth_of,
 )
+from protea.core.operations._paired_panels_payload import ComparePairedPanelsPayload
 from protea.core.operations.run_homology_transfer import RunHomologyTransferPayload
+from protea.core.operations.run_own_annotations import (
+    RECIPE_OWN_CHANNELS,
+    RunOwnAnnotationsPayload,
+)
+from protea.core.operations.run_term_frequency import RunTermFrequencyPayload
 from protea.core.operations.score_prediction_set import ScorePredictionSetPayload
 from protea.services._scoring_models import ScoringConfigCreate
 
@@ -183,6 +193,138 @@ def test_a_fitted_bandwidth_preset_is_declared_and_its_configuration_scores_with
     got = kernel_fraction(row, DepthCut(max_k_position=5), request.kernel_bandwidth)
     assert got == pytest.approx((0.2 / 0.3 + 0.2 / 0.5) / 5)
     assert _scoring(5).max_k_position == 5
+
+
+def _comparison(declaration: LadderDeclaration, axis: list[str]) -> ComparePairedPanelsPayload:
+    """Two readings compared at their declared thresholds, the axis named, under a declaration."""
+    return ComparePairedPanelsPayload.model_validate(
+        {
+            "evaluation_result_id": str(uuid.uuid4()),
+            "baseline_evaluation_result_id": str(uuid.uuid4()),
+            "operating_point": "fixed",
+            "declared_threshold_id": str(uuid.uuid4()),
+            "baseline_declared_threshold_id": str(uuid.uuid4()),
+            "interval_family": "simultaneous",
+            "interval_method": "percentile",
+            "method_gate": "through_reading",
+            "method_axis": axis,
+            "ladder_declaration": declaration.record(),
+        }
+    )
+
+
+#: The comparisons the chapter listed with no role: the rung, the label, the reading under
+#: test and its baseline as the rung declares them, and the fields the two may differ in.
+_REPORTED_ONLY = [
+    pytest.param(
+        "term_frequency",
+        "literal_against_recipe",
+        {"variant": "literal_variant", "label": "direct"},
+        {"variant": "recipe_variant", "label": "propagated"},
+        ["method_id"],
+        id="rung-0-literal-against-recipe",
+    ),
+    pytest.param(
+        "own_annotations",
+        "literal_against_recipe",
+        {"variant": "literal_variant"},
+        {"variant": "recipe_variant"},
+        ["method_id"],
+        id="rung-1-literal-against-recipe",
+    ),
+    pytest.param(
+        "nearest_neighbour",
+        "fantasia_literal_against_ours",
+        {"variant": "literal_variant", "label": "fantasia"},
+        {"variant": "recipe_variant"},
+        ["aspect_separated_knn", "donor_policy"],
+        id="rung-3-fantasia-literal-against-ours",
+    ),
+    pytest.param(
+        "recipe_across_language_models",
+        "prot_t5_xl_uniref50_whiten_against_raw",
+        {"variant": "comparison_arm", "label": "prot_t5_xl_uniref50_whiten"},
+        {"variant": "comparison_arm", "label": "prot_t5_xl_uniref50"},
+        ["embedding_transform"],
+        id="rung-6b-whiten-against-raw",
+    ),
+]
+
+
+@pytest.mark.parametrize(("rung", "label", "arm", "baseline", "axis"), _REPORTED_ONLY)
+def test_a_comparison_with_no_role_before_is_reported_only_and_runs(
+    rung: str, label: str, arm: dict[str, str], baseline: dict[str, str], axis: list[str]
+) -> None:
+    """Each is declared ``reported_only`` under its label, decides nothing, and runs.
+
+    The role names its label on these rungs, both readings are ones the rung declares, and
+    ``compare_paired_panels`` takes the declaration with the axis the two readings differ in.
+    Deciding nothing, it may read a result on the held-out test.
+    """
+    declared = _declare(rung=rung, role="reported_only", label=label)
+    assert not declared.adopts
+    with pytest.raises(ValidationError, match="names its label"):
+        _declare(rung=rung, role="reported_only")
+    for reading in (arm, baseline):
+        assert _declare(rung=rung, **reading).is_reading
+    comparison = _comparison(declared, axis)
+    assert comparison.ladder_declaration == declared
+    assert comparison.method_axis == axis
+
+
+def test_the_reported_only_labels_are_each_their_rungs_own() -> None:
+    """A rung's reported-only label is refused on another rung, and so is the role where none is."""
+    with pytest.raises(ValidationError, match="is not a label of a reported_only"):
+        _declare(rung="nearest_neighbour", role="reported_only", label="literal_against_recipe")
+    with pytest.raises(ValidationError, match="is not a label of a reported_only"):
+        _declare(rung="term_frequency", role="reported_only", label="fantasia_literal_against_ours")
+    with pytest.raises(ValidationError, match="has no 'reported_only'"):
+        _declare(rung="top_hit_identity", role="reported_only", label="literal_against_recipe")
+
+
+def test_the_literal_and_the_recipe_of_rungs_0_and_1_are_runs_of_their_operations() -> None:
+    """Rung 0's literal and recipe are the two term-frequency variants; rung 1's, two channel lists."""
+    window = str(uuid.uuid4())
+    literal = RunTermFrequencyPayload.model_validate(
+        {"evaluation_set_id": window, "population": "reviewed_experimental", "variant": "direct"}
+    )
+    recipe = RunTermFrequencyPayload.model_validate(
+        {
+            "evaluation_set_id": window,
+            "population": "reviewed_experimental",
+            "variant": "propagated",
+        }
+    )
+    assert (literal.variant, recipe.variant) == ("direct", "propagated")
+    every_own_channel = RunOwnAnnotationsPayload.model_validate({"evaluation_set_id": window})
+    recipe_channels = RunOwnAnnotationsPayload.model_validate(
+        {"evaluation_set_id": window, "evidence_channels": list(RECIPE_OWN_CHANNELS)}
+    )
+    assert every_own_channel.evidence_channels is None
+    assert recipe_channels.evidence_channels == list(RECIPE_OWN_CHANNELS)
+
+
+def test_whiten_against_raw_has_a_key_per_model_apart_from_the_model_against_ankh_base() -> None:
+    """Rung 6b's ``whiten`` against raw is labelled by the model, under a key of its own.
+
+    The model against Ankh base takes the bare model label, so a bare label would give the
+    two comparisons one key; each model read both ways gets its own ``_whiten_against_raw``.
+    The whitened reading is a search under the ``whiten`` transform.
+    """
+    keys = set()
+    for model in ("prot_t5_xl_uniref50", "esm2_t36_3b_ur50d"):
+        against_ankh_base = _declare(
+            rung="recipe_across_language_models", role="reported_only", label=model
+        )
+        whiten_against_raw = _declare(
+            rung="recipe_across_language_models",
+            role="reported_only",
+            label=f"{model}_whiten_against_raw",
+        )
+        keys |= {against_ankh_base.record()["label"], whiten_against_raw.record()["label"]}
+    assert len(keys) == 4
+    whitened = _search(5, embedding_transform="whiten")
+    assert whitened.embedding_transform == "whiten" and _search(5).embedding_transform is None
 
 
 #: The ladder declaration's vocabulary before these labels (develop at bafc8133), rule by
@@ -414,8 +556,14 @@ def test_every_label_and_kind_declared_before_is_kept() -> None:
                     assert rule.admits(label), (rung, kind, label)
                 widened.append((rung, kind, len(expanded)))
     assert set(_BEFORE) <= set(LABELS)
-    # The one pattern widened: rung 4's depths 1-30 under its four scorings.
-    assert widened == [("neighbourhood_vote", "comparison_arm", 28)]
+    # The patterns widened: rung 4's depths 1-30 under its four scorings, here; and rung 7's
+    # sources by channel, eight sources under seven channels, which the world model joined as a
+    # calibration source on develop (#1470).
+    assert widened == [
+        ("neighbourhood_vote", "comparison_arm", 28),
+        ("regime_calibration", "comparison_arm", 56),
+        ("regime_calibration", "sub_source_calibration", 56),
+    ]
 
 
 class TestTheBandwidthConfiguration:

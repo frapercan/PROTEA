@@ -204,14 +204,18 @@ _LATENT_LOSS_WEIGHT_CANDIDATES = ("latent_loss_weight_0_25", "latent_loss_weight
 #: label of the ladder declaration for it yet, so every declaration on it is refused until
 #: the pull request that builds the method names what it declares.
 LABELS: Mapping[str, Mapping[str, LabelRule]] = {
+    # A comparison reported and never adopted (``reported_only``) is labelled by what it sets
+    # against what: on rungs 0 and 1 the literal against the recipe variant.
     "term_frequency": {
         "literal_variant": LabelRule(("direct",)),
         "recipe_variant": LabelRule(("propagated",)),
+        "reported_only": LabelRule(("literal_against_recipe",)),
     },
     "own_annotations": {
         "literal_variant": _NONE,
         "recipe_variant": _NONE,
         "against_reference": _NONE,
+        "reported_only": LabelRule(("literal_against_recipe",)),
     },
     "top_hit_identity": {
         "literal_variant": LabelRule(("experimental_truth",)),
@@ -263,6 +267,8 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
         "against_reference": _NONE,
         "axis": LabelRule(("mirror_arm", "level_experimental_truth_channel")),
         "choice_confirmation": LabelRule(("donor_pool_breadth", "recipe_channels")),
+        # The FANTASIA literal against ours, the recipe variant.
+        "reported_only": LabelRule(("fantasia_literal_against_ours",)),
     },
     # Depth 60 is the depth criterion's contingency: when depth 30 does not suffice, the
     # neighbourhoods are written at depth 60 and the sweep is read again.
@@ -284,6 +290,11 @@ LABELS: Mapping[str, Mapping[str, LabelRule]] = {
             ("identity_band_none", "identity_band_30_to_60", "identity_band_60_to_90")
         ),
     },
+    # Rung 6b reads each model raw, labelled by its model, and whitened, the same label with
+    # ``_whiten``. A comparison reported only is labelled by the model when it sets the model
+    # against Ankh base, and by ``<model label>_whiten_against_raw`` when it sets the model's
+    # whitened reading against its raw one: a form the model labels already admit, under a key
+    # apart from the bare model's, one for each model read both ways.
     "recipe_across_language_models": {
         "comparison_arm": LabelRule(patterns=(_MODEL_LABEL,)),
         "axis": LabelRule(("reviewed_experimental_against_experimental_donors",)),
