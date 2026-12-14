@@ -1119,6 +1119,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "calibration_fit.sh",
         "cut_photo_build.sh",
         "cut_photo_truth.sh",
+        "cut_photo_truth_series.sh",
         "embedding_bank.sh",
         "homology_build.sh",
         "homology_diagnostics.sh",

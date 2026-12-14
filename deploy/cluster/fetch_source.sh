@@ -14,13 +14,20 @@
 # parts in order and checks the md5 of the stream as it reads.
 #
 # A GOA release after the mark and a UniProt release at or after the ceiling are
-# refused before any byte is fetched (protea.core.marks: GOA 227, UniProt 2025_04).
+# refused before any byte is fetched (protea.core.marks: GOA 227, UniProt 2025_04). GOA
+# publishes a release under one of two names, the older series up to release 155
+# (gene_association.goa_uniprot.<N>.gz) and the current one (goa_uniprot_all.gaf.<N>.gz),
+# and the mark is checked under both.
 #
 # A GO file (the GO term codes, ADR-D69: any URL of geneontology or obolibrary, a purl
 # included, and any .obo) comes only from a dated release folder,
 # https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo, and needs NOT_AFTER, the
 # instance's cut date: a folder dated after it is refused before any byte is fetched, and a
-# file whose data-version header is dated after it is refused once fetched, and removed. The
+# file whose data-version header is dated after it, or that has none, is refused once
+# fetched, and removed. GO writes that header as "data-version: releases/<YYYY-MM-DD>" from
+# its release of 2014-02-25 on and as "data-version: <YYYY-MM-DD>" before it (from 2012-07-31;
+# earlier files have no data-version and are refused); its headers of that time carry dates
+# such as 2013-02-29 and 2013-05-32, so the date is compared as written, never parsed. The
 # data-version is logged beside the sha256, for the stage that reads the file to check against
 # its snapshot.
 #
@@ -30,8 +37,9 @@ set -euo pipefail
 URL=${1:?url}; FILE=${2:?file}; SIZE=${3:?bytes}; PARTS=${4:?parts}; MD5=${5:-}; JOIN=${6:-join}
 NOT_AFTER=${7:-}
 log() { echo "$(date -Is) $*"; }
-if [[ "$URL" =~ goa_uniprot_all\.gaf\.([0-9]+)\.gz$ ]] && [ "${BASH_REMATCH[1]}" -gt 227 ]; then
-  log "REFUSED: GOA ${BASH_REMATCH[1]} is after the mark 227"; exit 2
+if [[ "$URL" =~ (goa_uniprot_all\.gaf|gene_association\.goa_uniprot)\.([0-9]+)\.gz$ ]] \
+  && [ "${BASH_REMATCH[2]}" -gt 227 ]; then
+  log "REFUSED: GOA ${BASH_REMATCH[2]} is after the mark 227"; exit 2
 fi
 if [[ "$URL" =~ release-(2025_0[4-9]|2025_1[0-9]|20[3-9][0-9]_[0-9]+|202[6-9]_[0-9]+)/ ]]; then
   log "REFUSED: UniProt ${BASH_REMATCH[1]} is at or after the ceiling 2025_04"; exit 2
@@ -79,12 +87,14 @@ if [ -n "$MD5" ]; then
   log "md5 ok $FILE"
 fi
 if [ -n "$GO_RELEASE" ]; then
-  version=$(head -c 65536 "$FILE" | grep -a -m1 '^data-version: releases/' | cut -d' ' -f2 || true)
-  [[ "$version" =~ ^releases/([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || {
-    rm -f "$FILE"; log "REFUSED and removed: $FILE has no data-version releases/<date> in its header"
+  version=$(head -c 65536 "$FILE" | command grep -a -m1 '^data-version: ' | tr -d '\r' \
+    | cut -d' ' -f2 || true)
+  [[ "$version" =~ ^(releases/)?([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || {
+    rm -f "$FILE"
+    log "REFUSED and removed: $FILE has no data-version releases/<date> or <date> in its header"
     exit 2
   }
-  if [[ "${BASH_REMATCH[1]}" > "$NOT_AFTER" ]]; then
+  if [[ "${BASH_REMATCH[2]}" > "$NOT_AFTER" ]]; then
     rm -f "$FILE"; log "REFUSED and removed: $FILE is the data-version $version, after $NOT_AFTER"
     exit 2
   fi

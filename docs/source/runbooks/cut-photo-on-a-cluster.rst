@@ -32,6 +32,12 @@ What runs where
    * - Build
      - one compute job
      - ``deploy/cluster/cut_photo_build.sh``
+   * - Stream a release list's sources
+     - the cluster's login node
+     - ``deploy/cluster/fetch_release_series.sh``
+   * - Build a release list's truth-only photos
+     - one compute job
+     - ``deploy/cluster/cut_photo_truth_series.sh``
    * - Load
      - the server, as a job
      - ``load_cut_photo`` on ``protea.jobs``
@@ -182,6 +188,112 @@ Steps
 8. **Clean up.** Delete the UniRef parts after the measure job, the knowledgebase
    parts after the build, and the GOA file once the photo is loaded. Keep
    ``photo.json`` with the photo's files until the load succeeds.
+
+The truth-only photos of a release list
+---------------------------------------
+
+The knowledge-state data model reads, besides the photos above, one truth-only photo
+per distinct GOA release up to an instance's mark: the snapshots its store is built
+from. They are built as a series, from a release list, by two scripts that work
+together: ``fetch_release_series.sh`` streams the sources on the login node and
+``cut_photo_truth_series.sh`` builds each photo in one compute job as its sources land.
+
+**The release lists** are declared data, shipped with the code:
+``deploy/cluster/release_lists/instance_211/`` holds the lookback lattice
+(``lookback_lattice.tsv``: the ten truth-only snapshots of the lattice and the five
+photos already loaded, role ``loaded_photo``), the series 125..211
+(``release_series.tsv``, 81 distinct releases; 193 repeats 192 and 206..210 were
+never published) and its back extension 89..124 (``release_series_back_extension.tsv``,
+89 first). Each row gives the release, its GOA date, the GAF's URL and size, the paired
+UniProt release (the latest published at or before the GOA date) with its publication
+date, the pairing gap in days and its Swiss-Prot archive's URL, size and md5, and the
+GO release whose date is the latest at or before the GOA date, with its ``go.obo``
+size. The header of each file cites the EBI GOA archive index and UniProt's
+``previous_releases`` it was derived from. ``release_series.py rows`` checks a list
+against itself and against the mark: a release after the instance's mark, a pairing
+whose gap is not the dates' difference, a GO release after the GOA date or a GAF name
+that is not the release refuses the list before a byte is fetched. GOA named its
+files ``gene_association.goa_uniprot.<n>.gz`` up to release 155 and
+``goa_uniprot_all.gaf.<n>.gz`` from 156; ``fetch_source.sh`` checks the mark under
+both names.
+
+**The GO file is dated by its header.** ``fetch_source.sh`` reads the GO file's
+``data-version`` and refuses it after the GOA date, which the stream passes as its
+``NOT_AFTER``: ``data-version: releases/<date>`` from GO's release of 2014-02-25, and
+the older ``data-version: <date>`` from 2012-07-31, compared as written (GO wrote such
+values as ``2013-05-32``). A GO file without either form (before 2012-08) is refused.
+The job checks the header against the GOA date a second time.
+
+**The quota and the rolling window.** Both scripts read ``mmlsquota`` first (bytes
+and files of the fileset, ``fscratch`` unless ``SERIES_FILESET`` says otherwise),
+log the reading and the projected peak of the stream, and refuse when even one
+release in flight would take the account past 90 % of its soft quota. The window,
+the most raw GAFs on disk at once, is the largest from one to six whose peak fits
+(``WINDOW_MAX``, the stream's last argument, lowers it). The projection holds the
+window's largest GAFs and archives, every GO file, a twentieth of the GAF bytes for
+the photos and twenty files per release.
+
+1. **Ship the code** with ``send_builder_code.sh`` at a merged integration revision;
+   the release lists travel with it.
+
+2. **Start the stream** on the login node, with ``nohup``::
+
+      nohup <code-dir>/deploy/cluster/fetch_release_series.sh <python> <code-dir> \
+        instance_211/release_series.tsv 211 <src> <photos> [window-max] > stream.log 2>&1 &
+
+   In the list's order, each release's GO file, paired archive and GAF go through
+   ``fetch_source.sh``; when all three are verified it writes
+   ``<src>/fetched/<release>.verified`` (each file's path, sha256, size and, for the
+   GO file, its data-version), and when one is refused, ``<release>.refused`` with the
+   reason, and goes on. A loaded photo's GAF is not fetched again: its archive is,
+   for the secondary-accession pass.
+
+3. **Build** (one job, three builders at once, started while the stream runs)::
+
+      sbatch [partition] -t <request> <code-dir>/deploy/cluster/cut_photo_truth_series.sh \
+        <python> <code-dir> instance_211/release_series.tsv 211 <src> <measured> <photos> \
+        <revision> 3
+
+   Each release is built once its ``.verified`` marker is there: its GAF must hash
+   to the fetched sha256, then the truth-only passes of ``cut_photo_truth.sh`` run,
+   then the **secondary-accession pass**, which streams the paired archive's
+   Swiss-Prot flat file (``uniprot_sprot.dat.gz``) and writes ``secondaries.tsv``
+   (each secondary accession with its primary) and ``protein_existence.tsv`` (each
+   entry's protein existence level), whose sha256 the photo manifest lists, with
+   ``merge_identity`` saying where the photo's merges come from. An archive without
+   the flat file gives no tables and records the fallback,
+   ``accession_chains_only``. A loaded photo runs this pass alone. A photo already
+   built into ``<photos>/<release>`` by ``cut_photo_truth.sh`` (a pilot) is taken as
+   built: the secondary-accession pass runs on it, then its manifest pass again.
+
+   Every release ends with ``<photos>/<release>/snapshot.json``: the list's row, the
+   sha256 of the GAF, the archive and the GO file read, the photo manifest's sha256
+   and status, and the merge identity. Its status is ``complete``, ``refused`` (the
+   photo was refused, for example for an unlisted evidence key, whose
+   ``unknown_evidence.tsv`` it keeps; or the fetch refused a source; or the GO file
+   is dated after the GOA date) or ``failed`` (a pass failed; its output is in
+   ``<measured>/<release>/passes.log``). A refusal or a failure is the release's own:
+   the job goes on with the rest. It ends with one line per refused or failed release
+   and why, and logs ``TRUTH_PHOTO_SERIES_BUILT <photos>`` only when every release is
+   complete. Exits: 0 all complete, 3 some refused, 1 some failed or left half built,
+   4 the stream stopped before every release was fetched, 2 refused before any pass.
+   A release with a snapshot manifest is not built again: move its folder aside to
+   rebuild it.
+
+   Size the time request from the list: a lattice fits in two hours with three
+   builders; the 66 series releases are bound by the stream (about six hours of
+   downloads) and need a longer request in a slower queue.
+
+4. **Watch the deletions** in the stream's log. A raw GAF is deleted only once its
+   snapshot manifest says ``complete`` or ``refused`` and names the GAF's sha256 as
+   the one fetched; the log announces each deletion and records it with that sha256.
+   A refused photo's GAF goes too (its rebuild fetches the same file again). A failed
+   photo's GAF is kept and holds its place in the window; once nothing has moved for
+   ``SERIES_IDLE_SECONDS`` (six hours), the stream writes ``<src>/fetched/stream.stopped``,
+   which ends the job too, and exits 4. An archive is deleted once no release left in
+   the list pairs with it; GO files are kept. To retry a release refused at the fetch,
+   delete its ``.refused`` marker and start the stream again: what is verified or
+   built is skipped.
 
 The homology table of a cut
 ---------------------------

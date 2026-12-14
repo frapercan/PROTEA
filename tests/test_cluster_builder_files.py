@@ -59,6 +59,9 @@ ENTRY_POINTS = {
     "protea.core.calibration_files.stage": frozenset({"pyarrow", "numpy", "scipy"}),
     # The annotation world model is fitted, nested, on a card of the heads' environment.
     "protea.core.world_model.build": frozenset({"pyarrow", "numpy", "scipy", "torch"}),
+    # The truth-photo series asks it on a compute node and on the login node: the standard
+    # library only.
+    "protea.core.cut_photo.release_series": frozenset(),
 }
 
 
@@ -81,6 +84,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/cut_photo_measure.sh",
         "deploy/cluster/cut_photo_build.sh",
         "deploy/cluster/cut_photo_truth.sh",
+        "deploy/cluster/cut_photo_truth_series.sh",
         "deploy/cluster/homology_build.sh",
         "deploy/cluster/homology_self_scores.sh",
         "deploy/cluster/homology_diagnostics.sh",
@@ -102,6 +106,12 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/manifest_status.sh",
         # Not a job: the login node's download, which the runbooks run from the shipped code.
         "deploy/cluster/fetch_source.sh",
+        # Not a job either: the login node's stream of a release list through fetch_source.sh.
+        "deploy/cluster/fetch_release_series.sh",
+        # Declared data the truth-photo series reads from the shipped code.
+        "deploy/cluster/release_lists/instance_211/lookback_lattice.tsv",
+        "deploy/cluster/release_lists/instance_211/release_series.tsv",
+        "deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
@@ -128,6 +138,8 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
     "url",
     [
         "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf.228.gz",
+        # The older series' name, which GOA used up to release 155: the mark holds under both.
+        "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gene_association.goa_uniprot.228.gz",
         "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-2025_04/"
         "knowledgebase/uniprot_sprot-only2025_04.tar.gz",
     ],
@@ -169,7 +181,16 @@ def test_the_download_refuses_a_go_release_it_cannot_date_before_the_cut(
 
 
 @pytest.mark.parametrize(
-    ("version", "refused"), [("releases/2016-10-29", False), ("releases/2022-11-03", True)]
+    ("version", "refused"),
+    [
+        ("releases/2016-10-29", False),
+        ("releases/2022-11-03", True),
+        # The form GO wrote before its release of 2014-02-25, checked the same way.
+        ("2013-10-31", False),
+        ("2022-11-03", True),
+        # A value GO wrote in its release of 2013-06-01: compared as written, never parsed.
+        ("2013-05-32", False),
+    ],
 )
 def test_a_fetched_go_release_is_dated_by_its_header(
     version: str, refused: bool, tmp_path: Path
@@ -188,6 +209,18 @@ def test_a_fetched_go_release_is_dated_by_its_header(
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"data-version {version} {file}" in done.stdout
     assert "SOURCE_FETCHED" in done.stdout
+
+
+def test_a_fetched_go_release_without_a_dated_header_is_refused(tmp_path: Path) -> None:
+    """GO's files before its release of 2012-07-31 carry no data-version: never guessed."""
+    file = tmp_path / "2012-07-01" / "go.obo"
+    file.parent.mkdir()
+    file.write_text("format-version: 1.2\ndate: 29:06:2012 03:56\n\n[Term]\n", encoding="utf-8")
+    url = "https://release.geneontology.org/2012-07-01/ontology/go.obo"
+    size = str(file.stat().st_size)
+    done = _run("fetch_source.sh", url, str(file), size, "1", "", "join", "2012-07-09")
+    assert done.returncode == 2 and "has no data-version" in done.stdout
+    assert not file.exists()
 
 
 @pytest.mark.parametrize(
@@ -274,6 +307,22 @@ def test_the_send_refuses_a_name_that_is_not_protea_code(tmp_path: Path) -> None
     done = _send(script)
     assert done.returncode == 2
     assert "REFUSED: data/photo.parquet is neither a Python file" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "refused"),
+    [
+        ("deploy/cluster/release_lists/instance_211/release_series.tsv", False),
+        ("deploy/cluster/release_lists/instance_211/photos.parquet", True),
+        ("deploy/cluster/notes.tsv", True),
+    ],
+)
+def test_the_send_takes_a_release_list_and_no_other_data(
+    tmp_path: Path, name: str, refused: bool
+) -> None:
+    """The release lists are declared data the truth-photo series reads; nothing else is."""
+    done = _send(_repo_with_a_list(tmp_path, f"protea/core/marks.py\n{name}\n"))
+    assert ("REFUSED" in done.stdout) == refused, done.stdout
 
 
 def test_the_send_reads_the_list_of_the_revision_not_of_the_working_tree(
