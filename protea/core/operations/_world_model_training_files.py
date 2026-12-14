@@ -34,7 +34,6 @@ from protea.core.operations.predict_go_terms._ia_feature import load_ia_map
 from protea.core.source_guards import SourceGuardError
 from protea.core.world_model import files
 from protea.core.world_model.cut_states import (
-    CALIBRATION_RULE,
     CutStates,
     DatedRow,
     cut_states,
@@ -53,9 +52,11 @@ KIND_NAMES: tuple[str, ...] = ("no_knowledge", "limited_knowledge", "partial_kno
 class TrainingInputs:
     """What one export read: the ontology, the accretion, the rows, the members, the targets.
 
-    ``rows`` are (accession, GO id, evidence code, annotation date, denied) of every
-    experimental row of a member, a target or a donor; ``members`` maps an accession to its
-    sequence md5 and its fold, ``targets`` and ``donors`` to its sequence md5.
+    ``rows`` are (accession, GO id, evidence code, date, denied) of every experimental row of
+    a member, a target or a donor, the date the one the rebuilt past reads under ``rule``
+    (:mod:`protea.core.world_model.earliest_dates`); ``members`` maps an accession to its
+    sequence md5 and its fold, ``targets`` and ``donors`` to its sequence md5; ``dating`` is
+    what the rule's dating did, which the calibration record carries.
     """
 
     ontology: EndOntology
@@ -65,7 +66,9 @@ class TrainingInputs:
     targets: dict[str, str]
     cut_date: date
     span_days: int
+    rule: str
     donors: dict[str, str] = field(default_factory=dict)
+    dating: dict[str, Any] = field(default_factory=dict)
 
 
 def information_accretion_table(row: InformationAccretionSet) -> dict[str, float]:
@@ -214,12 +217,13 @@ def write_training_files(
         pq.write_table(table, folder / name, compression="zstd")
     members = sorted(inputs.members)
     calibration = {
-        "rule": CALIBRATION_RULE,
+        "rule": inputs.rule,
         "span_days": int(inputs.span_days),
         "cut_date": inputs.cut_date.isoformat(),
         "earlier_date": earlier_date(inputs.cut_date, inputs.span_days),
         "undated_rows": int(states.counts.get("undated_rows", 0)),
         "pseudo_gains": pseudo_gain_counts(tables[files.TERMS], states, members),
+        **({"dating": inputs.dating} if inputs.dating else {}),
     }
     (folder / files.CALIBRATION).write_text(json.dumps(calibration, indent=1, sort_keys=True))
     per_fold: dict[int, int] = defaultdict(int)

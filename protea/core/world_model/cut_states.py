@@ -15,10 +15,12 @@ From one photo's experimental rows and its ontology alone (no database here):
    (:func:`protea.core._binding_rule.drop_propagated_binding_only_mfo`), here on each state.
    A descendant of protein binding is real function. Decided 2026-12-13: it replaced the
    laboratory's rule, which read protein binding and its descendants on the direct terms.
-4. **The rebuilt past** (the mask calibration's rule ``annotation_dates``): the rows dated
-   at or before the cut's date minus the declared span, a row without a date counted as
-   earlier, under the same rules, closed, and kept inside the cut's state. Its pseudo-gains
-   (the cut's state minus it) calibrate the masks.
+4. **The rebuilt past**: the rows dated at or before the cut's date minus the declared span,
+   a row without a date counted as earlier, under the same rules, closed, and kept inside the
+   cut's state. Its pseudo-gains (the cut's state minus it) calibrate the masks. The rows come
+   dated by the mask calibration's rule: ``annotation_dates`` (:data:`CALIBRATION_RULE`) gives
+   each row its own date, ``earliest_annotation_dates`` its earliest across the photos up to
+   the cut (:mod:`protea.core.world_model.earliest_dates`).
 
 Standard library only, with the platform's end-state and binding functions.
 """
@@ -43,7 +45,7 @@ from protea.core._end_ontology import EndOntology, named
 _BINDING_STEP = binding_step(own_graph_frame.BINDING_RULE, t1_side=True)
 #: The aspect the binding rule reads.
 FUNCTION = "F"
-#: The one rule of the rebuilt past: the rows' annotation dates over one span.
+#: The rule of the rebuilt past that reads each row's own annotation date over one span.
 CALIBRATION_RULE = "annotation_dates"
 #: The laboratory's span, three years, the same at every cut.
 SPAN_DAYS = 1096
@@ -67,7 +69,8 @@ def earlier_date(cut_date: date, span_days: int) -> str:
 
 @dataclass(frozen=True)
 class DatedRow:
-    """One experimental row without ``NOT``: protein, GO id, evidence code, annotation date."""
+    """One experimental row without ``NOT``: protein, GO id, evidence code, and the date the
+    rebuilt past reads (its annotation date, or its earliest under ``earliest_annotation_dates``)."""
 
     accession: str
     go_id: str

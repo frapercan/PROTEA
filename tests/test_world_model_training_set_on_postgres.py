@@ -16,7 +16,10 @@ rows. The export:
   out, at the declared depth; a target without a stored vector is left out and counted;
 - names the term codes it was given, their files' sha256, and the declared parity targets;
 - refuses a members' set that is not one of the photo's, an accretion table of another
-  corpus and term codes of another cut, before it writes anything.
+  corpus and term codes of another cut, before it writes anything;
+- dates the rebuilt past's rows by the earliest date each carries in the photos before the
+  cut and leaves a refresh-dated source's rows undated (``earliest_annotation_dates``, the
+  default), or by each row's own date (``annotation_dates``).
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import hashlib
 import io
 import json
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -43,11 +47,13 @@ from protea.core.operations.declare_photo_member_set import DeclarePhotoMemberSe
 from protea.core.query_population import population_of
 from protea.core.world_model import files
 from protea.infrastructure.orm.base import Base
+from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto
 from protea.infrastructure.orm.models.annotation.information_accretion_set import (
     InformationAccretionSet,
 )
+from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from tests.helpers import native_methods as native
-from tests.helpers.cut_photos import make_job
+from tests.helpers.cut_photos import make_job, make_photo
 from tests.helpers.supervised_head_world import (
     DENIED_MEMBER,
     EXTRAS,
@@ -261,12 +267,143 @@ class TestTheTrainingSet:
             pg, _payload(world, _members(pg, world), _accretion(pg, world, tmp_path))
         )
         record = json.loads(world.store.get(exported["files"][files.CALIBRATION]["uri"]))
-        assert record["rule"] == "annotation_dates" and record["span_days"] == 1096
+        assert record["rule"] == "earliest_annotation_dates" and record["span_days"] == 1096
         assert record["earlier_date"] == EARLIER
         assert record["undated_rows"] > 0
+        # No photo before the cut and no refresh-dated row: every row keeps its own date.
+        assert record["dating"] == {
+            "refresh_dated_assigners": ["IntAct"],
+            "earlier_photos": [],
+            "earlier_rows": 0,
+            "refresh_dated_rows": 0,
+            "rows_dated_earlier": 0,
+        }
         # T1's rows follow the past's last date: it gains its whole state, from no knowledge.
         assert record["pseudo_gains"]["no_knowledge"] >= 1
         assert exported["pseudo_gains"] == record["pseudo_gains"]
+
+
+def _other_photo(
+    pg: Session, cut: int, when: date, rows: list[tuple[str, str, str, str]]
+) -> CutPhoto:
+    """A truth-only photo of ``cut`` dated ``when``, on its own ontology, holding ``rows``
+    (protein, GO id, evidence code, annotation date)."""
+    photo = make_photo(pg, [], cut=cut)
+    photo.kind = "truth_only"
+    photo.cut_date = when
+    photo.uniref_release = photo.uniref_published_at = photo.uniref_clusters_sha256 = None
+    ids = native._ontology(pg, photo)
+    pg.add_all(
+        ProteinGOAnnotation(
+            annotation_set_id=photo.annotation_set_id,
+            protein_accession=protein,
+            go_term_id=ids[go_id],
+            evidence_code=code,
+            db_reference="PMID:1",
+            annotation_date=dated,
+        )
+        for protein, go_id, code, dated in rows
+    )
+    pg.commit()
+    return photo
+
+
+class TestTheRebuiltPastsDates:
+    """T1's two rows follow the past's last date (2021-12-01). A photo before the cut holds
+    the first with a date before it; the second is assigned by IntAct. TW's row on
+    GO:0000002 is undated at the cut and dated in the earlier photo. A photo after the cut
+    dates D1's row before any other date, and is never read."""
+
+    @pytest.fixture()
+    def dated_world(self, pg: Session, world: HeadWorld) -> tuple[HeadWorld, CutPhoto]:
+        earlier = _other_photo(
+            pg,
+            205,
+            date(2021, 1, 1),
+            [
+                ("T1", "GO:0000001", "EXP", "20180101"),
+                # A later date in an earlier photo moves nothing.
+                ("D1", "GO:0000001", "TAS", "20200101"),
+                ("TW", "GO:0000002", "IDA", "20201201"),
+            ],
+        )
+        _other_photo(pg, 227, date(2023, 1, 1), [("D1", "GO:0000001", "TAS", "20000101")])
+        pg.execute(
+            text(
+                "UPDATE protein_go_annotation SET assigned_by = 'IntAct' "
+                "WHERE protein_accession = 'T1' AND evidence_code = 'IDA' "
+                "AND annotation_set_id = :corpus"
+            ),
+            {"corpus": world.photo.annotation_set_id},
+        )
+        pg.commit()
+        return world, earlier
+
+    def test_each_row_takes_its_earliest_date_and_a_refresh_dated_source_none(
+        self, pg: Session, dated_world: tuple[HeadWorld, CutPhoto], tmp_path: Path
+    ) -> None:
+        world, earlier = dated_world
+        payload = _payload(world, _members(pg, world), _accretion(pg, world, tmp_path))
+        exported = _export(pg, payload)
+        record = json.loads(world.store.get(exported["files"][files.CALIBRATION]["uri"]))
+        assert record["rule"] == "earliest_annotation_dates"
+        assert record["dating"] == {
+            "refresh_dated_assigners": ["IntAct"],
+            "earlier_photos": [
+                {
+                    "cut_release": 205,
+                    "kind": "truth_only",
+                    "photo_id": str(earlier.id),
+                    "manifest_sha256": earlier.manifest_sha256,
+                }
+            ],
+            "earlier_rows": 3,
+            "refresh_dated_rows": 1,
+            "rows_dated_earlier": 1,
+        }
+        dated = _table(world, exported, files.DATED_ROWS).to_pylist()
+        t1 = {
+            (r["go_id"], r["code"]): r["annotation_date"] for r in dated if r["accession"] == "T1"
+        }
+        assert t1 == {("GO:0000001", "EXP"): "20180101", ("GO:0000004", "IDA"): None}
+        # Neither the earlier photo's later date nor the later photo's earlier one moves D1's.
+        d1 = [r["annotation_date"] for r in dated if r["accession"] == "D1" and r["code"] == "TAS"]
+        assert d1 == ["20150101"]
+        # An undated row stays undated, so it stays in the rebuilt past.
+        tw = [r["annotation_date"] for r in dated if r["accession"] == "TW" and r["code"] == "IDA"]
+        assert tw and set(tw) == {None}
+        # Both of T1's rows are now in the rebuilt past: T1 gains nothing.
+        earlier_states = _table(world, exported, files.EARLIER_STATES)
+        assert _pairs(earlier_states, "T1") == _pairs(_table(world, exported, files.STATES), "T1")
+        assert _pairs(earlier_states, "TW") == {"GO:0008150", "GO:0000001", "GO:0000002"}
+
+    def test_the_rows_own_dates_under_annotation_dates(
+        self, pg: Session, dated_world: tuple[HeadWorld, CutPhoto], tmp_path: Path
+    ) -> None:
+        world, _ = dated_world
+        members, accretion = _members(pg, world), _accretion(pg, world, tmp_path)
+        own = _export(
+            pg,
+            _payload(
+                world,
+                members,
+                accretion,
+                mask_calibration={"rule": "annotation_dates", "span_days": 1096},
+            ),
+        )
+        record = json.loads(world.store.get(own["files"][files.CALIBRATION]["uri"]))
+        assert record["rule"] == "annotation_dates" and "dating" not in record
+        assert _pairs(_table(world, own, files.EARLIER_STATES), "T1") == set()
+        earliest = _export(pg, _payload(world, members, accretion))
+        assert earliest["manifest_sha256"] != own["manifest_sha256"]
+        # The rule only takes pseudo-gains away; one that stays may change kind (a past that
+        # grows in another aspect turns no knowledge into limited knowledge), so the counts
+        # checked are the total and no knowledge, which only fall.
+        assert own["pseudo_gains"]["no_knowledge"] > earliest["pseudo_gains"]["no_knowledge"]
+        assert sum(earliest["pseudo_gains"].values()) < sum(own["pseudo_gains"].values())
+        assert _pairs(_table(world, own, files.EARLIER_STATES), "TW") == _pairs(
+            _table(world, earliest, files.EARLIER_STATES), "TW"
+        )
 
 
 class TestTheNeighbours:
