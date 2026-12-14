@@ -198,10 +198,13 @@ class ScoringConfigCreate(BaseModel):
             "``source`` in {frequency, ia}), ``soft_vote`` (axis T "
             "temperature; stored here but applied at predict time), "
             "``calibration`` (post-score hook; no-op stub), and "
-            "``kernel_fraction`` (``bandwidth``, a positive number fitted on "
-            "the fitting windows, and ``fitted_on``, those windows spelt "
-            "``<start cut>-<end cut>`` and closing at or before cut 211; "
-            "without it ``neighbor_kernel_fraction`` weighs with goPredSim's 0.5)."
+            "``kernel_fraction`` (``bandwidth``, a positive number the "
+            "laboratory fitted on the fitting windows; ``fitted_on``, those "
+            "windows as the laboratory states them, spelt "
+            "``<start cut>-<end cut>`` and closing at or before cut 211; and "
+            "``max_k_position`` or ``max_sequence_rank``, the depth it was "
+            "fitted at, the only depth a scoring reads it at; without it "
+            "``neighbor_kernel_fraction`` weighs with goPredSim's 0.5)."
         ),
     )
     description: str | None = Field(
@@ -254,7 +257,7 @@ class ScoringConfigCreate(BaseModel):
         Kept deliberately light: each block is otherwise free-form so
         A-SCORE.2 can grow it (e.g. calibration tables) without a schema
         migration, but the ``ia_prior`` lever and the ``kernel_fraction``
-        block (a fitted bandwidth and its fitting windows) are checked because
+        block (a fitted bandwidth, its fitting windows and its depth) are checked because
         they change scores. ``None`` (legacy behaviour) is always valid.
         """
         if v is None:

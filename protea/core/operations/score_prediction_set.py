@@ -313,8 +313,9 @@ class ScorePredictionSetOperation:
         """Refuse arithmetic the candidates cannot answer, before anything is written.
 
         Every weighted signal needs a column the set fills, a depth needs a unit
-        the set carries, and the neighbourhood signals need a depth and, for the
-        similarity vote, the set's record of how its neighbours were ranked.
+        the set carries, the neighbourhood signals need a depth and, for the
+        similarity vote, the set's record of how its neighbours were ranked, and a
+        fitted bandwidth is read at the depth it was fitted at.
 
         Returns:
             The neighbourhood signals the configuration weights, or None.
@@ -332,9 +333,10 @@ class ScorePredictionSetOperation:
             max_sequence_rank=p.max_sequence_rank,
             max_k_position=p.max_k_position,
         )
+        cut = cut_of(p)
         try:
             return neighbourhood_request(
-                config.weights or {}, source.meta, cut_of(p), kernel_bandwidth_of(config.params)
+                config.weights or {}, source.meta, cut, kernel_bandwidth_of(config.params, cut)
             )
         except ValueError as exc:
             raise ValueError(

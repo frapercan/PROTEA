@@ -68,6 +68,8 @@ _PRESETS = (
     "kernel_fraction_fitted_bandwidth",
 )
 _FITTING_WINDOWS = ["160-194", "177-205", "194-211"]
+#: The depth a block in these tests was fitted at, as the block names it.
+_AT_5 = {"max_k_position": 5}
 
 
 def _declare(**fields: Any) -> LadderDeclaration:
@@ -176,7 +178,9 @@ def test_a_fitted_bandwidth_preset_is_declared_and_its_configuration_scores_with
         label="depth_5_kernel_fraction_fitted_bandwidth",
     )
     assert declared.label.endswith("kernel_fraction_fitted_bandwidth")
-    params = {"kernel_fraction": {"bandwidth": 0.2, "fitted_on": _FITTING_WINDOWS}}
+    params = {
+        "kernel_fraction": {"bandwidth": 0.2, "fitted_on": _FITTING_WINDOWS, "max_k_position": 5}
+    }
     config = ScoringConfigCreate.model_validate(
         {
             "name": "kernel_fraction_fitted_bandwidth",
@@ -185,8 +189,9 @@ def test_a_fitted_bandwidth_preset_is_declared_and_its_configuration_scores_with
             "params": params,
         }
     )
+    five = DepthCut(max_k_position=5)
     request = neighbourhood_request(
-        config.weights, {}, DepthCut(max_k_position=5), kernel_bandwidth_of(config.params)
+        config.weights, {}, five, kernel_bandwidth_of(config.params, five)
     )
     assert request is not None and request.kernel_bandwidth == 0.2
     row = _ledger([1, 3], [0.1, 0.3])
@@ -568,7 +573,9 @@ def test_every_label_and_kind_declared_before_is_kept() -> None:
 
 class TestTheBandwidthConfiguration:
     def test_without_the_block_the_bandwidth_is_gopredsims(self) -> None:
-        assert kernel_bandwidth_of(None) == kernel_bandwidth_of({}) == KERNEL_BANDWIDTH == 0.5
+        two = DepthCut(max_k_position=2)
+        assert kernel_bandwidth_of(None, two) == kernel_bandwidth_of({}, two) == KERNEL_BANDWIDTH
+        assert KERNEL_BANDWIDTH == 0.5
         request = neighbourhood_request(
             {"neighbor_kernel_fraction": 1.0}, {}, DepthCut(max_k_position=2)
         )
@@ -577,19 +584,39 @@ class TestTheBandwidthConfiguration:
     @pytest.mark.parametrize(
         ("block", "reason"),
         [
-            ({"bandwidth": 0.2}, "exactly the keys"),
-            ({"bandwidth": 0.2, "fitted_on": []}, "at least one"),
-            ({"bandwidth": 0.2, "fitted_on": ["211-227"]}, "closes after cut 211"),
-            ({"bandwidth": 0.2, "fitted_on": ["194-211", "194-211"]}, "names a window twice"),
-            ({"bandwidth": 0.2, "fitted_on": ["194->211"]}, "is spelt"),
-            ({"bandwidth": 0.2, "fitted_on": ["194-0211"]}, "without a leading zero"),
-            ({"bandwidth": 0.2, "fitted_on": ["0-211"]}, "without a leading zero"),
-            ({"bandwidth": 0.2, "fitted_on": ["\u0661\u0669\u0664-\u0662\u0661\u0661"]}, "ASCII"),
-            ({"bandwidth": 0.2, "fitted_on": ["\uff11\uff19\uff14-\uff12\uff11\uff11"]}, "ASCII"),
-            ({"bandwidth": 10**400, "fitted_on": ["194-211"]}, "positive finite"),
-            ({"bandwidth": 0, "fitted_on": ["194-211"]}, "positive finite"),
-            ({"bandwidth": True, "fitted_on": ["194-211"]}, "positive finite"),
-            ({"bandwidth": math.inf, "fitted_on": ["194-211"]}, "positive finite"),
+            ({"bandwidth": 0.2, **_AT_5}, "exactly the keys"),
+            ({"bandwidth": 0.2, "fitted_on": []} | _AT_5, "at least one"),
+            ({"bandwidth": 0.2, "fitted_on": ["211-227"]} | _AT_5, "closes after cut 211"),
+            ({"bandwidth": 0.2, "fitted_on": ["194-211", "194-211"]} | _AT_5, "a window twice"),
+            ({"bandwidth": 0.2, "fitted_on": ["194->211"]} | _AT_5, "is spelt"),
+            ({"bandwidth": 0.2, "fitted_on": ["194-0211"]} | _AT_5, "without a leading zero"),
+            ({"bandwidth": 0.2, "fitted_on": ["0-211"]} | _AT_5, "without a leading zero"),
+            (
+                {"bandwidth": 0.2, "fitted_on": ["\u0661\u0669\u0664-\u0662\u0661\u0661"]} | _AT_5,
+                "ASCII",
+            ),
+            (
+                {"bandwidth": 0.2, "fitted_on": ["\uff11\uff19\uff14-\uff12\uff11\uff11"]} | _AT_5,
+                "ASCII",
+            ),
+            ({"bandwidth": 10**400, "fitted_on": ["194-211"]} | _AT_5, "positive finite"),
+            ({"bandwidth": 0, "fitted_on": ["194-211"]} | _AT_5, "positive finite"),
+            ({"bandwidth": True, "fitted_on": ["194-211"]} | _AT_5, "positive finite"),
+            ({"bandwidth": math.inf, "fitted_on": ["194-211"]} | _AT_5, "positive finite"),
+            ({"bandwidth": 0.2, "fitted_on": ["194-211"]}, "the depth it was fitted at"),
+            (
+                {"bandwidth": 0.2, "fitted_on": ["194-211"], **_AT_5, "max_sequence_rank": 5},
+                "the depth it was fitted at",
+            ),
+            ({"bandwidth": 0.2, "fitted_on": ["194-211"], "max_k_position": 0}, "positive integer"),
+            (
+                {"bandwidth": 0.2, "fitted_on": ["194-211"], "max_k_position": 5.0},
+                "positive integer",
+            ),
+            (
+                {"bandwidth": 0.2, "fitted_on": ["194-211"], "max_k_position": True},
+                "positive integer",
+            ),
             ("0.2", "must be an object"),
         ],
     )
@@ -611,6 +638,23 @@ class TestTheBandwidthConfiguration:
     def test_the_last_fitting_cut_is_211(self) -> None:
         assert LAST_FITTING_CUT == 211
         assert [fitting_window(w) for w in _FITTING_WINDOWS] == [(160, 194), (177, 205), (194, 211)]
+
+    def test_the_bandwidth_is_read_only_at_the_depth_it_was_fitted_at(self) -> None:
+        """Another depth, or the same number counted in sequences, is refused; no depth reads it."""
+        params = {"kernel_fraction": {"bandwidth": 0.2, "fitted_on": ["194-211"], **_AT_5}}
+        assert kernel_bandwidth_of(params, DepthCut(max_k_position=5)) == 0.2
+        for other in (DepthCut(max_k_position=10), DepthCut(max_sequence_rank=5)):
+            with pytest.raises(ValueError, match="a bandwidth fitted at one depth is not another"):
+                kernel_bandwidth_of(params, other)
+        assert kernel_bandwidth_of(params, None) == 0.2
+        by_sequence = {
+            "kernel_fraction": {"bandwidth": 0.2, "fitted_on": ["194-211"], "max_sequence_rank": 3}
+        }
+        assert kernel_bandwidth_of(by_sequence, DepthCut(max_sequence_rank=3)) == 0.2
+        with pytest.raises(
+            ValueError, match="fitted at max_sequence_rank 3 and this scoring reads"
+        ):
+            kernel_bandwidth_of(by_sequence, DepthCut(max_k_position=3))
 
 
 def _synthetic_cell(bandwidth: float, proteins: int = 400) -> list[tuple[dict[str, Any], bool]]:
@@ -650,13 +694,25 @@ class TestTheFit:
         assert fit.log_likelihood == pytest.approx(likelihood(fit.bandwidth), rel=1e-9)
         for h in (fit.bandwidth * 0.9, fit.bandwidth * 1.1, 0.5, 0.05, 5.0):
             assert likelihood(h) <= fit.log_likelihood + 1e-9
-        assert (fit.rows, fit.fitted_on) == (len(rows), tuple(_FITTING_WINDOWS))
+        assert (fit.rows, fit.fitted_on, fit.cut) == (len(rows), tuple(_FITTING_WINDOWS), cut)
 
-    def test_it_records_the_value_with_its_windows_as_a_configuration_takes_it(self) -> None:
-        fit = fit_kernel_bandwidth(_synthetic_cell(0.3), DepthCut(max_k_position=5), ["194-211"])
+    def test_it_records_the_value_with_its_windows_and_depth_as_a_configuration_takes_it(
+        self,
+    ) -> None:
+        five = DepthCut(max_k_position=5)
+        fit = fit_kernel_bandwidth(_synthetic_cell(0.3), five, ["194-211"])
         params = fit.params()
-        assert params == {"kernel_fraction": {"bandwidth": fit.bandwidth, "fitted_on": ["194-211"]}}
-        assert kernel_bandwidth_of(params) == fit.bandwidth
+        assert params == {
+            "kernel_fraction": {"bandwidth": fit.bandwidth, "fitted_on": ["194-211"], **_AT_5}
+        }
+        assert check_kernel_fraction_params(params["kernel_fraction"]) == (
+            fit.bandwidth,
+            ("194-211",),
+            five,
+        )
+        assert kernel_bandwidth_of(params, five) == fit.bandwidth
+        with pytest.raises(ValueError, match="not another depth's"):
+            kernel_bandwidth_of(params, DepthCut(max_k_position=10))
 
     def test_a_window_after_211_is_refused_before_anything_is_read(self) -> None:
         def never() -> Any:

@@ -142,9 +142,12 @@ in [0, 1].
    ``k`` neighbours, with its bandwidth ``h = 0.5``. A configuration may name
    another bandwidth in its ``params`` block ``kernel_fraction``, together
    with the fitting windows it was fitted on (each closing at or before cut
-   211; :mod:`protea.core.operations._kernel_bandwidth`). The scored set
-   records the block in its scoring, so fits on different windows are
-   different methods.
+   211) and the depth it was fitted at, the only depth a scoring reads it at
+   (:mod:`protea.core.operations._kernel_bandwidth`). The laboratory fits it,
+   pooled over the cells, and states the windows: the platform checks the
+   block and does not read the rows it was fitted on. The scored set records
+   the block in its scoring, so fits on different windows, or at different
+   depths, are different methods.
 
 No candidate row holds the similarity vote's denominator, the neighbourhood: a
 ledger names only the donors of its own term, and a neighbour leaves no

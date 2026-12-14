@@ -5,13 +5,26 @@
 goPredSim's 0.5 (:data:`~protea.core.operations._donor_recount.KERNEL_BANDWIDTH`) unless
 the scoring configuration names another in its ``params``::
 
-    {"kernel_fraction": {"bandwidth": 0.37, "fitted_on": ["160-194", "177-205", "194-211"]}}
+    {"kernel_fraction": {"bandwidth": 0.37, "fitted_on": ["160-194", "177-205", "194-211"],
+                         "max_k_position": 5}}
 
-The block is there only for a fitted bandwidth, so it always names the windows whose
-labels the value was fitted on (``<start cut>-<end cut>``), and each of them ends at or
-before cut 211 (:data:`LAST_FITTING_CUT`): no label after 211 enters a fit. A
-configuration without the block scores as before, bit for bit, and the scored set
-records the block with the rest of its configuration's arithmetic.
+The block is there only for a fitted bandwidth. It names the windows whose labels the
+value was fitted on (``<start cut>-<end cut>``), each ending at or before cut 211
+(:data:`LAST_FITTING_CUT`), so no label after 211 enters a fit. It also names the depth
+the value was fitted at, ``max_k_position`` or ``max_sequence_rank`` as a scoring names
+its depth, and a scoring at any other depth is refused: the likelihood a bandwidth is
+fitted by reads the donors within the depth, so a bandwidth fitted at one depth is not
+another depth's. A configuration without the block scores as before, bit for bit, and
+the scored set records the block with the rest of its configuration's arithmetic.
+
+**What the platform checks, and what the laboratory attests.** The platform checks the
+block's form, that each window closes at or before cut 211, and that a scoring reads the
+bandwidth at the depth it was fitted at. It does not read the rows a bandwidth was
+fitted on: no operation runs the fit, so ``fitted_on`` is the statement of whoever
+fitted it. The laboratory fits the bandwidth with :func:`fit_kernel_bandwidth` on the
+fitting windows' candidate rows and their labels, and attests the windows it read. A fit
+record kept by the store, read from the rows by their ids, would make that statement
+checkable; it is not built.
 
 **The fit** (:func:`fit_kernel_bandwidth`) is the likelihood criterion for a kernel's
 bandwidth. A candidate row is a term some neighbour within the depth donated to a
@@ -26,8 +39,9 @@ target is scored from the other proteins alone. L is therefore the
 leave-one-protein-out likelihood, the criterion that fits a kernel density's bandwidth
 by leaving each point out of its own estimate. A row whose kernel fraction does not
 move with h adds a constant to L and is left out: a row with no donor within the
-depth, or with every donor within it at distance 0. One cell's bandwidth is fitted on
-that cell's rows; the caller splits them.
+depth, or with every donor within it at distance 0. The rows are every cell's together,
+a pooled fit: a configuration holds one bandwidth, and the scorer does not know a
+target's cell.
 
 The search runs over log h, between a thousandth of the smallest positive distance and
 a thousand times the largest. Below that range every weight is h / d to within 0.1 %,
@@ -40,8 +54,8 @@ bottom every weight is h / d, so every score vanishes with h.
 
 **Fits on different windows are different methods.** The block is part of the
 configuration's arithmetic, which a scored set records as its ``scoring``, one of the
-keys of method identity (:mod:`protea.core.method_seal`): two fits on different windows
-give two scored sets, never one. A fitted-bandwidth candidate read on a
+keys of method identity (:mod:`protea.core.method_seal`): two fits on different windows,
+or at different depths, give two scored sets, never one. A fitted-bandwidth candidate read on a
 fitting window is therefore fitted on the other fitting windows, so that window's
 labels never enter its own image.
 """
@@ -63,6 +77,7 @@ from protea.core.operations._donor_recount import (
 )
 
 __all__ = (
+    "DEPTH_KEYS",
     "LAST_FITTING_CUT",
     "PARAMS_BLOCK",
     "KernelBandwidthFit",
@@ -74,6 +89,9 @@ __all__ = (
 
 #: The block of ``ScoringConfig.params`` that names a fitted bandwidth.
 PARAMS_BLOCK = "kernel_fraction"
+
+#: The keys a block names the depth it was fitted at by, a scoring's own: exactly one.
+DEPTH_KEYS = ("max_k_position", "max_sequence_rank")
 
 #: The last cut whose labels a fit may read: the fitting windows are 160-194, 177-205
 #: and 194-211, and nothing learned after 211 enters a fit.
@@ -118,26 +136,47 @@ def fitting_window(window: str) -> tuple[int, int]:
     return start, end
 
 
-def check_kernel_fraction_params(block: Any) -> tuple[float, tuple[str, ...]]:
-    """A configuration's ``kernel_fraction`` block, checked: its bandwidth and windows.
+def check_kernel_fraction_params(block: Any) -> tuple[float, tuple[str, ...], DepthCut]:
+    """A configuration's ``kernel_fraction`` block, checked: its bandwidth, windows and depth.
 
     Raises:
         ValueError: When the block is not an object of exactly ``bandwidth`` (a positive
-            finite number) and ``fitted_on`` (one or more distinct fitting windows).
+            finite number), ``fitted_on`` (one or more distinct fitting windows) and one
+            of :data:`DEPTH_KEYS` (a positive integer), the depth it was fitted at.
     """
     if not isinstance(block, Mapping):
         raise ValueError(f"params.{PARAMS_BLOCK} must be an object")
     keys = set(block)
-    if keys != {"bandwidth", "fitted_on"}:
+    depth_keys = sorted(keys & set(DEPTH_KEYS))
+    if keys - set(DEPTH_KEYS) != {"bandwidth", "fitted_on"} or len(depth_keys) != 1:
         raise ValueError(
-            f"params.{PARAMS_BLOCK} names a fitted bandwidth and the windows it was fitted "
-            f"on, exactly the keys ['bandwidth', 'fitted_on'], not {sorted(keys)}"
+            f"params.{PARAMS_BLOCK} names a fitted bandwidth, the windows it was fitted on and "
+            f"the depth it was fitted at: exactly the keys ['bandwidth', 'fitted_on'] and one "
+            f"of {list(DEPTH_KEYS)}, not {sorted(keys)}"
         )
     bandwidth = _positive_finite(block["bandwidth"])
     windows = block["fitted_on"]
     if not isinstance(windows, list):
         raise ValueError(f"params.{PARAMS_BLOCK}.fitted_on must be a list of fitting windows")
-    return float(bandwidth), _fitting_windows(windows)
+    unit = depth_keys[0]
+    return float(bandwidth), _fitting_windows(windows), _depth(unit, block[unit])
+
+
+def _depth(unit: str, depth: Any) -> DepthCut:
+    """The depth a bandwidth was fitted at, in its unit: a positive integer, never a boolean."""
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+        raise ValueError(f"params.{PARAMS_BLOCK}.{unit} must be a positive integer, not {depth!r}")
+    if unit == "max_k_position":
+        return DepthCut(max_k_position=depth)
+    return DepthCut(max_sequence_rank=depth)
+
+
+def _depth_entry(cut: DepthCut) -> tuple[str, int]:
+    """A depth as a block names it: its key and its value."""
+    if cut.max_k_position is not None:
+        return "max_k_position", cut.max_k_position
+    assert cut.max_sequence_rank is not None
+    return "max_sequence_rank", cut.max_sequence_rank
 
 
 def _positive_finite(bandwidth: Any) -> float:
@@ -169,20 +208,36 @@ def _fitting_windows(windows: Sequence[str]) -> tuple[str, ...]:
     return tuple(windows)
 
 
-def kernel_bandwidth_of(params: Mapping[str, Any] | None) -> float:
-    """The bandwidth a configuration's kernel fraction weighs with.
+def kernel_bandwidth_of(params: Mapping[str, Any] | None, cut: DepthCut | None) -> float:
+    """The bandwidth a configuration's kernel fraction weighs with, read at ``cut``.
 
-    goPredSim's 0.5 when the configuration names none; its fitted one otherwise,
-    checked (:func:`check_kernel_fraction_params`).
+    goPredSim's 0.5 when the configuration names none; its fitted one otherwise, checked
+    (:func:`check_kernel_fraction_params`). A scoring that names no depth reads no
+    neighbourhood signal (:func:`protea.core.operations._donor_recount.neighbourhood_request`
+    refuses one weighted without a depth), so only a depth that is named is held to the
+    block's.
+
+    Raises:
+        ValueError: When the configuration's bandwidth was fitted at a depth other than
+            ``cut``, the depth the scoring reads.
     """
     if not params or PARAMS_BLOCK not in params:
         return KERNEL_BANDWIDTH
-    return check_kernel_fraction_params(params[PARAMS_BLOCK])[0]
+    bandwidth, _, fitted_at = check_kernel_fraction_params(params[PARAMS_BLOCK])
+    if cut is not None and cut != fitted_at:
+        unit, depth = _depth_entry(fitted_at)
+        read_unit, read_depth = _depth_entry(cut)
+        raise ValueError(
+            f"the configuration's bandwidth was fitted at {unit} {depth} and this scoring "
+            f"reads {read_unit} {read_depth}: a bandwidth fitted at one depth is not another "
+            "depth's. Score at the depth it was fitted at, or name a bandwidth fitted at this one"
+        )
+    return bandwidth
 
 
 @dataclass(frozen=True)
 class KernelBandwidthFit:
-    """A fitted bandwidth, with the windows its labels came from and what it was fitted on.
+    """A fitted bandwidth, with the windows its labels came from, its depth and its rows.
 
     ``rows`` counts the rows whose kernel fraction moves with h and ``gained`` those of
     them the windows gained.
@@ -190,13 +245,16 @@ class KernelBandwidthFit:
 
     bandwidth: float
     fitted_on: tuple[str, ...]
+    cut: DepthCut
     rows: int
     gained: int
     log_likelihood: float
 
     def params(self) -> dict[str, Any]:
         """The ``params`` block a scoring configuration names this bandwidth with."""
-        return {PARAMS_BLOCK: {"bandwidth": self.bandwidth, "fitted_on": list(self.fitted_on)}}
+        unit, depth = _depth_entry(self.cut)
+        block = {"bandwidth": self.bandwidth, "fitted_on": list(self.fitted_on), unit: depth}
+        return {PARAMS_BLOCK: block}
 
 
 def fit_kernel_bandwidth(
@@ -204,13 +262,15 @@ def fit_kernel_bandwidth(
     cut: DepthCut,
     fitted_on: Sequence[str],
 ) -> KernelBandwidthFit:
-    """The bandwidth of largest leave-one-protein-out likelihood over one cell's rows.
+    """The bandwidth of largest leave-one-protein-out likelihood over every cell's rows.
 
     Args:
         rows: Each candidate row's donor ledger, with whether the window gained its
-            term for its target. The rows come from sets searched with the target
-            left out of its own neighbourhood, over ``fitted_on``'s windows only.
-        cut: The depth the kernel fraction is read at, as the scoring will read it.
+            term for its target: every cell's rows together, a pooled fit. The rows
+            come from sets searched with the target left out of its own neighbourhood,
+            over ``fitted_on``'s windows only, which the caller attests.
+        cut: The depth the kernel fraction is read at, as the scoring will read it. The
+            fit's block names it, and a scoring at another depth is refused.
         fitted_on: The windows the rows and their labels come from.
 
     Raises:
@@ -240,6 +300,7 @@ def fit_kernel_bandwidth(
     return KernelBandwidthFit(
         bandwidth=math.exp(log_h),
         fitted_on=windows,
+        cut=cut,
         rows=len(y),
         gained=int(y.sum()),
         log_likelihood=value,
