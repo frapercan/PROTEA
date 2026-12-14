@@ -18,7 +18,8 @@ rule labels each member with its closed experimental state, and both heads are f
 it. The rule by evidence group keeps every annotation of a member, closed once per
 evidence group: 10b alone is fitted on it, with one block of output columns per group, and
 each block is applied as a method of its own (`The apply`_). Each rule has a canonical
-training population, and a head trained on another population names it in its method code
+training population, and a head trained on another population names it in its method code,
+as a head fitted on an embedding base other than the canonical one names that base
 (`Training populations and method codes`_).
 
 The heads are fitted on a cluster's card from files (ADR-D64): the platform writes a
@@ -66,8 +67,8 @@ What runs where
    * - Apply through the image
      - ``export_bundle_inputs``, ``build_method_bundle``, ``run_method``
      - ``per-term-logistic-container`` and ``multilayer-perceptron-container``
-       (:mod:`protea.core.method_runtime.supervised_head`), for a head that is not grouped
-       by evidence.
+       (:mod:`protea.core.method_runtime.supervised_head`), for a head on the canonical
+       population and base that is not grouped by evidence.
 
 The labels
 ----------
@@ -196,10 +197,11 @@ Training populations and method codes
 
 A head's method code is its kind's (``per-term-logistic`` or ``multilayer-perceptron``),
 then the evidence group of the block applied, then its training population where that is
-not its rule's canonical one (:func:`~protea.core.heads.definitions.method_code`); the
-method's short name adds the cut. So two heads of one kind at one cut are two methods when
-their populations differ, and each block of a head by evidence group is a method of its
-own.
+not its rule's canonical one, then the embedding base it was fitted on where that is not
+the canonical one (:func:`~protea.core.heads.definitions.method_code`); the method's short
+name adds the cut. So two heads of one kind at one cut are two methods when their
+populations or their bases differ, and each block of a head by evidence group is a method
+of its own.
 
 .. list-table::
    :header-rows: 1
@@ -249,14 +251,47 @@ and is refused otherwise (``names no declaring job``), as it always is under the
 evidence group. A head whose members' set no longer exists is refused (``names a members'
 set that no longer exists``).
 
+A head's embedding base is the configuration its training set names. The canonical base
+is Ankh base at full length (``ankh_base_full_length``, configuration ``52f3d682``), the
+base of the heads and of the nearest-neighbour rungs by the author's decision of
+2026-12-11: a head fitted on it adds nothing to its code. Every other base is named in one
+declaration, by its configuration's id
+(:data:`~protea.core.heads.definitions.EMBEDDING_BASE_CODE`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 16 24 30
+
+   * - Embedding base
+     - Configuration
+     - Its part of the code
+     - Short name at cut 211
+   * - Ankh base at full length: the canonical one
+     - ``52f3d682``
+     - none
+     - ``per-term-logistic-211``
+   * - Ankh base cut at 1,022 tokens (``ankh_base``)
+     - ``e7ba37da``
+     - ``ankh-base-1022-tokens``
+     - ``per-term-logistic-ankh-base-1022-tokens-211``
+
+The base is the code's last part, and the short name adds the cut after it, as every
+method's does (ADR-D58). A head fitted on a configuration the declaration does not name
+has no method code: its apply is refused (``has no accepted base name``) rather than
+naming the base ad hoc, so a base is named in the declaration before a head fitted on it
+is applied.
+
 The method's recipe records the head's kind, its ladder position, its label rule, its
 configuration and transform, the cross-fitting rule and the floor; a block adds its group
 (``evidence_group``), and a population other than its rule's canonical one adds itself
 (``training_population``: its name and its members' count), so a canonical head keeps the
-method id it had before populations were named. The weights, by contrast, are named by the
-head's kind at its cut (``multilayer-perceptron-211``) whatever its rule and population:
-weights rows of one name are told apart by their sha256, whose first sixteen hexadecimal
-digits their store key carries (``model-weights/supervised_head/<name>-<16 hex>.npz``).
+method id it had before populations were named. A base adds nothing to the recipe, which
+already holds its configuration (and the method's pins its bank): a head on the canonical
+base keeps the method id it had before bases were named, and on any other base the code
+alone carries the base's name. The weights, by contrast, are named by the head's kind at
+its cut (``multilayer-perceptron-211``) whatever its rule, population and base: weights
+rows of one name are told apart by their sha256, whose first sixteen hexadecimal digits
+their store key carries (``model-weights/supervised_head/<name>-<16 hex>.npz``).
 
 The two heads
 -------------
@@ -648,8 +683,8 @@ same window's declared targets again hands back the set the running code wrote (
 ``code_revision`` and ``dependency_revisions``, ``same_revision`` in the result); under
 other code, or code that names no revision (``unknown``, a tree with uncommitted changes),
 it is applied again, and the job result names the sets it did not reuse
-(``sets_not_reused``). A second head of one kind, population, label rule and group at one
-cut (another fit, or one on another configuration) would take the first one's method name
+(``sets_not_reused``). A second head of one kind, population, label rule, group and base
+at one cut (another fit on the same configuration) would take the first one's method name
 for another method: its apply is refused (``is already another head's``).
 
 Through the method runtime image
@@ -671,7 +706,10 @@ protea-backends.
 
 A head by evidence group has no bundle yet: ``export_bundle_inputs`` refuses a set of one
 of its blocks (``grouped by evidence``), and the image's predict path refuses a
-``models.npz`` that holds groups, since it scores an ungrouped head.
+``models.npz`` that holds groups, since it scores an ungrouped head. The two image-run
+methods reproduce the heads whose code is their kind's alone, so a head named by another
+population or another base has no image-run method either, and the bundle of its set is
+refused.
 
 Not in this revision
 --------------------
@@ -682,6 +720,6 @@ Not in this revision
   are.
 - The per-term logistic on the rule by evidence group, and an image-run method for a
   head by evidence group: the platform applies its blocks natively only.
-- A second head of one kind, population, label rule and group at one cut: the method's
-  name is the code at the cut, so a head fitted on another configuration needs a code of
-  its own.
+- A second head of one kind, population, label rule, group and base at one cut: the
+  method's name is the code at the cut.
+- An image-run method for a head on a population or a base other than the canonical ones.
