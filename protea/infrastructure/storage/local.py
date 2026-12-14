@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,7 +39,7 @@ class LocalFsArtifactStore:
                 f"{address!r} is a {scheme!r} address and this store speaks file. "
                 "A URI from another backend is a configuration error, not a key."
             )
-        path = Path("/" + rest.lstrip("/"))
+        path = Path(os.path.normpath("/" + rest.lstrip("/")))
         try:
             return path.relative_to(self.root).as_posix()
         except ValueError:
@@ -50,8 +51,18 @@ class LocalFsArtifactStore:
             ) from None
 
     def _full_path(self, key: str) -> Path:
+        """The key's path under the root, refused when it leaves the root.
+
+        The key is normalised lexically (``a/../b`` is ``b``) and must stay under the
+        root, so no key, ``../`` segments included, names a file outside the store. The
+        check is lexical, not through :meth:`Path.resolve`, so a folder the operator
+        links into the root from another disk stays readable.
+        """
         safe = self._key(key).lstrip("/")
-        return self.root / safe
+        full = Path(os.path.normpath(self.root / safe))
+        if full != self.root and self.root not in full.parents:
+            raise ValueError(f"the key {key!r} names a path outside this store's root")
+        return full
 
     def put(self, key: str, src: Path | bytes) -> str:
         dest = self._full_path(key)

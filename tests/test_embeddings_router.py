@@ -552,6 +552,8 @@ class TestDownloadPredictionsTSV:
     def _get(self, client, session, set_id, rows, **params):
         ps = _make_prediction_set(set_id)
         session.get.return_value = ps
+        # The form probe (wide rows held, compact rows held): a set with rows holds wide ones.
+        session.execute.return_value.one.return_value = (bool(rows), False)
 
         # yield_per returns the rows iterable
         q = MagicMock()
@@ -686,6 +688,23 @@ class TestDownloadPredictionsTSV:
         header = lines[0].split("\t")
         identity_nw_idx = header.index("identity_nw")
         assert row[identity_nw_idx] == "0.951235"
+
+    def test_a_compact_set_is_refused_with_its_form_and_the_three_column_route(
+        self, client, session
+    ):
+        """A compact set holds no wide rows: 409, never a header with no rows under it."""
+        set_id = uuid4()
+        session.get.return_value = _make_prediction_set(set_id)
+        session.execute.return_value.one.return_value = (False, True)
+
+        resp = client.get(f"/embeddings/prediction-sets/{set_id}/predictions.tsv")
+
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert f"prediction set {set_id} is stored in the compact form" in detail
+        route = THREE_COLUMN_ROUTE.replace("{set_id}", str(set_id))
+        assert detail.endswith(f"GET /v1/embeddings{route}")
+        session.query.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -1167,6 +1186,7 @@ class TestGetPredictionSet:
         }
         ps_id = ps.id
         session.get.return_value = ps
+        session.execute.return_value.one.return_value = (True, False)
 
         resp = client.get(f"/embeddings/prediction-sets/{ps_id}")
         assert resp.status_code == 200
@@ -1175,6 +1195,7 @@ class TestGetPredictionSet:
         assert data["prediction_count"] == 50
         assert data["protein_count"] == 2
         assert data["per_protein_counts"] is None
+        assert data["stored_form"] == "wide"
 
         with patch(
             "protea.services.embeddings_service.per_protein_counts",
@@ -1192,6 +1213,7 @@ class TestGetPredictionSet:
         ps = _make_prediction_set()
         ps.query_set_id = uuid4()
         session.get.return_value = ps
+        session.execute.return_value.one.return_value = (False, False)
         session.query.return_value.filter.return_value.scalar.return_value = 0
         session.query.return_value.filter.return_value.group_by.return_value.all.return_value = []
 

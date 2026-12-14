@@ -311,6 +311,8 @@ NOT_APPLIED_PIN_ROLES: dict[str, str] = {
     "segment-families": "label-free segment families: data",
     "count-map": "a count map's weights, which declare no threshold",
     "supervised-head": "a head's weights, which declare no threshold",
+    "world-model-weights": "a world model's weights, which declare no threshold",
+    "term-codes": "the GO term codes of a cut, label-free: data",
     "embedding-bank": "stored vectors: data",
     "calibration-input": (
         "a lower level that a fit read: a fit's set is not read at a sub-source's thresholds"

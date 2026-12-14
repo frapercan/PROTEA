@@ -11,6 +11,7 @@ staged, with the step that scores them.
 
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -110,3 +111,37 @@ def test_nothing_is_removed_or_rescored_on_the_way(
     fast.write_method_predictions(session, _ctx(str(uuid.uuid4()), path))
     assert path.read_text() == "P1\tGO:1\t0.9000\nP1\tGO:2\t0.8123\nP2\tGO:1\t0.7000\n"
     session.execute.assert_not_called()
+
+
+@pytest.mark.parametrize("probe", ["_FORMS_HELD", "_UNSCORED"])
+def test_every_probe_reads_one_row_of_the_set_in_its_unique_key_order(probe: str) -> None:
+    """Each probe takes the set's first row in the order of the rest of its table's unique key.
+
+    A bare ``EXISTS`` is costed to its first row, and for a set of millions of rows the
+    planner scans the whole table for it; ordered by ``protein_accession`` alone, it may
+    walk that column's own index across every set's rows instead. Only the unique key's
+    index serves its full order without a sort, so the probe reads the start of the set's
+    range there. The key is read from the tables as the ORM declares them.
+    """
+    from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
+    from protea.infrastructure.orm.models.embedding.prediction_score import PredictionScore
+
+    keys = {
+        "go_prediction": next(
+            c.columns.keys()
+            for c in GOPrediction.__table__.constraints
+            if c.name == "uq_go_prediction_set_protein_term"
+        ),
+        "prediction_score": PredictionScore.__table__.primary_key.columns.keys(),
+    }
+    sql = " ".join(getattr(fast, probe).text.split())
+    found = re.findall(
+        r"\(SELECT 1 FROM (\w+) WHERE prediction_set_id = :s[^()]*? "
+        r"ORDER BY ([\w, ]+) LIMIT 1\) IS NOT NULL",
+        sql,
+    )
+    assert found and len(found) == sql.count("SELECT 1 FROM"), sql
+    for table, order in found:
+        assert keys[table][0] == "prediction_set_id", keys[table]
+        assert order.split(", ") == keys[table][1:] == list(fast.KEY_AFTER_THE_SET[table])
+    assert "EXISTS" not in sql.upper(), sql

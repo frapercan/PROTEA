@@ -33,7 +33,10 @@ Typical usage::
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable, Mapping
 from enum import Enum
+
+from protea.core.domain.aspect import Aspect
 
 
 class Category(Enum):
@@ -72,7 +75,35 @@ _CODE_TO_CATEGORY: dict[str, Category] = {c.code: c for c in Category}
 CATEGORY_CODES: tuple[str, str, str] = tuple(c.code for c in Category)  # type: ignore[assignment]
 
 
+#: The aspect codes a category is given for, in PROTEA's canonical order.
+_ASPECT_CODES: tuple[str, ...] = tuple(aspect.code for aspect in Aspect)
+
+
+def categories_of(
+    accessions: Iterable[str], state: Mapping[str, Mapping[str, Collection[str]]]
+) -> dict[tuple[str, str], Category]:
+    """Each protein's category in each aspect, from its closed t0 state by aspect code.
+
+    The rule of :mod:`protea.core.t0_category`, which reads the state from a window's t0
+    side; here it is pure, so a step that is given the state (an apply from a bundle, a
+    cluster stage) reads it without the database.
+    """
+    out: dict[tuple[str, str], Category] = {}
+    for accession in sorted(set(accessions)):
+        held = {aspect for aspect, terms in (state.get(accession) or {}).items() if terms}
+        for aspect in _ASPECT_CODES:
+            if aspect in held:
+                category = Category.PARTIAL_KNOWLEDGE
+            elif held:
+                category = Category.LIMITED_KNOWLEDGE
+            else:
+                category = Category.NO_KNOWLEDGE
+            out[(accession, aspect)] = category
+    return out
+
+
 __all__ = [
     "CATEGORY_CODES",
     "Category",
+    "categories_of",
 ]

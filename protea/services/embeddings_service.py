@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from protea.core import earlier_names
 from protea.core.embedding_identity import IDENTITY_FIELDS
+from protea.core.operations._method_score_predictions import stored_form
 from protea.infrastructure.orm.models.annotation.annotation_set import AnnotationSet
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
@@ -192,11 +193,13 @@ from protea.services._embeddings_admin_helpers import (  # noqa: E402
 # defined in _embeddings_predictions_helpers; re-exported here so existing
 # callers (and ``__all__`` consumers) keep working.
 from protea.services._embeddings_predictions_helpers import (  # noqa: E402,F401
+    EXPLAINED_ROWS_DEFAULT,
     PREDICTIONS_TSV_COLUMNS,
     _format_float,
     _format_optional,
     build_predictions_for_protein,
     iter_predictions_tsv,
+    wide_export_refusal,
 )
 
 #: The one field an operator may correct after the fact (``PATCH /embeddings/configs/{config_id}``):
@@ -425,6 +428,10 @@ def get_prediction_set_data(
         "scoring_config_name": _scoring_config_names(session, [config_id]).get(config_id or ""),
         # A candidate set is scored by score_prediction_set, one set per scoring.
         "scored_sets": scored_sets_of(session, ps.id),
+        # The form its rows are stored in: wide (go_prediction, the rows the wide
+        # export writes) or compact (prediction_score, exported in three columns);
+        # None while the set holds no rows.
+        "stored_form": stored_form(session, ps.id),
     }
 
 
@@ -531,9 +538,13 @@ def get_predictions_for_protein(
     *,
     prediction_set_id: uuid.UUID,
     accession: str,
+    go_id: str | None = None,
+    top: int = EXPLAINED_ROWS_DEFAULT,
 ) -> list[dict[str, Any]]:
-    """Return all predicted GO terms for one protein, sorted by distance.
+    """Return the predicted GO terms of one protein, from either form, each with its explanation.
 
+    ``go_id`` keeps one term's rows; the ``top`` best rows by score are explained (see
+    :func:`~protea.services._embeddings_predictions_helpers.build_predictions_for_protein`).
     Raises :class:`EntityNotFoundError` when the PredictionSet does
     not resolve. (No 404 for unknown accession; returns empty list,
     matching the legacy endpoint's behaviour.)
@@ -544,6 +555,8 @@ def get_predictions_for_protein(
         session,
         prediction_set_id=prediction_set_id,
         accession=accession,
+        go_id=go_id,
+        top=top,
     )
 
 
@@ -596,4 +609,5 @@ __all__ = [
     "prepare_three_column_export",
     "validate_embedding_config_body",
     "validate_predict_request",
+    "wide_export_refusal",
 ]

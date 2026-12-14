@@ -24,6 +24,7 @@ from protea.infrastructure.orm.models.user import User
 from protea.infrastructure.queue.publisher import publish_job
 from protea.infrastructure.session import session_scope
 from protea.services.embeddings_service import (
+    EXPLAINED_ROWS_DEFAULT,
     EntityNotFoundError,
     InvalidEmbeddingConfigError,
     InvalidUUIDFieldError,
@@ -42,6 +43,7 @@ from protea.services.embeddings_service import (
     prepare_three_column_export,
     validate_embedding_config_body,
     validate_predict_request,
+    wide_export_refusal,
 )
 from protea.services.jobs_service import enqueue_job
 from protea.services.residue_codes_service import residue_code_summaries, residue_source_sizes
@@ -500,6 +502,9 @@ def get_prediction_set(
 
     The counts are the set's summary, counted on its first read and kept.
     ``per_protein_counts`` is ``None`` unless ``per_protein`` asks for it.
+    ``stored_form`` names the form its rows are stored in: ``wide``, the
+    neighbour-transfer rows ``predictions.tsv`` writes, ``compact``, exported in three
+    columns, or ``both``, which no export serves; ``None`` while the set holds no rows.
     """
     try:
         with session_scope(factory) as session:
@@ -550,14 +555,38 @@ def list_prediction_set_proteins(
 def get_protein_predictions(
     set_id: UUID,
     accession: str,
+    go_id: str | None = Query(
+        None, description="Only this GO term's rows, e.g. GO:0003824; explained whatever its rank."
+    ),
+    top: int = Query(
+        EXPLAINED_ROWS_DEFAULT,
+        ge=0,
+        le=10000,
+        description=(
+            "How many of the best rows by score to explain; the rest carry their scores "
+            "with the status that says so."
+        ),
+    ),
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> list[dict[str, Any]]:
-    """Return all predicted GO terms for a protein in a prediction set, sorted by distance (nearest first).
-    Includes GO term details plus optional alignment (NW/SW) and taxonomy fields when computed."""
+    """Return the predicted GO terms of a protein in a prediction set, from either form.
+
+    A candidate set's own rows come sorted by distance (nearest first), with GO term
+    details plus optional alignment (NW/SW) and taxonomy fields when computed. A scored
+    set's rows are its candidate set's with the scores it stored, and a compact set's
+    (a native method's scores) one row per term with its stored score; both highest
+    score first.
+
+    Every row carries ``explanation``, ``explained_by`` (the explainer and the sha256 of
+    the inputs it read) and ``explanation_status``: ``stored`` (written with the set),
+    ``computed`` (recomputed on request from the inputs the set names, with a score
+    equal to the stored one) or ``not available: <reason>``. A kind without an
+    explainer answers scores only. The fields the route served before stay as they were.
+    """
     try:
         with session_scope(factory) as session:
             return get_predictions_for_protein(
-                session, prediction_set_id=set_id, accession=accession
+                session, prediction_set_id=set_id, accession=accession, go_id=go_id, top=top
             )
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -585,7 +614,8 @@ def get_go_term_distribution(
 
 @router.get(
     "/prediction-sets/{set_id}/predictions.tsv",
-    summary="Download predictions as TSV",
+    summary="Download a set's neighbour-transfer rows as TSV; a compact set is exported in "
+    "three columns",
     response_class=StreamingResponse,
 )
 def download_predictions_tsv(
@@ -597,22 +627,34 @@ def download_predictions_tsv(
     ),
     factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> StreamingResponse:
-    """Stream all GO predictions for a prediction set as a tab-separated file.
+    """Stream a set's neighbour-transfer rows (``go_prediction``) as a tab-separated file.
 
     Each row is one (protein, GO term, reference protein) triple. Columns include
     embedding distance, GO term metadata, annotation fields, and optional alignment
     and taxonomy features (columns are present but empty when not computed).
+
+    A set stored in the compact form (``prediction_score``: per protein, its terms and
+    their scores, as ``score_prediction_set`` and the native methods write them) holds
+    none of these rows. It is refused (409) with the route that exports its scores, in
+    three columns, ``/v1/embeddings/prediction-sets/{set_id}/predictions-three-columns.tsv``.
+    So is a set still being written, until its job has finished, and a set holding both
+    forms, whose compact rows this export would leave out. A set with no rows in either
+    form answers the header line alone.
 
     Optional filters: ``accession``, ``aspect`` (F/P/C), ``max_distance``.
 
     The response streams rows directly from the database; suitable for large
     prediction sets without loading everything into memory.
     """
+    three_columns = f"/v1{router.prefix}" + THREE_COLUMN_ROUTE.replace("{set_id}", str(set_id))
     try:
         with session_scope(factory) as _check:
             assert_prediction_set_exists(_check, set_id)
+            refusal = wide_export_refusal(_check, set_id, three_columns)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if refusal is not None:
+        raise HTTPException(status_code=409, detail=refusal)
 
     filename = f"predictions_{set_id}.tsv"
     return StreamingResponse(

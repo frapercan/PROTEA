@@ -639,6 +639,55 @@ transforms to a pool in place and in chunks, from that artifact's values.
    :members:
    :show-inheritance:
 
+GO term codes
+-------------
+
+``protea.core.term_codes`` holds the GO term codes per cut (ADR-D69, decision 3): one file
+per opening cut's ontology snapshot and source, its reader and the codes on a caller's GO-id
+axis (``codes``), and the reduction of a source's codes to their signal subspace
+(``whitening``), fitted without labels over the space statistics above. The three sources
+are built on a cluster (``deploy/cluster/term_codes.sh``, ``python -m
+protea.core.term_codes.build``): the relations of a GO release and their closure, with the
+anc2vec rewrite of the source ``ontology`` (``ontology``), the typed relational profile
+(``typed_relations``) and the text of names and definitions through the admitted encoder
+(``text``); the build's manifest (``manifest``) is what ``load_term_codes`` verifies before it
+registers one weights row per cut and source (:doc:`/runbooks/term-codes-on-a-cluster`).
+
+.. automodule:: protea.core.term_codes
+   :members:
+
+.. automodule:: protea.core.term_codes.codes
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.whitening
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.ontology
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.typed_relations
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.text
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.manifest
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.term_codes.build
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.load_term_codes
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 
@@ -767,6 +816,37 @@ artifact (``artifacts``).
    :show-inheritance:
 
 .. automodule:: protea.core.calibration.artifacts
+   :members:
+   :show-inheritance:
+
+``protea.core.calibration_files`` fits rungs 7 and 8 and the stratum mixture through files,
+as a cluster stage (:doc:`/runbooks/calibration-fits-on-a-cluster`): the inputs an export
+writes and a stage reads (``inputs``), the fits the stage writes and the platform reads
+back, held to the export and to the code the stage ran (``fits``), the model a fit serves
+held to the rows it was fitted on (``served``), and the stage (``stage``,
+``python -m protea.core.calibration_files.stage``). ``protea.core.fit_files`` holds what
+every cluster stage's files share: a file hashed, a JSON document read by its sha256, a
+record written last, the ``protea/`` files a process loaded (its code closure).
+
+.. automodule:: protea.core.calibration_files
+   :members:
+
+.. automodule:: protea.core.calibration_files.inputs
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.fits
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.served
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.calibration_files.stage
+   :members:
+
+.. automodule:: protea.core.fit_files
    :members:
    :show-inheritance:
 
