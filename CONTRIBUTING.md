@@ -108,7 +108,7 @@ Every new canonical name (an operation, a table, a column, a payload or record k
 
 1. **Accept the name**: the pull request that introduces it proposes it, as a new card of the [semantic model](https://github.com/frapercan/protein-function-prediction-semantic-model) or as a current name of an existing card, and the author accepts it.
 2. **Release the model**: a pull request on the model records it; the author merges it and tags the release.
-3. **Bump the pin**: `python scripts/sync_semantic_model.py --tag <tag> --commit <its commit>` vendors that release into `protea/core/semantic_model/`.
+3. **Bump the pin**: `python scripts/sync_semantic_model.py --tag <tag> --commit <its commit>` vendors that release into `protea/core/semantic_model/` and moves `semanticModelVersion` in `apps/web/lib/ladderStatus.json`, the version the front page names, to the new version; commit the three files together. The lint gate's `scripts/sync_semantic_model.py --check` and `apps/web/tests/frontPageStory.test.ts` refuse a version other than the pin's.
 4. **Merge**: the names gate (`.github/workflows/names-gate.yml`) shows no new name the pinned model does not record.
 
 The details are in `docs/source/architecture/naming.rst`.

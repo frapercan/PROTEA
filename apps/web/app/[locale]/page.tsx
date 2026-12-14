@@ -74,7 +74,8 @@ function NewsPlaceholder() {
 const ENTRY_POINTS = ["annotate", "evaluation", "proteins", "docs", "api", "code"] as const;
 const PROTOCOL = ["windows", "instance211", "instance227", "instrument", "toy"] as const;
 const SEEDS = ["product", "docs", "thesis", "ontology", "abstraction"] as const;
-const NEXT = ["toy", "build", "corpus", "release"] as const;
+// What comes next, in the order the plan takes it: a deploy's builds, then their toy stages.
+const NEXT = ["build", "toy", "corpus", "release"] as const;
 
 export default async function FrontPage() {
   const [t, tn, tModel, locale] = await Promise.all([
