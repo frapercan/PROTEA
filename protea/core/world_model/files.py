@@ -15,11 +15,14 @@ apply read them back through the pure readers here:
   window's targets alike, without a fold;
 - ``states.parquet`` and ``denials.parquet``: each member's closed t0 experimental state and
   its NOT terms; ``dated_rows.parquet``: the direct experimental rows with their code and
-  annotation date; :func:`states` makes the state arrays, the leaves on the condensation with
-  the strongest evidence class of the rows under them;
+  the date the rebuilt past read (each row's earliest annotation date across the photos up to
+  the cut, none for a refresh-dated source, under ``earliest_annotation_dates``; its own under
+  ``annotation_dates``); :func:`states` makes the state arrays, the leaves on the condensation
+  with the strongest evidence class of the rows under them;
 - ``earlier_states.parquet``: each member's closed state in the rebuilt past (the rows dated
-  at or before the cut's date minus the calibration's span, and the undated ones), whose
-  difference from the state at the cut is the pseudo-gains the masks are calibrated on;
+  at or before the cut's date minus the calibration's span, and the undated ones, dated by the
+  calibration's rule), whose difference from the state at the cut is the pseudo-gains the masks
+  are calibrated on;
 - ``donors.parquet``: the donors of the neighbours front (the members of the cut's level-1
   breadth set), their states in the state files beside the members' and the targets';
 - ``neighbours.parquet``: per member or target and aspect, the donors the platform's search

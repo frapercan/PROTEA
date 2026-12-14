@@ -19,7 +19,11 @@ those files on the platform. For the photo named by ``cut_photo_id``:
    corpus).
 5. **The calibration**: the members' rebuilt past under ``mask_calibration`` (the rows
    dated at or before the cut's date minus ``span_days``), its closed states and the counts
-   of its pseudo-gains by kind.
+   of its pseudo-gains by kind. Under the rule ``earliest_annotation_dates``, the default,
+   each row is dated by the earliest date it carries in the photo and in every photo of the
+   store before the cut, and the rows of a source that re-dates its rows on every export
+   are undated (:mod:`protea.core.world_model.earliest_dates`); ``annotation_dates`` reads
+   each row's own date.
 6. **The donors and the neighbour lists**: the members of ``donor_set_id`` (the cut's
    level-1 breadth set, a ``photo_members`` set of the photo) with their states, and per
    member or target and aspect the ``neighbour_depth`` donors the platform's search ranks
@@ -83,7 +87,8 @@ that vector.
    * - ``instance_release``
      - The instance whose shared assignment gives the folds.
    * - ``mask_calibration``
-     - ``rule`` (``annotation_dates``) and ``span_days`` (1,096).
+     - ``rule`` (``earliest_annotation_dates``, the default, or ``annotation_dates``) and
+       ``span_days`` (1,096).
    * - ``donor_set_id``
      - A ``photo_members`` set of the photo: the cut's level-1 breadth set, the donors of
        the neighbours front.
@@ -147,6 +152,13 @@ from protea.core.term_codes.manifest import file_name
 from protea.core.utils import contract_payload
 from protea.core.world_model import files
 from protea.core.world_model.cut_states import CALIBRATION_RULE, SPAN_DAYS
+from protea.core.world_model.earliest_dates import (
+    EARLIEST_ANNOTATION_DATES,
+    REFRESH_DATED_ASSIGNERS,
+    DatedCutRow,
+    dated_rows,
+    earliest_dates,
+)
 from protea.core.world_model.neighbours import SEARCH, DonorPool, coverage, neighbour_table
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
@@ -170,11 +182,13 @@ _EXPERIMENTAL_CODES = sorted(
 
 
 class MaskCalibration(BaseModel):
-    """The rebuilt past's rule and span: the rows' annotation dates over one span in days."""
+    """The rebuilt past's rule and span: the rows' dates over one span in days, each row's
+    earliest across the photos up to the cut (``earliest_annotation_dates``) or its own
+    (``annotation_dates``)."""
 
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
 
-    rule: Literal["annotation_dates"] = CALIBRATION_RULE
+    rule: Literal["annotation_dates", "earliest_annotation_dates"] = EARLIEST_ANNOTATION_DATES
     span_days: PositiveInt = SPAN_DAYS
 
 
@@ -355,11 +369,13 @@ def resolve(session: Session, p: ExportWorldModelTrainingSetPayload) -> Sources:
     )
 
 
-#: The experimental rows of the members and the targets, by joining the two sets' entries.
+#: The experimental rows of the members, the targets and the donors, by joining the three
+#: sets' entries.
 _ROWS = text(
     """
     SELECT pga.protein_accession, gt.go_id, pga.evidence_code, pga.annotation_date,
-           (pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') AS denied
+           (pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') AS denied,
+           pga.assigned_by
     FROM protein_go_annotation pga
     JOIN go_term gt ON gt.id = pga.go_term_id
     WHERE pga.annotation_set_id = :set_id
@@ -371,17 +387,106 @@ _ROWS = text(
     """
 )
 
+#: The same proteins' dated experimental rows without ``NOT`` in one photo before the cut.
+_EARLIER_ROWS = text(
+    """
+    SELECT pga.protein_accession, gt.go_id, pga.evidence_code, pga.assigned_by,
+           pga.annotation_date
+    FROM protein_go_annotation pga
+    JOIN go_term gt ON gt.id = pga.go_term_id
+    WHERE pga.annotation_set_id = :set_id
+      AND pga.evidence_code = ANY(:codes)
+      AND (pga.qualifier IS NULL OR pga.qualifier NOT LIKE '%NOT%')
+      AND pga.annotation_date IS NOT NULL
+      AND pga.protein_accession IN (
+          SELECT accession FROM query_set_entry
+          WHERE query_set_id IN (:members, :targets, :donors)
+      )
+    """
+)
 
-def experimental_rows(session: Session, src: Sources) -> list[tuple[str, str, str, Any, bool]]:
-    """(accession, GO id, code, annotation date, denied) of every experimental row read."""
-    bound = {
-        "set_id": src.photo.annotation_set_id,
+
+def _bound(src: Sources, annotation_set_id: Any) -> dict[str, Any]:
+    return {
+        "set_id": annotation_set_id,
         "codes": _EXPERIMENTAL_CODES,
         "members": src.members_set.id,
         "targets": uuid.UUID(src.targets_set),
         "donors": src.donors_set.id,
     }
+
+
+def experimental_rows(session: Session, src: Sources) -> list[tuple[str, str, str, Any, bool, Any]]:
+    """(accession, GO id, code, annotation date, denied, assigner) of every experimental row
+    read."""
+    bound = _bound(src, src.photo.annotation_set_id)
     return [tuple(r) for r in session.execute(_ROWS, bound)]  # type: ignore[misc]
+
+
+def earlier_photos(session: Session, photo: CutPhoto) -> list[CutPhoto]:
+    """Every photo of the store before the cut, by date: the photos the rule
+    ``earliest_annotation_dates`` dates the rows by (a truth-only photo holds every
+    experimental row of its members, as a full photo does)."""
+    found = select(CutPhoto).where(CutPhoto.cut_date < photo.cut_date)
+    return list(session.execute(found.order_by(CutPhoto.cut_date, CutPhoto.cut_release)).scalars())
+
+
+def rows_for_the_states(
+    session: Session, src: Sources, ontology: Any, rule: str
+) -> tuple[list[DatedCutRow], dict[str, Any]]:
+    """The rows the states read, each with the date its rule gives it, and what the dating
+    did: under ``earliest_annotation_dates``, the calibration record's ``dating`` (the sources
+    undated, the photos read and how many rows each step changed); nothing under
+    ``annotation_dates``, which reads each row's own date."""
+    rows = experimental_rows(session, src)
+    if rule == CALIBRATION_RULE:
+        return [(a, g, c, None if w in (None, "") else str(w), d) for a, g, c, w, d, _ in rows], {}
+    photos = earlier_photos(session, src.photo)
+    earlier = (
+        tuple(row)
+        for photo in photos
+        for row in session.execute(_EARLIER_ROWS, _bound(src, photo.annotation_set_id))
+    )
+    earliest, read = earliest_dates(ontology, earlier)
+    dated, counts = dated_rows(ontology, rows, earliest)
+    return dated, {
+        "refresh_dated_assigners": sorted(REFRESH_DATED_ASSIGNERS),
+        "earlier_photos": [
+            {
+                "cut_release": int(p.cut_release),
+                "kind": p.kind,
+                "photo_id": str(p.id),
+                "manifest_sha256": p.manifest_sha256,
+            }
+            for p in photos
+        ],
+        "earlier_rows": read,
+        "refresh_dated_rows": int(counts.get("refresh_dated_rows", 0)),
+        "rows_dated_earlier": int(counts.get("rows_dated_earlier", 0)),
+    }
+
+
+def training_inputs(
+    session: Session,
+    src: Sources,
+    p: ExportWorldModelTrainingSetPayload,
+    assignment: FoldAssignment,
+    ontology: Any,
+) -> TrainingInputs:
+    """What the training files are written from, the rows dated by the payload's rule."""
+    rows, dating = rows_for_the_states(session, src, ontology, p.mask_calibration.rule)
+    return TrainingInputs(
+        ontology=ontology,
+        accretion=information_accretion_table(src.accretion),
+        rows=rows,
+        members={a: (m, assignment.fold_of(a)) for a, m in src.members.items()},
+        targets=src.targets,
+        cut_date=src.photo.cut_date,
+        span_days=int(p.mask_calibration.span_days),
+        donors=src.donors,
+        rule=p.mask_calibration.rule,
+        dating=dating,
+    )
 
 
 def instance_assignment(
@@ -631,16 +736,7 @@ class ExportWorldModelTrainingSetOperation:
         ontology = load_end_ontology(session, src.photo.ontology_snapshot_id)
         codes = term_codes_records(session, store, p, src.photo, tuple(sorted(ontology.live)))
         src, vectors, without_a_vector = with_vectors(session, src)
-        inputs = TrainingInputs(
-            ontology=ontology,
-            accretion=information_accretion_table(src.accretion),
-            rows=experimental_rows(session, src),
-            members={a: (m, assignment.fold_of(a)) for a, m in src.members.items()},
-            targets=src.targets,
-            cut_date=src.photo.cut_date,
-            span_days=int(p.mask_calibration.span_days),
-            donors=src.donors,
-        )
+        inputs = training_inputs(session, src, p, assignment, ontology)
         states = states_of(inputs)
         held = aspects_held(states, ontology, {*src.members, *src.targets, *src.donors})
         neighbours, searched = neighbour_lists_of(src, held, int(p.neighbour_depth), vectors)
@@ -683,14 +779,17 @@ __all__ = [
     "MaskCalibration",
     "Sources",
     "WorldModelTrainingRefused",
+    "earlier_photos",
     "experimental_rows",
     "front_coverage",
     "instance_assignment",
     "manifest_of",
     "neighbour_lists_of",
     "resolve",
+    "rows_for_the_states",
     "side_records",
     "term_codes_records",
+    "training_inputs",
     "training_key_for",
     "training_members",
     "with_vectors",
