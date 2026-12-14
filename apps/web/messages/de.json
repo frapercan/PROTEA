@@ -3003,8 +3003,8 @@
     },
     "nextTitle": "Was als Nächstes kommt",
     "next": {
-      "toy": "Die Stichprobe abschließen: Stufe S6 liest die Kalibrierungssprossen 7 und 8, gebaut von #1324, Sprosse 7 seit #1400 über das Image, und Stufe S7 liest Sprosse 9, gebaut von #1383 bis #1385. Die zwei Köpfe der Sprosse 10 wurden in S8 einzeln gelesen; danach liest S8 sie in Stack-Version 2. Sprosse 11a ist noch nicht gebaut.",
-      "build": "Sprosse 11a bauen: den Reranker über die Quellen.",
+      "toy": "Sie auf der Stichprobe lesen: die Stufen S12 bis S16, zuerst das Weltmodell, in S14 den Leser und in S16 die Mischung nach Schichten über alle Mitglieder, jede Stufe mit einer Prüfung ihrer Fehlschläge Fall für Fall. Danach schließt das zweite Fenster für neue Methoden, und die endgültige Code-Revision wird ausgerollt.",
+      "build": "Die GO-Term-Codes, das Weltmodell der Annotationen (Sprosse 12c) und den Leser (Sprosse 11b) in der Plattform bauen und gemeinsam mit Installation 19 ausrollen.",
       "corpus": "Jede Sprosse auf dem vollständigen Korpus von 211->227 lesen, im öffentlichen Bestand.",
       "release": "Dann Instanz 227 und ihr einziger zurückgehaltener Test, und die gewählten Methoden hier bereitgestellt, auf Ihren Sequenzen, mit ihrer Dokumentation auf PyPI."
     },

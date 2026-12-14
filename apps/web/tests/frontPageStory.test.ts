@@ -168,9 +168,9 @@ describe("the front page's words", () => {
     }
   });
 
-  it("formats the ladder's summary, the last stage read and the next step in every locale", () => {
-    // Plural forms, markup and a literal "#" outside a plural: a slip shows only in the
-    // locale that has it, so each message is formatted here in all five.
+  it("formats the ladder's summary, the last stage read and the next steps in every locale", () => {
+    // Plural forms and markup: a slip shows only in the locale that has it, so each
+    // message is formatted here in all five.
     const counts = { total: 16, built: 13, toy: 11, corpus: 0 };
     for (const [name, catalogue] of CATALOGUES) {
       const t = translatorOf(name, catalogue);
@@ -187,8 +187,10 @@ describe("the front page's words", () => {
         link: (chunks: string) => `[${chunks}]`,
       });
       for (const part of ["S9b", "12b", "segment", "[5878972]"]) expect(latest, `${name}: ${part}`).toContain(part);
-      const next = t("landing.next.toy");
-      for (const part of ["S6", "#1324", "11a"]) expect(next, `${name}: ${part}`).toContain(part);
+      const build = t("landing.next.build");
+      for (const part of ["19", "12c", "11b"]) expect(build, `${name}: ${part}`).toContain(part);
+      const toy = t("landing.next.toy");
+      for (const part of ["S12", "S14", "S16"]) expect(toy, `${name}: ${part}`).toContain(part);
     }
     const english = translatorOf("en", en);
     expect(english("ladder.summary", { ...counts, running: 0 })).toBe(
