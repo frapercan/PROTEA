@@ -334,23 +334,35 @@ def test_a_block_s_method_code_names_its_group_and_the_rule_s_canonical_populati
     every = d.EVERY_ANNOTATED_MEMBER
     rule = d.EVIDENCE_LABEL_RULE
     assert d.CANONICAL_POPULATION_OF[rule] == every
+
+    def code(
+        population: str,
+        label_rule: str,
+        group: str | None = None,
+        base: str = d.CANONICAL_EMBEDDING_BASE,
+    ) -> str:
+        return d.method_code(
+            "multilayer_perceptron", population, label_rule, group, embedding_config_id=base
+        )
+
+    # On the canonical base a block's code is the head's and its group's, for every group.
+    for group in EVIDENCE_GROUPS:
+        assert code(every, rule, group) == f"multilayer-perceptron-{group.replace('_', '-')}"
     assert (
-        d.method_code("multilayer_perceptron", every, rule, "signature_electronic")
-        == "multilayer-perceptron-signature-electronic"
+        code("sample-9-abcdef12", rule, "truth") == "multilayer-perceptron-truth-sample-9-abcdef12"
     )
+    # On another accepted base, Ankh base cut at 1,022 tokens, the base follows the group.
+    truncated = "e7ba37da-c18d-5261-b5b4-49a3093d9d4d"
     assert (
-        d.method_code("multilayer_perceptron", "sample-9-abcdef12", rule, "truth")
-        == "multilayer-perceptron-truth-sample-9-abcdef12"
+        code(every, rule, "signature_electronic", truncated)
+        == "multilayer-perceptron-signature-electronic-ankh-base-1022-tokens"
     )
     # The experimental rule's codes are unchanged, and the two rules never share one.
-    assert (
-        d.method_code("multilayer_perceptron", d.CANONICAL_POPULATION, d.LABEL_RULE)
-        == (d.METHOD_CODE["multilayer_perceptron"])
-    )
+    assert code(d.CANONICAL_POPULATION, d.LABEL_RULE) == d.METHOD_CODE["multilayer_perceptron"]
     with pytest.raises(ValueError, match="one group's block at a time"):
-        d.method_code("multilayer_perceptron", every, rule)
+        code(every, rule)
     with pytest.raises(ValueError, match="one group's block at a time"):
-        d.method_code("multilayer_perceptron", d.CANONICAL_POPULATION, d.LABEL_RULE, "truth")
+        code(d.CANONICAL_POPULATION, d.LABEL_RULE, "truth")
 
 
 # The cluster stage on a set grouped by evidence ---------------------------------------------

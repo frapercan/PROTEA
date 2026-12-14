@@ -28,7 +28,7 @@ unless:
 
 Then it puts ``models.npz`` in the store as ``model_weights`` of kind ``supervised_head``
 (its key content-addressed, named by the head's kind at its cut, ``<kind code>-<cut>``
-such as ``multilayer-perceptron-211``, whatever its label rule and training population,
+such as ``multilayer-perceptron-211``, whatever its rule, population and embedding base,
 which its method code names; fitted on the cut's annotation set) and ``head.json`` and
 ``check-scores.npz`` beside it, under ``supervised-head/<cut>/<head.json sha256>/``. The
 weights' description names the labels the training set's label rule reads

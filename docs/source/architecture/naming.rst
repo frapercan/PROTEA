@@ -33,7 +33,12 @@ Four steps, in this order:
 
       python scripts/sync_semantic_model.py --tag v0.2.9 --commit <the commit the tag names>
 
-   and commits ``protea/core/semantic_model/concepts.json`` and ``pin.json``.
+   and commits ``protea/core/semantic_model/concepts.json`` and ``pin.json`` with
+   ``apps/web/lib/ladderStatus.json``, whose ``semanticModelVersion``, the version the
+   front page names, the script moves to the new version and no other byte. The lint
+   gate's ``scripts/sync_semantic_model.py --check`` and
+   ``apps/web/tests/frontPageStory.test.ts`` refuse a version other than the pin's, so a
+   pin moved by hand without it fails.
 4. **The pull request merges.** Its names gate shows no name the pinned model does not
    record, and its checks are green.
 

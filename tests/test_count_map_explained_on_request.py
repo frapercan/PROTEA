@@ -36,6 +36,7 @@ from protea.core.count_map import reading
 from protea.core.count_map.inputs import Who, aspect_problem, columns_of
 from protea.core.count_map.run import AspectResult, fit_and_read
 from protea.core.explainers import count_map as explainer
+from protea.core.explainers import shared
 from protea.core.method_parity import compare_sets
 from protea.core.operations import _method_score_predictions as evaluator_rows
 from protea.core.operations import run_count_map as op
@@ -217,7 +218,7 @@ def _world(
     monkeypatch.setattr(op, "get_artifact_store", lambda settings: store)
     monkeypatch.setattr(method_write, "dependency_revisions", lambda: {"protea-x": "c" * 40})
     monkeypatch.setattr(op, "TARGETS_PER_BLOCK", 3)  # many copy_scores blocks per set
-    explainer._CACHE.clear()
+    shared.clear_cache()
     return str(eset.id), data, store
 
 
@@ -450,7 +451,7 @@ def test_a_reading_inputs_file_that_cannot_be_read_explains_nothing(
         path.unlink()  # the cache is kept: the store's existence check refuses the file
     else:
         path.write_bytes(b"not the file the set recorded")
-        explainer._CACHE.clear()  # a file replaced in place is refused when next read
+        shared.clear_cache()  # a file replaced in place is refused when next read
     found = explainer.explain_target(pg, result["prediction_set_id"], data.targets[0], store=store)
     assert found.status.startswith(f"{explainer.NOT_AVAILABLE}: a stored input could not be read")
     assert found.rows and all(r.explanation is None for r in found.rows)
@@ -459,8 +460,8 @@ def test_a_reading_inputs_file_that_cannot_be_read_explains_nothing(
 def test_the_cache_holds_its_byte_cap_under_threads(monkeypatch: pytest.MonkeyPatch) -> None:
     import pyarrow as pa
 
-    explainer._CACHE.clear()
-    monkeypatch.setattr(explainer, "CACHED_BYTES", 3 * 800)
+    shared.clear_cache()
+    monkeypatch.setattr(shared, "CACHED_BYTES", 3 * 800)
     tables = {f"{i:064x}": pa.table({"x": np.arange(100, dtype=np.int64) + i}) for i in range(8)}
     errors: list[BaseException] = []
 
@@ -469,7 +470,8 @@ def test_the_cache_holds_its_byte_cap_under_threads(monkeypatch: pytest.MonkeyPa
         try:
             for _ in range(300):
                 key = list(tables)[int(rng.integers(len(tables)))]
-                assert explainer._cached(key, lambda k=key: tables[k]) is tables[key]
+                found = shared.cached(key, lambda k=key: (tables[k], tables[k].nbytes))
+                assert found is tables[key]
         except BaseException as exc:  # noqa: BLE001  (any failure in a thread fails the test)
             errors.append(exc)
 
@@ -479,8 +481,8 @@ def test_the_cache_holds_its_byte_cap_under_threads(monkeypatch: pytest.MonkeyPa
     for thread in threads:
         thread.join()
     assert errors == []
-    assert sum(size for _, size in explainer._CACHE.values()) <= explainer.CACHED_BYTES
-    assert 1 <= len(explainer._CACHE) <= 3
+    assert sum(shared.cached_sizes()) <= shared.CACHED_BYTES
+    assert 1 <= len(shared.cached_keys()) <= 3
 
 
 def test_score_blocks_cut_at_targets_give_the_rows_of_one_block(

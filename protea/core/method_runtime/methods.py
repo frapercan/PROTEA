@@ -103,6 +103,7 @@ from protea.core.method_runtime import (
     segment_encoder,
     supervised_head,
     term_frequency,
+    world_model,
 )
 from protea.core.method_runtime.contract import BundleRefused
 
@@ -456,36 +457,6 @@ def _own_annotation_ranker(code: str) -> MethodDeclaration:
     )
 
 
-#: Rung 10's bundle: a head's weights, the vectors its native apply read, their backend.
-_SUPERVISED_HEAD_INPUTS: tuple[DeclaredInput, ...] = (
-    DeclaredInput(
-        path=supervised_head.MODELS_FILE,
-        about=(
-            "A supervised head as load_head_weights registered it: the five fold models and "
-            "the full model, fitted nested in the instance's shared folds on the cut's own "
-            "experimental labels, with the vocabulary and the training members' folds the "
-            "cross-fitting rule reads."
-        ),
-    ),
-    DeclaredInput(
-        path=supervised_head.VECTORS_FILE,
-        about=(
-            "The stored vector of each sequence the native apply read (every target of the "
-            "window, at the photo it opens on) and of each training member, by md5, in half "
-            "precision at the configuration's width."
-        ),
-    ),
-    DeclaredInput(
-        path=supervised_head.EMBEDDING_FILE,
-        about=(
-            "The embedding backend the vectors come from: the configuration's id and the "
-            "recipe that derives it, the bank's manifest sha256, the width and the transform "
-            "(none); the image embeds a sequence the bundle does not hold through it."
-        ),
-    ),
-)
-
-
 def _supervised_head(kind: str) -> MethodDeclaration:
     """Rung 10: the image applies the head its native apply applies, by the same rule."""
     return MethodDeclaration(
@@ -493,10 +464,25 @@ def _supervised_head(kind: str) -> MethodDeclaration:
         family="embedding-reranker",
         explains=False,
         device="cpu",
-        inputs=_SUPERVISED_HEAD_INPUTS,
+        inputs=tuple(DeclaredInput(path, about) for path, about in supervised_head.INPUTS),
         predict=supervised_head.predict,
         memory_gb=16,
         applies_weights=supervised_head.APPLIED_KIND,
+    )
+
+
+def _world_model() -> MethodDeclaration:
+    """Rung 12c: the image applies the world model its native apply applies, by the same rule,
+    searching each query's neighbours itself."""
+    return MethodDeclaration(
+        code=world_model.CODE,
+        family="world-model",
+        explains=False,
+        device="cpu",
+        inputs=tuple(DeclaredInput(path, about) for path, about in world_model.INPUTS),
+        predict=world_model.predict,
+        memory_gb=16,
+        applies_weights=world_model.APPLIED_KIND,
     )
 
 
@@ -695,6 +681,8 @@ DECLARED: Mapping[str, MethodDeclaration] = MappingProxyType(
             # Rung 10: the two supervised heads, each the native apply's code plus -container.
             _supervised_head("per_term_logistic"),
             _supervised_head("multilayer_perceptron"),
+            # Rung 12c: the annotation world model, its native apply's code plus -container.
+            _world_model(),
             # Rung 12a: the count maps the ladder's toy reads (route step A7), by accession
             # at the grid floor on windows of the own-graph frame.
             _count_map(
