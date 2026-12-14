@@ -3,7 +3,7 @@
 # read a manifest's status (cut_photo_build.sh, cut_photo_truth.sh, homology_build.sh,
 # homology_diagnostics.sh, homology_self_scores.sh, segment_families.sh, embedding_bank.sh,
 # lexicon_bank.sh, own_encoder_bank.sh, supervised_head.sh, reranker_over_sources_fit.sh,
-# term_codes.sh, calibration_fit.sh and world_model.sh)
+# term_codes.sh, calibration_fit.sh, world_model.sh and knowledge_presence.sh)
 # source this file from their CODE_DIR before their first pass, as send_builder_code.sh ships
 # it beside them; it runs their PY.
 #

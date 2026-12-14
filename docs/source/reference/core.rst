@@ -688,6 +688,97 @@ registers one weights row per cut and source (:doc:`/runbooks/term-codes-on-a-cl
    :members:
    :show-inheritance:
 
+Knowledge presence store
+------------------------
+
+``protea.core.knowledge_presence`` holds every annotation key's presence at every snapshot
+of a mark (design step 8, sections 4 and 7.1): the key (accession, GO id as written,
+evidence code, ``NOT``, assigner after the declared aliases, electronic kind), one presence
+bit per snapshot in two unsigned words, the members of every snapshot as runs, the
+snapshots with their paired releases, the per-key row support and the per-reference
+fan-out, under a manifest that hashes every file, every source and every file of the
+builder; the folder is named by the manifest's sha256. The store is built on a cluster
+(``deploy/cluster/knowledge_presence.sh``, ``python -m
+protea.core.knowledge_presence.build``) from a declared snapshot list of truth photos, one
+accession partition at a time, and the same job builds the instance views at the opening
+cuts and compares them with builds at those cuts. Dates enter nothing. The reader
+(``read``) is a set of pure functions over accession slices: states per evidence group on
+one ontology axis, the observation mask, the events of a pair with their gain origins and
+loss causes (``events``), lattice history under one member rule, the counts per atomic
+step and the action vocabulary; ``window`` reads a pair's gains as the platform truth
+draws them, each end under its own ontology.
+
+.. automodule:: protea.core.knowledge_presence
+   :members:
+
+.. automodule:: protea.core.knowledge_presence.keys
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.assigners
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.ontology_files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.snapshots
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.lattice
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.spill
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.reduce
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.manifest
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.build
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.naming
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.observation
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.states
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.events
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.window
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.store
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.read
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.view
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 

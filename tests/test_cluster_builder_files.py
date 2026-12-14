@@ -59,6 +59,8 @@ ENTRY_POINTS = {
     "protea.core.calibration_files.stage": frozenset({"pyarrow", "numpy", "scipy"}),
     # The annotation world model is fitted, nested, on a card of the heads' environment.
     "protea.core.world_model.build": frozenset({"pyarrow", "numpy", "scipy", "torch"}),
+    # The knowledge presence store and its instance views are built on a CPU node.
+    "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
 }
 
 
@@ -94,6 +96,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/term_codes.sh",
         "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/world_model.sh",
+        "deploy/cluster/knowledge_presence.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

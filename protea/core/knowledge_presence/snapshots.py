@@ -1,0 +1,312 @@
+"""The snapshots of a store: the declared list, read and refused where it must be.
+
+A store is built from a declared list of snapshots (``snapshots.json``): the instance's
+mark and, per snapshot, its GOA release, its role in the store (``photo``, ``lattice`` or
+``series``), the photo folder that holds its rows, the obo file of its paired GO release
+and, when the series wrapper wrote them, its secondary accessions and the protein
+existence level of its Swiss-Prot entries. Everything else is read from the photo's own
+manifest (``photo.json``): the GOA date, the GAF's URL and sha256, the member kind and the
+paired UniProt release.
+
+**Refusals (invariant 5).** Nothing after the mark, nothing after the snapshot:
+
+- a mark after :data:`protea.core.marks.MARK_RELEASE`, or a snapshot after the mark;
+- a photo that is not complete, or that is the photo of another release;
+- a UniProt release at or after :data:`protea.core.marks.UNIPROT_CEILING`, or published
+  after its snapshot's GOA date (decision 25 pairs each snapshot with the latest release
+  published at or before it, and records the gap in days);
+- an obo file whose ``data-version`` is after its snapshot's GOA date;
+- two snapshots of one release, or two byte-identical GAFs (193 repeats 192 and is no
+  snapshot);
+- more snapshots than the two presence words hold (:data:`MAX_SNAPSHOTS`).
+
+Snapshots are ordered by GOA date, and that order is the bit order of the presence words.
+Standard library and ``pyarrow`` only.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, Final
+
+import pyarrow as pa
+
+from protea.core.knowledge_presence.manifest import file_sha256
+from protea.core.knowledge_presence.ontology_files import OboRefused, read_data_version
+from protea.core.marks import MARK_RELEASE
+from protea.core.source_guards import (
+    SourceGuardError,
+    refuse_a_uniprot_release_at_or_after_the_ceiling,
+)
+
+#: What a snapshot is in the store: one of the six photos, a lattice point or a release of
+#: the series.
+ROLES: Final[tuple[str, ...]] = ("photo", "lattice", "series")
+#: Two 64-bit presence words; a store past this needs a third word.
+MAX_SNAPSHOTS: Final[int] = 128
+#: The photo kinds a snapshot can be.
+MEMBER_KINDS: Final[tuple[str, ...]] = ("full", "truth_only")
+
+
+class StoreRefused(SourceGuardError):
+    """A snapshot list, a photo or a source the store may not be built from."""
+
+
+@dataclass(frozen=True)
+class SnapshotSource:
+    """One entry of the declared list, as given."""
+
+    release: int
+    role: str
+    photo: Path
+    obo: Path
+    secondaries: Path | None = None
+    protein_existence: Path | None = None
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """One snapshot of a store, with every fact the store records about it."""
+
+    ordinal: int
+    release: int
+    goa_date: date
+    role: str
+    member_kind: str
+    gaf_url: str
+    gaf_sha256: str
+    photo: Path
+    photo_manifest_sha256: str
+    go_release: date
+    obo: Path
+    obo_sha256: str
+    uniprot_release: str
+    uniprot_published: date
+    uniprot_archive_sha256: str
+    secondaries: Path | None
+    secondaries_sha256: str
+    protein_existence: Path | None
+    protein_existence_sha256: str
+
+    @property
+    def uniprot_gap_days(self) -> int:
+        return (self.goa_date - self.uniprot_published).days
+
+    @property
+    def go_gap_days(self) -> int:
+        return (self.goa_date - self.go_release).days
+
+    @property
+    def merges_known(self) -> bool:
+        """Whether the snapshot's secondary accessions were read (decision 5, else unknown)."""
+        return self.secondaries is not None
+
+
+def _optional_path(value: Any) -> Path | None:
+    return Path(value) if value else None
+
+
+def read_snapshot_list(path: Path) -> tuple[int, list[SnapshotSource]]:
+    """The mark and the entries of a declared snapshot list."""
+    declared = json.loads(path.read_text(encoding="utf-8"))
+    entries = [
+        SnapshotSource(
+            release=int(entry["release"]),
+            role=str(entry["role"]),
+            photo=Path(entry["photo"]),
+            obo=Path(entry["obo"]),
+            secondaries=_optional_path(entry.get("secondaries")),
+            protein_existence=_optional_path(entry.get("protein_existence")),
+        )
+        for entry in declared["snapshots"]
+    ]
+    return int(declared["mark"]), entries
+
+
+def refuse_a_mark(mark: int) -> None:
+    if mark > MARK_RELEASE:
+        raise StoreRefused(f"mark {mark} is after the platform's mark {MARK_RELEASE}")
+
+
+def _photo_manifest(source: SnapshotSource) -> dict[str, Any]:
+    path = source.photo / "photo.json"
+    if not path.is_file():
+        raise StoreRefused(f"{source.photo} holds no photo.json")
+    photo: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if photo.get("status") != "complete":
+        raise StoreRefused(f"the photo of {source.release} is {photo.get('status')}, not complete")
+    if int(photo["cut_release"]) != source.release:
+        raise StoreRefused(f"{source.photo} is the photo of {photo['cut_release']}")
+    if photo.get("kind") not in MEMBER_KINDS:
+        raise StoreRefused(f"the photo of {source.release} is of kind {photo.get('kind')}")
+    return photo
+
+
+def _refuse_sources(source: SnapshotSource, goa_date: date, uniprot: dict[str, Any]) -> date:
+    """The checks of a snapshot's paired sources; returns its GO release date."""
+    try:
+        refuse_a_uniprot_release_at_or_after_the_ceiling(str(uniprot["release"]))
+    except SourceGuardError as exc:
+        raise StoreRefused(f"snapshot {source.release}: {exc}") from exc
+    if date.fromisoformat(str(uniprot["published"])) > goa_date:
+        raise StoreRefused(
+            f"snapshot {source.release}: UniProt {uniprot['release']} was published on "
+            f"{uniprot['published']}, after the GOA date {goa_date.isoformat()}"
+        )
+    try:
+        go_release = read_data_version(source.obo)
+    except (OSError, OboRefused) as exc:
+        raise StoreRefused(f"snapshot {source.release}: {source.obo}: {exc}") from exc
+    if go_release > goa_date:
+        raise StoreRefused(
+            f"snapshot {source.release}: the obo file is GO {go_release.isoformat()}, after "
+            f"the GOA date {goa_date.isoformat()}"
+        )
+    return go_release
+
+
+def _sha256_of(path: Path | None, recorded: str | None, what: str) -> str:
+    """A side file's sha256, checked against the photo manifest when it records one."""
+    if path is None:
+        return ""
+    digest = file_sha256(path)
+    if recorded and recorded != digest:
+        raise StoreRefused(f"{path} hashes to {digest}, the photo records {recorded} for {what}")
+    return digest
+
+
+def resolve(source: SnapshotSource, mark: int) -> Snapshot:
+    """One snapshot, its photo and sources read and checked (ordinal set by :func:`ordered`)."""
+    if source.role not in ROLES:
+        raise StoreRefused(f"snapshot {source.release} has role {source.role!r}, not {ROLES}")
+    if source.release > mark:
+        raise StoreRefused(f"snapshot {source.release} is after the mark {mark}")
+    photo = _photo_manifest(source)
+    goa, uniprot = photo["sources"]["goa"], photo["sources"]["uniprot"]
+    goa_date = date.fromisoformat(str(photo["cut_date"]))
+    go_release = _refuse_sources(source, goa_date, uniprot)
+    outputs = photo.get("outputs", {})
+    return Snapshot(
+        ordinal=-1,
+        release=source.release,
+        goa_date=goa_date,
+        role=source.role,
+        member_kind=str(photo["kind"]),
+        gaf_url=str(goa.get("url", "")),
+        gaf_sha256=str(goa.get("sha256", "")),
+        photo=source.photo,
+        photo_manifest_sha256=file_sha256(source.photo / "photo.json"),
+        go_release=go_release,
+        obo=source.obo,
+        obo_sha256=file_sha256(source.obo),
+        uniprot_release=str(uniprot["release"]),
+        uniprot_published=date.fromisoformat(str(uniprot["published"])),
+        uniprot_archive_sha256=str(uniprot.get("archive_sha256", "")),
+        secondaries=source.secondaries,
+        secondaries_sha256=_sha256_of(
+            source.secondaries, outputs.get("secondaries.tsv"), "its secondary accessions"
+        ),
+        protein_existence=source.protein_existence,
+        protein_existence_sha256=_sha256_of(
+            source.protein_existence, outputs.get("protein_existence.tsv"), "protein existence"
+        ),
+    )
+
+
+def _refuse_repeats(snapshots: Sequence[Snapshot]) -> None:
+    for field in ("release", "gaf_sha256", "goa_date"):
+        values = [getattr(snapshot, field) for snapshot in snapshots]
+        repeated = sorted({str(v) for v in values if values.count(v) > 1})
+        if repeated:
+            raise StoreRefused(f"two snapshots share a {field}: {repeated}")
+
+
+def ordered(snapshots: Sequence[Snapshot]) -> list[Snapshot]:
+    """The snapshots in GOA date order, each with its ordinal; repeats and a disorder refused."""
+    if len(snapshots) > MAX_SNAPSHOTS:
+        raise StoreRefused(f"{len(snapshots)} snapshots; two presence words hold {MAX_SNAPSHOTS}")
+    _refuse_repeats(snapshots)
+    by_date = sorted(snapshots, key=lambda snapshot: snapshot.goa_date)
+    if [s.release for s in by_date] != sorted(s.release for s in by_date):
+        raise StoreRefused("the releases are not in the order of their GOA dates")
+    return [
+        Snapshot(**{**asdict(snapshot), "ordinal": ordinal})
+        for ordinal, snapshot in enumerate(by_date)
+    ]
+
+
+def resolve_all(mark: int, sources: Sequence[SnapshotSource]) -> list[Snapshot]:
+    """Every snapshot of the list at or before ``mark``, read, checked and ordered."""
+    refuse_a_mark(mark)
+    return ordered([resolve(source, mark) for source in sources])
+
+
+SNAPSHOT_SCHEMA: Final[pa.Schema] = pa.schema(
+    [
+        ("ordinal", pa.uint8()),
+        ("release", pa.int32()),
+        ("goa_date", pa.date32()),
+        ("kind", pa.string()),
+        ("member_kind", pa.string()),
+        ("gaf_url", pa.string()),
+        ("gaf_sha256", pa.string()),
+        ("photo_manifest_sha256", pa.string()),
+        ("go_release", pa.date32()),
+        ("obo_sha256", pa.string()),
+        ("uniprot_release", pa.string()),
+        ("uniprot_published", pa.date32()),
+        ("uniprot_archive_sha256", pa.string()),
+        ("uniprot_gap_days", pa.int32()),
+        ("go_gap_days", pa.int32()),
+        ("secondaries_sha256", pa.string()),
+        ("protein_existence_sha256", pa.string()),
+    ]
+)
+
+
+def snapshots_table(snapshots: Sequence[Snapshot]) -> pa.Table:
+    """``snapshots.parquet``: one row per snapshot, in ordinal order."""
+    rows = [
+        {
+            "ordinal": s.ordinal,
+            "release": s.release,
+            "goa_date": s.goa_date,
+            "kind": s.role,
+            "member_kind": s.member_kind,
+            "gaf_url": s.gaf_url,
+            "gaf_sha256": s.gaf_sha256,
+            "photo_manifest_sha256": s.photo_manifest_sha256,
+            "go_release": s.go_release,
+            "obo_sha256": s.obo_sha256,
+            "uniprot_release": s.uniprot_release,
+            "uniprot_published": s.uniprot_published,
+            "uniprot_archive_sha256": s.uniprot_archive_sha256,
+            "uniprot_gap_days": s.uniprot_gap_days,
+            "go_gap_days": s.go_gap_days,
+            "secondaries_sha256": s.secondaries_sha256,
+            "protein_existence_sha256": s.protein_existence_sha256,
+        }
+        for s in snapshots
+    ]
+    return pa.Table.from_pylist(rows, schema=SNAPSHOT_SCHEMA)
+
+
+__all__ = [
+    "MAX_SNAPSHOTS",
+    "MEMBER_KINDS",
+    "ROLES",
+    "SNAPSHOT_SCHEMA",
+    "Snapshot",
+    "SnapshotSource",
+    "StoreRefused",
+    "ordered",
+    "read_snapshot_list",
+    "refuse_a_mark",
+    "resolve",
+    "resolve_all",
+    "snapshots_table",
+]
