@@ -34,7 +34,6 @@ from protea.core.operations.predict_go_terms._ia_feature import load_ia_map
 from protea.core.source_guards import SourceGuardError
 from protea.core.world_model import files
 from protea.core.world_model.cut_states import (
-    CALIBRATION_RULE,
     CutStates,
     DatedRow,
     cut_states,
@@ -67,8 +66,8 @@ class TrainingInputs:
     targets: dict[str, str]
     cut_date: date
     span_days: int
+    rule: str
     donors: dict[str, str] = field(default_factory=dict)
-    rule: str = CALIBRATION_RULE
     dating: dict[str, Any] = field(default_factory=dict)
 
 

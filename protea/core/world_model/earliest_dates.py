@@ -24,10 +24,14 @@ The rule:
 1. A row assigned by a source of :data:`REFRESH_DATED_ASSIGNERS` is undated: the rebuilt past
    counts it earlier, as it counts any row without a date. No date tells such a source's new
    rows from its old ones, so its new rows are lost to the pseudo-gains with the rest.
-2. Every other row is dated by the earliest date the same row (protein, GO id as the cut's
-   ontology names it, evidence code, assigner) carries in the cut's photo and in the photos
-   before the cut. A date only moves earlier, so the rule only takes pseudo-gains away, and no
-   photo after the cut is read.
+2. Every other row with a date takes the earlier of its own date and the earliest date the same
+   row (protein, GO id as the cut's ontology names it, evidence code, assigner) carries in the
+   photos before the cut. A row without a date stays undated: the rebuilt past already counts
+   it earlier. A date only moves earlier, so the rule only takes pseudo-gains away, and no photo
+   after the cut is read.
+
+How far step 2 reaches depends on the photos the store holds before the cut: a cut with none
+before it gets step 1 alone. The export's calibration record names the photos read.
 
 Standard library only, with the platform's naming of an end's GO ids.
 """
@@ -101,7 +105,8 @@ def dated_rows(
 ) -> tuple[list[DatedCutRow], Counter[str]]:
     """The cut's rows with the date the rebuilt past reads (the module docstring's two steps),
     in their order, and how many rows each step changed: ``refresh_dated_rows`` (undated) and
-    ``rows_dated_earlier``. A ``NOT`` row keeps its date; the rebuilt past does not read it."""
+    ``rows_dated_earlier``. A row without a date and a ``NOT`` row keep theirs: the rebuilt past
+    counts the first earlier and does not read the second."""
     counts: Counter[str] = Counter()
     out: list[DatedCutRow] = []
     for accession, go_id, code, when, denied, assigner in rows:
@@ -115,7 +120,7 @@ def dated_rows(
             continue
         key = row_key(ontology, accession, go_id, code, assigner)
         first = None if key is None else earliest.get(key)
-        if first is not None and (date is None or first < date):
+        if first is not None and date is not None and first < date:
             counts["rows_dated_earlier"] += 1
             date = first
         out.append((accession, go_id, code, date, False))

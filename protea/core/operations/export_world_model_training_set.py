@@ -19,11 +19,11 @@ those files on the platform. For the photo named by ``cut_photo_id``:
    corpus).
 5. **The calibration**: the members' rebuilt past under ``mask_calibration`` (the rows
    dated at or before the cut's date minus ``span_days``), its closed states and the counts
-   of its pseudo-gains by kind. Under the rule ``earliest_annotation_dates``, the default,
-   each row is dated by the earliest date it carries in the photo and in every photo of the
-   store before the cut, and the rows of a source that re-dates its rows on every export
-   are undated (:mod:`protea.core.world_model.earliest_dates`); ``annotation_dates`` reads
-   each row's own date.
+   of its pseudo-gains by kind. Under the rule ``earliest_annotation_dates``, the default, a
+   dated row takes the same row's earliest date in the store's photos before the cut when it
+   is earlier, and the rows of a source that re-dates its rows on every export are undated
+   (:mod:`protea.core.world_model.earliest_dates`; the record names the photos read);
+   ``annotation_dates`` reads each row's own date.
 6. **The donors and the neighbour lists**: the members of ``donor_set_id`` (the cut's
    level-1 breadth set, a ``photo_members`` set of the photo) with their states, and per
    member or target and aspect the ``neighbour_depth`` donors the platform's search ranks
@@ -387,32 +387,36 @@ _ROWS = text(
     """
 )
 
-#: The same proteins' dated experimental rows without ``NOT`` in one photo before the cut.
+#: Per row (protein, GO id, code, assigner) of the same proteins, its earliest date in one photo
+#: before the cut; ``NOT`` rows and a refresh-dated source's rows (undated at the cut) left out.
 _EARLIER_ROWS = text(
     """
     SELECT pga.protein_accession, gt.go_id, pga.evidence_code, pga.assigned_by,
-           pga.annotation_date
+           MIN(pga.annotation_date)
     FROM protein_go_annotation pga
     JOIN go_term gt ON gt.id = pga.go_term_id
     WHERE pga.annotation_set_id = :set_id
       AND pga.evidence_code = ANY(:codes)
       AND (pga.qualifier IS NULL OR pga.qualifier NOT LIKE '%NOT%')
-      AND pga.annotation_date IS NOT NULL
+      AND COALESCE(pga.annotation_date, '') <> ''
+      AND COALESCE(pga.assigned_by, '') <> ALL(:refresh_dated)
       AND pga.protein_accession IN (
           SELECT accession FROM query_set_entry
           WHERE query_set_id IN (:members, :targets, :donors)
       )
+    GROUP BY pga.protein_accession, gt.go_id, pga.evidence_code, pga.assigned_by
     """
 )
 
 
-def _bound(src: Sources, annotation_set_id: Any) -> dict[str, Any]:
+def _bound(src: Sources, annotation_set_id: Any, **more: Any) -> dict[str, Any]:
     return {
         "set_id": annotation_set_id,
         "codes": _EXPERIMENTAL_CODES,
         "members": src.members_set.id,
         "targets": uuid.UUID(src.targets_set),
         "donors": src.donors_set.id,
+        **more,
     }
 
 
@@ -442,15 +446,13 @@ def rows_for_the_states(
     if rule == CALIBRATION_RULE:
         return [(a, g, c, None if w in (None, "") else str(w), d) for a, g, c, w, d, _ in rows], {}
     photos = earlier_photos(session, src.photo)
-    earlier = (
-        tuple(row)
-        for photo in photos
-        for row in session.execute(_EARLIER_ROWS, _bound(src, photo.annotation_set_id))
-    )
+    refresh_dated = sorted(REFRESH_DATED_ASSIGNERS)
+    binds = (_bound(src, p.annotation_set_id, refresh_dated=refresh_dated) for p in photos)
+    earlier = (tuple(row) for bound in binds for row in session.execute(_EARLIER_ROWS, bound))
     earliest, read = earliest_dates(ontology, earlier)
     dated, counts = dated_rows(ontology, rows, earliest)
     return dated, {
-        "refresh_dated_assigners": sorted(REFRESH_DATED_ASSIGNERS),
+        "refresh_dated_assigners": refresh_dated,
         "earlier_photos": [
             {
                 "cut_release": int(p.cut_release),

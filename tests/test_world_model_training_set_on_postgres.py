@@ -283,12 +283,14 @@ class TestTheTrainingSet:
         assert exported["pseudo_gains"] == record["pseudo_gains"]
 
 
-def _earlier_photo(pg: Session, rows: list[tuple[str, str, str, str]]) -> CutPhoto:
-    """A truth-only photo of cut 205, a year before the cut, on its own ontology, holding
-    ``rows`` (protein, GO id, evidence code, annotation date)."""
-    photo = make_photo(pg, [], cut=205)
+def _other_photo(
+    pg: Session, cut: int, when: date, rows: list[tuple[str, str, str, str]]
+) -> CutPhoto:
+    """A truth-only photo of ``cut`` dated ``when``, on its own ontology, holding ``rows``
+    (protein, GO id, evidence code, annotation date)."""
+    photo = make_photo(pg, [], cut=cut)
     photo.kind = "truth_only"
-    photo.cut_date = date(2021, 1, 1)
+    photo.cut_date = when
     photo.uniref_release = photo.uniref_published_at = photo.uniref_clusters_sha256 = None
     ids = native._ontology(pg, photo)
     pg.add_all(
@@ -298,9 +300,9 @@ def _earlier_photo(pg: Session, rows: list[tuple[str, str, str, str]]) -> CutPho
             go_term_id=ids[go_id],
             evidence_code=code,
             db_reference="PMID:1",
-            annotation_date=when,
+            annotation_date=dated,
         )
-        for protein, go_id, code, when in rows
+        for protein, go_id, code, dated in rows
     )
     pg.commit()
     return photo
@@ -308,18 +310,24 @@ def _earlier_photo(pg: Session, rows: list[tuple[str, str, str, str]]) -> CutPho
 
 class TestTheRebuiltPastsDates:
     """T1's two rows follow the past's last date (2021-12-01). A photo before the cut holds
-    the first with a date before it; the second is assigned by IntAct."""
+    the first with a date before it; the second is assigned by IntAct. TW's row on
+    GO:0000002 is undated at the cut and dated in the earlier photo. A photo after the cut
+    dates D1's row before any other date, and is never read."""
 
     @pytest.fixture()
     def dated_world(self, pg: Session, world: HeadWorld) -> tuple[HeadWorld, CutPhoto]:
-        earlier = _earlier_photo(
+        earlier = _other_photo(
             pg,
+            205,
+            date(2021, 1, 1),
             [
                 ("T1", "GO:0000001", "EXP", "20180101"),
                 # A later date in an earlier photo moves nothing.
                 ("D1", "GO:0000001", "TAS", "20200101"),
+                ("TW", "GO:0000002", "IDA", "20201201"),
             ],
         )
+        _other_photo(pg, 227, date(2023, 1, 1), [("D1", "GO:0000001", "TAS", "20000101")])
         pg.execute(
             text(
                 "UPDATE protein_go_annotation SET assigned_by = 'IntAct' "
@@ -349,7 +357,7 @@ class TestTheRebuiltPastsDates:
                     "manifest_sha256": earlier.manifest_sha256,
                 }
             ],
-            "earlier_rows": 2,
+            "earlier_rows": 3,
             "refresh_dated_rows": 1,
             "rows_dated_earlier": 1,
         }
@@ -358,11 +366,16 @@ class TestTheRebuiltPastsDates:
             (r["go_id"], r["code"]): r["annotation_date"] for r in dated if r["accession"] == "T1"
         }
         assert t1 == {("GO:0000001", "EXP"): "20180101", ("GO:0000004", "IDA"): None}
+        # Neither the earlier photo's later date nor the later photo's earlier one moves D1's.
         d1 = [r["annotation_date"] for r in dated if r["accession"] == "D1" and r["code"] == "TAS"]
         assert d1 == ["20150101"]
+        # An undated row stays undated, so it stays in the rebuilt past.
+        tw = [r["annotation_date"] for r in dated if r["accession"] == "TW" and r["code"] == "IDA"]
+        assert tw and set(tw) == {None}
         # Both of T1's rows are now in the rebuilt past: T1 gains nothing.
         earlier_states = _table(world, exported, files.EARLIER_STATES)
         assert _pairs(earlier_states, "T1") == _pairs(_table(world, exported, files.STATES), "T1")
+        assert _pairs(earlier_states, "TW") == {"GO:0008150", "GO:0000001", "GO:0000002"}
 
     def test_the_rows_own_dates_under_annotation_dates(
         self, pg: Session, dated_world: tuple[HeadWorld, CutPhoto], tmp_path: Path
@@ -383,10 +396,14 @@ class TestTheRebuiltPastsDates:
         assert _pairs(_table(world, own, files.EARLIER_STATES), "T1") == set()
         earliest = _export(pg, _payload(world, members, accretion))
         assert earliest["manifest_sha256"] != own["manifest_sha256"]
-        gained = {
-            k: own["pseudo_gains"][k] - earliest["pseudo_gains"][k] for k in own["pseudo_gains"]
-        }
-        assert gained["no_knowledge"] >= 1 and min(gained.values()) >= 0
+        # The rule only takes pseudo-gains away; one that stays may change kind (a past that
+        # grows in another aspect turns no knowledge into limited knowledge), so the counts
+        # checked are the total and no knowledge, which only fall.
+        assert own["pseudo_gains"]["no_knowledge"] > earliest["pseudo_gains"]["no_knowledge"]
+        assert sum(earliest["pseudo_gains"].values()) < sum(own["pseudo_gains"].values())
+        assert _pairs(_table(world, own, files.EARLIER_STATES), "TW") == _pairs(
+            _table(world, earliest, files.EARLIER_STATES), "TW"
+        )
 
 
 class TestTheNeighbours:

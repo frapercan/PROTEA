@@ -72,6 +72,7 @@ def test_a_refresh_dated_source_is_undated_and_every_other_row_takes_its_earlies
         ("P1", KINASE, "IDA", "UniProt"): "20160101",
         ("P2", BINDING, "IPI", "IntAct"): "20150101",
         ("P3", PHOSPHORYLATION, "IMP", "MGI"): "20210101",
+        ("P6", KINASE, "IDA", "UniProt"): "20210101",
     }
     rows = [
         ("P1", KINASE, "IDA", "20220101", False, "UniProt"),
@@ -80,6 +81,7 @@ def test_a_refresh_dated_source_is_undated_and_every_other_row_takes_its_earlies
         ("P4", KINASE, "IDA", "20220101", False, "UniProt"),
         ("P1", BINDING, "IMP", "20220101", True, "UniProt"),
         ("P5", KINASE, "IDA", None, False, "UniProt"),
+        ("P6", KINASE, "IDA", "", False, "UniProt"),
     ]
     dated, counts = dated_rows(ONTOLOGY, rows, earliest)
     assert dated == [
@@ -90,6 +92,9 @@ def test_a_refresh_dated_source_is_undated_and_every_other_row_takes_its_earlies
         ("P4", KINASE, "IDA", "20220101", False),
         ("P1", BINDING, "IMP", "20220101", True),
         ("P5", KINASE, "IDA", None, False),
+        # A row without a date stays undated, whatever an earlier photo dates it: the rebuilt
+        # past counts it earlier already.
+        ("P6", KINASE, "IDA", None, False),
     ]
     assert counts == {"refresh_dated_rows": 1, "rows_dated_earlier": 1}
 
@@ -101,8 +106,13 @@ def test_the_rule_only_takes_pseudo_gains_away() -> None:
         ("P1", KINASE, "IDA", "20220101", False, "UniProt"),
         ("P2", BINDING, "IPI", "20220910", False, "IntAct"),
         ("P3", PHOSPHORYLATION, "IMP", "20210101", False, "MGI"),
+        # Undated at the cut, dated after the past's last date in an earlier photo.
+        ("P4", KINASE, "IDA", None, False, "UniProt"),
     ]
-    earliest = {("P1", KINASE, "IDA", "UniProt"): "20160101"}
+    earliest = {
+        ("P1", KINASE, "IDA", "UniProt"): "20160101",
+        ("P4", KINASE, "IDA", "UniProt"): "20210101",
+    }
 
     def gains(dated: list[tuple[str, str, str, str | None, bool]]) -> dict[str, frozenset[str]]:
         states = cut_states(ONTOLOGY, [DatedRow(a, g, c, d) for a, g, c, d, _ in dated], {}, LAST)
@@ -113,4 +123,5 @@ def test_the_rule_only_takes_pseudo_gains_away() -> None:
     assert own["P1"] == {F_ROOT, KINASE} and own["P2"] == {F_ROOT, BINDING}
     assert earliest_rule["P1"] == frozenset() and earliest_rule["P2"] == frozenset()
     assert own["P3"] == earliest_rule["P3"] == {P_ROOT, PHOSPHORYLATION}
+    assert own["P4"] == earliest_rule["P4"] == frozenset()
     assert all(earliest_rule[p] <= own[p] for p in own)

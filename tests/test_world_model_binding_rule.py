@@ -28,7 +28,7 @@ from protea.core.operations._world_model_training_files import (
 )
 from protea.core.own_graph_frame import OwnGraphInputs, binding_terms, own_graph_truth
 from protea.core.world_model import files
-from protea.core.world_model.cut_states import CutStates
+from protea.core.world_model.cut_states import CALIBRATION_RULE, CutStates
 from tests.test_own_graph_frame import (
     BINDING,
     CATALYTIC,
@@ -100,6 +100,7 @@ def _inputs() -> TrainingInputs:
         targets={p: f"{i:032x}" for i, p in enumerate(ROWS) if p not in MEMBERS},
         cut_date=CUT_DATE,
         span_days=SPAN_DAYS,
+        rule=CALIBRATION_RULE,
     )
 
 
