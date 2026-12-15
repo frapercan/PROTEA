@@ -14,7 +14,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from protea.core.knowledge_presence import read, spill, view
 from protea.core.knowledge_presence import store as store_module
+from protea.core.knowledge_presence.reduce import KEYS_SCHEMA
+from tests.helpers.presence_photos import scenario_store
 
 
 def _file(path: Path, accessions: list[str], group: int, statistics: bool = True) -> Path:
@@ -101,3 +104,66 @@ def test_a_list_column_before_the_accession_does_not_shift_its_statistics(
     pq.write_table(table, path, row_group_size=25)
     assert store_module._row_groups_holding(pq.ParquetFile(path), ["P00597"]) == [15]
     assert store_module._filtered(path, ["P00597"]) == _whole(path, ["P00597"])
+
+
+def test_a_file_without_row_groups_reads_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "keys.parquet"
+    writer = spill.RowGroups(path, KEYS_SCHEMA, rows=3)
+    writer.close()
+    assert pq.ParquetFile(path).metadata.num_row_groups == 0
+    assert store_module._filtered(path, ["P00030"]) == []
+
+
+def test_a_slice_spread_over_the_file_holds_one_group_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _file(tmp_path / "keys.parquet", SORTED, group=25)
+    read_groups: list[object] = []
+    original = pq.ParquetFile.read_row_group
+
+    def one_group(self: pq.ParquetFile, i: int, *args: object, **kwargs: object) -> pa.Table:
+        read_groups.append(i)
+        return original(self, i, *args, **kwargs)
+
+    def refused(*_args: object, **_kwargs: object) -> pa.Table:
+        raise AssertionError("a slice never reads several groups in one call")
+
+    monkeypatch.setattr(pq.ParquetFile, "read_row_group", one_group)
+    monkeypatch.setattr(pq.ParquetFile, "read_row_groups", refused)
+    monkeypatch.setattr(pq.ParquetFile, "read", refused)
+    wanted = SORTED[::25]
+    assert store_module._filtered(path, wanted) == _whole(path, wanted)
+    assert read_groups == list(range(16))
+
+
+@pytest.fixture()
+def stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[read.Store, read.Store]:
+    """The scenario's store as the builder writes it, and again in row groups of 3 rows."""
+    one, _ = scenario_store(tmp_path / "one")
+    monkeypatch.setattr(spill.RowGroups.__init__, "__defaults__", (3,))
+    many, _ = scenario_store(tmp_path / "many")
+    return read.open_store(one), read.open_store(many)
+
+
+def test_the_built_files_in_small_groups_give_the_whole_files_rows(stores) -> None:
+    _one, many = stores
+    members = pq.read_table(many.folder / "members.parquet").column("accession").to_pylist()
+    everyone = sorted(set(members))
+    # The scenario holds no support rows, so its support file has no row group at all.
+    groups = {"keys": 2, "members": 2, "support": 0}
+    for name, least in groups.items():
+        path = many.folder / f"{name}.parquet"
+        assert pq.ParquetFile(path).metadata.num_row_groups >= least, name
+        for wanted in (everyone[:2], everyone[2:5], everyone[::2], everyone, ["Z99999"]):
+            assert store_module._filtered(path, wanted) == _whole(path, wanted), (name, wanted)
+
+
+def test_the_readers_on_small_groups_equal_the_readers_on_one_group(stores, tmp_path: Path) -> None:
+    one, many = stores
+    for release in (160, 183, 194):
+        sample = view.sample_accessions(one, release, 2000)
+        assert sample == view.sample_accessions(many, release, 2000)
+        obo = tmp_path / "one" / "obo" / f"{release}.obo"
+        assert view.reader_outputs(one, release, sample, obo) == view.reader_outputs(
+            many, release, sample, obo
+        )

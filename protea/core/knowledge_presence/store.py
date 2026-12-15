@@ -183,17 +183,20 @@ def _row_groups_holding(file: pq.ParquetFile, wanted: Sequence[str]) -> list[int
 
 def _filtered(path: Path, accessions: Sequence[str]) -> list[dict[str, Any]]:
     """The rows of ``accessions``, in file order, read from the row groups that can hold
-    them: a slice of a file sorted by accession reads a few of its groups, not all."""
+    them: a slice of a file sorted by accession reads a few of its groups, not all. Each
+    group is filtered as it is read, so a slice spread over the whole file holds one decoded
+    group at a time, never the file."""
     wanted = sorted(set(accessions))
     if not wanted:
         return []
-    file = pq.ParquetFile(path)
-    groups = _row_groups_holding(file, wanted)
-    if not groups:
-        return []
-    table = file.read_row_groups(groups)
-    column = table.column("accession")
-    return table.filter(pc.is_in(column, value_set=pa.array(wanted, column.type))).to_pylist()
+    values = pa.array(wanted, pa.string())
+    rows: list[dict[str, Any]] = []
+    with pq.ParquetFile(path) as file:
+        for group in _row_groups_holding(file, wanted):
+            table = file.read_row_group(group)
+            held = pc.is_in(table.column("accession"), value_set=values)
+            rows.extend(table.filter(held).to_pylist())
+    return rows
 
 
 def read_slice(store: Store, accessions: Iterable[str]) -> Slice:
