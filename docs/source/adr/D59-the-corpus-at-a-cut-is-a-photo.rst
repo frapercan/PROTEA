@@ -151,6 +151,18 @@ with UniProt's conservative changes (``GO_REF:0000042``, at most 23 rows a cut) 
 a signature. The table then has 92 rows and a new digest, so every photo is built
 with it.
 
+GOA 165 (2017-04) carries one more obsolete reference, UniProt's TrEMBL keyword
+mapping with conservative term changes (``GO_REF:0000045``, 70 rows of its
+truth-only photo's members), placed by the author on 2026-12-15 as a signature, as
+the automatic TrEMBL keyword reference ``GO_REF:0000038`` is: a rule assigned the
+keyword, so read as a field translation it would pass for a curator's keyword on an
+entry reviewed later. GO's list was read again that day and the other 21 titles
+were unchanged. The table then has 94 rows and the digest ``434222b9``. A photo
+loaded before keeps the table it records; a photo built before and not yet loaded
+is refused by ``load_cut_photo`` and rebuilt. Each table only adds keys to the one
+before, so a knowledge presence store, which reads every row's kind through the
+running code's table, may read photos classified with either.
+
 A ``GO_REF`` with no number is read through its with/from (the author,
 2026-11-16: "Leer por with/from"). GOA 211 has 419,822 ``IEA`` rows by UniProt,
 dated 2022-09-07 and all cellular component, that cite ``GO_REF:`` alone; their

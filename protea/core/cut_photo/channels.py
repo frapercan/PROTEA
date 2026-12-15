@@ -13,7 +13,7 @@ data. The UniRef50 neighbours are admitted by :data:`NEIGHBOUR_CHANNELS`.
 
 THE ELECTRONIC REFERENCES WERE CHECKED AGAINST GO's OWN LIST. Each ``GO_REF`` of
 an ``IEA`` row is classified from its title in the Gene Ontology's
-``metadata/gorefs.yaml`` (go-site, read on 2026-11-16), the titles kept beside
+``metadata/gorefs.yaml`` (go-site, read on 2026-12-15), the titles kept beside
 each entry so a reader can see what was classified. The list covers the
 references GOA 211 carries and the obsolete ones older cuts carry (keywords and
 subcellular location were split into manual and automatic references before
@@ -163,6 +163,14 @@ ELECTRONIC_REFERENCES: Final[dict[str, tuple[ElectronicKind, str]]] = {
         "OBSOLETE Gene Ontology annotation based on the automatic assignment "
         "of UniProtKB Subcellular Location terms in UniProtKB/TrEMBL entries",
     ),
+    # UniProt's TrEMBL keyword mapping with conservative term changes, which GOA 165
+    # still carries (70 rows of its truth-only photo's members): a signature, as
+    # GO_REF:0000038 is (the author, 2026-12-15).
+    "GO_REF:0000045": (
+        "signature",
+        "OBSOLETE Gene Ontology annotation based on UniProtKB/TrEMBL entries keyword "
+        "mapping, accompanied by conservative changes to GO terms applied by UniProt",
+    ),
     "GO_REF:0000108": (
         "signature",
         "Automatic assignment of GO terms using logical inference, based on "
@@ -173,7 +181,7 @@ ELECTRONIC_REFERENCES: Final[dict[str, tuple[ElectronicKind, str]]] = {
 }
 
 #: The date GO's list was read on, recorded with every photo's channel table.
-GOREF_LIST_READ_ON: Final[str] = "2026-11-16"
+GOREF_LIST_READ_ON: Final[str] = "2026-12-15"
 
 
 class UnknownEvidence(ValueError):
