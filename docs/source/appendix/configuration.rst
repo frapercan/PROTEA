@@ -131,7 +131,7 @@ Environment variable overrides
        ``data/knowledge_presence_cache`` under the checkout. Nothing evicts a store's copy; a
        folder deleted by hand is fetched again. A fetch's staging folder (``.fetching-*``)
        left by a killed process is removed by the next fetch once it is a day old. Read by
-       :mod:`protea.core.operations.load_knowledge_presence`.
+       :func:`protea.core.operations.load_knowledge_presence.store_folder`.
    * - ``PROTEA_EMBEDDING_BANK_DIR``
      - Folder holding the embedding bank's shards on this node, as the builder
        wrote them (``bank-<config>.json`` and ``vectors/<config>/shard-*.parquet``).
