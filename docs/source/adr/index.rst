@@ -25,7 +25,7 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D73`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D74`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
@@ -424,8 +424,9 @@ Proposed
 The work in progress follows the first three records, and the author keeps them
 proposed until the experimentation route reads them on the toy windows. He accepted
 the decisions of the fourth on 2026-11-30, chose those of the fifth on 2026-12-04 and
-2026-12-05, and the storage of the sixth on 2026-12-05; their texts wait for his
-reading.
+2026-12-05, the storage of the sixth on 2026-12-05, and the two questions of the last,
+the knowledge presence store as a declared set, on 2026-12-14; their texts wait for
+his reading.
 
 .. list-table::
    :header-rows: 1
@@ -471,6 +472,11 @@ reading.
        components' exact cosines by weight <D73-the-fused-exact-cosine>`
      - Representations
      - 2026-12-05
+   * - D74
+     - :doc:`The knowledge presence store is a declared set, keyed by what it
+       depends on <D74-the-knowledge-presence-store-is-a-declared-set>`
+     - Cluster file stages
+     - 2026-12-15
 
 History
 -------
@@ -616,7 +622,8 @@ Deferred
      - :doc:`The transitions dataset
        <D56-transitions-dataset-is-tables-keyed-by-what-they-depend-on>`
      - Deferred
-     - It is parked with the single world model it served.
+     - It is parked with the single world model it served, until the cleanup;
+       ADR-D74 adopts its principles and supersedes its tables.
    * - D57
      - :doc:`The vocabulary exams inside the platform
        <D57-vocabulary-exams-inside-the-platform>`
@@ -748,3 +755,4 @@ Process records of a closed phase
    D71-the-standardised-residue-words-retrieved-exactly
    D72-the-lexicon-theme-mass-stored-sparse
    D73-the-fused-exact-cosine
+   D74-the-knowledge-presence-store-is-a-declared-set

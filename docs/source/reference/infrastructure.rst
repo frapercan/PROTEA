@@ -242,6 +242,20 @@ coverage for NK, LK, and PK settings.
    :undoc-members:
    :show-inheritance:
 
+**Knowledge presence stores**
+
+``KnowledgePresenceSet`` declares one knowledge presence store built on a cluster
+(ADR-D74): its mark and the mark's photo, the store's folder and manifest URIs with their
+sha256, its key, alias and member rules, its counts, and the revisions and jobs that built
+and loaded it. ``KnowledgePresenceSnapshot`` holds one row per snapshot of the store, as its
+``snapshots.parquet`` records it; a snapshot of kind ``photo`` names its loaded
+``CutPhoto``, and a lattice point or a release of the series names none.
+
+.. automodule:: protea.infrastructure.orm.models.annotation.knowledge_presence
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 **Embeddings**
 
 ``EmbeddingConfig`` defines a reproducible embedding recipe: model identifier,

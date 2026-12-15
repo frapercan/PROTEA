@@ -18,6 +18,7 @@ Choose a backend through :func:`get_artifact_store` which reads
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -72,7 +73,17 @@ class ArtifactStore(Protocol):
         ...
 
 
+def stored_sha256(store: ArtifactStore, key: str) -> str | None:
+    """The sha256 of what the store holds under ``key``, or None when it holds nothing."""
+    if not store.exists(key):
+        return None
+    digest = hashlib.sha256()
+    for chunk in store.iter_chunks(key):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
 from .factory import get_artifact_store  # noqa: E402
 from .local import LocalFsArtifactStore  # noqa: E402
 
-__all__ = ["ArtifactStore", "LocalFsArtifactStore", "get_artifact_store"]
+__all__ = ["ArtifactStore", "LocalFsArtifactStore", "get_artifact_store", "stored_sha256"]

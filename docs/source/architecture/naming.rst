@@ -102,7 +102,11 @@ the word statistics of the standardised residue words, ``compute_residue_word_st
 the operation declares it. The concept proposed for ``run_co_annotation``, the source for
 partial knowledge of stage S8, is a card of the model from version 0.2.22,
 ``co_annotation_from_known_terms`` (co-annotation from known GO terms), and the operation
-declares it. The allowance is empty today.
+declares it. Three pieces wait today: the knowledge presence store's two tables,
+``knowledge_presence_set`` and ``knowledge_presence_snapshot``, and its loader
+``load_knowledge_presence`` (ADR-D74), for the two concepts the knowledge-state data
+model names, ``knowledge_presence_store`` and ``knowledge_snapshot``, which enter the
+model in the names release that follows the code.
 
 **The labels the web shows.** A concept that public pages show carries a label in each of the
 five locales of the user interface (``label_en``, ``label_es``, ``label_de``, ``label_pt`` and

@@ -25,7 +25,12 @@ from protea.core.contracts.short_name import SHORT_NAME_CHECK, SHORT_NAME_MAX
 from protea.infrastructure.orm.base import Base
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.method.method import Method
-from tests.helpers.short_name_widening import WIDENING_PATH, load_revision, widening_migration
+from tests.helpers.short_name_widening import (
+    CREATED_AT_THE_LIMIT,
+    WIDENING_PATH,
+    load_revision,
+    widening_migration,
+)
 
 MIGRATION = widening_migration()
 #: The migration that created each table with a short name, and with it the check at 64.
@@ -81,13 +86,15 @@ def test_it_installs_the_models_text_and_restores_the_one_the_chain_installed() 
         assert load_revision(revision).SHORT_NAME_CHECK == MIGRATION.PREVIOUS_SHORT_NAME_CHECK, (
             table
         )
+    for table, revision in CREATED_AT_THE_LIMIT.items():
+        assert load_revision(revision).SHORT_NAME_CHECK == MIGRATION.SHORT_NAME_CHECK, table
 
 
 def test_it_widens_every_column_that_holds_a_short_name(recorded: _Recorder) -> None:
     held = {
         (table.name, "short_name")
         for table in Base.metadata.sorted_tables
-        if "short_name" in table.columns
+        if "short_name" in table.columns and table.name not in CREATED_AT_THE_LIMIT
     }
     assert set(recorded.widths) == held | {("method", "code")}
     assert set(recorded.widths.values()) == {(64, SHORT_NAME_MAX)}
@@ -100,6 +107,7 @@ def test_it_replaces_every_check_that_closes_a_short_names_length(recorded: _Rec
         for constraint in table.constraints
         if isinstance(constraint, CheckConstraint)
         and "length(short_name) <=" in str(constraint.sqltext)
+        and table.name not in CREATED_AT_THE_LIMIT
     }
     assert set(checks) == {f"ck_{table}_short_name" for table in _CREATED_BY}
     assert sorted(recorded.dropped) == sorted(checks)
@@ -131,23 +139,34 @@ def _migrate(engine, step: str) -> None:
 
 
 def _catalog(engine) -> tuple[set[int], set[str]]:
-    """The widths of the columns the migration alters, and the limits its checks state."""
+    """The widths of the columns the migration alters, and the limits its checks state.
+
+    A table created after the widening (``CREATED_AT_THE_LIMIT``) is none of them: in the
+    chain its own downgrade drops it before the widening's downgrade runs.
+    """
     with engine.connect() as connection:
         widths = connection.execute(
             text(
-                "SELECT character_maximum_length FROM information_schema.columns "
+                "SELECT table_name, character_maximum_length FROM information_schema.columns "
                 "WHERE table_schema = current_schema() AND (column_name = 'short_name' "
                 "OR (table_name = 'method' AND column_name = 'code'))"
             )
-        ).scalars()
+        ).all()
         checks = connection.execute(
             text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "SELECT conrelid::regclass::text, pg_get_constraintdef(oid) FROM pg_constraint "
                 "WHERE contype = 'c' AND conname LIKE 'ck_%_short_name' "
                 "AND pg_get_constraintdef(oid) LIKE '%length(%short_name%) <=%'"
             )
-        ).scalars()
-        return set(widths), {re.sub(r".*<= (\d+).*", r"\1", c) for c in checks}
+        ).all()
+        return (
+            {width for table, width in widths if table not in CREATED_AT_THE_LIMIT},
+            {
+                re.sub(r".*<= (\d+).*", r"\1", check)
+                for table, check in checks
+                if table not in CREATED_AT_THE_LIMIT
+            },
+        )
 
 
 def _store_a_method(engine, code: str) -> None:
