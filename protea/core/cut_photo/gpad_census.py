@@ -102,13 +102,10 @@ class _Census:
             }
             rows.append(
                 {
-                    **dict(
-                        zip(
-                            ("database", "assigner", "reference_class", "negation"),
-                            key,
-                            strict=True,
-                        )
-                    ),
+                    "database": key[0],
+                    "assigner": key[1],
+                    "reference_class": key[2],
+                    "negation": key[3],
                     **records,
                     "equal": records["gaf"] == records["gpad"],
                 }
@@ -124,9 +121,9 @@ class _Census:
                 db, obj = cols[16].split(":", 1)
             negated = "NOT" if "NOT" in cols[3].split("|") else ""
             ref = self.classes.reference(cols[5], cols[7])
-            key = (cols[0], cols[14], ref, negated)
-            self.digest("gaf", key, (db, obj, cols[4], cols[5], cols[7], cols[14], negated))
-            self.count("gaf_by_database_assigner_reference_class_negation", *key)
+            joint = (cols[0], cols[14], ref, negated)
+            self.digest("gaf", joint, (db, obj, cols[4], cols[5], cols[7], cols[14], negated))
+            self.count("gaf_by_database_assigner_reference_class_negation", *joint)
             self.count("gaf_code_by_reference_class", cols[6], ref)
             if cols[6] == "IBA":
                 for item in self.classes.with_from(cols[7])[1]:
@@ -141,11 +138,11 @@ class _Census:
             negated = "NOT" if "NOT" in words else ""
             relation = "|".join(w for w in words if w != "NOT")
             ref = self.classes.reference(cols[4], cols[6])
-            key = (cols[0], cols[9], ref, negated)
+            joint = (cols[0], cols[9], ref, negated)
             self.digest(
-                "gpad", key, (cols[0], cols[1], cols[3], cols[4], cols[6], cols[9], negated)
+                "gpad", joint, (cols[0], cols[1], cols[3], cols[4], cols[6], cols[9], negated)
             )
-            self.count("gpad_by_database_assigner_reference_class_negation", *key)
+            self.count("gpad_by_database_assigner_reference_class_negation", *joint)
             self.count("gpad_relation_by_negation", relation, negated)
             self.count("gpad_eco_by_reference_class", cols[5], ref)
             self.count("gpad_object_kind", cols[0], "isoform" if "-" in cols[1] else "entry")
