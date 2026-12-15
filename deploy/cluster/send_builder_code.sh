@@ -8,9 +8,15 @@
 # and land in DEST_DIR/<short revision> on HOST: that directory is the CODE_DIR the jobs
 # put on PYTHONPATH, and its deploy/cluster/ holds the job scripts of the same revision.
 # Every name must be a Python file under protea/, a job script under deploy/cluster/, a
-# release list under deploy/cluster/release_lists/ (declared data the truth-photo series
-# reads) or a declared table under deploy/cluster/declared_tables/ (declared data a store
-# builder copies into its store); anything else refuses the send.
+# declared data file under deploy/cluster/release_lists/ (the release lists, the GO history
+# files of their folders and the GPAD and GPI pilot, which the truth-photo series reads) or
+# a declared table under deploy/cluster/declared_tables/ (declared data a store builder
+# copies into its store); anything else refuses the send.
+#
+# Beside the files the send writes builder_files.sha256, the sha256 of every file as the
+# revision holds it (git's blob, not the working tree's file), and checks it on HOST with
+# sha256sum -c: a file that did not arrive as committed fails the send (exit 1) and is
+# named. A send to a directory already there checks what is there against the revision.
 #   send_builder_code.sh REVISION HOST DEST_DIR
 set -euo pipefail
 REV=${1:?revision}; HOST=${2:?ssh host}; DEST=${3:?destination directory}
@@ -29,6 +35,14 @@ for f in "${FILES[@]}"; do
   esac
 done
 DIR=$DEST/${FULL:0:7}
+MANIFEST=builder_files.sha256
+SUMS=$(for f in "${FILES[@]}"; do
+  printf '%s  %s\n' "$(git -C "$REPO" cat-file blob "$FULL:$f" | sha256sum | cut -d' ' -f1)" "$f"
+done)
 git -C "$REPO" archive --format=tar "$FULL" "${FILES[@]}" \
   | ssh -o BatchMode=yes "$HOST" "mkdir -p '$DIR' && tar -x -C '$DIR' && find '$DIR' -type f | wc -l"
-echo "sent ${#FILES[@]} files of $FULL to $HOST:$DIR"
+printf '%s\n' "$SUMS" | ssh -o BatchMode=yes "$HOST" \
+  "cat > '$DIR/$MANIFEST' && cd '$DIR' && sha256sum --quiet -c '$MANIFEST' && echo SHA256_CHECKED" \
+  || { echo "FAILED: the files on $HOST:$DIR are not the ones $FULL holds (named above)"; exit 1; }
+echo "sent ${#FILES[@]} files of $FULL to $HOST:$DIR, sha256 manifest $MANIFEST" \
+  "$(printf '%s\n' "$SUMS" | sha256sum | cut -d' ' -f1)"

@@ -12,21 +12,18 @@ The release lists
     Declared data files under ``deploy/cluster/release_lists/``, one row per snapshot: the
     GOA release, its date and file, the paired UniProt release (the latest published at or
     before the GOA date, decision 25) with the gap in days and its Swiss-Prot archive, and
-    the GO release whose ``go-basic.obo`` names the snapshot's terms, with that file's
-    size and the date its header's ``data-version`` gives. Every snapshot reads
-    ``go-basic.obo``, the kind of the ontology snapshots the platform loaded for its photos;
-    a GO release folder without one (GO published none before 2013-04-01) is listed with
-    size 0 and data-version ``none``, and the stream refuses that release at the fetch.
-    :func:`read_release_list` refuses a list with any row after the instance's mark, or any
-    row its own columns contradict.
+    the GO release folder paired with the snapshot, with the size of its ``go-basic.obo``
+    and the date that file's ``data-version`` gives, and the sizes of the folder's other
+    history sources (ontology and annotation history, B3 (a)): ``go.obo``, go-plus (which
+    files of it, ``obo``, ``json``, both or none) and the external2go mapping files. The
+    truth view of a snapshot is go-basic where the folder holds one and ``go.obo`` before
+    (GO published no go-basic before 2013-04-01: such a row lists go-basic with size 0 and
+    data-version ``none``, and is no longer refused, decision 2 (e)). Every file of every
+    paired folder is declared, with its size, in ``go_history_files.tsv``
+    (:mod:`.history_sources`). :func:`read_release_list` refuses a list with any row after
+    the instance's mark, or any row its own columns contradict.
 The quota preflight (decision 24)
-    fscratch is shared with another session, so every data job reads ``mmlsquota`` first
-    (:func:`read_quota`) and projects the peak the stream can reach
-    (:func:`projected_peak`): the window's raw GAFs and archives, the largest GAF once more
-    (``fetch_source.sh`` joins its parts beside the joined file), every GO file it keeps
-    and every photo it writes. The window is the largest count of releases in flight, at
-    most six, whose peak keeps the account at or below :data:`QUOTA_SHARE` of its soft
-    quota, in bytes and in files; when not even one fits, the job refuses.
+    :mod:`.release_quota`: the stream's projected peak and its window.
 The snapshot manifest
     ``snapshot.json``, one per release, beside its photo: what the release is (the list's
     row), the files read with their sha256 (the GAF, the archive and the GO file, whose
@@ -55,6 +52,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from protea.core.cut_photo.release_quota import (
+    QUOTA_SHARE,
+    WINDOW_LIMIT,
+    _gib,
+    preflight_lines,
+    read_quota,
+)
 from protea.core.source_guards import (
     SourceGuardError,
     refuse_a_cut_after_the_mark,
@@ -77,7 +81,14 @@ COLUMNS: tuple[str, ...] = (
     "go_release",
     "go_basic_obo_bytes",
     "go_data_version",
+    "go_obo_bytes",
+    "go_plus_file",
+    "go_plus_bytes",
+    "external2go_bytes",
 )
+#: Which go-plus files a GO release folder holds (obo up to 2018-02-01, the obo-graph JSON
+#: from 2017-02-01, both in the 13 paired folders of the overlap).
+GO_PLUS_FILES = ("none", "obo", "json", "obo_and_json")
 #: What a row is. Every role but ``loaded_photo`` is built here as a truth-only photo; a
 #: loaded photo was built by the cut photo jobs and is loaded in the platform, so the
 #: series runs only its secondary-accession pass.
@@ -91,25 +102,12 @@ _UNIPROT_ARCHIVE = (
     "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/"
     "release-{0}/knowledgebase/uniprot_sprot-only{0}.tar.gz"
 )
-_GO_BASIC_OBO = "https://release.geneontology.org/{0}/ontology/go-basic.obo"
+_GO_RELEASE_FOLDER = "https://release.geneontology.org/{0}/"
 #: The data-version of a GO release folder that holds no ``go-basic.obo``.
 NO_GO_FILE = "none"
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MD5 = re.compile(r"[0-9a-f]{32}")
 _UNIPROT_RELEASE = re.compile(r"\d{4}_\d{2}")
-
-#: The share of the soft quota, in bytes and in files, the account may reach at the
-#: stream's peak (the share the cluster preflight already refuses above).
-QUOTA_SHARE = 0.90
-#: The most releases in flight at once: three building, three downloaded ahead (7.4).
-WINDOW_LIMIT = 6
-#: A bound on a truth-only photo's bytes per byte of its GAF: 1.6 times the design's
-#: estimate (photos of about 11 GB for 351.0 G of GAF, section 7.4).
-PHOTO_BYTES_PER_GAF_BYTE = 0.05
-#: A bound on the files one release leaves: the photo's tables and records, the two tables
-#: of the secondary-accession pass and their record, the measured superset, the snapshot
-#: manifest and the fetch's marker (about 17).
-FILES_PER_RELEASE = 20
 
 #: The manifest each release of the series ends with, and the fetch's markers: verified,
 #: refused (a guard refused a source: a data refusal) and failed (a download failed).
@@ -143,6 +141,10 @@ class SnapshotRow:
     go_release: date
     go_basic_obo_bytes: int
     go_data_version: str
+    go_obo_bytes: int
+    go_plus_file: str
+    go_plus_bytes: int
+    external2go_bytes: int
 
     @property
     def builds_photo(self) -> bool:
@@ -153,13 +155,29 @@ class SnapshotRow:
         return self.gaf_url.rsplit("/", 1)[-1]
 
     @property
-    def go_basic_obo_url(self) -> str:
-        return _GO_BASIC_OBO.format(self.go_release.isoformat())
-
-    @property
     def has_go_file(self) -> bool:
         """Whether the row's GO release folder holds a ``go-basic.obo``."""
         return self.go_basic_obo_bytes > 0
+
+    @property
+    def truth_view_kind(self) -> str:
+        """The file the snapshot's terms are named from: go-basic where present, else go.obo."""
+        return "go_basic_obo" if self.has_go_file else "go_obo"
+
+    @property
+    def truth_view_url(self) -> str:
+        name = "go-basic.obo" if self.has_go_file else "go.obo"
+        return f"{_GO_RELEASE_FOLDER.format(self.go_release.isoformat())}ontology/{name}"
+
+    @property
+    def go_history_bytes(self) -> int:
+        """The bytes of the folder's history sources the stream fetches and keeps."""
+        return (
+            self.go_obo_bytes
+            + self.go_basic_obo_bytes
+            + self.go_plus_bytes
+            + self.external2go_bytes
+        )
 
     def fields(self) -> list[str]:
         """The row as the list writes it, column by column."""
@@ -220,6 +238,10 @@ def _row(values: list[str], mark: int, number: int) -> SnapshotRow:
             go_release=date.fromisoformat(raw["go_release"]),
             go_basic_obo_bytes=int(raw["go_basic_obo_bytes"]),
             go_data_version=raw["go_data_version"],
+            go_obo_bytes=int(raw["go_obo_bytes"]),
+            go_plus_file=raw["go_plus_file"],
+            go_plus_bytes=int(raw["go_plus_bytes"]),
+            external2go_bytes=int(raw["external2go_bytes"]),
         )
     except ValueError as exc:
         raise ListRefused(f"line {number}: {exc}") from exc
@@ -254,8 +276,14 @@ def _row_problems(row: SnapshotRow, mark: int) -> Iterable[str]:
     if row.go_release > row.goa_date:
         yield f"the GO release {row.go_release} is after the GOA date {row.goa_date}"
     yield from _go_file_problems(row)
-    if min(row.gaf_bytes, row.uniprot_archive_bytes) <= 0 or row.go_basic_obo_bytes < 0:
+    if min(row.gaf_bytes, row.uniprot_archive_bytes, row.go_obo_bytes) <= 0:
         yield "a size is not positive"
+    if min(row.go_basic_obo_bytes, row.go_plus_bytes, row.external2go_bytes) < 0:
+        yield "a size is negative"
+    if row.go_plus_file not in GO_PLUS_FILES:
+        yield f"go_plus_file {row.go_plus_file!r} is not one of {', '.join(GO_PLUS_FILES)}"
+    elif (row.go_plus_file == "none") != (row.go_plus_bytes == 0):
+        yield f"go_plus_file {row.go_plus_file} with {row.go_plus_bytes} bytes"
 
 
 def _go_file_problems(row: SnapshotRow) -> Iterable[str]:
@@ -270,124 +298,6 @@ def _go_file_problems(row: SnapshotRow) -> Iterable[str]:
         yield f"the GO data-version {row.go_data_version!r} is not a date"
     elif row.go_data_version > row.goa_date.isoformat():
         yield f"the GO data-version {row.go_data_version} is after the GOA date {row.goa_date}"
-
-
-# The quota preflight -------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class QuotaReading:
-    """One fileset's line of ``mmlsquota``: blocks in KB and files, used and soft quota."""
-
-    fileset: str
-    kilobytes: int
-    kilobytes_quota: int
-    files: int
-    files_quota: int
-
-
-def read_quota(text: str, fileset: str) -> QuotaReading:
-    """``fileset``'s reading in ``mmlsquota``'s table.
-
-    :raises ValueError: when the table has no such line or it does not read as numbers.
-    """
-    for line in text.splitlines():
-        left, bar, right = line.partition("|")
-        head, files = left.split(), right.split()
-        if not bar or not head or head[0] != fileset:
-            continue
-        if len(head) < 4 or len(files) < 2:
-            raise ValueError(f"the quota line {line.strip()!r} is too short")
-        return QuotaReading(fileset, int(head[2]), int(head[3]), int(files[0]), int(files[1]))
-    raise ValueError(f"mmlsquota names no {fileset} fileset")
-
-
-@dataclass(frozen=True)
-class Projection:
-    """The stream's peak with ``window`` releases in flight, and whether it fits."""
-
-    window: int
-    bytes: int
-    files: int
-    allowed_bytes: int = 0
-    allowed_files: int = 0
-    used_bytes: int = 0
-    used_files: int = 0
-
-    @property
-    def fits(self) -> bool:
-        return (
-            self.used_bytes + self.bytes <= self.allowed_bytes
-            and self.used_files + self.files <= self.allowed_files
-        )
-
-
-def projected_peak(rows: Sequence[SnapshotRow], window: int, reading: QuotaReading) -> Projection:
-    """The peak the stream of ``rows`` (those still to process) reaches with ``window``.
-
-    The raw files of at most ``window`` releases at once (the largest GAFs and archives of
-    the list, so the bound holds whichever are in flight), the largest GAF once more (the
-    download's parts and the joined file exist side by side until the parts are removed),
-    every GO file and every photo, which are kept, and their files.
-    """
-    in_flight = sorted(
-        (row.gaf_bytes * row.builds_photo + row.uniprot_archive_bytes for row in rows), reverse=True
-    )
-    joining = max((row.gaf_bytes for row in rows if row.builds_photo), default=0)
-    obo = {row.go_release: row.go_basic_obo_bytes for row in rows}
-    photos = sum(row.gaf_bytes for row in rows if row.builds_photo)
-    peak = (
-        sum(in_flight[:window])
-        + joining
-        + sum(obo.values())
-        + int(photos * PHOTO_BYTES_PER_GAF_BYTE)
-    )
-    files = 2 * min(window, len(rows)) + len(obo) + FILES_PER_RELEASE * len(rows)
-    return Projection(
-        window=window,
-        bytes=peak,
-        files=files,
-        allowed_bytes=int(reading.kilobytes_quota * 1024 * QUOTA_SHARE),
-        allowed_files=int(reading.files_quota * QUOTA_SHARE),
-        used_bytes=reading.kilobytes * 1024,
-        used_files=reading.files,
-    )
-
-
-def choose_window(
-    rows: Sequence[SnapshotRow], reading: QuotaReading, window_max: int = WINDOW_LIMIT
-) -> tuple[int, list[Projection]]:
-    """The largest window, at most ``window_max`` and six, whose peak fits; 0 when none does."""
-    if not 1 <= window_max <= WINDOW_LIMIT:
-        raise ValueError(f"the window is 1 to {WINDOW_LIMIT}, not {window_max}")
-    projections = [projected_peak(rows, k, reading) for k in range(1, window_max + 1)]
-    fitting = [p.window for p in projections if p.fits]
-    return (max(fitting) if fitting else 0), projections
-
-
-def _gib(n: int) -> str:
-    return f"{n / 2**30:,.1f} GiB"
-
-
-def preflight_lines(
-    rows: Sequence[SnapshotRow], reading: QuotaReading, window_max: int
-) -> tuple[int, list[str]]:
-    """The window and the log lines that report the reading and each projection."""
-    window, projections = choose_window(rows, reading, window_max)
-    lines = [
-        f"QUOTA {reading.fileset} used {reading.kilobytes * 1024:,} bytes"
-        f" ({_gib(reading.kilobytes * 1024)}) of a soft quota of"
-        f" {_gib(reading.kilobytes_quota * 1024)}, {reading.files:,} files of {reading.files_quota:,}"
-    ]
-    for p in projections:
-        lines.append(
-            f"PROJECTED_PEAK window {p.window}: {_gib(p.bytes)} and {p.files:,} files more,"
-            f" so {_gib(p.used_bytes + p.bytes)} of {_gib(p.allowed_bytes)} and"
-            f" {p.used_files + p.files:,} of {p.allowed_files:,} files allowed"
-            f" ({QUOTA_SHARE:.0%} of the soft quota): {'fits' if p.fits else 'does not fit'}"
-        )
-    lines.append(f"WINDOW {window} of at most {window_max}, {len(rows)} releases to process")
-    return window, lines
 
 
 # The snapshot manifest -------------------------------------------------------------------
@@ -453,7 +363,12 @@ def snapshot_pass(
         outcome.failures.append(f"no fetch record {marker}")
     else:
         files = read_marker(marker)
-        _check_go_file(row, files.get("go_basic_obo"), outcome)
+        _check_go_file(row, files.get(row.truth_view_kind), outcome)
+        outcome.record["go"]["history_files"] = {
+            kind: entry["sha256"]
+            for kind, entry in sorted(files.items())
+            if kind not in ("gaf", "uniprot_archive")
+        }
         _check_gaf(row, files.get("gaf"), outcome)
         outcome.record["uniprot"]["archive_sha256"] = files.get("uniprot_archive", {}).get(
             "sha256", ""
@@ -490,7 +405,8 @@ def _snapshot_head(row: SnapshotRow, provenance: dict[str, Any]) -> dict[str, An
         },
         "go": {
             "release": row.go_release.isoformat(),
-            "obo_url": row.go_basic_obo_url,
+            "obo_url": row.truth_view_url,
+            "truth_view": row.truth_view_kind,
             "listed_data_version": row.go_data_version,
             "not_after": row.goa_date.isoformat(),
         },
@@ -517,10 +433,14 @@ def _check_go_file(
         outcome.failures.append(
             f"the GO file hashes to {sha256}, the fetch logged {fetched['sha256']}"
         )
-    if not version:
-        outcome.refusals.append("the GO file's header has no dated data-version")
-    elif version > row.goa_date.isoformat():
+    if version > row.goa_date.isoformat():
         outcome.refusals.append(f"the GO file is the data-version {version}, after {row.goa_date}")
+    elif not row.has_go_file:
+        # go.obo before go-basic: dated by its folder and its own dates (invariant 31),
+        # which the fetch checked; a header without a data-version is not refused.
+        return
+    elif not version:
+        outcome.refusals.append("the GO file's header has no dated data-version")
     elif version != row.go_data_version:
         outcome.failures.append(
             f"the GO file is the data-version {version}, the list's is {row.go_data_version}"
@@ -689,6 +609,9 @@ def _parser() -> argparse.ArgumentParser:
     summary = sub.add_parser("summary", help="each release's status, and the job's exit")
     listed(summary)
     summary.add_argument("--out-root", required=True, type=Path)
+    summary.add_argument(
+        "--releases", default="", help="comma-separated: the releases a job ran, or all"
+    )
     return parser
 
 
@@ -738,7 +661,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print("\t".join(row.fields()))
             return 0
         if args.command == "summary":
-            code, lines = summary_lines(rows, args.out_root)
+            only = {int(r) for r in args.releases.split(",") if r}
+            code, lines = summary_lines(
+                [row for row in rows if not only or row.release in only], args.out_root
+            )
             print("\n".join(lines))
             return code
         pending = [

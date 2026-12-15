@@ -12,7 +12,11 @@ live terms with their aspect, the ``is_a`` and ``part_of`` edges between two liv
 one aspect, and the two renamings, ``alt_id`` and ``replaced_by`` (``consider`` is never
 followed). :func:`data_version` reads the release date the header declares, in both forms
 GO has written it: ``releases/<date>`` and, before the release of 2014-03-01, the bare
-date.
+date. A header with no data-version (GO's files before 2012-08-01) or one that is not a
+calendar date (``2013-05-32`` in the go-basic of the folder 2013-06-01, read for release
+121; ``2012-08-32`` in the go.obo of 2012-09-01) is dated by its release folder (the
+folder-date rule of the ontology history, invariant 31), never refused with an uncaught
+error: :func:`folder_date` reads the folder from the file's path when the caller gives none.
 
 Standard library only.
 """
@@ -35,27 +39,50 @@ ASPECTS: dict[str, str] = {
 }
 
 _DATA_VERSION = re.compile(r"^data-version:\s*(?:releases/)?(\d{4}-\d{2}-\d{2})\s*$")
+_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class OboRefused(ValueError):
     """An obo file the store cannot pair with a snapshot."""
 
 
-def data_version(lines: Iterable[str]) -> date:
-    """The release date an obo header declares; a header that declares none is refused."""
+def data_version(lines: Iterable[str], folder: date | None = None) -> date:
+    """The release date of an obo file: its header's data-version, else its folder's date.
+
+    A data-version that is not a calendar date is recorded as written by the readers of the
+    ontology history and does not date the file here; the folder does. Without a folder, a
+    file the header cannot date is refused.
+    """
     for raw in lines:
         line = raw.strip()
         if line.startswith("["):
             break
         found = _DATA_VERSION.match(line)
         if found:
-            return date.fromisoformat(found.group(1))
-    raise OboRefused("the obo header declares no data-version date")
+            try:
+                return date.fromisoformat(found.group(1))
+            except ValueError:
+                break
+    if folder is not None:
+        return folder
+    raise OboRefused("the obo header declares no data-version date and no folder dates it")
 
 
-def read_data_version(path: Path) -> date:
-    with open(path, encoding="utf-8") as handle:
-        return data_version(handle)
+def folder_date(path: Path) -> date | None:
+    """The release folder's date when the file sits in ``<...>/<YYYY-MM-DD>/<file>``."""
+    name = path.parent.name
+    if not _FOLDER.fullmatch(name):
+        return None
+    try:
+        return date.fromisoformat(name)
+    except ValueError:
+        return None
+
+
+def read_data_version(path: Path, folder: date | None = None) -> date:
+    """:func:`data_version` of a file, dated by ``folder`` or the folder it sits in."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return data_version(handle, folder if folder is not None else folder_date(path))
 
 
 class _Terms:

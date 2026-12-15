@@ -210,9 +210,12 @@ ascending order, 117 rows, each identical to its row in the other two lists; dec
 date, the GAF's URL and size, the paired UniProt release (the latest published at or
 before the GOA date) with its publication date, the pairing gap in days and its
 Swiss-Prot archive's URL, size and md5, and the GO release: the latest dated folder at or
-before the GOA date whose ``go-basic.obo`` is not dated after it either, with that file's
-size and its header's ``data-version`` (read from the file's first 4 KiB when the list
-was derived). The header of each file cites the EBI GOA archive index, UniProt's
+before the GOA date whose ``go-basic.obo`` is not dated after it either, and none of whose
+declared history files carries a date of its own after it (the header scan recorded in
+``go_history_files.tsv``: release 188, GOA date 2019-05-09, pairs with 2019-04-17, as nine
+``external2go`` files of 2019-05-09 were generated on 2019-05-10), with that file's size
+and its header's ``data-version`` (read from the file's first 4 KiB when the list was
+derived). The header of each file cites the EBI GOA archive index, UniProt's
 ``previous_releases`` and GO's release folders it was derived from. ``release_series.py
 rows`` checks a list against itself and against the mark: a release after the instance's
 mark, a pairing whose gap is not the dates' difference, a GO release or data-version
@@ -222,44 +225,66 @@ is fetched, naming the line as numbered in the file. GOA named its files
 ``goa_uniprot_all.gaf.<n>.gz`` from 156; ``fetch_source.sh`` checks the mark under
 both names.
 
-**Every snapshot reads go-basic.obo.** The ontology snapshots the platform loaded for
-the photos 160 to 211 are go-basic files, and the store names every snapshot's terms with
-the same naming function (``alt_id``, ``replaced_by``, obsolete terms), which go-basic
-carries whole; the full ``go.obo`` is an input of the term codes only, fetched per
-opening cut. GO published no ``go-basic.obo`` before its release folder of 2013-04-01,
-so the rows of releases 89 to 117 carry ``go_basic_obo_bytes`` 0 and
-``go_data_version`` ``none``, and the stream refuses each of them at the fetch without
-fetching a byte. **Open, for the author before the back extension runs:** as listed,
-29 of the 36 releases of the back extension are refused, so decision 2 (e)'s eligible
-t0 counts (15, 30, 42, 48) do not hold. The full ``go.obo`` of those folders has no
-``data-version`` before 2012-08-01 either (releases 89 to 110 carry only a ``date:``
-header). The choices: read the full ``go.obo`` for 89 to 117, dated by its
-``data-version`` or by its ``date:`` header and still compared with ``NOT_AFTER``; or
-shorten the back extension to 118..124 and recompute the eligible t0 counts. The lists'
-headers say the same.
+**The truth view is go-basic.obo where the folder holds it, go.obo before.** The
+ontology snapshots the platform loaded for the photos 160 to 211 are go-basic files, and
+the store names every snapshot's terms with the same naming function (``alt_id``,
+``replaced_by``, obsolete terms), which go-basic carries whole. GO published no
+``go-basic.obo`` before its release folder of 2013-04-01, so the rows of releases 89 to
+117 carry ``go_basic_obo_bytes`` 0 and ``go_data_version`` ``none`` and read the full
+``go.obo`` of their folder instead (decision 2 (e); B4): nothing is refused for it.
 
-**The GO file is dated by its header.** ``fetch_source.sh`` reads the GO file's
-``data-version`` and refuses it after the GOA date, which the stream passes as its
-``NOT_AFTER``: ``data-version: releases/<date>`` from GO's release of 2014-02-25, and
-the older ``data-version: <date>`` from 2012-07-31, compared as written (GO wrote such
-values as ``2013-05-32``). A folder's date and its file's data-version can differ in
-either direction (the folder 2019-11-01 holds ``releases/2019-11-02``), which is why the
-list records the data-version. The job checks the header against the GOA date a second
-time, and against the list's ``go_data_version``.
+**Every history source of a paired folder is fetched** (ontology and annotation history,
+decision B3 (a)): ``go.obo``, ``go-basic.obo`` where present, ``go-plus`` (``.obo`` up to
+2018-02-01, ``.json`` from 2017-02-01, both in the folders of the overlap), every file of
+``ontology/external2go/`` (its README and index page excluded) and ``metadata/GO.references``
+(from 2019-03-10). ``go_history_files.tsv``, beside the lists, declares each file of the
+106 folders the lists pair with, with its size; the lists carry each folder's sums
+(``go_obo_bytes``, ``go_plus_file``, ``go_plus_bytes``, ``external2go_bytes``), and the
+stream refuses a list whose sums disagree with the declared files before a byte is
+fetched (``history_sources.py check``). OWL files are never read. One file is declared
+empty (``external2go/rfam2go`` of 2021-02-01) and is written empty.
+
+**A GO file is dated by its folder and by its own dates** (invariant 31). The stream
+passes the GOA date as ``NOT_AFTER``: a folder dated after it is refused before a byte
+is fetched, and once fetched ``fetch_source.sh`` dates the file with ``go_file_dates.py``:
+an obo header's ``data-version`` in any of GO's forms (``releases/<date>`` from
+2014-02-25, ``<date>`` from 2012-07-31, a version IRI) and its ``date:`` line,
+go-plus's import lines, the obo-graph JSON's version metadata, a mapping file's version
+or date lines. Any of them after the GOA date refuses the file, which is removed; dates
+are compared as written (GO wrote ``2013-05-32``) and one that does not parse is logged,
+not refused; a file with no date of its own (``GO.references``, files before 2012-08-01
+without a ``data-version``) is trusted by its folder and logged ``DATED_BY
+trusted_by_folder``. Each internal date and the latest datum date are logged beside the
+file's sha256. A folder's date and its file's data-version can differ in either direction
+(the folder 2019-11-01 holds ``releases/2019-11-02``), which is why the list records the
+data-version. The job checks the truth view against the GOA date a second time, and a
+go-basic header against the list's ``go_data_version``. The store's reader of an obo file
+dates a header that cannot be read by its folder (version 1 raised on ``2013-05-32``) and
+refuses a file whose folder or header is after its snapshot.
 
 **The quota and the rolling window.** Both scripts read ``mmlsquota`` first (bytes
 and files of the fileset, ``fscratch`` unless ``SERIES_FILESET`` says otherwise),
 log the reading and the projected peak of the stream, and refuse when even one
 release in flight would take the account past 90 % of its soft quota. The window,
-the most raw GAFs on disk at once, is the largest from one to six whose peak fits
+the most raw GAFs in flight at once, is the largest from one to six whose peak fits
 (``WINDOW_MAX``, the stream's last argument, lowers it). The projection holds the
-window's largest GAFs and archives, the largest GAF once more (``fetch_source.sh``
-joins a GAF's parts beside the joined file), every GO file, a twentieth of the GAF
-bytes for the photos and twenty files per release. Before each fetch the stream asks
-for room for the GO file, the archive and twice the GAF.
+window's largest GAFs and archives (a loaded photo's GAF too: its companion reads it),
+the largest GAF once more (``fetch_source.sh`` joins a GAF's parts beside the joined
+file), every GO history file, a twentieth of the GAF bytes for the photos and a
+twenty-fifth for their companions, thirty files per release and forty-two per GO
+folder. Before each fetch the stream asks for room for the folder's GO files, the
+archive and twice the GAF. The window counts the raw GAFs of the releases before the
+current one whose work for this list has not ended (photo built and companion verified;
+a failed photo's GAF holds its place): a GAF adopted ahead of the stream, or held for
+another list, takes no place, as more than five adopted GAFs deadlocked the window
+before.
 
 1. **Ship the code** with ``send_builder_code.sh`` at a merged integration revision;
-   the release lists travel with it.
+   the release lists, the GO history files and the GPAD and GPI pilot travel with it.
+   The send writes ``builder_files.sha256`` (each file's sha256 as the revision holds
+   it) beside the code and checks it on the cluster with ``sha256sum -c``; a file that
+   did not arrive as committed fails the send. A send of a revision that changes a
+   builder file makes a store built at an earlier revision refuse it, as expected.
 
 2. **The pilot** (optional; decision 3 builds 125 and 142 first). Build a lattice
    release alone with ``cut_photo_truth.sh``, from the list's own row, into the folders
@@ -284,32 +309,58 @@ for room for the GO file, the archive and twice the GAF.
 3. **Adopt sources fetched earlier** before starting the stream, so that nothing is
    downloaded twice: move each GAF to ``<src>/goa/<its name>``, each Swiss-Prot archive
    to ``<src>/uniprot/uniprot_sprot-only<release>.tar.gz`` and each GO file to
-   ``<src>/go/<GO release>/go-basic.obo``. ``fetch_source.sh`` takes a file of the
-   declared size as already there: it checks its md5 (archives) or its data-version (GO
-   files) and hashes it, then the stream writes its marker as for a download.
+   ``<src>/go/<GO release>/<its name>`` (``go.obo``, ``go-basic.obo``, ``go-plus.obo``,
+   ``go-plus.json``, ``GO.references``; a mapping file under
+   ``<src>/go/<GO release>/external2go/``). ``fetch_source.sh`` takes a file of the
+   declared size as already there: it checks its md5 (archives) or dates it (GO files)
+   and hashes it, then the stream writes its marker as for a download. An adopted GAF
+   takes no place in the window.
 
 4. **Start the stream** on the login node, with ``nohup``::
 
       nohup <code-dir>/deploy/cluster/fetch_release_series.sh <python> <code-dir> \
-        instance_211/release_series.tsv 211 <src> <photos> [window-max] > stream.log 2>&1 &
+        instance_211/release_series_with_back_extension.tsv 211 <src> <photos> \
+        [window-max] > stream.log 2>&1 &
 
-   In the list's order, each release's GO file, paired archive and GAF go through
-   ``fetch_source.sh``; when all three are verified it writes
-   ``<src>/fetched/<release>.verified`` (each file's path, sha256, size and, for the
-   GO file, its data-version). When a guard refuses a source (``fetch_source.sh`` exits
-   2, or the release's GO folder has no ``go-basic.obo``), it writes
-   ``<release>.refused`` with the reason: a data refusal, for the author. When a
-   download fails (any other exit: a byte range that failed five times, a size or md5
-   mismatch), it deletes what the download left, logging each path, and writes
-   ``<release>.failed``. Either way it goes on. A loaded photo's GAF is not fetched
-   again: its archive is, for the secondary-accession pass.
+   The series' any-row files are chosen from the full list
+   (``release_series_with_back_extension.tsv``, 89..211): every companion waits for the
+   snapshots of all earlier releases of it. Run the version-2 series stream and job on
+   that list; ``release_series.tsv`` (125..211) alone can run only once 89..124 hold
+   their snapshots, and until then its companions are refused at once (``companion
+   ready`` exits 2, naming the releases it never builds) rather than left waiting.
+
+   In the list's order, each release's GO history files, paired archive and GAF go
+   through ``fetch_source.sh``; when all are verified it writes
+   ``<src>/fetched/<release>.verified`` (each file's kind, path, sha256, size and, for an
+   obo file, its data-version; a mapping file's kind is ``external2go/<name>``). When a
+   guard refuses a source (``fetch_source.sh`` exits 2), it writes ``<release>.refused``
+   with the reason: a data refusal, for the author. When a download fails (any other
+   exit: a byte range that failed five times, a size or md5 mismatch), it deletes what
+   the download left, logging each path, and writes ``<release>.failed``. Either way it
+   goes on. A loaded photo's GAF is fetched again too, for its companion, and its
+   archive for the secondary-accession pass. A release processed earlier whose companion
+   is not verified for this list is fetched again for it. A marker that names every file
+   its release needs but not every declared file of its GO folder (a version 1 marker,
+   which named ``go-basic.obo`` alone) keeps its lines: the folder's missing history
+   files are fetched and dated as for a new release and appended to it (``COMPLETED``),
+   a built photo's too, since the ontology history reads every paired folder.
+
+   Before a byte of a file is fetched, ``fetch_source.sh`` checks its declared size
+   against the ``Content-Length`` the server gives (a HEAD request): the byte ranges and
+   the size check read the declared size, so a smaller one would fetch, check and hash a
+   prefix of the file. A different length, or none, fails the download (``SIZE NOT
+   SERVED``, exit 1) and nothing is written.
 
 5. **Build** (one job, three builders at once, started while the stream runs)::
 
       sbatch [partition] -t <request> --deadline <time> \
         <code-dir>/deploy/cluster/cut_photo_truth_series.sh \
-        <python> <code-dir> instance_211/release_series.tsv 211 <src> <measured> <photos> \
-        <revision> 3
+        <python> <code-dir> instance_211/release_series_with_back_extension.tsv 211 <src> \
+        <measured> <photos> <revision> 3 [releases]
+
+   ``[releases]``, comma-separated (``125,142`` for the version-2 pilot), limits the job
+   to those releases of the list: the others are neither built nor waited for, and the
+   summary names those alone.
 
    Each release is built once its ``.verified`` marker is there and every file it names
    is on disk (a marker naming a missing file is waited on: the stream fetches that
@@ -332,6 +383,40 @@ for room for the GO file, the archive and twice the GAF.
    ``snapshot.json`` records that revision under ``photo.revision`` and the series
    job's as its own ``revision``.
 
+   **The photo companion** (ontology and annotation history, section 4.3; decisions B1
+   (a) and B2 (a)) follows every photo that ended ``complete`` or ``refused``, a loaded
+   photo's included: one more read of the same GAF, which must hash as fetched, into
+   ``<photos>/<release>/companion/``: ``entries.parquet`` and ``row_extras.parquet`` (the
+   member rows' columns the photo drops, by row identity), ``other_objects_rows.parquet``
+   (every line of an object outside UniProtKB, all seventeen columns), the census
+   (``census.parquet``: every line by database, code, assigner, reference class, with/from
+   prefixes, qualifier, aspect, object type, extension relations, member or not and its
+   width; never the date), ``applied_mappings.parquet`` (the IEA and IBA rows by code,
+   reference, with/from item, GO id and negation, with their accession runs) and
+   ``companion.json`` (each file's sha256, the GAF's, the photo's ``rows.parquet``'s and
+   the checks). Beside them, the any-row file of the list's declared set,
+   ``gaf_presence.<list>.parquet`` (``lattice`` for the lookback lattice, ``series`` for
+   the series lists): the accessions of the release's paired Swiss-Prot and the members
+   of it and of every earlier snapshot of the declared list, each with whether the GAF
+   holds a row for it (invariant 41). The pass waits until every earlier snapshot of the
+   list has its ``snapshot.json``. A loaded photo's members are read from its own folder,
+   named in ``<photos>/photo_folders.tsv`` (``<release><TAB><folder>``; any release not
+   named there is ``<photos>/<release>``). When the companion of the same GAF is already
+   there (the series reaching a lattice or loaded photo), the pass reads column 2 alone
+   for the list's any-row file. Then ``companion.py verify`` checks it: the order-free
+   identity digest of the GAF's member rows equals the one of the photo's
+   ``rows.parquet`` (invariant 38), the census's member rows equal the photo's rows
+   (invariant 39; that every census table sums to the data lines is a self-consistency
+   check of the tables, each a marginal of one joint count), and every file hashes as
+   recorded; it then writes ``verified.<list>.json``. An earlier snapshot whose photo
+   ended failed adds no member to the set: the verified record lists it under
+   ``set_skipped`` and the log says ``COMPANION_VERIFIED; set incomplete: skipped
+   <release> (failed)``, as a rebuilt photo would change the set. ``companion.json``
+   records the pass's wall time and peak resident memory (``resources``). A companion that fails or does not verify is
+   logged (``COMPANION_NOT_VERIFIED``), keeps its GAF on disk, and makes the job exit 1;
+   the photo stays as it is. A release processed earlier whose companion is not
+   verified for this list runs the companion alone, once the stream has its GAF again.
+
    Every release ends with ``<photos>/<release>/snapshot.json``: the list's row, the
    sha256 of the GAF, the archive and the GO file read, the photo manifest's sha256,
    status and revision, and the merge identity. Its status is ``complete``,
@@ -341,9 +426,11 @@ for room for the GO file, the archive and twice the GAF.
    ``<measured>/<release>/passes.log``; or the download failed). A refusal or a failure
    is the release's own: the job goes on with the rest. It ends with one line per
    refused or failed release and why (naming ``unknown_evidence.tsv`` only when the
-   photo has unknown evidence rows), and logs ``TRUTH_PHOTO_SERIES_BUILT <photos>`` only
-   when every release is complete. Exits: 0 all complete, 3 some refused, 1 some failed
-   or left half built, 4 the stream stopped (or the time limit struck while the job
+   photo has unknown evidence rows), then the companions verified of the photos complete
+   or refused (``COMPANIONS verified <n> of <m>``), and logs ``TRUTH_PHOTO_SERIES_BUILT
+   <photos>`` only when every release is complete with its companion verified. Exits: 0
+   all complete, 3 some refused, 1 some failed, left half built or with a companion not
+   verified, 4 the stream stopped (or the time limit struck while the job
    waited for a download) before every release was fetched, 2 refused before any pass.
    A time limit that strikes while photos are being built kills their builders: their
    folders are left half built, named ``partial``, and the job exits 1.
@@ -351,16 +438,41 @@ for room for the GO file, the archive and twice the GAF.
    Size the time request from the list, two to three times the measured time, with a
    ``--deadline``: a lattice fits in two hours with three builders; the 66 series
    releases are bound by the stream (about six hours of downloads) and need a longer
-   request in a slower queue.
+   request in a slower queue. Size the companion stage from the pilot's own measures
+   (the ``companion pass exit ... in <n> s`` lines and each ``companion.json``'s
+   ``resources``), scaled by the GAF sizes of the later releases, never from an
+   estimate per gigabyte.
 
 6. **Watch the deletions** in the stream's log. A raw GAF is deleted only once its
    snapshot manifest says ``complete`` or ``refused`` and names the GAF's sha256 as
-   the one fetched; the log announces each deletion and records it with that sha256.
-   A refused photo's GAF goes too (EBI remains its source). A failed photo's GAF is
-   kept and holds its place in the window; once nothing has moved for
+   the one fetched (a loaded photo's names none: its companion's records do) AND every
+   companion file read from it is verified for every declared list that holds the
+   release (decision B1 (a)): a lattice or loaded photo's GAF stays after the lattice
+   stream until the series stream has written its series any-row file. The log
+   announces each deletion and records it with that sha256; a GAF kept is logged once
+   with the reason (``KEPT``). A refused photo's GAF goes too (EBI remains its source).
+   A failed photo's GAF is kept and holds its place in the window; once nothing has moved for
    ``SERIES_IDLE_SECONDS`` (six hours), the stream writes ``<src>/fetched/stream.stopped``,
    which ends the job too, and exits 4. An archive is deleted once no release left in
    the list pairs with it; GO files are kept.
+
+7. **The GPAD and GPI census** (decision B13 (a), counts only, for the pilot's releases
+   125 and 142). GOA publishes beside each GAF a GPAD file (one annotation per row, with
+   its relation and an ECO id) and a GPI file (the gene products and their
+   cross-references); ``gpad_gpi_pilot.tsv`` declares the pilot's with their sizes.
+   Before the pilot's series job, fetch them on the login node::
+
+      <code-dir>/deploy/cluster/fetch_gpad_and_gpi.sh <python> <code-dir> \
+        instance_211/gpad_gpi_pilot.tsv 211 <src> <photos>
+
+   which writes ``<src>/fetched/<release>.gpad.verified``. After a release's companion,
+   the job counts the three files into ``<photos>/<release>/gpad_gpi_census/``
+   (``gpad_census.py``: the rows of each, an order-free digest of the identity GPAD and
+   the GAF share, the relations and negations, ECO ids beside the GAF's codes by
+   reference class, isoform objects, extensions and property keys, GPI's object types and
+   cross-reference prefixes, and which model-organism ids of the GAF's IBA rows the GPI
+   names). Nothing is read into a store before the author's reading. Run the script
+   again after the job: it deletes each file whose sha256 the census recorded.
 
 **Recipes.** A release with a snapshot manifest is never built or fetched again as it
 stands. In each recipe, stop the stream first if it is still running (its log's last
@@ -373,8 +485,16 @@ line is neither ``STREAM_DONE`` nor ``STREAM_STOPPED``), and delete
   release again; files still on disk are taken as already there.
 - *Retry a release refused or failed at the fetch:* move ``<photos>/<release>`` aside
   (the job wrote its ``snapshot.json``), delete ``<src>/fetched/<release>.refused`` or
-  ``.failed``, start the stream again, then submit the job. A release refused for a GO
-  folder without ``go-basic.obo`` is refused again until its list row changes.
+  ``.failed``, start the stream again, then submit the job.
+- *Read a companion again:* move the companion folder ``<photos>/<release>/companion``
+  aside, start the stream again, then submit the job. The stream fetches the GAF again if
+  it was deleted, and the job runs the whole companion alone. Deleting only
+  ``verified.<list>.json`` reads the list's any-row file again (one scan of column 2)
+  when the companion is current; a companion whose own checks failed is never current
+  and is read whole again.
+- *Retry the history sources of a built photo:* when the completion of a marker failed
+  (its release got ``.failed`` or ``.refused`` while its photo was already built), delete
+  that file alone, start the stream again, then submit the job; the photo is not moved.
 
 The homology table of a cut
 ---------------------------
