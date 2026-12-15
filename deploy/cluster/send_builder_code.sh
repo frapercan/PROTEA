@@ -7,8 +7,9 @@
 # its files nor its list: a send of an older revision ships what that revision listed),
 # and land in DEST_DIR/<short revision> on HOST: that directory is the CODE_DIR the jobs
 # put on PYTHONPATH, and its deploy/cluster/ holds the job scripts of the same revision.
-# Every name must be a Python file under protea/ or a job script under deploy/cluster/;
-# anything else refuses the send.
+# Every name must be a Python file under protea/, a job script under deploy/cluster/ or a
+# release list under deploy/cluster/release_lists/ (declared data the truth-photo series
+# reads); anything else refuses the send.
 #   send_builder_code.sh REVISION HOST DEST_DIR
 set -euo pipefail
 REV=${1:?revision}; HOST=${2:?ssh host}; DEST=${3:?destination directory}
@@ -19,8 +20,9 @@ LIST=$(git -C "$REPO" show "$FULL:deploy/cluster/builder_files.txt")
 mapfile -t FILES < <(printf '%s\n' "$LIST" | grep -vE '^\s*(#|$)')
 for f in "${FILES[@]}"; do
   case "$f" in
-    protea/*.py | deploy/cluster/*.sh) ;;
-    *) echo "REFUSED: $f is neither a Python file under protea/ nor a job script"; exit 2 ;;
+    protea/*.py | deploy/cluster/*.sh | deploy/cluster/release_lists/*.tsv) ;;
+    *) echo "REFUSED: $f is neither a Python file under protea/, a job script nor a release list"
+       exit 2 ;;
   esac
 done
 DIR=$DEST/${FULL:0:7}

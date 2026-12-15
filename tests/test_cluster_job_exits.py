@@ -132,8 +132,12 @@ def _photo_truth(tmp_path: Path) -> list[str]:
     REVISION GOA_URL GOA_SHA256 UNIPROT_URL."""
     at_cut = [str(tmp_path / "code"), "211", "2022-09-07", "2022_03", "2022-05-25"]
     folders = [str(tmp_path / "src"), str(tmp_path / "measured"), str(tmp_path / "out")]
-    goa = ["https://example.org/goa", _goa(tmp_path), "https://example.org/sprot"]
+    goa = [f"{GOA_ARCHIVE}goa_uniprot_all.gaf.211.gz", _goa(tmp_path), "https://example.org/sprot"]
     return [*at_cut, *folders, "rev", *goa]
+
+
+#: Where GOA publishes its releases (the GOA_URL a cut photo job is given).
+GOA_ARCHIVE = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/"
 
 
 def _photo_build(tmp_path: Path) -> list[str]:
@@ -355,6 +359,36 @@ def test_a_manifest_pass_that_crashes_reads_no_status(job: Job, tmp_path: Path) 
     assert run.code == 1, run
     assert run.has(r" manifest exit 1 \(failed\)"), run
     assert not run.has(job.success), run
+
+
+def _older_truth_photo(tmp_path: Path, goa_name: str) -> list[str]:
+    """The truth-only job at release 142, whose GAF GOA published under the older name."""
+    goa = _file(tmp_path / "src" / "gene_association.goa_uniprot.142.gz", gzip.compress(b"!gaf\n"))
+    _file(tmp_path / "src" / "uniprot_sprot-only2015_04.tar.gz")
+    at_cut = [str(tmp_path / "code"), "142", "2015-04-27", "2015_04", "2015-04-01"]
+    folders = [str(tmp_path / "src"), str(tmp_path / "measured"), str(tmp_path / "out")]
+    sources = [f"{GOA_ARCHIVE}{goa_name}", _sha256(goa), "https://example.org/sprot"]
+    return [*at_cut, *folders, "rev", *sources]
+
+
+def test_the_truth_job_reads_a_gaf_under_the_older_name(tmp_path: Path) -> None:
+    """A pilot of the series' lattice (125, 142): GOA published them as gene_association."""
+    arguments = _older_truth_photo(tmp_path, "gene_association.goa_uniprot.142.gz")
+    manifests = [tmp_path / "out" / "photo.json"]
+    run = _run(tmp_path, "cut_photo_truth.sh", arguments, status="complete", manifests=manifests)
+    assert run.code == 0, run
+    assert run.has(" GOA sha256 ok$") and run.lines[-1].endswith(
+        f" CUT_PHOTO_BUILT {tmp_path / 'out'}"
+    )
+
+
+@pytest.mark.parametrize(
+    "goa_name", ["goa_uniprot_all.gaf.143.gz", "gene_association.goa_uniprot.1420.gz", "goa"]
+)
+def test_a_goa_url_of_another_release_refuses_the_truth_job(tmp_path: Path, goa_name: str) -> None:
+    run = _run(tmp_path, "cut_photo_truth.sh", _older_truth_photo(tmp_path, goa_name))
+    assert run.code == 2, run
+    assert run.has(f"REFUSED: {GOA_ARCHIVE}{goa_name} is not GOA release 142") and not run.passes
 
 
 def test_a_manifest_left_by_an_earlier_run_is_never_read(tmp_path: Path) -> None:
@@ -1119,6 +1153,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "calibration_fit.sh",
         "cut_photo_build.sh",
         "cut_photo_truth.sh",
+        "cut_photo_truth_series.sh",
         "embedding_bank.sh",
         "homology_build.sh",
         "homology_diagnostics.sh",
