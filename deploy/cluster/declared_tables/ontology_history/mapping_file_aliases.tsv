@@ -1,0 +1,10 @@
+# The mapping files GO renamed: each group is the names one mapping has gone by, the
+# earliest-seen name first (decision 22). Read from the release archive listing: spkw2go and
+# spsl2go hold from 2010-01-01 to 2012-06-01, uniprotkb_kw2go and uniprotkb_sl2go from
+# 2012-03-01 (the inventory of the ontology and annotation history, section 4). A reader
+# applies a group at snapshot t only when both names were seen at or before t.
+group	name
+keyword	spkw2go
+keyword	uniprotkb_kw2go
+subcellular_location	spsl2go
+subcellular_location	uniprotkb_sl2go

@@ -1,0 +1,12 @@
+# GO_REF renumbering (the addendum, 3.2; the inventory of the ontology and annotation
+# history, section 7): the keyword references GO_REF:0000037 and 0000038 became 0000043, the
+# subcellular-location references 0000039 and 0000040 became 0000044, 0000019 became
+# 0000107, and 0000049 was made obsolete with no successor. References are stored as written;
+# a reader applies a row at snapshot t only when both ids were seen at or before t.
+old	new
+GO_REF:0000019	GO_REF:0000107
+GO_REF:0000037	GO_REF:0000043
+GO_REF:0000038	GO_REF:0000043
+GO_REF:0000039	GO_REF:0000044
+GO_REF:0000040	GO_REF:0000044
+GO_REF:0000049	

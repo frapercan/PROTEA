@@ -66,3 +66,21 @@ def test_a_view_drops_the_keys_it_holds_no_bit_of(tmp_path: Path) -> None:
     view_file(store / "keys.parquet", 0, tmp_path / "keys.parquet")
     kept = pq.read_table(tmp_path / "keys.parquet").to_pylist()
     assert kept and all(row["presence_low"] & 1 and row["presence_high"] == 0 for row in kept)
+
+
+def test_an_ontology_history_view_at_a_cut_equals_a_build_at_that_cut(tmp_path: Path) -> None:
+    """Invariant 34: the ontology history's view at each cut equals a build at that cut."""
+    from tests.helpers.ontology_history import scenario_store as history_store
+
+    code, folder = history_store(
+        tmp_path, view_marks="150,151,153", views_out=str(tmp_path / "views")
+    )
+    assert code == 0 and folder is not None
+    record = json.loads(
+        (folder.parent / f"{folder.name}.instance-views.json").read_text(encoding="utf-8")
+    )
+    assert record["status"] == "equal"
+    assert [view["mark"] for view in record["views"]] == [150, 151, 153]
+    assert [view["last_ordinal"] for view in record["views"]] == [0, 1, 2]
+    for view in record["views"]:
+        assert view["files_equal"] and view["manifest_equal"]

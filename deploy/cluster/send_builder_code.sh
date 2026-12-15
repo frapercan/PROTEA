@@ -7,10 +7,11 @@
 # its files nor its list: a send of an older revision ships what that revision listed),
 # and land in DEST_DIR/<short revision> on HOST: that directory is the CODE_DIR the jobs
 # put on PYTHONPATH, and its deploy/cluster/ holds the job scripts of the same revision.
-# Every name must be a Python file under protea/, a job script under deploy/cluster/ or a
+# Every name must be a Python file under protea/, a job script under deploy/cluster/, a
 # declared data file under deploy/cluster/release_lists/ (the release lists, the GO history
-# files of their folders and the GPAD and GPI pilot, which the truth-photo series reads);
-# anything else refuses the send.
+# files of their folders and the GPAD and GPI pilot, which the truth-photo series reads) or
+# a declared table under deploy/cluster/declared_tables/ (declared data a store builder
+# copies into its store); anything else refuses the send.
 #
 # Beside the files the send writes builder_files.sha256, the sha256 of every file as the
 # revision holds it (git's blob, not the working tree's file), and checks it on HOST with
@@ -27,7 +28,9 @@ mapfile -t FILES < <(printf '%s\n' "$LIST" | grep -vE '^\s*(#|$)')
 for f in "${FILES[@]}"; do
   case "$f" in
     protea/*.py | deploy/cluster/*.sh | deploy/cluster/release_lists/*.tsv) ;;
-    *) echo "REFUSED: $f is neither a Python file under protea/, a job script nor a release list"
+    deploy/cluster/declared_tables/*.tsv) ;;
+    *) echo "REFUSED: $f is neither a Python file under protea/, a job script, a release list" \
+         "nor a declared table"
        exit 2 ;;
   esac
 done

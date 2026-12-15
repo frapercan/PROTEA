@@ -1,253 +1,166 @@
 """Invariant 31: dated by the folder and by the file, never after the snapshot.
 
-Every GO history source read (ontology and annotation history, section 2.7, widened by the
-critique's issue 8) is dated by its release folder and by its own dates: an obo header's
-data-version in any of GO's forms and its 'date:' line, go-plus's imports, the obo-graph
-JSON's version metadata, a mapping file's version lines. Any of them after the snapshot's
-GOA date refuses the file; a date that does not parse is recorded, not refused; a file with
-no date of its own is trusted by its folder; the latest datum date is the later of the
-folder's and the file's. The login node's download applies the rule and removes a refused
-file; the store's reader of an obo file falls back to the folder date instead of failing.
+Every GO file kind read is dated by its archive folder and by its own internal date or
+version, recorded as written and parsed where it can be. The folder date and every parsed
+internal date must be at or before the GOA date of the earliest snapshot the release pairs
+with, or the build refuses. A header a day after its folder is accepted when still before
+the GOA date; an unparseable date is recorded, not refused; a file with no internal date is
+counted ``trusted_by_folder``; ``latest_datum_date`` is the later of folder and internal
+date.
 """
 
 from __future__ import annotations
 
-import subprocess
+import json
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from protea.core.cut_photo.go_file_dates import (
+from protea.core.ontology_history.dating import (
     GoFileRefused,
-    check_go_file,
-    date_go_file,
-    kind_of,
+    file_dating,
+    graph_version_texts,
+    header_comment_lines,
+    refuse_after,
 )
-from protea.core.knowledge_presence.ontology_files import (
-    OboRefused,
-    data_version,
-    read_data_version,
-)
-
-ROOT = Path(__file__).resolve().parents[1]
-FETCH = ROOT / "deploy" / "cluster" / "fetch_source.sh"
-GO_PLUS_IMPORT = (
-    "remark: Includes Ontology(OntologyID(OntologyIRI(<http://purl.obolibrary.org/obo/go/"
-    "extensions/chebi_import.owl>) VersionIRI(<http://purl.obolibrary.org/obo/go/releases/"
-    "{0}/extensions/chebi_import.owl>)))"
+from protea.core.ontology_history.obo import obo_facts
+from tests.helpers.ontology_history import (
+    FOLDERS,
+    scenario_store,
+    write_archive,
+    write_release_list,
 )
 
-
-def _file(folder: Path, name: str, text: str) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / name
-    path.write_text(text, encoding="utf-8")
-    return path
+FOLDER = date(2019, 11, 1)
+GOA = date(2019, 11, 12)
 
 
-def _obo(header: str) -> str:
-    return f"format-version: 1.2\n{header}\n\n[Term]\nid: GO:0000001\n"
+def _obo_dating(*header: str) -> object:
+    read = obo_facts([*header, "", "[Term]", "id: GO:0000001"], 0)
+    texts = [v for tag, v in read.header if tag in ("data-version", "date", "import", "remark")]
+    return file_dating("go_obo", FOLDER, texts)
 
 
 @pytest.mark.parametrize(
-    ("header", "written", "parsed"),
+    ("header", "status", "parsed"),
     [
-        ("data-version: releases/2016-10-29", "2016-10-29", date(2016, 10, 29)),
-        ("data-version: 2013-10-31", "2013-10-31", date(2013, 10, 31)),
-        (
-            "data-version: go/releases/2016-04-01/extensions/go-plus.owl",
-            "2016-04-01",
-            date(2016, 4, 1),
-        ),
-        ("data-version: 2013-05-32", "2013-05-32", None),
-        ("data-version: 2012-08-32", "2012-08-32", None),
-        ("date: 31:05:2011 11:21", "2011-05-31", date(2011, 5, 31)),
+        (("format-version: 1.2", "date: 31:10:2019 11:21"), "dated", [date(2019, 10, 31)]),
+        (("data-version: 2012-08-32",), "unparseable", []),
+        (("data-version: 2013-05-32",), "unparseable", []),
+        (("data-version: releases/2019-11-02",), "dated", [date(2019, 11, 2)]),
+        (("data-version: 2013-02-28",), "dated", [date(2013, 2, 28)]),
+        (("format-version: 1.2",), "trusted_by_folder", []),
+        (("data-version: go/releases/2019-11-01/extensions/go-plus.owl",), "dated", [FOLDER]),
     ],
 )
-def test_each_form_of_an_obo_header_is_read_as_written(
-    tmp_path: Path, header: str, written: str, parsed: date | None
+def test_a_go_file_is_dated_by_its_folder(
+    header: tuple[str, ...], status: str, parsed: list[date]
 ) -> None:
-    path = _file(tmp_path / "2016-11-01", "go.obo", _obo(header))
-    dating = date_go_file(path, "obo", date(2016, 11, 1))
-    assert [(d.written, d.parsed) for d in dating.internal] == [(written, parsed)]
-    assert not dating.trusted_by_folder
+    dating = _obo_dating(*header)
+    assert dating.status == status
+    assert list(dating.parsed) == parsed
+    assert dating.latest_datum_date == max([FOLDER, *parsed])
+    refuse_after(dating, GOA, "the file")
 
 
-def test_a_header_that_does_not_parse_is_recorded_not_refused(tmp_path: Path) -> None:
-    path = _file(tmp_path / "2013-06-01", "go-basic.obo", _obo("data-version: 2013-05-32"))
-    dating = check_go_file(path, "obo", date(2013, 6, 1), date(2013, 7, 9))
-    assert dating.internal[0].parsed is None
-    assert dating.latest_datum_date == date(2013, 6, 1)
-    assert "INTERNAL_DATE data-version 2013-05-32 unparseable" in dating.lines()
-
-
-def test_a_header_a_day_after_its_folder_is_accepted_and_dates_the_datum(tmp_path: Path) -> None:
-    """Release 194: the folder 2019-11-01 holds releases/2019-11-02, before its GOA date."""
-    path = _file(tmp_path / "2019-11-01", "go-basic.obo", _obo("data-version: releases/2019-11-02"))
-    dating = check_go_file(path, "obo", date(2019, 11, 1), date(2019, 11, 18))
+def test_a_header_a_day_after_its_folder_is_read_and_dates_the_datum() -> None:
+    dating = _obo_dating("data-version: releases/2019-11-02")
     assert dating.latest_datum_date == date(2019, 11, 2)
-
-
-def test_a_file_without_a_date_of_its_own_is_trusted_by_its_folder(tmp_path: Path) -> None:
-    path = _file(
-        tmp_path / "2019-03-10",
-        "GO.references",
-        "!\n! Gene Ontology Reference Collection\n!\nGO_REF: GO_REF:0000001\n",
-    )
-    dating = check_go_file(path, "references", date(2019, 3, 10), date(2019, 4, 1))
-    assert dating.trusted_by_folder
-    assert dating.lines()[-2:] == ["DATED_BY trusted_by_folder", "LATEST_DATUM_DATE 2019-03-10"]
+    refuse_after(dating, GOA, "go-basic of 194")
 
 
 @pytest.mark.parametrize(
-    ("kind", "name", "text", "said"),
+    "dating",
     [
-        ("obo", "go.obo", _obo("data-version: releases/2022-11-03"), "data-version 2022-11-03"),
-        (
-            "obo",
-            "go-plus.obo",
-            _obo("data-version: 2016-04-01\n" + GO_PLUS_IMPORT.format("2022-11-03")),
-            "remark 2022-11-03",
+        file_dating("go_obo", date(2019, 11, 13), []),
+        file_dating("go_obo", FOLDER, ["data-version: releases/2019-11-13"]),
+        file_dating(
+            "go_plus_json",
+            FOLDER,
+            graph_version_texts(
+                [{"version": "http://purl.obolibrary.org/obo/go/releases/2019-11-20/go-plus.owl"}]
+            ),
         ),
-        (
-            "json",
-            "go-plus.json",
-            '{\n "graphs" : [ {\n  "nodes" : [ ],\n  "meta" : {\n   "version" : '
-            '"http://purl.obolibrary.org/obo/go/releases/2022-11-03/extensions/go-plus.json"\n  }\n } ]\n}\n',
-            "version 2022-11-03",
+        file_dating(
+            "mapping:ec2go",
+            FOLDER,
+            header_comment_lines(["! Generated on 2019-11-14T07:53Z from the ontology 'go'"]),
         ),
-        (
-            "json",
-            "go-plus.json",
-            '{"meta": {"basicPropertyValues": [{"pred": "http://www.w3.org/2002/07/owl#versionInfo",\n'
-            ' "val": "2022-11-03"}]}}\n',
-            "version 2022-11-03",
+        file_dating(
+            "go_plus_obo",
+            FOLDER,
+            ["import: http://purl.obolibrary.org/obo/ncbitaxon/releases/2019-12-01/x.owl"],
         ),
-        (
-            "mapping",
-            "interpro2go",
-            "!version date: 2022/11/03 07:10:24\n!\nInterPro:IPR1 > GO:x ; GO:0000001\n",
-            "version line 2022-11-03",
-        ),
-        (
-            "mapping",
-            "ec2go",
-            "! version: $Revision: 1.2 $\n! date: $Date: 2022/11/03 00:45:51 $\nEC:1 > GO:y ; GO:1\n",
-            "version line 2022-11-03",
-        ),
-        (
-            "mapping",
-            "rhea2go",
-            "!Generated on 2022-11-03 using data version 'releases/2022-11-03'\nRHEA:1 > GO:z ; GO:1\n",
-            "version line 2022-11-03",
+        file_dating(
+            "go_references",
+            FOLDER,
+            header_comment_lines(["!date: 2019-11-15", "", "go_ref_id: GO_REF:0000002"]),
         ),
     ],
 )
-def test_any_date_of_its_own_after_the_snapshot_refuses_the_file(
-    tmp_path: Path, kind: str, name: str, text: str, said: str
-) -> None:
-    path = _file(tmp_path / "2022-07-01", name, text)
-    with pytest.raises(GoFileRefused, match=said):
-        check_go_file(path, kind, date(2022, 7, 1), date(2022, 9, 16))
-
-
-def test_a_folder_after_the_snapshot_refuses_the_file(tmp_path: Path) -> None:
-    path = _file(tmp_path / "2022-11-03", "go.obo", _obo("date: 01:11:2022 01:00"))
-    with pytest.raises(GoFileRefused, match="the folder 2022-11-03"):
-        check_go_file(path, "obo", date(2022, 11, 3), date(2022, 9, 16))
-
-
-def test_a_mapping_version_line_before_the_snapshot_is_read_not_its_content(tmp_path: Path) -> None:
-    text = "!version date: 2016/03/26 07:10:24\nInterPro:IPR1 2099-01-01 > GO:x ; GO:1\n"
-    path = _file(tmp_path / "2016-04-01", "interpro2go", text)
-    dating = check_go_file(path, "mapping", date(2016, 4, 1), date(2016, 4, 26))
-    assert [d.written for d in dating.internal] == ["2016-03-26"]
-
-
-def test_every_history_source_path_has_a_kind() -> None:
-    assert kind_of("ontology/go.obo") == kind_of("ontology/extensions/go-plus.obo") == "obo"
-    assert kind_of("ontology/extensions/go-plus.json") == "json"
-    assert kind_of("ontology/external2go/interpro2go") == "mapping"
-    assert kind_of("metadata/GO.references") == "references"
+def test_a_file_dated_after_its_snapshot_is_refused(dating: object) -> None:
     with pytest.raises(GoFileRefused):
-        kind_of("ontology/extensions/go-plus.owl")
+        refuse_after(dating, GOA, "the file")  # type: ignore[arg-type]
 
 
-def _fetch(url: str, file: Path, not_after: str) -> subprocess.CompletedProcess[str]:
-    """fetch_source.sh on a file already there: no byte is fetched, the dating runs."""
-    size = str(file.stat().st_size)
-    return subprocess.run(
-        ["bash", str(FETCH), url, str(file), size, "1", "", "join", not_after],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+def test_a_mapping_version_line_is_read_as_written() -> None:
+    lines = header_comment_lines(
+        ["!version date: 2010/10/16 07:10:24", "!description: a map", "EC:1 > GO:x ; GO:0000001"]
     )
+    assert lines == ["!version date: 2010/10/16 07:10:24"]
+    dating = file_dating("mapping:interpro2go", FOLDER, lines)
+    assert dating.written == ("2010/10/16",) and dating.parsed == (date(2010, 10, 16),)
+    rhea = file_dating("mapping:rhea2go", FOLDER, ["! date: $Date: 2012/06/01 00:25:54 $"])
+    assert rhea.parsed == (date(2012, 6, 1),)
 
 
-@pytest.mark.parametrize(
-    ("path", "text", "refused"),
-    [
-        (
-            "ontology/extensions/go-plus.json",
-            '{"meta": {"version": "go/releases/2022-11-03/go-plus.json"}}\n',
-            True,
-        ),
-        (
-            "ontology/extensions/go-plus.json",
-            '{"meta": {"version": "go/releases/2022-07-01/go-plus.json"}}\n',
-            False,
-        ),
-        ("ontology/external2go/interpro2go", "!version date: 2022/11/03\nx\n", True),
-        ("ontology/external2go/interpro2go", "!version date: 2022/06/16\nx\n", False),
-        ("metadata/GO.references", "!\n! no date\nGO_REF: GO_REF:0000001\n", False),
-        (
-            "ontology/extensions/go-plus.obo",
-            _obo("data-version: 2022-07-01\n" + GO_PLUS_IMPORT.format("2022-11-03")),
-            True,
-        ),
-    ],
-)
-def test_the_download_dates_every_history_source(
-    tmp_path: Path, path: str, text: str, refused: bool
-) -> None:
-    file = _file(tmp_path / "2022-07-01", path.rsplit("/", 1)[-1], text)
-    done = _fetch(f"https://release.geneontology.org/2022-07-01/{path}", file, "2022-09-16")
-    if refused:
-        assert done.returncode == 2 and "is dated after 2022-09-16" in done.stdout, done.stdout
-        assert not file.exists()
-    else:
-        assert done.returncode == 0, done.stdout + done.stderr
-        assert "SOURCE_FETCHED" in done.stdout and "LATEST_DATUM_DATE" in done.stdout
+def test_the_store_records_the_dating_of_every_file(tmp_path: Path) -> None:
+    code, folder = scenario_store(tmp_path)
+    assert code == 0 and folder is not None
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    kinds = {d["kind"] for d in manifest["dating"]}
+    assert {"go_obo", "go_basic", "go_plus_obo", "go_plus_json", "go_references"} <= kinds
+    assert {"mapping:ec2go", "mapping:spkw2go", "mapping:uniprotkb_kw2go"} <= kinds
+    catalogue = [d for d in manifest["dating"] if d["kind"] == "go_references"]
+    assert [d["status"] for d in catalogue] == ["trusted_by_folder"]
 
 
-def test_the_download_writes_a_file_declared_empty(tmp_path: Path) -> None:
-    file = tmp_path / "2021-02-01" / "external2go" / "rfam2go"
-    url = "https://release.geneontology.org/2021-02-01/ontology/external2go/rfam2go"
-    done = subprocess.run(
-        ["bash", str(FETCH), url, str(file), "0", "1", "", "join", "2021-02-10"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+def test_a_store_refuses_a_go_file_dated_after_its_snapshot(tmp_path: Path) -> None:
+    write_archive(tmp_path / "archive")
+    obo = tmp_path / "archive" / "2016-01-01" / "go.obo"
+    obo.write_text(
+        obo.read_text(encoding="utf-8").replace("releases/2015-12-30", "releases/2016-01-13"),
+        encoding="utf-8",
     )
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert file.is_file() and file.stat().st_size == 0
-    assert "DATED_BY trusted_by_folder" in done.stdout
+    write_release_list(tmp_path / "list.tsv")
+    code, folder = scenario_store(tmp_path)
+    assert code == 2 and folder is None
 
 
-def test_the_store_reader_dates_an_obo_by_its_folder_when_its_header_cannot(tmp_path: Path) -> None:
-    """The version 1 defect (2.10): 2013-05-32 raised ValueError; it is now the folder's date."""
-    bad = _file(tmp_path / "2013-06-01", "go-basic.obo", _obo("data-version: 2013-05-32"))
-    assert read_data_version(bad) == date(2013, 6, 1)
-    none = _file(tmp_path / "2011-06-01", "go.obo", _obo("date: 31:05:2011 11:21"))
-    assert read_data_version(none) == date(2011, 6, 1)
-    assert data_version(_obo("data-version: 2013-05-32").splitlines(), date(2013, 6, 1)) == date(
-        2013, 6, 1
-    )
-    with pytest.raises(OboRefused):
-        data_version(_obo("data-version: 2013-05-32").splitlines())
-    loose = _file(tmp_path / "loose", "go.obo", _obo("date: 31:05:2011 11:21"))
-    with pytest.raises(OboRefused):
-        read_data_version(loose)
+def test_a_stale_go_plus_source_is_recorded_beside_its_folder(tmp_path: Path) -> None:
+    code, folder = scenario_store(tmp_path / "fresh")
+    assert code == 0 and folder is not None
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stale_plus_sources"] == []
+    assert [r["plus_file_dates"] for r in manifest["releases"]] == [
+        {},
+        {"obo": "2016-02-01"},
+        {"json": "2016-03-01", "obo": "2016-03-01"},
+        {"json": "2016-04-01"},
+    ]
+    # go-plus.obo of 2016-03-01 not regenerated: it still says 2016-01-15, before the
+    # previous paired folder. Read as the plus source all the same, and flagged.
+    write_archive(tmp_path / "archive")
+    plus = tmp_path / "archive" / FOLDERS[2] / "go-plus.obo"
+    text = plus.read_text(encoding="utf-8")
+    assert text.count("releases/2016-03-01/") == 1
+    plus.write_text(text.replace("releases/2016-03-01/", "releases/2016-01-15/"), encoding="utf-8")
+    code, folder = scenario_store(tmp_path)
+    assert code == 0 and folder is not None
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stale_plus_sources"] == [FOLDERS[2]]
+    release = manifest["releases"][2]
+    assert release["plus_source"] == "obo" and release["plus_source_stale"]
+    assert release["plus_file_dates"] == {"json": "2016-03-01", "obo": "2016-01-15"}
+    assert release["plus_source_lag_days"] == 46

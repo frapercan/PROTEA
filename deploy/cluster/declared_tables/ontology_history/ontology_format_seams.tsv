@@ -1,0 +1,13 @@
+# The ontology history's own format seams (the addendum, 2.2 and 2.5; the critique, issue 7).
+# The GO step that crosses a seam (its earlier folder at or before last_before, its later
+# folder at or after first_after) is the seam's step; a text burst there is attributed
+# instrument:ontology_format. GO's folders are monthly up to 2018-02-01 and irregular from
+# 2018-03-06, a change of release pipeline; go-plus.obo is published up to 2018-02-01 and the
+# plus layer is read from go-plus.json after it. go-plus.obo was not regenerated after
+# 2017-03-31: the folders 2017-04-01 .. 2018-02-01 hold the same 43,603,645 bytes while their
+# go-plus.json is current. The plus layer is read from the obo there all the same, and each
+# release whose plus source is older than the previous paired folder is flagged in the
+# store's manifest (stale_plus_sources); whether this seam moves is an open decision.
+seam	last_before	first_after
+release_pipeline	2018-02-01	2018-03-06
+go_plus_reader	2018-02-01	2018-03-06
