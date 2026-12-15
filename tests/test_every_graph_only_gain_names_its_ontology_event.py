@@ -7,18 +7,29 @@ ontologies give no graph-only gain; an edge removed between a negated term and a
 term, and a negated term obsoleted or merged, each judged with a direct term's newness
 before and after NOT removal. The events are the store's own, derived from the two
 releases' facts; a window's many gains are served by one index built once, which reads
-the events of layer ``go`` only.
+the events of layer ``go`` only. The observation model counts every own-axis graph-only
+gain by those causes, ``unexplained`` included, over each end's truth view projected from
+the ontology history store.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import end_ontology
+from protea.core.observation_model.attribute import Request
+from protea.core.observation_model.graph_only import counted_gain, projected_view
+from protea.core.observation_model.reading import observe
+from protea.core.observation_model.tally import AttributionTally
 from protea.core.ontology_history.causes import WindowCauses, ancestors, graph_only_causes
 from protea.core.ontology_history.events import EVERY_KIND, step_events, term_state
 from protea.core.ontology_history.obo import obo_facts
+from protea.core.ontology_history.read import facts_at
+from protea.core.ontology_history.truth import view_sha256
+from protea.core.operations.attribute_knowledge_transitions import own_axis_reader
+from tests.helpers import observation_model as observation_scenario
 
 ROOT = "GO:0008150"
 T, D, OLD, N, M = "GO:0000001", "GO:0000002", "GO:0000003", "GO:0000005", "GO:0000006"
@@ -210,3 +221,66 @@ def test_a_plus_layer_edge_names_no_cause() -> None:
     assert [c.kind for c in causes] == ["unexplained"]
     causes = graph_only_causes(T, {D: D}, {}, ends, events + plus)
     assert {c.event_id for c in causes} <= {e["event_id"] for e in events}
+
+
+# The observation model counts each own-axis graph-only gain by its causes (the addendum,
+# 6.2 rule 2): one count per cause, ``unexplained`` when there is none, and the gain is
+# attributed to the ontology, naming the events.
+
+
+def _gain(term: str) -> dict[str, Any]:
+    return {
+        "accession": "P11111",
+        "earlier": 183,
+        "later": 194,
+        "aspect": "P",
+        "term": term,
+        "origin": "graph_only",
+    }
+
+
+def test_the_observation_counts_each_gain_by_its_cause() -> None:
+    old = obo(stanza(T, f"is_a: {ROOT}"), stanza(D, f"is_a: {ROOT}"))
+    new = obo(stanza(T, f"is_a: {ROOT}"), stanza(D, f"is_a: {T}"))
+    ends, events = _step(old, new)
+    tally = AttributionTally()
+    row, found, _block = counted_gain(
+        tally, _gain(T), graph_only_causes(T, {D: D}, {}, ends, events)
+    )
+    ((key, n),) = tally.causes.items()
+    assert key[2] == "edge" and events[key[3]]["event"] == "edge_added" and n == 1
+    assert found.primary == "instrument:ontology" and found.first_rule == 2
+    assert found.event_ids == (key[3],) and row["origin"] == "graph_only"
+    same = obo(stanza(T, f"is_a: {ROOT}"), stanza(D, f"is_a: {ROOT}"))
+    ends, events = _step(same, same)
+    counted_gain(tally, _gain(T), graph_only_causes(T, {D: D}, {}, ends, events))
+    assert tally.causes[(183, 194, "unexplained", None, None, None)] == 1
+
+
+def test_the_truth_view_projected_from_the_facts_is_the_obo_view() -> None:
+    text = obo(
+        stanza(T, f"is_a: {ROOT}", "alt_id: GO:0000009"),
+        stanza(D, f"is_a: {T}", f"relationship: part_of {ROOT}"),
+        stanza(OLD, "is_obsolete: true", f"replaced_by: {D}"),
+    )
+    facts = obo_facts(text.splitlines(), 0).facts
+    assert view_sha256(projected_view(facts)) == view_sha256(end_ontology(text.splitlines()))
+
+
+def test_the_own_axis_counts_its_graph_only_gains_by_their_events(tmp_path: Path) -> None:
+    store = observation_scenario.presence_store(tmp_path / "presence")
+    ontology = observation_scenario.ontology_store(tmp_path / "ontology")
+    axis = observation_scenario.cut_axis(tmp_path / "presence", 194)
+    own, run = own_axis_reader(store, ontology)
+    found = observe(Request(store, axis, 194, ontology), run)
+    assert own.not_served == set()
+    (cause,) = found.tables["graph_only_cause_counts.parquet"]
+    assert (cause["earlier"], cause["later"], cause["cause"]) == (183, 194, "edge")
+    assert cause["graph_only_gains"] == 1
+    (gain,) = [r for r in found.tables["attribution_counts.parquet"] if r["frame"] == "own_axis"]
+    assert gain["origin"] == "graph_only" and gain["primary_class"] == "instrument:ontology"
+    assert gain["pairs"] == 1 and gain["first_rule"] == 2
+    assert found.record["own_axis_read"] is True
+    # Each release's view is served only where it is the view the store checked.
+    for ordinal, expected in own.views.expected.items():
+        assert view_sha256(projected_view(facts_at(ontology.store, ordinal))) == expected
