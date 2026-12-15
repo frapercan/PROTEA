@@ -74,6 +74,9 @@ from protea.core.operations.audit_per_protein_artifacts import (
 )
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrencePayload
 from protea.core.operations.build_method_bundle import BuildMethodBundlePayload
+from protea.core.operations.check_presence_against_window_truth import (
+    CheckPresenceAgainstWindowTruthPayload,
+)
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsPayload
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsPayload,
@@ -196,6 +199,9 @@ from protea.core.operations.load_term_codes import LoadTermCodesPayload
 from protea.core.operations.load_world_model_weights import LoadWorldModelWeightsPayload
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudePayload,
+)
+from protea.core.operations.measure_knowledge_transitions import (
+    MeasureKnowledgeTransitionsPayload,
 )
 from protea.core.operations.place_window_targets import PlaceWindowTargetsPayload
 from protea.core.operations.predict_go_terms_from_interpro import (
@@ -1012,12 +1018,32 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         {"term_codes_dir": "/srv/term-codes", "manifest_sha256": "a" * 63},
         ("manifest_sha256",),
     ),
-    # A knowledge presence store is named by its manifest's sha256, the folder's name.
+    # A knowledge presence store is named by its manifest's sha256, the folder's name;
     (
         "load_knowledge_presence",
         LoadKnowledgePresencePayload,
         {"store_dir": "/srv/knowledge-presence/211/x", "manifest_sha256": "g" * 64},
         ("manifest_sha256",),
+    ),
+    # its construction check names each fitting window once,
+    (
+        "check_presence_against_window_truth",
+        CheckPresenceAgainstWindowTruthPayload,
+        {
+            "knowledge_presence_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "evaluation_set_ids": [
+                "6bdafd2d-0000-4000-8000-000000000001",
+                "6bdafd2d-0000-4000-8000-000000000001",
+            ],
+        },
+        ("evaluation_set_ids",),
+    ),
+    # and its transitions are counted up to a cut that is a release number.
+    (
+        "measure_knowledge_transitions",
+        MeasureKnowledgeTransitionsPayload,
+        {"knowledge_presence_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf", "cut_release": 0},
+        ("cut_release",),
     ),
     # The annotation world model's weights are named by their record's lowercase sha256,
     (

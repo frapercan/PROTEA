@@ -258,6 +258,15 @@ def test_the_world_model_job_refuses_an_unknown_seed_mode_or_part(
     assert said in done.stdout
 
 
+def test_the_world_model_job_refuses_an_unknown_past(tmp_path: Path) -> None:
+    # The eleventh argument picks the past the masks are calibrated on; held_at_cut is the
+    # presence form's declared arm, and anything else is refused before a pass.
+    args = ["python", str(tmp_path)] + [str(tmp_path)] * 4 + ["rev", "0", "train", "all"]
+    done = _run("world_model.sh", *args, "intersected")
+    assert done.returncode == 2
+    assert "PAST is as_exported or held_at_cut" in done.stdout
+
+
 def test_the_build_job_refuses_a_cut_past_the_mark(tmp_path: Path) -> None:
     args = ["python", str(tmp_path), "228", "2025-11-01", "2025_03", "2025-06-18"]
     args += [str(tmp_path)] * 3 + ["rev", "url", "0" * 64, "url"]

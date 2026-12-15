@@ -68,7 +68,9 @@ _ABOUT: dict[str, str] = {
     files.DENIALS: "The NOT terms at the cut, which the denied-terms front reads.",
     files.DATED_ROWS: (
         "The direct experimental rows at the cut with their evidence code, which the "
-        "experimental-leaves front reads as a signal."
+        "experimental-leaves front reads as a signal. The image applies fits of the export's "
+        "form dates; a fit of the form presence, whose rows are direct_rows.parquet, is "
+        "applied natively."
     ),
     files.TERMS: "The cut's live terms, their aspects and parents: the ontology axis.",
     files.NEIGHBOURS: (

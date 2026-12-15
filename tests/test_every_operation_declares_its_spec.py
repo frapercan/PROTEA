@@ -128,6 +128,10 @@ TODAY: dict[str, str] = {
     # The knowledge presence store, built on the cluster and declared on protea.jobs
     # (its module docstring and CLAUDE.md's queue routing list).
     "load_knowledge_presence": queues.JOBS,
+    # Its readings before any fit, long reads of the whole store (their module docstrings and
+    # CLAUDE.md's queue routing list).
+    "check_presence_against_window_truth": queues.TRAINING,
+    "measure_knowledge_transitions": queues.TRAINING,
     "apply_supervised_head": queues.TRAINING,
     # Rung 12c's training set (its module docstring: a job on protea.training).
     "export_world_model_training_set": queues.TRAINING,
@@ -350,7 +354,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 106
+    assert len(CATALOG) == len(registry._ops) == 108
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",

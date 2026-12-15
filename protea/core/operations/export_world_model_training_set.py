@@ -46,6 +46,19 @@ the search and depth of the lists, the parity targets and the fronts' coverage. 
 to the store under ``world-model-training/<cut>/<manifest sha256>/``. Nothing is fitted, and
 the same inputs write the same bytes.
 
+**The form ``presence``** (section 9.2 of the knowledge-state data model) reads the past from
+the declared knowledge presence store (``load_knowledge_presence``) instead of from
+annotation dates (:mod:`._world_model_presence_form`): no row's date is read, the store's
+snapshot of the cut must be this photo, and the folder adds ``states_by_group.parquet``
+(every evidence group's state at the cut, every code kept), ``history.parquet`` and
+``transitions.parquet``, writes ``direct_rows.parquet`` in place of ``dated_rows.parquet``,
+and ``earlier_states.parquet`` is the members' real experimental state at the cut's farthest
+lattice snapshot, not intersected, with ``held_at_cut``. ``states.parquet`` stays the
+experimental projection of the form ``dates``, the like-for-like arm (decision 20). The
+calibration record counts the real gains by kind for the past as exported and its arm
+``held_at_cut``, the removals apart, and names the five declared differences. The form
+``dates`` writes the bytes it always wrote.
+
 Writes a cut's training set of the annotation world model (rung 12c): the declared members
 with their folds, the window's targets, their experimental states at the cut, the cut's
 terms with their information accretion, and the members' rebuilt past with its pseudo-gain
@@ -96,6 +109,15 @@ that vector.
      - The declared retrieval depth: the donors kept per query and aspect (30 on the toy).
    * - ``term_codes_weights_ids``
      - The term-codes weights rows of the cut (``load_term_codes``), one per source.
+   * - ``form``
+     - ``dates`` (the default: the past rebuilt from annotation dates) or ``presence`` (the
+       past read from a knowledge presence store); ``mask_calibration`` is the form
+       ``dates``'s alone.
+   * - ``presence``
+     - The form ``presence``'s store: ``knowledge_presence_set_id`` and
+       ``transition_panel_share`` (the share of the store's proteins whose transitions are
+       written, chosen by a salted hash of the accession; 1, the default, keeps every protein
+       at risk).
 
 .. rubric:: Result fields
 
@@ -103,21 +125,18 @@ that vector.
 ``cut_release``, ``members``, ``targets``, ``targets_without_a_sequence``, ``donors``,
 ``without_a_vector`` (per side, those left out because their sequence has no stored vector of
 the configuration), ``terms``, ``state_pairs``, ``pseudo_gains``, ``members_per_fold``,
-``neighbour_rows`` and ``parity_targets``.
+``neighbour_rows``, ``parity_targets`` and ``form``.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import tempfile
 import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-import numpy as np
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -131,9 +150,12 @@ from protea.core.file_stage import file_sha256, write_record
 from protea.core.method_write import artifact_store
 from protea.core.operations._calibration_payload import Folds
 from protea.core.operations._method_node import scratch_root
-from protea.core.operations._supervised_head_records import (
-    declared_window_targets,
-    stored_vectors,
+from protea.core.operations._supervised_head_records import declared_window_targets
+from protea.core.operations._world_model_presence_form import (
+    PresenceForm,
+    PresenceParts,
+    open_presence,
+    presence_parts,
 )
 from protea.core.operations._world_model_training_files import (
     TrainingInputs,
@@ -142,6 +164,13 @@ from protea.core.operations._world_model_training_files import (
     silent_donors,
     states_of,
     write_training_files,
+)
+from protea.core.operations._world_model_training_sides import (
+    Sources,
+    front_coverage,
+    neighbour_lists_of,
+    side_records,
+    with_vectors,
 )
 from protea.core.operations.export_head_training_set import covering_bank, full_photo
 from protea.core.operations.load_term_codes import registered_term_codes
@@ -159,14 +188,12 @@ from protea.core.world_model.earliest_dates import (
     dated_rows,
     earliest_dates,
 )
-from protea.core.world_model.neighbours import SEARCH, DonorPool, coverage, neighbour_table
 from protea.infrastructure.orm.models.annotation.cut_photo import CutPhoto, CutPhotoMember
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
 from protea.infrastructure.orm.models.annotation.information_accretion_set import (
     InformationAccretionSet,
 )
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
-from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from protea.infrastructure.orm.models.embedding.embedding_config import EmbeddingConfig
 from protea.infrastructure.orm.models.query.query_set import QuerySet, QuerySetEntry
 
@@ -207,6 +234,19 @@ class ExportWorldModelTrainingSetPayload(ProteaPayload, frozen=True):
     donor_set_id: str
     neighbour_depth: PositiveInt
     term_codes_weights_ids: list[str] = Field(min_length=1)
+    form: Literal["dates", "presence"] = files.DATES_FORM
+    presence: PresenceForm | None = None
+
+    @model_validator(mode="after")
+    def the_form_names_its_past(self) -> ExportWorldModelTrainingSetPayload:
+        if self.form == files.PRESENCE_FORM:
+            if self.presence is None:
+                raise ValueError("the form presence names its store (presence)")
+            if "mask_calibration" in self.model_fields_set:
+                raise ValueError("the form presence reads its past from the store, not dates")
+        elif self.presence is not None:
+            raise ValueError("a store (presence) is read by the form presence only")
+        return self
 
     @field_validator(
         "cut_photo_id",
@@ -229,31 +269,6 @@ class ExportWorldModelTrainingSetPayload(ProteaPayload, frozen=True):
         if len(set(ids)) != len(ids):
             raise ValueError("a term-codes row is named once")
         return ids
-
-
-@dataclass(frozen=True)
-class Sources:
-    """What one export reads, resolved and checked before a row is read."""
-
-    photo: CutPhoto
-    snapshot: OntologySnapshot
-    members_set: QuerySet
-    #: accession -> sequence md5, every member of the set.
-    members: dict[str, str]
-    window: EvaluationSet
-    targets_set: str
-    #: accession -> sequence md5, every declared target with a sequence at the cut.
-    targets: dict[str, str]
-    targets_without_a_sequence: int
-    accretion: InformationAccretionSet
-    config: EmbeddingConfig
-    bank: EmbeddingBank
-    donors_set: QuerySet
-    #: accession -> sequence md5, every donor of the set.
-    donors: dict[str, str]
-    #: The window's declared target list, every target, as ``population_of`` digests it: the
-    #: list the apply checks a window's targets against.
-    declared_targets: dict[str, Any] = field(default_factory=dict)
 
 
 def _sequences(
@@ -387,6 +402,23 @@ _ROWS = text(
     """
 )
 
+#: The same rows for the form ``presence``, whose past is the store's: no date is selected, so
+#: none can be read (invariant 3).
+_PRESENCE_ROWS = text(
+    """
+    SELECT pga.protein_accession, gt.go_id, pga.evidence_code,
+           (pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') AS denied
+    FROM protein_go_annotation pga
+    JOIN go_term gt ON gt.id = pga.go_term_id
+    WHERE pga.annotation_set_id = :set_id
+      AND pga.evidence_code = ANY(:codes)
+      AND pga.protein_accession IN (
+          SELECT accession FROM query_set_entry
+          WHERE query_set_id IN (:members, :targets, :donors)
+      )
+    """
+)
+
 #: Per row (protein, GO id, code, assigner) of the same proteins, its earliest date in one photo
 #: before the cut; ``NOT`` rows and a refresh-dated source's rows (undated at the cut) left out.
 _EARLIER_ROWS = text(
@@ -425,6 +457,13 @@ def experimental_rows(session: Session, src: Sources) -> list[tuple[str, str, st
     read."""
     bound = _bound(src, src.photo.annotation_set_id)
     return [tuple(r) for r in session.execute(_ROWS, bound)]  # type: ignore[misc]
+
+
+def presence_rows(session: Session, src: Sources) -> list[tuple[str, str, str, bool]]:
+    """(accession, GO id, code, denied) of every experimental row read, with no date: the
+    rows of the form ``presence``."""
+    bound = _bound(src, src.photo.annotation_set_id)
+    return [tuple(r) for r in session.execute(_PRESENCE_ROWS, bound)]  # type: ignore[misc]
 
 
 def earlier_photos(session: Session, photo: CutPhoto) -> list[CutPhoto]:
@@ -475,8 +514,13 @@ def training_inputs(
     assignment: FoldAssignment,
     ontology: Any,
 ) -> TrainingInputs:
-    """What the training files are written from, the rows dated by the payload's rule."""
-    rows, dating = rows_for_the_states(session, src, ontology, p.mask_calibration.rule)
+    """What the training files are written from, the rows dated by the payload's rule; in the
+    form ``presence``, whose past is the store's, no row carries a date."""
+    if p.form == files.PRESENCE_FORM:
+        read = presence_rows(session, src)
+        rows, dating = [(a, g, c, None, d) for a, g, c, d in read], {}
+    else:
+        rows, dating = rows_for_the_states(session, src, ontology, p.mask_calibration.rule)
     return TrainingInputs(
         ontology=ontology,
         accretion=information_accretion_table(src.accretion),
@@ -486,7 +530,7 @@ def training_inputs(
         cut_date=src.photo.cut_date,
         span_days=int(p.mask_calibration.span_days),
         donors=src.donors,
-        rule=p.mask_calibration.rule,
+        rule=p.mask_calibration.rule if p.form == files.DATES_FORM else files.PRESENCE_FORM,
         dating=dating,
     )
 
@@ -592,102 +636,21 @@ def term_codes_records(
     return records
 
 
-def with_vectors(
-    session: Session, src: Sources
-) -> tuple[Sources, dict[str, np.ndarray], dict[str, int]]:
-    """The sources without the members, targets and donors whose sequence has no stored vector
-    of the configuration, the vectors by md5, and how many of each side were left out."""
-    wanted = {*src.members.values(), *src.targets.values(), *src.donors.values()}
-    vectors = stored_vectors(session, src.config.id, wanted)
-
-    def kept(side: dict[str, str]) -> dict[str, str]:
-        return {a: m for a, m in side.items() if m in vectors}
-
-    sides = {"members": src.members, "targets": src.targets, "donors": src.donors}
-    without = {name: len(side) - len(kept(side)) for name, side in sides.items()}
-    narrowed = dataclasses.replace(
-        src, members=kept(src.members), targets=kept(src.targets), donors=kept(src.donors)
-    )
-    return narrowed, vectors, without
-
-
-def neighbour_lists_of(
-    src: Sources, held: dict[str, set[int]], depth: int, vectors: dict[str, np.ndarray]
-) -> tuple[Any, dict[str, Any]]:
-    """``neighbours.parquet`` of every member and target, and what the manifest records of it."""
-    queries = {**src.members, **src.targets}
-    pool = DonorPool.of(src.donors, vectors, {a: held.get(a, set()) for a in src.donors})
-    order = sorted(queries)
-    matrix = (
-        np.stack([vectors[queries[a]] for a in order])
-        if order
-        else np.zeros((0, 0), dtype=np.float32)
-    )
-    table = neighbour_table(order, [queries[a] for a in order], matrix, pool, depth)
-    record = {
-        "depth": int(depth),
-        "search": SEARCH,
-        "donors_per_aspect": {
-            code: n for code, n in zip(files.ASPECT_CODES, pool.per_aspect(), strict=True)
-        },
-        "rows": table.num_rows,
-    }
-    return table, record
-
-
-def front_coverage(
-    states: Any, held: dict[str, set[int]], neighbours: Any, accessions: list[str]
-) -> dict[str, Any]:
-    """Per front, the proteins of one side that have it: a state per aspect, denials, lists."""
-    return {
-        "proteins": len(accessions),
-        **{
-            f"with_state_{code}": sum(1 for a in accessions if i in held.get(a, set()))
-            for i, code in enumerate(files.ASPECT_CODES)
-        },
-        "with_denials": sum(1 for a in accessions if states.denials.get(a)),
-        "neighbours": coverage(neighbours, accessions),
-    }
-
-
-def side_records(
-    src: Sources, states: Any, held: dict[str, set[int]], neighbours: Any, parity: list[str]
-) -> dict[str, Any]:
-    """What the manifest records of the donors, the parity targets and the fronts' coverage."""
-    return {
-        "donors": {
-            "query_set_id": str(src.donors_set.id),
-            "content_sha256": src.donors_set.content_sha256,
-            "population": population_of(src.donors),
-        },
-        "parity_targets": {
-            "rule": files.PARITY_RULE,
-            "salt": files.PARITY_SALT,
-            "count": files.PARITY_TARGETS,
-            "accessions": parity,
-        },
-        "coverage": {
-            side: front_coverage(states, held, neighbours, sorted(found))
-            for side, found in (("members", src.members), ("targets", src.targets))
-        },
-    }
-
-
 def _written(
     store: Any,
     named: tuple[Sources, ExportWorldModelTrainingSetPayload, FoldAssignment],
-    read: tuple[TrainingInputs, Any],
+    read: tuple[TrainingInputs, Any, PresenceParts | None],
     neighbours: Any,
     extra: dict[str, Any],
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """Every file written in scratch and put in the store: the manifest's sha256, the files'
     URIs and digests, and what the training files' writer returned."""
     src, p, assignment = named
-    inputs, states = read
+    inputs, states, presence = read
     cut = int(src.photo.cut_release)
     with tempfile.TemporaryDirectory(prefix="protea-world-", dir=scratch_root()) as scratch:
         work = Path(scratch)
-        built = write_training_files(work, inputs, states)
+        built = write_training_files(work, inputs, states, presence)
         pq.write_table(neighbours, work / files.NEIGHBOURS, compression="zstd")
         built["files"][files.NEIGHBOURS] = file_sha256(work / files.NEIGHBOURS)
         write_record(work / files.MANIFEST, manifest_of(src, p, assignment, built) | extra)
@@ -697,7 +660,7 @@ def _written(
                 "uri": str(store.put(training_key_for(cut, sha, name), work / name)),
                 "sha256": file_sha256(work / name),
             }
-            for name in files.FILES
+            for name in files.files_of(p.form)
         }
     return sha, uris, built
 
@@ -728,6 +691,7 @@ class ExportWorldModelTrainingSetOperation:
     ) -> OperationResult:
         p = ExportWorldModelTrainingSetPayload.model_validate(contract_payload(payload))
         src = resolve(session, p)
+        found = open_presence(session, p.presence, src.photo) if p.presence else None
         store = artifact_store()
         assignment = instance_assignment(session, p, src.photo, store)
         if assignment.outside(src.members):
@@ -752,8 +716,16 @@ class ExportWorldModelTrainingSetOperation:
             **side_records(src, states, held, neighbours, parity),
         }
         cut = int(src.photo.cut_release)
-        written = _written(store, (src, p, assignment), (inputs, states), neighbours, extra)
-        sha, uris, built = written
+        with tempfile.TemporaryDirectory(
+            prefix="protea-presence-", dir=scratch_root()
+        ) as parts_dir:
+            parts = None
+            if found is not None:
+                sides = (sorted(src.members), sorted({*src.members, *src.targets, *src.donors}))
+                parts = presence_parts(found, ontology, sides, states, Path(parts_dir))
+                extra |= {"form": files.PRESENCE_FORM, **parts.record}
+            read = (inputs, states, parts)
+            sha, uris, built = _written(store, (src, p, assignment), read, neighbours, extra)
         result = {
             "manifest_sha256": sha,
             "prefix": f"{files.PREFIX}/{cut}/{sha}",
@@ -770,6 +742,7 @@ class ExportWorldModelTrainingSetOperation:
             "without_a_vector": without_a_vector,
             "neighbour_rows": searched["rows"],
             "parity_targets": len(parity),
+            "form": p.form,
         }
         emit("export_world_model_training_set.done", None, result, "info")
         return OperationResult(result=result)
@@ -787,6 +760,7 @@ __all__ = [
     "instance_assignment",
     "manifest_of",
     "neighbour_lists_of",
+    "presence_rows",
     "resolve",
     "rows_for_the_states",
     "side_records",

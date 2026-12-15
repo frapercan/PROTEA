@@ -72,13 +72,15 @@ class TestThePlatformDeclaresItsConcepts:
         the operation that computes their statistics declares them; so is co-annotation from
         known GO terms, proposed in #1414 (model 0.2.22), which run_co_annotation declares,
         and the stratum mixture, proposed in #1424 (model 0.2.25), which its fit and its
-        apply declare. What waits is the knowledge presence store (ADR-D74): its two tables
-        and its loader, for the two concepts the knowledge-state data model names, which
-        enter the model in the names release that follows the code; the allowance is empty
-        again once that release declares them.
+        apply declare. What waits is the knowledge presence store (ADR-D74): its two tables,
+        its loader and its two readings, for the two concepts the knowledge-state data model
+        names, which enter the model in the names release that follows the code; the
+        allowance is empty again once that release declares them.
         """
         assert dict(AWAITING_A_CONCEPT) == {
             "operation:load_knowledge_presence": "knowledge_presence_store",
+            "operation:check_presence_against_window_truth": "knowledge_presence_store",
+            "operation:measure_knowledge_transitions": "knowledge_presence_store",
             "table:knowledge_presence_set": "knowledge_presence_store",
             "table:knowledge_presence_snapshot": "knowledge_snapshot",
         }

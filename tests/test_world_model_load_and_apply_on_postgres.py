@@ -162,6 +162,7 @@ def _args(folder: Path, bank: Path, codes: Path, out: Path) -> Any:
     return argparse.Namespace(
         export_dir=folder, bank_dir=bank, term_codes_dir=codes, out=out, revision="0123456",
         seed=0, mode="train", part="all", device="cpu", time_left=None, masks=128, sample_steps=2,
+        past="as_exported",
     )  # fmt: skip
 
 

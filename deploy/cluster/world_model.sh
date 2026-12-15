@@ -26,7 +26,9 @@
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
-#   PYTHON CODE_DIR EXPORT_DIR BANK_DIR TERM_CODES_DIR OUT REVISION SEED MODE PART
+#   PYTHON CODE_DIR EXPORT_DIR BANK_DIR TERM_CODES_DIR OUT REVISION SEED MODE PART [PAST]
+# PAST is the past the masks are calibrated on: as_exported (the default) or held_at_cut, the
+# declared arm of a presence-form export (the pairs the cut's state also holds).
 #SBATCH -J world-model
 #SBATCH -c 16
 #SBATCH --mem=32G
@@ -35,7 +37,7 @@
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; EXPORT=${3:?export dir}; BANK=${4:?bank dir}
 CODES=${5:?term codes dir}; OUT=${6:?out}; REV=${7:?revision}; SEED=${8:?seed}
-MODE=${9:?mode}; PART=${10:?part}
+MODE=${9:?mode}; PART=${10:?part}; PAST=${11:-as_exported}
 export PYTHONPATH=$CODE
 # torch's deterministic algorithms on a card need cuBLAS's fixed workspace.
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
@@ -45,6 +47,10 @@ case $MODE in
   train) mode=train ;;
   SAMPLE) mode=sample ;;
   *) log "REFUSED: MODE is train or SAMPLE"; exit 2 ;;
+esac
+case $PAST in
+  as_exported|held_at_cut) ;;
+  *) log "REFUSED: PAST is as_exported or held_at_cut"; exit 2 ;;
 esac
 case $PART in
   all|outer) record=$OUT/world-model.json ;;
@@ -61,12 +67,12 @@ done
 # manifest_status EXIT MANIFEST: the outcome in one word, from the helper shipped beside the jobs.
 source "$CODE/deploy/cluster/manifest_status.sh"
 left=$(squeue -h -j "${SLURM_JOB_ID:-0}" -o %L 2>/dev/null || true)
-log "start world model, mode $MODE, part $PART, seed $SEED, code $REV on $(hostname), time left ${left:-unknown}"
+log "start world model, mode $MODE, part $PART, past $PAST, seed $SEED, code $REV on $(hostname), time left ${left:-unknown}"
 t=$(date +%s)
 set +e
 "$PY" -m protea.core.world_model.build --export-dir "$EXPORT" --bank-dir "$BANK" \
   --term-codes-dir "$CODES" --out "$OUT" --revision "$REV" --seed "$SEED" --mode "$mode" \
-  --part "$PART" --time-left "${left:-}" < /dev/null
+  --part "$PART" --past "$PAST" --time-left "${left:-}" < /dev/null
 rc=$?
 set -e
 said=failed

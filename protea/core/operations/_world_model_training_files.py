@@ -8,6 +8,10 @@ calibration record the manifest carries. The states
 are :func:`protea.core.world_model.cut_states.cut_states`; the pseudo-gains are counted on
 the graph the cluster stage reads back (:func:`protea.core.world_model.files.ontology`), so
 the record holds the numbers the cluster's calibration starts from. No database here.
+
+In the form ``presence`` the store's parts (:mod:`._world_model_presence_form`) replace the
+rebuilt past and its record, ``direct_rows.parquet`` replaces ``dated_rows.parquet`` with the
+same rows and no date, and the three files the form adds are written beside the rest.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -30,6 +35,7 @@ from protea.core._end_ontology import EndOntology
 from protea.core.evidence_codes import ECO_TO_CODE
 from protea.core.operations._evaluate_prediction_set_artifacts import download_tsv
 from protea.core.operations._method_node import scratch_root
+from protea.core.operations._world_model_presence_form import PresenceParts, presence_calibration
 from protea.core.operations.predict_go_terms._ia_feature import load_ia_map
 from protea.core.source_guards import SourceGuardError
 from protea.core.world_model import files
@@ -46,6 +52,11 @@ from protea.infrastructure.orm.models.annotation.information_accretion_set impor
 
 #: The pseudo-gain kinds in the order of the calibration's counts.
 KIND_NAMES: tuple[str, ...] = ("no_knowledge", "limited_knowledge", "partial_knowledge")
+#: The tables the counts name by a name of their own.
+_COUNTED = frozenset(
+    {files.TERMS, files.STATES, files.DONORS, files.EARLIER_STATES, files.DENIALS}
+    | {files.MEMBERS, files.TARGETS}
+)
 
 
 @dataclass(frozen=True)
@@ -206,42 +217,82 @@ def pseudo_gain_counts(terms: pa.Table, states: CutStates, members: list[str]) -
     return {name: count for name, count in zip(KIND_NAMES, gains.counts(), strict=True)}
 
 
-def write_training_files(
-    folder: Path, inputs: TrainingInputs, states: CutStates | None = None
+def _presence_tables(tables: dict[str, pa.Table], presence: PresenceParts) -> dict[str, pa.Table]:
+    """The form ``presence``'s tables: the dated rows without their date, the store's parts."""
+    dated = tables.pop(files.DATED_ROWS)
+    return {
+        **tables,
+        files.DIRECT_ROWS: dated.select(["accession", "go_id", "code"]),
+        **presence.tables,
+    }
+
+
+def _calibration(
+    inputs: TrainingInputs, states: CutStates, terms: pa.Table, presence: PresenceParts | None
 ) -> dict[str, Any]:
-    """Write every file but the neighbour lists and the manifest; returns their sha256, the
-    counts and the calibration. ``states``: :func:`states_of` of the inputs, when already made."""
-    states = states_of(inputs) if states is None else states
-    tables = _tables(inputs, states)
-    for name, table in tables.items():
-        pq.write_table(table, folder / name, compression="zstd")
     members = sorted(inputs.members)
-    calibration = {
+    if presence is not None:
+        return presence_calibration(terms, states, members, presence)
+    return {
         "rule": inputs.rule,
         "span_days": int(inputs.span_days),
         "cut_date": inputs.cut_date.isoformat(),
         "earlier_date": earlier_date(inputs.cut_date, inputs.span_days),
         "undated_rows": int(states.counts.get("undated_rows", 0)),
-        "pseudo_gains": pseudo_gain_counts(tables[files.TERMS], states, members),
+        "pseudo_gains": pseudo_gain_counts(terms, states, members),
         **({"dating": inputs.dating} if inputs.dating else {}),
     }
+
+
+def write_training_files(
+    folder: Path,
+    inputs: TrainingInputs,
+    states: CutStates | None = None,
+    presence: PresenceParts | None = None,
+) -> dict[str, Any]:
+    """Write every file but the neighbour lists and the manifest; returns their sha256, the
+    counts and the calibration. ``states``: :func:`states_of` of the inputs, when already made;
+    ``presence``: the store's parts of the form ``presence``, None for the form ``dates``."""
+    states = states_of(inputs) if states is None else states
+    tables = _tables(inputs, states)
+    if presence is not None:
+        tables = _presence_tables(tables, presence)
+    for name, table in tables.items():
+        pq.write_table(table, folder / name, compression="zstd")
+    if presence is not None:
+        for name, path in presence.written.items():
+            shutil.copyfile(path, folder / name)
+    calibration = _calibration(inputs, states, tables[files.TERMS], presence)
     (folder / files.CALIBRATION).write_text(json.dumps(calibration, indent=1, sort_keys=True))
     per_fold: dict[int, int] = defaultdict(int)
     for _, fold in inputs.members.values():
         per_fold[int(fold)] += 1
+    build = dict(sorted(states.counts.items()))
+    if presence is not None:
+        build.pop("undated_rows", None)
     counts = {
         "terms": tables[files.TERMS].num_rows,
         "state_pairs": tables[files.STATES].num_rows,
         "donors": tables[files.DONORS].num_rows,
         "earlier_state_pairs": tables[files.EARLIER_STATES].num_rows,
         "denials": tables[files.DENIALS].num_rows,
-        "dated_rows": tables[files.DATED_ROWS].num_rows,
         "members_per_fold": [per_fold.get(f, 0) for f in range(max(per_fold, default=-1) + 1)],
-        "build": dict(sorted(states.counts.items())),
+        "build": build,
+        **{
+            name.removesuffix(".parquet"): tables[name].num_rows
+            for name in (files.DATED_ROWS, *files.PRESENCE_FILES)
+            if name in tables and name not in _COUNTED
+        },
+        **(
+            {name.removesuffix(".parquet"): n for name, n in presence.counts.items()}
+            if presence is not None
+            else {}
+        ),
     }
+    written = presence.written if presence is not None else {}
     digests = {
         name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-        for name in (*tables, files.CALIBRATION)
+        for name in (*tables, *written, files.CALIBRATION)
     }
     return {"files": digests, "counts": counts, "calibration": calibration}
 
