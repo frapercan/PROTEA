@@ -157,6 +157,14 @@ class TestThePasses:
         assert manifest["status"] == "complete"
         assert facts_at(open_store(folder), 165, [P1])["proteins"][P1]["source"] == "swiss_prot"
 
+    def test_passes_of_several_folders_run_in_fresh_workers(self, tmp_path: Path) -> None:
+        list_path = write_list(tmp_path, 183, scenario(), separate_pass=(160, 172, 183))
+        assert len(missing_passes(read_list(list_path)[1])) == 3
+        assert main(["passes", "--snapshots", str(list_path), "--workers", "2"]) == 0
+        for release in ("2016_10", "2017_10", "2018_10"):
+            assert (tmp_path / "passes" / release / "protein_facts.parquet").is_file()
+        assert build(tmp_path, list_path)[1]["status"] == "complete"
+
     def test_an_archive_with_no_pass_folder_is_refused(self, tmp_path: Path) -> None:
         list_path = write_list(tmp_path, 183, scenario(), separate_pass=(160,))
         _edit_json(list_path, lambda d: d["snapshots"][0].pop("flat_file_pass"))
