@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from protea.core.knowledge_presence.spill import RowGroups, partition_bounds, partition_of
 
@@ -32,8 +33,10 @@ def test_row_groups_ignore_how_the_rows_arrive(tmp_path: Path) -> None:
     assert (tmp_path / "whole.parquet").read_bytes() == (tmp_path / "pieces.parquet").read_bytes()
 
 
-def test_row_groups_larger_than_a_data_page_ignore_how_the_rows_arrive(tmp_path: Path) -> None:
-    """A group spans several data pages; each page must end where the rows say, not the input."""
+def test_row_groups_whose_dictionary_outgrows_its_page_ignore_how_the_rows_arrive(
+    tmp_path: Path,
+) -> None:
+    """A group whose dictionary outgrows its page writes the same bytes however its rows arrive."""
     schema = pa.schema([("accession", pa.string()), ("rows", pa.uint64())])
     n = 200_000
     table = pa.table(
@@ -47,7 +50,22 @@ def test_row_groups_larger_than_a_data_page_ignore_how_the_rows_arrive(tmp_path:
     while start < n:
         pieces.append(table.slice(start, sizes[len(pieces) % len(sizes)]))
         start += pieces[-1].num_rows
-    for rows in (1_000_000, 70_000):
+    # One group flushed by close(), and several full groups flushed by write() with a rest held.
+    for rows in (1_000_000, 120_000):
+        # Control: written straight through pyarrow, these rows give bytes that follow their
+        # chunks, so the comparison below cannot pass for want of a dictionary that outgrows
+        # its page.
+        for name, source in (("direct-whole", table), ("direct-pieces", pa.concat_tables(pieces))):
+            with pq.ParquetWriter(
+                str(tmp_path / f"{name}-{rows}.parquet"),
+                schema,
+                compression="zstd",
+                write_statistics=True,
+            ) as writer:
+                writer.write_table(source, row_group_size=rows)
+        assert (tmp_path / f"direct-whole-{rows}.parquet").read_bytes() != (
+            tmp_path / f"direct-pieces-{rows}.parquet"
+        ).read_bytes()
         whole = RowGroups(tmp_path / f"whole-{rows}.parquet", schema, rows=rows)
         whole.write(table)
         whole.close()
