@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 
 from protea.core.knowledge_presence import counts, export_form, read
@@ -106,3 +108,108 @@ def test_a_burst_is_named_with_its_bits_and_direction() -> None:
     assert named[0]["bits_saved"] == max(n["bits_saved"] for n in named)
     silent = next(n for n in named if n["assigner"] == "A" and n["earlier"] == 0)
     assert silent["direction"] == "below"
+
+
+_FIELDS = ("pairs", "proteins", "gains", "keys_at_t0", "keys_gone", "at_risk")
+
+
+@pytest.mark.parametrize("processes", [2, None], ids=["fixed", "sized"])
+def test_slices_counted_in_processes_give_the_one_process_table(
+    counted, processes: int | None
+) -> None:
+    store, axis, one = counted
+    told: list[tuple[int, int, int | None]] = []
+    sized: list[counts.Sizing] = []
+    many = counts.count_steps(
+        store,
+        axis,
+        slice_size=2,
+        processes=processes,
+        report=counts.Report(on_sized=sized.append, on_slice=lambda *seen: told.append(seen)),
+    )
+    for name in _FIELDS:
+        assert getattr(many, name) == getattr(one, name), name
+    assert counts.counts_rows(many) == counts.counts_rows(one)
+    assert counts.block_rows(many) == counts.block_rows(one)
+    slices = math.ceil(len(counts.ever_at_risk(store, len(store.snapshots) - 1)) / 2)
+    assert [(done, total) for done, total, _peak in told] == [
+        (n, slices) for n in range(1, slices + 1)
+    ]
+    assert all(peak is not None and peak > 0 for *_, peak in told[: counts.PROBE_SLICES])
+    (sizing,) = sized
+    if processes is None:
+        weights = counts.slice_weights(store, counts.ever_at_risk(store, 3), 2)
+        assert len(sizing.probe_slices) == counts.PROBE_SLICES
+        assert [weights[i] for i in sizing.probe_slices] == sorted(weights, reverse=True)[:2]
+        assert sizing.probe_peak_bytes and sizing.cores and sizing.processes >= 1
+    else:
+        assert sizing == counts.Sizing(processes=2)
+
+
+def test_the_one_process_count_tells_each_slice(counted) -> None:
+    store, axis, one = counted
+    told: list[tuple[int, int, int | None]] = []
+    sized: list[counts.Sizing] = []
+    report = counts.Report(on_sized=sized.append, on_slice=lambda *seen: told.append(seen))
+    again = counts.count_steps(store, axis, slice_size=3, report=report)
+    assert again.pairs == one.pairs
+    assert told and told[-1][0] == told[-1][1] == len(told)
+    assert {peak for *_, peak in told} == {None}
+    assert sized == [counts.Sizing(processes=1)]
+
+
+def test_the_slice_weights_are_the_keys_each_slice_reads(counted) -> None:
+    store, _axis, _one = counted
+    candidates = counts.ever_at_risk(store, len(store.snapshots) - 1)
+    keys = pq.read_table(store.folder / "keys.parquet", columns=["accession"])
+    per_accession = Counter(keys.column("accession").to_pylist())
+    for size in (1, 2, 3, len(candidates)):
+        expected = [
+            sum(per_accession[a] for a in candidates[s : s + size])
+            for s in range(0, len(candidates), size)
+        ]
+        assert counts.slice_weights(store, candidates, size) == expected
+
+
+def test_a_process_that_cannot_read_the_store_raises_its_cause_with_each_slice(
+    counted, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, axis, _one = counted
+    gone = replace(store, folder=tmp_path / "missing")
+    monkeypatch.setattr(counts, "_PROCESS", {})
+    counts._start_process(gone, axis, 3, 1)
+    with pytest.raises(FileNotFoundError, match="members.parquet"):
+        counts._process_slice(["P11111"])
+
+
+def test_a_process_count_below_one_is_refused(counted) -> None:
+    store, axis, _one = counted
+    with pytest.raises(ValueError, match="processes=0"):
+        counts.count_steps(store, axis, processes=0)
+
+
+def test_adding_a_tally_adds_every_count() -> None:
+    left, right = counts.Tally(), counts.Tally()
+    left.pairs[("at_risk", "a")] = 2
+    right.pairs[("at_risk", "a")] = 3
+    right.at_risk[(160, 172)] = 4
+    left.add_tally(right)
+    assert left.pairs == Counter({("at_risk", "a"): 5})
+    assert left.at_risk == Counter({(160, 172): 4})
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("", None), ("  ", None), ("3", 3)])
+def test_the_environment_fixes_the_processes_or_leaves_them_sized(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: int | None
+) -> None:
+    monkeypatch.setenv(counts.PROCESSES_ENV, raw)
+    assert counts.processes_from_env() == expected
+
+
+@pytest.mark.parametrize("raw", ["0", "-2", "two", "1.5"])
+def test_a_process_count_that_is_not_a_positive_number_is_refused(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    monkeypatch.setenv(counts.PROCESSES_ENV, raw)
+    with pytest.raises(ValueError, match=counts.PROCESSES_ENV):
+        counts.processes_from_env()
