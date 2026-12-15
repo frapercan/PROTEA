@@ -13,13 +13,16 @@ The rows are not filtered by evidence code: the code is a signal, never a filter
 the databases decide what is a fact (in GOA these entries are written on electronic rows).
 A member none of whose rows names one has no fact at that snapshot: it is masked, and the
 store counts the masked members of every snapshot, the mask rate being a parity covariate
-(invariant 24).
+(invariant 24). The entries of those rows that name no fact are counted per database
+(:func:`facts_of_rows` with ``unread``), so a database the list lacks shows by name and
+the mask rate does not move with the vocabulary unseen.
 
 ``pyarrow`` and the standard library.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,8 +66,24 @@ def _empty() -> pa.Table:
     return RELEASE_FACTS_SCHEMA.empty_table()
 
 
-def facts_of_rows(rows: pa.Table, outside: pa.Array) -> pa.Table:
-    """The distinct ``(accession, family, value)`` the rows of the members ``outside`` name."""
+def _count_unread(entries: pa.Array, unread: Counter[str]) -> None:
+    """Add the with/from entries that name no fact to ``unread``, by their database."""
+    entries = entries.filter(pc.not_equal(entries, ""))
+    if len(entries) == 0:
+        return
+    databases = pc.list_element(pc.split_pattern(entries, ":", max_splits=1), 0)
+    for item in pc.value_counts(databases).to_pylist():
+        unread[str(item["values"])] += int(item["counts"])
+
+
+def facts_of_rows(
+    rows: pa.Table, outside: pa.Array, unread: Counter[str] | None = None
+) -> pa.Table:
+    """The distinct ``(accession, family, value)`` the rows of the members ``outside`` name.
+
+    With ``unread``, every with/from entry of those rows that names no fact is counted
+    there under its database (the text before its first ``:``), an empty entry left out.
+    """
     rows = rows.filter(pc.is_in(rows.column("accession"), value_set=outside))
     rows = rows.filter(pc.fill_null(pc.not_equal(rows.column("with_from"), ""), False))
     if rows.num_rows == 0:
@@ -78,12 +97,11 @@ def facts_of_rows(rows: pa.Table, outside: pa.Array) -> pa.Table:
     named = [with_from_fact(entry) for entry in encoded.dictionary.to_pylist()]
     families = pa.array([fact[0] if fact else 0 for fact in named], pa.uint8())
     values = pa.array([fact[1] if fact else "" for fact in named], pa.string())
+    family = pc.take(families, encoded.indices)
+    if unread is not None:
+        _count_unread(flat.filter(pc.equal(family, 0)), unread)
     table = pa.table(
-        {
-            "accession": accession,
-            "family": pc.take(families, encoded.indices),
-            "value": pc.take(values, encoded.indices),
-        }
+        {"accession": accession, "family": family, "value": pc.take(values, encoded.indices)}
     )
     table = table.filter(pc.not_equal(table.column("family"), 0))
     return table.group_by(["accession", "family", "value"]).aggregate([]).cast(RELEASE_FACTS_SCHEMA)
@@ -104,10 +122,13 @@ def candidate_rows(rows_path: Path, outside: pa.Array) -> Iterator[pa.Table]:
             yield kept
 
 
-def iter_seen_facts(rows_path: Path, outside: pa.Array) -> Iterator[pa.Table]:
+def iter_seen_facts(
+    rows_path: Path, outside: pa.Array, unread: Counter[str] | None = None
+) -> Iterator[pa.Table]:
     """The facts the photo's rows name for the members ``outside`` Swiss-Prot, batch by batch.
 
     A fact named in two batches is given twice; the store counts each once per snapshot.
+    With ``unread``, the entries that name no fact are counted there (:func:`facts_of_rows`).
     """
     if len(outside) == 0:
         return
@@ -115,7 +136,7 @@ def iter_seen_facts(rows_path: Path, outside: pa.Array) -> Iterator[pa.Table]:
     for batch in parquet.iter_batches(
         batch_size=ROWS_PER_BATCH, columns=["accession", "with_from"]
     ):
-        found = facts_of_rows(pa.Table.from_batches([batch]), outside)
+        found = facts_of_rows(pa.Table.from_batches([batch]), outside, unread)
         if found.num_rows:
             yield found
 

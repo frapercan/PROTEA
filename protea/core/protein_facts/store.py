@@ -113,12 +113,17 @@ class Tally:
 
 @dataclass(frozen=True)
 class MemberCounts:
-    """A snapshot's members, in and outside Swiss-Prot, and the Swiss-Prot ones without facts."""
+    """A snapshot's members, in and outside Swiss-Prot, and the Swiss-Prot ones without facts.
+
+    ``with_from_unread`` holds, per database, the with/from entries of the rows of the
+    members outside Swiss-Prot that name no fact.
+    """
 
     members: int
     swiss_prot: int
     outside: int
     swiss_prot_without_facts: int
+    with_from_unread: tuple[tuple[str, int], ...] = ()
 
 
 def _batches(path: Path, columns: list[str]) -> Iterable[pa.Table]:
@@ -133,26 +138,30 @@ def _counted(table: pa.Table) -> pa.Table:
     )
 
 
+def _summed(running: pa.Table, tables: Iterable[pa.Table]) -> pa.Table:
+    """The running rows per accession with the rows of ``tables`` added."""
+    parts = [running, *(_counted(table) for table in tables)]
+    summed = pa.concat_tables(parts).group_by("accession").aggregate([("rows", "sum")])
+    return pa.table({"accession": summed.column("accession"), "rows": summed.column("rows_sum")})
+
+
 def weights(request: BuildRequest) -> pa.Table:
     """Rows per accession over every release's facts and every snapshot's candidate rows.
 
     The partitions are cut from both sides: the Swiss-Prot facts, and the photo rows of the
     members outside Swiss-Prot, whose accessions (TrEMBL's ``A0A...`` among them) would
-    otherwise crowd into the few ranges the Swiss-Prot accessions leave them.
+    otherwise crowd into the few ranges the Swiss-Prot accessions leave them. The counts
+    are summed after each release and each snapshot, so what is held is bounded by the
+    distinct accessions, not by the releases times the snapshots.
     """
-    parts = []
+    running = pa.table({"accession": pa.array([], pa.string()), "rows": pa.array([], pa.int64())})
     for release in request.releases:
         if release.facts is not None:
-            parts += [_counted(table) for table in _batches(release.facts, ["accession"])]
+            running = _summed(running, _batches(release.facts, ["accession"]))
     for snapshot in request.snapshots:
         outside = membership(snapshot.photo / "members.parquet").outside
-        parts += [
-            _counted(table) for table in candidate_rows(snapshot.photo / "rows.parquet", outside)
-        ]
-    if not parts:
-        return pa.table({"accession": pa.array([], pa.string()), "rows": pa.array([], pa.int64())})
-    summed = pa.concat_tables(parts).group_by("accession").aggregate([("rows", "sum")])
-    return pa.table({"accession": summed.column("accession"), "rows": summed.column("rows_sum")})
+        running = _summed(running, candidate_rows(snapshot.photo / "rows.parquet", outside))
+    return running
 
 
 def _with_ordinal(table: pa.Table, ordinal: int) -> pa.Table:
@@ -195,14 +204,16 @@ def spill_seen_facts(
         if release.flat_file_read:
             listed = pc.is_in(members.swiss_prot, value_set=entries[release.ordinal])
             missing = len(members.swiss_prot) - pc.sum(listed).as_py() if len(listed) else 0
+        unread: Counter[str] = Counter()
+        for table in iter_seen_facts(snapshot.photo / "rows.parquet", members.outside, unread):
+            _spill(target, table, snapshot.ordinal, bounds)
         counts[snapshot.ordinal] = MemberCounts(
             members=members.members,
             swiss_prot=len(members.swiss_prot),
             outside=len(members.outside),
             swiss_prot_without_facts=int(missing or 0),
+            with_from_unread=tuple(sorted(unread.items())),
         )
-        for table in iter_seen_facts(snapshot.photo / "rows.parquet", members.outside):
-            _spill(target, table, snapshot.ordinal, bounds)
     return counts
 
 
@@ -320,6 +331,7 @@ def snapshot_records(
                 "masked": masked,
                 "mask_rate": round(masked / counts.members, 6) if counts.members else 0.0,
                 "seen_facts_by_family": _by_family(tally.seen, snapshot.ordinal),
+                "with_from_unread": dict(counts.with_from_unread),
             }
         )
     return records

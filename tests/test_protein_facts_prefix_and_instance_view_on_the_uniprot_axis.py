@@ -5,7 +5,9 @@ of a later paired release (the Swiss-Prot facts) and of every bit of a later sna
 facts seen through a GAF). Instance view: the store's view at a snapshot t equals, file by
 file and byte for byte, the store built with mark t from the same list, with the same
 records and the same readings, at every t, including a snapshot that shares its paired
-release with a later one.
+release with a later one. A store whose facts outgrow a dictionary page (the Parquet
+writer then lays its pages out by how its input is chunked) is the same bytes however its
+build is cut, and its view equals the build at an earlier mark.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from protea.core.knowledge_presence import spill
 from protea.core.protein_facts.build import main
 from protea.core.protein_facts.files import FACTS, SEEN
 from protea.core.protein_facts.read import ProteinFactsStore, dumps, facts_at, open_store
@@ -30,6 +33,7 @@ from tests.helpers.protein_facts_photos import (
     P1,
     Q2,
     R6,
+    ReleaseSpec,
     build,
     scenario,
     write_list,
@@ -106,6 +110,55 @@ def test_a_store_is_the_same_bytes_however_its_build_is_cut(
     assert whole.name == cut.name
     for name in (FACTS, SEEN):
         assert (whole / name).read_bytes() == (cut / name).read_bytes()
+
+
+def _dense(shift: int, entries: int = 4_000, per_entry: int = 50) -> str:
+    """Entries with many distinct PubMed ids; every odd entry's ids move by ``shift`` halves."""
+    lines = []
+    for k in range(entries):
+        lines += [f"ID   D{k:05d}_TEST   Reviewed;   10 AA.", f"AC   D{k:05d};"]
+        first = 10_000_000 + k * per_entry + (shift * per_entry // 2 if k % 2 else 0)
+        lines += [f"RX   PubMed={first + i};" for i in range(per_entry)]
+        lines.append("//")
+    return "\n".join(lines) + "\n"
+
+
+def _bytes_follow_chunks(table: pa.Table, folder: Path) -> bool:
+    """Whether these rows, written straight through pyarrow, give bytes that follow chunks."""
+    pieces = [table.slice(start, 7_001) for start in range(0, table.num_rows, 7_001)]
+    written = []
+    for name, source in (("one", table.combine_chunks()), ("many", pa.concat_tables(pieces))):
+        path = folder / f"control-{name}.parquet"
+        with pq.ParquetWriter(
+            str(path), table.schema, compression="zstd", write_statistics=True
+        ) as writer:
+            writer.write_table(source, row_group_size=spill.ROW_GROUP_ROWS)
+        written.append(path.read_bytes())
+    return written[0] != written[1]
+
+
+def test_a_store_that_outgrows_a_dictionary_page_is_the_same_bytes_cut_or_viewed(
+    tmp_path: Path,
+) -> None:
+    shift = {"2016_10": 0, "2017_10": 1, "2018_10": 2}
+    specs = []
+    for spec in scenario():
+        flat_file = (spec.uniprot.flat_file or "") + _dense(shift[spec.uniprot.release])
+        paired = ReleaseSpec(spec.uniprot.release, spec.uniprot.published, flat_file)
+        specs.append(replace(spec, uniprot=paired))
+    list_path = write_list(tmp_path, 183, specs)
+    whole, _ = build(tmp_path, list_path, out=tmp_path / "whole", rows_per_partition=10**8)
+    cut, _ = build(tmp_path, list_path, out=tmp_path / "cut", rows_per_partition=7_001)
+    facts = pq.read_table(whole / FACTS)
+    # Control: the comparisons below could not fail if these rows' bytes did not follow
+    # their chunks; they do, as the value column's dictionary outgrows its page.
+    assert facts.num_rows > 200_000 and _bytes_follow_chunks(facts, tmp_path)
+    assert whole.name == cut.name
+    for name in (FACTS, SEEN):
+        assert (whole / name).read_bytes() == (cut / name).read_bytes()
+    built, _ = build(tmp_path, list_path, 172, out=tmp_path / "views", rows_per_partition=7_001)
+    record = compare_view(open_store(whole), open_store(built), tmp_path / "view-work", 50)
+    assert record["status"] == "equal", record
 
 
 def test_the_command_compares_every_view_it_is_asked_for(tmp_path: Path) -> None:

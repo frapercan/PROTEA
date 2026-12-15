@@ -105,6 +105,10 @@ def test_facts_seen_through_a_gaf_come_only_from_member_rows_at_their_snapshot(
     record = {s["release"]: s for s in store.manifest["snapshots"]}[165]
     assert (record["members"], record["seen_through_gaf"], record["masked"]) == (5, 1, 1)
     assert record["mask_rate"] == 0.2
+    # The entries no family reads are counted by database, outside members' rows only.
+    assert record["with_from_unread"] == {"Ensembl": 1, "UniProtKB": 1}
+    last = {s["release"]: s for s in store.manifest["snapshots"]}[183]
+    assert last["with_from_unread"] == {"UniProtKB": 1}
 
 
 def test_a_release_whose_pass_counted_other_facts_refuses_the_store(tmp_path: Path) -> None:

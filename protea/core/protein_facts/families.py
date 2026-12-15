@@ -14,11 +14,14 @@ renumbers an old one.
 - ``keyword`` (``KW``): the keyword as written;
 - ``ec_number`` (``DE`` ``EC=``): the EC number as written;
 - ``subcellular_location`` (``CC SUBCELLULAR LOCATION``): each location as written,
-  its evidence and its note left out;
+  its evidence, its note and an old layout's qualifier (``(By similarity)``,
+  ``(Probable)``, ``(Potential)``) left out;
 - ``interpro`` and ``pfam`` (``DR``): the InterPro id; the Pfam id with its hit count,
   as ``PF00069;1``;
 - ``signature`` (``DR``): ``<database>:<id>`` of the other signature databases,
-  :data:`SIGNATURE_DATABASES`;
+  :data:`SIGNATURE_DATABASES`, a renamed database under its successor's name
+  (:data:`SIGNATURE_DATABASE_SUCCESSORS`: a TIGRFAMs id is written ``NCBIfam:TIGR00001``
+  before the rename as after it);
 - ``pathway`` (``DR Reactome``, ``DR UniPathway``) and ``reaction`` (the Rhea ids of
   ``CC CATALYTIC ACTIVITY``, as ``RHEA:<n>``);
 - ``organism``, ``taxon`` and ``lineage`` (``OS``, ``OX``, ``OC``): the organism as
@@ -31,7 +34,8 @@ renumbers an old one.
 - ``secondary_structure_key`` (``FT HELIX``, ``STRAND``, ``TURN``) and
   ``structure_classification`` (``DR Gene3D``, ``DR SUPFAM``): the facts the flat file
   derives from solved structures, included as their own families by the author's
-  decision B14 (b) so a reader can leave them out. No PDB file is read, and the ``DR``
+  decision B14 (b) so a reader can leave them out. A Gene3D id is written without the
+  ``G3DSA:`` prefix the old layouts gave it (``Gene3D:1.10.510.10``). No PDB file is read, and the ``DR``
   lines that name structures (PDB, PDBsum and the like) are not read either.
 
 Not read: every other ``DR`` database (``DR GO`` among them: GOA holds those
@@ -44,7 +48,13 @@ column of its own rows at the snapshot, under decision B6 (a). Each with/from en
 database :data:`WITH_FROM_FAMILIES` lists is a fact of that family, flagged as seen
 through the GAF by the table it is stored in; ``annotation_rule`` (UniRule and ARBA) has
 no flat-file counterpart. A keyword and a location are written there by their ids
-(``KW-0067``, ``SL-0039``), not by their names as the flat file writes them.
+(``KW-0067``, ``SL-0039``), not by their names as the flat file writes them, and a Pfam id
+without the hit count the flat file gives it. An entry of another database is not read,
+but it is counted: each snapshot records its unread entries per database
+(``with_from_unread``), so a database missing from :data:`WITH_FROM_FAMILIES` shows there
+rather than only as a higher mask rate. ``PANTHER`` entries (the tree nodes ``PTN...`` of
+phylogenetic inference rows) are among those counted, not read: they name the node an
+annotation was inferred from, not the family signatures (``PTHR...``) the flat file writes.
 
 Standard library only.
 """
@@ -124,6 +134,12 @@ SIGNATURE_DATABASES: Final[frozenset[str]] = frozenset(
         "TIGRFAMs",
     }
 )
+#: A signature database renamed or absorbed, by its successor: its ids are written under
+#: the successor's name, so the rename is no transition. NCBIfam took the TIGRFAMs models
+#: in with their ids (``TIGR00001``).
+SIGNATURE_DATABASE_SUCCESSORS: Final[MappingProxyType[str, str]] = MappingProxyType(
+    {"TIGRFAMs": "NCBIfam"}
+)
 #: The ``DR`` databases read as ``pathway`` facts.
 PATHWAY_DATABASES: Final[frozenset[str]] = frozenset({"Reactome", "UniPathway"})
 #: The ``DR`` databases read as ``structure_classification`` facts (decision B14 (b)).
@@ -138,6 +154,7 @@ SECONDARY_STRUCTURE_KEYS: Final[frozenset[str]] = frozenset({"HELIX", "STRAND", 
 WITH_FROM_FAMILIES: Final[MappingProxyType[str, tuple[int, bool]]] = MappingProxyType(
     {
         "InterPro": (INTERPRO, False),
+        "Pfam": (PFAM, False),
         "HAMAP": (SIGNATURE, True),
         "UniRule": (ANNOTATION_RULE, True),
         "ARBA": (ANNOTATION_RULE, True),
@@ -200,6 +217,7 @@ __all__ = [
     "SEQUENCE_VERSION",
     "SIGNATURE",
     "SIGNATURE_DATABASES",
+    "SIGNATURE_DATABASE_SUCCESSORS",
     "STRUCTURE_CLASSIFICATION",
     "STRUCTURE_CLASSIFICATION_DATABASES",
     "SUBCELLULAR_LOCATION",

@@ -79,12 +79,28 @@ def present(low: int, high: int, ordinal: int) -> bool:
     return bool(((high << 64) | low) >> ordinal & 1)
 
 
-def _facts(path: Path, accessions: list[str], ordinal: int) -> dict[str, list[list[str]]]:
-    found: dict[str, list[list[str]]] = {}
+#: The rows of some accessions in the two facts files: the Swiss-Prot ones, then the seen.
+FactRows = tuple[list[dict[str, Any]], list[dict[str, Any]]]
+
+
+def _rows(path: Path, accessions: list[str]) -> list[dict[str, Any]]:
     if not accessions:
-        return found
-    table = pq.read_table(path, filters=[("accession", "in", accessions)])
-    for row in table.to_pylist():
+        return []
+    return pq.read_table(path, filters=[("accession", "in", accessions)]).to_pylist()
+
+
+def rows_of(store: ProteinFactsStore, accessions: Iterable[str]) -> FactRows:
+    """The rows of ``accessions`` in both facts files, every presence bit with them.
+
+    Read once, they give the reading at any snapshot (:func:`reading_at`).
+    """
+    asked = sorted(set(accessions))
+    return _rows(store.folder / FACTS, asked), _rows(store.folder / SEEN, asked)
+
+
+def _facts(rows: list[dict[str, Any]], ordinal: int) -> dict[str, list[list[str]]]:
+    found: dict[str, list[list[str]]] = {}
+    for row in rows:
         if present(int(row["presence_low"]), int(row["presence_high"]), ordinal):
             found.setdefault(row["accession"], []).append(
                 [family_name(int(row["family"])), row["value"]]
@@ -102,12 +118,17 @@ def pairing(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def facts_at(store: ProteinFactsStore, release: int, accessions: Iterable[str]) -> dict[str, Any]:
-    """Each accession's facts at a snapshot, where they come from, and the pairing."""
+def reading_at(
+    store: ProteinFactsStore, release: int, accessions: Iterable[str], rows: FactRows
+) -> dict[str, Any]:
+    """Each accession's facts at a snapshot from rows :func:`rows_of` read, and the pairing.
+
+    Only the snapshot's paired release's bit and the snapshot's own bit are asked.
+    """
     row = store.snapshot(release)
     asked = sorted(set(accessions))
-    swiss_prot = _facts(store.folder / FACTS, asked, int(row["uniprot_ordinal"]))
-    seen = _facts(store.folder / SEEN, asked, int(row["ordinal"]))
+    swiss_prot = _facts(rows[0], int(row["uniprot_ordinal"]))
+    seen = _facts(rows[1], int(row["ordinal"]))
     proteins: dict[str, Any] = {}
     for accession in asked:
         if accession in swiss_prot:
@@ -119,6 +140,13 @@ def facts_at(store: ProteinFactsStore, release: int, accessions: Iterable[str]) 
     return {"release": release, "pairing": pairing(row), "proteins": proteins}
 
 
+def facts_at(store: ProteinFactsStore, release: int, accessions: Iterable[str]) -> dict[str, Any]:
+    """Each accession's facts at a snapshot, where they come from, and the pairing."""
+    store.snapshot(release)
+    asked = sorted(set(accessions))
+    return reading_at(store, release, asked, rows_of(store, asked))
+
+
 def dumps(value: Any) -> str:
     """A reading as compared byte for byte: sorted keys, no spaces left to chance."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
@@ -126,6 +154,7 @@ def dumps(value: Any) -> str:
 
 __all__ = [
     "MASKED",
+    "FactRows",
     "SEEN_THROUGH_GAF",
     "SWISS_PROT",
     "ProteinFactsStore",
@@ -134,4 +163,6 @@ __all__ = [
     "open_store",
     "pairing",
     "present",
+    "reading_at",
+    "rows_of",
 ]

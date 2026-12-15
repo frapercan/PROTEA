@@ -79,3 +79,15 @@ def test_a_list_the_passes_refuse_stops_before_the_store(tmp_path: Path) -> None
     assert done.returncode == 2, done.stdout + done.stderr
     assert "refused before the store" in done.stdout
     assert not (tmp_path / "out" / "183").exists()
+
+
+def test_a_view_mark_that_is_no_snapshot_of_the_list_is_refused_before_any_build(
+    tmp_path: Path,
+) -> None:
+    list_path = write_list(tmp_path, 183, scenario())
+    done = _run(
+        sys.executable, str(ROOT), str(list_path), str(tmp_path / "out"), "0", "160,166", "1"
+    )
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "view marks [166] are not snapshots of the list" in done.stdout
+    assert not (tmp_path / "out" / "183").exists()

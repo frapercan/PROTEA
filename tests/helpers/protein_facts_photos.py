@@ -38,7 +38,8 @@ ROOT = Path(__file__).resolve().parents[2]
 P1, Q2, O3, A0, N7, R6 = "P11111", "Q22222", "O33333", "A0A000A0A0", "N77777", "R66666"
 
 #: P11111 in the old layouts: every family the flat file gives, and lines no family reads
-#: (DR PDB, DR GO, DR EMBL, a free-text comment).
+#: (DR PDB, DR GO, DR EMBL, a free-text comment); an old location qualifier, a cross-species
+#: partner as the old layout wrote it, a Gene3D id with its old prefix and a TIGRFAMs id.
 P1_OLD = """ID   ONE_HUMAN               Reviewed;         120 AA.
 AC   P11111; Q99999;
 DT   01-JAN-1990, integrated into UniProtKB/Swiss-Prot.
@@ -54,11 +55,13 @@ RN   [1]
 RX   PubMed=1000001; DOI=10.1000/one;
 RX   MEDLINE=99999; PubMed=1000002;
 CC   -!- FUNCTION: Phosphorylates things. Cytoplasm. Nucleus.
-CC   -!- SUBCELLULAR LOCATION: Cytoplasm. Nucleus {ECO:0000269|PubMed:1000001}.
+CC   -!- SUBCELLULAR LOCATION: Cytoplasm (By similarity). Nucleus
+CC       {ECO:0000269|PubMed:1000001}.
 CC       Note=Moves to the nucleus on stress.
 CC   -!- INTERACTION:
 CC       Self; NbExp=2; IntAct=EBI-1, EBI-1;
 CC       Q22222:TWO; NbExp=3; IntAct=EBI-1, EBI-2;
+CC       P0C6X7:rep (xeno); NbExp=1; IntAct=EBI-1, EBI-9;
 CC   -!- CATALYTIC ACTIVITY: ATP + a protein = ADP + a phosphoprotein.
 CC   -----------------------------------------------------------------------
 CC   Copyrighted by the UniProt Consortium, see https://www.uniprot.org/terms
@@ -70,6 +73,7 @@ DR   InterPro; IPR011009; Kinase-like_dom_sf.
 DR   Pfam; PF00069; Pkinase; 1.
 DR   PROSITE; PS50011; PROTEIN_KINASE_DOM; 1.
 DR   SMART; SM00220; S_TKc; 1.
+DR   TIGRFAMs; TIGR00001; TIGR00001; 1.
 DR   Gene3D; G3DSA:1.10.510.10; -; 1.
 DR   SUPFAM; SSF56112; SSF56112; 1.
 DR   Reactome; R-HSA-0000001; A pathway.
@@ -90,7 +94,8 @@ SQ   SEQUENCE   120 AA;  13000 MW;  0123456789ABCDEF CRC64;
 """
 
 #: P11111 in the current layouts, a release later: a new entry version, a keyword fewer,
-#: an evidence tag on a keyword, interaction lines with both accessions, Rhea ids.
+#: an evidence tag on a keyword, interaction lines with both accessions (a cross-species
+#: partner and a chain among them), Rhea ids, the TIGRFAMs id under NCBIfam.
 P1_NEW = """ID   ONE_HUMAN               Reviewed;         120 AA.
 AC   P11111; Q99999;
 DT   01-JAN-1990, integrated into UniProtKB/Swiss-Prot.
@@ -109,6 +114,9 @@ CC       protein {ECO:0000255}. Cytoplasm.
 CC   -!- INTERACTION:
 CC       P11111; P11111: ONE; NbExp=2; IntAct=EBI-1, EBI-1;
 CC       P11111-2; O33333-1: THREE; NbExp=1; IntAct=EBI-3, EBI-4;
+CC       P11111; Q9BYF1: ACE2; Xeno; NbExp=6; IntAct=EBI-1, EBI-5;
+CC       P11111; PRO_0000449623 [P0DTD1]: rep; Xeno; NbExp=3; IntAct=EBI-1,
+CC       EBI-6;
 CC   -!- CATALYTIC ACTIVITY:
 CC       Reaction=ATP + L-seryl-[protein] = ADP + H(+) + O-phospho-L-seryl-
 CC         [protein]; Xref=Rhea:RHEA:17989, Rhea:RHEA-COMP:9863,
@@ -116,6 +124,7 @@ CC         ChEBI:CHEBI:15378; EC=2.7.11.1;
 DR   InterPro; IPR000719; Prot_kinase_dom.
 DR   Pfam; PF00069; Pkinase; 2.
 DR   PANTHER; PTHR24345; PTHR24345; 1.
+DR   NCBIfam; TIGR00001; TIGR00001; 1.
 DR   Gene3D; 1.10.510.10; -; 1.
 DR   PDB; 1ABC; X-ray; 2.00 A; A=1-120.
 PE   1: Evidence at protein level;
@@ -142,12 +151,12 @@ P1_OLD_FAMILIES = {
     "subcellular_location": 2,
     "interpro": 2,
     "pfam": 1,
-    "signature": 2,
+    "signature": 3,
     "pathway": 2,
     "organism": 1,
     "taxon": 1,
     "lineage": 1,
-    "interaction_partner": 2,
+    "interaction_partner": 3,
     "literature": 2,
     "feature_key": 3,
     "secondary_structure_key": 2,
@@ -162,12 +171,12 @@ P1_NEW_FAMILIES = {
     "subcellular_location": 2,
     "interpro": 1,
     "pfam": 1,
-    "signature": 1,
+    "signature": 2,
     "reaction": 1,
     "organism": 1,
     "taxon": 1,
     "lineage": 1,
-    "interaction_partner": 2,
+    "interaction_partner": 4,
     "literature": 1,
     "feature_key": 2,
     "secondary_structure_key": 1,

@@ -2,8 +2,8 @@
 
 A fixture flat file in an archive shaped as UniProt's ``uniprot_sprot-only``: the pass
 writes the (secondary, primary) pairs, each entry's protein existence level and its protein
-facts, and the photo's manifest carries the three tables' sha256. An archive without the flat file declares the
-fallback, accession chains only, instead of refusing the photo.
+facts, and the photo's manifest carries the three tables' sha256. An archive without the
+flat file declares the fallback, accession chains only, instead of refusing the photo.
 """
 
 from __future__ import annotations

@@ -27,7 +27,13 @@ import pyarrow.parquet as pq
 from protea.core.knowledge_presence import spill
 from protea.core.knowledge_presence.manifest import canonical_json, file_sha256
 from protea.core.protein_facts.files import CONTENT_FILES, FACTS, RELEASES, SEEN, SNAPSHOTS
-from protea.core.protein_facts.read import ProteinFactsStore, dumps, facts_at, open_store
+from protea.core.protein_facts.read import (
+    ProteinFactsStore,
+    dumps,
+    open_store,
+    reading_at,
+    rows_of,
+)
 
 #: Accessions whose readings are compared by default.
 SAMPLE: Final[int] = 2_000
@@ -85,11 +91,16 @@ def comparable_records(manifest: dict[str, Any], snapshot: int, uniprot: int) ->
 
 
 def sample_accessions(store: ProteinFactsStore, size: int = SAMPLE) -> list[str]:
-    """Up to ``size`` accessions spread evenly over both facts files, sorted."""
+    """Up to ``size`` accessions spread evenly over both facts files, sorted.
+
+    The accessions are read one row group at a time, each group's distinct ones kept.
+    """
     found: set[str] = set()
     for name in (FACTS, SEEN):
-        column = pq.read_table(store.folder / name, columns=["accession"]).column("accession")
-        found.update(pc.unique(column).to_pylist())
+        parquet = pq.ParquetFile(store.folder / name)
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=["accession"]).column("accession")
+            found.update(pc.unique(column).to_pylist())
     ordered = sorted(found)
     step = max(1, len(ordered) // max(1, size))
     return ordered[::step][:size]
@@ -108,11 +119,13 @@ def compare_view(
         comparable_records(store.manifest, snapshot, uniprot)
     ) == canonical_json(comparable_records(build.manifest, snapshot, uniprot))
     accessions = sample_accessions(build, sample)
+    # The sample's rows are read once from each store; each snapshot asks them its own bits.
+    store_rows, build_rows = rows_of(store, accessions), rows_of(build, accessions)
     readings_differ = [
         int(r["release"])
         for r in build.snapshots
-        if dumps(facts_at(store, int(r["release"]), accessions))
-        != dumps(facts_at(build, int(r["release"]), accessions))
+        if dumps(reading_at(store, int(r["release"]), accessions, store_rows))
+        != dumps(reading_at(build, int(r["release"]), accessions, build_rows))
     ]
     equal = not files_differ and records_equal and not readings_differ
     return {

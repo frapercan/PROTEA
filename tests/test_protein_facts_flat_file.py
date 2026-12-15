@@ -11,16 +11,21 @@ from __future__ import annotations
 import io
 from collections import Counter
 
+import pyarrow as pa
 import pytest
 
 from protea.core.protein_facts import families as fam
 from protea.core.protein_facts.families import family_name, with_from_fact
 from protea.core.protein_facts.flat_file import iter_flat_file_entries
+from protea.core.protein_facts.seen_through_gaf import facts_of_rows
 from tests.helpers.protein_facts_photos import (
+    A0,
+    P1,
     P1_NEW,
     P1_NEW_FAMILIES,
     P1_OLD,
     P1_OLD_FAMILIES,
+    R6,
     small_entry,
 )
 
@@ -47,22 +52,25 @@ class TestTheOldLayout:
         assert found["keyword"] == ["3D-structure", "ATP-binding", "Kinase", "Transferase"]
         assert found["subcellular_location"] == ["Cytoplasm", "Nucleus"]
         assert found["pfam"] == ["PF00069;1"]
-        assert found["signature"] == ["PROSITE:PS50011", "SMART:SM00220"]
+        # A TIGRFAMs id is written under NCBIfam, its successor.
+        assert found["signature"] == ["NCBIfam:TIGR00001", "PROSITE:PS50011", "SMART:SM00220"]
         assert found["pathway"] == ["Reactome:R-HSA-0000001", "UniPathway:UPA00001"]
         assert found["lineage"] == [
             "Eukaryota; Metazoa; Chordata; Craniata; Vertebrata; Euteleostomi; Mammalia; "
             "Primates; Hominidae; Homo"
         ]
         assert found["organism"] == ["Homo sapiens (Human)"]
-        # Self is the entry's own accession; a partner's gene name is not read.
-        assert found["interaction_partner"] == ["P11111", "Q22222"]
+        # Self is the entry's own accession; a partner's gene name is not read; a
+        # cross-species partner is read as any other.
+        assert found["interaction_partner"] == ["P0C6X7", "P11111", "Q22222"]
         assert found["literature"] == ["1000001", "1000002"]
         assert found["feature_key"] == ["BINDING", "CHAIN", "DOMAIN"]
 
     def test_the_structure_derived_facts_are_families_of_their_own(self) -> None:
         found = _by_family(_facts(P1_OLD))
         assert found["secondary_structure_key"] == ["HELIX", "STRAND"]
-        assert found["structure_classification"] == ["Gene3D:G3DSA:1.10.510.10", "SUPFAM:SSF56112"]
+        # The old G3DSA: prefix is left out, as the current layout leaves it out.
+        assert found["structure_classification"] == ["Gene3D:1.10.510.10", "SUPFAM:SSF56112"]
 
     def test_pdb_go_embl_and_free_text_are_never_read(self) -> None:
         values = " ".join(value for _, value in _facts(P1_OLD))
@@ -82,8 +90,10 @@ class TestTheCurrentLayout:
             "Cell membrane; Single-pass membrane protein",
             "Cytoplasm",
         ]
-        # The entry's isoform is the first accession; the partner's chain reads as its entry.
-        assert found["interaction_partner"] == ["O33333", "P11111"]
+        # The entry's own side comes first and is not the partner; the partner's isoform
+        # and a chain (PRO_0000449623 [P0DTD1]) read as their entries, a Xeno item is skipped.
+        assert found["interaction_partner"] == ["O33333", "P0DTD1", "P11111", "Q9BYF1"]
+        assert found["signature"] == ["NCBIfam:TIGR00001", "PANTHER:PTHR24345"]
         # A Rhea compound is no reaction.
         assert found["reaction"] == ["RHEA:17989"]
         assert found["feature_key"] == ["CHAIN", "DOMAIN"]
@@ -94,6 +104,34 @@ class TestTheCurrentLayout:
         found = _by_family(_facts(small_entry("O33333", 7, "Repeat", host=True)))
         assert found["virus_host"] == ["9606"] and found["taxon"] == ["10090"]
         assert found["protein_existence"] == ["2"] and found["keyword"] == ["Repeat"]
+
+
+def _minimal(*lines: str) -> str:
+    return "\n".join(["ID   ONE_HUMAN   Reviewed;   10 AA.", "AC   P11111;", *lines, "//"]) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "CC   -!- SUBCELLULAR LOCATION: Cell membrane; Multi-pass membrane protein "
+            "(Potential). Nucleus (By similarity). Cytoplasm (Probable).",
+            "CC   -!- SUBCELLULAR LOCATION: Cell membrane {ECO:0000255}; Multi-pass membrane "
+            "protein {ECO:0000255}. Nucleus {ECO:0000250}. Cytoplasm {ECO:0000305}.",
+        ),
+        ("DR   Gene3D; G3DSA:1.10.510.10; -; 1.", "DR   Gene3D; 1.10.510.10; -; 1."),
+        ("DR   TIGRFAMs; TIGR00001; TIGR00001; 1.", "DR   NCBIfam; TIGR00001; TIGR00001; 1."),
+        (
+            "CC   -!- INTERACTION:\nCC       P0C6X7:rep (xeno); NbExp=1; IntAct=EBI-1, EBI-9;",
+            "CC   -!- INTERACTION:\nCC       P11111; P0C6X7: rep; Xeno; NbExp=1; IntAct=EBI-1, "
+            "EBI-9;",
+        ),
+    ],
+    ids=["location-qualifier", "gene3d-prefix", "tigrfams-rename", "cross-species-partner"],
+)
+def test_a_layout_change_is_no_transition(old: str, new: str) -> None:
+    """The same fact written in the old layout and in the current one reads as one value."""
+    assert _facts(_minimal(old)) == _facts(_minimal(new)) != []
 
 
 def test_an_entry_lists_its_accessions_primary_first() -> None:
@@ -114,6 +152,7 @@ def test_an_entry_lists_its_accessions_primary_first() -> None:
         ("EC:2.7.11.1", (fam.EC_NUMBER, "2.7.11.1")),
         ("UniPathway:UPA00031", (fam.PATHWAY, "UniPathway:UPA00031")),
         ("RHEA:10000", (fam.REACTION, "RHEA:10000")),
+        ("Pfam:PF00069", (fam.PFAM, "PF00069")),
         ("Rhea:RHEA:10000", (fam.REACTION, "RHEA:10000")),
         ("UniProtKB:P12345", None),
         ("GO:0005515", None),
@@ -124,6 +163,26 @@ def test_an_entry_lists_its_accessions_primary_first() -> None:
 )
 def test_a_with_from_entry_names_a_fact_or_none(entry: str, fact: tuple[int, str] | None) -> None:
     assert with_from_fact(entry) == fact
+
+
+def test_the_with_from_entries_no_family_reads_are_counted_by_database() -> None:
+    rows = pa.table(
+        {
+            "accession": [A0, A0, A0, P1, R6],
+            "with_from": [
+                "InterPro:IPR000001|UniProtKB:P11111",
+                "PANTHER:PTN000000001|UniProtKB:P22222,",
+                "",
+                "Ensembl:ENSG1",
+                "GO:0005515|InterPro:",
+            ],
+        }
+    )
+    unread: Counter[str] = Counter()
+    facts = facts_of_rows(rows, pa.array([A0, R6]), unread)
+    assert facts.to_pylist() == [{"accession": A0, "family": fam.INTERPRO, "value": "IPR000001"}]
+    # P11111 is not outside Swiss-Prot: its rows are neither read nor counted.
+    assert unread == {"UniProtKB": 2, "PANTHER": 1, "GO": 1, "InterPro": 1}
 
 
 def test_a_family_code_is_never_reused_and_an_unknown_one_is_refused() -> None:

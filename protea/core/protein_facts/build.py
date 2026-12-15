@@ -81,16 +81,34 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def view_marks(args: argparse.Namespace) -> list[int]:
+    """The marks of ``--view-marks``; one that is no snapshot of the list is refused.
+
+    Checked before any build, so a mark the list cannot cut at costs no store.
+    """
+    if not args.view_marks:
+        return []
+    marks = [int(mark) for mark in args.view_marks.split(",")]
+    _, sources = read_list(Path(args.snapshots))
+    declared = {source.release for source in sources}
+    unknown = sorted(set(marks) - declared)
+    if unknown:
+        raise ProteinFactsRefused(
+            f"view marks {unknown} are not snapshots of the list ({sorted(declared)})"
+        )
+    return marks
+
+
 def _store(args: argparse.Namespace) -> int:
     try:
+        marks = view_marks(args)
         folder, manifest = build_store(request_from_list(args))
     except ProteinFactsRefused as refused:
         print(json.dumps({"status": "refused", "reason": str(refused)}))
         return 2
     summary: dict[str, Any] = {"status": manifest["status"], "folder": str(folder)}
     views_differ = False
-    if args.view_marks and manifest["status"] == "complete":
-        marks = [int(mark) for mark in args.view_marks.split(",")]
+    if marks and manifest["status"] == "complete":
         record = compare_instance_views(folder, args, marks, build_at)
         summary["instance_views"] = record["status"]
         views_differ = record["status"] != "equal"

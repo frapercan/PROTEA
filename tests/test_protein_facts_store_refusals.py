@@ -1,11 +1,14 @@
 """What a protein facts store refuses to be built from, and the passes its job runs.
 
 A store is refused for a mark after the platform's, a snapshot after the mark, a photo
-that is not complete or does not hash as it records, a pass of another archive or written
-before protein facts, a facts table that is not the one recorded, a release recorded with
-two archives, and pairings that go back as the snapshots go forward. The job's passes
-write into their own folders, never into a photo, once per folder; an archive without the
-flat file masks its Swiss-Prot members.
+that is not complete, of another release, of an unknown kind or that does not hash as it
+records, a UniProt release at or after the ceiling or published after its GOA date, a
+pass of another archive or written before protein facts, a facts table that is not the
+one recorded, a release recorded with two archives, two snapshots sharing a release or a
+GOA date, releases out of the order of their GOA dates, more snapshots or releases than
+two presence words hold, and pairings that go back as the snapshots go forward. The job's
+passes write into their own folders, never into a photo, once per folder; an archive
+without the flat file masks its Swiss-Prot members.
 """
 
 from __future__ import annotations
@@ -13,17 +16,24 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from protea.core.knowledge_presence.manifest import StoreUnverified
+from protea.core.marks import UNIPROT_CEILING
 from protea.core.protein_facts.build import main
 from protea.core.protein_facts.passes import missing_passes
 from protea.core.protein_facts.read import facts_at, open_store
-from protea.core.protein_facts.sources import ProteinFactsRefused, read_list
+from protea.core.protein_facts.sources import (
+    ProteinFactsRefused,
+    ordered,
+    read_list,
+    resolve,
+    uniprot_axis,
+)
 from tests.helpers.protein_facts_photos import (
     P1,
     RELEASE_2016,
@@ -70,6 +80,73 @@ def test_photo_rows_that_do_not_hash_as_recorded_are_refused(tmp_path: Path) -> 
     list_path = write_list(tmp_path, 183, scenario())
     (_photo(list_path, 165) / "rows.parquet").write_bytes(b"not the rows")
     _refused(tmp_path, list_path, "does not hash as its photo records")
+
+
+@pytest.mark.parametrize(
+    ("release", "change", "said"),
+    [
+        # Nothing later than the snapshot: a UniProt release from the ceiling on, or one
+        # published after the snapshot's GOA date (172 is cut on 2017-11-22).
+        (
+            172,
+            lambda p: p["sources"]["uniprot"].update(published="2017-11-23"),
+            "published on 2017-11-23, after the GOA date 2017-11-22",
+        ),
+        (
+            172,
+            lambda p: p["sources"]["uniprot"].update(release=UNIPROT_CEILING),
+            f"at or after {UNIPROT_CEILING}",
+        ),
+        # 165 cut on 160's date, and 165 cut after 172.
+        (165, lambda p: p.update(cut_date="2016-11-01"), r"share a goa_date: \['2016-11-01'\]"),
+        (165, lambda p: p.update(cut_date="2017-12-01"), "not in the order of their GOA dates"),
+        (165, lambda p: p.update(cut_release=166), "is the photo of 166"),
+        (165, lambda p: p.update(kind="unknown"), "of 165 is of kind unknown"),
+    ],
+    ids=[
+        "uniprot-published-after-goa-date",
+        "uniprot-release-at-ceiling",
+        "goa-date-repeated",
+        "goa-dates-out-of-order",
+        "photo-of-another-release",
+        "photo-of-unknown-kind",
+    ],
+)
+def test_a_photo_that_does_not_fit_its_place_is_refused(
+    tmp_path: Path, release: int, change: Callable[[dict[str, Any]], None], said: str
+) -> None:
+    list_path = write_list(tmp_path, 183, scenario())
+    _edit_json(_photo(list_path, release) / "photo.json", change)
+    _refused(tmp_path, list_path, said)
+
+
+def test_two_snapshots_of_one_release_are_refused(tmp_path: Path) -> None:
+    list_path = write_list(tmp_path, 183, scenario())
+    _edit_json(list_path, lambda d: d["snapshots"].append(dict(d["snapshots"][1])))
+    _refused(tmp_path, list_path, r"share a release: \['165'\]")
+
+
+def test_more_snapshots_or_releases_than_two_presence_words_hold_are_refused(
+    tmp_path: Path,
+) -> None:
+    list_path = write_list(tmp_path, 183, scenario())
+    _, sources = read_list(list_path)
+    one = resolve(sources[0], 183)
+    many = [
+        replace(
+            one,
+            release=1_000 + day,
+            goa_date=one.goa_date + timedelta(days=day),
+            uniprot_release=f"{2_000 + day // 12}_{day % 12 + 1:02d}",
+            uniprot_published=one.uniprot_published + timedelta(days=day),
+        )
+        for day in range(129)
+    ]
+    with pytest.raises(ProteinFactsRefused, match="129 snapshots; two presence words hold 128"):
+        ordered(many)
+    with pytest.raises(ProteinFactsRefused, match="129 releases; two presence words hold 128"):
+        uniprot_axis(many)
+    assert len(uniprot_axis(many[:128])) == 128
 
 
 def test_a_pass_of_another_archive_is_refused(tmp_path: Path) -> None:

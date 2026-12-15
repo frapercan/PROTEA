@@ -16,7 +16,11 @@ a ``DR`` line with no id) gives no fact; the families are counted, not refused.
 Both the old layouts and the current ones are read: the feature table before and after
 UniProt 2019_11 (a key in columns 6 to 13 or 6 to 20), the interaction lines before and
 after 2019 (``P12345:GENE; NbExp=1`` or ``P69905; P68871: HBB; NbExp=12``) and the
-catalytic activity topic with its ``Xref=`` Rhea ids.
+catalytic activity topic with its ``Xref=`` Rhea ids. A value whose spelling changed
+between layouts while the fact did not is written one way, so a layout change is no
+transition: a location's old qualifier (``Nucleus (By similarity)``) is left out as its
+evidence tag is, a Gene3D id loses its old ``G3DSA:`` prefix, and a TIGRFAMs id is written
+under NCBIfam, the database that took the TIGRFAMs models in.
 
 Standard library only.
 """
@@ -39,7 +43,13 @@ _UNIPROT_ACCESSION = re.compile(
     r"(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})"
 )
 _EVIDENCE = re.compile(r"\s*\{[^}]*\}")
+#: The qualifier an old layout wrote after a location where the current one writes evidence.
+_LOCATION_QUALIFIER = re.compile(r"\s*\((?:By similarity|Probable|Potential)\)\s*$")
 _ISOFORM_PREFIX = re.compile(r"^\[[^\]]*\]:\s*")
+#: A chain as the current interaction lines name it: ``PRO_0000449623 [P0DTD1]``.
+_CHAIN = re.compile(r"PRO_[0-9]+\s*\[([^\]]+)\]")
+#: The Gene3D id prefix the old layouts wrote (``G3DSA:1.10.510.10``).
+_GENE3D_PREFIX: Final[str] = "G3DSA:"
 _ENTRY_VERSION = re.compile(r"entry version (\d+)")
 _SEQUENCE_VERSION = re.compile(r"sequence version (\d+)")
 _EC = re.compile(r"EC=([^;{\s]+)")
@@ -103,7 +113,10 @@ def _read_dr(entry: _Reading, text: str) -> None:
     parts = [part.strip() for part in _without_evidence(text).rstrip().rstrip(".").split(";")]
     if len(parts) < 2 or not parts[1]:
         return
-    database, identifier = parts[0], parts[1]
+    database = fam.SIGNATURE_DATABASE_SUCCESSORS.get(parts[0], parts[0])
+    identifier = parts[1]
+    if database == "Gene3D":
+        identifier = identifier.removeprefix(_GENE3D_PREFIX)
     if database == "InterPro":
         entry.facts.add((fam.INTERPRO, identifier))
     elif database == "Pfam":
@@ -176,28 +189,64 @@ def _topics(comments: list[str]) -> Iterator[tuple[str, str]]:
 
 
 def _locations(text: str) -> Iterator[str]:
-    """Each location of a ``SUBCELLULAR LOCATION`` topic as written, evidence and note out."""
+    """Each location of a ``SUBCELLULAR LOCATION`` topic as written, evidence and note out.
+
+    Each part of a location (``Cell membrane; Multi-pass membrane protein``) loses the
+    qualifier the old layouts wrote after it, as it loses the evidence tag the current ones
+    write.
+    """
     body = _without_evidence(text).split("Note=", 1)[0]
     for segment in body.split("."):
         location = _ISOFORM_PREFIX.sub("", segment.strip()).strip()
+        parts = (_LOCATION_QUALIFIER.sub("", part).strip() for part in location.split(";"))
+        location = "; ".join(part for part in parts if part)
         if location:
             yield location
 
 
+def _interactants(interaction: str) -> list[str]:
+    """The interactants one interaction names, before its ``NbExp``.
+
+    The text before an ``NbExp=`` starts with what is left of the previous interaction, its
+    count and its ``IntAct=`` ids, which are dropped, as is a cross-species interaction's
+    ``Xeno`` item.
+    """
+    items = (item.strip() for item in interaction.split(";"))
+    return [
+        item
+        for item in items
+        if item and not item[0].isdigit() and "=" not in item and item != "Xeno"
+    ]
+
+
+def _accession_of(interactant: str, primary: str) -> str | None:
+    """The entry an interactant names: an isoform or a chain read as its entry."""
+    name = interactant.split(":", 1)[0].strip()
+    if name == "Self":
+        return primary
+    chain = _CHAIN.match(name)
+    if chain:
+        name = chain.group(1).strip()
+    found = _UNIPROT_ACCESSION.match(name)
+    return found.group(0) if found else None
+
+
 def _partners(text: str, primary: str) -> Iterator[str]:
-    """The partner of each interaction: the last accession named before its ``NbExp``."""
+    """The partner of each interaction, read by position.
+
+    The current layout names both sides, the entry's own first and the partner second, with
+    an optional gene name: ``P69905; P68871: HBB; NbExp=12``, a cross-species partner
+    ``P0DTC2; Q9BYF1: ACE2; Xeno; NbExp=6`` and a chain ``P0DTD1; PRO_0000449623 [P0DTD1]:
+    rep; NbExp=3``. The old layout names the partner only: ``Q22222:TWO; NbExp=3``,
+    ``Self; NbExp=2`` or ``P0C6X7:rep (xeno); NbExp=1``.
+    """
     for interaction in text.split("NbExp=")[:-1]:
-        items = [item.strip() for item in interaction.split(";")]
-        named = [item for item in items if item and not item[0].isdigit()]
+        named = _interactants(interaction)
         if not named:
             continue
-        partner = named[-1].split(":", 1)[0].strip()
-        if partner == "Self":
-            yield primary
-            continue
-        found = _UNIPROT_ACCESSION.match(partner)
-        if found:
-            yield found.group(0)
+        partner = _accession_of(named[1] if len(named) > 1 else named[0], primary)
+        if partner:
+            yield partner
 
 
 def _read_comments(entry: _Reading, primary: str) -> None:
