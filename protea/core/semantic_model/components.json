@@ -118,6 +118,7 @@
    "operation:refresh_goa_release_dates"
   ],
   "knowledge_presence_store": [
+   "operation:attribute_knowledge_transitions",
    "operation:check_presence_against_window_truth",
    "operation:load_knowledge_presence",
    "operation:measure_knowledge_transitions",
@@ -128,6 +129,7 @@
   ],
   "knowledge_transition": [
    "operation:analyze_annotation_evolution",
+   "operation:attribute_knowledge_transitions",
    "operation:export_transitions_dataset",
    "operation:measure_knowledge_transitions"
   ],
@@ -487,6 +489,25 @@
     "purity": "database",
     "queue": "protea.jobs",
     "resource": "network",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [
+    "knowledge_presence_store",
+    "knowledge_transition"
+   ],
+   "defined_in": "protea.core.operations.attribute_knowledge_transitions",
+   "kind": "operation",
+   "name": "attribute_knowledge_transitions",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.training",
+    "resource": "cpu",
     "status": "active"
    }
   },

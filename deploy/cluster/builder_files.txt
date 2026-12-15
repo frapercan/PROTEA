@@ -25,7 +25,9 @@
 # census (pyarrow), of protea.core.knowledge_presence.build, the knowledge presence store
 # and its instance views (pyarrow), of protea.core.ontology_history.build, the ontology
 # history store and its instance views (pyarrow), and of protea.core.protein_facts.build,
-# the protein facts store, its flat-file passes and its instance views (pyarrow), with
+# the protein facts store, its flat-file passes and its instance views (pyarrow), and of
+# protea.core.observation_model.build, the observation attribution of every instance of a
+# knowledge presence store (pyarrow), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
 # manifest_status.sh, which the jobs that read a manifest's status source, fetch_source.sh,
 # which downloads the public sources on the login node, fetch_release_series.sh, which
@@ -103,10 +105,12 @@ protea/core/homology/build.py
 protea/core/homology/diagnostics.py
 protea/core/homology/self_scores.py
 protea/core/knowledge_presence/__init__.py
+protea/core/knowledge_presence/_process_budget.py
 protea/core/knowledge_presence/assigners.py
 protea/core/knowledge_presence/build.py
 protea/core/knowledge_presence/build_sides.py
 protea/core/knowledge_presence/companions.py
+protea/core/knowledge_presence/counts.py
 protea/core/knowledge_presence/electronic_references.py
 protea/core/knowledge_presence/events.py
 protea/core/knowledge_presence/keys.py
@@ -140,10 +144,23 @@ protea/core/ontology_history/manifest.py
 protea/core/ontology_history/mappings.py
 protea/core/ontology_history/obo.py
 protea/core/ontology_history/obograph.py
+protea/core/ontology_history/read.py
 protea/core/ontology_history/release.py
 protea/core/ontology_history/tables.py
 protea/core/ontology_history/truth.py
 protea/core/ontology_history/view.py
+protea/core/observation_model/__init__.py
+protea/core/observation_model/attribute.py
+protea/core/observation_model/build.py
+protea/core/observation_model/declared.py
+protea/core/observation_model/files.py
+protea/core/observation_model/inputs.py
+protea/core/observation_model/instruments.py
+protea/core/observation_model/ontology_steps.py
+protea/core/observation_model/reading.py
+protea/core/observation_model/rules.py
+protea/core/observation_model/seams.py
+protea/core/observation_model/tally.py
 protea/core/lexicon/__init__.py
 protea/core/lexicon/candidates.py
 protea/core/lexicon/decode.py
@@ -252,6 +269,7 @@ deploy/cluster/world_model.sh
 deploy/cluster/knowledge_presence.sh
 deploy/cluster/ontology_history.sh
 deploy/cluster/protein_facts.sh
+deploy/cluster/observation_model.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh
