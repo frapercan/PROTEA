@@ -278,8 +278,8 @@ complete_go_folder() {  # I: fetch the declared GO files its .verified marker do
     need=$(( need + size ))
   done <<< "$listed"
   [ -n "$missing" ] || return 0
-  log "release ${RELEASE[$i]}: its marker names $(printf '%s' "$missing" | wc -l) of the declared" \
-    "files of the GO folder ${GO_RELEASE[$i]} not; they are fetched and added to it"
+  log "release ${RELEASE[$i]}: $(printf '%s' "$missing" | wc -l) declared files of the GO folder" \
+    "${GO_RELEASE[$i]} are not in its marker; they are fetched and added to it"
   until quota_now && series room --quota "$QUOTA" --fileset "$FILESET" --bytes "$need" \
       --files 45 > /dev/null; do
     log "waiting for quota room for the GO files of release ${RELEASE[$i]} ($need bytes)"
