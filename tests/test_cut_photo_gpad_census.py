@@ -67,6 +67,7 @@ def test_the_census_counts_every_row_and_aligns_gpad_with_the_gaf(tmp_path: Path
     assert record["totals"] == {"gaf_rows": 4, "gpad_rows": 4, "gpi_rows": 2}
     assert record["versions"] == {"gaf": "2.1", "gpad": "1.1", "gpi": "1.2"}
     assert record["alignment"]["equal"], record["alignment"]
+    assert all(k["equal"] for k in record["alignment"]["by_key"])
     assert json.loads((out / "gpad_census.json").read_text())["release"] == 142
     assert _counts(out, "gpad_relation_by_negation") == {
         ("enables",): 2,
@@ -90,6 +91,15 @@ def test_a_row_gpad_does_not_hold_breaks_the_alignment(tmp_path: Path) -> None:
     record = gpad_census(gaf, gpad, gpi, release=142, out=tmp_path / "census", revision="")
     assert not record["alignment"]["equal"]
     assert (record["alignment"]["gaf"]["rows"], record["alignment"]["gpad"]["rows"]) == (4, 3)
+    # Per joint key, the census says where: only the GO_Central IBA key differs.
+    by_key = {
+        (k["database"], k["assigner"], k["reference_class"], k["negation"]): k
+        for k in record["alignment"]["by_key"]
+    }
+    differing = [key for key, k in by_key.items() if not k["equal"]]
+    assert differing == [("UniProtKB", "GO_Central", "GO_REF:0000033", "")]
+    assert by_key[differing[0]]["gaf"]["rows"] == 1 and by_key[differing[0]]["gpad"]["rows"] == 0
+    assert (record["alignment"]["keys"], record["alignment"]["keys_equal"]) == (4, 3)
 
 
 def test_the_command_line_writes_the_census(tmp_path: Path, capsys: object) -> None:

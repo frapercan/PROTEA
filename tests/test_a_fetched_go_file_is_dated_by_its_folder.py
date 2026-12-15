@@ -152,6 +152,25 @@ def test_any_date_of_its_own_after_the_snapshot_refuses_the_file(
         check_go_file(path, kind, date(2022, 7, 1), date(2022, 9, 16))
 
 
+#: The first line of nine external2go files of GO's folder 2019-05-09 (ec2go among them), as
+#: the archive holds it: generated the day after the folder, which is release 188's GOA date.
+GENERATED_THE_DAY_AFTER = (
+    "! Generated on 2019-05-10T00:02Z from the ontology 'go' with data version: "
+    "'releases/2019-05-09'"
+)
+
+
+def test_a_mapping_generated_the_day_after_its_goa_date_is_refused(tmp_path: Path) -> None:
+    """Release 188 (GOA 2019-05-09) cannot pair with 2019-05-09; it pairs with 2019-04-17."""
+    text = f"{GENERATED_THE_DAY_AFTER}\n!\nEC:1 > GO:oxidoreductase activity ; GO:0016491\n"
+    path = _file(tmp_path / "2019-05-09", "ec2go", text)
+    with pytest.raises(GoFileRefused, match="2019-05-10 is after 2019-05-09"):
+        check_go_file(path, "mapping", date(2019, 5, 9), date(2019, 5, 9))
+    # A day later the same file is read, dated by its generation.
+    dating = check_go_file(path, "mapping", date(2019, 5, 9), date(2019, 5, 10))
+    assert dating.latest_datum_date == date(2019, 5, 10)
+
+
 def test_a_folder_after_the_snapshot_refuses_the_file(tmp_path: Path) -> None:
     path = _file(tmp_path / "2022-11-03", "go.obo", _obo("date: 01:11:2022 01:00"))
     with pytest.raises(GoFileRefused, match="the folder 2022-11-03"):

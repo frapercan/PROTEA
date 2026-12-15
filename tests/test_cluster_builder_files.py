@@ -10,6 +10,7 @@ run here, offline.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -183,6 +184,81 @@ def test_the_download_refuses_a_source_past_the_mark(url: str, tmp_path: Path) -
     assert not any(tmp_path.iterdir())
 
 
+#: curl, stood in for: a HEAD request (-I) answers a redirect, then FAKE_SERVED as the
+#: Content-Length (none when empty); a range request (-r S-E -o OUT) writes those bytes of
+#: FAKE_BODY. Each request is logged in FAKE_CURL_CALLS.
+FAKE_CURL = r"""#!/bin/bash
+range= out= head=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -r) range=$2; shift ;;
+    -o) out=$2; shift ;;
+    --retry|--retry-delay) shift ;;
+    -*I*) head=1 ;;
+  esac
+  shift
+done
+if [ -n "$head" ]; then
+  echo HEAD >> "$FAKE_CURL_CALLS"
+  printf 'HTTP/1.1 301 Moved Permanently\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\n'
+  [ -n "${FAKE_SERVED:-}" ] && printf 'Content-Length: %s\r\n' "$FAKE_SERVED"
+  printf '\r\n'
+  exit 0
+fi
+echo "RANGE $range" >> "$FAKE_CURL_CALLS"
+s=${range%-*}; e=${range#*-}
+tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1)) > "$out"
+"""
+#: The GPI file of release 125, whose declared size was once a hundredth of the file's.
+GPI_125 = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.125.gz"
+
+
+@pytest.mark.parametrize(
+    ("declared", "served", "said"),
+    [
+        ("100", "100", "SOURCE_FETCHED"),
+        ("10", "100", "declared 10 bytes, the server gives 100"),
+        ("100", "", "the server gives no Content-Length"),
+    ],
+)
+def test_the_download_fetches_only_the_size_the_server_gives(
+    tmp_path: Path, declared: str, served: str, said: str
+) -> None:
+    """The byte ranges and the size check read the declared size: a smaller one would fetch,
+    check and hash a prefix of the file."""
+    body = tmp_path / "remote.gz"
+    body.write_bytes(bytes(range(100)))
+    curl = tmp_path / "bin" / "curl"
+    curl.parent.mkdir()
+    curl.write_text(FAKE_CURL)
+    curl.chmod(0o755)
+    calls = tmp_path / "calls"
+    file = tmp_path / "goa" / "gp_information.goa_uniprot.125.gz"
+    env = os.environ | {
+        "PATH": f"{curl.parent}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_BODY": str(body),
+        "FAKE_SERVED": served,
+        "FAKE_CURL_CALLS": str(calls),
+        "FETCH_RETRY_SECONDS": "0",
+    }
+    done = subprocess.run(
+        ["bash", str(CLUSTER / "fetch_source.sh"), GPI_125, str(file), declared, "4"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+    assert said in done.stdout, done.stdout + done.stderr
+    ranges = [c for c in calls.read_text().splitlines() if c.startswith("RANGE")]
+    if served == declared:
+        assert done.returncode == 0
+        assert file.read_bytes() == body.read_bytes() and len(ranges) == 4
+        return
+    assert done.returncode == 1
+    assert not ranges and not file.exists()
+
+
 @pytest.mark.parametrize(
     ("url", "not_after", "said"),
     [
@@ -247,7 +323,7 @@ def test_a_fetched_go_release_without_a_data_version_is_dated_by_its_folder(
     tmp_path: Path,
 ) -> None:
     """GO's files before its release of 2012-07-31 carry no data-version: their folder and
-    their 'date:' line date them (invariant 31; tests/test_a_go_file_is_dated_by_its_folder.py)."""
+    their 'date:' line date them (invariant 31; tests/test_a_fetched_go_file_is_dated_by_its_folder.py)."""
     file = tmp_path / "2012-07-01" / "go.obo"
     file.parent.mkdir()
     file.write_text("format-version: 1.2\ndate: 29:06:2012 03:56\n\n[Term]\n", encoding="utf-8")

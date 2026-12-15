@@ -11,7 +11,8 @@ the same release:
   the identity both formats share (database, object as GPAD writes it (the GAF's column 17
   isoform when it names one), GO id, reference, with/from, assigner, negation; never the
   evidence, which GPAD writes as an ECO id, nor the date), with the joint counts by
-  (database, assigner, reference class, negation) of each file;
+  (database, assigner, reference class, negation) of each file, and the same digest per
+  joint key: where the files differ, which keys align row for row and which do not;
 - **the relation vocabulary**: GPAD's relation and negation per row;
 - **ECO ids against GAF codes**: GPAD's ECO ids by reference class beside the GAF's codes by
   reference class, and the ``go_evidence`` annotation property against the ECO id where the
@@ -23,7 +24,7 @@ the same release:
 
 Nothing is read into a store. The files are read with Python's gzip; pyarrow writes the
 counts. ``gpad_census.parquet`` holds (table, key_1..key_4, rows); ``gpad_census.json`` the
-totals, the digests and each input's sha256.
+totals, the digests (whole files and per joint key) and each input's sha256.
 """
 
 from __future__ import annotations
@@ -72,12 +73,47 @@ class _Census:
         self.totals: Counter[str] = Counter()
         self.headers: dict[str, dict[str, str]] = {"gaf": {}, "gpad": {}, "gpi": {}}
         self.digests = {"gaf": IdentityDigest(), "gpad": IdentityDigest()}
+        #: Per file, one digest per joint key (database, assigner, reference class, negation).
+        self.key_digests: dict[str, dict[tuple[str, ...], IdentityDigest]] = {"gaf": {}, "gpad": {}}
         self.classes = ValueClasses(reference_class)
         self.model_ids: set[str] = set()
         self.found_ids: set[str] = set()
 
     def count(self, table: str, *key: str) -> None:
         self.tables.setdefault(table, Counter())[key] += 1
+
+    def digest(self, kind: str, key: tuple[str, ...], identity: tuple[str, ...]) -> None:
+        self.digests[kind].add(identity)
+        found = self.key_digests[kind].get(key)
+        if found is None:
+            found = self.key_digests[kind][key] = IdentityDigest()
+        found.add(identity)
+
+    def by_key(self) -> list[dict[str, Any]]:
+        """Each joint key of either file, with both digests and whether they are equal."""
+        absent = IdentityDigest().record()
+        keys = sorted(set(self.key_digests["gaf"]) | set(self.key_digests["gpad"]))
+        rows = []
+        for key in keys:
+            gaf, gpad = (self.key_digests[kind].get(key) for kind in ("gaf", "gpad"))
+            records = {
+                "gaf": gaf.record() if gaf else absent,
+                "gpad": gpad.record() if gpad else absent,
+            }
+            rows.append(
+                {
+                    **dict(
+                        zip(
+                            ("database", "assigner", "reference_class", "negation"),
+                            key,
+                            strict=True,
+                        )
+                    ),
+                    **records,
+                    "equal": records["gaf"] == records["gpad"],
+                }
+            )
+        return rows
 
     def gaf(self, rows: Iterable[list[str]]) -> None:
         for cols in rows:
@@ -88,10 +124,9 @@ class _Census:
                 db, obj = cols[16].split(":", 1)
             negated = "NOT" if "NOT" in cols[3].split("|") else ""
             ref = self.classes.reference(cols[5], cols[7])
-            self.digests["gaf"].add((db, obj, cols[4], cols[5], cols[7], cols[14], negated))
-            self.count(
-                "gaf_by_database_assigner_reference_class_negation", cols[0], cols[14], ref, negated
-            )
+            key = (cols[0], cols[14], ref, negated)
+            self.digest("gaf", key, (db, obj, cols[4], cols[5], cols[7], cols[14], negated))
+            self.count("gaf_by_database_assigner_reference_class_negation", *key)
             self.count("gaf_code_by_reference_class", cols[6], ref)
             if cols[6] == "IBA":
                 for item in self.classes.with_from(cols[7])[1]:
@@ -106,12 +141,11 @@ class _Census:
             negated = "NOT" if "NOT" in words else ""
             relation = "|".join(w for w in words if w != "NOT")
             ref = self.classes.reference(cols[4], cols[6])
-            self.digests["gpad"].add(
-                (cols[0], cols[1], cols[3], cols[4], cols[6], cols[9], negated)
+            key = (cols[0], cols[9], ref, negated)
+            self.digest(
+                "gpad", key, (cols[0], cols[1], cols[3], cols[4], cols[6], cols[9], negated)
             )
-            self.count(
-                "gpad_by_database_assigner_reference_class_negation", cols[0], cols[9], ref, negated
-            )
+            self.count("gpad_by_database_assigner_reference_class_negation", *key)
             self.count("gpad_relation_by_negation", relation, negated)
             self.count("gpad_eco_by_reference_class", cols[5], ref)
             self.count("gpad_object_kind", cols[0], "isoform" if "-" in cols[1] else "entry")
@@ -154,6 +188,7 @@ def gpad_census(
     table_path = out / "gpad_census.parquet"
     write_table(table_path, string_table(CENSUS_COLUMNS, long_rows(census.tables), "rows"))
     digests = {name: d.record() for name, d in census.digests.items()}
+    by_key = census.by_key()
     record = {
         "manifest": "gpad-gpi-census",
         "release": release,
@@ -164,7 +199,13 @@ def gpad_census(
             "gaf": census.headers["gaf"].get("gaf-version", ""),
         },
         "totals": dict(census.totals),
-        "alignment": {**digests, "equal": digests["gaf"] == digests["gpad"]},
+        "alignment": {
+            **digests,
+            "equal": digests["gaf"] == digests["gpad"],
+            "keys": len(by_key),
+            "keys_equal": sum(row["equal"] for row in by_key),
+            "by_key": by_key,
+        },
         "inputs": {
             kind: {"name": path.name, "bytes": path.stat().st_size, "sha256": file_sha256(path)}
             for kind, path in (("gaf", gaf), ("gpad", gpad), ("gpi", gpi))

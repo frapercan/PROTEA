@@ -58,13 +58,18 @@ RELEASES = (136, 142, 160)
 
 #: The cluster's Python, stood in for. ``-m protea.core.cut_photo.build|measure PASS`` records
 #: "<release> <pass>" in FAKE_CALLS and writes what the pass leaves; FAKE_EXITS gives a pass
-#: of a release its exit ("142:rows=1"), FAKE_REFUSED the releases whose photo is refused.
+#: of a release its exit ("142:rows=1"), FAKE_REFUSED the releases whose photo is refused,
+#: FAKE_RECORDS_FAIL the companion_records checks that crash (a traceback, exit 1).
 #: Anything else runs the real interpreter on the repository.
 FAKE_PYTHON = r"""#!/usr/bin/env python3
 import hashlib, json, os, sys
 from pathlib import Path
 
 argv = sys.argv[1:]
+crashing = os.environ.get("FAKE_RECORDS_FAIL", "").split()
+if argv[:2] == ["-m", "protea.core.cut_photo.companion_records"] and argv[2] in crashing:
+    print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error", file=sys.stderr)
+    sys.exit(1)
 if argv[:1] != ["-m"] or argv[1].split(".")[-1] not in ("build", "measure", "companion"):
     os.environ["PYTHONPATH"] = os.environ["REAL_PYTHONPATH"]
     os.execv(os.environ["REAL_PYTHON"], [os.environ["REAL_PYTHON"], *argv])
@@ -550,6 +555,19 @@ class TestTheJob:
         assert run.has("COMPANION_NOT_VERIFIED 142") and run.has("COMPANIONS verified 2 of 3")
         assert not run.has("TRUTH_PHOTO_SERIES_BUILT")
 
+    def test_a_companion_check_that_fails_is_never_read_as_verified(self, tmp_path: Path) -> None:
+        """A crashing check reads as not verified: the companion runs again, nothing is counted."""
+        cluster = Cluster(tmp_path)
+        for release in RELEASES:
+            cluster.fetched(release)
+        assert cluster.job().code == 0
+        cluster.calls.unlink()
+        run = cluster.job(FAKE_RECORDS_FAIL="needs-gaf")
+        assert run.code == 1, run
+        assert run.has("release 136: the companion check failed (exit 1): no answer")
+        assert not run.has("already processed, not built again")
+        assert run.has("COMPANIONS verified 0 of 3") and not run.has("TRUTH_PHOTO_SERIES_BUILT")
+
     def test_a_job_limited_to_some_releases_builds_and_waits_for_those_alone(
         self, tmp_path: Path
     ) -> None:
@@ -761,6 +779,58 @@ class TestTheFetcher:
         assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
         assert (cluster.src / "fetched" / "stream.stopped").exists()
         assert not (cluster.src / "fetched" / "142.verified").exists()
+
+    @pytest.mark.parametrize("crashing", ["deletable", "needs-gaf"])
+    def test_a_records_check_that_fails_keeps_the_gaf(self, tmp_path: Path, crashing: str) -> None:
+        """B1 (a) fails closed: a check that cannot answer never deletes a GAF."""
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        process = cluster.fetcher(SERIES_IDLE_SECONDS="3", FAKE_RECORDS_FAIL=crashing)
+        _wait_for(lambda: (cluster.src / "fetched" / "136.verified").exists(), process, "136")
+        cluster.snapshot(136, "complete")
+        cluster.companion(136)
+        code, out = _finish(process)
+        assert code == 4 and "STREAM_DONE" not in out, out
+        gaf = "gene_association.goa_uniprot.136.gz"
+        if crashing == "deletable":
+            assert gaf in cluster.gafs() and f"DELETING {cluster.src}/goa/{gaf}" not in out
+            assert f"KEPT {cluster.src}/goa/{gaf}: the deletable check failed (exit 1)" in out
+            # The companion is verified: 136's work ended and the window let 142 in.
+            assert (cluster.src / "fetched" / "142.verified").exists()
+        else:
+            # The deletion asks its own check, which answers; 136's work never reads as
+            # ended, so the stream never says it is done.
+            assert "release 136: the companion check failed (exit 1)" in out
+
+    def test_a_marker_written_before_the_history_sources_gets_them_and_keeps_its_gaf(
+        self, tmp_path: Path
+    ) -> None:
+        """Version 1's markers named go-basic, the archive and the GAF: their GO folder's other
+        files are fetched and appended, and nothing they named is fetched again."""
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        cluster.fetched(136)
+        marker = cluster.src / "fetched" / "136.verified"
+        named = [line for line in marker.read_text().splitlines() if not line.startswith("go_obo")]
+        marker.write_text("\n".join(named) + "\n")
+        process = cluster.fetcher(window="3")
+        _wait_for(lambda: (cluster.src / "fetched" / "160.verified").exists(), process, "160")
+        process.kill()
+        out, _ = process.communicate(timeout=60)
+        lines = marker.read_text().splitlines()
+        assert lines[:3] == named
+        assert [line.split("\t")[0] for line in lines[3:]] == [
+            "go_obo",
+            "go_plus_obo",
+            "external2go/interpro2go",
+        ]
+        assert f"COMPLETED {marker} with the history sources of the GO folder 2014-10-01" in out
+        fetched = cluster.fetches.read_text().split()
+        folder = "https://release.geneontology.org/2014-10-01/ontology"
+        assert f"{folder}/go.obo" in fetched and f"{folder}/extensions/go-plus.obo" in fetched
+        assert f"{folder}/go-basic.obo" not in fetched
+        assert cluster.row(136)["gaf_url"] not in fetched
+        assert "gene_association.goa_uniprot.136.gz" in cluster.gafs()
 
     def test_a_refused_go_file_refuses_its_release_and_the_stream_goes_on(
         self, tmp_path: Path

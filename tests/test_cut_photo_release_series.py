@@ -149,6 +149,14 @@ class TestTheDeclaredLists:
             ]
             assert not better, f"release {row.release} pairs with {row.uniprot_release}"
 
+    def test_release_188_pairs_with_the_folder_before_one_dated_after_it(self) -> None:
+        """The pairing rule reads every declared history file: nine external2go files of
+        2019-05-09 were generated on 2019-05-10, after 188's GOA date."""
+        for name in ("release_series", "release_series_with_back_extension"):
+            row = next(r for r in _lists()[name] if r.release == 188)
+            assert row.goa_date == date(2019, 5, 9)
+            assert row.go_release == date(2019, 4, 17) and row.go_data_version == "2019-04-17"
+
     def test_the_older_gaf_name_ends_at_155(self) -> None:
         for rows in _lists().values():
             for r in rows:

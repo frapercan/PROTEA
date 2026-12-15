@@ -13,6 +13,11 @@ only, two questions about it:
   loaded photos; ``series``: the full series 89..211), so its GAF is held until the series
   stream has written its series-list any-row file (4.3).
 
+Both answers fail closed. On the command line each exits 0 only for the answer that lets
+the stream go on without the GAF (``companion verified``, ``deletable``) and
+:data:`KEEP_EXIT` for the answer that keeps it; any other exit (a crash, an argument
+error) is a failed check, which the scripts read as keeping the GAF.
+
 The any-row file of a snapshot is chosen per declared list (the critique's blocker 1): the
 list's name is ``lattice`` for ``lookback_lattice.tsv`` and ``series`` for the three series
 lists, whose set is read from the full list ``release_series_with_back_extension.tsv``; any
@@ -33,6 +38,8 @@ from typing import Any
 COMPANION_DIR = "companion"
 #: The companion's manifest: the files, their sha256, the GAF read and the checks.
 MANIFEST = "companion.json"
+#: The exit of a check whose answer keeps the GAF: still needed, or not deletable.
+KEEP_EXIT = 3
 #: Each declared any-row list, and the release-list files that read it; the first declares it.
 DECLARED_PRESENCE_LISTS: dict[str, tuple[str, ...]] = {
     "lattice": ("lookback_lattice.tsv",),
@@ -156,10 +163,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "needs-gaf":
         reason = needs_gaf(args.out, args.gaf_sha256, args.list)
         print(f"needs its GAF: {reason}" if reason else "companion verified")
-        return 0 if reason else 1
+        return KEEP_EXIT if reason else 0
     reason = deletable(args.out, args.gaf_sha256, args.list, args.release)
     print(f"kept: {reason}" if reason else "deletable")
-    return 1 if reason else 0
+    return KEEP_EXIT if reason else 0
 
 
 if __name__ == "__main__":

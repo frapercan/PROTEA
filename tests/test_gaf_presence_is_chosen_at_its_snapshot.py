@@ -10,6 +10,7 @@ release has verified it (decision B1 (a)).
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -17,8 +18,10 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from protea.core.cut_photo.companion import (
+    CompanionRefused,
     GafRead,
     PresenceSet,
     companion_pass,
@@ -26,7 +29,9 @@ from protea.core.cut_photo.companion import (
     presence_set,
     verify,
 )
+from protea.core.cut_photo.companion import main as companion_main
 from protea.core.cut_photo.companion_records import (
+    KEEP_EXIT,
     deletable,
     needs_gaf,
     presence_list_of,
@@ -110,6 +115,46 @@ def test_a_failed_earlier_snapshot_adds_no_member(tmp_path: Path) -> None:
     assert isinstance(chosen, PresenceSet)
     assert "Q00125" not in chosen.accessions
     assert chosen.sources["members_sha256"]["125"] == "skipped: failed"
+
+
+def test_a_set_that_skipped_a_failed_snapshot_says_so_when_verified(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rebuilt photo would change the set: the verified record and the log name the skip."""
+    root, lattice, sha = _photos(tmp_path)
+    write_ended(root / "125", "failed")
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    companion_pass(
+        iter(gaf_lines()), photo=root / "142", out=out, read=GafRead(142, sha, "r"), chosen=chosen
+    )
+    assert verify(out, sha, "lattice", "r") == []
+    assert json.loads((out / "verified.lattice.json").read_text())["set_skipped"] == [
+        "125 (failed)"
+    ]
+    asked = ["verify", "--list", str(lattice), "--out", str(root / "142"), "--gaf-sha256", sha]
+    assert companion_main(asked) == 0
+    assert "COMPANION_VERIFIED; set incomplete: skipped 125 (failed)" in capsys.readouterr().out
+
+
+def test_a_list_that_never_builds_an_earlier_snapshot_of_its_set_is_refused_at_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """release_series.tsv reads the set of the list with the back extension: a run of it alone
+    would wait, holding a builder, for snapshots it never builds."""
+    root, _, _ = _photos(tmp_path)
+    lists = tmp_path / "lists"
+    full = _list(lists, "release_series_with_back_extension.tsv", (125, 136, 142))
+    series = _list(lists, "release_series.tsv", (136, 142))
+    (root / "125" / "snapshot.json").unlink()
+    with pytest.raises(CompanionRefused, match="releases 125 have no snapshot manifest"):
+        presence_set(series, 211, 142, root, {})
+    asked = ["ready", "--list", str(series), "--mark", "211", "--release", "142"]
+    assert companion_main([*asked, "--photos-root", str(root)]) == 2
+    assert "REFUSED: release_series_with_back_extension.tsv declares" in capsys.readouterr().out
+    # The declaring list builds 125 itself: its companion waits for it.
+    assert presence_set(full, 211, 142, root, {}) == [125]
 
 
 def test_a_loaded_photo_is_read_from_its_own_folder(tmp_path: Path) -> None:
@@ -215,3 +260,16 @@ def test_a_second_list_reads_only_its_any_row_file_beside_the_companion(tmp_path
     asked = ["--out", str(root / "142"), "--gaf-sha256", sha, "--list", str(lattice)]
     done = _command("companion_records", "deletable", *asked, "--release", "142")
     assert done.returncode == 0 and done.stdout.strip() == "deletable", done.stdout
+    ready = _command("companion_records", "needs-gaf", *asked, "--release", "142")
+    assert ready.returncode == 0 and ready.stdout.strip() == "companion verified", ready.stdout
+
+
+def test_the_checks_exit_0_only_for_the_answer_that_lets_the_gaf_go(tmp_path: Path) -> None:
+    """B1 (a) fails closed: keeping is exit 3, and a check that cannot run exits neither."""
+    root, lattice, sha = _photos(tmp_path)
+    asked = ["--out", str(root / "142"), "--gaf-sha256", sha, "--list", str(lattice)]
+    for command, said in (("needs-gaf", "needs its GAF: "), ("deletable", "kept: ")):
+        kept = _command("companion_records", command, *asked, "--release", "142")
+        assert kept.returncode == KEEP_EXIT and kept.stdout.startswith(said), kept.stdout
+        broken = _command("companion_records", command, *asked)
+        assert broken.returncode not in (0, KEEP_EXIT) and not broken.stdout

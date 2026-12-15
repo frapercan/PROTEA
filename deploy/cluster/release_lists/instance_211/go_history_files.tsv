@@ -9,8 +9,8 @@
 # README, README.md and index.html excluded; 102 folders hold the folder at all) and
 # go_references (metadata/GO.references, 17 folders from 2019-03-10). OWL files are never
 # read. One file is declared empty: external2go/rfam2go of 2021-02-01 (0 bytes).
-# Sums over the 106 folders: go.obo 3,304,512,181 B; go-basic 2,452,862,016 B; go-plus
-# 6,030,338,843 B; external2go 935,010,160 B.
+# Sums over the 106 folders: go.obo 3,304,423,912 B; go-basic 2,452,776,783 B; go-plus
+# 6,037,160,220 B; external2go 934,637,657 B.
 # Source, retrieved 2026-12-15: the object listing of GO's release bucket behind
 # https://release.geneontology.org/ (https://go-data-product-release.s3.amazonaws.com/,
 # list-type 2, every key and size under each paired folder); each size is the Content-Length
@@ -19,6 +19,15 @@
 # The four columns go_obo_bytes, go_plus_file, go_plus_bytes and external2go_bytes of the
 # release lists are the per-folder sums of these rows; history_sources.py check refuses a
 # list that disagrees.
+# Header scan, retrieved 2026-12-15 (the pairing rule of the release lists): the first 4 KiB
+# of every file declared here (the first 64 KiB of go-plus.json), dated by go_file_dates.py
+# against the earliest GOA date its folder pairs with. Every file is at or before that date
+# except nine external2go files of the folder 2019-05-09, which release 188 (GOA date
+# 2019-05-09) paired with: ec2go, kegg2go, metacyc2go, reactome2go, resid2go, rhea2go,
+# um-bbd_enzymeid2go, um-bbd_pathwayid2go and wikipedia2go begin "! Generated on
+# 2019-05-10T00:02Z from the ontology 'go' with data version: 'releases/2019-05-09'". Release
+# 188 pairs with the folder before, 2019-04-17, whose 25 files all pass, and its rows
+# replace those of 2019-05-09 here. The fetch dates every whole file again (invariant 31).
 go_release	kind	path	bytes
 2010-11-01	go_obo	ontology/go.obo	20242227
 2010-11-01	external2go	ontology/external2go/cog2go	8652
@@ -2634,31 +2643,31 @@ go_release	kind	path	bytes
 2019-03-18	external2go	ontology/external2go/unirule2go	649598
 2019-03-18	external2go	ontology/external2go/wikipedia2go	47989
 2019-03-18	go_references	metadata/GO.references	113264
-2019-05-09	go_obo	ontology/go.obo	34194529
-2019-05-09	go_basic_obo	ontology/go-basic.obo	31453704
-2019-05-09	go_plus_json	ontology/extensions/go-plus.json	106271935
-2019-05-09	external2go	ontology/external2go/ec2go	384426
-2019-05-09	external2go	ontology/external2go/hamap2go	449987
-2019-05-09	external2go	ontology/external2go/interpro2go	3506510
-2019-05-09	external2go	ontology/external2go/kegg2go	129502
-2019-05-09	external2go	ontology/external2go/metacyc2go	513511
-2019-05-09	external2go	ontology/external2go/pfam2go	700309
-2019-05-09	external2go	ontology/external2go/pirsf2go	317893
-2019-05-09	external2go	ontology/external2go/prints2go	324780
-2019-05-09	external2go	ontology/external2go/prodom2go	345
-2019-05-09	external2go	ontology/external2go/prosite2go	235875
-2019-05-09	external2go	ontology/external2go/reactome2go	439675
-2019-05-09	external2go	ontology/external2go/resid2go	41057
-2019-05-09	external2go	ontology/external2go/rfam2go	221113
-2019-05-09	external2go	ontology/external2go/rhea2go	212224
-2019-05-09	external2go	ontology/external2go/smart2go	82849
-2019-05-09	external2go	ontology/external2go/um-bbd_enzymeid2go	9006
-2019-05-09	external2go	ontology/external2go/um-bbd_pathwayid2go	9647
-2019-05-09	external2go	ontology/external2go/uniprotkb_kw2go	76497
-2019-05-09	external2go	ontology/external2go/uniprotkb_sl2go	37223
-2019-05-09	external2go	ontology/external2go/unirule2go	653426
-2019-05-09	external2go	ontology/external2go/wikipedia2go	47989
-2019-05-09	go_references	metadata/GO.references	112038
+2019-04-17	go_obo	ontology/go.obo	34106260
+2019-04-17	go_basic_obo	ontology/go-basic.obo	31368471
+2019-04-17	go_plus_json	ontology/extensions/go-plus.json	113093312
+2019-04-17	external2go	ontology/external2go/ec2go	384412
+2019-04-17	external2go	ontology/external2go/hamap2go	449218
+2019-04-17	external2go	ontology/external2go/interpro2go	3506274
+2019-04-17	external2go	ontology/external2go/kegg2go	129502
+2019-04-17	external2go	ontology/external2go/metacyc2go	513234
+2019-04-17	external2go	ontology/external2go/pfam2go	700458
+2019-04-17	external2go	ontology/external2go/pirsf2go	318003
+2019-04-17	external2go	ontology/external2go/prints2go	324681
+2019-04-17	external2go	ontology/external2go/prodom2go	70777
+2019-04-17	external2go	ontology/external2go/prosite2go	235665
+2019-04-17	external2go	ontology/external2go/reactome2go	1087
+2019-04-17	external2go	ontology/external2go/resid2go	41057
+2019-04-17	external2go	ontology/external2go/rfam2go	221113
+2019-04-17	external2go	ontology/external2go/rhea2go	211702
+2019-04-17	external2go	ontology/external2go/smart2go	82827
+2019-04-17	external2go	ontology/external2go/um-bbd_enzymeid2go	9006
+2019-04-17	external2go	ontology/external2go/um-bbd_pathwayid2go	9647
+2019-04-17	external2go	ontology/external2go/uniprotkb_kw2go	76319
+2019-04-17	external2go	ontology/external2go/uniprotkb_sl2go	37223
+2019-04-17	external2go	ontology/external2go/unirule2go	651147
+2019-04-17	external2go	ontology/external2go/wikipedia2go	47989
+2019-04-17	go_references	metadata/GO.references	113260
 2019-06-01	go_obo	ontology/go.obo	34146298
 2019-06-01	go_basic_obo	ontology/go-basic.obo	31406208
 2019-06-01	go_plus_json	ontology/extensions/go-plus.json	106832078

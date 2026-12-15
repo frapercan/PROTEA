@@ -192,12 +192,16 @@ build_release() {  # the fields of a list row
 }
 
 # companion_verified RELEASE: the companion and this list's any-row file are verified for
-# the GAF the stream fetched.
+# the GAF the stream fetched. It fails closed: only the helper's exit 0 is verified; its
+# exit 3 is "not verified", and any other exit (a crash, an argument error) is logged as a
+# failed check and read as not verified.
 companion_verified() {
-  local marker=$SRC/fetched/$1.verified
-  records needs-gaf --out "$OUT_ROOT/$1" --list "$LIST" --release "$1" \
-    --gaf-sha256 "$( [ -e "$marker" ] && marker_field "$marker" gaf sha256)" > /dev/null && return 1
-  return 0
+  local marker=$SRC/fetched/$1.verified text rc=0
+  text=$(records needs-gaf --out "$OUT_ROOT/$1" --list "$LIST" --release "$1" \
+    --gaf-sha256 "$( [ -e "$marker" ] && marker_field "$marker" gaf sha256)") || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 3 ] || log "release $1: the companion check failed (exit $rc): ${text:-no answer}"
+  return 1
 }
 # companion_release RELEASE: the photo companion of a release whose photo has ended, then its
 # GPAD and GPI census when the stream fetched them; every step logged, none fatal to the job.

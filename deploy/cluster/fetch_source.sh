@@ -38,6 +38,13 @@
 # declared with 0 bytes (one external2go file of 2021-02-01 is empty in the archive) is
 # written empty, not fetched.
 #
+# Before any byte is fetched, the declared BYTES is checked against the Content-Length the
+# server gives for URL (a HEAD request, redirects followed, retried as the ranges are): the
+# byte ranges and the size check both read BYTES, so a declared size smaller than the file
+# would fetch, check and hash a prefix of it. A different length, or none at all, fails the
+# fetch (exit 1) and nothing is written. A file already here at its declared size is not
+# asked again. FETCH_RETRY_SECONDS (20) is the pause between two tries of that request.
+#
 # Run with nohup; one log line per event.
 #   fetch_source.sh URL FILE BYTES PARTS [MD5] [join|nojoin] [NOT_AFTER]
 set -euo pipefail
@@ -74,6 +81,18 @@ if [ -e "$FILE" ] && [ "$(stat -c %s "$FILE")" = "$SIZE" ]; then
 elif [ "$SIZE" = 0 ]; then
   : > "$FILE"; log "empty in the archive, written empty: $FILE"
 else
+  served=
+  for _ in 1 2 3 4 5; do
+    served=$(curl -sSIL --retry 5 --retry-delay 20 "$URL" 2>/dev/null | tr -d '\r' \
+      | awk 'tolower($1) ~ /^http\// {n = ""} tolower($1) == "content-length:" {n = $2} END {print n}') \
+      || served=
+    [ -n "$served" ] && break
+    sleep "${FETCH_RETRY_SECONDS:-20}"
+  done
+  if [ "$served" != "$SIZE" ]; then
+    log "SIZE NOT SERVED $FILE: declared $SIZE bytes, the server gives ${served:-no Content-Length}"
+    exit 1
+  fi
   chunk=$(( (SIZE + PARTS - 1) / PARTS )); pids=(); t0=$(date +%s)
   for i in $(seq 0 $((PARTS - 1))); do
     s=$(( i * chunk )); e=$(( (i + 1) * chunk - 1 )); [ "$e" -ge "$SIZE" ] && e=$(( SIZE - 1 ))

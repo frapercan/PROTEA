@@ -15,7 +15,8 @@ recorded:
     aspect, taxon, assigner; never the date), with their multiplicity.
 ``other_objects_rows.parquet``
     Every row whose database (column 1) is not UniProtKB (ComplexPortal, RNAcentral,
-    others), all 17 columns, in the file's order.
+    others), all 17 columns, in the file's order. It keeps the date column by design (4.3),
+    so it is the one content file outside invariant 42's date independence.
 ``census.parquet``
     Counts over every data line, members or not (:class:`.companion_tables.Census`).
 ``applied_mappings.parquet``
@@ -28,9 +29,12 @@ recorded:
     snapshots have all ended, else by a later scan of column 2 alone (:func:`presence_pass`).
 ``companion.json``
     The photo manifest's sha256, the GAF's, the revision, the counts, every file's sha256,
-    and the alignment check (invariant 38): the identity digest recounted from the GAF's
-    member rows equals the one of ``rows.parquet``. The census check (invariant 39): each
-    census table sums to the GAF's data lines, and its member rows to the photo's rows.
+    the pass's wall time and peak resident memory (``resources``, which size the cluster
+    requests), and the alignment check (invariant 38): the identity digest recounted from
+    the GAF's member rows equals the one of ``rows.parquet``. The census check (invariant
+    39): its member rows equal the photo's rows, an independent count; that each census
+    table sums to the GAF's data lines is a self-consistency check of the tables (every
+    table is a marginal of one joint count, so it cannot fail at run time).
 
 :func:`verify` re-reads every file and writes ``verified.<list>.json``, which the login
 node's stream reads before it deletes the GAF (:mod:`.companion_records`). GAF lines on
@@ -42,8 +46,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import resource
 import shutil
 import sys
+import time
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -57,6 +63,7 @@ from protea.core.cut_photo.companion_records import (
     COMPANION_DIR,
     MANIFEST,
     file_sha256,
+    listed_releases,
     presence_file,
     presence_list_of,
     presence_record,
@@ -70,10 +77,10 @@ from protea.core.cut_photo.companion_tables import (
     MAPPING_CODES,
     AppliedMappings,
     Census,
+    EntryRuns,
     IdentityDigest,
     ValueClasses,
     digest_of_rows,
-    string_table,
     write_table,
 )
 from protea.core.cut_photo.formats import reference_class
@@ -146,7 +153,10 @@ def presence_set(
     """The set of ``release``'s any-row file for the list ``list_path`` writes.
 
     Returns the earlier releases that have not ended yet (no snapshot manifest) instead,
-    when there are any: the set is never chosen from a membership not yet known.
+    when there are any: the set is never chosen from a membership not yet known. Refuses
+    at once when one of them is not in ``list_path`` itself (the declaring list is longer:
+    ``release_series.tsv`` reads the set of ``release_series_with_back_extension.tsv``), as
+    the run would wait for a snapshot it never builds.
     """
     name, declaring = presence_list_of(list_path)
     rows = [row for row in read_release_list(declaring, mark) if row.release <= release]
@@ -155,6 +165,16 @@ def presence_set(
     waiting = [
         r.release for r in rows if not (photos_root / str(r.release) / SNAPSHOT_MANIFEST).is_file()
     ]
+    if waiting and declaring != list_path:
+        running = set(listed_releases(list_path))
+        never = [r for r in waiting if r not in running]
+        if never:
+            raise CompanionRefused(
+                f"{declaring.name} declares the any-row set of {list_path.name}, and its "
+                f"earlier releases {' '.join(map(str, never))} have no snapshot manifest, "
+                f"which {list_path.name} never builds: run {declaring.name}, or build those "
+                "releases first"
+            )
     if waiting:
         return waiting
     chosen = PresenceSet(name=name)
@@ -222,7 +242,8 @@ class _Pass:
         self.census = Census()
         self.mappings = AppliedMappings(out / ".spill-applied-mappings")
         self.digest = IdentityDigest()
-        self.entries: dict[str, Counter[tuple[str, ...]]] = {}
+        self.entries = EntryRuns(out / "entries.parquet", ENTRY_FIELDS)
+        self.accessions_with_entries = 0
         self.seen: set[str] = set()
         self.counts: Counter[str] = Counter()
         self.header: list[str] = []
@@ -285,14 +306,13 @@ class _Pass:
     def _member(self, cols: list[str]) -> None:
         identity = [cols[i] for i in IDENTITY_COLUMNS]
         self.digest.add(identity)
-        variants = self.entries.setdefault(cols[1], Counter())
-        variants[(cols[2], cols[9], cols[10], cols[11])] += 1
+        self.entries.add(cols[1], (cols[2], cols[9], cols[10], cols[11]))
         if cols[15] or cols[16]:
             self.counts["member_rows_with_extras"] += 1
             self.extras.append(*identity, cols[15], cols[16])
 
     def finish(self) -> dict[str, str]:
-        """Write the tables; their names and sha256."""
+        """Write the tables; their names and sha256. Sets ``accessions_with_entries``."""
         self.others.flush()
         self._others_writer.close()
         self.extras.flush()
@@ -307,25 +327,14 @@ class _Pass:
             extras.sort_by([(n, "ascending") for n in EXTRA_FIELDS]),
         )
         partial.unlink()
-        entries = sorted(
-            (accession, *variant, n)
-            for accession, variants in self.entries.items()
-            for variant, n in variants.items()
-        )
-        write_table(self.out / "entries.parquet", string_table(ENTRY_FIELDS, entries, "rows"))
+        self.accessions_with_entries = self.entries.finish()
         write_table(self.out / "census.parquet", self.census.table())
-        tables = list(self.mappings.finish())
-        if tables:
-            write_table(self.out / "applied_mappings.parquet", pa.concat_tables(tables))
-        else:
-            schema = pa.schema(
-                [
-                    pa.field(n, pa.string())
-                    for n in ("code", "reference", "with_from_item", "go_id", "negated")
-                ]
-                + [pa.field("rows", pa.int64()), pa.field("runs", pa.int64())]
-            )
-            write_table(self.out / "applied_mappings.parquet", schema.empty_table())
+        # One reduced partition in memory at a time, each written as it comes.
+        schema = self.mappings.schema()
+        path = self.out / "applied_mappings.parquet"
+        with pq.ParquetWriter(path, schema, compression="zstd") as writer:
+            for table in self.mappings.finish():
+                writer.write_table(table)
         shutil.rmtree(self.out / ".spill-applied-mappings", ignore_errors=True)
         return {name: file_sha256(self.out / name) for name in TABLES}
 
@@ -371,6 +380,7 @@ def companion_pass(
 ) -> dict[str, Any]:
     """Read the GAF once and write the companion (and the any-row file when ``chosen``)."""
     manifest = _photo(photo, read.gaf_sha256)
+    started = time.monotonic()
     out.mkdir(parents=True, exist_ok=True)
     members = set(_column(photo / "members.parquet", "accession"))
     state = _Pass(members, out, chosen)
@@ -389,9 +399,15 @@ def companion_pass(
         },
         "counts": {
             **dict(state.counts),
-            "accessions_with_entries": len(state.entries),
+            "accessions_with_entries": state.accessions_with_entries,
+            "entry_order_breaks": state.entries.order_breaks,
             "applied_mapping_order_breaks": state.mappings.order_breaks,
             "applied_mapping_keys_spilled": state.mappings.spilled,
+        },
+        "resources": {
+            "wall_seconds": round(time.monotonic() - started, 1),
+            # Linux reports the peak resident set in KiB.
+            "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
         },
         "gaf_header": state.header,
         **_checks(state, digest_of_rows(photo / "rows.parquet")),
@@ -426,13 +442,15 @@ def companion_current(out: Path, gaf_sha256: str) -> bool:
     """Whether ``out`` holds a companion of this GAF whose files hash as it records.
 
     Then a later list needs only its any-row file, from a scan of column 2 (4.3): the series
-    stream reaches a lattice or loaded photo whose companion the lattice job wrote.
+    stream reaches a lattice or loaded photo whose companion the lattice job wrote. A
+    companion whose own checks failed (invariants 38 and 39) is not current: it is read
+    again.
     """
     path = out / MANIFEST
     if not path.is_file():
         return False
     record = json.loads(path.read_text(encoding="utf-8"))
-    if record.get("gaf_sha256") != gaf_sha256:
+    if record.get("gaf_sha256") != gaf_sha256 or _check_problems(record):
         return False
     files = record.get("files", {})
     return bool(files) and all(
@@ -459,21 +477,42 @@ def verify(out: Path, gaf_sha256: str, name: str, revision: str) -> list[str]:
             if not (out / file).is_file() or file_sha256(out / file) != recorded:
                 problems.append(f"{file} does not hash as {record_name} records")
         if record_name == MANIFEST:
-            if not record.get("alignment", {}).get("equal"):
-                problems.append("the identity digest of the GAF is not the photo's (invariant 38)")
-            census = record.get("census", {})
-            if not (
-                census.get("every_table_sums_to_the_data_lines")
-                and census.get("member_rows_equal_the_photo_rows")
-            ):
-                problems.append("the census does not count every line (invariant 39)")
+            problems += _check_problems(record)
         records[record_name] = file_sha256(path)
     if not problems:
-        _write_json(
-            out / verified_record(name),
-            {"gaf_sha256": gaf_sha256, "list": name, "records": records, "revision": revision},
-        )
+        verified = {"gaf_sha256": gaf_sha256, "list": name, "records": records}
+        verified |= {"revision": revision, "set_skipped": set_skipped(out, name)}
+        _write_json(out / verified_record(name), verified)
     return problems
+
+
+def _check_problems(record: dict[str, Any]) -> list[str]:
+    """The companion manifest's own checks that failed (invariants 38 and 39)."""
+    problems = []
+    if not record.get("alignment", {}).get("equal"):
+        problems.append("the identity digest of the GAF is not the photo's (invariant 38)")
+    census = record.get("census", {})
+    if not (
+        census.get("every_table_sums_to_the_data_lines")
+        and census.get("member_rows_equal_the_photo_rows")
+    ):
+        problems.append("the census does not count every line (invariant 39)")
+    return problems
+
+
+def set_skipped(out: Path, name: str) -> list[str]:
+    """The earlier snapshots the list's any-row set left out, each with why (a failed photo,
+    a photo without members): the set is then incomplete, and a rebuilt photo changes it.
+    """
+    path = out / presence_record(name)
+    if not path.is_file():
+        return []
+    members = json.loads(path.read_text(encoding="utf-8")).get("set", {}).get("members_sha256", {})
+    return [
+        f"{release} ({value.removeprefix('skipped: ')})"
+        for release, value in sorted(members.items(), key=lambda item: int(item[0]))
+        if str(value).startswith("skipped")
+    ]
 
 
 def _write_json(path: Path, record: dict[str, Any]) -> None:
@@ -513,9 +552,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "verify":
             name, _ = presence_list_of(args.list)
-            problems = verify(args.out / COMPANION_DIR, args.gaf_sha256, name, args.revision)
-            print("COMPANION_VERIFIED" if not problems else "NOT VERIFIED: " + "; ".join(problems))
-            return 0 if not problems else 1
+            out = args.out / COMPANION_DIR
+            problems = verify(out, args.gaf_sha256, name, args.revision)
+            if problems:
+                print("NOT VERIFIED: " + "; ".join(problems))
+                return 1
+            skipped = set_skipped(out, name)
+            print(
+                "COMPANION_VERIFIED"
+                + (f"; set incomplete: skipped {', '.join(skipped)}" if skipped else "")
+            )
+            return 0
         folders = photo_folders(args.photo_folders)
         chosen = presence_set(args.list, args.mark, args.release, args.photos_root, folders)
         if isinstance(chosen, list):

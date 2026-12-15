@@ -19,6 +19,7 @@ from protea.core.cut_photo.companion import (
     CompanionRefused,
     GafRead,
     PresenceSet,
+    companion_current,
     companion_pass,
     presence_pass,
     verify,
@@ -48,6 +49,9 @@ def test_the_companion_recounts_the_photos_rows_identity_for_identity(tmp_path: 
     alignment = record["alignment"]
     assert alignment["equal"]
     assert alignment["gaf"]["rows"] == pq.read_metadata(photo / "rows.parquet").num_rows == 9
+    assert companion_current(out, sha)
+    # The pass's own measures, which size the cluster's requests.
+    assert record["resources"]["peak_rss_bytes"] > 0 and record["resources"]["wall_seconds"] >= 0
     assert verify(out, sha, "lattice", "r") == []
     verified = json.loads((out / verified_record("lattice")).read_text())
     assert verified["gaf_sha256"] == sha
@@ -101,6 +105,8 @@ def test_a_photo_that_lost_a_row_is_never_verified(tmp_path: Path) -> None:
     problems = verify(out, sha, "lattice", "r")
     assert any("invariant 38" in p for p in problems)
     assert not (out / verified_record("lattice")).exists()
+    # Its files hash as recorded, yet it is not current: a later run reads the GAF again.
+    assert not companion_current(out, sha)
 
 
 def test_a_gaf_that_is_not_the_photos_is_refused(tmp_path: Path) -> None:
@@ -131,13 +137,33 @@ def test_no_companion_table_depends_on_the_row_dates(tmp_path: Path) -> None:
         for line in gaf_lines()
     ]
     _, again, _, _ = _built(tmp_path / "b", shuffled)
+    # other_objects_rows.parquet keeps every column, the date included (4.3): it is the one
+    # content file outside invariant 42.
     for name in (
         "entries.parquet",
         "row_extras.parquet",
         "census.parquet",
         "applied_mappings.parquet",
+        "gaf_presence.lattice.parquet",
     ):
         assert (out / name).read_bytes() == (again / name).read_bytes(), name
+
+
+def test_the_entries_hold_the_same_in_any_accession_order(tmp_path: Path) -> None:
+    """Written per run when the accessions come in order, summed again when the order breaks."""
+    _, out, _, record = _built(tmp_path / "a")
+    lines = gaf_lines()
+    head = [line for line in lines if line.startswith("!")]
+    body = [line for line in lines if not line.startswith("!")]
+    ordered = sorted(body, key=lambda line: line.split("\t")[1] if "\t" in line else "")
+    _, again, _, in_order = _built(tmp_path / "b", head + ordered)
+    assert record["counts"]["entry_order_breaks"] >= 1
+    assert in_order["counts"]["entry_order_breaks"] == 0
+    assert record["counts"]["accessions_with_entries"] == 3
+    assert in_order["counts"]["accessions_with_entries"] == 3
+    entries = pq.read_table(out / "entries.parquet").to_pylist()
+    assert entries == pq.read_table(again / "entries.parquet").to_pylist()
+    assert entries == sorted(entries, key=lambda e: tuple(e.values()))
 
 
 def test_the_any_row_scan_alone_gives_the_companions_answer(tmp_path: Path) -> None:

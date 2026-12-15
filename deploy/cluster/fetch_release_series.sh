@@ -33,7 +33,12 @@
 #
 # A release whose .verified marker names a file no longer on disk, or names no GAF while the
 # release needs one (a marker written before the companion), is fetched again: the marker is
-# deleted, logged, and the release goes through the fetch as if new.
+# deleted, logged, and the release goes through the fetch as if new. A marker that names
+# every file it needs but not every declared file of its GO folder (one written before the
+# history sources, which named go-basic alone) keeps its lines: the missing files are
+# fetched, dated as for a new release, and appended to it (a built photo's too, since the
+# ontology history reads every paired folder); a refusal or failure among them is recorded
+# as for a new release.
 #
 # A raw GAF is deleted only once the release's snapshot manifest (OUT_ROOT/<release>/
 # snapshot.json) says its photo is complete or refused, names the GAF's sha256 as the one
@@ -120,9 +125,16 @@ done_ok() {  # I: the release's photo is complete or refused, as its snapshot ma
   return 1
 }
 companion_verified() {  # I: the companion and this list's any-row file are verified
-  records needs-gaf --out "$OUT_ROOT/${RELEASE[$1]}" --gaf-sha256 "$(marker_gaf "$1")" \
-    --list "$LIST" --release "${RELEASE[$1]}" > /dev/null && return 1
-  return 0
+  # Fails closed: only the helper's exit 0 is verified, its exit 3 is not, and any other
+  # exit (a crash, an argument error) is a failed check, logged on stderr (this runs inside
+  # command substitutions), and read as not verified: the GAF stays and is fetched.
+  local text rc=0
+  text=$(records needs-gaf --out "$OUT_ROOT/${RELEASE[$1]}" --gaf-sha256 "$(marker_gaf "$1")" \
+    --list "$LIST" --release "${RELEASE[$1]}") || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 3 ] \
+    || log "release ${RELEASE[$1]}: the companion check failed (exit $rc): ${text:-no answer}" >&2
+  return 1
 }
 run_done() {  # I: the release's work for this list has ended: photo and companion verified
   [ -n "${RUN_DONE[$1]:-}" ] && [ -e "$OUT_ROOT/${RELEASE[$1]}/snapshot.json" ] && return 0
@@ -146,7 +158,7 @@ gafs_on_disk() { find "$SRC/goa" -maxdepth 1 -type f -name '*.gz' | wc -l; }
 LAST_MOVE=$(date +%s)
 declare -A KEPT=()
 reconcile() {  # delete what verified photos and companions no longer need; note any move
-  local i gaf got status sha want why
+  local i gaf got status sha want why text rc
   for i in "${!RELEASE[@]}"; do
     gaf=$(gaf_path "$i")
     [ -e "$gaf" ] && [ -s "$OUT_ROOT/${RELEASE[$i]}/snapshot.json" ] || continue
@@ -157,8 +169,19 @@ reconcile() {  # delete what verified photos and companions no longer need; note
     if ! [[ "$status" =~ ^(complete|refused)$ ]] || [ -z "$sha" ] || [ "$sha" != "$want" ]; then
       why="photo ${RELEASE[$i]} is ${status:-unread}, its GAF sha256 ${sha:-none} (fetched ${want:-none})"
     else
-      why=$(records deletable --out "$OUT_ROOT/${RELEASE[$i]}" --gaf-sha256 "$want" \
-        --list "$LIST" --release "${RELEASE[$i]}" | sed -n 's/^kept: //p' || true)
+      # Decided on the exit, never on parsed output: only exit 0 with the answer
+      # "deletable" deletes; exit 3 keeps with the helper's reason; any other exit keeps
+      # as a failed check (its traceback, on stderr, is in the log).
+      rc=0
+      text=$(records deletable --out "$OUT_ROOT/${RELEASE[$i]}" --gaf-sha256 "$want" \
+        --list "$LIST" --release "${RELEASE[$i]}") || rc=$?
+      if [ "$rc" -eq 0 ] && [ "$text" = deletable ]; then
+        why=
+      elif [ "$rc" -eq 3 ]; then
+        why=${text#kept: }; why=${why:-the deletable check gave no reason}
+      else
+        why="the deletable check failed (exit $rc): ${text:-no answer}"
+      fi
     fi
     if [ -z "$why" ]; then
       log "DELETING $gaf sha256 $sha: photo ${RELEASE[$i]} is $status and every companion file read from it is verified"
@@ -241,6 +264,39 @@ fetch_go_folder() {  # I: every history source of the release's GO folder, added
     MARKER+=$(printf '%s\t%s\t%s\t%s\t%s' "$kind" "$SRC/go/$path" "$FETCHED_SHA" "$size" "$version")$'\n'
   done <<< "$listed"
 }
+complete_go_folder() {  # I: fetch the declared GO files its .verified marker does not name
+  # A marker written before the history sources (version 1 named go-basic alone) keeps its
+  # lines; only the missing files are fetched, as for a new release, and appended to it.
+  local i=$1 marker=$SRC/fetched/${RELEASE[$1]}.verified listed rc kind url path size
+  local missing= need=0 added= version
+  [ -e "$marker" ] || return 0
+  rc=0; listed=$(history files --files "$GO_FILES" --go-release "${GO_RELEASE[$i]}") || rc=$?
+  [ "$rc" -eq 0 ] || { refuse_release "$i" "the GO folder ${GO_RELEASE[$i]}: $listed"; return 1; }
+  while IFS=$'\t' read -r kind url path size; do
+    awk -F'\t' -v p="$SRC/go/$path" '$2 == p {found = 1} END {exit !found}' "$marker" && continue
+    missing+=$(printf '%s\t%s\t%s\t%s' "$kind" "$url" "$path" "$size")$'\n'
+    need=$(( need + size ))
+  done <<< "$listed"
+  [ -n "$missing" ] || return 0
+  log "release ${RELEASE[$i]}: its marker names $(printf '%s' "$missing" | wc -l) of the declared" \
+    "files of the GO folder ${GO_RELEASE[$i]} not; they are fetched and added to it"
+  until quota_now && series room --quota "$QUOTA" --fileset "$FILESET" --bytes "$need" \
+      --files 45 > /dev/null; do
+    log "waiting for quota room for the GO files of release ${RELEASE[$i]} ($need bytes)"
+    sleep "$POLL"; reconcile; idle_check
+  done
+  while IFS=$'\t' read -r kind url path size; do
+    [ -n "$kind" ] || continue
+    fetched_or_not "$i" "$url" "$SRC/go/$path" "$size" 1 "" "${GOA_DATE[$i]}" \
+      "the GO file $path" || return 1
+    version=; [[ "$path" == *.obo ]] && version=$FETCHED_VERSION
+    added+=$(printf '%s\t%s\t%s\t%s\t%s' "$kind" "$SRC/go/$path" "$FETCHED_SHA" "$size" "$version")$'\n'
+  done <<< "$missing"
+  { cat "$marker"; printf '%s' "$added"; } > "$SRC/fetched/.${RELEASE[$i]}.verified.partial"
+  mv "$SRC/fetched/.${RELEASE[$i]}.verified.partial" "$marker"
+  log "COMPLETED $marker with the history sources of the GO folder ${GO_RELEASE[$i]}"
+  LAST_MOVE=$(date +%s)
+}
 stale_marker() {  # I: the .verified marker names a file no longer on disk, or no GAF it needs
   local marker=$SRC/fetched/${RELEASE[$1]}.verified path
   [ -e "$marker" ] || return 1
@@ -257,13 +313,17 @@ fetched=0; refused=0; failed=0
 for i in "${!RELEASE[@]}"; do
   r=${RELEASE[$i]}
   reconcile
-  [ -e "$OUT_ROOT/$r/snapshot.json" ] && ! needs_gaf "$i" && continue
+  ended_at_fetch=; [ -e "$SRC/fetched/$r.refused" ] || [ -e "$SRC/fetched/$r.failed" ] && ended_at_fetch=1
+  if [ -e "$OUT_ROOT/$r/snapshot.json" ] && ! needs_gaf "$i"; then
+    [ -z "$ended_at_fetch" ] && { complete_go_folder "$i" || true; }
+    continue
+  fi
   if stale_marker "$i"; then
     log "STALE $SRC/fetched/$r.verified: it names $STALE_PATH; release $r is fetched again"
     rm -f "$SRC/fetched/$r.verified"; log "DELETED $SRC/fetched/$r.verified"
   fi
-  [ -e "$SRC/fetched/$r.verified" ] || [ -e "$SRC/fetched/$r.refused" ] \
-    || [ -e "$SRC/fetched/$r.failed" ] && continue
+  [ -n "$ended_at_fetch" ] && continue
+  if [ -e "$SRC/fetched/$r.verified" ]; then complete_go_folder "$i" || true; continue; fi
   gaf=$(gaf_path "$i"); archive=$(archive_path "$i")
   want_gaf=; needs_gaf "$i" && want_gaf=1
   # A GAF already on disk (adopted at its declared size) adds nothing to the window.

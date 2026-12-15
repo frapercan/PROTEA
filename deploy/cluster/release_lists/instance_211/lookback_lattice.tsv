@@ -33,7 +33,10 @@
 #   the same listing).
 # - go_release: the latest dated GO release folder at or before goa_date whose go-basic.obo
 #   data-version is not after goa_date either (a folder's data-version can be a day after
-#   its folder date, as 2019-11-01 holds releases/2019-11-02). The fetch passes goa_date as
+#   its folder date, as 2019-11-01 holds releases/2019-11-02), and none of whose declared
+#   history files (go_history_files.tsv) carries a date of its own after goa_date
+#   (invariant 31: the obo headers, go-plus's versions, each external2go file's version
+#   lines; the header scan go_history_files.tsv records). The fetch passes goa_date as
 #   NOT_AFTER, and the job checks the header against go_data_version.
 # - Rows are in the order the stream fetches and builds them.
 # Columns, tab-separated, after this header:

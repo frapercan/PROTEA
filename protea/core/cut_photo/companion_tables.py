@@ -5,10 +5,17 @@ annotation history, section 4.3; decision B2 (a)).
   summed at the end into the census tables (every data line once in each table; never the
   date column).
 - :class:`AppliedMappings`: every distinct (code, reference, with/from item, GO id, NOT)
-  of the IEA and IBA rows of the whole file, members or not, with its rows and the runs of
-  one accession it appears in (equal to its proteins when GOA writes each protein in one
-  run; the pass records how often the accession order breaks). Bounded memory: the counts
-  spill, partitioned by key, to Parquet and are reduced one partition at a time.
+  of the IEA and IBA rows of the whole file, members or not, with its rows and its
+  ``runs``: the runs of one accession it appears in, an upper bound on the proteins it was
+  applied to, exact when the pass's ``applied_mapping_order_breaks`` is 0 (the file is then
+  sorted by accession, so each accession is one run; a file grouped but not sorted shows
+  breaks even where the runs are exact). Bounded memory: the counts spill, partitioned by
+  key, to Parquet and are reduced one partition at a time, and the reduced partitions are
+  written one at a time.
+- :class:`EntryRuns`: per member accession, its (symbol, name, synonyms, object type)
+  variants with their rows, written per run of one accession: memory holds one run, not
+  every member (1,530,992 at 211). A file whose accession order breaks is summed and
+  sorted again at the end.
 - :class:`IdentityDigest`: an order-independent digest of a multiset of row identities
   (the sum of 128-bit row hashes modulo 2^128, with the count): streamed, constant memory.
 
@@ -26,7 +33,10 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
+
+from protea.core.cut_photo.measure import _ParquetBuffer
 
 #: The GAF 2.x columns, 0-indexed, by name; a short line is padded with empty values.
 GAF_NAMES: tuple[str, ...] = (
@@ -270,7 +280,7 @@ class AppliedMappings:
     def partition(key: tuple[str, ...]) -> int:
         return zlib.crc32("\t".join(key).encode("utf-8", "surrogatepass")) % APPLIED_PARTITIONS
 
-    def _schema(self) -> pa.Schema:
+    def schema(self) -> pa.Schema:
         fields = [pa.field(n, pa.string()) for n in APPLIED_KEY]
         return pa.schema([*fields, pa.field("rows", pa.int64()), pa.field("runs", pa.int64())])
 
@@ -286,8 +296,8 @@ class AppliedMappings:
             writer = self._writers.get(part)
             if writer is None:
                 path = self.spill / f"part-{part:03d}.parquet"
-                writer = self._writers[part] = pq.ParquetWriter(path, self._schema())
-            writer.write_table(_rows_table(rows, self._schema()))
+                writer = self._writers[part] = pq.ParquetWriter(path, self.schema())
+            writer.write_table(_rows_table(rows, self.schema()))
         self.spilled += len(self.counts)
         self.counts.clear()
 
@@ -297,7 +307,7 @@ class AppliedMappings:
         in_memory = self._partitioned()
         for writer in self._writers.values():
             writer.close()
-        schema = self._schema()
+        schema = self.schema()
         for part in range(APPLIED_PARTITIONS):
             pieces = [_rows_table(in_memory.get(part, []), schema)]
             path = self.spill / f"part-{part:03d}.parquet"
@@ -325,3 +335,59 @@ def _rows_table(rows: list[tuple[Any, ...]], schema: pa.Schema) -> pa.Table:
         for column, value in zip(columns, row, strict=True):
             column.append(value)
     return pa.table(columns, schema=schema)
+
+
+#: Entry rows buffered before a write.
+ENTRY_BATCH_ROWS = 200_000
+
+
+class EntryRuns:
+    """The entries of the member accessions, written per run of one accession.
+
+    ``fields`` are the accession and its variant fields; each row is one variant with its
+    rows. While the accession order never goes back, the file is written as it is read,
+    already grouped and sorted; once it breaks, :meth:`finish` sums and sorts the file.
+    """
+
+    def __init__(self, path: Path, fields: tuple[str, ...]) -> None:
+        self.path, self.fields = path, fields
+        self.partial = path.with_name(f".{path.name}.partial")
+        self.schema = pa.schema(
+            [pa.field(n, pa.string()) for n in fields] + [pa.field("rows", pa.int64())]
+        )
+        self._writer = pq.ParquetWriter(self.partial, self.schema, compression="zstd")
+        self._buffer = _ParquetBuffer(self._writer, self.schema, ENTRY_BATCH_ROWS)
+        self.run: Counter[tuple[str, ...]] = Counter()
+        self.owner: str | None = None
+        self.runs = 0
+        self.order_breaks = 0
+
+    def add(self, accession: str, variant: tuple[str, ...]) -> None:
+        if accession != self.owner:
+            self._close_run()
+            if self.owner is not None and accession < self.owner:
+                self.order_breaks += 1
+            self.owner = accession
+            self.runs += 1
+        self.run[variant] += 1
+
+    def _close_run(self) -> None:
+        for variant, n in sorted(self.run.items()):
+            self._buffer.append(self.owner, *variant, n)
+        self.run.clear()
+
+    def finish(self) -> int:
+        """Write the file; the number of accessions with entries."""
+        self._close_run()
+        self._buffer.flush()
+        self._writer.close()
+        if self.order_breaks == 0:
+            self.partial.replace(self.path)
+            return self.runs
+        table = pq.read_table(self.partial)
+        summed = table.group_by(list(self.fields)).aggregate([("rows", "sum")])
+        table = summed.select([*self.fields, "rows_sum"]).rename_columns([*self.fields, "rows"])
+        order = [(n, "ascending") for n in (*self.fields, "rows")]
+        write_table(self.path, table.sort_by(order))
+        self.partial.unlink()
+        return len(pc.unique(table.column(self.fields[0])))
