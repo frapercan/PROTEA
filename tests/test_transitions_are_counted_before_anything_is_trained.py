@@ -146,12 +146,12 @@ def test_the_one_process_count_tells_each_slice(counted) -> None:
     assert {used for *_, used in told} == {1}
 
 
-def test_merging_adds_every_count() -> None:
+def test_adding_a_tally_adds_every_count() -> None:
     left, right = counts.Tally(), counts.Tally()
     left.pairs[("at_risk", "a")] = 2
     right.pairs[("at_risk", "a")] = 3
     right.at_risk[(160, 172)] = 4
-    left.merge(right)
+    left.add_tally(right)
     assert left.pairs == Counter({("at_risk", "a"): 5})
     assert left.at_risk == Counter({(160, 172): 4})
 

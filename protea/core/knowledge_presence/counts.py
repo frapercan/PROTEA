@@ -189,7 +189,7 @@ class Tally:
         for (assigner, code), n in result.blocks_gone.items():
             self.keys_gone[(*step, assigner, code)] += n
 
-    def merge(self, other: Tally) -> None:
+    def add_tally(self, other: Tally) -> None:
         """Another slice's tally: its proteins are not this one's, so every count adds."""
         self.pairs.update(other.pairs)
         self.proteins.update(other.proteins)
@@ -292,9 +292,9 @@ def count_steps(
     pieces = [candidates[s : s + slice_size] for s in range(0, len(candidates), slice_size)]
     tally, done = Tally(), 0
 
-    def merged(part: Tally, used: int) -> None:
+    def counted(part: Tally, used: int) -> None:
         nonlocal done
-        tally.merge(part)
+        tally.add_tally(part)
         done += 1
         if on_slice is not None:
             on_slice(done, len(pieces), used)
@@ -302,7 +302,7 @@ def count_steps(
     if processes == 1 or len(pieces) <= 1:
         graph, links = Graph(axis), secondary_links(store)
         for piece in pieces:
-            merged(_count_slice(store, graph, links, piece, last), 1)
+            counted(_count_slice(store, graph, links, piece, last), 1)
         return tally
     # Spawned, not forked: the job's worker holds threads and connections a fork would copy.
     pool_of = functools.partial(
@@ -317,10 +317,10 @@ def count_steps(
         with pool_of(max_workers=1) as probe:
             first, peak = probe.submit(_process_slice, pieces[0]).result()
         used = sized_processes(peak, len(pieces) - 1, memory_headroom(), usable_cores())
-        merged(first, used)
+        counted(first, used)
     with pool_of(max_workers=used) as pool:
         for part, _peak in pool.map(_process_slice, pieces[done:]):
-            merged(part, used)
+            counted(part, used)
     return tally
 
 
