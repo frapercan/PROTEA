@@ -90,7 +90,13 @@ class TestElectronicRows:
     def test_titles_are_present_and_obsolete_ones_say_so(self) -> None:
         for ref, (_, title) in ELECTRONIC_REFERENCES.items():
             assert title.strip(), ref
-        for ref in ("GO_REF:0000019", "GO_REF:0000020", "GO_REF:0000037", "GO_REF:0000038"):
+        for ref in (
+            "GO_REF:0000019",
+            "GO_REF:0000020",
+            "GO_REF:0000037",
+            "GO_REF:0000038",
+            "GO_REF:0000045",
+        ):
             assert ELECTRONIC_REFERENCES[ref][1].startswith("OBSOLETE"), ref
 
 
@@ -105,4 +111,21 @@ class TestNothingIsGuessed:
             channel_of("IEA", ref, reviewed=True)
 
     def test_the_list_records_when_it_was_read(self) -> None:
-        assert channels.GOREF_LIST_READ_ON == "2026-11-16"
+        assert channels.GOREF_LIST_READ_ON == "2026-12-15"
+
+
+class TestTheTremblKeywordMapping:
+    """GO_REF:0000045, UniProt's TrEMBL keyword mapping with conservative term changes.
+
+    A rule assigned the keyword on a TrEMBL entry, so the row is a signature's on any
+    entry, as GO_REF:0000038's rows are; read as ``field`` it would pass for a
+    curator's keyword on an entry reviewed later (the author, 2026-12-15).
+    """
+
+    @pytest.mark.parametrize("reviewed", [True, False])
+    def test_it_reads_as_its_automatic_keyword_sibling(self, reviewed: bool) -> None:
+        assert ELECTRONIC_REFERENCES["GO_REF:0000045"][0] == "signature"
+        assert channel_of("IEA", "GO_REF:0000045", reviewed=reviewed) == "signature_electronic"
+        assert channel_of("IEA", "GO_REF:0000045", reviewed=reviewed) == channel_of(
+            "IEA", "GO_REF:0000038", reviewed=reviewed
+        )

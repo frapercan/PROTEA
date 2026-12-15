@@ -79,6 +79,10 @@ PARTITION_OF_DIGEST = {
     "ce0089ab6d08b928718e80eb8e2cc1a3da146ad11a48f033d2c92b89b24b922a": (
         "d63ea2ad1bbae02fa4a61737e83c37237a207c16aa125bbc4d296057249de1e6"
     ),
+    # + GO_REF:0000045 (signature), 2026-12-15.
+    "434222b90286b86fd690e4e87f660ed32fe9436ca5d0032e46c40d93bafd31ec": (
+        "c82f200f8b30acb2c7b6ba71debac3e47f6e8416f1580ec4c3b97cb5b637f662"
+    ),
 }
 
 
@@ -165,6 +169,15 @@ class TestTheMigration:
         assert {row["table_sha256"] for row in migration.seed_rows()} == {migration.SEED_SHA256}
         assert _rows_sha256(seeded) == PARTITION_OF_DIGEST[migration.SEED_SHA256]
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", migration.SEED_SHORT_NAME)
+
+    def test_the_code_s_table_keeps_every_seeded_key(self) -> None:
+        # A knowledge presence store reads every row's kind through the running code's
+        # table, so photos classified with an earlier table read the same only while
+        # each table keeps every earlier key with its channel and title.
+        migration = _migration()
+        seeded = {tuple(row[k] for k in _ROW_FIELDS) for row in migration.seed_rows()}
+        current = {tuple(getattr(row, k) for k in _ROW_FIELDS) for row in channel_rows()}
+        assert seeded <= current
 
     def test_while_the_code_declares_the_seeded_table_they_are_equal(self) -> None:
         migration = _migration()
