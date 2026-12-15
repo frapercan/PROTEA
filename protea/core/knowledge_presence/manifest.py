@@ -89,9 +89,15 @@ def _imports(path: Path) -> list[str]:
     return found
 
 
-def builder_files(code_dir: Path) -> dict[str, str]:
-    """The sha256 of every file of the builder's import closure under ``code_dir``, and of its job."""
-    todo, seen, files = [BUILDER_ENTRY_POINT], set(), {}
+def builder_files(
+    code_dir: Path, *, entry_point: str = BUILDER_ENTRY_POINT, job: str = BUILDER_JOB
+) -> dict[str, str]:
+    """The sha256 of every file of the builder's import closure under ``code_dir``, and of its job.
+
+    The builder is this store's unless ``entry_point`` and ``job`` name another one (the
+    protein facts store records its own the same way).
+    """
+    todo, seen, files = [entry_point], set(), {}
     while todo:
         module = todo.pop()
         if module in seen:
@@ -104,9 +110,8 @@ def builder_files(code_dir: Path) -> dict[str, str]:
             continue
         files[str(path.relative_to(code_dir))] = file_sha256(path)
         todo.extend(_imports(path))
-    job = code_dir / BUILDER_JOB
-    if job.is_file():
-        files[BUILDER_JOB] = file_sha256(job)
+    if (code_dir / job).is_file():
+        files[job] = file_sha256(code_dir / job)
     return dict(sorted(files.items()))
 
 
@@ -131,15 +136,20 @@ def write_manifest(folder: Path, manifest: Mapping[str, Any]) -> str:
     return hashlib.sha256(blob).hexdigest()
 
 
-def content_sha256s(folder: Path) -> dict[str, str]:
-    return {name: file_sha256(folder / name) for name in CONTENT_FILES}
+def content_sha256s(folder: Path, content_files: tuple[str, ...] = CONTENT_FILES) -> dict[str, str]:
+    return {name: file_sha256(folder / name) for name in content_files}
 
 
-def verify_folder(folder: Path, expected_sha256: str | None = None) -> dict[str, Any]:
+def verify_folder(
+    folder: Path,
+    expected_sha256: str | None = None,
+    content_files: tuple[str, ...] = CONTENT_FILES,
+) -> dict[str, Any]:
     """The manifest of a store folder, refused unless the folder is what it says it is.
 
     The manifest must hash to the folder's name (and to ``expected_sha256`` when given),
-    and every content file must hash as the manifest records.
+    and every content file must hash as the manifest records. ``content_files`` are this
+    store's unless another store of the same layout names its own.
     """
     path = folder / MANIFEST
     if not path.is_file():
@@ -151,9 +161,9 @@ def verify_folder(folder: Path, expected_sha256: str | None = None) -> dict[str,
         raise StoreUnverified(f"{folder} is store {digest}, not {expected_sha256}")
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     recorded = manifest.get("files", {})
-    if sorted(recorded) != sorted(CONTENT_FILES):
+    if sorted(recorded) != sorted(content_files):
         raise StoreUnverified(
-            f"{path} records files {sorted(recorded)}, not {sorted(CONTENT_FILES)}"
+            f"{path} records files {sorted(recorded)}, not {sorted(content_files)}"
         )
     for name, sha in recorded.items():
         if file_sha256(folder / name) != sha:

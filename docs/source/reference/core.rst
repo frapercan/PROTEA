@@ -837,6 +837,72 @@ discriminator gate of invariant 21 belongs to the laboratory stage's preflight, 
    :members:
    :show-inheritance:
 
+Protein facts store
+-------------------
+
+``protea.core.protein_facts`` holds what the paired UniProt release says about every
+protein of a snapshot (knowledge-state data model addendum, section 5; decisions B6 (a) and
+B14 (b)): one fact per (accession, family, value), with its presence on the UniProt axis,
+for every Swiss-Prot entry of every paired release, and the facts of the members outside
+Swiss-Prot as their own GAF rows name them (with/from), with their presence on the snapshot
+axis. The families (``families``) are versions, existence, keywords, EC numbers, locations,
+InterPro, Pfam and the other signatures, pathways and reactions, organism, taxon and
+lineage, hosts, interaction partners, literature and feature keys; the secondary-structure
+feature keys and the Gene3D and SUPFAM classifications are families of their own, and no
+PDB file or ``DR PDB`` line is read. The secondary-accession pass of a photo
+(``protea.core.cut_photo.secondaries``) parses the flat file once (``flat_file``) and writes
+the release's table (``release_table``) beside its two tables. The store is built on a
+cluster (``deploy/cluster/protein_facts.sh``, ``python -m protea.core.protein_facts.build``)
+from a declared list of photos, after the flat-file passes the list still needs
+(``passes``), one accession range at a time, into ``protein-facts/<mark>/<manifest
+sha256>/``; the same job compares its instance views with builds at earlier marks. The
+store reproduces every pass's counts per family (invariant 43) and is read at a snapshot by
+``read``, which never asks a bit of a later release or snapshot (invariant 44).
+
+.. automodule:: protea.core.protein_facts.families
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.flat_file
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.release_table
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.seen_through_gaf
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.sources
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.passes
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.store
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.read
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.view
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.protein_facts.build
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 

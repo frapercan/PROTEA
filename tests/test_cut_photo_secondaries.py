@@ -1,8 +1,8 @@
 """The secondary-accession pass (knowledge-state data model, decision 5).
 
 A fixture flat file in an archive shaped as UniProt's ``uniprot_sprot-only``: the pass
-writes the (secondary, primary) pairs and each entry's protein existence level, and the
-photo's manifest carries both tables' sha256. An archive without the flat file declares the
+writes the (secondary, primary) pairs, each entry's protein existence level and its protein
+facts, and the photo's manifest carries the three tables' sha256. An archive without the flat file declares the
 fallback, accession chains only, instead of refusing the photo.
 """
 
@@ -25,6 +25,7 @@ from protea.core.cut_photo.secondaries import (
     FALLBACK,
     FROM_FLAT_FILE,
     PROTEIN_EXISTENCE,
+    PROTEIN_FACTS,
     SECONDARIES,
     iter_flat_file_accessions,
     secondaries_pass,
@@ -126,7 +127,8 @@ class TestThePass:
         self, tmp_path: Path
     ) -> None:
         out = tmp_path / "photo"
-        record = secondaries_pass(_full_archive(tmp_path), _source(out), source_url=SPROT_URL)
+        archive = _full_archive(tmp_path)
+        record = secondaries_pass(archive, _source(out), source_url=SPROT_URL)
         assert (out / SECONDARIES).read_text().splitlines() == [
             "secondary\tprimary",
             "A0B1C2\tP1",
@@ -147,7 +149,18 @@ class TestThePass:
         assert record["outputs"] == {
             SECONDARIES: _sha256(out / SECONDARIES),
             PROTEIN_EXISTENCE: _sha256(out / PROTEIN_EXISTENCE),
+            PROTEIN_FACTS: _sha256(out / PROTEIN_FACTS),
         }
+        # The fixture's facts: two existence levels; the flat file's own sha256 is recorded.
+        assert record["protein_facts"] == {
+            "entries": 3,
+            "facts": 2,
+            "by_family": {"protein_existence": 2},
+        }
+        with tarfile.open(archive) as tar:
+            member = tar.extractfile("uniprot_sprot.dat.gz")
+            assert member is not None
+            assert record["flat_file_sha256"] == hashlib.sha256(member.read()).hexdigest()
         assert json.loads((out / "secondaries.json").read_text()) == record
 
     def test_an_archive_without_the_flat_file_declares_the_fallback(self, tmp_path: Path) -> None:
@@ -159,7 +172,8 @@ class TestThePass:
             None,
             {},
         )
-        assert not (out / SECONDARIES).exists() and not (out / PROTEIN_EXISTENCE).exists()
+        assert not any((out / name).exists() for name in (SECONDARIES, PROTEIN_EXISTENCE))
+        assert not (out / PROTEIN_FACTS).exists()
         assert record["archive_sha256"] == _sha256(archive)
 
     def test_an_archive_that_is_not_the_declared_one_is_refused(self, tmp_path: Path) -> None:
@@ -226,7 +240,7 @@ def _truth_only_photo(tmp_path: Path, archive: Path) -> Path:
 
 
 class TestTheManifest:
-    def test_the_photo_manifest_carries_both_tables_and_their_sha256(self, tmp_path: Path) -> None:
+    def test_the_photo_manifest_carries_the_tables_and_their_sha256(self, tmp_path: Path) -> None:
         archive = _full_archive(tmp_path)
         out = _truth_only_photo(tmp_path, archive)
         secondaries_pass(archive, _source(out), source_url=SPROT_URL)
@@ -235,6 +249,7 @@ class TestTheManifest:
         assert manifest["merge_identity"] == FROM_FLAT_FILE
         assert manifest["outputs"][SECONDARIES] == _sha256(out / SECONDARIES)
         assert manifest["outputs"][PROTEIN_EXISTENCE] == _sha256(out / PROTEIN_EXISTENCE)
+        assert manifest["outputs"][PROTEIN_FACTS] == _sha256(out / PROTEIN_FACTS)
         assert manifest["counts"]["secondaries"]["pairs"] == 4
 
     def test_the_fallback_is_declared_in_the_photo_manifest(self, tmp_path: Path) -> None:
