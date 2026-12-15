@@ -132,6 +132,14 @@ Environment variable overrides
        folder deleted by hand is fetched again. A fetch's staging folder (``.fetching-*``)
        left by a killed process is removed by the next fetch once it is a day old. Read by
        :func:`protea.core.operations.load_knowledge_presence.store_folder`.
+   * - ``PROTEA_KNOWLEDGE_TRANSITION_PROCESSES``
+     - How many processes count a knowledge presence store's slices of proteins in
+       ``measure_knowledge_transitions``, a positive whole number. Unset, the first slice
+       runs alone and its memory peak sizes the processes for the rest: three quarters of the
+       memory headroom (the tightest cgroup limit above the worker less what it holds, and the
+       host's available memory) over that peak, never more than the usable cores (the CPU
+       affinity bounded by every cgroup CPU quota). Read by
+       :func:`protea.core.knowledge_presence.counts.processes_from_env`.
    * - ``PROTEA_EMBEDDING_BANK_DIR``
      - Folder holding the embedding bank's shards on this node, as the builder
        wrote them (``bank-<config>.json`` and ``vectors/<config>/shard-*.parquet``).
