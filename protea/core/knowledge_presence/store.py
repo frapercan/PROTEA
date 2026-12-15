@@ -3,7 +3,9 @@
 :func:`open_store` verifies a folder as exports are verified (the manifest hashes to the
 folder's name, every content file hashes as recorded, :mod:`.manifest`) and refuses a
 store whose manifest says refused unless asked. :func:`read_slice` reads the keys and the
-member runs of some accessions, and nothing else: no reader holds a whole store.
+member runs of some accessions, and nothing else: no reader holds a whole store. It reads
+only the row groups whose accession statistics can hold one of them; the files are written
+sorted by accession, so a slice of neighbouring accessions reads a few groups, not all.
 
 A key's presence is held as one Python integer (bit ``i`` set when the key is present at
 the snapshot of ordinal ``i``); :func:`present` is the only test of it, and every reader
@@ -15,6 +17,7 @@ Standard library and ``pyarrow`` only.
 
 from __future__ import annotations
 
+import bisect
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
@@ -23,6 +26,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
@@ -159,13 +163,37 @@ class Slice:
         return self.keys.get(accession, [])
 
 
-def _filtered(
-    path: Path, accessions: Sequence[str], columns: list[str] | None = None
-) -> list[dict[str, Any]]:
-    if not accessions:
+def _row_groups_holding(file: pq.ParquetFile, wanted: Sequence[str]) -> list[int]:
+    """The row groups that can hold one of ``wanted`` (sorted): a group whose least and
+    greatest accession bracket none of them holds none of its rows, and is not read. A group
+    without statistics is read."""
+    metadata = file.metadata
+    paths = [metadata.schema.column(i).path for i in range(len(metadata.schema))]
+    column = paths.index("accession")
+    groups = []
+    for group in range(metadata.num_row_groups):
+        stats = metadata.row_group(group).column(column).statistics
+        if stats is not None and stats.has_min_max:
+            at = bisect.bisect_left(wanted, stats.min)
+            if at == len(wanted) or wanted[at] > stats.max:
+                continue
+        groups.append(group)
+    return groups
+
+
+def _filtered(path: Path, accessions: Sequence[str]) -> list[dict[str, Any]]:
+    """The rows of ``accessions``, in file order, read from the row groups that can hold
+    them: a slice of a file sorted by accession reads a few of its groups, not all."""
+    wanted = sorted(set(accessions))
+    if not wanted:
         return []
-    table = pq.read_table(path, columns=columns, filters=[("accession", "in", list(accessions))])
-    return table.to_pylist()
+    file = pq.ParquetFile(path)
+    groups = _row_groups_holding(file, wanted)
+    if not groups:
+        return []
+    table = file.read_row_groups(groups)
+    column = table.column("accession")
+    return table.filter(pc.is_in(column, value_set=pa.array(wanted, column.type))).to_pylist()
 
 
 def read_slice(store: Store, accessions: Iterable[str]) -> Slice:
