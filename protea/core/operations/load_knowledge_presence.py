@@ -69,7 +69,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -125,6 +127,10 @@ KEY_RULE_OF_FORMAT: dict[int, str] = {
 }
 #: The revision this loader runs: the folder whose builder files a store must match.
 DEPLOYED_ROOT = Path(__file__).resolve().parents[3]
+#: Where a reader keeps the local copy of a store the artifact store holds remotely (MinIO):
+#: one folder per store, ``<root>/<mark>/<manifest sha256>``, verified each time it is opened.
+STORE_CACHE_ENV = "PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR"
+STORE_CACHE_DEFAULT = DEPLOYED_ROOT / "data" / "knowledge_presence_cache"
 #: The digests every snapshot carries; the side files' are empty when not written.
 REQUIRED_DIGESTS: tuple[str, ...] = (
     "gaf_sha256",
@@ -678,10 +684,54 @@ def local_folder(store_uri: str) -> Path:
     return Path(unquote(parsed.path))
 
 
+def store_cache_root() -> Path:
+    """The folder that keeps local copies of remote stores (``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``)."""
+    return Path(os.environ.get(STORE_CACHE_ENV) or STORE_CACHE_DEFAULT)
+
+
+def store_folder(
+    row: KnowledgePresenceSet, store: ArtifactStore | None = None, cache_root: Path | None = None
+) -> Path:
+    """The local folder a declared store is opened from.
+
+    A ``file://`` store is opened where it is. A store the artifact store holds remotely
+    (``s3://`` on MinIO) is fetched once into ``<cache root>/<mark>/<manifest sha256>``: every
+    file of :func:`store_keys` is streamed into a staging folder, which is then renamed into
+    place, so a fetch cut short never leaves a folder at that name. The copy is not trusted:
+    :func:`opened_store` verifies it against the manifest on every open, and a copy that fails
+    is refused, never fetched over (delete the folder to fetch it again).
+    """
+    if urlparse(row.store_uri).scheme == "file":
+        return local_folder(row.store_uri)
+    mark, sha256 = int(row.mark_release), str(row.manifest_sha256)
+    folder = (cache_root or store_cache_root()) / str(mark) / sha256
+    if folder.is_dir():
+        return folder
+    source = store or artifact_store()
+    staging = folder.parent / f".fetching-{sha256}-{uuid.uuid4().hex[:12]}"
+    staging.mkdir(parents=True)
+    try:
+        for name, key in store_keys(mark, sha256).items():
+            with (staging / name).open("wb") as out:
+                for chunk in source.iter_chunks(key):
+                    out.write(chunk)
+        try:
+            staging.rename(folder)
+        except OSError:
+            if not folder.is_dir():  # another reader's fetch did not land it either
+                raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return folder
+
+
 def opened_store(
     session: Session, set_id: uuid.UUID | str, deployed_root: Path | None = None
 ) -> tuple[KnowledgePresenceSet, Store]:
     """A declared store, opened from its folder and verified against its row and the code.
+
+    The folder is the store's own for a ``file://`` URI, or its local copy for a store held in
+    a remote artifact store (:func:`store_folder`).
 
     The folder must hash as its manifest records (:func:`open_store`), under the manifest
     the row names, and its content files must make the row's content digest. The store
@@ -690,7 +740,7 @@ def opened_store(
     earlier deploy that changed the builder is refused, never decoded with other lists.
     """
     row = knowledge_presence_set(session, set_id)
-    store = _opened(local_folder(row.store_uri), row.manifest_sha256)
+    store = _opened(store_folder(row), row.manifest_sha256)
     if store_content_sha256(store.manifest["files"]) != row.store_sha256:
         raise KnowledgePresenceRefused(
             f"the content files of {row.short_name} do not make the digest its row records"
@@ -718,6 +768,8 @@ __all__ = [
     "opened_store",
     "plan_puts",
     "put_store",
+    "store_cache_root",
+    "store_folder",
     "record_sha256",
     "refuse_a_later_snapshot",
     "refuse_another_build_id",

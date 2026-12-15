@@ -123,6 +123,14 @@ Environment variable overrides
        ``data/ref_cache``. Nothing evicts it; the tuning switch
        ``reference_pool_disk_write`` stops the writes. Read by
        :mod:`protea.core.disk_cache`.
+   * - ``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``
+     - Folder that keeps the local copy of each knowledge presence store held in a remote
+       artifact store (``s3://``), one folder per store, ``<mark>/<manifest sha256>``,
+       fetched by the first reader that opens it and verified against its manifest on every
+       open. A store with a ``file://`` URI is read where it is. Defaults to
+       ``data/knowledge_presence_cache`` under the checkout. Nothing evicts it; a folder
+       deleted by hand is fetched again. Read by
+       :mod:`protea.core.operations.load_knowledge_presence`.
    * - ``PROTEA_EMBEDDING_BANK_DIR``
      - Folder holding the embedding bank's shards on this node, as the builder
        wrote them (``bank-<config>.json`` and ``vectors/<config>/shard-*.parquet``).

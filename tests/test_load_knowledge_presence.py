@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -374,3 +375,104 @@ def test_the_payload_names_a_manifest_by_its_sha256() -> None:
     operation = load.LoadKnowledgePresenceOperation()
     summary = operation.summarize_payload({"manifest_sha256": "a" * 64, "store_dir": "/srv/x"})
     assert summary == "knowledge presence aaaaaaaaaaaa <- /srv/x"
+
+
+class _RemoteStore:
+    """An artifact store seen through ``s3://`` URIs: a local one's objects, each read counted."""
+
+    def __init__(self, inner: LocalFsArtifactStore, fail_at: int | None = None) -> None:
+        self.inner = inner
+        self.reads: list[str] = []
+        self.fail_at = fail_at
+
+    def iter_chunks(self, key: str, chunk_size: int = 8 << 20) -> Iterator[bytes]:
+        self.reads.append(key)
+        if self.fail_at is not None and len(self.reads) == self.fail_at:
+            raise OSError(f"connection reset while reading {key}")
+        yield from self.inner.iter_chunks(key, chunk_size)
+
+
+def _remote_row(folder: Path) -> SimpleNamespace:
+    return SimpleNamespace(
+        store_uri=f"s3://protea-dev/knowledge-presence/194/{folder.name}",
+        mark_release=194,
+        manifest_sha256=folder.name,
+    )
+
+
+def _put(folder: Path, artifacts: Path) -> LocalFsArtifactStore:
+    verified = verify_store(folder, folder.name, ROOT)
+    store = LocalFsArtifactStore(artifacts)
+    load.put_store(store, verified, load.plan_puts(store, verified))
+    return store
+
+
+def test_a_store_held_remotely_is_fetched_once_and_opened_verified(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    local = _put(folder, tmp_path / "artifacts")
+    remote = _RemoteStore(local)
+    cache = tmp_path / "cache"
+    fetched = load.store_folder(_remote_row(folder), remote, cache)
+    assert fetched == cache / "194" / folder.name
+    names = list(load.store_keys(194, folder.name))
+    assert sorted(path.name for path in fetched.iterdir()) == sorted(names)
+    for name in names:
+        assert (fetched / name).read_bytes() == (folder / name).read_bytes()
+    assert len(remote.reads) == len(names) == 6
+    # A second reader opens the same copy; nothing is fetched again.
+    assert load.store_folder(_remote_row(folder), remote, cache) == fetched
+    assert len(remote.reads) == 6
+    assert int(load._opened(fetched, folder.name).manifest["mark"]) == 194
+    assert [path.name for path in (cache / "194").iterdir()] == [folder.name]
+    # A file:// store is opened where it is, with nothing fetched.
+    in_place = SimpleNamespace(
+        store_uri=local.url(f"knowledge-presence/194/{folder.name}"),
+        mark_release=194,
+        manifest_sha256=folder.name,
+    )
+    assert (
+        load.store_folder(in_place, remote, cache)
+        == local.root / "knowledge-presence" / ("194") / folder.name
+    )
+    assert len(remote.reads) == 6
+
+
+def test_a_fetch_cut_short_leaves_no_folder(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"), fail_at=3)
+    cache = tmp_path / "cache"
+    with pytest.raises(OSError, match="connection reset"):
+        load.store_folder(_remote_row(folder), remote, cache)
+    assert list((cache / "194").iterdir()) == []
+    # The next reader fetches it whole.
+    remote.fail_at = None
+    fetched = load.store_folder(_remote_row(folder), remote, cache)
+    assert int(load._opened(fetched, folder.name).manifest["mark"]) == 194
+
+
+def test_a_damaged_local_copy_is_refused_never_fetched_over(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    cache = tmp_path / "cache"
+    fetched = load.store_folder(_remote_row(folder), remote, cache)
+    keys = fetched / "keys.parquet"
+    keys.write_bytes(keys.read_bytes()[:-10])
+    assert load.store_folder(_remote_row(folder), remote, cache) == fetched
+    assert len(remote.reads) == 6
+    with pytest.raises(KnowledgePresenceRefused):
+        load._opened(fetched, folder.name)
+
+
+def test_the_cache_root_is_read_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(load.STORE_CACHE_ENV, raising=False)
+    assert load.store_cache_root() == load.DEPLOYED_ROOT / "data" / "knowledge_presence_cache"
+    monkeypatch.setenv(load.STORE_CACHE_ENV, str(tmp_path / "presence"))
+    assert load.store_cache_root() == tmp_path / "presence"
