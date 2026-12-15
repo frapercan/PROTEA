@@ -798,9 +798,10 @@ class TestTheFetcher:
             # The companion is verified: 136's work ended and the window let 142 in.
             assert (cluster.src / "fetched" / "142.verified").exists()
         else:
-            # The deletion asks its own check, which answers; 136's work never reads as
-            # ended, so the stream never says it is done.
-            assert "release 136: the companion check failed (exit 1)" in out
+            # The deletion asks its own check, which answers, so 136's GAF may go. Every
+            # release whose companion is asked about (the loaded photo 160 always is, before
+            # its fetch) reads as still needing its GAF, and the stream never says it is done.
+            assert "release 160: the companion check failed (exit 1): no answer" in out
 
     def test_a_marker_written_before_the_history_sources_gets_them_and_keeps_its_gaf(
         self, tmp_path: Path
