@@ -8,7 +8,10 @@ never more than the slices or the cores, and one when the memory is unknown.
 
 from __future__ import annotations
 
+import multiprocessing
 import os
+import resource
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -110,3 +113,59 @@ def test_the_processes_are_the_headroom_over_a_slice_within_the_cores(
     peak: int, slices: int, headroom: int | None, cores: int, expected: int
 ) -> None:
     assert budget.sized_processes(peak, slices, headroom, cores) == expected
+
+
+def _status(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "status"
+    path.write_text(text, encoding="ascii")
+    return path
+
+
+def test_the_own_peak_is_the_status_high_water_mark(tmp_path: Path) -> None:
+    status = _status(tmp_path, "Name:\tpython\nVmPeak:\t 900000 kB\nVmHWM:\t  123456 kB\n")
+    assert budget.own_peak_bytes(status) == 123456 * 1024
+
+
+@pytest.mark.parametrize("text", ["", "VmHWM:\n", "VmHWM:\tmany kB\n"])
+def test_without_a_high_water_mark_the_peak_is_the_rusage_one(tmp_path: Path, text: str) -> None:
+    assert budget.own_peak_bytes(_status(tmp_path, text)) > 0
+
+
+def test_a_child_reports_its_own_peak_not_the_parents(tmp_path: Path) -> None:
+    """``ru_maxrss`` survives exec, so a child of a process that once held a lot reported
+    that; the high-water mark of the child's own memory does not."""
+    held = 400 * 1024 * 1024
+    blob = b"x" * held
+    del blob
+    parent = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    assert parent >= held
+    with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as child:
+        own = child.submit(budget.own_peak_bytes).result()
+        inherited = child.submit(_rusage_peak).result()
+    assert own < held // 2 < inherited
+
+
+def _rusage_peak() -> int:
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+
+
+def test_a_memory_limit_without_its_usage_is_not_a_bound(tmp_path: Path) -> None:
+    root, own = _cgroups(tmp_path, {"worker.service": {"memory.max": str(GIB)}})
+    meminfo = _meminfo(tmp_path, 5 * 1024 * 1024)
+    assert budget.memory_headroom(root, own, meminfo) == 5 * GIB
+
+
+@pytest.mark.parametrize("quota", ["max", "abc 100000", "250000", "250000 0", "1 2 3"])
+def test_a_malformed_cpu_quota_is_not_a_bound(tmp_path: Path, quota: str) -> None:
+    root, own = _cgroups(tmp_path, {"worker.service": {"cpu.max": quota}})
+    assert budget.usable_cores(root, own) == len(os.sched_getaffinity(0))
+
+
+def test_the_root_cgroup_line_reads_the_root(tmp_path: Path) -> None:
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "memory.max").write_text(str(2 * GIB), encoding="ascii")
+    (root / "memory.current").write_text(str(GIB), encoding="ascii")
+    own = tmp_path / "self-cgroup"
+    own.write_text("0::/\n", encoding="ascii")
+    assert budget.memory_headroom(root, own, tmp_path / "missing") == GIB

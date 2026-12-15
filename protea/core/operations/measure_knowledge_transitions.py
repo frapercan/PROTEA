@@ -21,9 +21,12 @@ It writes ``counts.parquet`` (one row per population and cell, with its proteins
 ``blocks.parquet`` (per step and block) and the record (the proteins at risk per step, the
 named blocks) under ``knowledge-presence-readings/<store>/transitions/<record sha256>/``.
 Nothing is fitted. A job on ``protea.training``. The slices of proteins are counted in
-processes of their own, sized from the first slice's memory peak, the worker's memory
-headroom and its usable cores, unless ``PROTEA_KNOWLEDGE_TRANSITION_PROCESSES`` fixes how
-many; an event reports the slices counted every twentieth of them.
+processes of their own, sized from one process's own memory peak over the heaviest slices,
+the worker's memory headroom and its usable cores, unless
+``PROTEA_KNOWLEDGE_TRANSITION_PROCESSES`` fixes how many. An event says how they were sized
+(``measure_knowledge_transitions.sized``), and another the slices counted, after the first,
+every twentieth and the last (``measure_knowledge_transitions.slices``, with the job's
+progress).
 
 .. rubric:: Payload fields
 
@@ -48,6 +51,8 @@ many; an event reports the slices counted every twentieth of them.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any, Final
 
 import pyarrow as pa
@@ -85,6 +90,34 @@ def provisional(store: Store, cut: int) -> bool:
     return not any(snapshot.kind == "series" for snapshot in read)
 
 
+def sizing_event(emit: EmitFn) -> Callable[[counts.Sizing], None]:
+    """One event with how many processes count the slices and what sized them."""
+
+    def told(sizing: counts.Sizing) -> None:
+        fields = {**asdict(sizing), "probe_slices": list(sizing.probe_slices)}
+        emit("measure_knowledge_transitions.sized", None, fields, "info")
+
+    return told
+
+
+def slice_events(emit: EmitFn) -> counts.SliceProgress:
+    """An event after the first slice, every twentieth of them and the last, with the job's
+    progress and the largest peak a counting process has reported."""
+
+    def told(done: int, total: int, largest_peak: int | None) -> None:
+        if done in (1, total) or done * 20 // total > (done - 1) * 20 // total:
+            fields = {
+                "slices_counted": done,
+                "slices": total,
+                "largest_process_peak_bytes": largest_peak,
+                "_progress_current": done,
+                "_progress_total": total,
+            }
+            emit("measure_knowledge_transitions.slices", None, fields, "info")
+
+    return told
+
+
 class MeasureKnowledgeTransitionsOperation:
     """Count a knowledge presence store's events per step and stratum and name its blocks."""
 
@@ -111,15 +144,13 @@ class MeasureKnowledgeTransitionsOperation:
                 f"the store {row.short_name} is marked at {store.mark}, before the cut {cut}"
             )
         axis = cut_axis(session, row, cut)
-
-        def on_slice(done: int, total: int, processes: int) -> None:
-            # One event per twentieth of the slices, and the last.
-            if done == total or done * 20 // total > (done - 1) * 20 // total:
-                fields = {"slices_counted": done, "slices": total, "processes": processes}
-                emit("measure_knowledge_transitions.slices", None, fields, "info")
-
         tally = counts.count_steps(
-            store, axis, cut, processes=counts.processes_from_env(), on_slice=on_slice
+            store,
+            axis,
+            cut,
+            processes=counts.processes_from_env(),
+            on_slice=slice_events(emit),
+            on_sized=sizing_event(emit),
         )
         rows, blocks = counts.counts_rows(tally), counts.block_rows(tally)
         named = counts.named_blocks(blocks)
@@ -163,4 +194,6 @@ __all__ = [
     "MeasureKnowledgeTransitionsOperation",
     "MeasureKnowledgeTransitionsPayload",
     "provisional",
+    "sizing_event",
+    "slice_events",
 ]

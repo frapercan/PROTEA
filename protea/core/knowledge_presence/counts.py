@@ -33,10 +33,10 @@ names are provisional, named again on the series store.
 
 One reader view per slice of proteins serves every step, so each protein's state at each
 snapshot is computed once. The slices are independent and their counts add up exactly, so
-:func:`count_steps` can count them in processes of their own: the first slice runs alone
-and its measured memory peak sizes how many run side by side
-(:mod:`protea.core.knowledge_presence._process_budget`), and the counts are merged in slice
-order, so the table is the one a single process counts.
+:func:`count_steps` can count them in processes of their own: one process counts the
+heaviest slices alone and its own measured memory peak sizes how many run side by side
+(:mod:`protea.core.knowledge_presence._process_budget`); the counts add up, so the table is
+the one a single process counts.
 
 Standard library and ``pyarrow`` only, with the events of this package.
 """
@@ -47,7 +47,6 @@ import functools
 import math
 import multiprocessing
 import os
-import resource
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -61,6 +60,7 @@ import pyarrow.parquet as pq
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence._process_budget import (
     memory_headroom,
+    own_peak_bytes,
     sized_processes,
     usable_cores,
 )
@@ -243,23 +243,52 @@ def _count_slice(
     return tally
 
 
-#: What a counting process holds between its slices: the store, its graph and its links.
+#: What a counting process holds between its slices: the store, its graph and its links,
+#: or the error that kept it from reading them.
 _PROCESS: dict[str, Any] = {}
+#: The heaviest slices (by keys read) the first process counts alone before the others
+#: start: its peak over them sizes how many run side by side.
+PROBE_SLICES: Final[int] = 2
 
 
-def _start_process(store: Store, axis: EndOntology, last: int) -> None:
-    _PROCESS.update(store=store, graph=Graph(axis), links=secondary_links(store), last=last)
+def _start_process(store: Store, axis: EndOntology, last: int, threads: int) -> None:
+    # An error here would only reach the parent as a broken pool, its cause lost on the
+    # child's standard error; it is kept and raised with each slice instead.
+    try:
+        pa.set_cpu_count(threads)
+        _PROCESS.update(store=store, graph=Graph(axis), links=secondary_links(store), last=last)
+    except Exception as error:  # noqa: BLE001 - raised again by every slice
+        _PROCESS["failed"] = error
 
 
 def _process_slice(piece: Sequence[str]) -> tuple[Tally, int]:
-    """One slice counted in a counting process, with the process's memory peak in bytes."""
+    """One slice counted in a counting process, with the process's own memory peak."""
     p = _PROCESS
+    if "failed" in p:
+        raise p["failed"]
     tally = _count_slice(p["store"], p["graph"], p["links"], piece, p["last"])
-    return tally, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    return tally, own_peak_bytes()
+
+
+def slice_weights(store: Store, candidates: Sequence[str], slice_size: int) -> list[int]:
+    """The keys each slice of ``candidates`` reads, read from the accession column of
+    ``keys.parquet`` one row group at a time."""
+    weights = [0] * math.ceil(len(candidates) / slice_size)
+    values = pa.array(candidates, pa.string())
+    with pq.ParquetFile(store.folder / "keys.parquet") as keys:
+        for group in range(keys.metadata.num_row_groups):
+            found = pc.index_in(keys.read_row_group(group, columns=["accession"])[0], values)
+            found = found.drop_null().cast(pa.int64())
+            if len(found):
+                pieces = pc.divide(found, pa.scalar(slice_size, pa.int64()))
+                for row in pc.value_counts(pieces).to_pylist():
+                    weights[row["values"]] += row["counts"]
+    return weights
 
 
 def processes_from_env() -> int | None:
-    """The processes :data:`PROCESSES_ENV` fixes, or None to size them from the machine."""
+    """The processes :data:`PROCESSES_ENV` fixes, or None to size them from the machine.
+    A fixed number is not bounded by the memory: too many is the operator's to answer for."""
     raw = os.environ.get(PROCESSES_ENV, "").strip()
     if not raw:
         return None
@@ -268,7 +297,20 @@ def processes_from_env() -> int | None:
     return int(raw)
 
 
-SliceProgress = Callable[[int, int, int], None]
+@dataclass(frozen=True)
+class Sizing:
+    """How many processes counted the slices, and what sized them when it was measured."""
+
+    processes: int
+    probe_slices: tuple[int, ...] = ()
+    probe_peak_bytes: int | None = None
+    headroom_bytes: int | None = None
+    cores: int | None = None
+
+
+#: Told after each slice: the slices counted, the slices, and the largest peak a counting
+#: process has reported so far (None in one process).
+SliceProgress = Callable[[int, int, int | None], None]
 
 
 def count_steps(
@@ -278,49 +320,77 @@ def count_steps(
     slice_size: int = SLICE_SIZE,
     processes: int | None = 1,
     on_slice: SliceProgress | None = None,
+    on_sized: Callable[[Sizing], None] | None = None,
 ) -> Tally:
     """Every atomic step up to ``cut`` (the store's mark when None), counted on the cut axis
     ``axis`` over the proteins at risk at each step's earlier end.
 
     ``processes`` 1 counts in this process; another number counts the slices in that many
-    processes of their own; None sizes them from the first slice's measured memory peak, the
-    memory headroom and the usable cores. ``on_slice`` is told the slices counted, the
-    slices and the processes after each slice.
+    processes of their own; None sizes them: one process counts the :data:`PROBE_SLICES`
+    heaviest slices alone, and its own peak over them, the memory headroom and the usable
+    cores give how many count the rest. ``on_sized`` is told how they were sized, and
+    ``on_slice`` is told the progress after each slice.
     """
+    if processes is not None and processes < 1:
+        raise ValueError(f"processes={processes}: one or more, or None to size them")
     last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
     candidates = ever_at_risk(store, last)
     pieces = [candidates[s : s + slice_size] for s in range(0, len(candidates), slice_size)]
-    tally, done = Tally(), 0
+    tally, done, largest = Tally(), 0, None
 
-    def counted(part: Tally, used: int) -> None:
-        nonlocal done
+    def counted(part: Tally, peak: int | None) -> None:
+        nonlocal done, largest
         tally.add_tally(part)
         done += 1
+        if peak is not None:
+            largest = peak if largest is None else max(largest, peak)
         if on_slice is not None:
-            on_slice(done, len(pieces), used)
+            on_slice(done, len(pieces), largest)
+
+    def in_this_process(rest: Sequence[Sequence[str]]) -> Tally:
+        graph, links = Graph(axis), secondary_links(store)
+        for piece in rest:
+            counted(_count_slice(store, graph, links, piece, last), None)
+        return tally
 
     if processes == 1 or len(pieces) <= 1:
-        graph, links = Graph(axis), secondary_links(store)
-        for piece in pieces:
-            counted(_count_slice(store, graph, links, piece, last), 1)
-        return tally
+        if on_sized is not None:
+            on_sized(Sizing(processes=1))
+        return in_this_process(pieces)
+    cores = usable_cores()
     # Spawned, not forked: the job's worker holds threads and connections a fork would copy.
-    pool_of = functools.partial(
-        ProcessPoolExecutor,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=_start_process,
-        initargs=(store, axis, last),
-    )
-    used = processes
-    if used is None:
-        # The first slice runs alone, and its memory peak sizes the processes for the rest.
-        with pool_of(max_workers=1) as probe:
-            first, peak = probe.submit(_process_slice, pieces[0]).result()
-        used = sized_processes(peak, len(pieces) - 1, memory_headroom(), usable_cores())
-        counted(first, used)
-    with pool_of(max_workers=used) as pool:
-        for part, _peak in pool.map(_process_slice, pieces[done:]):
-            counted(part, used)
+    context = multiprocessing.get_context("spawn")
+
+    def pool_of(workers: int) -> ProcessPoolExecutor:
+        threads = max(1, cores // workers)
+        start = (store, axis, last, threads)
+        return ProcessPoolExecutor(workers, context, _start_process, start)
+
+    rest = list(range(len(pieces)))
+    sizing = Sizing(processes=processes or 1)
+    if processes is None:
+        weights = slice_weights(store, candidates, slice_size)
+        heaviest = sorted(rest, key=lambda i: (-weights[i], i))[:PROBE_SLICES]
+        peak = 0
+        with pool_of(1) as probe:
+            # One process, so the heaviest slices run one after the other in it.
+            for index in heaviest:
+                part, peak = probe.submit(_process_slice, pieces[index]).result()
+                counted(part, peak)
+        probed = set(heaviest)
+        rest = [i for i in rest if i not in probed]
+        headroom = memory_headroom()
+        used = sized_processes(peak, len(rest), headroom, cores)
+        sizing = Sizing(used, tuple(heaviest), peak, headroom, cores)
+    if on_sized is not None:
+        on_sized(sizing)
+    if not rest:
+        return tally
+    if sizing.processes == 1:
+        return in_this_process([pieces[i] for i in rest])
+    with pool_of(sizing.processes) as pool:
+        for part, peak in pool.map(_process_slice, [pieces[i] for i in rest]):
+            counted(part, peak)
     return tally
 
 
@@ -419,10 +489,13 @@ __all__ = [
     "BLOCKS_SCHEMA",
     "COUNTS_SCHEMA",
     "POPULATIONS",
+    "PROBE_SLICES",
     "PROCESSES_ENV",
     "SLICE_SIZE",
     "STRATA",
     "STRATA_NOT_HELD",
+    "SliceProgress",
+    "Sizing",
     "Tally",
     "bits_saved",
     "block_rows",
@@ -432,4 +505,5 @@ __all__ = [
     "named_blocks",
     "processes_from_env",
     "secondary_links",
+    "slice_weights",
 ]

@@ -6,25 +6,33 @@ affinity and the CPU quota of every cgroup above it) and the memory it may still
 tightest memory limit of a cgroup above it, less what that cgroup holds, and the host's
 available memory), divided by what one slice measured in a process of its own.
 
-Linux reports both through ``/proc`` and ``/sys/fs/cgroup`` (cgroup v2); where a file is
-missing the bound it gives is not applied, and with no memory figure at all a reading runs
-in one process. Standard library only.
+A process's peak is its own resident high-water mark (``VmHWM``), which starts afresh at
+exec: ``ru_maxrss`` does not, so a child started by a worker that once held 10 GB would
+report 10 GB.
+
+Linux reports all of this through ``/proc`` and ``/sys/fs/cgroup``. Only cgroup v2 mounted
+at ``/sys/fs/cgroup`` is read: under cgroup v1 or a hybrid layout no cgroup limit is seen
+and the host's available memory alone bounds the processes. Where a file is missing or
+unreadable the bound it gives is not applied, and with no memory figure at all a reading
+runs in one process. Standard library only.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import resource
 from pathlib import Path
 from typing import Final
 
-#: The share of the memory headroom the slices may take together: a slice's peak is
-#: measured on one slice, and the others vary around it.
+#: The share of the memory headroom the processes may take together: a process's peak is
+#: measured on the heaviest slices, and it still grows a little over the many it counts.
 HEADROOM_SHARE: Final[float] = 0.75
 
 _CGROUP_ROOT: Final[Path] = Path("/sys/fs/cgroup")
 _MEMINFO: Final[Path] = Path("/proc/meminfo")
 _SELF_CGROUP: Final[Path] = Path("/proc/self/cgroup")
+_SELF_STATUS: Final[Path] = Path("/proc/self/status")
 
 
 def _own_cgroups(root: Path = _CGROUP_ROOT, self_cgroup: Path = _SELF_CGROUP) -> list[Path]:
@@ -47,18 +55,36 @@ def _read(path: Path) -> str | None:
         return None
 
 
+def _whole(text: str | None) -> int | None:
+    try:
+        return int(text) if text is not None else None
+    except ValueError:
+        return None
+
+
+def own_peak_bytes(status: Path = _SELF_STATUS) -> int:
+    """This process's own resident peak in bytes (``VmHWM``); ``ru_maxrss`` where the
+    status file does not say it."""
+    for line in (_read(status) or "").splitlines():
+        words = line.split()
+        if words[:1] == ["VmHWM:"] and len(words) > 1 and (kib := _whole(words[1])) is not None:
+            return kib * 1024
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+
+
 def memory_headroom(
     root: Path = _CGROUP_ROOT, self_cgroup: Path = _SELF_CGROUP, meminfo: Path = _MEMINFO
 ) -> int | None:
     """The bytes this process and its children may still take, or None when unknown."""
     bounds: list[int] = []
     for folder in _own_cgroups(root, self_cgroup):
-        limit, held = _read(folder / "memory.max"), _read(folder / "memory.current")
-        if limit and limit != "max" and held:
-            bounds.append(max(0, int(limit) - int(held)))
+        limit, held = _whole(_read(folder / "memory.max")), _whole(_read(folder / "memory.current"))
+        if limit is not None and held is not None:
+            bounds.append(max(0, limit - held))
     for line in (_read(meminfo) or "").splitlines():
-        if line.startswith("MemAvailable:"):
-            bounds.append(int(line.split()[1]) * 1024)
+        words = line.split()
+        if words[:1] == ["MemAvailable:"] and len(words) > 1 and _whole(words[1]) is not None:
+            bounds.append(int(words[1]) * 1024)
     return min(bounds) if bounds else None
 
 
@@ -68,8 +94,10 @@ def usable_cores(root: Path = _CGROUP_ROOT, self_cgroup: Path = _SELF_CGROUP) ->
     bounds = [cores or 1]
     for folder in _own_cgroups(root, self_cgroup):
         quota = (_read(folder / "cpu.max") or "max").split()
-        if quota[0] != "max" and len(quota) == 2:
-            bounds.append(max(1, math.ceil(int(quota[0]) / int(quota[1]))))
+        if len(quota) == 2:
+            share, period = _whole(quota[0]), _whole(quota[1])
+            if share is not None and period:
+                bounds.append(max(1, math.ceil(share / period)))
     return min(bounds)
 
 
@@ -82,4 +110,10 @@ def sized_processes(peak_bytes: int, slices: int, headroom: int | None, cores: i
     return max(1, min(slices, cores, by_memory))
 
 
-__all__ = ["HEADROOM_SHARE", "memory_headroom", "sized_processes", "usable_cores"]
+__all__ = [
+    "HEADROOM_SHARE",
+    "memory_headroom",
+    "own_peak_bytes",
+    "sized_processes",
+    "usable_cores",
+]
