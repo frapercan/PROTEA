@@ -25,7 +25,7 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D74`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D75`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
@@ -477,6 +477,11 @@ his reading.
        depends on <D74-the-knowledge-presence-store-is-a-declared-set>`
      - Cluster file stages
      - 2026-12-15
+   * - D75
+     - :doc:`The history of the ontology, the mappings and the annotation set
+       <D75-the-history-of-the-ontology-the-mappings-and-the-annotation-set>`
+     - Cluster file stages
+     - 2026-12-15
 
 History
 -------
@@ -756,3 +761,4 @@ Process records of a closed phase
    D72-the-lexicon-theme-mass-stored-sparse
    D73-the-fused-exact-cosine
    D74-the-knowledge-presence-store-is-a-declared-set
+   D75-the-history-of-the-ontology-the-mappings-and-the-annotation-set

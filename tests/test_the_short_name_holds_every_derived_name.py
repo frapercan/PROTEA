@@ -345,8 +345,9 @@ def test_every_short_name_column_and_its_check_read_the_limit() -> None:
         for column in table.columns
         if column.name == "short_name"
     }
-    # The nine the widening gave the limit, and knowledge_presence_set, created at it.
-    assert len(widths) == 10
+    # The nine the widening gave the limit, and the four sets created at it since:
+    # knowledge_presence_set and the three of ADR-D75.
+    assert len(widths) == 13
     widths[("method", "code")] = Method.__table__.c.code.type.length
     assert set(widths.values()) == {SHORT_NAME_MAX}, widths
     checks = {
@@ -356,6 +357,6 @@ def test_every_short_name_column_and_its_check_read_the_limit() -> None:
         if isinstance(constraint, CheckConstraint)
         and "length(short_name) <=" in str(constraint.sqltext)
     }
-    assert len(checks) == 9
+    assert len(checks) == 12
     assert set(checks.values()) == {SHORT_NAME_CHECK}
     assert SHORT_NAME_CHECK.endswith(f"length(short_name) <= {SHORT_NAME_MAX}")

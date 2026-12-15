@@ -181,6 +181,9 @@ from protea.core.operations.load_interpro_go_mapping import (
     LoadInterProGoMappingPayload,
 )
 from protea.core.operations.load_knowledge_presence import LoadKnowledgePresencePayload
+from protea.core.operations.load_observation_store import LoadObservationStorePayload
+from protea.core.operations.load_ontology_history import LoadOntologyHistoryPayload
+from protea.core.operations.load_protein_facts import LoadProteinFactsPayload
 from protea.core.operations.load_lexicon_bank import LoadLexiconBankPayload
 from protea.core.operations.load_ontology_aliases import (
     LoadOntologyAliasesPayload,
@@ -1023,6 +1026,25 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         "load_knowledge_presence",
         LoadKnowledgePresencePayload,
         {"store_dir": "/srv/knowledge-presence/211/x", "manifest_sha256": "g" * 64},
+        ("manifest_sha256",),
+    ),
+    # and so is each store built beside it (ADR-D75).
+    (
+        "load_ontology_history",
+        LoadOntologyHistoryPayload,
+        {"store_dir": "/srv/ontology-history/211/x", "manifest_sha256": "a" * 65},
+        ("manifest_sha256",),
+    ),
+    (
+        "load_protein_facts",
+        LoadProteinFactsPayload,
+        {"store_dir": "/srv/protein-facts/211/x", "manifest_sha256": "not a digest"},
+        ("manifest_sha256",),
+    ),
+    (
+        "load_observation_store",
+        LoadObservationStorePayload,
+        {"store_dir": "/srv/observation/211/x", "manifest_sha256": ""},
         ("manifest_sha256",),
     ),
     # its construction check names each fitting window once,

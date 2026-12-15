@@ -65,7 +65,7 @@ class TestThePlatformDeclaresItsConcepts:
         }
         assert set(AWAITING_A_CONCEPT) == undeclared - outside
 
-    def test_the_allowance_is_empty_once_the_author_has_decided(self) -> None:
+    def test_the_allowance_holds_only_the_stores_of_the_history(self) -> None:
         """The six concepts proposed in #1363 are accepted (model 0.2.10); ping stays out.
 
         The standardised residue words proposed in #1401 are accepted too (model 0.2.18), and
@@ -74,9 +74,24 @@ class TestThePlatformDeclaresItsConcepts:
         the stratum mixture, proposed in #1424 (model 0.2.25), which its fit and its apply
         declare, and the knowledge presence store's two concepts, proposed in #1475 and
         accepted with the knowledge-state data model (model 0.2.34), which its two tables,
-        its loader and its readings declare.
+        its loader and its readings declare. What waits is the three stores built beside the
+        presence store (ADR-D75): their tables and loaders, for the three concepts proposed
+        for them, which enter the model in one names release after the version-2 train; the
+        allowance is empty again once that release declares them.
         """
-        assert dict(AWAITING_A_CONCEPT) == {} and dict(PROPOSED_CONCEPTS) == {}
+        assert dict(AWAITING_A_CONCEPT) == {
+            "operation:load_observation_store": "observation_store",
+            "operation:load_ontology_history": "ontology_history_store",
+            "operation:load_protein_facts": "protein_facts_store",
+            "table:observation_set": "observation_store",
+            "table:ontology_history_set": "ontology_history_store",
+            "table:protein_facts_set": "protein_facts_store",
+        }
+        assert set(PROPOSED_CONCEPTS) == {
+            "ontology_history_store",
+            "protein_facts_store",
+            "observation_store",
+        }
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 
     def test_every_proposal_waits_for_a_concept_the_model_does_not_hold_yet(self) -> None:

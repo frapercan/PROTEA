@@ -1,9 +1,10 @@
 """The migration of the knowledge presence set and its snapshots (9c3ef359ca60), on Postgres.
 
 The upgrade, applied to a schema built from the models without the two tables, builds the
-tables the models declare: the same columns, types, nullability and defaults, checks,
-foreign keys, unique constraints and indexes. The downgrade refuses while a store is
-declared, drops both tables otherwise, and the upgrade then builds them again.
+tables the models declare once the next migration (fc9dbf3c9b3c, ADR-D75) has added what it
+adds: the same columns, types, nullability and defaults, checks, foreign keys, unique
+constraints and indexes. The downgrade refuses while a store is declared, drops both tables
+otherwise, and the upgrade then builds them again.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from tests.helpers.short_name_widening import load_revision
 pytestmark = pytest.mark.integration
 
 MIGRATION = load_revision("9c3ef359ca60")
+LATER = load_revision("fc9dbf3c9b3c")
 TABLES = ("knowledge_presence_set", "knowledge_presence_snapshot")
 
 
@@ -42,10 +44,10 @@ def pg_engine(postgres_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _migrate(engine: Engine, step: str) -> None:
+def _migrate(engine: Engine, step: str, migration: Any = MIGRATION) -> None:
     with engine.begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
-            getattr(MIGRATION, step)()
+            getattr(migration, step)()
 
 
 def _shape(engine: Engine, table: str) -> dict[str, Any]:
@@ -135,14 +137,16 @@ def _declare_a_store(engine: Engine) -> None:
 def test_the_upgrade_builds_the_tables_the_models_declare(pg_engine: Engine) -> None:
     declared = {table: _shape(pg_engine, table) for table in TABLES}
     with pg_engine.begin() as connection:
-        connection.execute(text("DROP TABLE knowledge_presence_snapshot, knowledge_presence_set"))
+        connection.execute(text(f"DROP TABLE {', '.join(LATER.TABLES)}, {', '.join(TABLES)}"))
     assert _tables(pg_engine) == set()
     _migrate(pg_engine, "upgrade")
+    _migrate(pg_engine, "upgrade", LATER)
     assert {table: _shape(pg_engine, table) for table in TABLES} == declared
 
 
 def test_the_downgrade_refuses_while_a_store_is_declared(pg_engine: Engine) -> None:
     _declare_a_store(pg_engine)
+    _migrate(pg_engine, "downgrade", LATER)
     with pytest.raises(RuntimeError, match="1 knowledge presence stores are declared"):
         _migrate(pg_engine, "downgrade")
     assert _tables(pg_engine) == set(TABLES)
