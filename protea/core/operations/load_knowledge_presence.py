@@ -101,6 +101,14 @@ from protea.core.knowledge_presence.observation import TRUTH_ONLY
 from protea.core.knowledge_presence.store import Store, open_store
 from protea.core.marks import MARK_RELEASE
 from protea.core.method_write import artifact_store
+from protea.core.operations._knowledge_presence_local_copy import (
+    STALE_FETCH_SECONDS,
+    STORE_CACHE_DEFAULT,
+    STORE_CACHE_ENV,
+    fetch_into,
+    remove_stale_fetches,
+    store_cache_root,
+)
 from protea.core.row_alignment import lookup_by
 from protea.core.source_guards import (
     SourceGuardError,
@@ -678,10 +686,55 @@ def local_folder(store_uri: str) -> Path:
     return Path(unquote(parsed.path))
 
 
+def store_folder(
+    row: KnowledgePresenceSet, store: ArtifactStore | None = None, cache_root: Path | None = None
+) -> Path:
+    """The local folder a declared store is opened from.
+
+    A ``file://`` store is opened where it is. A store held on a remote artifact store
+    (``s3://`` on MinIO) is fetched once into ``<cache root>/<mark>/<manifest sha256>``
+    (:func:`fetch_into`): each file read by the row's own URI, so a store of this node that does
+    not hold that bucket refuses it by name, and the copy verified against its manifest
+    (:func:`open_store`) before it takes that name. Any other scheme, a manifest digest that is
+    not a sha256, or a URI that is not the store's folder by mark and digest is refused before
+    anything is fetched. :func:`opened_store` verifies the copy again on every open; a copy
+    damaged after it landed is refused, never fetched over (delete the folder to fetch again).
+    """
+    scheme = urlparse(row.store_uri).scheme
+    if scheme == "file":
+        return local_folder(row.store_uri)
+    if scheme != "s3":
+        raise KnowledgePresenceRefused(
+            f"the store's folder is at {row.store_uri!r}; a reader opens a file:// folder or "
+            "fetches an s3:// one"
+        )
+    mark, sha256 = int(row.mark_release), str(row.manifest_sha256)
+    if not _is_digest(sha256):
+        raise KnowledgePresenceRefused(f"the row names the manifest {sha256!r}, not a sha256")
+    base = row.store_uri.rstrip("/")
+    if not base.endswith(f"/{PREFIX}/{mark}/{sha256}"):
+        raise KnowledgePresenceRefused(
+            f"the store's folder is at {row.store_uri}, not at {PREFIX}/{mark}/{sha256}"
+        )
+    folder = (cache_root or store_cache_root()) / str(mark) / sha256
+    if folder.is_dir():
+        return folder
+    return fetch_into(
+        folder,
+        base,
+        store_keys(mark, sha256),
+        store or artifact_store(),
+        lambda staged: _opened(staged, sha256),
+    )
+
+
 def opened_store(
     session: Session, set_id: uuid.UUID | str, deployed_root: Path | None = None
 ) -> tuple[KnowledgePresenceSet, Store]:
     """A declared store, opened from its folder and verified against its row and the code.
+
+    The folder is the store's own for a ``file://`` URI, or its local copy for a store held in
+    a remote artifact store (:func:`store_folder`).
 
     The folder must hash as its manifest records (:func:`open_store`), under the manifest
     the row names, and its content files must make the row's content digest. The store
@@ -690,7 +743,7 @@ def opened_store(
     earlier deploy that changed the builder is refused, never decoded with other lists.
     """
     row = knowledge_presence_set(session, set_id)
-    store = _opened(local_folder(row.store_uri), row.manifest_sha256)
+    store = _opened(store_folder(row), row.manifest_sha256)
     if store_content_sha256(store.manifest["files"]) != row.store_sha256:
         raise KnowledgePresenceRefused(
             f"the content files of {row.short_name} do not make the digest its row records"
@@ -704,6 +757,9 @@ __all__ = [
     "DEPLOYED_ROOT",
     "KEY_RULE_OF_FORMAT",
     "PREFIX",
+    "STALE_FETCH_SECONDS",
+    "STORE_CACHE_DEFAULT",
+    "STORE_CACHE_ENV",
     "KnowledgePresenceRefused",
     "PutPlan",
     "LoadKnowledgePresenceOperation",
@@ -726,7 +782,10 @@ __all__ = [
     "refuse_another_ontology",
     "refuse_other_dictionaries",
     "refuse_out_of_order",
+    "remove_stale_fetches",
+    "store_cache_root",
     "store_content_sha256",
+    "store_folder",
     "store_keys",
     "verify_store",
 ]
