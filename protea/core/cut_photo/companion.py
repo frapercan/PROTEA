@@ -34,7 +34,9 @@ recorded:
     the GAF's member rows equals the one of ``rows.parquet``. The census check (invariant
     39): its member rows equal the photo's rows, an independent count; that each census
     table sums to the GAF's data lines is a self-consistency check of the tables (every
-    table is a marginal of one joint count, so it cannot fail at run time).
+    table is a marginal of one joint count, so it cannot fail at run time). The census
+    record also counts the with/from items of the lines of each mapping code (one applied
+    row each), so a store sums the applied mappings to it exactly (invariant 36).
 
 :func:`verify` re-reads every file and writes ``verified.<list>.json``, which the login
 node's stream reads before it deletes the GAF (:mod:`.companion_records`). GAF lines on
@@ -246,6 +248,8 @@ class _Pass:
         self.accessions_with_entries = 0
         self.seen: set[str] = set()
         self.counts: Counter[str] = Counter()
+        #: The with/from items of the lines of each mapping code: one applied row each.
+        self.mapping_items: Counter[str] = Counter()
         self.header: list[str] = []
         extras = pa.schema([pa.field(n, pa.string()) for n in EXTRA_FIELDS])
         self._extras_writer = pq.ParquetWriter(out / ".row_extras.partial.parquet", extras)
@@ -298,6 +302,7 @@ class _Pass:
             self.others.append(*cols[:GAF_WIDTH])
         if code in MAPPING_CODES:
             negated = "NOT" if "NOT" in cols[3].split("|") else ""
+            self.mapping_items[code] += len(items)
             keys = [(code, cols[5], item, cols[4], negated) for item in items or ("",)]
             self.mappings.add((db, accession), keys)
         if self.chosen is not None and db == "UniProtKB" and accession in self.chosen.accessions:
@@ -366,6 +371,9 @@ def _checks(state: _Pass, photo_digest: IdentityDigest) -> dict[str, Any]:
             "every_table_sums_to_the_data_lines": all(n == data_lines for n in sums.values()),
             "member_rows": member_rows,
             "member_rows_equal_the_photo_rows": member_rows == photo_digest.rows,
+            "with_from_items_by_mapping_code": {
+                code: state.mapping_items[code] for code in sorted(MAPPING_CODES)
+            },
         },
     }
 

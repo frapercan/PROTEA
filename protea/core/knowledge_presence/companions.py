@@ -20,8 +20,16 @@ What each companion file becomes, never reading a date (invariant 42; the date c
   object id, GO id and code as written, ``NOT``, relation class, assigner after the
   aliases), into a spill partitioned by a hash of the object;
 - ``applied_mappings.parquet``: into a spill partitioned by a hash of the mapping, and
-  summed per code against the census (invariant 36, :func:`mapping_census`);
+  summed per code against the census's lines and with/from items (invariant 36,
+  :func:`mapping_census`);
 - ``census.parquet``: kept whole, per snapshot.
+
+The hashed spills order their rows by (the crc32 of the key, the key), and each partition
+holds a contiguous range of that hash (:func:`hash_partition`), so the files they write are
+in one global order whatever the partition count. The count is therefore sized from the
+companions' own row counts (:func:`hashed_partitions`), as the accession partitions are
+sized from the survey's weights, and a store and its views stay byte-identical (invariant
+7): one partition's rows, not the snapshot count, bound the memory.
 
 Standard library and ``pyarrow`` only.
 """
@@ -73,9 +81,6 @@ COMPANION_FILES: Final[tuple[str, ...]] = (
 )
 #: Rows read from a companion file at a time.
 BATCH_ROWS: Final[int] = 1_000_000
-#: The partitions of the spills keyed by a hash (other objects, applied mappings): fixed, so
-#: a store's file order does not depend on its size (invariant 7 compares files by bytes).
-HASHED_PARTITIONS: Final[int] = 64
 #: The key of a row of another database, in the order ``other_objects.parquet`` is sorted by.
 OTHER_KEY: Final[tuple[str, ...]] = (
     "database",
@@ -96,15 +101,20 @@ OTHER_SPILL_SCHEMA: Final[pa.Schema] = pa.schema(
         ("relation_class", pa.uint8()),
         ("assigner", pa.string()),
         ("snapshot", pa.uint8()),
+        ("key_hash", pa.uint32()),
     ]
 )
-APPLIED_SPILL_SCHEMA: Final[pa.Schema] = pa.schema(
+#: The rows and runs of every applied mapping per snapshot (``applied_mapping_counts.parquet``).
+APPLIED_COUNTS_SCHEMA: Final[pa.Schema] = pa.schema(
     [
         *((name, pa.string()) for name in APPLIED_KEY),
         ("snapshot", pa.uint8()),
         ("rows", pa.int64()),
         ("runs", pa.int64()),
     ]
+)
+APPLIED_SPILL_SCHEMA: Final[pa.Schema] = pa.schema(
+    [*APPLIED_COUNTS_SCHEMA, ("key_hash", pa.uint32())]
 )
 CENSUS_SCHEMA: Final[pa.Schema] = pa.schema(
     [
@@ -163,6 +173,13 @@ def verified_companion(snapshot: Snapshot, presence_list: str) -> Companion:
         and census.get("member_rows_equal_the_photo_rows")
     ):
         raise StoreRefused(f"{where}: its census does not count every line (invariant 39)")
+    items = census.get("with_from_items_by_mapping_code")
+    if not isinstance(items, dict) or sorted(items) != sorted(MAPPING_CODES):
+        raise StoreRefused(
+            f"{where}: its census does not count the with/from items of each mapping code "
+            "(invariant 36 sums the applied mappings to them); a companion written before "
+            "that count is rewritten from its GAF"
+        )
     files = record.get("files", {})
     if sorted(files) != sorted(COMPANION_FILES):
         raise StoreRefused(f"{where} records the files {sorted(files)}")
@@ -272,15 +289,34 @@ def _gaf_presence(path: Path, snapshot: Snapshot, bounds: list[str], out: spill.
         out.append(table, spill.partition_of(accession, bounds))
 
 
-def hashed_partition(columns: list[pa.Array] | list[pa.ChunkedArray]) -> pa.Array:
-    """The partition of every row from a hash of its key columns (a fixed count)."""
+def key_hashes(columns: list[pa.Array] | list[pa.ChunkedArray]) -> pa.Array:
+    """The crc32 (uint32) of every row's key columns joined by a tab, one per distinct key."""
     joined = pc.binary_join_element_wise(*[pc.cast(c, pa.string()) for c in columns], "\t")
     encoded = pc.dictionary_encode(as_array(joined))
     found = [
-        zlib.crc32(value.encode("utf-8", "surrogatepass")) % HASHED_PARTITIONS
+        zlib.crc32(value.encode("utf-8", "surrogatepass"))
         for value in encoded.dictionary.to_pylist()
     ]
-    return pc.take(pa.array(found, pa.uint16()), encoded.indices)
+    return pc.take(pa.array(found, pa.uint32()), encoded.indices)
+
+
+def hash_partition(hashes: pa.Array | pa.ChunkedArray, partitions: int) -> pa.Array:
+    """The partition of every row: partition ``p`` holds the hashes in the contiguous range
+    from ``p * 2**32 / partitions`` up to the next, so partitions in order are the rows in
+    hash order whatever their count."""
+    scaled = pc.multiply(pc.cast(hashes, pa.uint64()), pa.scalar(partitions, pa.uint64()))
+    return pc.cast(pc.shift_right(scaled, pa.scalar(32, pa.uint64())), pa.uint32())
+
+
+def hashed_partitions(rows: int, rows_per_partition: int) -> int:
+    """The partitions a hashed spill of ``rows`` rows takes (at least one)."""
+    return max(1, -(-int(rows) // max(1, int(rows_per_partition))))
+
+
+def companion_rows(companions: list[Companion], name: str) -> int:
+    """The rows of one companion file over every snapshot, from the files' own metadata (the
+    files hash as their records say, :func:`verified_companion`)."""
+    return sum(int(pq.ParquetFile(c.folder / name).metadata.num_rows) for c in companions)
 
 
 def _other_objects(
@@ -302,11 +338,11 @@ def _other_objects(
                 "relation_class": relation_class,
                 "assigner": canonical_assigners(as_array(batch.column("assigned_by")), canonical),
                 "snapshot": _ordinal(snapshot, batch.num_rows),
+                "key_hash": key_hashes([as_array(batch.column(n)) for n in ("db", "object_id")]),
             },
             schema=OTHER_SPILL_SCHEMA,
         )
-        key = [table.column(n) for n in OTHER_KEY[:2]]
-        out.append(table, hashed_partition(key))
+        out.append(table, hash_partition(table.column("key_hash"), len(out.paths)))
 
 
 def _applied(path: Path, snapshot: Snapshot, out: spill.Spill) -> Counter[tuple[str, bool]]:
@@ -319,6 +355,7 @@ def _applied(path: Path, snapshot: Snapshot, out: spill.Spill) -> Counter[tuple[
                 "snapshot": _ordinal(snapshot, batch.num_rows),
                 "rows": as_array(batch.column("rows")),
                 "runs": as_array(batch.column("runs")),
+                "key_hash": key_hashes([as_array(batch.column(n)) for n in APPLIED_KEY]),
             },
             schema=APPLIED_SPILL_SCHEMA,
         )
@@ -331,17 +368,19 @@ def _applied(path: Path, snapshot: Snapshot, out: spill.Spill) -> Counter[tuple[
         )
         for row in summed.to_pylist():
             sums[(str(row["code"]), bool(row["held"]))] += int(row["rows_sum"])
-        out.append(table, hashed_partition([table.column(n) for n in APPLIED_KEY]))
+        out.append(table, hash_partition(table.column("key_hash"), len(out.paths)))
     return sums
 
 
-def mapping_census(census: pa.Table, applied: Counter[tuple[str, bool]]) -> dict[str, Any]:
-    """Invariant 36: the applied mappings sum to the census, per mapping code.
+def mapping_census(
+    census: pa.Table, applied: Counter[tuple[str, bool]], items: Mapping[str, int]
+) -> dict[str, Any]:
+    """Invariant 36: the applied mappings sum to the census, per mapping code, exactly.
 
     A line of a mapping code without a with/from item is one applied row with an empty item,
-    so those rows equal the census's lines of that code without a with/from prefix, exactly.
-    A line with items is one applied row per item, so those rows are at least the census's
-    lines with a prefix, and none exactly when there is none. No applied row is of a code
+    so those rows equal the census's lines of that code without a with/from prefix. A line
+    with items is one applied row per item, so those rows equal the with/from items the
+    companion counted on the lines of that code (``items``). No applied row is of a code
     that is not a mapping code.
     """
     lines: Counter[tuple[str, bool]] = Counter()
@@ -354,14 +393,13 @@ def mapping_census(census: pa.Table, applied: Counter[tuple[str, bool]]) -> dict
         found = {
             "census_lines_without_with_from": lines[(code, False)],
             "census_lines_with_with_from": lines[(code, True)],
+            "census_with_from_items": int(items.get(code, 0)),
             "applied_rows_without_item": applied[(code, False)],
             "applied_rows_with_item": applied[(code, True)],
         }
         found["agrees"] = (
             found["applied_rows_without_item"] == found["census_lines_without_with_from"]
-            and found["applied_rows_with_item"] >= found["census_lines_with_with_from"]
-            and (found["applied_rows_with_item"] == 0)
-            == (found["census_lines_with_with_from"] == 0)
+            and found["applied_rows_with_item"] == found["census_with_from_items"]
         )
         per_code[code] = found
     strays = sorted({code for code, _ in applied if code not in MAPPING_CODES})
@@ -407,19 +445,23 @@ def spill_companion(
         },
         schema=CENSUS_SCHEMA,
     )
-    return with_ordinal, mapping_census(census, applied)
+    items = companion.record["census"]["with_from_items_by_mapping_code"]
+    return with_ordinal, mapping_census(census, applied, items)
 
 
 __all__ = [
+    "APPLIED_COUNTS_SCHEMA",
     "APPLIED_SPILL_SCHEMA",
     "CENSUS_SCHEMA",
     "COMPANION_FILES",
-    "HASHED_PARTITIONS",
     "OTHER_KEY",
     "OTHER_SPILL_SCHEMA",
     "Companion",
     "CompanionSpills",
-    "hashed_partition",
+    "companion_rows",
+    "hash_partition",
+    "hashed_partitions",
+    "key_hashes",
     "mapping_census",
     "spill_companion",
     "verified_companion",

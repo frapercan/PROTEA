@@ -1,10 +1,11 @@
 """Invariant 36: the applied mappings sum to the census, per snapshot.
 
 A line of a mapping code (``IEA``, ``IBA``) without a with/from item is one applied row with
-an empty item: those rows equal the census's lines of that code without a with/from prefix,
-exactly. A line with items is one applied row per item: those rows are at least the census's
-lines with a prefix, and none exactly when there is none. The store records the four sums per
-snapshot and code, and is refused when a companion's applied mappings disagree.
+an empty item: those rows equal the census's lines of that code without a with/from prefix.
+A line with items is one applied row per item: those rows equal the with/from items the
+companion counted on the lines of that code. Both are exact, so a lost, a doubled or an
+invented applied row disagrees. The store records the sums per snapshot and code, and is
+refused when a companion's applied mappings disagree.
 """
 
 from __future__ import annotations
@@ -45,23 +46,29 @@ def test_applied_mappings_sum_to_the_census(tmp_path: Path) -> None:
         census = record["sides"]["applied_mappings_census"]
         assert census["agrees"] and census["other_codes"] == []
         electronic = census["codes"]["IEA"]
-        assert electronic["applied_rows_with_item"] >= electronic["census_lines_with_with_from"] > 0
+        assert electronic["applied_rows_with_item"] == electronic["census_with_from_items"] > 0
+        assert electronic["census_with_from_items"] >= electronic["census_lines_with_with_from"]
 
 
 def test_the_census_check_names_each_disagreement() -> None:
+    # Three IEA lines carry four with/from items between them.
     census = _census([("IEA", "", 2), ("IEA", "InterPro", 3), ("IDA", "", 9)])
-    agreed = mapping_census(census, Counter({("IEA", False): 2, ("IEA", True): 4}))
+    items = {"IEA": 4, "IBA": 0}
+    agreed = mapping_census(census, Counter({("IEA", False): 2, ("IEA", True): 4}), items)
     assert agreed["agrees"] and agreed["codes"]["IBA"]["agrees"]
-    lost = mapping_census(census, Counter({("IEA", False): 1, ("IEA", True): 4}))
+    lost = mapping_census(census, Counter({("IEA", False): 1, ("IEA", True): 4}), items)
     assert not lost["agrees"] and not lost["codes"]["IEA"]["agrees"]
-    short = mapping_census(census, Counter({("IEA", False): 2, ("IEA", True): 2}))
+    short = mapping_census(census, Counter({("IEA", False): 2, ("IEA", True): 3}), items)
     assert not short["agrees"]
+    # A doubled applied row: the bound of lines would have let it pass, the items do not.
+    doubled = mapping_census(census, Counter({("IEA", False): 2, ("IEA", True): 5}), items)
+    assert not doubled["agrees"]
     invented = mapping_census(
-        census, Counter({("IEA", False): 2, ("IEA", True): 3, ("IBA", True): 1})
+        census, Counter({("IEA", False): 2, ("IEA", True): 4, ("IBA", True): 1}), items
     )
     assert not invented["codes"]["IBA"]["agrees"]
     stray = mapping_census(
-        census, Counter({("IEA", False): 2, ("IEA", True): 3, ("IDA", False): 1})
+        census, Counter({("IEA", False): 2, ("IEA", True): 4, ("IDA", False): 1}), items
     )
     assert stray["other_codes"] == ["IDA"] and not stray["agrees"]
 

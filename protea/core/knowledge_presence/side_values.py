@@ -20,7 +20,8 @@ read here into the side tables' values, each exactly as the photo or its compani
     member decodes to (relation, target prefix, target id) (:func:`extension_members`).
 ``with/from items``
     GAF column 8 is kept as written, so the pipe and comma grouping is the GAF's own;
-    :func:`with_from_items` types each item by its prefix.
+    :func:`with_from_items` types each item by its prefix, and :func:`with_from_prefixes`
+    reads a field's sorted distinct prefixes as the companion's census does.
 
 Standard library and ``pyarrow`` only.
 """
@@ -109,6 +110,18 @@ def with_from_items(with_from: str) -> list[tuple[int, str, str]]:
     return out
 
 
+def with_from_prefixes(with_from: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """The sorted distinct item prefixes of every with/from field, joined by ``|``, read once
+    per distinct field: the census's ``with_from_prefixes`` (:mod:`protea.core.cut_photo.
+    companion_tables`), so an empty field has none."""
+    encoded = pc.dictionary_encode(pc.fill_null(as_array(with_from), ""))
+    read = [
+        "|".join(sorted({prefix for _, prefix, _ in with_from_items(value)}))
+        for value in encoded.dictionary.to_pylist()
+    ]
+    return pc.take(pa.array(read, pa.string()), encoded.indices)
+
+
 __all__ = [
     "RELATION_CLASSES",
     "extension_members",
@@ -117,4 +130,5 @@ __all__ = [
     "relation_of",
     "relations",
     "with_from_items",
+    "with_from_prefixes",
 ]

@@ -17,12 +17,17 @@ keys' (invariant 7). The tables keyed by the annotation key (the six fields of
     ``default_absent`` row whose bits are the snapshots where the key is present without the
     default pair. Decoded exactly (:func:`.side_read.relations_at`); the default is
     compression only and carries no meaning. A change of relation is a change of this table,
-    never a gain or a loss of the key (invariant 40).
+    never a gain or a loss of the key (invariant 40). Section 4.2 declares the default per
+    aspect; this one is chosen from each snapshot's own rows per GO id instead (a departure
+    named in the landing, awaiting the author's word), and neither moves a statement.
+    Under B7 (c) the written relation is not an input at instances 160 to 211 until the GPAD
+    pilot (B13) has been read: :data:`NOT_YET_INPUTS` names it for the exports to refuse.
 ``with_from.parquet``
     Every non-empty with/from field as written, electronic rows included (B8).
 ``references.parquet``
-    The reference as written of every key that is not ``IEA`` (an ``IEA`` key's reference
-    follows from its electronic kind, its with/from and its era; the census checks it).
+    The reference as written of every key that is not ``IEA``, and of every ``IEA`` key whose
+    electronic kind and with/from prefixes do not determine its reference at that snapshot
+    (section 4.5's assumption, checked per snapshot by :mod:`.electronic_references`).
 ``interacting_taxa.parquet``
     The second taxon of a multi-organism row, as written.
 ``extensions.parquet`` with ``extension_sets.parquet``
@@ -51,7 +56,8 @@ from typing import Final
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from protea.core.knowledge_presence.keys import CODES, KEY_COLUMNS
+from protea.core.knowledge_presence.electronic_references import kept_references
+from protea.core.knowledge_presence.keys import KEY_COLUMNS
 from protea.core.knowledge_presence.reduce import KEY_SPILL_SCHEMA, KEYS_SCHEMA, presence_words
 
 WORDS: Final[tuple[pa.Field, pa.Field]] = (
@@ -59,7 +65,9 @@ WORDS: Final[tuple[pa.Field, pa.Field]] = (
     pa.field("presence_high", pa.uint64()),
 )
 _KEY_FIELDS = [KEYS_SCHEMA.field(name) for name in KEY_COLUMNS]
-_AUTOMATIC = CODES.index("IEA")
+#: The side fields held but not yet read as inputs: under B7 (c) the written relation stays
+#: refused at instances 160 to 211 until the GPAD pilot (B13) is read. An export checks it.
+NOT_YET_INPUTS: Final[tuple[str, ...]] = ("written_relation",)
 
 #: The key spill of a store of format 2: the side values of every row beside its key.
 KEY_SPILL_SCHEMA_SIDES: Final[pa.Schema] = pa.schema(
@@ -190,7 +198,9 @@ class SideReduction:
     tables: dict[str, pa.Table] = field(default_factory=dict)
     distinct: dict[str, Counter[int]] = field(default_factory=dict)
     outside: Counter[str] = field(default_factory=Counter)
-    class_changes: Counter[tuple[int, int, int]] = field(default_factory=Counter)
+    #: (snapshot ordinal, channel, classes before, classes after) -> keys.
+    class_changes: Counter[tuple[int, int, int, int]] = field(default_factory=Counter)
+    #: The distinct (extension set, snapshot) of the partition.
     extension_sets: pa.Table | None = None
     chosen_after: Counter[int] = field(default_factory=Counter)
 
@@ -198,7 +208,7 @@ class SideReduction:
 def _relations(spill: pa.Table, defaults: pa.Table, found: SideReduction) -> pa.Table:
     """``relations.parquet``'s rows of one partition (the module docstring), and their
     reproduction counts."""
-    columns = [*KEY_COLUMNS, "snapshot", "relation_class", "written_relation"]
+    columns = [*KEY_COLUMNS, "channel", "snapshot", "relation_class", "written_relation"]
     pairs = spill.select(columns).group_by(columns).aggregate([])
     found.distinct["relations.parquet"] = per_snapshot(
         pairs, [*KEY_COLUMNS, "relation_class", "written_relation"]
@@ -241,28 +251,31 @@ def _relations(spill: pa.Table, defaults: pa.Table, found: SideReduction) -> pa.
 
 
 def _class_changes(pairs: pa.Table, found: SideReduction) -> None:
-    """Per consecutive pair of snapshots, the keys present at both whose classes differ.
+    """Per consecutive pair of snapshots and per channel, the keys present at both whose
+    classes differ (the format seams of section 4.1; the split by aspect is the seam checks'
+    of the observation model, section 6.3).
 
     Only a key whose class is not the same over its whole life can change: its class
     presence differs from its key presence. Those few are read one by one.
     """
-    classes = presence_of(pairs, [*KEY_COLUMNS, "relation_class"])
-    life = presence_of(pairs, KEY_COLUMNS).rename_columns([*KEY_COLUMNS, "life_low", "life_high"])
-    joined = classes.join(life, KEY_COLUMNS, join_type="inner")
+    keyed = [*KEY_COLUMNS, "channel"]
+    classes = presence_of(pairs, [*keyed, "relation_class"])
+    life = presence_of(pairs, keyed).rename_columns([*keyed, "life_low", "life_high"])
+    joined = classes.join(life, keyed, join_type="inner")
     differs = pc.or_(
         pc.not_equal(joined.column("presence_low"), joined.column("life_low")),
         pc.not_equal(joined.column("presence_high"), joined.column("life_high")),
     )
-    moving = joined.filter(differs).select(KEY_COLUMNS).group_by(KEY_COLUMNS).aggregate([])
+    moving = joined.filter(differs).select(keyed).group_by(keyed).aggregate([])
     if moving.num_rows == 0:
         return
-    rows = joined.join(moving, KEY_COLUMNS, join_type="inner").to_pylist()
-    by_key: dict[tuple[object, ...], dict[str, int]] = {}
+    rows = joined.join(moving, keyed, join_type="inner").to_pylist()
+    by_key: dict[tuple[tuple[object, ...], int], dict[str, int]] = {}
     for row in rows:
-        key = tuple(row[name] for name in KEY_COLUMNS)
+        key = (tuple(row[name] for name in KEY_COLUMNS), int(row["channel"]))
         held = by_key.setdefault(key, {"life": row["life_low"] | (row["life_high"] << 64)})
         held[str(row["relation_class"])] = row["presence_low"] | (row["presence_high"] << 64)
-    for held in by_key.values():
+    for (_, channel), held in by_key.items():
         life = held.pop("life")
         masks = {
             ordinal: sum(1 << int(c) for c, bits in held.items() if (bits >> ordinal) & 1)
@@ -272,7 +285,7 @@ def _class_changes(pairs: pa.Table, found: SideReduction) -> None:
         for ordinal, mask in masks.items():
             after = masks.get(ordinal + 1)
             if after is not None and after != mask:
-                found.class_changes[(ordinal, mask, after)] += 1
+                found.class_changes[(ordinal, channel, mask, after)] += 1
 
 
 def _keyed(
@@ -285,14 +298,15 @@ def _keyed(
 
 
 def reduce_key_sides(
-    spill: pa.Table, keys: pa.Table, defaults: pa.Table, found: SideReduction
+    spill: pa.Table, keys: pa.Table, defaults: pa.Table, ambiguous: pa.Array, found: SideReduction
 ) -> None:
-    """The keyed side tables of one partition's key spill (format 2)."""
+    """The keyed side tables of one partition's key spill (format 2); ``ambiguous`` names
+    the (snapshot, kind, prefixes) whose ``IEA`` references are kept
+    (:mod:`.electronic_references`)."""
     found.tables["relations.parquet"] = _relations(spill, defaults, found)
     found.tables["with_from.parquet"] = _keyed(spill, "with_from", None, found, "with_from.parquet")
-    not_automatic = pc.not_equal(spill.column("code"), pa.scalar(_AUTOMATIC, pa.uint8()))
     found.tables["references.parquet"] = _keyed(
-        spill, "reference", not_automatic, found, "references.parquet"
+        spill, "reference", kept_references(spill, ambiguous), found, "references.parquet"
     )
     found.tables["interacting_taxa.parquet"] = _keyed(
         spill, "interacting_taxon", None, found, "interacting_taxa.parquet"
@@ -325,7 +339,8 @@ def reduce_spilled_sides(
         found.tables[name] = _keyed(rows, value, None, found, name)
         found.outside[name] += words_outside(found.tables[name], keys, KEY_COLUMNS)
         if kind == EXTENSION:
-            found.extension_sets = presence_of(rows, ["extension_set"])
+            sets = rows.select(["extension_set", "snapshot"])
+            found.extension_sets = sets.group_by(["extension_set", "snapshot"]).aggregate([])
     membership = presence_of(members, ["accession"])
     entries = _of_kind(sides, ENTRY)
     found.distinct["entries.parquet"] = per_snapshot(entries, ["accession", "value"])
@@ -392,6 +407,7 @@ __all__ = [
     "ISOFORM",
     "KEYED_VALUES",
     "KEY_SPILL_SCHEMA_SIDES",
+    "NOT_YET_INPUTS",
     "RELATIONS_SCHEMA",
     "RELATION_DEFAULTS_SCHEMA",
     "SIDE_SPILL_SCHEMA",

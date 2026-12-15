@@ -1,5 +1,6 @@
 """Invariant 40, the seam: at every consecutive pair of snapshots, every key present at both
-ends keeps its relation classes or the change is reported, by its classes before and after.
+ends keeps its relation classes or the change is reported, per channel, by its classes before
+and after.
 """
 
 from __future__ import annotations
@@ -20,12 +21,16 @@ def test_the_relation_seam_is_reported(tmp_path: Path) -> None:
     # twin is gone at 172), then O33333's arrives at 183.
     assert seams[(160, 172)]["keys_at_both"] == 3
     assert seams[(160, 172)]["class_changes"] == {
-        "contributes_to->unqualified": 1,
-        "colocalizes_with->unqualified+colocalizes_with": 1,
+        "truth": {
+            "contributes_to->unqualified": 1,
+            "colocalizes_with->unqualified+colocalizes_with": 1,
+        }
     }
     assert seams[(172, 183)]["class_changes"] == {
-        "unqualified->contributes_to": 1,
-        "unqualified+colocalizes_with->unqualified": 1,
+        "truth": {
+            "unqualified->contributes_to": 1,
+            "unqualified+colocalizes_with->unqualified": 1,
+        }
     }
     # The written relations of each snapshot are counted beside the seam.
     rows = [record["sides"]["relation_rows"] for record in manifest["snapshots"]]

@@ -106,7 +106,10 @@ from protea.core.operations._knowledge_presence_local_copy import (
     STALE_FETCH_SECONDS,
     STORE_CACHE_DEFAULT,
     STORE_CACHE_ENV,
+    KnowledgePresenceRefused,
+    delivery_landings,
     fetch_into,
+    refuse_below_the_disk_floor,
     remove_stale_fetches,
     store_cache_root,
 )
@@ -160,10 +163,6 @@ DICTIONARIES: dict[str, tuple[str, ...]] = {
 }
 #: The date a loaded ontology's ``obo_version`` names (``releases/2024-01-17``).
 OBO_VERSION_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-
-
-class KnowledgePresenceRefused(SourceGuardError):
-    """A knowledge presence store the loader will not write, with the reason."""
 
 
 class LoadKnowledgePresencePayload(ProteaPayload, frozen=True):
@@ -505,7 +504,9 @@ def plan_puts(store: ArtifactStore, verified: VerifiedStore) -> PutPlan:
 
 
 def put_store(store: ArtifactStore, verified: VerifiedStore, planned: PutPlan) -> str:
-    """Put the planned files in the artifact store; return the folder's URI."""
+    """Put the planned files, the disk floor checked first (B8 (b)); return the folder's URI."""
+    if planned.puts:
+        refuse_below_the_disk_floor(verified.manifest, delivery_landings(store, store_cache_root()))
     for name, key in planned.puts:
         store.put(key, verified.folder / name)
     return str(store.url(f"{PREFIX}/{verified.mark}/{verified.manifest_sha256}"))
@@ -726,6 +727,7 @@ def store_folder(
     folder = (cache_root or store_cache_root()) / str(mark) / sha256
     if folder.is_dir():
         return folder
+    refuse_below_the_disk_floor(row.manifest, [(folder.parent, 1)])
     return fetch_into(
         folder,
         base,

@@ -10,9 +10,11 @@
 # A list that asks for format 2 ("format": 2, "presence_list": lattice or series, and per
 # snapshot "companion": the folder of its photo companion) adds the side tables: every
 # companion is verified against its photo and GAF before the build reads a row, and its
-# files are read beside the photo's. Memory still holds one partition at a time (the side
-# values travel in the same accession partitions; other objects and applied mappings in 64
-# hash partitions); spill disk grows by the with/from and the companions' rows.
+# files are read beside the photo's. Memory holds one partition at a time: the side values
+# travel in the same accession partitions, and other objects, applied mappings and extension
+# sets in hash partitions sized from the companions' rows (each partition a range of the key's
+# hash, so the files keep one order whatever the count); spill disk grows by the with/from
+# and the companions' rows.
 #
 # VIEW_MARKS (none, or marks like 160,177,194) builds, after a complete store, the store of
 # each mark from the same list under OUT/instance-views/<job>/ and compares the store's view

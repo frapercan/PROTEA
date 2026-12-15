@@ -33,3 +33,29 @@ def test_the_partition_size_changes_no_byte(tmp_path: Path) -> None:
     )
     large, _ = build.build_store(request)
     assert small.name == large.name
+
+
+def test_the_partition_size_changes_no_byte_of_a_store_of_format_two(tmp_path: Path) -> None:
+    """The side tables too: the accession partitions and the hashed ones (other objects,
+    applied mappings, extension sets) are sized from the inputs, and their files are in one
+    order whatever the counts, so a store of format 2 built with partitions of three rows
+    is the one built in a single partition of each kind."""
+    from tests.helpers.presence_companions import scenario_list
+
+    snapshot_list = scenario_list(tmp_path)
+    small, manifest = build_from(tmp_path, snapshot_list, out=tmp_path / "small")
+    assert manifest["format"] == 2
+    mark, sources = read_snapshot_list(snapshot_list)
+    request = build.BuildRequest(
+        mark=mark,
+        snapshots=tuple(resolve_all(mark, sources)),
+        out_root=tmp_path / "large" / str(mark),
+        work=tmp_path / "work-large",
+        revision="0" * 40,
+        code_dir=ROOT,
+        rows_per_partition=1_000_000,
+        format=2,
+        presence_list="lattice",
+    )
+    large, _ = build.build_store(request)
+    assert small.name == large.name

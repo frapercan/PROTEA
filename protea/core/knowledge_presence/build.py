@@ -31,8 +31,9 @@ A declared list that asks for format 2 (``"format": 2``, its any-row list named 
 keys and adds the side tables (:mod:`.build_sides`): every companion is verified before a
 row is read (:mod:`.companions`), the spill carries each row's side values, every partition
 writes its side tables beside its keys, and the manifest records format 2, each companion's
-sha256 among the sources, the side records per snapshot, the relation seam report and the
-side refusals (invariants 36, 40 and 41). A list that names no format builds format 1, the
+sha256 among the sources, the side records per snapshot, the relation seam report, the
+``IEA`` references kept where their kind and with/from do not determine them, and the side
+refusals (invariants 36, 40 and 41). A list that names no format builds format 1, the
 store of before, byte for byte.
 
 Run ``python -m protea.core.knowledge_presence.build --help``. Exit status: 0 a complete
@@ -60,16 +61,8 @@ import pyarrow.parquet as pq
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE_COLUMNS, SECONDARIES_COLUMNS
 from protea.core.knowledge_presence import assigners, lattice, naming, spill
-from protea.core.knowledge_presence.build_sides import (
-    SideWriter,
-    side_checks,
-    spill_keys_with_sides,
-)
-from protea.core.knowledge_presence.companions import (
-    HASHED_PARTITIONS,
-    Companion,
-    verified_companion,
-)
+from protea.core.knowledge_presence.build_sides import HashedCounts, SideWriter, side_checks
+from protea.core.knowledge_presence.companions import Companion, verified_companion
 from protea.core.knowledge_presence.keys import (
     CODES,
     ELECTRONIC_KINDS,
@@ -575,6 +568,7 @@ def manifest_of(
         extra = {
             "presence_list": request.presence_list,
             "relation_seams": checked["relation_seams"],
+            "electronic_references_kept": checked["electronic_references_kept"],
         }
     refused = any(bool(value) for value in refusals.values())
     return {
@@ -631,25 +625,25 @@ def _write_content(
     assert found.weights is not None
     bounds = spill.partition_bounds(found.weights, request.rows_per_partition)
     parts = len(bounds) + 1
-    sides = companions is not None
-    spill.hold_open_files((4 if sides else 3) * parts + (2 * HASHED_PARTITIONS if sides else 0))
+    hashed = None
+    if companions is not None:
+        hashed = HashedCounts.of(companions, request.rows_per_partition)
+    spill.hold_open_files(3 * parts + (parts + hashed.files() if hashed else 0))
     work = request.work / "spill"
     spills = Spills(
         keys=spill.Spill(
-            work, "keys", KEY_SPILL_SCHEMA_SIDES if sides else KEY_SPILL_SCHEMA, parts
+            work, "keys", KEY_SPILL_SCHEMA_SIDES if hashed else KEY_SPILL_SCHEMA, parts
         ),
         members=spill.Spill(work, "members", MEMBER_SPILL_SCHEMA, parts),
         secondaries=spill.Spill(work, "secondaries", SECONDARY_SPILL_SCHEMA, parts),
     )
-    written_sides = (
-        Sides(companions, SideWriter(staging, work, parts)) if companions is not None else None
-    )
+    written_sides = None
+    if companions is not None and hashed is not None:
+        written_sides = Sides(companions, SideWriter(staging, work, parts, hashed))
     try:
         if written_sides is not None:
-            counts = spill_keys_with_sides(request.snapshots, table.canonical, bounds, spills.keys)
-            written_sides.writer.totals.relations = counts
-            written_sides.writer.spill_companions(
-                request.snapshots, written_sides.companions, table.canonical, bounds
+            written_sides.writer.spill(
+                request.snapshots, written_sides.companions, table.canonical, bounds, spills.keys
             )
         else:
             spill_keys(request.snapshots, table.canonical, bounds, spills.keys)
@@ -663,8 +657,7 @@ def _write_content(
         for written in (spills.keys, spills.members, spills.secondaries):
             written.remove()
         if written_sides is not None:
-            for leftover in written_sides.writer.spills.all():
-                leftover.remove()
+            written_sides.writer.remove_spills()
     fanout = spill.RowGroups(staging / "reference_fanout.parquet", FANOUT_SCHEMA)
     fanout.write(totals.summed_fanout())
     fanout.close()

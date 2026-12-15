@@ -180,6 +180,7 @@ def comparable_manifest(manifest: dict[str, Any], mark: int) -> dict[str, Any]:
         sides = {
             "presence_list": manifest["presence_list"],
             "relation_seams": up_to(manifest["relation_seams"], "to"),
+            "electronic_references_kept": up_to(manifest["electronic_references_kept"], "release"),
         }
     return {
         **sides,
