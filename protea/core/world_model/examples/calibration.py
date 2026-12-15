@@ -149,7 +149,13 @@ def gain_categories(
     graph: GraphArrays,
     m: int,
 ) -> PseudoGains:
-    """The pseudo-gains of closed states given as (row, term) pairs over m rows."""
+    """The pseudo-gains of closed states given as (row, term) pairs over m rows.
+
+    The earlier state may hold pairs the current one lost (a real past, not intersected
+    with the cut's state): the kind of a gain reads the earlier state as it was, as the
+    platform's truth classifies a window's start, while ``known`` keeps the earlier pairs
+    still held now, the part of the current state the gain was added to.
+    """
     n = graph.n
     aspect = np.asarray(graph.aspect, dtype=np.int64)
     roots = np.asarray(graph.roots, dtype=np.int64)
@@ -171,12 +177,31 @@ def gain_categories(
     category[has_gain] = np.where(held, 2, np.where(anything, 1, 0))[has_gain]
     partial = category == 2
     in_partial = partial[g_row, aspect[g_term]]
-    k_partial = partial.any(1)[b_row]
+    still = np.intersect1d(before, now, assume_unique=True)
+    s_row, s_term = still // n, still % n
+    k_partial = partial.any(1)[s_row]
     return PseudoGains(
         category=category,
-        known=(b_row[k_partial], b_term[k_partial]),
+        known=(s_row[k_partial], s_term[k_partial]),
         gain=(g_row[in_partial], g_term[in_partial]),
     )
+
+
+def removal_counts(
+    current: tuple[np.ndarray, np.ndarray],
+    earlier: tuple[np.ndarray, np.ndarray],
+    graph: GraphArrays,
+) -> dict[str, int]:
+    """The earlier pairs the current state no longer holds (roots aside), and their rows."""
+    n = graph.n
+    roots = np.asarray(graph.roots, dtype=np.int64)
+    nonroot = np.ones(n, dtype=bool)
+    nonroot[roots[roots >= 0]] = False
+    now = np.unique(np.asarray(current[0], np.int64) * n + np.asarray(current[1], np.int64))
+    before = np.unique(np.asarray(earlier[0], np.int64) * n + np.asarray(earlier[1], np.int64))
+    removed = np.setdiff1d(before, now, assume_unique=True)
+    removed = removed[nonroot[removed % n]]
+    return {"pairs": len(removed), "proteins": len(np.unique(removed // n))}
 
 
 def _gained_leaves(
@@ -272,4 +297,5 @@ __all__ = [
     "hide_table_probabilities",
     "ks_statistic",
     "mask_shares",
+    "removal_counts",
 ]

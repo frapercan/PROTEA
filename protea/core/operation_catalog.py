@@ -32,8 +32,10 @@ from protea.core.contracts.operation import Operation
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import OperationSpec
 from protea.core.operations import apply_world_model as world_model_apply
+from protea.core.operations import check_presence_against_window_truth as presence_check
 from protea.core.operations import export_world_model_training_set as world_model_export
 from protea.core.operations import load_world_model_weights as world_model_load
+from protea.core.operations import measure_knowledge_transitions as presence_counts
 from protea.core.operations.analyze_annotation_evolution import (
     AnalyzeAnnotationEvolutionOperation,
 )
@@ -44,15 +46,9 @@ from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrati
 from protea.core.operations.apply_reranker_over_sources import ApplyRerankerOverSourcesOperation
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOperation
-from protea.core.operations.archive_ontology_snapshot import (
-    ArchiveOntologySnapshotOperation,
-)
-from protea.core.operations.audit_evaluation_frames import (
-    AuditEvaluationFramesOperation,
-)
-from protea.core.operations.audit_per_protein_artifacts import (
-    AuditPerProteinArtifactsOperation,
-)
+from protea.core.operations.archive_ontology_snapshot import ArchiveOntologySnapshotOperation
+from protea.core.operations.audit_evaluation_frames import AuditEvaluationFramesOperation
+from protea.core.operations.audit_per_protein_artifacts import AuditPerProteinArtifactsOperation
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrenceOperation
 from protea.core.operations.build_method_bundle import BuildMethodBundleOperation
 from protea.core.operations.compare_paired_panels import (
@@ -350,8 +346,9 @@ _REPRESENTATION_JOB = OperationSpec(
     purity="database",
     resource="cpu",
 )
-#: A world model's job on the general queue.
+#: A world model's job on the general queue, and a reading of a whole store on training's.
 _WORLD_MODEL_JOB = replace(_REPRESENTATION_JOB, family="world-model")
+_PRESENCE_READING = replace(_WORLD_MODEL_JOB, queue=queues.TRAINING)
 
 #: Representations: pooled embeddings every family reads, and the world model's
 #: per-residue codes (ADR-D51) with what measures and exports them.
@@ -465,8 +462,11 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (DeclareExamPopulationOperation, replace(_WORLD_MODEL_JOB, implements=("residue_vocabulary",))),
     # The GO term codes per cut (ADR-D69, decision 3), built on the cluster and registered.
     (LoadTermCodesOperation, replace(_WORLD_MODEL_JOB, implements=("term_codes",))),
-    # The knowledge presence store (ADR-D74); its concept waits in AWAITING_A_CONCEPT.
+    # The knowledge presence store (ADR-D74); its concept waits in AWAITING_A_CONCEPT, and so
+    # do its readings before any fit, long reads of the whole store (data model section 8.5).
     (LoadKnowledgePresenceOperation, _WORLD_MODEL_JOB),
+    (presence_check.CheckPresenceAgainstWindowTruthOperation, _PRESENCE_READING),
+    (presence_counts.MeasureKnowledgeTransitionsOperation, _PRESENCE_READING),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.

@@ -23,6 +23,17 @@ of an earlier transition:
 Nothing here reads a label after the cut: the pseudo-gains are the cut's own state against
 its own past. The calibration is the same for every fit of the cut (the inner fits, the fold
 models and the full model) and is recorded in the bundle's document.
+
+**A past with removals.** The form ``presence`` of the export reads the past from a real
+snapshot about three years before the cut and does not intersect it with the cut's state
+(section 9.2 of the knowledge-state data model), so the past may hold pairs the cut lost. A
+gain's kind reads that past as it was, as the platform's truth classifies a window's start;
+the known part of a partial-knowledge gainer is the past still held at the cut, the part of
+the cut's state the gain was added to
+(:func:`~protea.core.world_model.examples.calibration.gain_categories`); and the removals are
+counted apart in the record (``removals``: pairs and proteins), never calibrated on. A past
+inside the cut's state, as the form ``dates`` writes it or as the arm ``held_at_cut`` reads
+it, has none, and its calibration is the one it always was.
 """
 
 from __future__ import annotations
@@ -95,7 +106,7 @@ def calibrate(
     """The calibrated example configuration, the gain pool and the record.
 
     ``inputs`` are the members' (the ``fit`` partition, every member); ``pairs`` the members'
-    closed pairs at the cut and in the rebuilt past.
+    closed pairs at the cut and in the past (rebuilt, or a snapshot's with its removals).
     """
     current, earlier = pairs
     m = inputs.table.m
@@ -132,6 +143,7 @@ def calibrate(
     record = {
         "rule": "calibrate_v1 over the rebuilt past's pseudo-gains",
         "pseudo_gainers": {k: n for k, n in zip(("no", "limited", "partial"), counts, strict=True)},
+        "removals": pieces.removal_counts(current, earlier, graph),
         "shares": list(shares),
         "gain_pool": len(pool),
         "gain_mix": mix,

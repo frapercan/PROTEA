@@ -57,6 +57,7 @@ from protea.core.heads.train import bank_vectors
 from protea.core.row_alignment import lookup_by
 from protea.core.world_model import apply, files, stages
 from protea.core.world_model.cut_inputs import (
+    PAST_ARMS,
     CutFiles,
     InputsRefused,
     ManifestRefused,
@@ -242,7 +243,12 @@ def load(args: argparse.Namespace) -> Job:
 def calibrated(job: Job) -> tuple[ExampleConfig, np.ndarray, dict[str, Any]]:
     """The cut's calibration, computed once and kept in OUT for the job's other parts."""
     path = job.args.out / CALIBRATION_RECORD
-    key = {"export": job.cut.folder.name, "seed": int(job.args.seed), "masks": job.args.masks}
+    key = {
+        "export": job.cut.folder.name,
+        "seed": int(job.args.seed),
+        "masks": job.args.masks,
+        "past": job.args.past,
+    }
     if path.is_file():
         kept = read_record(path)
         if kept.get("key") == key:
@@ -250,7 +256,7 @@ def calibrated(job: Job) -> tuple[ExampleConfig, np.ndarray, dict[str, Any]]:
             return config, np.asarray(kept["gain_pool"], dtype=np.int64), kept["record"]
     every = {"fit": np.arange(len(job.members.accessions))}
     inputs = job.inputs(every, np.zeros(0, dtype=np.int64))
-    pairs = (closed_pairs(job.members), earlier_pairs(job.cut, job.members))
+    pairs = (closed_pairs(job.members), earlier_pairs(job.cut, job.members, job.args.past))
     config, pool, record = calibrate(
         inputs, job.examples, job.cut.graph, pairs, job.cut_release, job.args.masks
     )
@@ -637,6 +643,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--time-left", default=None, help="Slurm's %%L for this job")
     parser.add_argument("--masks", type=int, default=SIMULATED_MASKS)
+    parser.add_argument(
+        "--past",
+        choices=PAST_ARMS,
+        default=PAST_ARMS[0],
+        help="the past the masks are calibrated on: as exported, or held_at_cut (presence form)",
+    )
     parser.add_argument("--sample-steps", type=int, default=SAMPLE_STEPS)
     return parser
 

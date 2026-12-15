@@ -97,6 +97,12 @@ Steps
    members' set, the window, the configuration and its bank, the information accretion, the
    folds of the instance, ``donor_set_id`` (the level-1 set), ``neighbour_depth`` and
    ``term_codes_weights_ids``. Its result names the store folder and every file's sha256.
+   With ``form`` ``presence`` and ``presence`` (``knowledge_presence_set_id``, and
+   ``transition_panel_share``), the past is read from a declared knowledge presence store
+   whose snapshot of the cut is the photo, instead of from the rows' dates: the folder holds
+   ``direct_rows.parquet`` in place of ``dated_rows.parquet`` and adds
+   ``states_by_group.parquet``, ``history.parquet`` and ``transitions.parquet``, and its
+   ``earlier_states.parquet`` is the real state at the cut's farthest lattice snapshot.
 2. **Ship the code** at a merged revision::
 
       deploy/cluster/send_builder_code.sh <revision> <ssh-host> <code-root>
@@ -114,7 +120,10 @@ Steps
    about two and a half times the projection. A sample is never loaded.
 5. **Fit**: one ``all`` job when the limit allows it; otherwise the inner fits split over jobs
    (``inner:0-1``, ``inner:2-4``) into the same ``OUT``, then ``outer``. Single jobs, never a
-   chain.
+   chain. An export of the form ``presence`` takes an eleventh argument, ``PAST``:
+   ``as_exported`` (the default, the real past) or ``held_at_cut``, the declared arm whose past
+   keeps the pairs the cut's state also holds, which separates the source of the past from
+   the intersection the form ``dates`` makes.
 6. **Fetch** ``OUT`` whole: ``world-model.json``, the six models it names and
    ``parity-scores.parquet``.
 7. **Load**: ``load_world_model_weights`` with ``world_model_dir`` (the fetched folder on the

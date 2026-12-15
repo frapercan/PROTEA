@@ -76,6 +76,7 @@ def _args(small: SmallExport, out: Path, **changes: object) -> argparse.Namespac
         "time_left": None,
         "masks": 256,
         "sample_steps": 2,
+        "past": "as_exported",
     }
     return argparse.Namespace(**(values | changes))
 

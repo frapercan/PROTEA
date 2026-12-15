@@ -32,14 +32,29 @@ apply read them back through the pure readers here:
 The manifest declares the parity targets (:func:`parity_targets`): the targets whose scores
 the cluster stage writes beside the models, which the apply must reproduce.
 
+**Two forms** (:data:`FORMS`). The form ``dates`` is the one above, and its manifest names no
+form. The form ``presence`` (section 9.2 of the knowledge-state data model) reads the past
+from a knowledge presence store's real snapshots instead of from annotation dates
+(:mod:`protea.core.knowledge_presence.export_form`): ``direct_rows.parquet`` replaces
+``dated_rows.parquet`` with the same (accession, GO id, code) rows and no date;
+``earlier_states.parquet`` is the members' real closed experimental state at the cut's
+farthest lattice snapshot, not intersected with the state at the cut, its column
+``held_at_cut`` marking the pairs the cut's state also holds (:func:`earlier_pairs_of` reads
+either arm); and three files are added: ``states_by_group.parquet`` (every evidence group's
+state at the cut, every code kept), ``history.parquet`` (each named key's presence over the
+cut's lattice and the cut) and ``transitions.parquet`` (the events among the lattice
+snapshots and the cut). Its manifest names the form (:func:`form_of`), and
+:func:`files_of` lists each form's files.
+
 numpy, scipy and pyarrow only.
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pyarrow as pa
@@ -69,6 +84,10 @@ DONORS = "donors.parquet"
 NEIGHBOURS = "neighbours.parquet"
 CALIBRATION = "calibration.json"
 MANIFEST = "manifest.json"
+DIRECT_ROWS = "direct_rows.parquet"
+STATES_BY_GROUP = "states_by_group.parquet"
+HISTORY = "history.parquet"
+TRANSITIONS = "transitions.parquet"
 #: The files of a training set, the manifest last.
 FILES: tuple[str, ...] = (
     MEMBERS,
@@ -78,6 +97,28 @@ FILES: tuple[str, ...] = (
     DENIALS,
     DATED_ROWS,
     EARLIER_STATES,
+    TERMS,
+    NEIGHBOURS,
+    CALIBRATION,
+    MANIFEST,
+)
+#: The forms of a training set: the past rebuilt from annotation dates, or read from a
+#: knowledge presence store's snapshots.
+DATES_FORM = "dates"
+PRESENCE_FORM = "presence"
+FORMS: tuple[str, ...] = (DATES_FORM, PRESENCE_FORM)
+#: The files of a training set of the form ``presence``, the manifest last.
+PRESENCE_FILES: tuple[str, ...] = (
+    MEMBERS,
+    TARGETS,
+    DONORS,
+    STATES,
+    STATES_BY_GROUP,
+    DENIALS,
+    DIRECT_ROWS,
+    EARLIER_STATES,
+    HISTORY,
+    TRANSITIONS,
     TERMS,
     NEIGHBOURS,
     CALIBRATION,
@@ -104,6 +145,48 @@ EVIDENCE_CLASS_OF_CODE: dict[str, int] = {
 
 class TrainingSetRefused(ValueError):
     """A training-set file the readers will not take."""
+
+
+def form_of(manifest: Mapping[str, Any]) -> str:
+    """The form a training set's manifest names; a manifest that names none is ``dates``."""
+    form = str(manifest.get("form", DATES_FORM))
+    if form not in FORMS:
+        raise TrainingSetRefused(f"the manifest names the form {form!r}, not one of {FORMS}")
+    return form
+
+
+def files_of(form: str) -> tuple[str, ...]:
+    """The files of a training set of ``form``, the manifest last."""
+    if form not in FORMS:
+        raise TrainingSetRefused(f"{form!r} is not one of the forms {FORMS}")
+    return PRESENCE_FILES if form == PRESENCE_FORM else FILES
+
+
+def rows_file(form: str) -> str:
+    """The file of the direct experimental rows of ``form``: dated, or without a date."""
+    return DIRECT_ROWS if files_of(form) is PRESENCE_FILES else DATED_ROWS
+
+
+def earlier_pairs_of(
+    table: pa.Table,
+    accessions: Sequence[str],
+    go_ids: Sequence[str],
+    held_at_cut_only: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The earlier state's (row, term) pairs over ``accessions`` and ``go_ids``.
+
+    ``held_at_cut_only`` reads the declared arm of the form ``presence``: the pairs the cut's
+    state also holds, which separates the source of the past from the intersection; a table
+    without ``held_at_cut`` (the form ``dates``, whose past is inside the cut's state
+    already) is refused for it.
+    """
+    if held_at_cut_only:
+        if "held_at_cut" not in table.column_names:
+            raise TrainingSetRefused(
+                "the earlier states hold no held_at_cut column: the arm is the presence form's"
+            )
+        table = table.filter(table.column("held_at_cut"))
+    return pairs_of(table, accessions, go_ids)
 
 
 def parity_targets(
@@ -179,6 +262,8 @@ class StateInputs:
     members: pa.Table
     states: pa.Table
     denials: pa.Table
+    #: The direct experimental rows with their code: ``dated_rows.parquet``, or
+    #: ``direct_rows.parquet`` in the form ``presence``; only (accession, go_id, code) are read.
     dated_rows: pa.Table
     go_ids: Sequence[str]
     graph: GraphArrays
@@ -325,8 +410,12 @@ def neighbour_lists(
 
 __all__ = [
     "ASPECT_CODES",
+    "DATES_FORM",
     "EVIDENCE_CLASS_OF_CODE",
     "FILES",
+    "FORMS",
+    "PRESENCE_FILES",
+    "PRESENCE_FORM",
     "PARITY_RULE",
     "PARITY_SALT",
     "PARITY_TARGETS",
@@ -334,9 +423,13 @@ __all__ = [
     "ROOT_TERMS",
     "StateInputs",
     "TrainingSetRefused",
+    "earlier_pairs_of",
+    "files_of",
+    "form_of",
     "neighbour_lists",
     "ontology",
     "pairs_of",
     "parity_targets",
+    "rows_file",
     "states",
 ]

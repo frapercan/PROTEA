@@ -146,10 +146,13 @@ OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
 #: (``operation`` or ``table``), with the proposal it waits for: today the knowledge
-#: presence store's two tables and its loader, until the names release records them.
+#: presence store's two tables, its loader and its two readings, until the names release
+#: records them.
 AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
     {
         "operation:load_knowledge_presence": "knowledge_presence_store",
+        "operation:check_presence_against_window_truth": "knowledge_presence_store",
+        "operation:measure_knowledge_transitions": "knowledge_presence_store",
         "table:knowledge_presence_set": "knowledge_presence_store",
         "table:knowledge_presence_snapshot": "knowledge_snapshot",
     }
