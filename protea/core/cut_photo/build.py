@@ -1,6 +1,6 @@
 """Step 2 of ADR-D59: build the photo of a cut.
 
-Five passes, each a pure function of its inputs that writes its own record, so a
+Six passes, each a pure function of its inputs that writes its own record, so a
 pass runs where its source is (a cluster job streaming a GOA release) and can be
 re-run alone. None opens a database connection.
 
@@ -14,6 +14,10 @@ re-run alone. None opens a database connection.
 ``sequences``, ``unreviewed`` (:mod:`protea.core.cut_photo.sequences`)
     Every member's sequence from the paired UniProt release: Swiss-Prot's for the
     superset, TrEMBL's for the rest (ADR-D59, decision 5).
+``secondaries`` (:mod:`protea.core.cut_photo.secondaries`)
+    The paired release's secondary accessions and protein existence levels, from
+    its flat file (knowledge-state data model, decision 5); optional, and the
+    declared fallback when the archive holds no flat file.
 ``manifest``
     The photo's manifest: the cut, the sources, the sha256 of every output and
     whether the photo is refused. Assembled from the other passes' records.
@@ -46,6 +50,7 @@ from protea.core.cut_photo.photo_io import (
     go_release_rule,
 )
 from protea.core.cut_photo.rows import rows_pass
+from protea.core.cut_photo.secondaries import secondaries_pass
 from protea.core.cut_photo.sequences import (
     KNOWLEDGEBASE_STREAM_MD5,
     sequences_pass,
@@ -64,6 +69,7 @@ __all__ = [
     "manifest_pass",
     "members_pass",
     "rows_pass",
+    "secondaries_pass",
     "sequences_pass",
     "unreviewed_pass",
 ]
@@ -155,7 +161,47 @@ def source_disagreements(records: dict[str, dict[str, Any]]) -> list[str]:
             f"and md5s to {sequences['superset_sha256']}"
         )
     found += _unreviewed_disagreements(records)
+    found += _secondaries_disagreements(records)
     return found
+
+
+def _secondaries_disagreements(records: dict[str, dict[str, Any]]) -> list[str]:
+    """The secondary-accession pass read the sequences pass's archive, for the same cut.
+
+    Both read the paired release's ``uniprot_sprot-only`` archive: the same file (its
+    sha256), the same release and cut, and, when the flat file was read, as many entries
+    as the FASTA holds.
+    """
+    secondaries = records.get("secondaries")
+    if not secondaries:
+        return []
+    sequences = records["sequences"]
+    found: list[str] = []
+    for key in ("release", "published", "cut_release", "cut_date", "archive_sha256"):
+        if str(secondaries.get(key)) != str(sequences.get(key)):
+            found.append(
+                f"{key}: sequences pass {sequences.get(key)}, "
+                f"secondary-accession pass {secondaries.get(key)}"
+            )
+    entries = secondaries.get("entries")
+    if entries is not None and int(entries) != int(sequences["sequences"]):
+        found.append(f"the flat file holds {entries} entries, the FASTA {sequences['sequences']}")
+    return found
+
+
+def _secondaries_outputs(records: dict[str, dict[str, Any]]) -> tuple[str, ...]:
+    """The tables the secondary-accession pass wrote, as its record names them."""
+    return tuple(records.get("secondaries", {}).get("outputs", {}))
+
+
+def merge_identity(records: dict[str, dict[str, Any]]) -> str:
+    """Where the photo's merges are read from (decision 5).
+
+    ``secondary_accessions`` when the paired release's flat file was read,
+    ``accession_chains_only`` for the declared fallback of an archive without one, and
+    ``not_read`` for a photo whose job ran no secondary-accession pass.
+    """
+    return str(records.get("secondaries", {}).get("merge_identity", "not_read"))
 
 
 def _unreviewed_disagreements(records: dict[str, dict[str, Any]]) -> list[str]:
@@ -198,14 +244,14 @@ def manifest_pass(out: Path, revision: str) -> dict[str, Any]:
     """Write ``photo.json`` from the pass records and the sha256 of every output."""
     records = {
         name: json.loads((out / f"{name}.json").read_text())
-        for name in ("members", "rows", "sequences", "unreviewed")
-        if (out / f"{name}.json").exists() or name != "unreviewed"
+        for name in ("members", "rows", "sequences", "unreviewed", "secondaries")
+        if (out / f"{name}.json").exists() or name not in ("unreviewed", "secondaries")
     }
     stream = out / KNOWLEDGEBASE_STREAM_MD5
     if "unreviewed" in records and stream.exists():
         records["unreviewed"]["stream_md5"] = stream.read_text(encoding="utf-8").strip()
     kind = str(records["members"].get("kind", "full"))
-    outputs = OUTPUTS_BY_KIND[kind]
+    outputs = OUTPUTS_BY_KIND[kind] + _secondaries_outputs(records)
     missing = [name for name in outputs if not (out / name).exists()]
     unknown = int(records["rows"].get("unknown_evidence_rows", 0))
     sources = photo_sources(records)
@@ -219,6 +265,7 @@ def manifest_pass(out: Path, revision: str) -> dict[str, Any]:
         "channels": list(CHANNELS),
         "channel_table": records["rows"]["channel_table"],
         "outputs": {name: _file_sha256(out / name) for name in outputs if name not in missing},
+        "merge_identity": merge_identity(records),
         "counts": {name: records[name] for name in records},
         "status": "refused" if unknown or missing or disagreements else "complete",
         "refusals": {
@@ -274,6 +321,10 @@ def _parser() -> argparse.ArgumentParser:
     source(p_unr)
     p_unr.add_argument("--source-url", required=True, help="the knowledgebase archive's URL")
     p_unr.add_argument("--source-md5", required=True, help="the md5 UniProt publishes for it")
+    p_sec = sub.add_parser("secondaries", help="the paired release's flat file, if it has one")
+    p_sec.add_argument("--archive", required=True, type=Path)
+    source(p_sec)
+    source_file(p_sec, sha256_required=False)
     p_man = sub.add_parser("manifest")
     p_man.add_argument("--out", required=True, type=Path)
     p_man.add_argument("--revision", required=True)
@@ -321,6 +372,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.pass_name == "rows":
         record = rows_pass(
             _stdin_lines(), members_path=args.members, source=src, source_file=declared
+        )
+    elif args.pass_name == "secondaries":
+        record = secondaries_pass(
+            args.archive, src, source_url=declared["url"], expected_sha256=declared["sha256"]
         )
     else:
         record = sequences_pass(

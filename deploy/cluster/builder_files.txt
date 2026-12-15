@@ -17,11 +17,14 @@
 # protea.core.term_codes.build, the GO term codes (numpy, scipy, pyarrow, torch and
 # transformers, in the stage's own environment, term_codes_environment.txt), of
 # protea.core.calibration_files.stage, the calibration fits of stage G (pyarrow, numpy and
-# scipy), and of protea.core.world_model.build, the annotation world model's nested fit
-# (pyarrow, numpy, scipy and torch), with
-# uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
-# manifest_status.sh, which the jobs that read a manifest's status source, and
-# fetch_source.sh, which downloads the public sources on the login node.
+# scipy), of protea.core.world_model.build, the annotation world model's nested fit
+# (pyarrow, numpy, scipy and torch), and of protea.core.cut_photo.release_series, what the
+# truth-photo series asks on a compute node and on the login node (the standard library),
+# with uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
+# manifest_status.sh, which the jobs that read a manifest's status source,
+# fetch_source.sh, which downloads the public sources on the login node, and
+# fetch_release_series.sh, which streams a release list's sources there through a rolling
+# window; and the release lists under release_lists/, the declared data the series reads.
 # send_builder_code.sh ships exactly these, and tests/test_cluster_builder_files.py fails
 # when the closure and the protea/ lines disagree, or when a script here is missing.
 protea/__init__.py
@@ -50,7 +53,9 @@ protea/core/cut_photo/formats.py
 protea/core/cut_photo/measure.py
 protea/core/cut_photo/members.py
 protea/core/cut_photo/photo_io.py
+protea/core/cut_photo/release_series.py
 protea/core/cut_photo/rows.py
+protea/core/cut_photo/secondaries.py
 protea/core/cut_photo/sequences.py
 protea/core/domain/__init__.py
 protea/core/domain/aspect.py
@@ -157,6 +162,7 @@ protea/core/world_model/train.py
 deploy/cluster/cut_photo_measure.sh
 deploy/cluster/cut_photo_build.sh
 deploy/cluster/cut_photo_truth.sh
+deploy/cluster/cut_photo_truth_series.sh
 deploy/cluster/homology_build.sh
 deploy/cluster/homology_self_scores.sh
 deploy/cluster/homology_diagnostics.sh
@@ -175,3 +181,8 @@ deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh
 deploy/cluster/manifest_status.sh
 deploy/cluster/fetch_source.sh
+deploy/cluster/fetch_release_series.sh
+deploy/cluster/release_lists/instance_211/lookback_lattice.tsv
+deploy/cluster/release_lists/instance_211/release_series.tsv
+deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv
+deploy/cluster/release_lists/instance_211/release_series_with_back_extension.tsv
