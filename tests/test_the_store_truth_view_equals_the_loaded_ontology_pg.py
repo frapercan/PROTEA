@@ -5,7 +5,8 @@ is read back as the platform reads a loaded snapshot (``load_end_ontology``: the
 their ``is_a`` and ``part_of`` pairs inside an aspect, ``alt_id`` and ``replaced_by``); its
 canonical sha256 equals the truth view the ontology history store records for the same
 release. Fixture: the go-basic cut from the 2016-04-01 release; on dev the same check runs
-on the six loaded ontologies.
+on the loaded ontologies through ``scripts/check_ontology_history_truth_views.py``, whose
+reading of the database this test runs too.
 """
 
 from __future__ import annotations
@@ -25,7 +26,12 @@ from protea.core.ontology_history.truth import view_sha256
 from protea.core.operations.load_ontology_aliases import LoadOntologyAliasesOperation
 from protea.core.operations.load_ontology_snapshot import LoadOntologySnapshotOperation
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
-from tests.helpers.ontology_history import scenario_store, write_archive, write_release_list
+from tests.helpers.ontology_history import (
+    scenario_store,
+    truth_view_check_script,
+    write_archive,
+    write_release_list,
+)
 from tests.test_run_count_map import pg  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -59,7 +65,7 @@ def test_the_store_truth_view_equals_the_loaded_ontology(
     tmp_path: Path,
 ) -> None:
     write_archive(tmp_path / "archive")
-    ontology = tmp_path / "archive" / "2016-04-01" / "ontology"
+    ontology = tmp_path / "archive" / "2016-04-01"
     shutil.copyfile(FIXTURES / "go-2016-04-01.obo", ontology / "go.obo")
     shutil.copyfile(FIXTURES / "go-basic-2016-04-01.obo", ontology / "go-basic.obo")
     write_release_list(tmp_path / "list.tsv", [(154, "2016-04-11", "2016-04-01")])
@@ -70,3 +76,10 @@ def test_the_store_truth_view_equals_the_loaded_ontology(
     snapshot = _load(pg, ontology / "go-basic.obo")
     loaded = load_end_ontology(pg, snapshot.id)
     assert view_sha256(loaded) == stored["view_sha256"]
+    # The dev check reads the same: the loaded snapshot joins the store's go-basic by its
+    # sha256 and its view is equal.
+    found = truth_view_check_script().report(pg, folder)
+    assert [(r["joined_by"], r["file"], r["equal"]) for r in found["compared"]] == [
+        ("sha256", "go-basic.obo", True)
+    ]
+    assert found["differ"] == 0

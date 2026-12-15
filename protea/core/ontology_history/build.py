@@ -1,14 +1,16 @@
 """Build the ontology history store of a mark (addendum 2, 3; landing L2), on a cluster node.
 
-From a release list (the snapshots and their paired GO folders) and a root that mirrors
-the GO release archive, every paired release is read in axis order
-(:mod:`.release`), accumulated (:mod:`.history`), and written to
+From a release list (the snapshots and their paired GO folders), the fetched GO root
+(``SRC_DIR/go``, laid out by :mod:`.layout`) and the declaration of its files
+(``go_history_files.tsv``), every paired release is checked against its declared files,
+read in axis order (:mod:`.release`), accumulated (:mod:`.history`), and written to
 ``<out>/<mark>/<manifest sha256>/``: the seven content files of :mod:`.tables`, the four
 declared tables copied from the builder code, and ``manifest.json``.
 
 Run ``python -m protea.core.ontology_history.build --help``. Exit status: 0 a complete
-store; 2 the inputs did not hold (a file dated after its snapshot, a missing go.obo, a
-truth view that fails its check, a mark after the platform's), nothing written; 3 a store
+store; 2 the inputs did not hold (a folder that differs from its declared files, a file
+dated after its snapshot, a missing go.obo, a truth view that fails its check, a mark after
+the platform's), nothing written; 3 a store
 written whose manifest records refusals (an undeclared mapping-file change, invariant 37);
 4 a complete store whose instance views differ from their builds (invariant 34).
 
@@ -38,15 +40,36 @@ from protea.core.ontology_history.declared import (
     DeclaredTables,
     read_declared,
 )
-from protea.core.ontology_history.facts import PLUS_KINDS, TEXT_KINDS, Kind, kind_name
+from protea.core.ontology_history.facts import (
+    PLUS_KINDS,
+    RECORD_ONLY_KINDS,
+    TEXT_KINDS,
+    Kind,
+    kind_name,
+)
 from protea.core.ontology_history.history import History
+from protea.core.ontology_history.layout import (
+    DeclaredFilesRefused,
+    check_folder,
+    read_declared_files,
+)
 from protea.core.ontology_history.mappings import file_continuity
 from protea.core.ontology_history.release import ReleaseRefused, read_release
 from protea.core.ontology_history.tables import presence_table, rows_table, write_table
 from protea.core.ontology_history.truth import TruthViewRefused
 
 #: What refuses a build before anything is written (exit 2).
-REFUSALS = (AxisRefused, GoFileRefused, DeclaredTableRefused, ReleaseRefused, TruthViewRefused)
+REFUSALS = (
+    AxisRefused,
+    DeclaredFilesRefused,
+    DeclaredTableRefused,
+    GoFileRefused,
+    ReleaseRefused,
+    TruthViewRefused,
+)
+#: The record-only kinds by name: their events enter no bulk category and no burst total.
+_RECORD_ONLY: frozenset[int] = frozenset(int(kind) for kind in RECORD_ONLY_KINDS)
+_RECORD_NAMES: frozenset[str] = frozenset(kind_name(kind) for kind in RECORD_ONLY_KINDS)
 
 
 @dataclass(frozen=True)
@@ -56,6 +79,7 @@ class BuildRequest:
     mark: int
     releases: tuple[GoRelease, ...]
     go_root: Path
+    declared_files: Path
     declared: Path
     out_root: Path
     revision: str
@@ -69,9 +93,11 @@ def instances_of(mark: int) -> list[int]:
 
 
 def accumulate(request: BuildRequest) -> History:
-    """Every paired release read and accumulated, in axis order."""
+    """Every paired release checked against its declared files, read and accumulated."""
+    declared = read_declared_files(request.declared_files)
     history = History()
     for release in request.releases:
+        check_folder(request.go_root, release.folder, declared)
         history.add(read_release(request.go_root, release))
     return history
 
@@ -132,35 +158,84 @@ def _step_dates(history: History) -> list[tuple[Any, Any]]:
 
 
 def bulk_categories(history: History) -> list[dict[str, int]]:
-    """Each step's events counted by ``event|predicate``, the bulk events' categories."""
+    """Each step's events counted by ``event|predicate``, the bulk events' categories.
+
+    The record-only kinds' events (header, provenance) are left out (invariant 42).
+    """
     found: list[dict[str, int]] = [{} for _ in history.steps]
     for before, _, event in history.events:
+        if event.fact_kind in _RECORD_ONLY:
+            continue
         counts = found[before]
         name = f"{event.event}|{event.predicate}"
         counts[name] = counts.get(name, 0) + 1
     return found
 
 
-def analyses(history: History, tables: DeclaredTables, mark: int) -> dict[str, Any]:
-    """The manifest's derived parts: text bursts, bulk events per instance, continuity."""
-    totals = [sum(step["fact_events"].values()) for step in history.steps]
-    text = text_bursts(
-        [step["fact_events_by_kind"] for step in history.steps],
-        totals,
-        _step_dates(history),
-        tables.seams,
-        sorted(kind_name(kind) for kind in TEXT_KINDS),
-    )
-    categories = bulk_categories(history)
-    bulk = {}
+def instance_lasts(history: History, mark: int) -> dict[int, int]:
+    """The last ordinal each instance of ``mark`` reads (its opening cut's GO release)."""
+    found = {}
     for cut in instances_of(mark):
-        last = max(r["ordinal"] for r in history.release_records if min(r["snapshots"]) <= cut)
+        paired = [r["ordinal"] for r in history.release_records if min(r["snapshots"]) <= cut]
+        if paired:
+            found[cut] = max(paired)
+    return found
+
+
+def verdict_summary(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, int], list[str]]:
+    """The truth verdicts counted, and the folders whose verdict is ``not_comparable``.
+
+    The addendum expects ``not_comparable`` at 2013-04-01 only (2.7); the list makes any
+    other folder visible.
+    """
+    verdicts: dict[str, int] = {}
+    for row in rows:
+        verdicts[row["verdict"]] = verdicts.get(row["verdict"], 0) + 1
+    folders = [row["folder"].isoformat() for row in rows if row["verdict"] == "not_comparable"]
+    return dict(sorted(verdicts.items())), folders
+
+
+def analyses(history: History, tables: DeclaredTables, mark: int) -> dict[str, Any]:
+    """The manifest's derived parts: text bursts and bulk events per instance, continuity.
+
+    Each instance's bursts pool their null over its own steps only (addendum 2.5), so a
+    burst named for an earlier instance reads nothing after its cut.
+    """
+    text_kinds = sorted(kind_name(kind) for kind in TEXT_KINDS)
+    totals = [
+        sum(n for kind, n in step["fact_events_by_kind"].items() if kind not in _RECORD_NAMES)
+        for step in history.steps
+    ]
+    categories = bulk_categories(history)
+    text: dict[str, list[dict[str, Any]]] = {}
+    bulk: dict[str, list[dict[str, Any]]] = {}
+    for cut, last in instance_lasts(history, mark).items():
+        text[str(cut)] = (
+            text_bursts(
+                [step["fact_events_by_kind"] for step in history.steps],
+                totals,
+                _step_dates(history),
+                tables.seams,
+                text_kinds,
+                last - 1,
+            )
+            if last
+            else []
+        )
         bulk[str(cut)] = bulk_events(categories, last - 1) if last else []
     folders = [r["folder"] for r in history.release_records]
     report = file_continuity(
         history.file_names, folders, tables.alias_groups, tables.source_changes
     )
-    return {"text_bursts": text, "bulk_events": bulk, "mapping_continuity": report}
+    return {
+        "text_bursts": text,
+        "bulk_events": bulk,
+        "mapping_continuity": report,
+        "stale_plus_sources": [
+            r["folder"] for r in history.release_records if r["plus_source_stale"]
+        ],
+        "truth_not_comparable": verdict_summary(history.truth_rows)[1],
+    }
 
 
 def manifest_of(request: BuildRequest, history: History, staging: Path) -> dict[str, Any]:
@@ -172,9 +247,7 @@ def manifest_of(request: BuildRequest, history: History, staging: Path) -> dict[
         for entry in derived["mapping_continuity"]
         if entry["undeclared"]
     ]
-    verdicts: dict[str, int] = {}
-    for row in history.truth_rows:
-        verdicts[row["verdict"]] = verdicts.get(row["verdict"], 0) + 1
+    verdicts, _ = verdict_summary(history.truth_rows)
     return {
         "store": store_manifest.STORE,
         "format": store_manifest.FORMAT,
@@ -189,8 +262,10 @@ def manifest_of(request: BuildRequest, history: History, staging: Path) -> dict[
         "steps": history.steps,
         "dating": history.dating,
         "go_plus_reader_disagreements": history.disagreements,
-        "plus_layer_masked_kinds": sorted(kind_name(k) for k in Kind if k not in PLUS_KINDS),
-        "truth_verdicts": dict(sorted(verdicts.items())),
+        "plus_kinds_masked_at_a_reader_switch": sorted(
+            kind_name(k) for k in Kind if k not in PLUS_KINDS
+        ),
+        "truth_verdicts": verdicts,
         **derived,
         "refusals": refusals,
         "status": "refused" if refusals else "complete",
@@ -222,6 +297,7 @@ def request_from(args: argparse.Namespace, mark: int | None = None) -> BuildRequ
         mark=mark,
         releases=read_release_list(Path(args.release_list), mark),
         go_root=Path(args.go_root),
+        declared_files=Path(args.declared_files),
         declared=Path(args.declared),
         out_root=Path(args.out) / str(mark),
         revision=args.revision,
@@ -234,7 +310,12 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m protea.core.ontology_history.build")
     parser.add_argument("--release-list", required=True, help="the declared release list (TSV)")
     parser.add_argument("--mark", required=True, type=int, help="the store's mark, a GOA release")
-    parser.add_argument("--go-root", required=True, help="the mirror of the GO release archive")
+    parser.add_argument("--go-root", required=True, help="the fetched GO root (SRC_DIR/go)")
+    parser.add_argument(
+        "--declared-files",
+        required=True,
+        help="the declaration of its files (go_history_files.tsv)",
+    )
     parser.add_argument("--declared", required=True, help="the declared tables' folder")
     parser.add_argument("--out", required=True, help="the ontology-history root")
     parser.add_argument("--revision", required=True)

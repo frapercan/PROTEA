@@ -77,10 +77,18 @@ def facts_at(store: Store, ordinal: int, kinds: Iterable[int] | None = None) -> 
 
 def events_of_step(store: Store, before: int, after: int) -> list[dict[str, Any]]:
     """The events of the GO step ``before -> after`` (consecutive ordinals), in id order."""
-    if after > before + 1:
-        raise ValueError("a step joins two consecutive ordinals; compose the steps between")
+    if before < 0 or after != before + 1:
+        raise ValueError(
+            f"{before} -> {after} is not a step: a step joins two consecutive ordinals, "
+            "compose the steps between"
+        )
     table = pq.read_table(store.folder / "ontology_events.parquet")
-    found = table.filter(pc.equal(table.column("to_ordinal"), after))
+    found = table.filter(
+        pc.and_(
+            pc.equal(table.column("from_ordinal"), before),
+            pc.equal(table.column("to_ordinal"), after),
+        )
+    )
     rows: list[dict[str, Any]] = found.to_pylist()
     return rows
 

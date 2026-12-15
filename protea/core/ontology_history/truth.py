@@ -12,8 +12,9 @@ same for both files.
 
 **Validation, per release:**
 
-1. go-basic and go.obo with one data-version: the canonical sha256 of the two views must be
-   equal, or the build refuses (``equal``);
+1. go-basic and go.obo with one data-version (compared by the date each states, so the
+   bare and the ``releases/`` forms of one date agree): the canonical sha256 of the two
+   views must be equal, or the build refuses (``equal``);
 2. two data-versions in one folder (2013-04-01 holds builds of 2013-03-31 and 2013-03-28):
    both views kept, their differences counted, the go-basic view is the truth view
    (``not_comparable``);
@@ -40,6 +41,7 @@ from typing import Any, Final
 
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
+from protea.core.ontology_history.dating import own_date
 
 #: The root of each aspect.
 ROOTS: Final[dict[str, str]] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
@@ -120,6 +122,14 @@ def _difference(old: EndOntology, new: EndOntology) -> dict[str, int]:
     }
 
 
+def one_data_version(go_obo: str, go_basic: str) -> bool:
+    """Whether two data-versions as written name one build: by their dates where both parse."""
+    dates = own_date([go_obo]), own_date([go_basic])
+    if dates[0] is not None and dates[1] is not None:
+        return dates[0] == dates[1]
+    return go_obo == go_basic
+
+
 @dataclass(frozen=True)
 class TruthCheck:
     """One release's truth view and its check."""
@@ -150,7 +160,7 @@ def check_release(
         basic = read_end_ontology(go_basic)
         basic_sha = view_sha256(basic)
         record["go_basic_view_sha256"] = basic_sha
-        if data_versions[0] == data_versions[1] and full_sha != basic_sha:
+        if one_data_version(*data_versions) and full_sha != basic_sha:
             raise TruthViewRefused(
                 f"{go_basic}: one data-version {data_versions[1]}, and its view differs from "
                 f"go.obo's {_difference(full, basic)}"
@@ -177,6 +187,7 @@ __all__ = [
     "TruthViewRefused",
     "check_release",
     "continuity",
+    "one_data_version",
     "pairs",
     "structure",
     "view_sha256",

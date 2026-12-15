@@ -103,6 +103,15 @@ def dates_in(texts: Iterable[str]) -> list[str]:
     return found
 
 
+def own_date(texts: Iterable[str]) -> date | None:
+    """The latest date written in ``texts`` that parses, ``None`` when none does.
+
+    A data-version in its bare form and in its ``releases/`` form give the same date.
+    """
+    parsed = [day for day in (_parse(text) for text in dates_in(texts)) if day is not None]
+    return max(parsed) if parsed else None
+
+
 def file_dating(kind: str, folder: date, texts: Iterable[str]) -> FileDating:
     """A file's dating from the texts that state its own date."""
     written = tuple(dates_in(texts))
@@ -157,5 +166,6 @@ __all__ = [
     "file_dating",
     "graph_version_texts",
     "header_comment_lines",
+    "own_date",
     "refuse_after",
 ]

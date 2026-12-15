@@ -22,7 +22,7 @@ def test_mapping_history_reproduces_every_folder_and_records_its_gaps(tmp_path: 
     assert code == 0 and folder is not None
     store = read.open_store(folder)
     for ordinal, name in enumerate(FOLDERS):
-        files = read_mapping_folder(tmp_path / "archive" / name / "ontology" / "external2go")
+        files = read_mapping_folder(tmp_path / "archive" / name / "external2go")
         expected = set().union(*(m.facts for m in files)) if files else set()
         assert read.mapping_facts_at(store, ordinal) == expected, name
     rows = pq.read_table(folder / "mapping_files.parquet").to_pylist()

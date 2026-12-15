@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from protea.core._end_ontology import EndOntology
@@ -28,6 +29,7 @@ from protea.core.ontology_history.events import (
     FACT_LEVEL,
     Event,
     TermState,
+    plus_comparison,
     step_events,
     term_state,
 )
@@ -161,6 +163,7 @@ class History:
                 "folder": release.folder.isoformat(),
                 "snapshots": [s.release for s in release.snapshots],
                 "plus_source": read.plus_source,
+                **self._plus_dates(read),
                 "counts": {layer: dict(sorted(c.items())) for layer, c in counts.items()},
             }
         )
@@ -170,6 +173,24 @@ class History:
             self.disagreements.append(
                 {"folder": release.folder.isoformat(), "kinds": read.reader_disagreements}
             )
+
+    def _plus_dates(self, read: ReleaseRead) -> dict[str, Any]:
+        """The go-plus files' own dates, and whether the plus source is stale.
+
+        Stale: its own date is before the previous paired release's folder, so the file was
+        not regenerated for its folder (go-plus.obo of 2017-04-01 .. 2018-02-01 says
+        2017-03-31). Recorded, never refused: where the plus layer is read from is the
+        addendum's choice (2.2).
+        """
+        dates = read.plus_file_dates
+        source = dates.get(read.plus_source)
+        previous = self.release_records[-1]["folder"] if self.release_records else ""
+        stale = source is not None and bool(previous) and source < date.fromisoformat(previous)
+        return {
+            "plus_file_dates": {k: v.isoformat() if v else "" for k, v in sorted(dates.items())},
+            "plus_source_lag_days": (read.release.folder - source).days if source else None,
+            "plus_source_stale": stale,
+        }
 
     def _truth(self, read: ReleaseRead) -> None:
         found = continuity(self.last.view if self.last else None, read.truth.view)
@@ -182,8 +203,8 @@ class History:
     def _step(self, read: ReleaseRead, facts: set[Fact], states: dict[int, TermState]) -> None:
         last = self.last
         assert last is not None
-        comparable = last.plus_source != "none" and read.plus_source != "none"
-        found = step_events(last.facts, facts, (last.states, states), comparable)
+        comparison, plus_kinds = plus_comparison(last.plus_source, read.plus_source)
+        found = step_events(last.facts, facts, (last.states, states), plus_kinds)
         ordinal = read.release.ordinal
         self.events.extend((last.ordinal, ordinal, event) for event in found.events)
         fact_counts: Counter[str] = Counter()
@@ -202,6 +223,7 @@ class History:
                 "fact_events": dict(sorted(fact_counts.items())),
                 "fact_events_by_kind": dict(sorted(kind_counts.items())),
                 "term_events": dict(sorted(term_counts.items())),
+                "plus_comparison": comparison,
                 "masked_plus_differences": found.masked_plus_differences,
             }
         )

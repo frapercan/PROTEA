@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from protea.core.ontology_history.canonical import canonical_obo, split_value
-from protea.core.ontology_history.events import step_events, term_state
+from protea.core.ontology_history.events import EVERY_KIND, step_events, term_state
 from protea.core.ontology_history.facts import PLUS_KINDS, Layer
 from protea.core.ontology_history.obo import obo_facts
 from protea.core.ontology_history.obograph import graph_facts
@@ -62,7 +62,7 @@ def test_ontology_facts_ignore_serialization() -> None:
     other = obo_facts(OTHER_STYLE.splitlines(), int(Layer.GO)).facts
     assert one == other
     states = {layer: term_state(one, layer) for layer in (0, 1)}
-    found = step_events(one, other, (states, states), plus_comparable=True)
+    found = step_events(one, other, (states, states), EVERY_KIND)
     assert found.events == ()
 
 

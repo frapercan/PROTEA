@@ -9,11 +9,13 @@ snapshots cut at ``c``. The view must equal a store built at mark ``c`` from the
 * every file of the view, written by the same writer, hashes as the build's file does;
 * the manifest's parts that describe releases up to ``go(c)`` (releases, steps, sources,
   dating, the go-plus readers' disagreements, the truth verdicts) equal the build's, and
-  its derived parts (text bursts, bulk events per instance, mapping-file continuity),
-  computed again from the view by the build's own functions, equal the build's.
+  its derived parts (text bursts and bulk events per instance, mapping-file continuity,
+  the stale plus sources, the folders whose truth views are not comparable), computed
+  again from the view by the build's own functions, equal the build's.
 
 The cluster job builds the views in the same job and writes the comparison beside the
-store (``<store sha256>.instance-views.json``, never inside the store's folder).
+store (``<store sha256>.instance-views.json``, never inside the store's folder); each
+view's build and written view are removed once the comparison is written, the record kept.
 
 Standard library and ``pyarrow`` only.
 """
@@ -33,7 +35,13 @@ import pyarrow.parquet as pq
 
 from protea.core.knowledge_presence.manifest import canonical_json, file_sha256
 from protea.core.ontology_history.axis import mask, words
-from protea.core.ontology_history.build import BuildRequest, analyses, build_store, request_from
+from protea.core.ontology_history.build import (
+    BuildRequest,
+    analyses,
+    build_store,
+    request_from,
+    verdict_summary,
+)
 from protea.core.ontology_history.declared import TABLES, read_declared
 from protea.core.ontology_history.events import Event
 from protea.core.ontology_history.history import History
@@ -47,7 +55,7 @@ SHARED_PARTS: Final[tuple[str, ...]] = (
     "revision",
     "builder_files",
     "declared_tables",
-    "plus_layer_masked_kinds",
+    "plus_kinds_masked_at_a_reader_switch",
 )
 #: The manifest's parts compared after the view's cut.
 CUT_PARTS: Final[tuple[str, ...]] = (
@@ -60,6 +68,8 @@ CUT_PARTS: Final[tuple[str, ...]] = (
     "text_bursts",
     "bulk_events",
     "mapping_continuity",
+    "stale_plus_sources",
+    "truth_not_comparable",
 )
 
 
@@ -142,6 +152,7 @@ def _history_of(view: Path, parts: dict[str, Any], ordinal: int) -> History:
             row["fact_kind"],
         )
         history.events.append((row["from_ordinal"], row["to_ordinal"], event))
+    history.truth_rows = pq.read_table(view / "truth_view_checks.parquet").to_pylist()
     files = pq.read_table(view / "mapping_files.parquet").to_pylist()
     for row in history.release_rows[: ordinal + 1]:
         held = {f["file"] for f in files if f["ordinal"] == row["ordinal"] and f["present"]}
@@ -157,9 +168,7 @@ def manifest_view(manifest: dict[str, Any], view: Path, cut: int, ordinal: int) 
         for r in manifest["releases"]
         if r["ordinal"] <= ordinal
     ]
-    verdicts: dict[str, int] = {}
-    for row in pq.read_table(view / "truth_view_checks.parquet").to_pylist():
-        verdicts[row["verdict"]] = verdicts.get(row["verdict"], 0) + 1
+    verdicts, _ = verdict_summary(pq.read_table(view / "truth_view_checks.parquet").to_pylist())
     parts = {
         "releases": releases,
         "steps": [s for s in manifest["steps"] if s["to"] <= ordinal],
@@ -168,7 +177,7 @@ def manifest_view(manifest: dict[str, Any], view: Path, cut: int, ordinal: int) 
         "go_plus_reader_disagreements": [
             d for d in manifest["go_plus_reader_disagreements"] if d["folder"] in folders
         ],
-        "truth_verdicts": dict(sorted(verdicts.items())),
+        "truth_verdicts": verdicts,
     }
     history = _history_of(view, parts, ordinal)
     parts.update(analyses(history, read_declared(view), cut))
@@ -202,14 +211,25 @@ def compare_instance_views(
 ) -> dict[str, Any]:
     """Every instance view compared with its build; the record written beside the store."""
     views = []
+    scratch: list[Path] = []
     for cut in marks:
         built = request_from(args, cut)
         built = replace(built, out_root=request.out_root / str(cut))
         build, _ = build_store(built)
-        views.append(compare_view(folder, build, cut, request.out_root / f"view-{cut}"))
+        target = request.out_root / f"view-{cut}"
+        views.append(compare_view(folder, build, cut, target))
+        scratch += [target, build]
     equal = all(v["files_equal"] and v["manifest_equal"] for v in views)
     record = {"store": folder.name, "status": "equal" if equal else "differ", "views": views}
     (folder.parent / f"{folder.name}.instance-views.json").write_bytes(canonical_json(record))
+    # The record names every file's equality and each build's sha256; the builds and the
+    # written views are not kept beside the store.
+    for path in scratch:
+        if path == folder:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        if path.parent != request.out_root and not any(path.parent.iterdir()):
+            path.parent.rmdir()
     return record
 
 

@@ -5,6 +5,8 @@ description-length rule: named when its step-specific share saves more bits than
 base-2 log of the step's event count, against one share pooled over the steps considered.
 A burst at the step that crosses a declared pipeline seam is attributed
 ``instrument:ontology_format``; any other burst is recorded unattributed; none is dropped.
+The store names text bursts and bulk events per instance, each from its own steps, and the
+record-only kinds (header, provenance) enter neither (invariant 42).
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import math
 from datetime import date
 
+from protea.core.ontology_history.build import analyses, bulk_categories
 from protea.core.ontology_history.bursts import (
     FORMAT_ATTRIBUTION,
     Seam,
@@ -21,6 +24,8 @@ from protea.core.ontology_history.bursts import (
     text_bursts,
 )
 from protea.core.ontology_history.declared import read_declared
+from protea.core.ontology_history.events import Event
+from protea.core.ontology_history.history import History
 from tests.helpers.ontology_history import DECLARED
 
 FOLDERS = [
@@ -78,3 +83,51 @@ def test_bursts_are_named_per_instance_from_its_own_steps() -> None:
     assert {(b["category"], b["step"]) for b in named[1:]} == {
         ("edge_added|is_a", step) for step in (0, 1, 2)
     }
+
+
+def _history(names: list[int], snapshots: list[int]) -> History:
+    """Five releases, four steps of 1,000 fact-level events, ``names[i]`` of them names."""
+    history = History()
+    history.release_rows = [{"folder": folder} for folder in FOLDERS]
+    history.release_records = [
+        {"ordinal": i, "folder": f.isoformat(), "snapshots": [s], "plus_source_stale": False}
+        for i, (f, s) in enumerate(zip(FOLDERS, snapshots, strict=True))
+    ]
+    history.file_names = [None] * len(FOLDERS)
+    history.steps = [
+        {"from": i, "to": i + 1, "fact_events_by_kind": {"name": n, "edge": 1000 - n}}
+        for i, n in enumerate(names)
+    ]
+    return history
+
+
+def test_text_bursts_are_named_per_instance_from_its_own_steps() -> None:
+    # Instance 160 reads the steps up to its release (ordinal 2): its null share pools the
+    # names of steps 0 and 1 only, so step 1 is a burst; instance 177 reads all four steps,
+    # whose pooled share (including step 3's burst) hides step 1 and names step 3.
+    history = _history([10, 50, 10, 400], [150, 155, 160, 170, 177])
+    found = analyses(history, read_declared(DECLARED), 177)
+    assert sorted(found["text_bursts"]) == ["160", "177"]
+    assert [b["step"] for b in found["text_bursts"]["160"]] == [1]
+    assert [b["step"] for b in found["text_bursts"]["177"]] == [3]
+    # A later burst never reaches an earlier instance.
+    assert (
+        found["text_bursts"]["160"]
+        == analyses(
+            _history([10, 50, 10, 10], [150, 155, 160, 170, 177]), read_declared(DECLARED), 177
+        )["text_bursts"]["160"]
+    )
+
+
+def test_record_only_kinds_enter_no_bulk_category_and_no_total() -> None:
+    history = _history([10, 10, 10, 10], [150, 155, 160, 170, 177])
+    provenance = Event("fact", "provenance_added", "GO:1", "creation_date", "x", 0, 19)
+    header = Event("fact", "header_removed", "", "data-version", "x", 0, 0)
+    edge = Event("fact", "edge_added", "GO:1", "is_a", "GO:2", 0, 10)
+    history.events = [(0, 1, provenance), (0, 1, header), (0, 1, edge)]
+    assert bulk_categories(history)[0] == {"edge_added|is_a": 1}
+    # The text-burst denominators leave the record-only kinds out: 1,000 provenance events
+    # at step 3 would otherwise dilute its share of names.
+    history.steps[3]["fact_events_by_kind"] = {"name": 400, "edge": 600, "provenance": 1000}
+    found = analyses(history, read_declared(DECLARED), 177)["text_bursts"]["177"]
+    assert [(b["step"], b["step_events"]) for b in found] == [(3, 1000)]

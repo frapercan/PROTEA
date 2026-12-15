@@ -12,8 +12,9 @@ before an instance's last GO release (its opening cut's), so a burst named for a
 instance reads nothing after its cut, and a view of a store at a cut names what a build
 at that cut names (invariant 34).
 
-**Text bursts (invariant 49).** At every GO step each text kind (name, definition,
-synonym, xref, comment) is tested against all the step's fact-level events. A burst at a
+**Text bursts (invariant 49).** At every GO step of an instance, each text kind (name,
+definition, synonym, xref, comment) is tested against all the step's fact-level events but
+the record-only kinds' (:data:`.facts.RECORD_ONLY_KINDS`). A burst at a
 declared pipeline seam (``ontology_format_seams.tsv``: the 2018-03 change of release
 pipeline, the go-plus reader switch) is attributed ``instrument:ontology_format``; any other
 burst is recorded unattributed, and none is ever dropped.
@@ -98,11 +99,13 @@ def text_bursts(
     steps: Sequence[tuple[date, date]],
     seams: Sequence[Seam],
     text_events: Sequence[str],
+    last: int | None = None,
 ) -> list[dict[str, Any]]:
-    """The text-kind bursts over the steps given, each with its seam attribution.
+    """The text-kind bursts over the steps up to ``last``, each with its seam attribution.
 
-    ``per_step[i]`` counts the fact-level events of step ``i`` by event name, ``totals[i]``
-    is the step's fact-level event count and ``steps[i]`` its two folder dates.
+    ``per_step[i]`` counts the fact-level events of step ``i`` by fact kind, ``totals[i]``
+    is the step's fact-level event count and ``steps[i]`` its two folder dates; the null
+    share is pooled over the steps up to ``last`` only (all when ``None``), an instance's.
     """
     found = []
     for kind in text_events:
@@ -110,7 +113,7 @@ def text_bursts(
             (int(step.get(kind, 0)), int(total))
             for step, total in zip(per_step, totals, strict=True)
         ]
-        for record in named_steps(counts):
+        for record in named_steps(counts, last):
             before, after = steps[record["step"]]
             seam = next((s.name for s in seams if s.crossed_by(before, after)), "")
             found.append(

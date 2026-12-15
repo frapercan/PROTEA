@@ -6,11 +6,17 @@ A fact's key is ``(kind, subject, predicate, object, layer)``, exact, with no ha
 kind has none, so every key compares and sorts as five values.
 
 **Two layers.** Layer ``go`` holds the facts of the release's full ``go.obo``; layer
-``plus`` holds the facts of its go-plus file (obo up to 2018-02-01, obo-graph JSON after)
-that ``go.obo`` does not state, so the two layers never repeat a fact. The plus layer
-keeps only the kinds both go-plus readers produce alike (:data:`PLUS_KINDS`): a kind only
-one reader produces would make the reader switch read as ontology edits (the critique,
-issue 7), so it is masked there and the manifest lists it.
+``plus`` holds every fact of its go-plus file (obo up to 2018-02-01, obo-graph JSON after),
+of every kind its reader gives, that ``go.obo`` does not state, so the two layers never
+repeat a fact. Only the kinds both go-plus readers produce alike (:data:`PLUS_KINDS`) are
+compared across a change of reader: a kind only one reader produces would make the reader
+switch read as ontology edits (the critique, issue 7), so at such a step its differences
+are counted as masked, never read as events, and the manifest lists the kinds masked there.
+
+**Kept, never computed on.** The release header and provenance (``created_by``,
+``creation_date``) are facts and their changes are events, but no computation reads them
+(:data:`RECORD_ONLY_KINDS`, invariant 42): they enter neither the bulk-event categories
+nor the text-burst denominators.
 
 **Relations in their own form.** An edge keeps the relation as the file writes it
 (``is_a``, ``part_of``, ``regulates``, ``occurs_in``, a go-plus relation into another
@@ -79,9 +85,10 @@ TEXT_KINDS: Final[frozenset[Kind]] = frozenset(
     {Kind.NAME, Kind.DEFINITION, Kind.SYNONYM, Kind.XREF, Kind.COMMENT}
 )
 
-#: The kinds both go-plus readers produce alike, so the plus layer's only kinds. The
-#: header, provenance and free tags are reader-specific: the obo-graph JSON writes the
-#: header as graph metadata, provenance under other annotation properties, and no free tag.
+#: The kinds both go-plus readers produce alike, the plus layer's kinds compared across a
+#: change of reader. The header, provenance, free tags and the relations' own facts are
+#: reader-specific: the obo-graph JSON writes the header as graph metadata, provenance
+#: under other annotation properties, and no free tag.
 PLUS_KINDS: Final[frozenset[Kind]] = frozenset(
     {
         Kind.TERM,
@@ -103,6 +110,9 @@ PLUS_KINDS: Final[frozenset[Kind]] = frozenset(
     }
 )
 
+#: The kinds kept in the store and its events that no computation reads (invariant 42).
+RECORD_ONLY_KINDS: Final[frozenset[Kind]] = frozenset({Kind.HEADER, Kind.PROVENANCE})
+
 #: The relations whose edges are taxon constraints, by the name a file writes them with.
 TAXON_RELATIONS: Final[dict[str, str]] = {
     "only_in_taxon": "only_in",
@@ -119,6 +129,7 @@ def kind_name(kind: int) -> str:
 
 __all__ = [
     "PLUS_KINDS",
+    "RECORD_ONLY_KINDS",
     "TAXON_RELATIONS",
     "TEXT_KINDS",
     "Fact",

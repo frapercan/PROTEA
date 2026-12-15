@@ -54,10 +54,10 @@ def test_an_obo_of_the_snapshot_day_is_read(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("path", "old", "new"),
     [
-        ("ontology/go.obo", "releases/2016-01-31", "releases/2016-02-11"),
-        ("ontology/go-basic.obo", "releases/2016-01-31", "releases/2016-02-11"),
-        ("ontology/extensions/go-plus.obo", "releases/2016-02-01", "releases/2016-02-11"),
-        ("ontology/external2go/ec2go", "2015-12-30", "2016-02-11"),
+        ("go.obo", "releases/2016-01-31", "releases/2016-02-11"),
+        ("go-basic.obo", "releases/2016-01-31", "releases/2016-02-11"),
+        ("go-plus.obo", "releases/2016-02-01", "releases/2016-02-11"),
+        ("external2go/ec2go", "2015-12-30", "2016-02-11"),
     ],
 )
 def test_a_go_file_after_its_snapshot_is_refused(
@@ -74,7 +74,7 @@ def test_a_go_file_after_its_snapshot_is_refused(
 
 def test_a_go_plus_graph_after_its_snapshot_is_refused(tmp_path: Path) -> None:
     write_archive(tmp_path / "archive")
-    target = tmp_path / "archive" / FOLDERS[3] / "ontology" / "extensions" / "go-plus.json"
+    target = tmp_path / "archive" / FOLDERS[3] / "go-plus.json"
     text = target.read_text(encoding="utf-8")
     assert "releases/2016-04-01/" in text
     target.write_text(

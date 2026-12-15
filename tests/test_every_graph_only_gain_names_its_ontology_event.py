@@ -6,7 +6,8 @@ every gain the second ontology alone makes names an ontology event; two identica
 ontologies give no graph-only gain; an edge removed between a negated term and a held
 term, and a negated term obsoleted or merged, each judged with a direct term's newness
 before and after NOT removal. The events are the store's own, derived from the two
-releases' facts.
+releases' facts; a window's many gains are served by one index built once, which reads
+the events of layer ``go`` only.
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from typing import Any
 
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import end_ontology
-from protea.core.ontology_history.causes import ancestors, graph_only_causes
-from protea.core.ontology_history.events import step_events, term_state
+from protea.core.ontology_history.causes import WindowCauses, ancestors, graph_only_causes
+from protea.core.ontology_history.events import EVERY_KIND, step_events, term_state
 from protea.core.ontology_history.obo import obo_facts
 
 ROOT = "GO:0008150"
@@ -43,7 +44,7 @@ def _step(old: str, new: str) -> tuple[tuple[EndOntology, EndOntology], list[dic
     )
     events = [
         {"event_id": index, "from_ordinal": 0, "to_ordinal": 1, **event._asdict()}
-        for index, event in enumerate(step_events(before, after, states, True).events)
+        for index, event in enumerate(step_events(before, after, states, EVERY_KIND).events)
     ]
     return (end_ontology(old.splitlines()), end_ontology(new.splitlines())), events
 
@@ -166,3 +167,46 @@ def test_a_negated_term_obsoleted_or_merged_names_the_negation() -> None:
     ends, events = _step(old, merged)
     found = _kinds(graph_only_causes(T, {D: D}, {M: N}, ends, events), events)
     assert {("negation", "merged"), ("negation", "edge_removed")} <= found
+
+
+def test_one_window_serves_many_gains_as_one_gain_at_a_time() -> None:
+    third = "GO:0000004"
+    old = obo(
+        stanza(T, f"is_a: {ROOT}"),
+        stanza(D, f"is_a: {ROOT}"),
+        stanza(OLD, f"is_a: {ROOT}"),
+        stanza(third, f"is_a: {ROOT}"),
+        stanza(M, f"is_a: {ROOT}"),
+        stanza(N, f"is_a: {ROOT}"),
+    )
+    new = obo(
+        stanza(T, f"is_a: {ROOT}"),
+        stanza(D, f"is_a: {T}", f"alt_id: {OLD}"),
+        stanza(third, "is_obsolete: true", f"replaced_by: {M}"),
+        stanza(M, f"is_a: {D}"),
+        stanza(N, f"is_a: {M}"),
+    )
+    ends, events = _step(old, new)
+    window = WindowCauses(ends, events)
+    gains = [
+        (T, {D: D}, {}),
+        (M, {D: D, M: third}, {}),
+        (T, {N: N}, {}),
+        (D, {N: N, M: third}, {}),
+        (ROOT, {D: OLD}, {}),
+    ]
+    for term, held, negated in gains * 2:
+        assert window.graph_only_causes(term, held, negated) == graph_only_causes(
+            term, held, negated, ends, events
+        ), term
+
+
+def test_a_plus_layer_edge_names_no_cause() -> None:
+    old = obo(stanza(T, f"is_a: {ROOT}"), stanza(D, f"is_a: {ROOT}"))
+    new = obo(stanza(T, f"is_a: {ROOT}"), stanza(D, f"is_a: {T}"))
+    ends, events = _step(old, new)
+    plus = [{**e, "layer": 1, "event_id": 100 + e["event_id"]} for e in events]
+    causes = graph_only_causes(T, {D: D}, {}, ends, plus)
+    assert [c.kind for c in causes] == ["unexplained"]
+    causes = graph_only_causes(T, {D: D}, {}, ends, events + plus)
+    assert {c.event_id for c in causes} <= {e["event_id"] for e in events}

@@ -16,10 +16,16 @@ Term-level events summarise them per term (addendum 2.5):
 * ``split`` (flagged): obsoleted or merged with two or more successors among
   ``replaced_by``, ``consider`` and the terms listing it as ``alt_id``;
 * ``renamed``, ``redefined``, ``moved`` (the namespace changes), ``re_parented`` (no
-  ``is_a`` parent of ``r`` survives at ``r'``), ``logical_definition_changed``.
+  ``is_a`` parent of ``r`` survives at ``r'``), ``logical_definition_changed``: composites,
+  only for a term live at both releases, so an obsoletion (its ``obsolete`` name and
+  definition, its dropped ``is_a`` lines) is one ``obsoleted`` event, never also a rename,
+  a redefinition and a re-parenting. Its fact-level events are kept as they are.
 
-The plus layer is compared only when both releases hold a go-plus file; otherwise its
-differences are counted as masked, never read as events.
+The plus layer is compared whole when both releases read it with one go-plus reader; across
+a change of reader (go-plus.obo at ``r``, go-plus.json at ``r'``) only the kinds both readers
+produce alike (:data:`.facts.PLUS_KINDS`); not at all when either release holds no go-plus
+file (:func:`plus_comparison`). The differences left out are counted as masked, never read
+as events.
 
 Standard library only.
 """
@@ -31,7 +37,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Final, NamedTuple
 
-from protea.core.ontology_history.facts import Fact, Kind, Layer, kind_name
+from protea.core.ontology_history.facts import PLUS_KINDS, Fact, Kind, Layer, kind_name
 
 FACT_LEVEL: Final[str] = "fact"
 TERM_LEVEL: Final[str] = "term"
@@ -39,6 +45,8 @@ TERM_LEVEL: Final[str] = "term"
 NO_FACT_KIND: Final[int] = 255
 #: The four exclusive term-level events.
 EXCLUSIVE: Final[tuple[str, ...]] = ("created", "obsoleted", "reinstated", "merged")
+#: Every fact kind: the plus layer's kinds compared between two releases of one reader.
+EVERY_KIND: Final[frozenset[int]] = frozenset(int(kind) for kind in Kind)
 
 
 class Event(NamedTuple):
@@ -123,7 +131,7 @@ def _exclusive(before: TermState, after: TermState, term: str) -> tuple[str, str
 
 
 def _changed(before: TermState, after: TermState, term: str) -> list[str]:
-    """The composite changes of a term held at both releases."""
+    """The composite changes of a term live at both releases."""
     found = []
     for kind, event in (
         (Kind.NAME, "renamed"),
@@ -140,7 +148,7 @@ def _changed(before: TermState, after: TermState, term: str) -> list[str]:
     if old and new and old != new:
         found.append("logical_definition_changed")
     parents = before.is_a.get(term, set())
-    if parents and term in after.terms and not parents & after.is_a.get(term, set()):
+    if parents and not parents & after.is_a.get(term, set()):
         found.append("re_parented")
     return found
 
@@ -158,7 +166,7 @@ def term_events(before: TermState, after: TermState, layer: int) -> list[Event]:
                 if len(successors) >= 2:
                     joined = "|".join(sorted(successors))
                     found.append(Event(TERM_LEVEL, "split", term, "", joined, layer, NO_FACT_KIND))
-        if term in before.terms and term in after.terms:
+        if term in before.live and term in after.live:
             found.extend(
                 Event(TERM_LEVEL, event, term, "", "", layer, NO_FACT_KIND)
                 for event in _changed(before, after, term)
@@ -190,24 +198,42 @@ class StepEvents:
     masked_plus_differences: int
 
 
+def plus_comparison(before: str, after: str) -> tuple[str, frozenset[int]]:
+    """How a step compares the plus layer, from its two releases' plus sources.
+
+    ``one_reader`` (every kind) when both read go-plus with one reader, ``reader_switch``
+    (the kinds both readers produce alike) when the readers differ, ``none`` (no kind) when
+    either release holds no go-plus file.
+    """
+    if "none" in (before, after):
+        return "none", frozenset()
+    if before == after:
+        return "one_reader", EVERY_KIND
+    return "reader_switch", frozenset(int(kind) for kind in PLUS_KINDS)
+
+
 def step_events(
     before: set[Fact],
     after: set[Fact],
     states: tuple[dict[int, TermState], dict[int, TermState]],
-    plus_comparable: bool,
+    plus_kinds: frozenset[int],
 ) -> StepEvents:
-    """The events of one GO step, sorted; the plus layer only when both releases hold it."""
-    layers = [int(Layer.GO), int(Layer.PLUS)] if plus_comparable else [int(Layer.GO)]
-    found = fact_events(before, after, layers)
+    """The events of one GO step, sorted; the plus layer's only of ``plus_kinds``.
+
+    The plus layer's differences of any other kind are counted as masked.
+    """
+    found = fact_events(before, after, [int(Layer.GO)])
+    plus = fact_events(before, after, [int(Layer.PLUS)])
+    found.extend(event for event in plus if event.fact_kind in plus_kinds)
+    layers = [int(Layer.GO), int(Layer.PLUS)] if plus_kinds else [int(Layer.GO)]
     for layer in layers:
         found.extend(term_events(states[0][layer], states[1][layer], layer))
-    masked = 0
-    if not plus_comparable:
-        masked = sum(1 for f in before ^ after if f.layer == Layer.PLUS)
+    masked = sum(1 for event in plus if event.fact_kind not in plus_kinds)
     return StepEvents(tuple(sorted(found)), masked)
 
 
 __all__ = [
+    "EVERY_KIND",
     "EXCLUSIVE",
     "FACT_LEVEL",
     "NO_FACT_KIND",
@@ -216,6 +242,7 @@ __all__ = [
     "StepEvents",
     "TermState",
     "fact_events",
+    "plus_comparison",
     "step_events",
     "term_events",
     "term_state",

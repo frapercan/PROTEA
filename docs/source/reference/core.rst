@@ -846,24 +846,30 @@ the annotation set, sections 2 and 3; decisions B3 (a) and B4): the GO releases 
 snapshots of a mark pair with, in axis order, with one presence bit per release in two
 unsigned words. A release is read from its own files: ``go.obo`` in full (relation
 semantics, taxon constraints, logical definitions, synonyms with their scopes, xrefs,
-subsets and provenance as facts) and the go-plus facts ``go.obo`` does not state, from the
+subsets and provenance as facts) and every go-plus fact ``go.obo`` does not state, from the
 obo file where GO published one and from the obo-graph JSON otherwise, the readers'
 disagreements in the folders that hold both counted per kind and the reader switch a
-declared seam. Text is canonical (obo escapes undone, whitespace collapsed, xrefs keyed by
+declared seam; the go-plus file's own date is recorded beside its folder's, and a plus
+source older than the previous paired folder is flagged stale. Text is canonical (obo escapes undone, whitespace collapsed, xrefs keyed by
 their id), so a serializer change makes no event (invariant 49). Every file is dated by its
 folder and by its own internal date, and none may be dated after the GOA date of the
 earliest snapshot its release pairs with (invariant 31).
 
 The events of a step are the differences of two releases' facts (invariant 32): one
 fact-level event per changed fact and the term-level events (created, obsoleted,
-reinstated, merged, exclusive per term; split, renamed, redefined, moved, re_parented,
-logical_definition_changed); the go-plus layer is differenced only between two releases
-that both hold it. Text bursts and bulk events are named by the description-length rule
-per instance, a burst at a declared pipeline seam attributed to the ontology format. The
+reinstated, merged, exclusive per term; split; renamed, redefined, moved, re_parented and
+logical_definition_changed for a term live at both releases only); the go-plus layer is
+differenced whole between two releases read by one reader, on the kinds both readers
+produce across a change of reader, and not at all when either holds none. Text bursts and
+bulk events are named by the description-length rule per instance, each from the
+instance's own steps, a burst at a declared pipeline seam attributed to the ontology format;
+the header and provenance are kept as facts and events but never computed on. The
 truth view of every release is the platform's own projection
 (``protea.core.knowledge_presence.ontology_files.end_ontology``) of go-basic where GO
 published one and of ``go.obo`` before it, checked against the other file of the same
-data-version, or for its structure, and differenced release to release (invariant 30). The
+data-version, or for its structure, and differenced release to release (invariant 30);
+on dev, ``scripts/check_ontology_history_truth_views.py`` joins each loaded ontology to
+the store by its file's sha256 or data-version and compares the views (``loaded``). The
 mapping history reproduces every ``external2go`` folder and records its gaps as absent rows
 (invariant 35); a file that vanishes while another appears must be a declared alias or a
 declared source change, or the manifest refuses the store (invariant 37). The GO_REF
@@ -871,9 +877,12 @@ catalogue is stored per release as (reference, year, title, obsolete) facts, its
 renumbering a declared table a reader applies only once both identifiers were seen.
 
 The store is built on a cluster (``deploy/cluster/ontology_history.sh``, ``python -m
-protea.core.ontology_history.build``) from a declared release list and a mirror of the GO
-release archive, one release at a time, so the job holds the distinct facts of the history
-and two releases' sets and never all releases. The folder is
+protea.core.ontology_history.build``) from a declared release list and the history-source
+fetch's GO root, laid out by ``layout`` (the one definition of where each file is kept),
+each folder checked first against the declaration of its files (``go_history_files.tsv``)
+so a file the fetch missed is never read as a gap in GO's archive, one release at a time,
+so the job holds the distinct facts of the history and two releases' sets and never all
+releases. The folder is
 ``ontology-history/<mark>/<manifest sha256>/``: seven parquet tables and the four declared
 tables of ``deploy/cluster/declared_tables/ontology_history/``, each with its sha256 in the
 manifest with every source and every file of the builder. The same job builds the store at
@@ -902,6 +911,10 @@ the ontology event that made it (invariant 33).
    :show-inheritance:
 
 .. automodule:: protea.core.ontology_history.dating
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.layout
    :members:
    :show-inheritance:
 
@@ -954,6 +967,10 @@ the ontology event that made it (invariant 33).
    :show-inheritance:
 
 .. automodule:: protea.core.ontology_history.causes
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.loaded
    :members:
    :show-inheritance:
 

@@ -1,10 +1,12 @@
-"""A small GO release archive for the ontology history tests, and a build over it.
+"""A small fetched GO root for the ontology history tests, and a build over it.
 
-Four paired releases, each a folder as the GO release archive lays it out, with the
-changes the store must record:
+Four paired releases, each a folder written where the history-source fetch keeps it
+(:func:`protea.core.ontology_history.layout.local_path`, from the archive paths a
+declaration lists), with the declaration of its files beside the release list
+(``go_history_files.tsv``), and the changes the store must record:
 
 * ``2016-01-01`` (snapshot 150): go.obo only (no go-basic, no go-plus), mappings
-  ``spkw2go`` and ``ec2go``;
+  ``spkw2go`` and ``ec2go`` (the fetch never takes the folder's README);
 * ``2016-02-01`` (snapshot 151): GO:0000004 merged into GO:0000002, GO:0000006 created,
   GO:0000008 renamed, GO:0000009 re-parented, a ``regulates`` edge added; go-basic with the
   same data-version; go-plus.obo; mappings ``spkw2go``, ``uniprotkb_kw2go`` and ``ec2go``;
@@ -19,12 +21,22 @@ changes the store must record:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from protea.core.ontology_history import build
+from protea.core.ontology_history.layout import (
+    DECLARED_COLUMNS,
+    DECLARED_FILES_NAME,
+    MAPPING_FOLDER,
+    SINGLE_PATHS,
+    local_path,
+)
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 DECLARED = ROOT_DIR / "deploy" / "cluster" / "declared_tables" / "ontology_history"
@@ -269,10 +281,15 @@ def _write(path: Path, text: str | None) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _place(root: Path, folder: str, kind: str, path: str, text: str | None) -> None:
+    """One file of a release folder, written where the fetch keeps it."""
+    _write(root / local_path(date.fromisoformat(folder), kind, path), text)
+
+
 def write_archive(root: Path) -> Path:
-    """The scenario's four release folders under ``root``."""
+    """The scenario's four release folders under ``root``, the fetched GO root."""
     files = {
-        0: {"spkw2go": MAPPINGS["spkw2go"], "ec2go": MAPPINGS["ec2go"], "README": "not a map\n"},
+        0: {"spkw2go": MAPPINGS["spkw2go"], "ec2go": MAPPINGS["ec2go"]},
         1: {
             **{n: MAPPINGS[n] for n in ("spkw2go", "uniprotkb_kw2go")},
             "ec2go": MAPPINGS["ec2go"] + "EC:1.1.1.2 > GO:kappa activity ; GO:0000010\n",
@@ -281,20 +298,36 @@ def write_archive(root: Path) -> Path:
         3: {n: MAPPINGS[n] for n in ("uniprotkb_kw2go", "ec2go")},
     }
     for release, folder in enumerate(FOLDERS):
-        ontology = root / folder / "ontology"
-        _write(ontology / "go.obo", go_obo(release))
-        _write(ontology / "go-basic.obo", go_basic(release))
+        _place(root, folder, "go_obo", SINGLE_PATHS["go_obo"], go_obo(release))
+        _place(root, folder, "go_basic_obo", SINGLE_PATHS["go_basic_obo"], go_basic(release))
         if release in (1, 2):
-            _write(ontology / "extensions" / "go-plus.obo", go_plus_obo(release))
+            _place(root, folder, "go_plus_obo", SINGLE_PATHS["go_plus_obo"], go_plus_obo(release))
         if release in (2, 3):
-            _write(ontology / "extensions" / "go-plus.json", go_plus_json(release))
-        mappings = files[release]
-        if mappings is not None:
-            (ontology / "external2go").mkdir(parents=True, exist_ok=True)
-            for name, text in mappings.items():
-                _write(ontology / "external2go" / name, text)
-    _write(root / FOLDERS[3] / "metadata" / "GO.references", GO_REFERENCES)
+            _place(
+                root, folder, "go_plus_json", SINGLE_PATHS["go_plus_json"], go_plus_json(release)
+            )
+        for name, text in (files[release] or {}).items():
+            _place(root, folder, MAPPING_FOLDER, f"ontology/external2go/{name}", text)
+    _place(root, FOLDERS[3], "go_references", SINGLE_PATHS["go_references"], GO_REFERENCES)
     return root
+
+
+_KINDS_BY_NAME = {path.rsplit("/", 1)[-1]: kind for kind, path in SINGLE_PATHS.items()}
+
+
+def write_declared_files(root: Path, path: Path) -> Path:
+    """The declaration of every file now under ``root``, as the fetch's list declares it."""
+    lines = ["\t".join(DECLARED_COLUMNS)]
+    for held in sorted(p for p in root.rglob("*") if p.is_file()):
+        folder, *inside = held.relative_to(root).parts
+        if inside[0] == MAPPING_FOLDER:
+            kind, archive = MAPPING_FOLDER, f"ontology/external2go/{inside[-1]}"
+        else:
+            kind = _KINDS_BY_NAME[inside[0]]
+            archive = SINGLE_PATHS[kind]
+        lines.append(f"{folder}\t{kind}\t{archive}\t{held.stat().st_size}")
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    return path
 
 
 def write_release_list(path: Path, rows: Sequence[tuple[int, str, str]] = SNAPSHOTS) -> Path:
@@ -309,6 +342,7 @@ def build_args(tmp_path: Path, mark: int = 154, **extra: str) -> list[str]:
         "--release-list": str(tmp_path / "list.tsv"),
         "--mark": str(mark),
         "--go-root": str(tmp_path / "archive"),
+        "--declared-files": str(tmp_path / DECLARED_FILES_NAME),
         "--declared": str(extra.pop("declared", DECLARED)),
         "--out": str(tmp_path / "stores"),
         "--revision": "0" * 40,
@@ -322,14 +356,26 @@ def build_args(tmp_path: Path, mark: int = 154, **extra: str) -> list[str]:
 def scenario_store(tmp_path: Path, mark: int = 154, **extra: str) -> tuple[int, Path | None]:
     """The scenario built at ``mark``: the exit status and the store's folder.
 
-    The archive and the list are written once; a test may change either before building.
+    The archive and the list are written once; a test may change either before building,
+    and the declaration of the archive's files is written again from what it holds.
     """
     if not (tmp_path / "archive").exists():
         write_archive(tmp_path / "archive")
     if not (tmp_path / "list.tsv").exists():
         write_release_list(tmp_path / "list.tsv")
+    write_declared_files(tmp_path / "archive", tmp_path / DECLARED_FILES_NAME)
     code = build.main(build_args(tmp_path, mark, **extra))
     folders = [
         p for p in (tmp_path / "stores" / str(mark)).glob("*") if p.is_dir() and len(p.name) == 64
     ]
     return code, (folders[0] if len(folders) == 1 else None)
+
+
+def truth_view_check_script() -> ModuleType:
+    """``scripts/check_ontology_history_truth_views.py``, loaded as a module."""
+    path = ROOT_DIR / "scripts" / "check_ontology_history_truth_views.py"
+    spec = importlib.util.spec_from_file_location("check_ontology_history_truth_views", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

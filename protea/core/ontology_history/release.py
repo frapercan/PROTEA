@@ -1,19 +1,22 @@
 """One paired GO release read from its folder: facts, plus layer, dating, truth and mappings.
 
-The files of a release are read from a root that mirrors the GO release archive
-(``https://release.geneontology.org/<YYYY-MM-DD>/...``), as the history-source fetch lays
-them out (decision B3 (a), addendum 2.2):
+The files of a release are read where the history-source fetch keeps them
+(:mod:`.layout`, decision B3 (a), addendum 2.2), flat under the release's folder:
 
-* ``<root>/<folder>/ontology/go.obo``, required: layer ``go``, every signal;
-* ``ontology/go-basic.obo`` where present: the truth view (2.7);
-* ``ontology/extensions/go-plus.obo`` and ``go-plus.json``: layer ``plus`` from the obo
-  where the folder holds it, from the JSON otherwise; in a folder holding both, the JSON is
-  read too and the two readers' disagreements are counted per kind, never refused;
-* ``ontology/external2go/`` and ``metadata/GO.references``: the mapping history (3).
+* ``<root>/<folder>/go.obo``, required: layer ``go``, every signal;
+* ``go-basic.obo`` where present: the truth view (2.7);
+* ``go-plus.obo`` and ``go-plus.json``: layer ``plus``, every fact go-plus states that
+  ``go.obo`` does not, read from the obo where the folder holds it and from the JSON
+  otherwise; in a folder holding both, the JSON is read too and the two readers'
+  disagreements on the kinds both produce are counted per kind, never refused;
+* ``external2go/`` and ``GO.references``: the mapping history (3).
 
-OWL files are never read (B3 (a)). A file missing from the folder is recorded as absent.
-Every file read is dated (invariant 31) and refused when dated after the release's
-earliest snapshot.
+OWL files are never read (B3 (a)). A file the folder does not hold is recorded as absent;
+the build checks first that the folder holds exactly its declared files, so an absence is
+the archive's. Every file read is dated (invariant 31) and refused when dated after the
+release's earliest snapshot. The plus source's own date is recorded beside its folder's,
+so a go-plus file that was not regenerated (go-plus.obo stopped at 2017-03-31 while the
+folders of 2017-04-01 .. 2018-02-01 still hold it) is visible per release.
 
 Standard library and the readers of this package only.
 """
@@ -24,6 +27,7 @@ import hashlib
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +37,11 @@ from protea.core.ontology_history.dating import (
     file_dating,
     graph_version_texts,
     header_comment_lines,
+    own_date,
     refuse_after,
 )
 from protea.core.ontology_history.facts import PLUS_KINDS, Fact, Layer, kind_name
+from protea.core.ontology_history.layout import mapping_folder, single_file
 from protea.core.ontology_history.mappings import (
     MappingFile,
     go_ref_facts,
@@ -71,22 +77,26 @@ class ReleaseFiles:
 
     @classmethod
     def under(cls, root: Path, release: GoRelease) -> ReleaseFiles:
-        folder = root / release.folder.isoformat()
-        ontology = folder / "ontology"
+        """The release's files where the fetch keeps them (:func:`.layout.local_path`)."""
+        folder = release.folder
 
-        def present(path: Path) -> Path | None:
+        def present(kind: str) -> Path | None:
+            path = single_file(root, folder, kind)
             return path if path.is_file() else None
 
-        go_obo = ontology / "go.obo"
-        if not go_obo.is_file():
-            raise ReleaseRefused(f"{go_obo} is missing: every paired release reads its go.obo")
+        go_obo = present("go_obo")
+        if go_obo is None:
+            raise ReleaseRefused(
+                f"{single_file(root, folder, 'go_obo')} is missing: every paired release "
+                "reads its go.obo"
+            )
         return cls(
             go_obo=go_obo,
-            go_basic=present(ontology / "go-basic.obo"),
-            go_plus_obo=present(ontology / "extensions" / "go-plus.obo"),
-            go_plus_json=present(ontology / "extensions" / "go-plus.json"),
-            external2go=ontology / "external2go",
-            go_references=present(folder / "metadata" / "GO.references"),
+            go_basic=present("go_basic_obo"),
+            go_plus_obo=present("go_plus_obo"),
+            go_plus_json=present("go_plus_json"),
+            external2go=mapping_folder(root, folder),
+            go_references=present("go_references"),
         )
 
 
@@ -105,6 +115,17 @@ class ReleaseRead:
     sources: list[dict[str, Any]] = field(default_factory=list)
     reader_disagreements: dict[str, dict[str, int]] = field(default_factory=dict)
     header: dict[str, str] = field(default_factory=dict)
+    plus_file_dates: dict[str, date | None] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PlusLayer:
+    """The plus layer of one release, its source, the readers' disagreements, own dates."""
+
+    facts: set[Fact]
+    source: str
+    disagreements: dict[str, dict[str, int]]
+    file_dates: dict[str, date | None]
 
 
 def _header_only(path: Path) -> OboRead:
@@ -129,6 +150,9 @@ def _data_version(read: OboRead) -> str:
 
 
 def _disagreements(obo: set[Fact], graph: set[Fact]) -> dict[str, dict[str, int]]:
+    """The two readers' differences on the kinds both produce (:data:`.facts.PLUS_KINDS`)."""
+    obo = {f for f in obo if f.kind in PLUS_KINDS}
+    graph = {f for f in graph if f.kind in PLUS_KINDS}
     only_obo = Counter(kind_name(f.kind) for f in obo - graph)
     only_json = Counter(kind_name(f.kind) for f in graph - obo)
     return {
@@ -138,9 +162,9 @@ def _disagreements(obo: set[Fact], graph: set[Fact]) -> dict[str, dict[str, int]
 
 
 def _without_go(plus: set[Fact], go: set[Fact]) -> set[Fact]:
-    """The plus layer: go-plus's facts of the plus kinds that go.obo does not state."""
+    """The plus layer: every fact of go-plus, of every kind, that go.obo does not state."""
     stated = {fact[:4] for fact in go}
-    return {f for f in plus if f.kind in PLUS_KINDS and f[:4] not in stated}
+    return {f for f in plus if f[:4] not in stated}
 
 
 class _Reading:
@@ -166,22 +190,27 @@ class _Reading:
             }
         )
 
-    def plus_layer(self, go: set[Fact]) -> tuple[set[Fact], str, dict[str, dict[str, int]]]:
+    def plus_layer(self, go: set[Fact]) -> PlusLayer:
         files = self.files
+        dates: dict[str, date | None] = {}
         obo_plus: set[Fact] | None = None
         if files.go_plus_obo is not None:
             read = read_obo(files.go_plus_obo, int(Layer.PLUS))
             self.date("go_plus_obo", files.go_plus_obo, _dating_texts(read))
-            obo_plus = {f for f in read.facts if f.kind in PLUS_KINDS}
+            obo_plus = read.facts
+            dates["obo"] = own_date([_data_version(read)])
         if files.go_plus_json is None:
             if obo_plus is None:
-                return set(), "none", {}
-            return _without_go(obo_plus, go), "obo", {}
+                return PlusLayer(set(), "none", {}, dates)
+            return PlusLayer(_without_go(obo_plus, go), "obo", {}, dates)
         graph = read_graph(files.go_plus_json, int(Layer.PLUS))
         self.date("go_plus_json", files.go_plus_json, graph_version_texts(graph.metadata))
+        # The file's own date is its first graph's version; the others are its imports'.
+        dates["json"] = own_date(graph_version_texts(graph.metadata[:1]))
         if obo_plus is None:
-            return _without_go(graph.facts, go), "json", {}
-        return _without_go(obo_plus, go), "obo", _disagreements(obo_plus, graph.facts)
+            return PlusLayer(_without_go(graph.facts, go), "json", {}, dates)
+        disagreements = _disagreements(obo_plus, graph.facts)
+        return PlusLayer(_without_go(obo_plus, go), "obo", disagreements, dates)
 
     def mapping_history(self) -> list[MappingFile] | None:
         found = read_mapping_folder(self.files.external2go)
@@ -211,25 +240,33 @@ def read_release(root: Path, release: GoRelease) -> ReleaseRead:
         reading.date("go_basic", files.go_basic, _dating_texts(basic))
         basic_version = _data_version(basic)
     truth = check_release(files.go_obo, files.go_basic, (_data_version(go), basic_version))
-    plus, plus_source, disagreements = reading.plus_layer(go.facts)
+    plus = reading.plus_layer(go.facts)
     return ReleaseRead(
         release=release,
         files=files,
-        facts=go.facts | plus,
-        plus_source=plus_source,
+        facts=go.facts | plus.facts,
+        plus_source=plus.source,
         truth=truth,
         mappings=reading.mapping_history(),
         go_refs=reading.catalogue(),
         dating=reading.dating,
         sources=reading.sources,
-        reader_disagreements=disagreements,
+        reader_disagreements=plus.disagreements,
         header={
             "data_version": _data_version(go),
             "date": (go.header_values("date") or [""])[0],
             "format_version": (go.header_values("format-version") or [""])[0],
             "go_basic_data_version": basic_version,
         },
+        plus_file_dates=plus.file_dates,
     )
 
 
-__all__ = ["ReleaseFiles", "ReleaseRead", "ReleaseRefused", "file_sha256", "read_release"]
+__all__ = [
+    "PlusLayer",
+    "ReleaseFiles",
+    "ReleaseRead",
+    "ReleaseRefused",
+    "file_sha256",
+    "read_release",
+]

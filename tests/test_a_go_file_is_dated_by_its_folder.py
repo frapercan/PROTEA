@@ -25,7 +25,12 @@ from protea.core.ontology_history.dating import (
     refuse_after,
 )
 from protea.core.ontology_history.obo import obo_facts
-from tests.helpers.ontology_history import scenario_store, write_archive, write_release_list
+from tests.helpers.ontology_history import (
+    FOLDERS,
+    scenario_store,
+    write_archive,
+    write_release_list,
+)
 
 FOLDER = date(2019, 11, 1)
 GOA = date(2019, 11, 12)
@@ -87,6 +92,11 @@ def test_a_header_a_day_after_its_folder_is_read_and_dates_the_datum() -> None:
             FOLDER,
             ["import: http://purl.obolibrary.org/obo/ncbitaxon/releases/2019-12-01/x.owl"],
         ),
+        file_dating(
+            "go_references",
+            FOLDER,
+            header_comment_lines(["!date: 2019-11-15", "", "go_ref_id: GO_REF:0000002"]),
+        ),
     ],
 )
 def test_a_file_dated_after_its_snapshot_is_refused(dating: object) -> None:
@@ -118,7 +128,7 @@ def test_the_store_records_the_dating_of_every_file(tmp_path: Path) -> None:
 
 def test_a_store_refuses_a_go_file_dated_after_its_snapshot(tmp_path: Path) -> None:
     write_archive(tmp_path / "archive")
-    obo = tmp_path / "archive" / "2016-01-01" / "ontology" / "go.obo"
+    obo = tmp_path / "archive" / "2016-01-01" / "go.obo"
     obo.write_text(
         obo.read_text(encoding="utf-8").replace("releases/2015-12-30", "releases/2016-01-13"),
         encoding="utf-8",
@@ -126,3 +136,31 @@ def test_a_store_refuses_a_go_file_dated_after_its_snapshot(tmp_path: Path) -> N
     write_release_list(tmp_path / "list.tsv")
     code, folder = scenario_store(tmp_path)
     assert code == 2 and folder is None
+
+
+def test_a_stale_go_plus_source_is_recorded_beside_its_folder(tmp_path: Path) -> None:
+    code, folder = scenario_store(tmp_path / "fresh")
+    assert code == 0 and folder is not None
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stale_plus_sources"] == []
+    assert [r["plus_file_dates"] for r in manifest["releases"]] == [
+        {},
+        {"obo": "2016-02-01"},
+        {"json": "2016-03-01", "obo": "2016-03-01"},
+        {"json": "2016-04-01"},
+    ]
+    # go-plus.obo of 2016-03-01 not regenerated: it still says 2016-01-15, before the
+    # previous paired folder. Read as the plus source all the same, and flagged.
+    write_archive(tmp_path / "archive")
+    plus = tmp_path / "archive" / FOLDERS[2] / "go-plus.obo"
+    text = plus.read_text(encoding="utf-8")
+    assert text.count("releases/2016-03-01/") == 1
+    plus.write_text(text.replace("releases/2016-03-01/", "releases/2016-01-15/"), encoding="utf-8")
+    code, folder = scenario_store(tmp_path)
+    assert code == 0 and folder is not None
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stale_plus_sources"] == [FOLDERS[2]]
+    release = manifest["releases"][2]
+    assert release["plus_source"] == "obo" and release["plus_source_stale"]
+    assert release["plus_file_dates"] == {"json": "2016-03-01", "obo": "2016-01-15"}
+    assert release["plus_source_lag_days"] == 46

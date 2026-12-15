@@ -2,31 +2,36 @@
 # Build the ontology history store of a mark (the design addendum on the history of the
 # ontology and of the annotation set, sections 2 and 3; decisions B3 (a) and B4) in ONE job,
 # with the tools shipped as code only by send_builder_code.sh: from the declared RELEASE_LIST
-# (the snapshots, their GOA dates and their paired GO folders) and GO_ROOT, a mirror of the
-# GO release archive (<GO_ROOT>/<YYYY-MM-DD>/ontology/go.obo, go-basic.obo,
-# extensions/go-plus.obo and go-plus.json, external2go/, and metadata/GO.references, as the
-# history-source fetch lays them out), every paired release is read one at a time in axis
-# order: its facts, the events of the step from the release before, its truth view and its
-# check, its mappings and GO_REF catalogue. The job holds the distinct facts of the history
-# and two releases' sets, never the 106 releases. The store goes to
-# OUT/<MARK>/<manifest sha256>/, with the declared tables of
-# deploy/cluster/declared_tables/ontology_history/ copied in and hashed in its manifest.
+# (the snapshots, their GOA dates and their paired GO folders) and GO_ROOT, the history-source
+# fetch's SRC_DIR/go (<GO_ROOT>/<YYYY-MM-DD>/go.obo, go-basic.obo, go-plus.obo, go-plus.json,
+# GO.references and external2go/<name>, flat, as protea.core.ontology_history.layout defines
+# it), every paired release is checked against the declaration of its files,
+# go_history_files.tsv beside RELEASE_LIST (a declared file missing or of another size, or a
+# file it does not list, refuses), then read one at a time in axis order: its facts, the
+# events of the step from the release before, its truth view and its check, its mappings and
+# GO_REF catalogue. The job holds the distinct facts of the history and two releases' sets,
+# never the 106 releases. The store goes to OUT/<MARK>/<manifest sha256>/, with the declared
+# tables of deploy/cluster/declared_tables/ontology_history/ copied in and hashed in its
+# manifest.
 #
 # VIEW_MARKS (none, or marks like 160,177,194) builds, after a complete store, the store of
 # each mark from the same list under OUT/<MARK>/<mark>/ and compares the store's view at that
 # mark with it (invariant 34); the comparison is written beside the store as
-# <manifest sha256>.instance-views.json.
+# <manifest sha256>.instance-views.json, and each view's build and written view are removed
+# once it is written.
 #
 # The log names the outcome in one word: complete after an exit 0 or 4, refused after an exit
-# 2 (the inputs did not hold: a file dated after its snapshot, a missing go.obo, a truth view
-# that fails its check) or 3 (the manifest records refusals), failed otherwise. The store's
-# manifest is logged with its sha256; ONTOLOGY_HISTORY_BUILT closes a job whose store is
-# complete and whose views, when asked for, equal their builds; INSTANCE_VIEWS_DIFFER and
-# exit 4 report a view that does not.
+# 2 (the inputs did not hold: a folder that differs from its declared files, a file dated
+# after its snapshot, a missing go.obo, a truth view that fails its check) or 3 (the manifest
+# records refusals), failed otherwise. The store's manifest is logged with its sha256;
+# ONTOLOGY_HISTORY_BUILT closes a job whose store is complete and whose views, when asked
+# for, equal their builds; INSTANCE_VIEWS_DIFFER and exit 4 report a view that does not.
 #
-# Time: the addendum's 8.3 row asks 1:30 for the ontology and protein history together
-# (about 8 minutes of parsing at about 26 MB/s for 12.7 GB, event derivation not measured);
-# the pilot measures the rate on its two folders first. sbatch -t overrides it.
+# Time: the desktop smoke run read 12 releases (5 for its store, 3 and 4 for two views) in
+# 258 s, about 21.5 s per release read, peak RSS 1.66 GB. The store at mark 211 reads its 106
+# releases and the views 160, 177 and 194 read 66, 82 and 95 more: 349 reads, about 2.1 h at
+# that rate, more where the go-plus.json of later folders is 100-118 MB. The default below is
+# about 2.4x that; the pilot's measured rate sets the request (sbatch -t overrides it).
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -34,7 +39,7 @@
 #SBATCH -J ontology-history
 #SBATCH -c 6
 #SBATCH --mem=16G
-#SBATCH -t 01:30:00
+#SBATCH -t 05:00:00
 #SBATCH -o ontology-history-%j.log
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST=${3:?release list}; ROOT=${4:?go root}
@@ -48,6 +53,8 @@ case $VIEWS in
        || { log "REFUSED: VIEW_MARKS is none or marks like 160,177,194"; exit 2; } ;;
 esac
 [ -f "$LIST" ] || { log "MISSING $LIST"; exit 1; }
+GO_FILES=$(dirname "$LIST")/go_history_files.tsv
+[ -f "$GO_FILES" ] || { log "MISSING $GO_FILES"; exit 1; }
 [ -d "$ROOT" ] || { log "MISSING $ROOT"; exit 1; }
 DECLARED=$CODE/deploy/cluster/declared_tables/ontology_history
 [ -d "$DECLARED" ] || { log "MISSING $DECLARED"; exit 1; }
@@ -58,13 +65,15 @@ mkdir -p "$OUT"
 SUMMARY=$OUT/.summary-$JOB.json
 trap 'rm -f "$SUMMARY"' EXIT
 log "start ontology history, mark $MARK, list $LIST sha256 $(sha256sum "$LIST" | cut -d' ' -f1)," \
-  "root $ROOT, views ${VIEWS:-none}, code $REV on $(hostname)"
+  "declared files sha256 $(sha256sum "$GO_FILES" | cut -d' ' -f1), root $ROOT," \
+  "views ${VIEWS:-none}, code $REV on $(hostname)"
 t=$(date +%s)
 views=()
 if [ -n "$VIEWS" ]; then views=(--view-marks "$VIEWS" --views-out "$OUT/$MARK"); fi
 set +e
 "$PY" -m protea.core.ontology_history.build --release-list "$LIST" --mark "$MARK" \
-  --go-root "$ROOT" --declared "$DECLARED" --out "$OUT" --revision "$REV" --code-dir "$CODE" \
+  --go-root "$ROOT" --declared-files "$GO_FILES" --declared "$DECLARED" --out "$OUT" \
+  --revision "$REV" --code-dir "$CODE" \
   --job-id "$JOB" ${views[@]+"${views[@]}"} < /dev/null > "$SUMMARY"
 rc=$?
 set -e

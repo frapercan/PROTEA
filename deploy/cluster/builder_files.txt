@@ -115,6 +115,7 @@ protea/core/ontology_history/declared.py
 protea/core/ontology_history/events.py
 protea/core/ontology_history/facts.py
 protea/core/ontology_history/history.py
+protea/core/ontology_history/layout.py
 protea/core/ontology_history/manifest.py
 protea/core/ontology_history/mappings.py
 protea/core/ontology_history/obo.py

@@ -19,6 +19,7 @@ from protea.core.ontology_history import read
 from protea.core.ontology_history.truth import (
     TruthViewRefused,
     check_release,
+    one_data_version,
     structure,
     view_sha256,
 )
@@ -64,6 +65,26 @@ def test_one_data_version_with_two_views_refuses(tmp_path: Path) -> None:
         check_release(go, basic, ("releases/2016-03-31", "releases/2016-03-31"))
 
 
+@pytest.mark.parametrize(
+    "versions",
+    [("releases/2016-03-31", "2016-03-31"), ("2016-03-31", "releases/2016-03-31")],
+)
+def test_one_data_version_written_in_two_forms_with_two_views_refuses(
+    tmp_path: Path, versions: tuple[str, str]
+) -> None:
+    assert one_data_version(*versions)
+    go = FIXTURES / "go-2016-04-01.obo"
+    basic = _edit(tmp_path, FIXTURES / "go-basic-2016-04-01.obo", "is_a: ", "comment: no edge ")
+    with pytest.raises(TruthViewRefused):
+        check_release(go, basic, versions)
+
+
+def test_two_data_versions_are_two_builds_and_unparsed_ones_compare_as_written() -> None:
+    assert not one_data_version("releases/2013-03-31", "releases/2013-03-28")
+    assert not one_data_version("releases/2012-08-32", "releases/2012-08-31")
+    assert one_data_version("releases/2012-08-32", "releases/2012-08-32")
+
+
 def test_two_builds_in_one_folder_are_kept_apart(tmp_path: Path) -> None:
     go = FIXTURES / "go-2016-04-01.obo"
     basic = _edit(tmp_path, FIXTURES / "go-basic-2016-04-01.obo", "is_a: ", "comment: no edge ")
@@ -93,3 +114,5 @@ def test_the_store_records_every_release_check_and_its_continuity(tmp_path: Path
     # GO:0000004 merged and GO:0000006 created between the first two releases.
     assert checks[1]["continuity_live_added"] == 1 and checks[1]["continuity_live_removed"] == 1
     assert store.manifest["truth_verdicts"] == {"equal": 2, "not_comparable": 1, "structural": 1}
+    # Any folder not comparable is named, so one other than 2013-04-01 is visible.
+    assert store.manifest["truth_not_comparable"] == ["2016-03-01"]

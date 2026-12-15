@@ -13,7 +13,11 @@ import json
 import shutil
 from pathlib import Path
 
-from protea.core.ontology_history.declared import file_aliases_seen_by, read_declared
+from protea.core.ontology_history.declared import (
+    file_aliases_seen_by,
+    pairs_seen_by,
+    read_declared,
+)
 from protea.core.ontology_history.mappings import file_continuity
 from tests.helpers.ontology_history import DECLARED, scenario_store
 
@@ -40,7 +44,7 @@ def test_an_undeclared_rename_refuses_the_store(tmp_path: Path) -> None:
     shutil.copytree(DECLARED, declared)
     aliases = declared / "mapping_file_aliases.tsv"
     aliases.write_text("group\tname\n", encoding="utf-8")
-    archive = tmp_path / "archive" / "2016-04-01" / "ontology" / "external2go"
+    archive = tmp_path / "archive" / "2016-04-01" / "external2go"
     code, folder = scenario_store(tmp_path, declared=str(declared))
     assert code == 0 and folder is not None
     # The scenario's spkw2go only vanishes: listed, not refused. A new file appearing at
@@ -60,4 +64,20 @@ def test_a_reader_applies_an_alias_only_once_both_names_were_seen() -> None:
     assert file_aliases_seen_by(tables.alias_groups, first_seen, 29) == {}
     assert file_aliases_seen_by(tables.alias_groups, first_seen, 30) == {
         "uniprotkb_kw2go": "spkw2go"
+    }
+
+
+def test_a_reader_applies_a_go_ref_renumbering_only_once_both_ids_were_seen() -> None:
+    # The renumbering table is read from the 2022-07-01 catalogue, after the cuts: a pair
+    # applies at a release only when both of its ids were seen by then, and an id made
+    # obsolete (no successor) once it was.
+    renumbering = read_declared(DECLARED).renumbering
+    assert renumbering["GO_REF:0000037"] == "GO_REF:0000043"
+    assert renumbering["GO_REF:0000049"] == ""
+    first_seen = {"GO_REF:0000037": 2, "GO_REF:0000043": 5, "GO_REF:0000049": 4}
+    assert pairs_seen_by(renumbering, first_seen, 1) == {}
+    assert pairs_seen_by(renumbering, first_seen, 4) == {"GO_REF:0000049": ""}
+    assert pairs_seen_by(renumbering, first_seen, 5) == {
+        "GO_REF:0000037": "GO_REF:0000043",
+        "GO_REF:0000049": "",
     }
