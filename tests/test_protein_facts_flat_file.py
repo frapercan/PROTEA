@@ -153,6 +153,8 @@ def test_an_entry_lists_its_accessions_primary_first() -> None:
         ("UniPathway:UPA00031", (fam.PATHWAY, "UniPathway:UPA00031")),
         ("RHEA:10000", (fam.REACTION, "RHEA:10000")),
         ("Pfam:PF00069", (fam.PFAM, "PF00069")),
+        ("Prosite:PS50011", (fam.SIGNATURE, "PROSITE:PS50011")),
+        ("JCVI_TIGRFAMS:TIGR00001", (fam.SIGNATURE, "NCBIfam:TIGR00001")),
         ("Rhea:RHEA:10000", (fam.REACTION, "RHEA:10000")),
         ("UniProtKB:P12345", None),
         ("GO:0005515", None),

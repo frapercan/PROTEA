@@ -147,23 +147,28 @@ STRUCTURE_CLASSIFICATION_DATABASES: Final[frozenset[str]] = frozenset({"Gene3D",
 #: The feature keys read as ``secondary_structure_key`` facts (decision B14 (b)).
 SECONDARY_STRUCTURE_KEYS: Final[frozenset[str]] = frozenset({"HELIX", "STRAND", "TURN"})
 
-#: The with/from databases of a GAF row read as facts of a member outside Swiss-Prot:
-#: each database with its family and whether the value keeps the database's name
-#: (``HAMAP:MF_00001``, as the flat file's ``signature`` facts are written) or drops it
-#: (``IPR000001``, as the flat file's ``interpro`` facts are written).
-WITH_FROM_FAMILIES: Final[MappingProxyType[str, tuple[int, bool]]] = MappingProxyType(
+#: The with/from databases of a GAF row read as facts of a member outside Swiss-Prot: each
+#: database with its family and the database name its value is written under, as the flat
+#: file writes that family's values (``HAMAP:MF_00001``, ``PROSITE:PS00001`` and
+#: ``NCBIfam:TIGR00001`` as its ``signature`` facts), or ``None`` when the value is the id
+#: alone (``IPR000001``, as its ``interpro`` facts). A database a GAF spells otherwise
+#: (``Prosite``, ``JCVI_TIGRFAMS`` on sequence-model rows) is written under the flat file's
+#: name.
+WITH_FROM_FAMILIES: Final[MappingProxyType[str, tuple[int, str | None]]] = MappingProxyType(
     {
-        "InterPro": (INTERPRO, False),
-        "Pfam": (PFAM, False),
-        "HAMAP": (SIGNATURE, True),
-        "UniRule": (ANNOTATION_RULE, True),
-        "ARBA": (ANNOTATION_RULE, True),
-        "UniProtKB-KW": (KEYWORD, False),
-        "UniProtKB-SubCell": (SUBCELLULAR_LOCATION, False),
-        "EC": (EC_NUMBER, False),
-        "UniPathway": (PATHWAY, True),
-        "RHEA": (REACTION, True),
-        "Rhea": (REACTION, False),
+        "InterPro": (INTERPRO, None),
+        "Pfam": (PFAM, None),
+        "HAMAP": (SIGNATURE, "HAMAP"),
+        "Prosite": (SIGNATURE, "PROSITE"),
+        "JCVI_TIGRFAMS": (SIGNATURE, "NCBIfam"),
+        "UniRule": (ANNOTATION_RULE, "UniRule"),
+        "ARBA": (ANNOTATION_RULE, "ARBA"),
+        "UniProtKB-KW": (KEYWORD, None),
+        "UniProtKB-SubCell": (SUBCELLULAR_LOCATION, None),
+        "EC": (EC_NUMBER, None),
+        "UniPathway": (PATHWAY, "UniPathway"),
+        "RHEA": (REACTION, "RHEA"),
+        "Rhea": (REACTION, None),
     }
 )
 
@@ -180,7 +185,8 @@ def with_from_fact(entry: str) -> tuple[int, str] | None:
     """The fact one with/from entry of a GAF row names, or ``None`` when it names none.
 
     ``InterPro:IPR000001`` gives ``(interpro, "IPR000001")``, ``HAMAP:MF_00001`` gives
-    ``(signature, "HAMAP:MF_00001")``, and ``RHEA:10000`` and ``Rhea:RHEA:10000`` both
+    ``(signature, "HAMAP:MF_00001")``, ``JCVI_TIGRFAMS:TIGR00001`` gives
+    ``(signature, "NCBIfam:TIGR00001")``, and ``RHEA:10000`` and ``Rhea:RHEA:10000`` both
     give ``(reaction, "RHEA:10000")``; a UniProtKB accession, a GO id or an empty entry gives
     nothing.
     """
@@ -190,8 +196,8 @@ def with_from_fact(entry: str) -> tuple[int, str] | None:
     declared = WITH_FROM_FAMILIES.get(database)
     if declared is None:
         return None
-    family, keeps_database = declared
-    return family, f"{database}:{identifier}" if keeps_database else identifier
+    family, written_under = declared
+    return family, f"{written_under}:{identifier}" if written_under else identifier
 
 
 __all__ = [
