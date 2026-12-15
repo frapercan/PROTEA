@@ -69,7 +69,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -102,6 +101,12 @@ from protea.core.knowledge_presence.observation import TRUTH_ONLY
 from protea.core.knowledge_presence.store import Store, open_store
 from protea.core.marks import MARK_RELEASE
 from protea.core.method_write import artifact_store
+from protea.core.operations._knowledge_presence_history import (
+    history_columns,
+    history_stores,
+    linked_sets,
+    refuse_unlinked_rows,
+)
 from protea.core.operations._knowledge_presence_local_copy import (
     STALE_FETCH_SECONDS,
     STORE_CACHE_DEFAULT,
@@ -112,6 +117,10 @@ from protea.core.operations._knowledge_presence_local_copy import (
     refuse_below_the_disk_floor,
     remove_stale_fetches,
     store_cache_root,
+)
+from protea.core.operations._knowledge_presence_photos import (
+    loaded_photos,
+    refuse_another_ontology,
 )
 from protea.core.row_alignment import lookup_by
 from protea.core.source_guards import (
@@ -126,7 +135,6 @@ from protea.infrastructure.orm.models.annotation.knowledge_presence import (
     KnowledgePresenceSet,
     KnowledgePresenceSnapshot,
 )
-from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.storage import ArtifactStore, stored_sha256
 
 #: Where a store lives in the artifact store: ``<PREFIX>/<mark>/<manifest sha256>/``.
@@ -161,8 +169,6 @@ DICTIONARIES: dict[str, tuple[str, ...]] = {
     "electronic_kinds": tuple(ELECTRONIC_KINDS),
     "channels": tuple(CHANNELS),
 }
-#: The date a loaded ontology's ``obo_version`` names (``releases/2024-01-17``).
-OBO_VERSION_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 
 class LoadKnowledgePresencePayload(ProteaPayload, frozen=True):
@@ -273,8 +279,11 @@ def refuse_other_dictionaries(manifest: Mapping[str, Any]) -> None:
 
 
 def refuse_another_build_id(manifest: Mapping[str, Any]) -> None:
-    """Invariant 4: the build id is the sha256 of the sources, the parameters and the revision."""
-    parameters = {"mark": manifest["mark"], "format": manifest["format"]}
+    """Invariant 4: the build id is the sha256 of the sources, the parameters and the revision
+    (with the history stores a store of format 2 links to, ADR-D75)."""
+    parameters: dict[str, Any] = {"mark": manifest["mark"], "format": manifest["format"]}
+    if history_stores(manifest) is not None:
+        parameters["history_stores"] = history_stores(manifest)
     expected = build_id(list(manifest.get("sources") or []), parameters, str(manifest["revision"]))
     if str(manifest.get("build_id")) != expected:
         raise KnowledgePresenceRefused(
@@ -391,6 +400,7 @@ def verify_store(
     key_rule = refuse_another_format(manifest)
     rows = _snapshot_rows(store.folder, manifest)
     refuse_a_later_snapshot(rows, store.mark)
+    refuse_unlinked_rows(rows, manifest)
     refuse_another_build_id(manifest)
     refuse_other_dictionaries(manifest)
     refuse_another_builder(manifest, deployed_root or DEPLOYED_ROOT)
@@ -403,66 +413,6 @@ def verify_store(
         presence_keys=pq.ParquetFile(store.folder / "keys.parquet").metadata.num_rows,
         member_runs=pq.ParquetFile(store.folder / "members.parquet").metadata.num_rows,
     )
-
-
-def refuse_another_ontology(row: Mapping[str, Any], ontology: OntologySnapshot) -> None:
-    """A photo snapshot is paired with its loaded photo's GO release, and its obo bytes.
-
-    The own-ontology axis reads a photo's ontology from the database on the platform and
-    from the manifest's obo file on the cluster: both must be the same release. Both
-    digests are of the uncompressed obo bytes, so they are compared when the loaded
-    ontology records one.
-    """
-    release = int(row["release"])
-    named = OBO_VERSION_DATE.search(ontology.obo_version or "")
-    if named is None or named.group(1) != _date(row["go_release"]).isoformat():
-        raise KnowledgePresenceRefused(
-            f"snapshot {release} is paired with GO {_date(row['go_release']).isoformat()}; the "
-            f"loaded photo of cut {release} has the ontology {ontology.obo_version!r}"
-        )
-    if ontology.obo_sha256 and ontology.obo_sha256 != row["obo_sha256"]:
-        raise KnowledgePresenceRefused(
-            f"snapshot {release}: the store's obo file hashes to {row['obo_sha256']}; the "
-            f"loaded photo's ontology {ontology.obo_version} to {ontology.obo_sha256}"
-        )
-
-
-def loaded_photos(session: Session, verified: VerifiedStore) -> dict[int, CutPhoto]:
-    """The loaded photo of every snapshot of kind ``photo``, refused unless it is that photo.
-
-    A snapshot of another kind whose release is the cut of a loaded photo is refused too:
-    its row would name no cut photo and its photo would go unchecked.
-    """
-    found: dict[int, CutPhoto] = {}
-    for row in verified.snapshots:
-        release = int(row["release"])
-        photo = session.execute(
-            select(CutPhoto).where(CutPhoto.cut_release == release)
-        ).scalar_one_or_none()
-        if row["kind"] != "photo":
-            if photo is not None:
-                raise KnowledgePresenceRefused(
-                    f"snapshot {release} is a {row['kind']!r} snapshot, and a photo of cut "
-                    f"{release} is loaded: it is a snapshot of kind photo"
-                )
-            continue
-        if photo is None:
-            raise KnowledgePresenceRefused(
-                f"snapshot {release} is a loaded photo in the store, and no photo of cut "
-                f"{release} is loaded"
-            )
-        if photo.manifest_sha256 != row["photo_manifest_sha256"]:
-            raise KnowledgePresenceRefused(
-                f"the store's photo of cut {release} has the manifest "
-                f"{row['photo_manifest_sha256']}; the loaded photo of cut {release} has "
-                f"{photo.manifest_sha256}"
-            )
-        ontology = session.get(OntologySnapshot, photo.ontology_snapshot_id)
-        if ontology is None:
-            raise KnowledgePresenceRefused(f"the loaded photo of cut {release} has no ontology")
-        refuse_another_ontology(row, ontology)
-        found[release] = photo
-    return found
 
 
 def store_keys(
@@ -569,7 +519,7 @@ def new_snapshots(
     set_id: uuid.UUID, verified: VerifiedStore, photos: Mapping[int, CutPhoto]
 ) -> list[KnowledgePresenceSnapshot]:
     """One row per snapshot; a loaded photo names its cut photo, no other snapshot does."""
-    out = []
+    out, form = [], int(verified.manifest["format"])
     for row in verified.snapshots:
         photo = photos.get(int(row["release"])) if row["kind"] == "photo" else None
         out.append(
@@ -595,6 +545,7 @@ def new_snapshots(
                 photo_rows=int(row["photo_rows"]),
                 presence_keys=int(row["presence_keys"]),
                 cut_photo_id=photo.id if photo is not None else None,
+                **history_columns(row, form),
             )
         )
     return out
@@ -640,12 +591,15 @@ class LoadKnowledgePresenceOperation:
         # Every refusal comes before the first write: the folder and the photos.
         verified = verify_store(Path(p.store_dir), p.manifest_sha256)
         photos = loaded_photos(session, verified)
+        ontology, facts = linked_sets(session, verified.manifest, verified.snapshots)
         store = artifact_store()
         planned = plan_puts(store, verified)
         store_uri = put_store(store, verified, planned)
         manifest_uri = str(store.url(store_keys(verified.mark, p.manifest_sha256)[MANIFEST]))
         row = new_set(verified, photos[verified.mark], (store_uri, manifest_uri))
         row.job_id = job_id_from_payload(payload)
+        row.ontology_history_set_id = ontology.id if ontology is not None else None
+        row.protein_facts_set_id = facts.id if facts is not None else None
         same_content = list(
             session.execute(
                 select(KnowledgePresenceSet.short_name)

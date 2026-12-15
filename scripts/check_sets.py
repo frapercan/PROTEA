@@ -78,6 +78,9 @@ EXPECTED: dict[str, str] = {
     "embedding_space_statistics": "label-free statistics of one configuration's space at a cut",
     "evaluation_operating_point": "one result read at the per-cell thresholds one weights declares",
     "knowledge_presence_set": "every annotation key's presence at every snapshot up to a mark",
+    "ontology_history_set": "the ontology and GO's mappings at every paired GO release to a mark",
+    "protein_facts_set": "the Swiss-Prot facts at every paired UniProt release up to a mark",
+    "observation_set": "a presence store's transitions attributed to the instrument that saw them",
 }
 
 #: Tables whose name ends in ``_set`` but which are membership or join rows,

@@ -15,7 +15,10 @@ presence words), its GOA release and date, its kind in the store, the member kin
 photo, its GAF by URL and sha256, the photo it was built from by the sha256 of its
 manifest, its paired GO release and obo file, its paired UniProt release and archive, the
 two pairing gaps in days, its secondary-accession and protein-existence files when the
-series wrapper wrote them, and the rows and keys it holds. A snapshot of kind ``photo`` is
+series wrapper wrote them, and the rows and keys it holds. A snapshot of a store of format 2
+also names its photo companion and any-row record by sha256 and, when its store is linked
+to the ontology history and protein facts stores (ADR-D75), its go.obo by sha256 and its
+ordinals in both. A snapshot of kind ``photo`` is
 one of the loaded photos and names it (``cut_photo_id``); every other snapshot names none:
 no annotation row and no ontology is loaded for an intermediate snapshot, whose obo file is
 named by its sha256 only.
@@ -42,6 +45,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -95,6 +99,28 @@ SNAPSHOT_COUNTS_CHECK = (
 )
 #: A loaded photo, and only a loaded photo, names its cut photo (decision 8).
 SNAPSHOT_PHOTO_CHECK = "(kind = 'photo') = (cut_photo_id IS NOT NULL)"
+#: The store formats: 1 the keys alone, 2 the keys and their side tables, read from each
+#: snapshot's photo companion and any-row record, which a snapshot of format 2 names.
+FORMATS: tuple[int, ...] = (1, 2)
+SNAPSHOT_SIDES_CHECK = (
+    "format IN (1, 2) "
+    "AND (format = 2) = (companion_sha256 IS NOT NULL) "
+    "AND (format = 2) = (gaf_presence_sha256 IS NOT NULL) "
+    "AND (companion_sha256 IS NULL OR length(companion_sha256) = 64) "
+    "AND (gaf_presence_sha256 IS NULL OR length(gaf_presence_sha256) = 64)"
+)
+#: A snapshot of a store linked to the ontology history and protein facts stores names its
+#: GO release's go.obo and its ordinals in both, all three or none, in a store of format 2.
+SNAPSHOT_HISTORY_CHECK = (
+    "(go_ordinal IS NULL) = (go_obo_sha256 IS NULL) "
+    "AND (go_ordinal IS NULL) = (uniprot_ordinal IS NULL) "
+    "AND (go_ordinal IS NULL OR format = 2) "
+    "AND (go_obo_sha256 IS NULL OR length(go_obo_sha256) = 64) "
+    f"AND (go_ordinal IS NULL OR (go_ordinal >= 0 AND go_ordinal < {MAX_SNAPSHOTS} "
+    f"AND uniprot_ordinal >= 0 AND uniprot_ordinal < {MAX_SNAPSHOTS}))"
+)
+#: A store links both history stores or neither.
+SET_HISTORY_CHECK = "(ontology_history_set_id IS NULL) = (protein_facts_set_id IS NULL)"
 
 
 class KnowledgePresenceSet(Base):
@@ -108,6 +134,7 @@ class KnowledgePresenceSet(Base):
         CheckConstraint(SET_DIGESTS_CHECK, name="ck_knowledge_presence_set_digests"),
         CheckConstraint(SET_RULES_CHECK, name="ck_knowledge_presence_set_rules"),
         CheckConstraint(SET_COUNTS_CHECK, name="ck_knowledge_presence_set_counts"),
+        CheckConstraint(SET_HISTORY_CHECK, name="ck_knowledge_presence_set_history"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -151,6 +178,20 @@ class KnowledgePresenceSet(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    #: The ontology history and protein facts stores the snapshots' ordinals point into
+    #: (ADR-D75), declared before this store; NULL for a store that names neither.
+    ontology_history_set_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ontology_history_set.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    protein_facts_set_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("protein_facts_set.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
 
 
 class KnowledgePresenceSnapshot(Base):
@@ -164,6 +205,8 @@ class KnowledgePresenceSnapshot(Base):
         CheckConstraint(SNAPSHOT_DIGESTS_CHECK, name="ck_knowledge_presence_snapshot_digests"),
         CheckConstraint(SNAPSHOT_COUNTS_CHECK, name="ck_knowledge_presence_snapshot_counts"),
         CheckConstraint(SNAPSHOT_PHOTO_CHECK, name="ck_knowledge_presence_snapshot_photo"),
+        CheckConstraint(SNAPSHOT_SIDES_CHECK, name="ck_knowledge_presence_snapshot_sides"),
+        CheckConstraint(SNAPSHOT_HISTORY_CHECK, name="ck_knowledge_presence_snapshot_history"),
     )
 
     set_id: Mapped[uuid.UUID] = mapped_column(
@@ -199,3 +242,14 @@ class KnowledgePresenceSnapshot(Base):
     cut_photo_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("cut_photo.id", ondelete="RESTRICT"), nullable=True
     )
+    #: The store's format; a snapshot of format 2 names the sha256 of its photo companion's
+    #: manifest and of the any-row record its side tables were read from.
+    format: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))
+    companion_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    gaf_presence_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: The go.obo of its paired GO release (``obo_sha256`` is the truth view's file, go-basic
+    #: where the folder holds one), and its ordinals in the ontology history store (the GO
+    #: axis) and the protein facts store (the UniProt axis) its set names.
+    go_obo_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    go_ordinal: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    uniprot_ordinal: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

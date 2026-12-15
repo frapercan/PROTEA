@@ -756,6 +756,10 @@ snapshot's companion; a store of format 1 stays readable, and the side reader
    :members:
    :show-inheritance:
 
+.. automodule:: protea.core.knowledge_presence.history_links
+   :members:
+   :show-inheritance:
+
 .. automodule:: protea.core.knowledge_presence.build
    :members:
    :show-inheritance:
@@ -825,9 +829,21 @@ ones, and then puts the store in the artifact store and writes one
 intermediate snapshots included, with no annotation row and no ontology loaded for them. Its
 readers resolve a store's row to its folder and open it verified: a ``file://`` store where it
 is, a store on a remote artifact store from a local copy fetched once per manifest
-(``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``), verified before it lands and on every open.
+(``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``), verified before it lands and on every open. A
+store of format 2 whose list named the ontology history and protein facts stores records
+each snapshot's ordinals in both and its GO release's go.obo sha256 (ADR-D75); the loader
+declares it only after both stores, names them on its row, and checks every ordinal against
+their records again.
 
 .. automodule:: protea.core.operations.load_knowledge_presence
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations._knowledge_presence_history
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations._knowledge_presence_photos
    :members:
    :show-inheritance:
 
@@ -1073,6 +1089,43 @@ store reproduces every pass's counts per family (invariant 43) and is read at a 
    :show-inheritance:
 
 .. automodule:: protea.core.protein_facts.build
+   :members:
+   :show-inheritance:
+
+The stores as declared sets
+---------------------------
+
+The ontology history, protein facts and observation stores are declared on the platform as
+sets (ADR-D75), one row per store, as the presence store is (ADR-D74), and none is loaded
+row by row. Their loaders share one flow (``_declared_store``): the folder must be the
+manifest its payload names with every file hashing as recorded, of the kind, a format this
+revision reads and complete; its mark at or before the platform's and its mark's photo
+loaded; its builder files exactly the running revision's closure of the kind's builder,
+both ways (invariant 28), and each kind's own checks must hold. ``load_ontology_history``
+refuses a declared table the store copied that is not the running revision's file, a
+release that pairs a snapshot after the mark, and a mark whose loaded ontology is another
+GO release; ``load_protein_facts`` refuses another build id, snapshots out of order or after
+the mark, a UniProt release at or after the ceiling, and photos that are not the loaded
+ones; ``load_observation_store`` refuses a store whose presence and ontology history stores
+are not declared, and every store until a revision holds the observation model's builder.
+Each then delivers the files the artifact store lacks after a disk check that keeps the
+declared floor free (decision B8 (b)) and writes its row. A reader opens a declared store
+from its folder, or from a verified local copy of a store held on MinIO, and checks it
+against its row and the running code again.
+
+.. automodule:: protea.core.operations._declared_store
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.load_ontology_history
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.load_protein_facts
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.load_observation_store
    :members:
    :show-inheritance:
 

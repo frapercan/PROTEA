@@ -336,21 +336,30 @@ SNAPSHOT_SCHEMA: Final[pa.Schema] = pa.schema(
 
 
 #: ``snapshots.parquet`` of a store of format 2: the companion's manifest and the any-row
-#: record each snapshot was read from.
+#: record each snapshot was read from and, when the list names the two history stores
+#: (:mod:`.history_links`), the go.obo of its GO release and its ordinals in both stores
+#: (null otherwise).
 SNAPSHOT_SCHEMA_SIDES: Final[pa.Schema] = pa.schema(
     [
         *SNAPSHOT_SCHEMA,
         ("companion_sha256", pa.string()),
         ("gaf_presence_sha256", pa.string()),
+        ("go_obo_sha256", pa.string()),
+        ("go_ordinal", pa.uint8()),
+        ("uniprot_ordinal", pa.uint8()),
     ]
 )
 
 
 def snapshots_table(
-    snapshots: Sequence[Snapshot], companions: Sequence[tuple[str, str]] | None = None
+    snapshots: Sequence[Snapshot],
+    companions: Sequence[tuple[str, str]] | None = None,
+    links: Sequence[tuple[int, str, int]] | None = None,
 ) -> pa.Table:
     """``snapshots.parquet``: one row per snapshot, in ordinal order; with ``companions``
-    (the sha256 of each snapshot's companion manifest and any-row record), format 2's."""
+    (the sha256 of each snapshot's companion manifest and any-row record), format 2's, and
+    with ``links`` (each snapshot's GO ordinal, go.obo sha256 and UniProt ordinal in the two
+    history stores) its links to them."""
     rows = [
         {
             "ordinal": s.ordinal,
@@ -378,6 +387,13 @@ def snapshots_table(
     for row, (companion, presence) in zip(rows, companions, strict=True):
         row["companion_sha256"] = companion
         row["gaf_presence_sha256"] = presence
+    unlinked: list[tuple[int | None, str | None, int | None]] = [(None, None, None)] * len(rows)
+    for row, (go_ordinal, go_obo_sha256, uniprot_ordinal) in zip(
+        rows, links if links is not None else unlinked, strict=True
+    ):
+        row.update(
+            go_ordinal=go_ordinal, go_obo_sha256=go_obo_sha256, uniprot_ordinal=uniprot_ordinal
+        )
     return pa.Table.from_pylist(rows, schema=SNAPSHOT_SCHEMA_SIDES)
 
 

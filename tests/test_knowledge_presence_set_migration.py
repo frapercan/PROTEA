@@ -20,13 +20,22 @@ from tests.helpers.short_name_widening import load_revision
 
 MIGRATION = load_revision("9c3ef359ca60")
 TABLES = ("knowledge_presence_set", "knowledge_presence_snapshot")
+#: What the next migration (fc9dbf3c9b3c, ADR-D75) adds to the two tables: this one is
+#: held to the models less those.
+LATER = load_revision("fc9dbf3c9b3c")
+ADDED_CHECKS = {
+    "ck_knowledge_presence_set_history",
+    "ck_knowledge_presence_snapshot_sides",
+    "ck_knowledge_presence_snapshot_history",
+}
+ADDED_COLUMNS = {*LATER.SET_COLUMNS, *LATER.SNAPSHOT_COLUMNS}
 
 
 def _model_checks(table: str) -> dict[str, str]:
     return {
         str(c.name): str(c.sqltext)
         for c in Base.metadata.tables[table].constraints
-        if isinstance(c, CheckConstraint)
+        if isinstance(c, CheckConstraint) and c.name not in ADDED_CHECKS
     }
 
 
@@ -61,7 +70,9 @@ def test_the_upgrade_creates_the_two_tables_and_writes_no_row() -> None:
     created = re.findall(r"CREATE TABLE (\w+)", sql)
     assert created == list(TABLES)
     for table in TABLES:
-        columns = [c.name for c in Base.metadata.tables[table].columns]
+        columns = [
+            c.name for c in Base.metadata.tables[table].columns if c.name not in ADDED_COLUMNS
+        ]
         statement = sql[sql.index(f"CREATE TABLE {table}") :].split(";")[0]
         assert re.findall(r"^\s+(\w+) ", statement, re.M)[: len(columns)] == columns
     assert not re.search(r"\b(UPDATE\s+\w+\s+SET|INSERT\s+INTO|DELETE\s+FROM|SELECT)\b", sql)
