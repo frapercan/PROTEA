@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 from protea.core._end_ontology import EndOntology
 from protea.core.ontology_history.read import Store
 from protea.core.ontology_history.truth import view_sha256
+from protea.core.row_alignment import lookup_by
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,11 @@ class LoadedSnapshot:
 def store_files(store: Store) -> list[dict[str, Any]]:
     """Every file whose view the store's truth checks record, go-basic before go.obo."""
     releases = pq.read_table(store.folder / "ontology_releases.parquet").to_pylist()
-    checks = {
-        row["ordinal"]: row
-        for row in pq.read_table(store.folder / "truth_view_checks.parquet").to_pylist()
-    }
+    checks = lookup_by(
+        pq.read_table(store.folder / "truth_view_checks.parquet").to_pylist(),
+        lambda row: row["ordinal"],
+        context="truth_view_checks.parquet",
+    )
     found = []
     for release in releases:
         check = checks[release["ordinal"]]
