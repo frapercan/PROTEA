@@ -27,10 +27,12 @@ from typing import Any, Final
 #: The entry point whose import closure is the builder, and the job that runs it.
 BUILDER_ENTRY_POINT: Final[str] = "protea.core.knowledge_presence.build"
 BUILDER_JOB: Final[str] = "deploy/cluster/knowledge_presence.sh"
-#: The manifest's file name and the store's format.
+#: The manifest's file name and the store's format: 1 the keys alone, 2 the keys and their
+#: side tables (ontology and annotation history, section 4.4). The key is the same in both.
 MANIFEST: Final[str] = "manifest.json"
 FORMAT: Final[int] = 1
-#: The content files of a store, each recorded with its sha256.
+FORMATS: Final[tuple[int, ...]] = (1, 2)
+#: The content files of a store of format 1, each recorded with its sha256.
 CONTENT_FILES: Final[tuple[str, ...]] = (
     "keys.parquet",
     "members.parquet",
@@ -38,10 +40,41 @@ CONTENT_FILES: Final[tuple[str, ...]] = (
     "support.parquet",
     "reference_fanout.parquet",
 )
+#: The files a store of format 2 adds (:mod:`.side_tables`): keyed by the annotation key,
+#: by accession, by the object of a row of another database, by the applied mapping, and
+#: the census per snapshot.
+SIDE_FILES: Final[tuple[str, ...]] = (
+    "relations.parquet",
+    "relation_defaults.parquet",
+    "with_from.parquet",
+    "references.parquet",
+    "interacting_taxa.parquet",
+    "extensions.parquet",
+    "extension_sets.parquet",
+    "isoforms.parquet",
+    "entries.parquet",
+    "gaf_presence.parquet",
+    "other_objects.parquet",
+    "applied_mappings.parquet",
+    "applied_mapping_counts.parquet",
+    "census.parquet",
+)
+#: The content files of each format.
+FORMAT_FILES: Final[dict[int, tuple[str, ...]]] = {
+    1: CONTENT_FILES,
+    2: (*CONTENT_FILES, *SIDE_FILES),
+}
 
 
 class StoreUnverified(ValueError):
     """A store folder whose manifest or files are not what it records."""
+
+
+def content_files_of(form: Any) -> tuple[str, ...]:
+    """The content files of a store of format ``form``; any other format is refused."""
+    if isinstance(form, bool) or form not in FORMAT_FILES:
+        raise StoreUnverified(f"the store is of format {form!r}; this revision reads {FORMATS}")
+    return FORMAT_FILES[form]
 
 
 def file_sha256(path: Path) -> str:
@@ -143,13 +176,14 @@ def content_sha256s(folder: Path, content_files: tuple[str, ...] = CONTENT_FILES
 def verify_folder(
     folder: Path,
     expected_sha256: str | None = None,
-    content_files: tuple[str, ...] = CONTENT_FILES,
+    content_files: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """The manifest of a store folder, refused unless the folder is what it says it is.
 
     The manifest must hash to the folder's name (and to ``expected_sha256`` when given),
     and every content file must hash as the manifest records. ``content_files`` are this
-    store's unless another store of the same layout names its own.
+    store's, those of the format its manifest records, unless another store of the same
+    layout names its own.
     """
     path = folder / MANIFEST
     if not path.is_file():
@@ -160,6 +194,8 @@ def verify_folder(
     if expected_sha256 is not None and digest != expected_sha256:
         raise StoreUnverified(f"{folder} is store {digest}, not {expected_sha256}")
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if content_files is None:
+        content_files = content_files_of(manifest.get("format"))
     recorded = manifest.get("files", {})
     if sorted(recorded) != sorted(content_files):
         raise StoreUnverified(
@@ -176,12 +212,16 @@ __all__ = [
     "BUILDER_JOB",
     "CONTENT_FILES",
     "FORMAT",
+    "FORMATS",
+    "FORMAT_FILES",
     "MANIFEST",
+    "SIDE_FILES",
     "StoreUnverified",
     "build_id",
     "builder_files",
     "builder_files_disagreements",
     "canonical_json",
+    "content_files_of",
     "content_sha256s",
     "file_sha256",
     "verify_folder",

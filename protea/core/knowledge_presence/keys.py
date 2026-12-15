@@ -17,10 +17,16 @@ A key is six fields of a GOA row as the photo of a snapshot holds it:
     The kind of an ``IEA`` row's reference (:data:`ELECTRONIC_KINDS`), read through the
     channel table's declared references; ``none`` for every other code.
 
-Everything else a row carries stays in the photo: the reference of a row that is not
-``IEA``, with/from, the relation qualifier, the annotation date and GAF columns 16-17.
-:data:`ROW_COLUMNS` is the list of photo columns the store reads, and the annotation
-date is not among them (invariant 3: dates enter nothing).
+The key is the same in both store formats (decision B7 (c) of the ontology and annotation
+history). Everything else a row carries is not in the key. A store of format 1 leaves it in
+the photo; a store of format 2 keeps it in side tables keyed by the key (section 4.2,
+:mod:`.side_values` and :mod:`.side_tables`): the relation (GAF column 4 without ``NOT``,
+its class and the written relation), the with/from of every row (electronic rows included,
+decision B8), the reference of every row that is not ``IEA``, the interacting taxon, and,
+from the photo's companion, GAF columns 16 and 17 (annotation extensions and isoforms),
+which the companion keeps since the photo does not. :data:`ROW_COLUMNS` is the list of
+photo columns the store reads, and the annotation date is not among them (invariant 3:
+dates enter nothing; invariant 42 for the companion's files).
 
 The evidence group of a key (the photo's channel) is never stored in the key: it depends
 on whether the entry is reviewed at the snapshot, which can change. :func:`evidence_group`
@@ -232,11 +238,13 @@ def own_taxa(taxon: pa.Array) -> pa.Array:
     return pc.cast(pc.struct_field(found, "taxon"), pa.int32())
 
 
-def key_table(batch: pa.RecordBatch | pa.Table, canonical: Mapping[str, str]) -> pa.Table:
-    """The key of every row of a batch of ``rows.parquet``, with what the counts need beside it.
+def key_columns(
+    batch: pa.RecordBatch | pa.Table, canonical: Mapping[str, str]
+) -> dict[str, pa.Array]:
+    """The six key fields of every row of a batch holding the photo's row columns.
 
-    Columns: the six of :data:`KEY_COLUMNS`, then ``channel`` (an index into the photo's
-    channel order), ``reference`` (as written) and ``taxon`` (the row's own taxon).
+    Reads ``accession``, ``go_id``, ``qualifier``, ``code``, ``reference``, ``with_from`` and
+    ``assigned_by``: a photo row or a companion's row identity is keyed alike.
     """
 
     def column(name: str) -> pa.Array:
@@ -244,21 +252,33 @@ def key_table(batch: pa.RecordBatch | pa.Table, canonical: Mapping[str, str]) ->
 
     code = pc.index_in(column("code"), value_set=pa.array(CODES))
     _refuse_nulls(code, column("code"), "evidence code")
-    channel = pc.index_in(column("channel"), value_set=pa.array(CHANNELS))
-    _refuse_nulls(channel, column("channel"), "channel")
+    return {
+        "accession": pc.cast(column("accession"), pa.string()),
+        "go_id": _go_numbers(column("go_id")),
+        "code": pc.cast(code, pa.uint8()),
+        "negated": pc.fill_null(pc.match_substring_regex(column("qualifier"), _NOT), False),
+        "assigner": canonical_assigners(column("assigned_by"), canonical),
+        "electronic_kind": electronic_kinds(
+            column("code"), column("reference"), column("with_from")
+        ),
+    }
+
+
+def key_table(batch: pa.RecordBatch | pa.Table, canonical: Mapping[str, str]) -> pa.Table:
+    """The key of every row of a batch of ``rows.parquet``, with what the counts need beside it.
+
+    Columns: the six of :data:`KEY_COLUMNS`, then ``channel`` (an index into the photo's
+    channel order), ``reference`` (as written) and ``taxon`` (the row's own taxon).
+    """
+    channels = as_array(batch.column("channel"))
+    channel = pc.index_in(channels, value_set=pa.array(CHANNELS))
+    _refuse_nulls(channel, channels, "channel")
     return pa.table(
         {
-            "accession": pc.cast(column("accession"), pa.string()),
-            "go_id": _go_numbers(column("go_id")),
-            "code": pc.cast(code, pa.uint8()),
-            "negated": pc.fill_null(pc.match_substring_regex(column("qualifier"), _NOT), False),
-            "assigner": canonical_assigners(column("assigned_by"), canonical),
-            "electronic_kind": electronic_kinds(
-                column("code"), column("reference"), column("with_from")
-            ),
+            **key_columns(batch, canonical),
             "channel": pc.cast(channel, pa.uint8()),
-            "reference": pc.fill_null(column("reference"), ""),
-            "taxon": own_taxa(column("taxon")),
+            "reference": pc.fill_null(as_array(batch.column("reference")), ""),
+            "taxon": own_taxa(as_array(batch.column("taxon"))),
         }
     )
 
@@ -276,6 +296,7 @@ __all__ = [
     "evidence_group",
     "go_id_text",
     "go_number",
+    "key_columns",
     "key_table",
     "kind_of_reference",
     "own_taxa",

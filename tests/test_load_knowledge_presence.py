@@ -17,6 +17,7 @@ loader and the ORM copy from the builder.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -87,7 +88,7 @@ def test_a_refused_store_is_not_loaded(built: tuple[Path, dict[str, Any]]) -> No
 
 def test_a_store_of_another_format_is_refused(built: tuple[Path, dict[str, Any]]) -> None:
     folder, _ = built
-    _refused(rewritten_store(folder, manifest=lambda m: m.update(format=2)), "of format 2")
+    _refused(rewritten_store(folder, manifest=lambda m: m.update(format=3)), "of format 3")
 
 
 def test_records_that_disagree_with_the_snapshots_are_refused(
@@ -417,6 +418,7 @@ def _remote_row(folder: Path, **changes: Any) -> SimpleNamespace:
         "store_uri": f"{BUCKET_URI}/knowledge-presence/194/{folder.name}",
         "mark_release": 194,
         "manifest_sha256": folder.name,
+        "manifest": json.loads((folder / "manifest.json").read_text(encoding="utf-8")),
     }
     return SimpleNamespace(**{**fields, **changes})
 
@@ -588,3 +590,27 @@ def test_the_cache_root_is_read_from_the_environment(
     assert load.store_cache_root() == load.DEPLOYED_ROOT / "data" / "knowledge_presence_cache"
     monkeypatch.setenv(load.STORE_CACHE_ENV, str(tmp_path / "presence"))
     assert load.store_cache_root() == tmp_path / "presence"
+
+
+def test_a_store_of_format_two_is_put_and_fetched_with_every_side_file(tmp_path: Path) -> None:
+    """A store of format 2 keeps the key of format 1 (decision B7 (c)); the loader puts and
+    fetches every file its format records, the side tables included (decision B8)."""
+    from dataclasses import replace
+
+    from protea.core.knowledge_presence.manifest import FORMAT_FILES
+    from tests.helpers.presence_companions import scenario_extras, with_companions
+    from tests.helpers.presence_photos import build_from, scenario_specs, write_snapshot_list
+    from tests.helpers.presence_stores import ROLES
+
+    specs = [replace(spec, role=ROLES[spec.release]) for spec in scenario_specs()]
+    listed = with_companions(write_snapshot_list(tmp_path, 194, specs), specs, scenario_extras())
+    folder, _ = build_from(tmp_path, listed, out=tmp_path / "stores-7", job_id="7")
+    verified = verify_store(folder, folder.name, ROOT)
+    assert verified.manifest["format"] == 2
+    assert verified.key_rule == load.KEY_RULE_OF_FORMAT[1]
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    fetched = load.store_folder(_remote_row(folder), remote, tmp_path / "cache")
+    names = sorted([*FORMAT_FILES[2], "manifest.json"])
+    assert sorted(path.name for path in fetched.iterdir()) == names
+    for name in names:
+        assert (fetched / name).read_bytes() == (folder / name).read_bytes()

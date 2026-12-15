@@ -7,6 +7,13 @@
 # removed at the end) and reduced one partition at a time, so the job holds one partition,
 # never the whole store. The store goes to OUT/<mark>/<manifest sha256>/.
 #
+# A list that asks for format 2 ("format": 2, "presence_list": lattice or series, and per
+# snapshot "companion": the folder of its photo companion) adds the side tables: every
+# companion is verified against its photo and GAF before the build reads a row, and its
+# files are read beside the photo's. Memory still holds one partition at a time (the side
+# values travel in the same accession partitions; other objects and applied mappings in 64
+# hash partitions); spill disk grows by the with/from and the companions' rows.
+#
 # VIEW_MARKS (none, or marks like 160,177,194) builds, after a complete store, the store of
 # each mark from the same list under OUT/instance-views/<job>/ and compares the store's view
 # at that mark with it (invariant 7); the comparison is written beside the store as
