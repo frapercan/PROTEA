@@ -1498,6 +1498,22 @@
    }
   },
   {
+   "concepts": [],
+   "defined_in": "protea.core.operations.load_knowledge_presence",
+   "kind": "operation",
+   "name": "load_knowledge_presence",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
    "concepts": [
     "lexicon_bank"
    ],
@@ -2482,6 +2498,18 @@
    "defined_in": "protea.infrastructure.orm.models.job.JobEvent",
    "kind": "table",
    "name": "job_event"
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSet",
+   "kind": "table",
+   "name": "knowledge_presence_set"
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSnapshot",
+   "kind": "table",
+   "name": "knowledge_presence_snapshot"
   },
   {
    "concepts": [

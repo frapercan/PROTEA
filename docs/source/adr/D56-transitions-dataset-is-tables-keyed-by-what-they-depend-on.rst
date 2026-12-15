@@ -1,11 +1,15 @@
 ADR-D56: The transitions dataset is tables keyed by what they depend on
 =======================================================================
 
-:Status: Deferred (2026-11-30). It was Proposed. The single world model it
-         served is parked (the author, 2026-11-28), with three of its ten
-         tables never written; the world-model family of the
-         experimentation route is planned to read a training set built at
-         each opening cut.
+:Status: Deferred (2026-12-15) until the cleanup (decision 6 of the
+         knowledge-state data model, the author, 2026-12-14). Deferred since
+         2026-11-30, when it was Proposed: the single world model it served
+         is parked (the author, 2026-11-28), with three of its ten tables
+         never written; the world-model family of the experimentation route
+         is planned to read a training set built at each opening cut.
+:Superseded-by: ADR-D74, for the world model's tables: the knowledge presence
+                store is a declared set, one row per store and one per
+                snapshot. Its principles stand, adopted by ADR-D74.
 :Date: 2026-11-07
 :Author: Francisco Miguel Pérez Canales
 :Phase: single world model of a protein's knowledge (D29)

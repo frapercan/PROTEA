@@ -77,6 +77,7 @@ EXPECTED: dict[str, str] = {
     "segment_families": "the families of one cut's lexicon segments, linked by MMseqs2",
     "embedding_space_statistics": "label-free statistics of one configuration's space at a cut",
     "evaluation_operating_point": "one result read at the per-cell thresholds one weights declares",
+    "knowledge_presence_set": "every annotation key's presence at every snapshot up to a mark",
 }
 
 #: Tables whose name ends in ``_set`` but which are membership or join rows,

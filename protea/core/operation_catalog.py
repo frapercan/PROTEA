@@ -150,6 +150,7 @@ from protea.core.operations.load_homology_table import LoadHomologyTableOperatio
 from protea.core.operations.load_interpro_go_mapping import (
     LoadInterProGoMappingOperation,
 )
+from protea.core.operations.load_knowledge_presence import LoadKnowledgePresenceOperation
 from protea.core.operations.load_lexicon_bank import LoadLexiconBankOperation
 from protea.core.operations.load_ontology_aliases import (
     LoadOntologyAliasesOperation,
@@ -464,6 +465,8 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (DeclareExamPopulationOperation, replace(_WORLD_MODEL_JOB, implements=("residue_vocabulary",))),
     # The GO term codes per cut (ADR-D69, decision 3), built on the cluster and registered.
     (LoadTermCodesOperation, replace(_WORLD_MODEL_JOB, implements=("term_codes",))),
+    # The knowledge presence store (ADR-D74); its concept waits in AWAITING_A_CONCEPT.
+    (LoadKnowledgePresenceOperation, _WORLD_MODEL_JOB),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.

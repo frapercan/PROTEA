@@ -20,6 +20,10 @@ from .annotation.homology_table import HomologyTable  # noqa: F401
 from .annotation.information_accretion_set import InformationAccretionSet  # noqa: F401
 from .annotation.interpro_annotation import InterProAnnotation  # noqa: F401
 from .annotation.interpro_go_mapping import InterProGoMapping  # noqa: F401
+from .annotation.knowledge_presence import (  # noqa: F401
+    KnowledgePresenceSet,
+    KnowledgePresenceSnapshot,
+)
 from .annotation.ontology_snapshot import OntologySnapshot  # noqa: F401
 from .annotation.protein_go_annotation import ProteinGOAnnotation  # noqa: F401
 from .annotation.reference_reproduction import ReferenceReproduction  # noqa: F401

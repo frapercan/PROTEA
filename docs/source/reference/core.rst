@@ -780,6 +780,19 @@ and labels each gain's origin.
    :members:
    :show-inheritance:
 
+A store is declared on the platform as a set (ADR-D74): ``load_knowledge_presence`` verifies
+a store folder against the manifest sha256 its payload names, refuses a store whose builder
+files differ from the running revision's (invariant 28), whose records disagree with its
+``snapshots.parquet``, whose snapshots pass a mark, or whose photos are not the loaded
+ones, and then puts the store in the artifact store and writes one
+``knowledge_presence_set`` row and one ``knowledge_presence_snapshot`` row per snapshot,
+intermediate snapshots included, with no annotation row and no ontology loaded for them. Its
+readers resolve a store's row to its folder and open it verified.
+
+.. automodule:: protea.core.operations.load_knowledge_presence
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 

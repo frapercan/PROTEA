@@ -177,6 +177,7 @@ from protea.core.operations.load_homology_table import LoadHomologyTablePayload
 from protea.core.operations.load_interpro_go_mapping import (
     LoadInterProGoMappingPayload,
 )
+from protea.core.operations.load_knowledge_presence import LoadKnowledgePresencePayload
 from protea.core.operations.load_lexicon_bank import LoadLexiconBankPayload
 from protea.core.operations.load_ontology_aliases import (
     LoadOntologyAliasesPayload,
@@ -1009,6 +1010,13 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         "load_term_codes",
         LoadTermCodesPayload,
         {"term_codes_dir": "/srv/term-codes", "manifest_sha256": "a" * 63},
+        ("manifest_sha256",),
+    ),
+    # A knowledge presence store is named by its manifest's sha256, the folder's name.
+    (
+        "load_knowledge_presence",
+        LoadKnowledgePresencePayload,
+        {"store_dir": "/srv/knowledge-presence/211/x", "manifest_sha256": "g" * 64},
         ("manifest_sha256",),
     ),
     # The annotation world model's weights are named by their record's lowercase sha256,
