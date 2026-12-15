@@ -4,7 +4,9 @@ The shared flow (``protea.core.operations._declared_store``) and each kind's che
 database: a real ontology history store and a real protein facts store, as their builders
 write them, verify at this revision; a store built by other code (invariant 28), a declared
 table that is not this revision's, a refused store, a mark after the platform's, another
-build id and snapshots out of order are refused. An observation store is refused while this
+build id, snapshots out of order, a GO or UniProt release that pairs no snapshot, a GO
+release after the one that pairs the mark, a UniProt release published after its snapshot's
+GOA date and one at the ceiling are refused. An observation store is refused while this
 revision holds no observation builder, and accepted by a revision that holds it. A delivery
 that would cross the disk floor is refused before any file is put (decision B8 (b)).
 """
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from protea.core.knowledge_presence.manifest import builder_files, file_sha256, write_manifest
+from protea.core.marks import UNIPROT_CEILING
 from protea.core.ontology_history import manifest as ontology_layout
 from protea.core.operations import _declared_store as declared
 from protea.core.operations import _knowledge_presence_local_copy as local_copy
@@ -32,6 +36,7 @@ from protea.core.operations.load_ontology_history import (
     refuse_other_declared_tables,
 )
 from protea.core.operations.load_protein_facts import PROTEIN_FACTS
+from protea.core.protein_facts.files import RELEASES
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 from tests.helpers import ontology_history as history_scenario
 from tests.helpers import protein_facts_photos as facts_scenario
@@ -97,6 +102,17 @@ def test_a_declared_table_that_is_not_this_revisions_is_refused(tmp_path: Path) 
         refuse_other_declared_tables(manifest, deployed)
 
 
+def _unpaired_trailing_release(manifest: dict[str, Any]) -> None:
+    releases = manifest["releases"]
+    releases.append({"ordinal": len(releases), "folder": "2030-01-01", "snapshots": []})
+
+
+def _trailing_release_after_the_marks(manifest: dict[str, Any]) -> None:
+    releases = manifest["releases"]
+    earlier = releases[0]["snapshots"][0]
+    releases.append({"ordinal": len(releases), "folder": "2030-01-01", "snapshots": [earlier]})
+
+
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
@@ -106,6 +122,8 @@ def test_a_declared_table_that_is_not_this_revisions_is_refused(tmp_path: Path) 
         (lambda m: m.update(store="protein-facts"), "this loader reads ontology history"),
         (lambda m: m["releases"][-1].update(snapshots=[155]), "none may be after the mark"),
         (lambda m: m["releases"].reverse(), "ordinals 0, 1"),
+        (_unpaired_trailing_release, "pair no snapshot"),
+        (_trailing_release_after_the_marks, "no GO release may come after"),
     ],
 )
 def test_an_ontology_history_store_is_refused_before_anything_is_written(
@@ -124,12 +142,39 @@ def _out_of_order(rows: list[dict[str, Any]]) -> None:
     rows[1]["release"], rows[2]["release"] = rows[2]["release"], rows[1]["release"]
 
 
+def _unpaired_trailing_uniprot_release(rows: list[dict[str, Any]]) -> None:
+    rows.append({**rows[-1], "ordinal": len(rows), "release": "2030_01"})
+
+
+def _published_after_its_snapshot(rows: list[dict[str, Any]]) -> None:
+    rows[0]["published"] = date(2030, 1, 1)
+
+
+def _first_release_at_the_ceiling(rows: list[dict[str, Any]]) -> None:
+    rows[0]["release"] = UNIPROT_CEILING
+
+
+def _its_snapshots_at_the_ceiling(rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        if row["uniprot_ordinal"] == 0:
+            row["uniprot_release"] = UNIPROT_CEILING
+
+
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
         ({"manifest": lambda m: m.update(build_id="0" * 64)}, "build id"),
         ({"snapshots": _lattice_mark}, "last snapshot is 183 of kind 'lattice'"),
         ({"snapshots": _out_of_order}, "does not come after"),
+        ({"tables": {RELEASES: _unpaired_trailing_uniprot_release}}, "pair no snapshot"),
+        ({"tables": {RELEASES: _published_after_its_snapshot}}, "after its GOA date"),
+        (
+            {
+                "tables": {RELEASES: _first_release_at_the_ceiling},
+                "snapshots": _its_snapshots_at_the_ceiling,
+            },
+            f"is at or after {UNIPROT_CEILING}",
+        ),
     ],
 )
 def test_a_protein_facts_store_is_refused_before_anything_is_written(

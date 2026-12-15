@@ -3,7 +3,8 @@
 Before a store of format 2 is declared, each snapshot row names its companion and its gaf
 presence record by sha256, and holds its links to the history stores whole: every row and
 link field when the manifest names both stores, none when it names neither. A store of
-format 1 names no history store, and a linked row names its GO release's go.obo by sha256.
+format 1 names no history store, the manifest names the two stores by their keys and no
+other, and a linked row names its GO release's go.obo by sha256.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ def test_a_linked_and_an_unlinked_store_of_format_two_are_accepted() -> None:
     [
         ([_row()], {"format": 1, "history_stores": NAMED}, "only a store of format 2"),
         ([_row()], {"format": 2, "history_stores": {**NAMED, "protein_facts": "x"}}, "by its"),
+        ([_row()], {"format": 2, "history_stores": {**NAMED, "other": "f" * 64}}, "each of"),
+        ([_row()], {"format": 2, "history_stores": {"ontology_history": "a" * 64}}, "each of"),
         ([_row(companion_sha256=None)], {"format": 2, "history_stores": NAMED}, "no companion"),
         ([_row(uniprot_ordinal=None)], {"format": 2, "history_stores": NAMED}, "links every"),
         ([_row(), _unlinked()], {"format": 2, "history_stores": NAMED}, "links every"),

@@ -11,7 +11,10 @@ it read, each by its manifest sha256 (``knowledge_presence`` and ``ontology_hist
 This operation runs the shared flow of :mod:`protea.core.operations._declared_store` (the
 folder, its kind, format and status, the mark, the builder against the running revision's,
 invariant 28) and, before anything is written, also refuses a store whose presence store
-or ontology history store is not declared, or whose mark is not its presence store's.
+or ontology history store is not declared, whose mark is not theirs, or whose ontology
+history store is not the one its presence store's snapshots are linked to (the addendum's
+section 6.5 reads attribution against the instance's own GO axis, so an unlinked presence
+store is refused too).
 Until a revision holds the observation model's builder
 (:data:`OBSERVATION.entry_point`), every store is refused by invariant 28: a store built by
 other code is rebuilt at the deploy revision, never loaded.
@@ -111,10 +114,18 @@ def read_stores(
         raise DeclaredStoreRefused(
             f"the observation store read {missing} stores that are not declared: load them first"
         )
-    if presence.mark_release != verified.mark:
+    if (presence.mark_release, ontology.mark_release) != (verified.mark, verified.mark):
         raise DeclaredStoreRefused(
             f"the observation store's mark is {verified.mark}; its presence store's is "
-            f"{presence.mark_release}"
+            f"{presence.mark_release} and its ontology history store's {ontology.mark_release}"
+        )
+    if presence.ontology_history_set_id != ontology.id:
+        linked = presence.ontology_history_set_id
+        raise DeclaredStoreRefused(
+            f"the observation store read the ontology history store {ontology.short_name}; its "
+            "presence store's snapshots are "
+            + (f"linked to the ontology history set {linked}" if linked else "linked to none")
+            + ": attribution reads the GO axis the presence store is linked to"
         )
     return presence, ontology
 

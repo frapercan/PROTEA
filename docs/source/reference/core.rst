@@ -1103,11 +1103,14 @@ revision reads and complete; its mark at or before the platform's and its mark's
 loaded; its builder files exactly the running revision's closure of the kind's builder,
 both ways (invariant 28), and each kind's own checks must hold. ``load_ontology_history``
 refuses a declared table the store copied that is not the running revision's file, a
-release that pairs a snapshot after the mark, and a mark whose loaded ontology is another
-GO release; ``load_protein_facts`` refuses another build id, snapshots out of order or after
-the mark, a UniProt release at or after the ceiling, and photos that are not the loaded
-ones; ``load_observation_store`` refuses a store whose presence and ontology history stores
-are not declared, and every store until a revision holds the observation model's builder.
+release that pairs a snapshot after the mark or none, a release after the one that pairs
+the mark, and a loaded photo whose ontology is another GO release than the one the store
+pairs with it; ``load_protein_facts`` refuses another build id, snapshots out of order or
+after the mark, a UniProt release at or after the ceiling or that no snapshot pairs, and
+photos that are not the loaded ones; ``load_observation_store`` refuses a store whose
+presence and ontology history stores are not declared, are of another mark, or are not
+linked to each other, and every store until a revision holds the observation model's
+builder.
 Each then delivers the files the artifact store lacks after a disk check that keeps the
 declared floor free (decision B8 (b)) and writes its row. A reader opens a declared store
 from its folder, or from a verified local copy of a store held on MinIO, and checks it

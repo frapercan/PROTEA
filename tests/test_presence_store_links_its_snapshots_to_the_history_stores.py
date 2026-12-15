@@ -4,10 +4,11 @@ The addendum's section 4.4 (landing L5, ADR-D75): a format-2 list that names the
 stores has ``snapshots.parquet`` record each snapshot's ordinal on the GO axis with its GO
 release's go.obo sha256 and its ordinal on the UniProt axis, and the manifest and the build id
 name both stores. Every link is verified: a snapshot the ontology history store pairs with
-another obo file, or does not pair, a snapshot the protein facts store places on another
-archive or photo, a history store whose files do not hash as recorded, and a list that names
-one store, or names them in format 1, refuse the build. A view at an earlier mark that names
-the same stores records the same links (invariant 7).
+another obo file than its truth view (go-basic where the release holds one, else go.obo,
+as for the paired releases before go-basic) or does not pair, a snapshot the protein facts
+store places on another archive or photo, a history store whose files do not hash as
+recorded, and a list that names one store, or names them in format 1, refuse the build. A
+view at an earlier mark that names the same stores records the same links (invariant 7).
 """
 
 from __future__ import annotations
@@ -136,8 +137,27 @@ def test_a_view_at_an_earlier_mark_records_the_same_links(tmp_path: Path) -> Non
     assert at_183 == [{f: row[f] for f in fields} for row in _rows(folder)][: len(at_183)]
 
 
+def _without_go_basic(rows: list[dict[str, Any]]) -> None:
+    """The release of snapshot 172 holds no go-basic: its truth view is its go.obo."""
+    rows[1]["go_obo_sha256"], rows[1]["go_basic_sha256"] = rows[1]["go_basic_sha256"], ""
+
+
+def test_a_release_without_go_basic_is_read_through_its_go_obo(tmp_path: Path) -> None:
+    """The 27 paired releases before go-basic (snapshots 89 to 117) link through go.obo."""
+    snapshot_list, snapshots, _, _ = _linked(tmp_path, ontology=_without_go_basic)
+    folder, manifest = _build(tmp_path, snapshot_list)
+    assert manifest["status"] == "complete"
+    row = _rows(folder)[1]
+    assert row["release"] == snapshots[1].release
+    assert row["go_obo_sha256"] == row["obo_sha256"] == snapshots[1].obo_sha256
+
+
 def _break_obo(rows: list[dict[str, Any]]) -> None:
     rows[1]["go_basic_sha256"] = "f" * 64
+
+
+def _break_go_obo_without_go_basic(rows: list[dict[str, Any]]) -> None:
+    rows[1]["go_obo_sha256"], rows[1]["go_basic_sha256"] = "f" * 64, ""
 
 
 def _unpair(rows: list[dict[str, Any]]) -> None:
@@ -156,6 +176,7 @@ def _other_photo(_: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None:
     ("changes", "reason"),
     [
         ({"ontology": _break_obo}, "truth view"),
+        ({"ontology": _break_go_obo_without_go_basic}, "truth view"),
         ({"ontology": _unpair}, "not paired in the ontology history store"),
         ({"facts": _other_archive}, "another archive"),
         ({"facts": _other_photo}, "not the protein facts store's snapshot"),

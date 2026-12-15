@@ -18,6 +18,11 @@ UniProt axis by the protein facts store's row of the same snapshot, which must n
 same photo, and whose release must be the snapshot's UniProt release with the same archive.
 A snapshot either store does not hold, or holds otherwise, refuses the build.
 
+A list of format 2 that names neither store builds an unlinked store: no snapshot carries
+an ordinal or a go.obo sha256, and the loader declares it as unlinked (``linked`` false in
+its result, and said in its row's description). The addendum's section 4.4 asks every store
+of version 2 to be linked, so a job that builds one checks both keys before it is submitted.
+
 A link reads no fact of either store: only its release records. An ordinal names a
 position on an axis, in the order of the releases' dates, so a view at an earlier mark
 that names the same stores records the same ordinals (invariant 7).

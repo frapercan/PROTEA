@@ -115,6 +115,16 @@ def ontology_history_double(
         "builder_files": ontology_layout.builder_files(ROOT) if builder else {},
         "declared_tables": {name: file_sha256(staging / name) for name in TABLES},
         "files": {name: file_sha256(staging / name) for name in ontology_layout.STORE_FILES},
+        "sources": [
+            {
+                "folder": row["folder"].isoformat(),
+                "kind": "go_obo",
+                "name": "go.obo",
+                "bytes": row["go_obo_bytes"],
+                "sha256": row["go_obo_sha256"],
+            }
+            for row in rows
+        ],
         "releases": [
             {
                 "ordinal": row["ordinal"],

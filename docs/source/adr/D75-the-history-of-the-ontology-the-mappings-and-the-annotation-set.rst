@@ -72,11 +72,14 @@ Decision
 
 3. **Nothing after the mark.** A store's mark is at or before the platform's and is the
    loaded photo the row names. The ontology history loader refuses a release that pairs a
-   snapshot after the mark and a mark whose loaded ontology is another GO release (by its
-   date, and by its obo bytes where the loaded ontology records them). The protein facts
+   snapshot after the mark, a release that pairs no snapshot, a release after the one that
+   pairs the mark, and a loaded photo the store pairs with another GO release than its
+   ontology's (by its date and, where the loaded ontology records its obo sha256, by the
+   release's truth-view file: go-basic where the folder holds one, else go.obo). The protein facts
    loader refuses snapshots out of order or after the mark, a release paired after its
-   snapshot, a UniProt release at or after the ceiling, another build id, and photos that
-   are not the loaded ones.
+   snapshot, a UniProt release at or after the ceiling, a UniProt release no snapshot pairs
+   (so every release it holds is checked), another build id, and photos that are not the
+   loaded ones.
 
 4. **A presence snapshot names what it was read from.** ``knowledge_presence_snapshot``
    gains the store's format; a snapshot of format 2 names its photo companion's manifest
@@ -88,9 +91,14 @@ Decision
    manifest and its build id name both stores. The builder verifies each link (the release
    that pairs the snapshot holds the very obo file it was built with, and the UniProt
    release and archive are the snapshot's), the loader declares the store only after both
-   history stores, names them on its row by foreign key, and checks every ordinal against
-   their records again. A store that names neither carries no ordinal, and a view at an
-   earlier mark that names the same stores records the same ordinals (invariant 7).
+   history stores, names them on its row by foreign key, and checks every ordinal and
+   go.obo sha256 against their records again. A store that names neither carries no
+   ordinal; the addendum's section 4.4 asks every version-2 store to be linked, so the
+   loader declares an unlinked one as such (in its result and its row's description) and
+   the job that builds a store that must be linked checks the list's two keys first. A view
+   at an earlier mark that names the same stores records the same ordinals (invariant 7).
+   An observation store is declared only with the ontology history store its presence
+   store is linked to, at the same mark: attribution reads the instance's own GO axis.
 
 5. **Every file goes to the development platform, with a disk check before each delivery**
    (decision B8 (b)). A loader puts the files the artifact store does not hold with the same

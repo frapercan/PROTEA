@@ -3,13 +3,15 @@
 ``load_ontology_history`` and ``load_protein_facts`` declare a real store of each kind with one
 row that names the loaded photo of its mark, deliver its files to the artifact store and
 open it again from its row; the same manifest again is a no-op. A store whose mark's photo
-is not loaded, whose mark is paired with another GO release than the loaded ontology's, or
-whose photo is not the loaded one is refused before anything is written.
+is not loaded, that pairs a loaded photo's cut with another GO release than the loaded
+ontology's, or whose photo is not the loaded one is refused before anything is written.
 
 A presence store of format 2 linked to the two history stores is declared only after both:
 its row names them, and each snapshot row records its format, its companion and its
-ordinals; a snapshot the declared stores place otherwise is refused. An observation store
-is declared after the presence and ontology history stores it read, and names both.
+ordinals; a snapshot the declared stores place otherwise, or with another go.obo, is
+refused. An observation store is declared after the presence and ontology history stores
+it read, and names both; one that read another ontology history store than the one its
+presence store is linked to, or a presence store linked to none, is refused.
 """
 
 from __future__ import annotations
@@ -163,6 +165,19 @@ def test_an_ontology_history_store_is_refused_before_anything_is_written(
     assert _count(pg, OntologyHistorySet) == 0 and not any(artifacts.root.rglob("*.*"))
 
 
+def test_every_loaded_photo_the_store_pairs_has_the_ontology_it_pairs(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    """Snapshot 152 is paired with GO 2016-03-01: its loaded photo may not hold another."""
+    folder = _history_store(tmp_path)
+    _ontology(pg, make_photo(pg, [], cut=154)).obo_version = "releases/2016-04-01"
+    _ontology(pg, make_photo(pg, [], cut=152)).obo_version = "releases/2016-02-01"
+    pg.flush()
+    with pytest.raises(Refused, match="the store pairs cut 152 with GO 2016-03-01"):
+        LoadOntologyHistoryOperation().execute(pg, _payload(folder), emit=_quiet)
+    assert _count(pg, OntologyHistorySet) == 0
+
+
 def _facts_store(tmp_path: Path) -> tuple[Path, list[dict[str, Any]]]:
     specs = facts_scenario.scenario()
     specs[-1] = replace(specs[-1], role="photo")
@@ -242,7 +257,8 @@ def test_a_linked_presence_store_is_declared_after_both_history_stores(
     _declare_history(pg, ontology, facts)
     result = load.LoadKnowledgePresenceOperation().execute(pg, _payload(folder), emit=_quiet)
     row = pg.get(KnowledgePresenceSet, uuid.UUID(result.result["set_id"]))
-    assert row is not None
+    assert row is not None and result.result["linked"] is True
+    assert f"linked to the ontology history store {ontology.name[:12]}" in row.description
     history = pg.execute(select(OntologyHistorySet)).scalar_one()
     protein = pg.execute(select(ProteinFactsSet)).scalar_one()
     assert (row.ontology_history_set_id, row.protein_facts_set_id) == (history.id, protein.id)
@@ -262,18 +278,26 @@ def test_a_linked_presence_store_is_declared_after_both_history_stores(
         assert snapshot.go_ordinal == snapshot.ordinal and snapshot.uniprot_ordinal == 0
 
 
+def _moved(rows: list[dict[str, Any]]) -> None:
+    rows[1]["go_ordinal"] = 3
+
+
+def _another_go_obo(rows: list[dict[str, Any]]) -> None:
+    rows[1]["go_obo_sha256"] = "f" * 64
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [(_moved, "the declared stores place it at"), (_another_go_obo, "names the go.obo")],
+)
 def test_a_snapshot_the_declared_stores_place_otherwise_is_refused(
-    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path, change: Any, reason: str
 ) -> None:
     folder, manifest, ontology, facts = _linked_store(tmp_path)
     _photos(pg, manifest)
     _declare_history(pg, ontology, facts)
-
-    def _moved(rows: list[dict[str, Any]]) -> None:
-        rows[1]["go_ordinal"] = 3
-
-    moved = rewritten_store(folder, snapshots=_moved)
-    with pytest.raises(KnowledgePresenceRefused, match="the declared stores place it at"):
+    moved = rewritten_store(folder, snapshots=change)
+    with pytest.raises(KnowledgePresenceRefused, match=reason):
         load.LoadKnowledgePresenceOperation().execute(pg, _payload(moved), emit=_quiet)
     assert _count(pg, KnowledgePresenceSet) == 0
 
@@ -317,12 +341,26 @@ def test_an_observation_store_is_declared_after_the_stores_it_read(
         LoadObservationStoreOperation().execute(pg, _payload(observed), emit=_quiet)
     monkeypatch.setattr(declared, "DEPLOYED_ROOT", ROOT)
     _declare_history(pg, ontology, facts)
+    other = rewritten_store(ontology, manifest=lambda m: m.update(job_id="14"))
+    LoadOntologyHistoryOperation().execute(pg, _payload(other), emit=_quiet)
     load.LoadKnowledgePresenceOperation().execute(pg, _payload(folder), emit=_quiet)
     monkeypatch.setattr(declared, "DEPLOYED_ROOT", deployed)
+    elsewhere = _observation(tmp_path / "elsewhere", deployed, folder.name, other.name)
+    with pytest.raises(Refused, match="linked to the ontology history set"):
+        LoadObservationStoreOperation().execute(pg, _payload(elsewhere), emit=_quiet)
+    presence = pg.execute(select(KnowledgePresenceSet)).scalar_one()
+    linked = (presence.ontology_history_set_id, presence.protein_facts_set_id)
+    presence.ontology_history_set_id = presence.protein_facts_set_id = None
+    pg.flush()
+    with pytest.raises(Refused, match="linked to none"):
+        LoadObservationStoreOperation().execute(pg, _payload(observed), emit=_quiet)
+    presence.ontology_history_set_id, presence.protein_facts_set_id = linked
+    pg.flush()
+    assert _count(pg, ObservationSet) == 0
     result = LoadObservationStoreOperation().execute(pg, _payload(observed), emit=_quiet).result
     row = pg.get(ObservationSet, uuid.UUID(result["set_id"]))
-    presence = pg.execute(select(KnowledgePresenceSet)).scalar_one()
-    history = pg.execute(select(OntologyHistorySet)).scalar_one()
+    history = pg.get(OntologyHistorySet, presence.ontology_history_set_id)
+    assert history is not None and history.manifest_sha256 == ontology.name
     assert row is not None and row.mark_release == 194
     assert (row.knowledge_presence_set_id, row.ontology_history_set_id) == (presence.id, history.id)
     assert row.short_name == f"observation-194-{observed.name[:12]}"

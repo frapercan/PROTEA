@@ -12,11 +12,14 @@ written, also refuses:
   ``deploy/cluster/declared_tables/ontology_history/`` is a file of the folder, its sha256
   in the manifest's ``declared_tables``, and must be byte for byte the deployed file (the
   tables are builder files, so a store read under other tables is rebuilt, never loaded);
-- a release record that pairs a snapshot after the mark, a mark no release pairs, more GO
-  releases than two presence words hold, or releases out of folder order;
-- a loaded photo of the mark whose ontology is another GO release than the one the store
-  pairs with the mark (by its data-version date, and by its obo bytes when the loaded
-  ontology records their sha256).
+- a release record that pairs a snapshot after the mark, a release that pairs no snapshot,
+  a mark no release pairs or that the last release does not pair (no GO release comes after
+  the mark's), more GO releases than two presence words hold, or releases out of folder
+  order;
+- a loaded photo of a snapshot the store pairs (the mark's always) whose ontology is another
+  GO release than the one the store pairs with it (by its data-version date, and by its obo
+  bytes when the loaded ontology records their sha256: the release's truth-view file,
+  go-basic where the folder holds one, else go.obo).
 
 Then it delivers every file the artifact store lacks under
 ``ontology-history/<mark>/<manifest sha256>/`` after a disk check (decision B8 (b)) and
@@ -56,6 +59,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult
@@ -118,11 +122,21 @@ def refuse_a_later_release(manifest: dict[str, Any]) -> None:
                 f"GO release {after['folder']} (ordinal {after['ordinal']}) does not come after "
                 f"{before['folder']}"
             )
+    unpaired = [str(r["folder"]) for r in releases if not r["snapshots"]]
+    if unpaired:
+        raise DeclaredStoreRefused(
+            f"the GO releases {unpaired} pair no snapshot: a store holds paired releases only"
+        )
     paired = [int(s) for r in releases for s in r["snapshots"]]
     if any(s > mark for s in paired) or mark not in paired:
         raise DeclaredStoreRefused(
             f"the store's mark is {mark}; it pairs the snapshots {sorted(paired)}: none may be "
             "after the mark, and the mark is one of them"
+        )
+    if mark not in [int(s) for s in releases[-1]["snapshots"]]:
+        raise DeclaredStoreRefused(
+            f"the store's last GO release {releases[-1]['folder']} does not pair its mark "
+            f"{mark}: no GO release may come after the one that pairs the mark"
         )
 
 
@@ -131,39 +145,64 @@ def _check(verified: VerifiedStore, deployed_root: Path) -> None:
     refuse_other_declared_tables(verified.manifest, deployed_root)
 
 
+def _release_rows(verified: VerifiedStore) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = pq.read_table(verified.folder / RELEASES_FILE).to_pylist()
+    return rows
+
+
 def release_of_the_mark(verified: VerifiedStore) -> dict[str, Any]:
     """The row of ``ontology_releases.parquet`` that pairs the mark."""
-    rows = pq.read_table(verified.folder / RELEASES_FILE).to_pylist()
-    for row in rows:
+    for row in _release_rows(verified):
         if verified.mark in [int(s) for s in row["snapshots"]]:
-            found: dict[str, Any] = row
-            return found
+            return row
     raise DeclaredStoreRefused(f"no release of the store pairs its mark {verified.mark}")
 
 
-def refuse_another_ontology(ontology: OntologySnapshot, release: dict[str, Any]) -> None:
-    """The mark's loaded ontology is the GO release the store pairs with the mark."""
+def truth_view_sha256(release: dict[str, Any]) -> str:
+    """The sha256 of a release's truth-view file: go-basic where the folder holds one."""
+    return str(release["go_basic_sha256"] or release["go_obo_sha256"])
+
+
+def refuse_another_ontology(
+    ontology: OntologySnapshot, release: dict[str, Any], cut: int | None = None
+) -> None:
+    """A loaded photo's ontology is the GO release the store pairs with its cut."""
     folder = release["folder"]
     folder_text = folder.isoformat() if isinstance(folder, date) else str(folder)
+    which = "the mark" if cut is None else f"cut {cut}"
     named = OBO_VERSION_DATE.search(ontology.obo_version or "")
     if named is None or named.group(1) != folder_text:
         raise DeclaredStoreRefused(
-            f"the store pairs its mark with GO {folder_text}; the loaded photo of the mark has "
-            f"the ontology {ontology.obo_version!r}"
+            f"the store pairs {'its mark' if cut is None else which} with GO {folder_text}; "
+            f"the loaded photo of {which} has the ontology {ontology.obo_version!r}"
         )
-    files = {release["go_obo_sha256"], release["go_basic_sha256"]} - {"", None}
-    if ontology.obo_sha256 and ontology.obo_sha256 not in files:
+    truth = truth_view_sha256(release)
+    if ontology.obo_sha256 and ontology.obo_sha256 != truth:
         raise DeclaredStoreRefused(
-            f"the loaded ontology {ontology.obo_version} hashes to {ontology.obo_sha256}, "
-            f"which is neither obo file of GO {folder_text} in the store"
+            f"the loaded ontology {ontology.obo_version} of {which} hashes to "
+            f"{ontology.obo_sha256}; the truth view of GO {folder_text} in the store (go-basic "
+            f"where the folder holds one, else go.obo) hashes to {truth}"
         )
 
 
-def _check_database(session: Session, verified: VerifiedStore, photo: CutPhoto) -> None:
-    ontology = session.get(OntologySnapshot, photo.ontology_snapshot_id)
-    if ontology is None:
-        raise DeclaredStoreRefused(f"the loaded photo of cut {verified.mark} has no ontology")
-    refuse_another_ontology(ontology, release_of_the_mark(verified))
+def refuse_other_photos(session: Session, verified: VerifiedStore, photo: CutPhoto) -> None:
+    """Every loaded photo the store pairs, the mark's first, has the ontology it pairs."""
+    release_of_the_mark(verified)
+    for row in _release_rows(verified):
+        for cut in sorted(int(s) for s in row["snapshots"]):
+            loaded = (
+                photo
+                if cut == verified.mark
+                else session.execute(
+                    select(CutPhoto).where(CutPhoto.cut_release == cut)
+                ).scalar_one_or_none()
+            )
+            if loaded is None:
+                continue
+            ontology = session.get(OntologySnapshot, loaded.ontology_snapshot_id)
+            if ontology is None:
+                raise DeclaredStoreRefused(f"the loaded photo of cut {cut} has no ontology")
+            refuse_another_ontology(ontology, row, None if cut == verified.mark else cut)
 
 
 #: The ontology history store, as the shared flow reads it.
@@ -175,7 +214,7 @@ ONTOLOGY_HISTORY = StoreKind(
     entry_point=layout.BUILDER_ENTRY_POINT,
     job=layout.BUILDER_JOB,
     check=_check,
-    check_database=_check_database,
+    check_database=refuse_other_photos,
 )
 
 
@@ -195,8 +234,9 @@ def descriptors(verified: VerifiedStore) -> tuple[str, str]:
         f"mappings at {n} paired GO releases, {releases[0]['folder']} to "
         f"{releases[-1]['folder']}, with {_rows(verified, 'ontology_facts.parquet'):,} facts "
         f"and {_rows(verified, 'ontology_events.parquet'):,} events, built on the cluster by "
-        f"{job} at revision {str(verified.manifest['revision'])[:12]}. Read on the cluster; "
-        "no ontology is loaded for a release that is not a loaded photo's."
+        f"{job} at revision {str(verified.manifest['revision'])[:12]}. Delivered to the "
+        "platform's artifact store and read from its files there and on the cluster; only "
+        "the loaded photos' ontologies are loaded row by row."
     )
 
 
@@ -227,9 +267,8 @@ class LoadOntologyHistoryOperation:
     name = "load_ontology_history"
     description = (
         "Verify an ontology history store built on the cluster (its manifest and files, its "
-        "declared tables and its builder against this revision's, its pairing of the mark "
-        "against the loaded photo) and declare it as a set, one row per store; it reads no "
-        "label."
+        "declared tables and its builder against this revision's, its pairings against the "
+        "loaded photos) and declare it as a set, one row per store; it reads no label."
     )
 
     def summarize_payload(self, payload: dict[str, Any]) -> str:
@@ -266,5 +305,7 @@ __all__ = [
     "refuse_a_later_release",
     "refuse_another_ontology",
     "refuse_other_declared_tables",
+    "refuse_other_photos",
     "release_of_the_mark",
+    "truth_view_sha256",
 ]

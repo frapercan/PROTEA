@@ -58,7 +58,9 @@ verifying its manifest, its files, its snapshots and its builder; label-free. A 
 .. rubric:: Result fields
 
 ``set_id``, ``short_name``, ``mark_release``, ``snapshots``, ``presence_keys``,
-``member_runs``, ``store_uri``, ``manifest_uri``, ``replaced`` (the artifact-store keys an
+``member_runs``, ``store_uri``, ``manifest_uri``, ``linked`` (whether the snapshots are
+linked to the ontology history and protein facts stores, ADR-D75; a store of format 2 that
+is not is also said so in its row's description), ``replaced`` (the artifact-store keys an
 unfinished earlier put had left with other bytes, put again) and ``same_content_as`` (the
 short names of the sets loaded before whose content files are byte-identical to this
 store's); or, for a
@@ -106,6 +108,7 @@ from protea.core.operations._knowledge_presence_history import (
     history_stores,
     linked_sets,
     refuse_unlinked_rows,
+    set_ids,
 )
 from protea.core.operations._knowledge_presence_local_copy import (
     STALE_FETCH_SECONDS,
@@ -480,7 +483,20 @@ def descriptors(verified: VerifiedStore) -> tuple[str, str]:
         f"{releases[-1]}) and {verified.member_runs:,} member runs, built on the cluster by "
         f"{job} at revision {str(verified.manifest['revision'])[:12]}. History and "
         "transitions read the truth-only member rule; the intermediate snapshots are rows "
-        "only, with no annotation row and no ontology loaded."
+        f"only, with no annotation row and no ontology loaded.{_links(verified.manifest)}"
+    )
+
+
+def _links(manifest: Mapping[str, Any]) -> str:
+    """What a store of format 2 says of its links to the history stores (ADR-D75)."""
+    named = history_stores(manifest)
+    if int(manifest["format"]) != 2:
+        return ""
+    if named is None:
+        return " Format 2, unlinked: no snapshot names an ontology history or protein facts store."
+    return (
+        f" Format 2, linked to the ontology history store {named['ontology_history'][:12]} "
+        f"and the protein facts store {named['protein_facts'][:12]}."
     )
 
 
@@ -598,8 +614,7 @@ class LoadKnowledgePresenceOperation:
         manifest_uri = str(store.url(store_keys(verified.mark, p.manifest_sha256)[MANIFEST]))
         row = new_set(verified, photos[verified.mark], (store_uri, manifest_uri))
         row.job_id = job_id_from_payload(payload)
-        row.ontology_history_set_id = ontology.id if ontology is not None else None
-        row.protein_facts_set_id = facts.id if facts is not None else None
+        row.ontology_history_set_id, row.protein_facts_set_id = set_ids(ontology, facts)
         same_content = list(
             session.execute(
                 select(KnowledgePresenceSet.short_name)
@@ -620,6 +635,7 @@ class LoadKnowledgePresenceOperation:
             "member_runs": row.member_runs,
             "store_uri": store_uri,
             "manifest_uri": manifest_uri,
+            "linked": ontology is not None,
             "replaced": list(planned.replaced),
             "same_content_as": same_content,
         }

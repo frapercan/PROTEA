@@ -11,7 +11,9 @@ revision's, invariant 28) and, before anything is written, also refuses:
   (invariant 4);
 - snapshots out of order, a snapshot after the mark, a mark that is not the last snapshot
   or not one of kind ``photo``, a UniProt release at or after the ceiling, a release
-  paired after its snapshot;
+  paired after its snapshot, a row of ``uniprot_releases.parquet`` no snapshot pairs (so
+  every release the store holds is checked against its snapshot's GOA date and the
+  ceiling);
 - a snapshot of kind ``photo`` that is not the loaded photo of its release (the same photo
   manifest sha256, ADR-D59), and a snapshot of another kind whose release is a loaded
   photo's cut.
@@ -103,7 +105,7 @@ def _releases(verified: VerifiedStore) -> dict[int, dict[str, Any]]:
 
 
 def refuse_a_later_snapshot(verified: VerifiedStore) -> None:
-    """Snapshots in order up to the mark, the mark a photo, each pairing at or before it."""
+    """Snapshots in order up to the mark, the mark a photo, every release paired before it."""
     rows, releases, mark = _snapshots(verified), _releases(verified), verified.mark
     if not rows or [int(r["ordinal"]) for r in rows] != list(range(len(rows))):
         raise DeclaredStoreRefused("snapshots.parquet does not hold ordinals 0, 1, ... in order")
@@ -120,6 +122,12 @@ def refuse_a_later_snapshot(verified: VerifiedStore) -> None:
         raise DeclaredStoreRefused(
             f"the last snapshot is {last['release']} of kind {last['kind']!r}; a store's mark "
             f"{mark} is its last snapshot, one of the loaded photos"
+        )
+    unpaired = sorted(set(releases) - {int(row["uniprot_ordinal"]) for row in rows})
+    if unpaired:
+        raise DeclaredStoreRefused(
+            f"the UniProt releases at ordinals {unpaired} pair no snapshot: a store holds "
+            "paired releases only, each checked against its snapshot's GOA date"
         )
     for row in rows:
         release = releases.get(int(row["uniprot_ordinal"]))
