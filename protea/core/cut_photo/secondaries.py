@@ -63,8 +63,9 @@ def iter_flat_file_accessions(lines: Iterable[bytes]) -> Iterator[tuple[list[str
     ``lines`` are the lines of a decompressed UniProt flat file. The level is the number
     before the colon of the entry's ``PE`` line, or ``""`` when the entry has none.
 
-    :raises ValueError: on an entry with no ``AC`` line, an accession or a level that does
-        not read as one, or a file that ends inside an entry.
+    :raises ValueError: on an entry with no ``AC`` line, an ``ID`` line inside an entry not
+        yet ended by ``//`` (which would give the next entry's accessions to this one), an
+        accession or a level that does not read as one, or a file that ends inside an entry.
     """
     accessions: list[str] = []
     level = ""
@@ -72,6 +73,8 @@ def iter_flat_file_accessions(lines: Iterable[bytes]) -> Iterator[tuple[list[str
     for line in lines:
         tag = line[:2]
         if tag == b"ID":
+            if started:
+                raise ValueError(f"an ID line inside an entry with no '//': {line.strip()[:60]!r}")
             started = True
         elif tag == b"AC":
             for token in line[5:].decode("ascii").split(";"):

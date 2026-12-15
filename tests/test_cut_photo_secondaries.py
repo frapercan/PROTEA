@@ -112,6 +112,8 @@ class TestTheFlatFile:
             (b"ID   X\nAC   P1;\nPE   9: Odd;\n//\n", "a PE line reads"),
             (b"ID   X\nAC   P-1;\n//\n", "is not an accession"),
             (b"ID   X\nAC   P1;\n", "ends inside an entry"),
+            # The next entry's accessions would become this one's secondaries.
+            (b"ID   X\nAC   P1;\nID   Y\nAC   P2;\n//\n", "an ID line inside an entry"),
         ],
     )
     def test_an_entry_that_does_not_read_is_refused(self, text: bytes, said: str) -> None:

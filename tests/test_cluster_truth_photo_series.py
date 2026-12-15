@@ -13,13 +13,17 @@ and the summary are the real ones; ``mmlsquota``, ``pigz``, ``sstat`` and, for t
   the quota share, is refused before any pass or any fetch;
 - a release is built once its verified download is present, and a loaded photo runs only
   the secondary-accession pass;
-- a refused photo, a refused fetch and a failing pass are isolated: the job goes on with the
-  rest, names each at the end and exits 3 or 1, and claims success only when all are
-  complete;
+- a refused photo, a refused fetch, a failed download and a failing pass are isolated: the
+  job goes on with the rest, names each at the end and exits 3 or 1, and claims success only
+  when all are complete;
+- a photo built earlier keeps its own revision, and the job's is the snapshot manifest's;
+- the runbook's recipes work: a complete photo moved aside is fetched and built again, and a
+  release refused at the fetch is fetched again once its folder and marker are moved away;
 - the fetcher never holds more raw GAFs than its window, deletes a GAF only once the
   release's snapshot manifest names its sha256 with a complete or refused photo, keeps a
-  failed photo's GAF, deletes an archive once no release left pairs with it, and stops when
-  nothing moves.
+  failed photo's GAF, deletes an archive once no release left pairs with it, records a
+  failed download as failed (not refused) and deletes what it left, refuses a release whose
+  GO folder has no go-basic.obo without fetching, and stops when nothing moves.
 """
 
 from __future__ import annotations
@@ -66,8 +70,10 @@ sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
 out.mkdir(parents=True, exist_ok=True)
 if name in ("members", "sequences"):
     (out / f"fake-{name}.json").write_text(json.dumps(opts))
-if name == "rows" and release in os.environ.get("FAKE_REFUSED", "").split():
-    (out / "unknown_evidence.tsv").write_text("code\treference\n")
+if name == "rows":
+    # As the real rows pass: the file always, with a row only when a key is unknown.
+    unknown = release in os.environ.get("FAKE_REFUSED", "").split()
+    (out / "unknown_evidence.tsv").write_text("code\treference\n" + ("IEA\tGO_REF:\n" * unknown))
 if name == "secondaries":
     record = {"merge_identity": "accession_chains_only", "outputs": {},
               "archive_sha256": sha(opts["--archive"])}
@@ -81,6 +87,7 @@ if name == "manifest" and code == 0:
     sequences = json.loads((out / "fake-sequences.json").read_text())
     refused = release in os.environ.get("FAKE_REFUSED", "").split()
     photo = {"kind": "truth_only", "status": "refused" if refused else "complete",
+             "revision": opts["--revision"],
              "refusals": {"unknown_evidence_rows": int(refused)},
              "sources": {"goa": {"url": members["--source-url"],
                                  "sha256": members["--source-sha256"]},
@@ -105,7 +112,8 @@ fscratch   USR       ${FAKE_USED:-189469512} 1000005632 1500004352          0   
 EOF
 """
 #: fetch_source.sh, stood in for: the file at FAKE_REMOTE/<url without its scheme> is the
-#: download; a GO release in FAKE_REFUSE_GO is refused as the real script refuses one.
+#: download; a GO release in FAKE_REFUSE_GO is refused as the real script refuses one, and a
+#: URL holding FAKE_FAIL_FETCH fails as a size mismatch does, leaving its file behind.
 FAKE_FETCH_SOURCE = r"""#!/bin/bash
 URL=$1; FILE=$2; NOT_AFTER=${7:-}
 echo "$URL" >> "$FAKE_FETCHES"
@@ -115,6 +123,9 @@ for refused in ${FAKE_REFUSE_GO:-}; do
 done
 mkdir -p "$(dirname "$FILE")"
 [ -s "$FILE" ] || cp "$FAKE_REMOTE/${URL#https://}" "$FILE"
+if [ -n "${FAKE_FAIL_FETCH:-}" ] && [[ "$URL" == *"$FAKE_FAIL_FETCH"* ]]; then
+  echo partial > "$FILE.part3"; log "SIZE MISMATCH $FILE"; exit 1
+fi
 case $URL in *.obo) log "data-version $(sed -n 's/^data-version: //p' "$FILE") $FILE" ;; esac
 log "sha256 $(sha256sum "$FILE" | cut -d' ' -f1) $FILE"
 log "SOURCE_FETCHED $FILE"
@@ -133,21 +144,31 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _rows(releases: tuple[int, ...] = RELEASES) -> list[list[str]]:
+def _rows(
+    releases: tuple[int, ...] = RELEASES, changes: dict[int, dict[str, str]] | None = None
+) -> list[list[str]]:
     lines = (LISTS / "lookback_lattice.tsv").read_text().splitlines()
     rows = [line.split("\t") for line in lines if not line.startswith("#")]
+    for row in rows[1:]:
+        for name, value in (changes or {}).get(int(row[0]), {}).items():
+            row[rows[0].index(name)] = value
     return [rows[0]] + [row for row in rows[1:] if int(row[0]) in releases]
 
 
 class Cluster:
     """A shipped CODE_DIR with a test list, the stand-ins, and the folders the scripts use."""
 
-    def __init__(self, tmp_path: Path, releases: tuple[int, ...] = RELEASES) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        releases: tuple[int, ...] = RELEASES,
+        changes: dict[int, dict[str, str]] | None = None,
+    ) -> None:
         self.tmp = tmp_path
         self.code, self.src, self.out = tmp_path / "code", tmp_path / "src", tmp_path / "photos"
         self.meas = tmp_path / "measured"
         self.calls, self.fetches = tmp_path / "calls", tmp_path / "fetches"
-        self.rows = _rows(releases)
+        self.rows = _rows(releases, changes)
         listed = self.code / "deploy" / "cluster" / "release_lists" / "test" / "list.tsv"
         listed.parent.mkdir(parents=True)
         listed.write_text("# a test list\n" + "\n".join("\t".join(r) for r in self.rows) + "\n")
@@ -185,29 +206,32 @@ class Cluster:
             base = self.tmp / "remote"
             gaf = base / row["gaf_url"].removeprefix("https://")
             gaf.parent.mkdir(parents=True, exist_ok=True)
-            gaf.write_bytes(f"gaf {release}\n".encode())
+            gaf.write_bytes(gzip.compress(f"gaf {release}\n".encode(), mtime=0))
             archive = base / row["uniprot_archive_url"].removeprefix("https://")
             archive.parent.mkdir(parents=True, exist_ok=True)
             archive.write_bytes(f"archive {row['uniprot_release']}\n".encode())
-            obo = base / "release.geneontology.org" / row["go_release"] / "ontology" / "go.obo"
+            obo = base / "release.geneontology.org" / row["go_release"] / "ontology"
+            obo /= "go-basic.obo"
             obo.parent.mkdir(parents=True, exist_ok=True)
-            obo.write_text(f"format-version: 1.2\ndata-version: releases/{row['go_release']}\n")
+            obo.write_text(
+                f"format-version: 1.2\ndata-version: releases/{row['go_data_version']}\n"
+            )
 
     def fetched(self, release: int, *, gaf_sha: str = "", go_version: str = "") -> None:
         """What the fetcher leaves for a release: its files and its verified marker."""
         row = self.row(release)
-        files = [("go_obo", self.src / "go" / row["go_release"] / "go.obo")]
+        files = [("go_basic_obo", self.src / "go" / row["go_release"] / "go-basic.obo")]
         files.append(("uniprot_archive", self.src / "uniprot" / f"{row['uniprot_release']}.tar"))
         if row["role"] != "loaded_photo":
             files.append(("gaf", self.src / "goa" / row["gaf_url"].rsplit("/", 1)[-1]))
-        version = go_version or row["go_release"]
+        version = go_version or row["go_data_version"]
         lines = []
         for kind, path in files:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if kind == "go_obo":
+            if kind == "go_basic_obo":
                 path.write_text(f"format-version: 1.2\ndata-version: releases/{version}\n")
             elif kind == "gaf":
-                path.write_bytes(gzip.compress(f"gaf {release}\n".encode()))
+                path.write_bytes(gzip.compress(f"gaf {release}\n".encode(), mtime=0))
             elif not path.exists():
                 path.write_bytes(f"archive {row['uniprot_release']}\n".encode())
             sha = gaf_sha if kind == "gaf" and gaf_sha else _sha(path)
@@ -356,7 +380,34 @@ class TestTheJob:
             cluster.fetched(release, go_version="2014-10-29" if release == 136 else "")
         run = cluster.job()
         assert run.code == 3, run
-        assert run.has("the GO file is the data-version 2014-10-29, after 2014-10-28")
+        assert run.has("REFUSED 136: the GO file is the data-version 2014-10-29, after 2014-10-28")
+        # Its rows pass wrote unknown_evidence.tsv with only its header: not named.
+        assert not run.has("unknown evidence"), run
+
+    def test_a_failed_download_fails_its_release_alone(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        for release in (136, 160):
+            cluster.fetched(release)
+        failed = "the GAF of 142 (exit 1): SIZE MISMATCH"
+        (cluster.src / "fetched" / "142.failed").write_text(failed + "\n")
+        run = cluster.job()
+        assert run.code == 1, run
+        assert run.has(f"FAILED 142: the fetch failed: {failed}")
+        assert "142" not in run.passes and _status(cluster, 136) == "complete"
+
+    def test_a_marker_whose_gaf_is_gone_waits_for_the_stream(self, tmp_path: Path) -> None:
+        """A photo moved aside to be rebuilt: its GAF went with the stream's deletion."""
+        cluster = Cluster(tmp_path)
+        for release in RELEASES:
+            cluster.fetched(release)
+        gaf = cluster.src / "goa" / cluster.row(136)["gaf_url"].rsplit("/", 1)[-1]
+        gaf.unlink()
+        (cluster.src / "fetched" / "stream.stopped").write_text("nothing moved\n")
+        run = cluster.job()
+        assert run.code == 4, run
+        assert run.has(f"release 136: its .verified marker names {gaf}, which is not on disk;")
+        assert not run.has("gaf-sha256") and "136" not in run.passes
+        assert run.has("NOT_PROCESSED 136 142 160")
 
     def test_a_stopped_stream_ends_the_job_with_4(self, tmp_path: Path) -> None:
         cluster = Cluster(tmp_path)
@@ -392,8 +443,28 @@ class TestTheJob:
         run = cluster.job()
         assert run.code == 0, run
         assert run.passes == {"136": ["secondaries", "manifest"]}
-        assert run.has("release 136 (lattice): a photo built earlier, status complete;")
+        assert run.has(
+            "release 136 (lattice): a photo built earlier, status complete, revision rev;"
+        )
         assert _status(cluster, 136) == "complete"
+
+    def test_a_photo_built_earlier_keeps_its_own_revision(self, tmp_path: Path) -> None:
+        """Its passes ran at the pilot's revision; the job's ran the secondary accessions."""
+        cluster = Cluster(tmp_path)
+        for release in RELEASES:
+            cluster.fetched(release)
+        assert cluster.job().code == 0
+        photo_path = cluster.out / "136" / "photo.json"
+        photo = json.loads(photo_path.read_text()) | {"revision": "pilot"}
+        photo_path.write_text(json.dumps(photo))
+        for name in ("snapshot.json", "secondaries.json"):
+            (cluster.out / "136" / name).unlink()
+        run = cluster.job()
+        assert run.code == 0, run
+        assert run.has("a photo built earlier, status complete, revision pilot;")
+        assert json.loads(photo_path.read_text())["revision"] == "pilot"
+        snapshot = json.loads((cluster.out / "136" / "snapshot.json").read_text())
+        assert (snapshot["revision"], snapshot["photo"]["revision"]) == ("rev", "pilot")
 
     def test_a_folder_without_a_photo_manifest_is_left_and_named(self, tmp_path: Path) -> None:
         cluster = Cluster(tmp_path)
@@ -449,8 +520,8 @@ class TestTheFetcher:
         assert "photo 142 is refused" in out
         # Every archive goes once no listed release needs it; the GO files stay.
         assert not list((cluster.src / "uniprot").iterdir())
-        assert len(list((cluster.src / "go").rglob("go.obo"))) == 3
-        assert "STREAM_DONE fetched 3, refused at the fetch 0, raw GAFs on disk 0" in out
+        assert len(list((cluster.src / "go").rglob("go-basic.obo"))) == 3
+        assert "STREAM_DONE fetched 3, refused at the fetch 0, failed at the fetch 0," in out
         # The loaded photo's GAF is never fetched: it was built earlier.
         assert not any("goa_uniprot_all.gaf.160" in u for u in cluster.fetches.read_text().split())
 
@@ -499,6 +570,86 @@ class TestTheFetcher:
         assert code == 2 and said in out, out
         assert not cluster.fetches.exists()
 
+    def test_a_failed_download_is_failed_not_refused_and_its_file_goes(
+        self, tmp_path: Path
+    ) -> None:
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        process = cluster.fetcher(window="3", FAKE_FAIL_FETCH="goa_uniprot.142.gz")
+        _wait_for(lambda: (cluster.src / "fetched" / "160.verified").exists(), process, "160")
+        process.kill()
+        out, _ = process.communicate(timeout=60)
+        failed = (cluster.src / "fetched" / "142.failed").read_text()
+        assert failed.startswith("the GAF of 142 (exit 1): ") and "SIZE MISMATCH" in failed
+        assert not (cluster.src / "fetched" / "142.refused").exists()
+        gaf = cluster.src / "goa" / "gene_association.goa_uniprot.142.gz"
+        assert f"DELETED {gaf}: left by a failed download of release 142" in out
+        assert f"DELETED {gaf}.part3: left by a failed download of release 142" in out
+        assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
+
+    def test_a_go_folder_without_go_basic_is_refused_without_a_fetch(self, tmp_path: Path) -> None:
+        """GO published no go-basic.obo before 2013-04-01; the list says so for such rows."""
+        cluster = Cluster(
+            tmp_path, changes={142: {"go_basic_obo_bytes": "0", "go_data_version": "none"}}
+        )
+        cluster.remote()
+        process = cluster.fetcher(window="3")
+        _wait_for(lambda: (cluster.src / "fetched" / "160.verified").exists(), process, "160")
+        process.kill()
+        process.communicate(timeout=60)
+        refused = (cluster.src / "fetched" / "142.refused").read_text()
+        assert refused.startswith(
+            f"the GO release {cluster.row(142)['go_release']} has no go-basic"
+        )
+        assert "goa_uniprot.142" not in cluster.fetches.read_text()
+
     def test_a_window_above_six_is_refused(self, tmp_path: Path) -> None:
         code, out = _finish(Cluster(tmp_path).fetcher(window="7"))
         assert code == 2 and "WINDOW_MAX is 1 to 6, not 7" in out
+
+
+class TestTheRecipes:
+    """The runbook's recipes, as an operator would run them, with both scripts."""
+
+    def _both(self, cluster: Cluster) -> tuple[Run, int, str]:
+        process = cluster.fetcher(window="3")
+        run = cluster.job()
+        code, out = _finish(process)
+        return run, code, out
+
+    def test_a_complete_photo_moved_aside_is_fetched_and_built_again(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        for release in RELEASES:
+            cluster.fetched(release)
+        assert cluster.job().code == 0
+        # The stream had deleted the GAF of the complete photo; the marker stays.
+        gaf = cluster.src / "goa" / cluster.row(136)["gaf_url"].rsplit("/", 1)[-1]
+        gaf.unlink()
+        cluster.calls.unlink()
+        # The recipe: move the folder aside, restart the stream, submit the job.
+        (cluster.out / "136").rename(tmp_path / "set-aside-136")
+        run, code, out = self._both(cluster)
+        assert run.code == 0 and code == 0, (run, out)
+        assert run.passes == {"136": PHOTO_PASSES}
+        assert f"STALE {cluster.src}/fetched/136.verified: it names {gaf}" in out
+        assert f"DELETED {cluster.src}/fetched/136.verified" in out
+        assert cluster.row(136)["gaf_url"] in cluster.fetches.read_text().split()
+        assert _status(cluster, 136) == "complete" and cluster.gafs() == []
+
+    def test_a_release_refused_at_the_fetch_is_fetched_again(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        for release in (136, 160):
+            cluster.fetched(release)
+        (cluster.src / "fetched" / "142.refused").write_text("the GO file of 2015-04-01: gone\n")
+        assert cluster.job().code == 3 and _status(cluster, 142) == "refused"
+        cluster.calls.unlink()
+        # The recipe: move the folder aside, delete the marker, restart the stream, submit.
+        (cluster.out / "142").rename(tmp_path / "set-aside-142")
+        (cluster.src / "fetched" / "142.refused").unlink()
+        run, code, out = self._both(cluster)
+        assert run.code == 0 and code == 0, (run, out)
+        assert run.passes == {"142": PHOTO_PASSES}
+        assert _status(cluster, 142) == "complete"
+        assert "STREAM_DONE fetched 1, refused at the fetch 0, failed at the fetch 0," in out

@@ -7,7 +7,10 @@
 # gained and whether it is still in Swiss-Prot.
 #
 # Reads the GOA file and the paired Swiss-Prot archive fetch_source.sh downloaded on the
-# login node (SRC_DIR). The GOA file must hash to GOA_SHA256 before a line of it is read.
+# login node (SRC_DIR). The GOA file is SRC_DIR/<the last part of GOA_URL>, under either name
+# GOA published a release with (gene_association.goa_uniprot.<CUT>.gz up to release 155,
+# goa_uniprot_all.gaf.<CUT>.gz after); a GOA_URL that names another release is refused. The
+# GOA file must hash to GOA_SHA256 before a line of it is read.
 # The superset table and its record go to MEASURED_DIR; the photo to OUT. The manifest
 # says complete or refused, and the log names which. The job logs CUT_PHOTO_BUILT only
 # when every pass exited 0 and the manifest reads complete; otherwise it exits with the
@@ -30,7 +33,10 @@ GOA_URL=${11:?goa url}; GOA_SHA=${12:?goa sha256}; UNIPROT_URL=${13:?uniprot url
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
 [[ "$CUT" =~ ^[0-9]+$ ]] && [ "$CUT" -le 227 ] || { log "REFUSED: cut $CUT is after the mark 227"; exit 2; }
-GOA=$SRC/goa_uniprot_all.gaf.$CUT.gz
+GOA_NAME=${GOA_URL##*/}
+[[ "$GOA_NAME" =~ ^(goa_uniprot_all\.gaf|gene_association\.goa_uniprot)\.$CUT\.gz$ ]] \
+  || { log "REFUSED: $GOA_URL is not GOA release $CUT"; exit 2; }
+GOA=$SRC/$GOA_NAME
 ARCHIVE=$SRC/uniprot_sprot-only$UREL.tar.gz
 for f in "$GOA" "$ARCHIVE"; do [ -s "$f" ] || { log "MISSING $f"; exit 1; }; done
 [ ! -e "$OUT/photo.json" ] || { log "REFUSED: $OUT already holds a photo"; exit 2; }

@@ -13,6 +13,9 @@
 # already holds a photo manifest and no snapshot manifest (a pilot built by
 # cut_photo_truth.sh into the same folders) is taken as built: the secondary-accession pass
 # runs on its archive, then the manifest pass again, so the photo manifest lists both tables.
+# That manifest pass keeps the revision the photo manifest already names (the revision that
+# ran the photo's passes); the snapshot manifest records it under photo.revision, and this
+# job's REVISION as its own revision, the secondary-accession pass's.
 #
 # The list is a declared file of the shipped code (deploy/cluster/release_lists/LIST). The
 # job refuses, before reading a byte, a mark after the universe's (227) and any listed
@@ -20,8 +23,10 @@
 # when the stream's projected peak passes the headroom (decision 24). A release is built
 # once its verified download is present: fetch_release_series.sh, on the login node, writes
 # SRC_DIR/fetched/<release>.verified (the GAF, the archive and the GO file with their
-# sha256) or <release>.refused, and deletes a raw GAF only once its snapshot manifest
-# verifies it. The GOA date is the GO file's NOT_AFTER at the fetch, and the snapshot pass
+# sha256), <release>.refused (a guard refused a source) or <release>.failed (a download
+# failed), and deletes a raw GAF only once its snapshot manifest verifies it. A .verified
+# marker that names a file no longer on disk (a photo moved aside to be rebuilt) is waited
+# on: the stream fetches that release again and writes a new marker. The GOA date is the GO file's NOT_AFTER at the fetch, and the snapshot pass
 # checks the GO file's header against it again.
 #
 # Refusals are isolated per photo (decision 7): a photo refused for an unlisted evidence
@@ -30,8 +35,10 @@
 # what was refused and why, and logs TRUTH_PHOTO_SERIES_BUILT only when every listed release
 # ended complete. Exits: 0 all complete, 3 some refused, 1 some failed (or left half
 # built), 4 stopped before every release was fetched (the fetch stream stopped, or the time
-# limit), 2 refused before anything ran. A release whose OUT_ROOT/<release> already holds a
-# snapshot manifest is not built again; move its folder aside to rebuild it.
+# limit struck while the job waited for a download), 2 refused before anything ran. A time
+# limit that strikes while photos are being built kills their builders: their folders are
+# left half built and the job exits 1. A release whose OUT_ROOT/<release> already holds a
+# snapshot manifest is not built again; the runbook gives the recipe to rebuild one.
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them this
 # way; the last one is small, as the cluster's sbatch wrapper copies it):
@@ -106,9 +113,17 @@ build_release() {  # the fields of a list row
   local declared=(--source-url "$archive_url" --source-sha256 "$archive_sha")
   local goa=(--release "$release" --published "$goa_date" "${at_cut[@]}" --source-url "$gaf_url"
     --source-sha256 "$gaf_sha")
+  local photo_rev=$REV
   if [ -n "${BUILT_EARLIER:-}" ]; then
+    photo_rev=$("$PY" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("revision") or "")' \
+      "$out/photo.json" 2>/dev/null)
     log "release $release ($role): a photo built earlier, status" \
-      "$(manifest_status 0 "$out/photo.json"); secondary accessions and manifest pass only"
+      "$(manifest_status 0 "$out/photo.json"), revision ${photo_rev:-none};" \
+      "secondary accessions at $REV and manifest pass only"
+    if [ -z "$photo_rev" ]; then
+      log "release $release: the photo built earlier names no revision"
+      FAILED_PASS=photo-revision; FAILED_EXIT=2
+    fi
   else
     log "release $release ($role): start"
   fi
@@ -133,7 +148,7 @@ build_release() {  # the fields of a list row
   [ -z "$FAILED_PASS" ] && run_pass "$release" secondaries "$PY" -m protea.core.cut_photo.build \
     secondaries "${uniprot[@]}" "${at_cut[@]}" "${declared[@]}"
   if [ "$role" != loaded_photo ] && [ -z "$FAILED_PASS" ]; then
-    "$PY" -m protea.core.cut_photo.build manifest --out "$out" --revision "$REV" \
+    "$PY" -m protea.core.cut_photo.build manifest --out "$out" --revision "$photo_rev" \
       >> "$meas/passes.log" 2>&1; rc=$?
     status=$(manifest_status "$rc" "$out/photo.json")
     log "release $release: manifest exit $rc ($status); sha256" \
@@ -143,6 +158,21 @@ build_release() {  # the fields of a list row
   logged "release $release: $(series snapshot --list "$LIST" --mark "$MARK" --release "$release" \
     --out "$out" --marker "$marker" --revision "$REV" --failed-pass "$FAILED_PASS" \
     --failed-exit "$FAILED_EXIT" 2>&1)"
+}
+
+# fetch_ended RELEASE NEEDS_GAF: the stream refused the release, its download failed, or its
+# .verified marker names files that are all on disk (the GAF only when NEEDS_GAF). A marker
+# naming a missing file sets MISSING to it: the stream fetches such a release again.
+fetch_ended() {
+  local marker=$SRC/fetched/$1.verified kind path
+  MISSING=
+  [ -e "$SRC/fetched/$1.refused" ] || [ -e "$SRC/fetched/$1.failed" ] && return 0
+  [ -e "$marker" ] || return 1
+  while IFS=$'\t' read -r kind path _; do
+    [ "$kind" = gaf ] && [ -z "$2" ] && continue
+    [ -n "$path" ] && [ ! -e "$path" ] && { MISSING=$path; return 1; }
+  done < "$marker"
+  return 0
 }
 
 summary() {  # EXIT when nothing else decides it
@@ -170,18 +200,26 @@ while IFS=$'\t' read -r -a row; do
     log "release $release: $out holds files but no photo manifest; move it aside to rebuild"
     continue
   fi
-  until [ -e "$SRC/fetched/$release.verified" ] || [ -e "$SRC/fetched/$release.refused" ]; do
+  needs_gaf=; [ "$role" != loaded_photo ] && [ -z "$built_earlier" ] && needs_gaf=1
+  said=
+  until fetch_ended "$release" "$needs_gaf"; do
+    if [ -n "$MISSING" ] && [ -z "$said" ]; then
+      log "release $release: its .verified marker names $MISSING, which is not on disk;" \
+        "waiting for the stream to fetch it again"
+      said=1
+    fi
     if [ -e "$SRC/fetched/stream.stopped" ]; then
       log "the fetch stream stopped before release $release: $(cat "$SRC/fetched/stream.stopped")"
       summary
     fi
     sleep "$POLL"
   done
-  if [ -e "$SRC/fetched/$release.refused" ]; then
+  for ended in refused failed; do
+    [ -e "$SRC/fetched/$release.$ended" ] || continue
     logged "release $release: $(series snapshot --list "$LIST" --mark "$MARK" --release "$release" \
-      --out "$out" --marker "$SRC/fetched/$release.refused" --revision "$REV" 2>&1 < /dev/null)"
-    continue
-  fi
+      --out "$out" --marker "$SRC/fetched/$release.$ended" --revision "$REV" 2>&1 < /dev/null)"
+    continue 2
+  done
   while [ "$(jobs -rp | wc -l)" -ge "$BUILDERS" ]; do wait -n || true; done
   mkdir -p "$MEAS_ROOT/$release"
   # The loop reads the rows on its stdin: a release's passes read nothing of it.

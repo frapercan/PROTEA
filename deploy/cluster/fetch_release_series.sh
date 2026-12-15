@@ -12,18 +12,28 @@
 #
 # Then, in the list's order, for each release not yet processed: it waits while the window
 # is full and while the next files would not fit under the quota share (a fresh mmlsquota
-# reading), then fetches through fetch_source.sh, from this same shipped code, the GO file
-# (with the release's GOA date as NOT_AFTER), the paired Swiss-Prot archive (checked
-# against its md5) and the GAF (a loaded photo, built earlier, needs no GAF). When all three
-# are fetched it writes SRC_DIR/fetched/<release>.verified (each file's kind, path, sha256,
-# bytes and, for the GO file, its data-version); when one is refused or fails, it writes
-# <release>.refused with the reason and goes on with the next release.
+# reading; the GAF counts twice, as its parts and the joined file exist side by side), then
+# fetches through fetch_source.sh, from this same shipped code, the GO file (go-basic.obo,
+# with the release's GOA date as NOT_AFTER), the paired Swiss-Prot archive (checked against
+# its md5) and the GAF (a loaded photo, built earlier, needs no GAF). When all three are
+# fetched it writes SRC_DIR/fetched/<release>.verified (each file's kind, path, sha256, bytes
+# and, for the GO file, its data-version). When a guard refuses a source (fetch_source.sh
+# exits 2, or the list says the release's GO folder has no go-basic.obo) it writes
+# <release>.refused with the reason: a data refusal, for the author (decision 7). When a
+# download fails (any other exit: a byte range that failed five times, a size or md5
+# mismatch) it deletes what that download left (the file and its parts, each path logged)
+# and writes <release>.failed. Either way it goes on with the next release.
+#
+# A release with no snapshot manifest whose .verified marker names a file no longer on disk
+# (its photo was moved aside to be rebuilt, and its GAF was deleted) is fetched again: the
+# marker is deleted, logged, and the release goes through the fetch as if new.
 #
 # A raw GAF is deleted only once the release's snapshot manifest (OUT_ROOT/<release>/
 # snapshot.json) says its photo is complete or refused and names the GAF's sha256 as the
 # one fetched; the deletion is announced, then logged with that sha256. A refused photo's
 # GAF is deleted too: its sha256 is in the snapshot manifest and EBI remains the source, so
-# its rebuild fetches the same file again. A failed photo's GAF is kept, and holds its place
+# its rebuild fetches the same file again (see the runbook's recipes). A failed photo's GAF
+# is kept, and holds its place
 # in the window. An archive is deleted once no release left in the list pairs with it. GO
 # files are kept: the store names each snapshot's terms with them.
 #
@@ -76,11 +86,14 @@ while IFS=$'\t' read -r -a f; do
 done <<< "$rows"
 gaf_path() { echo "$SRC/goa/${GAF_URL[$1]##*/}"; }
 archive_path() { echo "$SRC/uniprot/uniprot_sprot-only${UREL[$1]}.tar.gz"; }
-obo_path() { echo "$SRC/go/${GO_RELEASE[$1]}/go.obo"; }
+obo_path() { echo "$SRC/go/${GO_RELEASE[$1]}/go-basic.obo"; }
 outcome() { local s=$OUT_ROOT/${RELEASE[$1]}/snapshot.json; [ -s "$s" ] && series outcome --snapshot "$s"; }
 declare -A DONE=()
 done_ok() {  # I: the release's photo is complete or refused, as its snapshot manifest says
-  [ -n "${DONE[$1]:-}" ] && return 0
+  # A cached answer holds only while the manifest is there: a folder moved aside to be
+  # rebuilt makes its release pending again, and keeps its archive.
+  [ -n "${DONE[$1]:-}" ] && [ -e "$OUT_ROOT/${RELEASE[$1]}/snapshot.json" ] && return 0
+  unset "DONE[$1]"
   case $(outcome "$1" | cut -f1) in complete|refused) DONE[$1]=1; return 0 ;; esac
   return 1
 }
@@ -127,53 +140,88 @@ idle_check() {  # stop when nothing has moved for IDLE seconds
     exit 4
   fi
 }
-fetch() {  # URL FILE BYTES PARTS MD5 NOT_AFTER: logs fetch_source.sh; sets FETCHED_SHA, _VERSION
+fetch() {  # URL FILE BYTES PARTS MD5 NOT_AFTER: logs fetch_source.sh; sets FETCH_RC, FETCHED_*
   local text rc
   set +e
   text=$(bash "$FETCH" "$1" "$2" "$3" "$4" "$5" join "$6" 2>&1); rc=$?
   set -e
+  FETCH_RC=$rc
   while IFS= read -r line; do echo "  $line"; done <<< "$text"
   FETCH_LAST=$(printf '%s\n' "$text" | tail -n 1)
   FETCHED_SHA=$(printf '%s\n' "$text" | awk '$2 == "sha256" {print $3}' | tail -n 1)
   FETCHED_VERSION=$(printf '%s\n' "$text" | awk '$2 == "data-version" {print $3}' | tail -n 1)
-  [ "$rc" -eq 0 ] && [ -n "$FETCHED_SHA" ]
+  [ "$rc" -eq 0 ] && [ -n "$FETCHED_SHA" ] && return 0
+  [ "$rc" -ne 0 ] || FETCH_RC=1  # a fetch that printed no sha256 failed
+  return 1
 }
-refuse_release() {  # I REASON
+refuse_release() {  # I REASON: a guard refused a source
   printf '%s\n' "$2" > "$SRC/fetched/${RELEASE[$1]}.refused"
-  log "REFUSED release ${RELEASE[$1]} at the fetch: $2"
+  log "REFUSED release ${RELEASE[$1]} at the fetch: $2"; refused=$((refused + 1))
+}
+fail_release() {  # I FILE REASON: a download failed; what it left is deleted
+  local left
+  for left in "$2" "$2".part*; do
+    [ -e "$left" ] || continue
+    rm -f "$left"; log "DELETED $left: left by a failed download of release ${RELEASE[$1]}"
+  done
+  printf '%s\n' "$3" > "$SRC/fetched/${RELEASE[$1]}.failed"
+  log "FAILED release ${RELEASE[$1]} at the fetch: $3"; failed=$((failed + 1))
+}
+fetched_or_not() {  # I URL FILE BYTES PARTS MD5 NOT_AFTER WHAT: 0 fetched, 1 refused or failed
+  local i=$1 file=$3 what=$8
+  fetch "$2" "$3" "$4" "$5" "$6" "$7" && return 0
+  if [ "$FETCH_RC" -eq 2 ]; then
+    refuse_release "$i" "$what: $FETCH_LAST"
+  else
+    fail_release "$i" "$file" "$what (exit $FETCH_RC): $FETCH_LAST"
+  fi
+  return 1
+}
+stale_marker() {  # I: the .verified marker names a file no longer on disk
+  local marker=$SRC/fetched/${RELEASE[$1]}.verified path
+  [ -e "$marker" ] || return 1
+  while IFS=$'\t' read -r _ path _; do
+    [ -n "$path" ] && [ ! -e "$path" ] && { STALE_PATH=$path; return 0; }
+  done < "$marker"
+  return 1
 }
 
-fetched=0; refused=0
+fetched=0; refused=0; failed=0
 for i in "${!RELEASE[@]}"; do
   r=${RELEASE[$i]}
   reconcile
   [ -e "$OUT_ROOT/$r/snapshot.json" ] && continue
-  [ -e "$SRC/fetched/$r.verified" ] || [ -e "$SRC/fetched/$r.refused" ] && continue
+  if stale_marker "$i"; then
+    log "STALE $SRC/fetched/$r.verified: it names $STALE_PATH, which is not on disk; release $r is fetched again"
+    rm -f "$SRC/fetched/$r.verified"; log "DELETED $SRC/fetched/$r.verified"
+  fi
+  [ -e "$SRC/fetched/$r.verified" ] || [ -e "$SRC/fetched/$r.refused" ] \
+    || [ -e "$SRC/fetched/$r.failed" ] && continue
+  if [ "${GO_BYTES[$i]}" -eq 0 ]; then
+    refuse_release "$i" "the GO release ${GO_RELEASE[$i]} has no go-basic.obo (GO published none before 2013-04-01); the release list's header says what is open"
+    continue
+  fi
   gaf=$(gaf_path "$i"); archive=$(archive_path "$i"); obo=$(obo_path "$i")
   if [ "${ROLE[$i]}" != loaded_photo ]; then
     while [ "$(gafs_on_disk)" -ge "$WINDOW" ]; do sleep "$POLL"; reconcile; idle_check; done
   fi
   next=${GO_BYTES[$i]}
-  [ "${ROLE[$i]}" != loaded_photo ] && next=$(( next + ${GAF_BYTES[$i]} ))
+  # The GAF twice: fetch_source.sh joins its parts beside the joined file.
+  [ "${ROLE[$i]}" != loaded_photo ] && next=$(( next + 2 * ${GAF_BYTES[$i]} ))
   [ -e "$archive" ] || next=$(( next + ${ARCHIVE_BYTES[$i]} ))
   until quota_now && series room --quota "$QUOTA" --fileset "$FILESET" --bytes "$next" \
       --files 3 > /dev/null; do
     log "waiting for quota room for release $r ($next bytes)"; sleep "$POLL"; reconcile; idle_check
   done
   log "release $r (${ROLE[$i]}): fetch, window $(gafs_on_disk) of $WINDOW raw GAFs on disk"
-  if ! fetch "https://release.geneontology.org/${GO_RELEASE[$i]}/ontology/go.obo" "$obo" \
-      "${GO_BYTES[$i]}" 1 "" "${GOA_DATE[$i]}"; then
-    refuse_release "$i" "the GO file of ${GO_RELEASE[$i]}: $FETCH_LAST"; refused=$((refused + 1)); continue
-  fi
-  marker=$(printf 'go_obo\t%s\t%s\t%s\t%s' "$obo" "$FETCHED_SHA" "${GO_BYTES[$i]}" "$FETCHED_VERSION")
-  if ! fetch "${ARCHIVE_URL[$i]}" "$archive" "${ARCHIVE_BYTES[$i]}" 4 "${ARCHIVE_MD5[$i]}" ""; then
-    refuse_release "$i" "the Swiss-Prot archive of ${UREL[$i]}: $FETCH_LAST"; refused=$((refused + 1)); continue
-  fi
+  fetched_or_not "$i" "https://release.geneontology.org/${GO_RELEASE[$i]}/ontology/go-basic.obo" \
+    "$obo" "${GO_BYTES[$i]}" 1 "" "${GOA_DATE[$i]}" "the GO file of ${GO_RELEASE[$i]}" || continue
+  marker=$(printf 'go_basic_obo\t%s\t%s\t%s\t%s' "$obo" "$FETCHED_SHA" "${GO_BYTES[$i]}" "$FETCHED_VERSION")
+  fetched_or_not "$i" "${ARCHIVE_URL[$i]}" "$archive" "${ARCHIVE_BYTES[$i]}" 4 "${ARCHIVE_MD5[$i]}" "" \
+    "the Swiss-Prot archive of ${UREL[$i]}" || continue
   marker+=$(printf '\nuniprot_archive\t%s\t%s\t%s\t' "$archive" "$FETCHED_SHA" "${ARCHIVE_BYTES[$i]}")
   if [ "${ROLE[$i]}" != loaded_photo ]; then
-    if ! fetch "${GAF_URL[$i]}" "$gaf" "${GAF_BYTES[$i]}" 8 "" ""; then
-      refuse_release "$i" "the GAF of $r: $FETCH_LAST"; refused=$((refused + 1)); continue
-    fi
+    fetched_or_not "$i" "${GAF_URL[$i]}" "$gaf" "${GAF_BYTES[$i]}" 8 "" "" "the GAF of $r" || continue
     marker+=$(printf '\ngaf\t%s\t%s\t%s\t' "$gaf" "$FETCHED_SHA" "${GAF_BYTES[$i]}")
   fi
   printf '%s\n' "$marker" > "$SRC/fetched/.$r.verified.partial"
@@ -190,4 +238,5 @@ while :; do
   [ "$pending" -eq 0 ] && break
   sleep "$POLL"; idle_check
 done
-log "STREAM_DONE fetched $fetched, refused at the fetch $refused, raw GAFs on disk $(gafs_on_disk)"
+log "STREAM_DONE fetched $fetched, refused at the fetch $refused, failed at the fetch $failed," \
+  "raw GAFs on disk $(gafs_on_disk)"

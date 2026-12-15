@@ -12,13 +12,18 @@ The release lists
     Declared data files under ``deploy/cluster/release_lists/``, one row per snapshot: the
     GOA release, its date and file, the paired UniProt release (the latest published at or
     before the GOA date, decision 25) with the gap in days and its Swiss-Prot archive, and
-    the GO release whose ``go.obo`` names the snapshot's terms. :func:`read_release_list`
-    refuses a list with any row after the instance's mark, or any row its own columns
-    contradict.
+    the GO release whose ``go-basic.obo`` names the snapshot's terms, with that file's
+    size and the date its header's ``data-version`` gives. Every snapshot reads
+    ``go-basic.obo``, the kind of the ontology snapshots the platform loaded for its photos;
+    a GO release folder without one (GO published none before 2013-04-01) is listed with
+    size 0 and data-version ``none``, and the stream refuses that release at the fetch.
+    :func:`read_release_list` refuses a list with any row after the instance's mark, or any
+    row its own columns contradict.
 The quota preflight (decision 24)
     fscratch is shared with another session, so every data job reads ``mmlsquota`` first
     (:func:`read_quota`) and projects the peak the stream can reach
-    (:func:`projected_peak`): the window's raw GAFs and archives, every GO file it keeps
+    (:func:`projected_peak`): the window's raw GAFs and archives, the largest GAF once more
+    (``fetch_source.sh`` joins its parts beside the joined file), every GO file it keeps
     and every photo it writes. The window is the largest count of releases in flight, at
     most six, whose peak keeps the account at or below :data:`QUOTA_SHARE` of its soft
     quota, in bytes and in files; when not even one fits, the job refuses.
@@ -26,9 +31,14 @@ The snapshot manifest
     ``snapshot.json``, one per release, beside its photo: what the release is (the list's
     row), the files read with their sha256 (the GAF, the archive and the GO file, whose
     header is checked against the GOA date a second time), the photo's manifest and its
-    status, and where its merges come from. Its status is ``complete``, ``refused`` (the
-    photo or the fetch refused it; the series goes on) or ``failed``; the login node's
-    fetcher reads it before it deletes a raw GAF.
+    status and revision, and where its merges come from. Its ``revision`` is the series
+    job's, which ran the secondary-accession pass and wrote the manifest; a photo built
+    earlier keeps its own revision in its photo manifest, recorded under ``photo``. Its
+    status is ``complete``, ``refused`` (the photo or the fetch refused it; the series goes
+    on) or ``failed`` (a pass failed, or the download failed); the login node's fetcher
+    reads it before it deletes a raw GAF. A loaded photo's secondary tables are recorded
+    here only, with their sha256 under ``merge_identity.outputs``: its photo manifest was
+    written when it was built.
 """
 
 from __future__ import annotations
@@ -65,7 +75,8 @@ COLUMNS: tuple[str, ...] = (
     "uniprot_archive_bytes",
     "uniprot_archive_md5",
     "go_release",
-    "go_obo_bytes",
+    "go_basic_obo_bytes",
+    "go_data_version",
 )
 #: What a row is. Every role but ``loaded_photo`` is built here as a truth-only photo; a
 #: loaded photo was built by the cut photo jobs and is loaded in the platform, so the
@@ -80,7 +91,10 @@ _UNIPROT_ARCHIVE = (
     "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/"
     "release-{0}/knowledgebase/uniprot_sprot-only{0}.tar.gz"
 )
-_GO_OBO = "https://release.geneontology.org/{0}/ontology/go.obo"
+_GO_BASIC_OBO = "https://release.geneontology.org/{0}/ontology/go-basic.obo"
+#: The data-version of a GO release folder that holds no ``go-basic.obo``.
+NO_GO_FILE = "none"
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MD5 = re.compile(r"[0-9a-f]{32}")
 _UNIPROT_RELEASE = re.compile(r"\d{4}_\d{2}")
 
@@ -97,10 +111,12 @@ PHOTO_BYTES_PER_GAF_BYTE = 0.05
 #: manifest and the fetch's marker (about 17).
 FILES_PER_RELEASE = 20
 
-#: The manifest each release of the series ends with, and the fetch's markers.
+#: The manifest each release of the series ends with, and the fetch's markers: verified,
+#: refused (a guard refused a source: a data refusal) and failed (a download failed).
 SNAPSHOT_MANIFEST = "snapshot.json"
 VERIFIED = ".verified"
 REFUSED = ".refused"
+FAILED = ".failed"
 #: The statuses a snapshot manifest records, and the exits of the pass that writes it.
 STATUS_EXIT = {"complete": 0, "refused": 3, "failed": 1}
 
@@ -125,7 +141,8 @@ class SnapshotRow:
     uniprot_archive_bytes: int
     uniprot_archive_md5: str
     go_release: date
-    go_obo_bytes: int
+    go_basic_obo_bytes: int
+    go_data_version: str
 
     @property
     def builds_photo(self) -> bool:
@@ -136,8 +153,13 @@ class SnapshotRow:
         return self.gaf_url.rsplit("/", 1)[-1]
 
     @property
-    def go_obo_url(self) -> str:
-        return _GO_OBO.format(self.go_release.isoformat())
+    def go_basic_obo_url(self) -> str:
+        return _GO_BASIC_OBO.format(self.go_release.isoformat())
+
+    @property
+    def has_go_file(self) -> bool:
+        """Whether the row's GO release folder holds a ``go-basic.obo``."""
+        return self.go_basic_obo_bytes > 0
 
     def fields(self) -> list[str]:
         """The row as the list writes it, column by column."""
@@ -162,10 +184,14 @@ def read_release_list(path: Path, mark: int) -> list[SnapshotRow]:
         refuse_a_cut_after_the_mark(mark)
     except SourceGuardError as exc:
         raise ListRefused(f"the instance's mark {mark}: {exc}") from exc
-    lines = [ln for ln in path.read_text(encoding="ascii").splitlines() if not ln.startswith("#")]
-    if not lines or tuple(lines[0].split("\t")) != COLUMNS:
+    lines = [
+        (number, line)
+        for number, line in enumerate(path.read_text(encoding="ascii").splitlines(), 1)
+        if not line.startswith("#")
+    ]
+    if not lines or tuple(lines[0][1].split("\t")) != COLUMNS:
         raise ListRefused(f"{path.name}: the header is not {' '.join(COLUMNS)}")
-    rows = [_row(line.split("\t"), mark, number) for number, line in enumerate(lines[1:], 2)]
+    rows = [_row(line.split("\t"), mark, number) for number, line in lines[1:]]
     for earlier, later in zip(rows, rows[1:], strict=False):
         if later.release <= earlier.release or later.goa_date < earlier.goa_date:
             raise ListRefused(f"{path.name}: release {later.release} is out of order")
@@ -192,7 +218,8 @@ def _row(values: list[str], mark: int, number: int) -> SnapshotRow:
             uniprot_archive_bytes=int(raw["uniprot_archive_bytes"]),
             uniprot_archive_md5=raw["uniprot_archive_md5"],
             go_release=date.fromisoformat(raw["go_release"]),
-            go_obo_bytes=int(raw["go_obo_bytes"]),
+            go_basic_obo_bytes=int(raw["go_basic_obo_bytes"]),
+            go_data_version=raw["go_data_version"],
         )
     except ValueError as exc:
         raise ListRefused(f"line {number}: {exc}") from exc
@@ -226,8 +253,23 @@ def _row_problems(row: SnapshotRow, mark: int) -> Iterable[str]:
         yield f"{row.uniprot_archive_md5!r} is not an md5"
     if row.go_release > row.goa_date:
         yield f"the GO release {row.go_release} is after the GOA date {row.goa_date}"
-    if min(row.gaf_bytes, row.uniprot_archive_bytes, row.go_obo_bytes) <= 0:
+    yield from _go_file_problems(row)
+    if min(row.gaf_bytes, row.uniprot_archive_bytes) <= 0 or row.go_basic_obo_bytes < 0:
         yield "a size is not positive"
+
+
+def _go_file_problems(row: SnapshotRow) -> Iterable[str]:
+    """The GO file's data-version: a date not after the GOA date, or none without a file.
+
+    Compared as written, never parsed: GO's headers carry values such as 2013-05-32.
+    """
+    if row.go_basic_obo_bytes == 0:
+        if row.go_data_version != NO_GO_FILE:
+            yield f"a GO release without go-basic.obo has the data-version {NO_GO_FILE}"
+    elif not _DAY.fullmatch(row.go_data_version):
+        yield f"the GO data-version {row.go_data_version!r} is not a date"
+    elif row.go_data_version > row.goa_date.isoformat():
+        yield f"the GO data-version {row.go_data_version} is after the GOA date {row.goa_date}"
 
 
 # The quota preflight -------------------------------------------------------------------
@@ -284,15 +326,22 @@ def projected_peak(rows: Sequence[SnapshotRow], window: int, reading: QuotaReadi
     """The peak the stream of ``rows`` (those still to process) reaches with ``window``.
 
     The raw files of at most ``window`` releases at once (the largest GAFs and archives of
-    the list, so the bound holds whichever are in flight), every GO file and every photo,
-    which are kept, and their files.
+    the list, so the bound holds whichever are in flight), the largest GAF once more (the
+    download's parts and the joined file exist side by side until the parts are removed),
+    every GO file and every photo, which are kept, and their files.
     """
     in_flight = sorted(
         (row.gaf_bytes * row.builds_photo + row.uniprot_archive_bytes for row in rows), reverse=True
     )
-    obo = {row.go_release: row.go_obo_bytes for row in rows}
+    joining = max((row.gaf_bytes for row in rows if row.builds_photo), default=0)
+    obo = {row.go_release: row.go_basic_obo_bytes for row in rows}
     photos = sum(row.gaf_bytes for row in rows if row.builds_photo)
-    peak = sum(in_flight[:window]) + sum(obo.values()) + int(photos * PHOTO_BYTES_PER_GAF_BYTE)
+    peak = (
+        sum(in_flight[:window])
+        + joining
+        + sum(obo.values())
+        + int(photos * PHOTO_BYTES_PER_GAF_BYTE)
+    )
     files = 2 * min(window, len(rows)) + len(obo) + FILES_PER_RELEASE * len(rows)
     return Projection(
         window=window,
@@ -385,8 +434,8 @@ def snapshot_pass(
 ) -> dict[str, Any]:
     """Write ``snapshot.json`` for ``row`` from what its passes left in ``out``.
 
-    ``marker`` is the fetch's record of the release (``<release>.verified``) or of its
-    refusal (``<release>.refused``). ``provenance`` names the list (its name and sha256),
+    ``marker`` is the fetch's record of the release (``<release>.verified``), of its
+    refusal (``<release>.refused``) or of a download that failed (``<release>.failed``). ``provenance`` names the list (its name and sha256),
     the instance's mark, the revision, and the pass that failed, if one did.
     """
     outcome = SnapshotOutcome(record=_snapshot_head(row, provenance))
@@ -398,11 +447,13 @@ def snapshot_pass(
         outcome.refusals.append(
             f"the fetch refused it: {marker.read_text(encoding='utf-8').strip()}"
         )
+    elif marker.name.endswith(FAILED):
+        outcome.failures.append(f"the fetch failed: {marker.read_text(encoding='utf-8').strip()}")
     elif not marker.is_file():
         outcome.failures.append(f"no fetch record {marker}")
     else:
         files = read_marker(marker)
-        _check_go_file(row, files.get("go_obo"), outcome)
+        _check_go_file(row, files.get("go_basic_obo"), outcome)
         _check_gaf(row, files.get("gaf"), outcome)
         outcome.record["uniprot"]["archive_sha256"] = files.get("uniprot_archive", {}).get(
             "sha256", ""
@@ -439,7 +490,8 @@ def _snapshot_head(row: SnapshotRow, provenance: dict[str, Any]) -> dict[str, An
         },
         "go": {
             "release": row.go_release.isoformat(),
-            "obo_url": row.go_obo_url,
+            "obo_url": row.go_basic_obo_url,
+            "listed_data_version": row.go_data_version,
             "not_after": row.goa_date.isoformat(),
         },
         "release_list": {
@@ -469,6 +521,10 @@ def _check_go_file(
         outcome.refusals.append("the GO file's header has no dated data-version")
     elif version > row.goa_date.isoformat():
         outcome.refusals.append(f"the GO file is the data-version {version}, after {row.goa_date}")
+    elif version != row.go_data_version:
+        outcome.failures.append(
+            f"the GO file is the data-version {version}, the list's is {row.go_data_version}"
+        )
 
 
 def _check_gaf(row: SnapshotRow, fetched: dict[str, str] | None, outcome: SnapshotOutcome) -> None:
@@ -494,6 +550,7 @@ def _read_photo(row: SnapshotRow, out: Path, outcome: SnapshotOutcome) -> None:
         kind=photo.get("kind"),
         status=photo.get("status"),
         photo_refusals=photo.get("refusals"),
+        revision=photo.get("revision"),
     )
     goa, uniprot = photo["sources"]["goa"], photo["sources"]["uniprot"]
     if (goa.get("url"), goa.get("sha256")) != (row.gaf_url, outcome.record["goa"]["sha256"]):
@@ -552,11 +609,14 @@ def summary_lines(rows: Sequence[SnapshotRow], out_root: Path) -> tuple[int, lis
     """The job's last word: each release's status, what was refused and why, and its exit.
 
     A release is ``partial`` when its folder holds files but no snapshot manifest, and
-    ``not processed`` when it has neither (it was never fetched). The exit is 1 when any
-    failed or is partial, else 4 when any was not processed, else 3 when any was refused,
-    else 0.
+    ``not processed`` when it has neither (it was never fetched). A refused photo with
+    unknown evidence rows names its ``unknown_evidence.tsv``; a release whose merges fell
+    back to ``accession_chains_only`` (its archive holds no flat file) gets a ``FALLBACK``
+    line. The exit is 1 when any failed or is partial, else 4 when any was not processed,
+    else 3 when any was refused, else 0.
     """
     found: dict[str, list[tuple[int, str]]] = {}
+    fallbacks: list[int] = []
     for row in rows:
         folder = out_root / str(row.release)
         path = folder / SNAPSHOT_MANIFEST
@@ -564,8 +624,12 @@ def summary_lines(rows: Sequence[SnapshotRow], out_root: Path) -> tuple[int, lis
             record = json.loads(path.read_text(encoding="utf-8"))
             status = str(record["status"])
             reasons = "; ".join(record.get("failures", []) + record.get("refusals", []))
-            if (folder / "unknown_evidence.tsv").is_file():
+            refusals = record.get("photo", {}).get("photo_refusals") or {}
+            if int(refusals.get("unknown_evidence_rows", 0) or 0) > 0:
                 reasons += f"; unknown evidence in {folder / 'unknown_evidence.tsv'}"
+            merges = record.get("merge_identity") or {}
+            if merges.get("source") == "accession_chains_only":
+                fallbacks.append(row.release)
         elif folder.is_dir() and any(folder.iterdir()):
             status, reasons = "partial", "files but no snapshot manifest"
         else:
@@ -575,6 +639,10 @@ def summary_lines(rows: Sequence[SnapshotRow], out_root: Path) -> tuple[int, lis
     lines = [f"SERIES {len(rows)} releases: {counts}"]
     for status, label in (("refused", "REFUSED"), ("failed", "FAILED"), ("partial", "FAILED")):
         lines += [f"{label} {release}: {reasons}" for release, reasons in found.get(status, [])]
+    lines += [
+        f"FALLBACK {release}: accession_chains_only, its archive holds no flat file"
+        for release in fallbacks
+    ]
     if found.get("not processed"):
         lines.append("NOT_PROCESSED " + " ".join(str(r) for r, _ in found["not processed"]))
     if found.get("failed") or found.get("partial"):

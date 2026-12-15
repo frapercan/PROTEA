@@ -112,6 +112,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/release_lists/instance_211/lookback_lattice.tsv",
         "deploy/cluster/release_lists/instance_211/release_series.tsv",
         "deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv",
+        "deploy/cluster/release_lists/instance_211/release_series_with_back_extension.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
