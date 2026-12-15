@@ -125,8 +125,7 @@ def test_slices_counted_in_processes_give_the_one_process_table(
         axis,
         slice_size=2,
         processes=processes,
-        on_slice=lambda *seen: told.append(seen),
-        on_sized=sized.append,
+        report=counts.Report(on_sized=sized.append, on_slice=lambda *seen: told.append(seen)),
     )
     for name in _FIELDS:
         assert getattr(many, name) == getattr(one, name), name
@@ -151,9 +150,8 @@ def test_the_one_process_count_tells_each_slice(counted) -> None:
     store, axis, one = counted
     told: list[tuple[int, int, int | None]] = []
     sized: list[counts.Sizing] = []
-    again = counts.count_steps(
-        store, axis, slice_size=3, on_slice=lambda *seen: told.append(seen), on_sized=sized.append
-    )
+    report = counts.Report(on_sized=sized.append, on_slice=lambda *seen: told.append(seen))
+    again = counts.count_steps(store, axis, slice_size=3, report=report)
     assert again.pairs == one.pairs
     assert told and told[-1][0] == told[-1][1] == len(told)
     assert {peak for *_, peak in told} == {None}

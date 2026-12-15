@@ -149,8 +149,7 @@ class MeasureKnowledgeTransitionsOperation:
             axis,
             cut,
             processes=counts.processes_from_env(),
-            on_slice=slice_events(emit),
-            on_sized=sizing_event(emit),
+            report=counts.Report(on_sized=sizing_event(emit), on_slice=slice_events(emit)),
         )
         rows, blocks = counts.counts_rows(tally), counts.block_rows(tally)
         named = counts.named_blocks(blocks)
