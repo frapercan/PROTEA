@@ -1,9 +1,9 @@
 ADR-D56: The transitions dataset is tables keyed by what they depend on
 =======================================================================
 
-:Status: Deferred (2026-12-15) until the cleanup (decision 6 of the
-         knowledge-state data model, the author, 2026-12-14). Deferred since
-         2026-11-30, when it was Proposed: the single world model it served
+:Status: Deferred (2026-11-30) until the cleanup (decision 6 of the
+         knowledge-state data model, the author, 2026-12-14). It was Proposed
+         until 2026-11-30: the single world model it served
          is parked (the author, 2026-11-28), with three of its ten tables
          never written; the world-model family of the experimentation route
          is planned to read a training set built at each opening cut.

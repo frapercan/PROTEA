@@ -43,14 +43,29 @@ tables served a model that is parked, and three of them were never written.
 Decision
 ~~~~~~~~
 
-1. **The principles of ADR-D56 are adopted.** Each record is keyed by what it
-   depends on: a store by its manifest's sha256 and its content by the sha256 of its
-   files, a snapshot by its store and its ordinal. The future is not representable
-   by schema: a snapshot after its store's mark, a mark after the platform's mark,
-   a pairing after its snapshot and a UniProt release at or after the ceiling are
-   refused when the store is loaded, as they are when it is built. Closure is a
-   declared field: the key rule and the member rule are columns of the store, and
-   the alias table is named by its sha256.
+1. **The principles of ADR-D56 are adopted, each where it can hold.** Each record
+   is keyed by what it depends on: a store by its manifest's sha256 and its content
+   by the sha256 of its files, a snapshot by its store and its ordinal. Nothing after
+   the mark is held at three levels, none of them alone:
+
+   - The schema holds what a row can state about itself: a snapshot's paired GO
+     and UniProt releases are not after its GOA date, and each gap column is the
+     days between those dates (``ck_knowledge_presence_snapshot_counts``).
+   - The builder and the loader refuse what only the store as a whole can show: a
+     snapshot after its store's mark, a mark after the platform's mark, a mark
+     that is not the last snapshot, snapshots out of time order, a pairing after
+     its snapshot and a UniProt release at or after the ceiling.
+   - The readers guard the bits after a read's time: before its mark a store holds
+     every later snapshot's bits, and a read at a snapshot never sees a later bit
+     (invariants 6 and 7 of the data model). This is enforcement on read, which
+     ADR-D56 rejected for files; here the bits are one store's columns, and the
+     store cannot hold them apart.
+
+   Closure, in ADR-D56's sense of the GO graphs that close the two ends of a
+   window, is not stored: the store holds GO ids as written and closes nothing,
+   and each read declares its closure through its frame and its ontology axis.
+   What the store declares are its key rule and its member rule, columns of the
+   store, and its alias table, named by its sha256.
 
 2. **ADR-D56's tables are superseded for the world model.** The world model's
    tables are the two of this record; ADR-D56 stays deferred until the cleanup,
@@ -83,8 +98,17 @@ Decision
    code is rebuilt at the deploy revision, never loaded. It also refuses a folder
    that is not the manifest the payload names, a content file that does not hash as
    recorded, a refused store, another format, records that disagree with
-   ``snapshots.parquet``, and a store whose photos are not the loaded ones. Every
-   refusal comes before anything is written.
+   ``snapshots.parquet``, a build id that its sources, mark, format and revision do
+   not make, a code, electronic-kind or channel list that is not the running one,
+   and a store whose photos are not the loaded ones or are paired with another GO
+   release than their loaded ontology. The comparison works both ways: a file of the
+   running builder closure that the manifest does not record refuses the store too.
+   Every refusal comes before anything is written. The reader applies the same
+   builder and dictionary checks when it opens a declared store.
+
+   The comparison of the instance views at the loaded photos with the store
+   (invariant 7) is the cluster job's: its verdict is the job's exit status and
+   summary, and the loader does not see it.
 
 6. **The names wait for their release.** The two tables and the loader wait in the
    semantic model's allowance for ``knowledge_presence_store`` and
@@ -100,10 +124,12 @@ Consequences
   snapshot.
 - A run of the world model names the store it read by its row; the reader resolves
   the row to its folder and verifies the folder against the manifest sha256 the row
-  holds. A store that was moved or changed is refused, never read.
+  holds, and the store's builder against the running revision. A store that was moved
+  or changed is refused, never read.
 - A rebuild of the same snapshots by another job is another store, with another
   manifest and the same content digest; the loader reports the stores it repeats.
-- A change to any builder file makes every store it built unloadable at the new
-  revision: stores are rebuilt with each deploy that changes the builder.
+- A change to any builder file makes every store it built unloadable and unreadable
+  at the new revision, the stores already declared included: stores are rebuilt and
+  loaded again with each deploy that changes the builder.
 - Nothing is fitted or read on labels here: the loader declares what the cluster
   built and refuses what the marks forbid.

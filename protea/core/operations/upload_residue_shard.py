@@ -69,6 +69,7 @@ from protea.core.operations._residue_shard_spool import spool_root, spooled_path
 from protea.core.operations.encode_residue_vocabulary import put_with_retries
 from protea.core.operations.store_residue_codes import WRITE_QUEUE, StoreResidueCodesPayload
 from protea.core.utils import contract_payload
+from protea.infrastructure.storage import stored_sha256
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -89,16 +90,6 @@ class UploadResidueShardPayload(ProteaPayload, frozen=True):
                 f"this upload is for {self.shard_key}"
             )
         return self
-
-
-def stored_sha256(store: Any, key: str) -> str | None:
-    """The sha256 of what the store holds under ``key``, or None when it holds nothing."""
-    if not store.exists(key):
-        return None
-    digest = hashlib.sha256()
-    for chunk in store.iter_chunks(key):
-        digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _artifact_store() -> Any:

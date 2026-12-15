@@ -6,14 +6,19 @@ from. The loader writes one set row and one row per snapshot (each lattice point
 cut photo, each photo naming its own), puts the store in the artifact store, and the reader
 opens it from its row. The same manifest again is a no-op; a rebuild by another job is
 another store with the same content digest. A store whose photo is not the loaded one, whose
-mark's photo is not loaded, or whose builder is not this revision's is refused before
-anything is written, and a snapshot row names a cut photo only when it is one.
+photo's ontology is another GO release or other obo bytes, whose mark's photo is not loaded,
+whose lattice point is the cut of a loaded photo, or whose builder is not this revision's is
+refused before anything is written, and a snapshot row names a cut photo only when it is
+one and holds no pairing after its GOA date. The reader refuses a set id no row has, a
+folder that was changed or moved, a row whose content digest differs, and a store whose
+builder is not the running revision's.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +37,7 @@ from protea.infrastructure.orm.models.annotation.knowledge_presence import (
     KnowledgePresenceSet,
     KnowledgePresenceSnapshot,
 )
+from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.storage.local import LocalFsArtifactStore
 from tests.helpers.cut_photos import make_photo
 from tests.helpers.presence_stores import deployed_copy, photo_manifest_of, store_with_roles
@@ -60,14 +66,26 @@ def artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalFsArtifac
 def _photos(
     pg: Session, manifest: dict[str, Any], releases: tuple[int, ...] = (160, 194)
 ) -> list[CutPhoto]:
-    """The loaded photos of ``releases``, each under the manifest the store was built from."""
+    """The loaded photos of ``releases``, each under the manifest and GO release of the store."""
     photos = []
     for release in releases:
         photo = make_photo(pg, [], cut=release)
         photo.manifest_sha256 = photo_manifest_of(manifest, release)
+        _ontology(pg, photo).obo_version = f"releases/{_source(manifest, release)['go_release']}"
         photos.append(photo)
     pg.flush()
     return photos
+
+
+def _source(manifest: dict[str, Any], release: int) -> dict[str, Any]:
+    (source,) = (s for s in manifest["sources"] if int(s["release"]) == release)
+    return dict(source)
+
+
+def _ontology(pg: Session, photo: CutPhoto) -> OntologySnapshot:
+    ontology = pg.get(OntologySnapshot, photo.ontology_snapshot_id)
+    assert ontology is not None
+    return ontology
 
 
 def _quiet(*_args: Any, **_kwargs: Any) -> None:
@@ -209,3 +227,102 @@ def test_a_snapshot_names_a_cut_photo_only_when_it_is_one(
     with pytest.raises(IntegrityError, match="ck_knowledge_presence_snapshot_photo"):
         pg.flush()
     pg.rollback()
+
+
+def test_a_photo_paired_with_another_ontology_is_refused(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    folder, manifest = store_with_roles(tmp_path)
+    photo_160, _ = _photos(pg, manifest)
+    ontology = _ontology(pg, photo_160)
+    ontology.obo_version = "releases/2001-01-01"
+    pg.flush()
+    with pytest.raises(KnowledgePresenceRefused, match="has the ontology 'releases/2001-01-01'"):
+        _load(pg, folder)
+    _nothing_written(pg, tmp_path)
+    ontology.obo_version = f"releases/{_source(manifest, 160)['go_release']}"
+    ontology.obo_sha256 = "d" * 64
+    pg.flush()
+    with pytest.raises(KnowledgePresenceRefused, match="the store's obo file hashes to"):
+        _load(pg, folder)
+    _nothing_written(pg, tmp_path)
+    ontology.obo_sha256 = _source(manifest, 160)["obo_sha256"]
+    pg.flush()
+    assert _load(pg, folder)["snapshots"] == 4
+
+
+def test_a_lattice_point_at_a_loaded_photos_cut_is_refused(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    roles = {160: "lattice", 172: "lattice", 183: "lattice", 194: "photo"}
+    folder, manifest = store_with_roles(tmp_path, roles)
+    _photos(pg, manifest)
+    with pytest.raises(
+        KnowledgePresenceRefused, match="snapshot 160 is a 'lattice' snapshot, and a photo"
+    ):
+        _load(pg, folder)
+    _nothing_written(pg, tmp_path)
+
+
+def test_a_snapshot_row_holds_no_pairing_after_its_goa_date(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    folder, manifest = store_with_roles(tmp_path)
+    _photos(pg, manifest)
+    row = pg.get(KnowledgePresenceSet, uuid.UUID(_load(pg, folder)["set_id"]))
+    lattice = pg.get(KnowledgePresenceSnapshot, (row.id, 1))
+    assert lattice is not None
+    lattice.go_release = date(2030, 1, 1)
+    with pytest.raises(IntegrityError, match="ck_knowledge_presence_snapshot_counts"):
+        pg.flush()
+    pg.rollback()
+
+
+def _loaded(pg: Session, tmp_path: Path) -> tuple[KnowledgePresenceSet, dict[str, Any]]:
+    folder, manifest = store_with_roles(tmp_path)
+    _photos(pg, manifest)
+    row = pg.get(KnowledgePresenceSet, uuid.UUID(_load(pg, folder)["set_id"]))
+    assert row is not None
+    return row, manifest
+
+
+def test_the_reader_refuses_an_unknown_set(pg: Session) -> None:
+    unknown = uuid.uuid4()
+    with pytest.raises(
+        KnowledgePresenceRefused, match=f"no knowledge presence set has the id {unknown}"
+    ):
+        load.opened_store(pg, unknown)
+
+
+def test_the_reader_refuses_a_changed_folder_or_a_changed_row(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    row, manifest = _loaded(pg, tmp_path)
+    stored = load.local_folder(row.store_uri) / "keys.parquet"
+    whole = stored.read_bytes()
+    stored.write_bytes(whole + b"\0")
+    with pytest.raises(KnowledgePresenceRefused, match="keys.parquet does not hash as"):
+        load.opened_store(pg, row.id)
+    stored.write_bytes(whole)
+    recorded = row.store_sha256
+    row.store_sha256 = "e" * 64
+    pg.flush()
+    with pytest.raises(KnowledgePresenceRefused, match="do not make the digest its row records"):
+        load.opened_store(pg, row.id)
+    row.store_sha256 = recorded
+    row.store_uri = row.store_uri.replace(load.PREFIX, "moved")
+    pg.flush()
+    with pytest.raises(KnowledgePresenceRefused):
+        load.opened_store(pg, row.id)
+
+
+def test_the_reader_refuses_a_store_of_another_builder(
+    pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
+) -> None:
+    row, manifest = _loaded(pg, tmp_path)
+    deployed = deployed_copy(tmp_path, manifest)
+    assert load.opened_store(pg, row.id, deployed)[1].mark == 194
+    changed = deployed / "protea/core/knowledge_presence/keys.py"
+    changed.write_bytes(changed.read_bytes() + b"\n")
+    with pytest.raises(KnowledgePresenceRefused, match="invariant 28"):
+        load.opened_store(pg, row.id, deployed)

@@ -62,6 +62,8 @@ SNAPSHOT_DIGESTS_CHECK = (
 SNAPSHOT_COUNTS_CHECK = (
     "ordinal >= 0 AND ordinal < 128 AND release > 0 "
     "AND uniprot_gap_days >= 0 AND go_gap_days >= 0 "
+    "AND go_release <= goa_date AND uniprot_published <= goa_date "
+    "AND go_gap_days = goa_date - go_release AND uniprot_gap_days = goa_date - uniprot_published "
     "AND photo_rows >= 0 AND presence_keys >= 0"
 )
 SNAPSHOT_PHOTO_CHECK = "(kind = 'photo') = (cut_photo_id IS NOT NULL)"

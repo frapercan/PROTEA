@@ -84,10 +84,13 @@ SNAPSHOT_DIGESTS_CHECK = (
     "AND (secondaries_sha256 IS NULL OR length(secondaries_sha256) = 64) "
     "AND (protein_existence_sha256 IS NULL OR length(protein_existence_sha256) = 64)"
 )
-#: Nothing after the snapshot: its paired GO and UniProt releases are not later than it.
+#: Nothing after the snapshot: its paired GO and UniProt releases are not later than it,
+#: and each gap is the days from the paired release to the snapshot's GOA date.
 SNAPSHOT_COUNTS_CHECK = (
     f"ordinal >= 0 AND ordinal < {MAX_SNAPSHOTS} AND release > 0 "
     "AND uniprot_gap_days >= 0 AND go_gap_days >= 0 "
+    "AND go_release <= goa_date AND uniprot_published <= goa_date "
+    "AND go_gap_days = goa_date - go_release AND uniprot_gap_days = goa_date - uniprot_published "
     "AND photo_rows >= 0 AND presence_keys >= 0"
 )
 #: A loaded photo, and only a loaded photo, names its cut photo (decision 8).
