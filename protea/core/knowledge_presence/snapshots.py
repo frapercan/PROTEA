@@ -1,10 +1,12 @@
 """The snapshots of a store: the declared list, read and refused where it must be.
 
 A store is built from a declared list of snapshots (``snapshots.json``): the instance's
-mark and, per snapshot, its GOA release, its role in the store (``photo``, ``lattice`` or
-``series``), the photo folder that holds its rows, the obo file of its paired GO release
-and, when the series wrapper wrote them, its secondary accessions and the protein
-existence level of its Swiss-Prot entries. Everything else is read from the photo's own
+mark and, per snapshot, its GOA release, its role, the photo folder that holds its rows,
+the obo file of its paired GO release and, when the series wrapper wrote them, its
+secondary accessions and the protein existence level of its Swiss-Prot entries. A role is
+written as the release lists write it (``loaded_photo``, ``lattice``, ``series``,
+``back_extension``) or as the store records it (``photo``, ``lattice``, ``series``):
+:data:`STORE_ROLE` maps the first vocabulary onto the second, in this one place. Everything else is read from the photo's own
 manifest (``photo.json``): the GOA date, the GAF's URL and sha256, the member kind and the
 paired UniProt release.
 
@@ -18,6 +20,8 @@ paired UniProt release.
 - an obo file whose ``data-version`` is after its snapshot's GOA date;
 - two snapshots of one release, or two byte-identical GAFs (193 repeats 192 and is no
   snapshot);
+- a list that omits a secondary-accession or protein-existence table the photo's own
+  manifest records (merges would silently read as unknown);
 - more snapshots than the two presence words hold (:data:`MAX_SNAPSHOTS`).
 
 Snapshots are ordered by GOA date, and that order is the bit order of the presence words.
@@ -35,6 +39,7 @@ from typing import Any, Final
 
 import pyarrow as pa
 
+from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE, SECONDARIES
 from protea.core.knowledge_presence.manifest import file_sha256
 from protea.core.knowledge_presence.ontology_files import OboRefused, read_data_version
 from protea.core.marks import MARK_RELEASE
@@ -46,6 +51,17 @@ from protea.core.source_guards import (
 #: What a snapshot is in the store: one of the six photos, a lattice point or a release of
 #: the series.
 ROLES: Final[tuple[str, ...]] = ("photo", "lattice", "series")
+#: The role a snapshot list may give, mapped to the role the store records. The release
+#: lists of the series wrapper (``deploy/cluster/release_lists/``) name a photo built
+#: earlier and loaded in the platform ``loaded_photo`` and a release of the series before
+#: its lattice ``back_extension``; both are read here and nowhere else.
+STORE_ROLE: Final[dict[str, str]] = {
+    "photo": "photo",
+    "loaded_photo": "photo",
+    "lattice": "lattice",
+    "series": "series",
+    "back_extension": "series",
+}
 #: Two 64-bit presence words; a store past this needs a third word.
 MAX_SNAPSHOTS: Final[int] = 128
 #: The photo kinds a snapshot can be.
@@ -169,9 +185,17 @@ def _refuse_sources(source: SnapshotSource, goa_date: date, uniprot: dict[str, A
     return go_release
 
 
-def _sha256_of(path: Path | None, recorded: str | None, what: str) -> str:
-    """A side file's sha256, checked against the photo manifest when it records one."""
+def _sha256_of(path: Path | None, recorded: str | None, what: str, release: int) -> str:
+    """A side file's sha256, checked against the photo manifest when it records one.
+
+    A file the photo records but the list omits is refused: leaving it out would read the
+    snapshot's merges as unknown and its existence levels as null without a word.
+    """
     if path is None:
+        if recorded:
+            raise StoreRefused(
+                f"snapshot {release}: its photo records {what}, which the snapshot list omits"
+            )
         return ""
     digest = file_sha256(path)
     if recorded and recorded != digest:
@@ -181,8 +205,10 @@ def _sha256_of(path: Path | None, recorded: str | None, what: str) -> str:
 
 def resolve(source: SnapshotSource, mark: int) -> Snapshot:
     """One snapshot, its photo and sources read and checked (ordinal set by :func:`ordered`)."""
-    if source.role not in ROLES:
-        raise StoreRefused(f"snapshot {source.release} has role {source.role!r}, not {ROLES}")
+    if source.role not in STORE_ROLE:
+        raise StoreRefused(
+            f"snapshot {source.release} has role {source.role!r}, not one of {sorted(STORE_ROLE)}"
+        )
     if source.release > mark:
         raise StoreRefused(f"snapshot {source.release} is after the mark {mark}")
     photo = _photo_manifest(source)
@@ -194,7 +220,7 @@ def resolve(source: SnapshotSource, mark: int) -> Snapshot:
         ordinal=-1,
         release=source.release,
         goa_date=goa_date,
-        role=source.role,
+        role=STORE_ROLE[source.role],
         member_kind=str(photo["kind"]),
         gaf_url=str(goa.get("url", "")),
         gaf_sha256=str(goa.get("sha256", "")),
@@ -208,11 +234,14 @@ def resolve(source: SnapshotSource, mark: int) -> Snapshot:
         uniprot_archive_sha256=str(uniprot.get("archive_sha256", "")),
         secondaries=source.secondaries,
         secondaries_sha256=_sha256_of(
-            source.secondaries, outputs.get("secondaries.tsv"), "its secondary accessions"
+            source.secondaries, outputs.get(SECONDARIES), "its secondary accessions", source.release
         ),
         protein_existence=source.protein_existence,
         protein_existence_sha256=_sha256_of(
-            source.protein_existence, outputs.get("protein_existence.tsv"), "protein existence"
+            source.protein_existence,
+            outputs.get(PROTEIN_EXISTENCE),
+            "its protein existence levels",
+            source.release,
         ),
     )
 
@@ -300,6 +329,7 @@ __all__ = [
     "MEMBER_KINDS",
     "ROLES",
     "SNAPSHOT_SCHEMA",
+    "STORE_ROLE",
     "Snapshot",
     "SnapshotSource",
     "StoreRefused",

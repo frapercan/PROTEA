@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -22,6 +23,7 @@ import pyarrow.parquet as pq
 
 from protea.core.cut_photo.channels import channel_of
 from protea.core.cut_photo.formats import CURATED_INFERENCE_CODES, TRUTH_CODES, reference_class
+from protea.core.cut_photo.secondaries import _write_tables
 from protea.core.knowledge_presence import build
 from protea.core.knowledge_presence.snapshots import SnapshotSource, resolve_all
 
@@ -196,6 +198,38 @@ class PhotoSpec:
     terms: tuple[dict[str, Any], ...] = TERMS
 
 
+def flat_file_lines(
+    swissprot: Iterable[str],
+    secondaries: Sequence[tuple[str, str]],
+    existence: dict[str, int],
+) -> list[bytes]:
+    """A tiny UniProt flat file: one entry per primary, its secondaries and its level."""
+    by_primary: dict[str, list[str]] = {}
+    for secondary, primary in secondaries:
+        by_primary.setdefault(primary, []).append(secondary)
+    lines: list[bytes] = []
+    for primary in sorted(set(swissprot) | set(by_primary) | set(existence)):
+        accessions = "; ".join([primary, *sorted(by_primary.get(primary, ()))])
+        lines += [
+            f"ID   {primary}_TEST Reviewed; 10 AA.\n".encode(),
+            f"AC   {accessions};\n".encode(),
+        ]
+        if primary in existence:
+            lines.append(f"PE   {existence[primary]}: Evidence at protein level;\n".encode())
+        lines.append(b"//\n")
+    return lines
+
+
+def write_side_tables(
+    folder: Path,
+    swissprot: Iterable[str],
+    secondaries: Sequence[tuple[str, str]],
+    existence: dict[str, int],
+) -> dict[str, Any]:
+    """``secondaries.tsv`` and ``protein_existence.tsv`` as the series wrapper writes them."""
+    return _write_tables(flat_file_lines(swissprot, secondaries, existence), folder)
+
+
 def write_photo(root: Path, spec: PhotoSpec) -> Path:
     """The photo of ``spec`` under ``root/<release>/``, with its manifest."""
     folder = root / str(spec.release) / "photo"
@@ -205,7 +239,9 @@ def write_photo(root: Path, spec: PhotoSpec) -> Path:
     # The rows pass keeps a member's rows only, as the photo's does.
     admitted = set(members.column("accession").to_pylist())
     kept = [row for row in spec.rows if row[0] in admitted]
-    pq.write_table(_rows_table(kept, swissprot), folder / "rows.parquet")
+    rows_table = _rows_table(kept, swissprot)
+    pq.write_table(rows_table, folder / "rows.parquet")
+    by_channel = Counter(rows_table.column("channel").to_pylist())
     pq.write_table(members, folder / "members.parquet")
     accessions = sorted(spec.swissprot)
     pq.write_table(
@@ -222,17 +258,12 @@ def write_photo(root: Path, spec: PhotoSpec) -> Path:
         name: _sha256(folder / name)
         for name in ("members.parquet", "rows.parquet", "sequences.parquet")
     }
-    if spec.secondaries is not None:
-        lines = ["secondary\tprimary", *(f"{s}\t{p}" for s, p in spec.secondaries)]
-        (folder / "secondaries.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        outputs["secondaries.tsv"] = _sha256(folder / "secondaries.tsv")
-    if spec.protein_existence is not None:
-        lines = [
-            "accession\tprotein_existence",
-            *(f"{a}\t{v}" for a, v in sorted(spec.protein_existence.items())),
-        ]
-        (folder / "protein_existence.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        outputs["protein_existence.tsv"] = _sha256(folder / "protein_existence.tsv")
+    if spec.secondaries is not None or spec.protein_existence is not None:
+        # Both tables, written by the series wrapper's own writer from a flat file.
+        record = write_side_tables(
+            folder, spec.swissprot, spec.secondaries or [], spec.protein_existence or {}
+        )
+        outputs.update(record["outputs"])
     published = spec.uniprot_published or spec.goa_date - timedelta(days=30)
     gaf_sha = hashlib.sha256(f"goa {spec.release} {sorted(spec.rows)}".encode()).hexdigest()
     photo = {
@@ -242,6 +273,13 @@ def write_photo(root: Path, spec: PhotoSpec) -> Path:
         "cut_date": spec.goa_date.isoformat(),
         "status": "complete",
         "outputs": outputs,
+        # The rows pass's counts, as cut_photo.rows records them per channel.
+        "counts": {
+            "rows": {
+                "member_rows": rows_table.num_rows,
+                **{f"member_rows_{channel}": n for channel, n in sorted(by_channel.items())},
+            }
+        },
         "sources": {
             "goa": {
                 "release": spec.release,
@@ -270,6 +308,7 @@ def write_snapshot_list(
     for spec in specs:
         folder = write_photo(root / "photos", spec)
         go_release = spec.go_release or spec.goa_date - timedelta(days=3)
+        sides = spec.secondaries is not None or spec.protein_existence is not None
         obo = write_obo(
             (obo_dir or root / "obo") / f"{spec.release}.obo",
             go_release.isoformat(),
@@ -281,12 +320,8 @@ def write_snapshot_list(
                 "role": spec.role,
                 "photo": str(folder),
                 "obo": str(obo),
-                "secondaries": str(folder / "secondaries.tsv")
-                if spec.secondaries is not None
-                else None,
-                "protein_existence": str(folder / "protein_existence.tsv")
-                if spec.protein_existence is not None
-                else None,
+                "secondaries": str(folder / "secondaries.tsv") if sides else None,
+                "protein_existence": str(folder / "protein_existence.tsv") if sides else None,
             }
         )
     path = root / "snapshots.json"

@@ -28,10 +28,16 @@ Three layers run here:
    ref it froze is ordered against its band's t0. This closes
    F-EVAL-PROTOCOL.c: the cutoff guard runs on the artifacts the path
    PRODUCES, not just on the registry.
+4. Knowledge presence stores (``--presence``): each declared snapshot list
+   or store manifest (``knowledge-presence/<mark>/<sha256>/manifest.json``)
+   is refused when its mark, or the release of any snapshot it lists, is
+   after the platform's mark (``protea.core.marks.MARK_RELEASE``); a
+   red-team fixture one release past the mark must be flagged.
 
 Usage:
     poetry run python scripts/check_cutoff_guard.py
     poetry run python scripts/check_cutoff_guard.py --bundle path/to/frozen-dir
+    poetry run python scripts/check_cutoff_guard.py --presence path/to/snapshots.json
 """
 
 from __future__ import annotations
@@ -64,6 +70,44 @@ def _check_bundles(bundles: list[Path]) -> list[str]:
             continue
         for violation in manifest_cutoff_violations(manifest):
             errors.append(f"{manifest_path}: {violation}")
+    return errors
+
+
+def presence_violations(declared: dict, where: str) -> list[str]:
+    """A snapshot list's or a store manifest's releases after the platform's mark."""
+    from protea.core.marks import MARK_RELEASE
+
+    errors: list[str] = []
+    mark = declared.get("mark")
+    if mark is None:
+        errors.append(f"{where}: names no mark")
+    elif int(mark) > MARK_RELEASE:
+        errors.append(f"{where}: mark {mark} is after the platform's mark {MARK_RELEASE}")
+    for entry in [*declared.get("snapshots", []), *declared.get("sources", [])]:
+        release = int(entry["release"])
+        if release > MARK_RELEASE:
+            errors.append(
+                f"{where}: snapshot {release} is after the platform's mark {MARK_RELEASE}"
+            )
+    return errors
+
+
+def _check_presence(paths: list[Path]) -> list[str]:
+    """Layer 4: every snapshot list or store manifest given, and the red-team fixture."""
+    from protea.core.marks import MARK_RELEASE
+
+    errors: list[str] = []
+    past = MARK_RELEASE + 1
+    if not presence_violations({"mark": past, "snapshots": [{"release": past}]}, "fixture"):
+        errors.append(f"cutoff guard FAILED to flag a presence store at mark {past}")
+    for path in paths:
+        manifest_path = path / "manifest.json" if path.is_dir() else path
+        try:
+            declared = json.loads(manifest_path.read_text())
+        except (json.JSONDecodeError, OSError) as exc:
+            errors.append(f"presence list or manifest {manifest_path} unreadable: {exc}")
+            continue
+        errors.extend(presence_violations(declared, str(manifest_path)))
     return errors
 
 
@@ -131,10 +175,23 @@ def main(argv: list[str] | None = None) -> int:
             "the registry self-consistency + red-team checks run."
         ),
     )
+    parser.add_argument(
+        "--presence",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="PATH",
+        help=(
+            "A knowledge presence snapshot list, or a store folder or its "
+            "manifest.json, refused when it reaches past the platform's mark. "
+            "Repeatable."
+        ),
+    )
     args = parser.parse_args(argv)
 
     errors = _check()
     errors.extend(_check_bundles(args.bundle))
+    errors.extend(_check_presence(args.presence))
     if errors:
         print("cutoff guard FAILED:", file=sys.stderr)
         for err in errors:

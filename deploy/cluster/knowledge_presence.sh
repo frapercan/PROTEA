@@ -18,13 +18,17 @@
 # store is complete and whose views, when asked for, equal their builds; INSTANCE_VIEWS_DIFFER
 # and exit 4 report a view that does not.
 #
+# Time: the design's P17 row asks 45 minutes for store 211 (three times an estimate of about
+# 15 minutes); the 1:30 asked here also covers the instance views (one build per mark) and the
+# reader comparison. sbatch -t overrides it.
+#
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
 #   PYTHON CODE_DIR SNAPSHOT_LIST OUT REVISION VIEW_MARKS
 #SBATCH -J knowledge-presence
 #SBATCH -c 8
 #SBATCH --mem=32G
-#SBATCH -t 08:00:00
+#SBATCH -t 01:30:00
 #SBATCH -o knowledge-presence-%j.log
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST=${3:?snapshot list}; OUT=${4:?out}

@@ -194,6 +194,9 @@ def reader_outputs(store: Store, release: int, accessions: list[str], obo: Path)
             "blocks_at_t0": sorted(step.blocks_at_t0.items()),
             "blocks_gone": sorted(step.blocks_gone.items()),
         }
+        # Invariant 7 names it: a name or entry first seen after the cut fails here.
+        outputs["action_vocabulary"] = read.action_vocabulary(store, release, accessions, axis)
+    outputs["members"] = read.members(store, release, accessions)
     return dumps(outputs)
 
 

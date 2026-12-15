@@ -705,8 +705,9 @@ cuts and compares them with builds at those cuts. Dates enter nothing. The reade
 (``read``) is a set of pure functions over accession slices: states per evidence group on
 one ontology axis, the observation mask, the events of a pair with their gain origins and
 loss causes (``events``), lattice history under one member rule, the counts per atomic
-step and the action vocabulary; ``window`` reads a pair's gains as the platform truth
-draws them, each end under its own ontology.
+step and the action vocabulary; ``window`` feeds a pair's experimental keys to the platform
+truth's own functions (``protea.core.own_graph_frame``), each end under its own ontology,
+and labels each gain's origin.
 
 .. automodule:: protea.core.knowledge_presence
    :members:

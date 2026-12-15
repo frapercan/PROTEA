@@ -53,7 +53,7 @@ def _reads(store: Store, release: int, axis: object) -> str:
         "state": read.state(store, release, ACCESSIONS, axis),
         "observed": read.observed(store, release, ACCESSIONS, ["IDA", "IEA", "ISS"]),
         "members": read.members(store, release, ACCESSIONS),
-        "history": read.history(store, release, ACCESSIONS, axis) if release == 194 else None,
+        "history": read.history(store, release, ACCESSIONS, axis),
     }
     ordinal = store.ordinal(release)
     if ordinal:
@@ -61,6 +61,7 @@ def _reads(store: Store, release: int, axis: object) -> str:
         out["transition"] = read.transition(store, earlier, release, ACCESSIONS, axis).events
         out["window"] = window_events(store, earlier, release, ACCESSIONS, (axis, axis))
         out["counts"] = read.counts(store, ACCESSIONS, axis, release)
+        out["action_vocabulary"] = read.action_vocabulary(store, release, ACCESSIONS, axis)
     return dumps(out)
 
 

@@ -23,7 +23,7 @@ def test_transitions_share_the_window_binding_rule(tmp_path: Path) -> None:
     store = read.open_store(folder)
     axis = read_end_ontology(tmp_path / "obo" / "194.obo")
     assert read.transition(store, 172, 183, [R6], axis).events == []
-    assert window_events(store, 172, 183, [R6], (axis, axis)) == []
+    assert window_events(store, 172, 183, [R6], (axis, axis))["gains"] == []
     held = {r["term"] for r in read.state(store, 183, [R6], axis) if r["kind"] == "closed"}
     assert held == {"GO:0005515", "GO:0005488", "GO:0003674"}
     later = read.transition(store, 183, 194, [R6], axis).events

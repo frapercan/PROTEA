@@ -41,7 +41,7 @@ def test_ontology_edits_alone_make_no_annotation_gain(tmp_path: Path) -> None:
         events = read.transition(store, 160, 172, ["P11111"], axis).events
         assert [e for e in events if e["event"] in ("gain", "loss")] == []
     window = window_events(store, 160, 172, ["P11111"], axes)
-    assert window == []
+    assert window["gains"] == [] and window["removed"] == []
     # GO:0006415 is not live at t0, so the window trims it; a term live at both ends that
     # the edit makes an ancestor is a graph-only gain.
     widened = (
@@ -50,7 +50,7 @@ def test_ontology_edits_alone_make_no_annotation_gain(tmp_path: Path) -> None:
     )
     early = read_end_ontology(_write(tmp_path / "early.obo", widened))
     window = window_events(store, 160, 172, ["P11111"], (early, axes[1]))
-    assert {(e["term"], e["origin"]) for e in window} == {("GO:0006415", "graph_only")}
+    assert {(e["term"], e["origin"]) for e in window["gains"]} == {("GO:0006415", "graph_only")}
 
 
 def _write(path: Path, terms: tuple) -> Path:

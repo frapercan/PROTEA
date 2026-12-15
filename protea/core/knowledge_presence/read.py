@@ -41,7 +41,7 @@ Standard library and ``pyarrow`` only.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict
 from typing import Any, Final
 
@@ -58,25 +58,38 @@ from protea.core.knowledge_presence.store import (
     open_store,
     present,
     read_slice,
+    secondaries_at,
     secondaries_of,
+    secondary_runs,
 )
 
 #: The frames a state is read in: every evidence group on an axis, or the experimental one.
 FRAMES: Final[tuple[str, ...]] = ("cut_axis", "window")
 #: The populations a counts table is split by (section 5.6).
 POPULATIONS: Final[tuple[str, ...]] = ("at_risk", "swissprot_same_sequence")
-#: The strata of a counts row, in order.
+#: The strata of a counts row, in order (section 5.7). The action's group, code and
+#: assigner and the history depth are None on every event but a gain (the action only on a
+#: ``new_assertion``); ``merges_known_t1`` keeps apart the steps whose later snapshot has
+#: no secondary accessions. The identity and length bands are the consumer's to join, on
+#: ``accession``, from the ladder's own band tables.
 COUNT_STRATA: Final[tuple[str, ...]] = (
     "earlier",
     "later",
     "horizon_days",
+    "horizon_steps",
+    "horizon_band",
+    "merges_known_t1",
     "group",
     "aspect",
     "event",
     "origin",
     "cause",
     "kind",
+    "history_depth",
     "left_membership",
+    "action_group",
+    "action_code",
+    "action_assigner",
     "category_t0",
     "binding_only_function_t0",
 )
@@ -298,23 +311,45 @@ def count_rows(result: Transition) -> list[dict[str, Any]]:
     ]
 
 
+def atomic_steps(
+    store: Store, accessions: Sequence[str], axis: EndOntology, cut: int | None = None
+) -> Iterator[Transition]:
+    """The transitions of every atomic step (consecutive snapshots) up to ``cut``.
+
+    The slice is read once, with every secondary any of ``accessions`` ever has, and one
+    view serves every step: each snapshot's states are computed once, the history a gain
+    reads is folded as the steps advance, and a snapshot's states are dropped once no step
+    needs them.
+    """
+    last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
+    wanted = sorted(set(accessions))
+    runs = secondary_runs(store, wanted)
+    extra = {secondary for held in runs.values() for secondary, _, _ in held}
+    view = SliceView(store, read_slice(store, [*wanted, *extra]), Graph(axis), TRUTH_ONLY)
+    for ordinal in range(last):
+        yield step_events(view, wanted, (ordinal, ordinal + 1), secondaries_at(runs, ordinal + 1))
+        view.forget_before(ordinal + 1)
+
+
 def counts(
     store: Store, accessions: Sequence[str], axis: EndOntology, cut: int | None = None
 ) -> dict[str, list[dict[str, Any]]]:
     """The counts table per atomic step (consecutive snapshots) up to ``cut``, with the
-    (assigner, code) blocks' keys at t0 and gone at t1 beside it."""
-    last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
+    (assigner, code) blocks' keys at t0 and gone at t1 beside it.
+
+    A gain's action (group, code, assigner) is a stratum, so the gains of a block are read
+    from the rows as its losses are read from ``blocks``. The identity and length bands of
+    section 5.7 are joined by the consumer on ``accession`` from the ladder's band tables.
+    """
     rows: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
-    for ordinal in range(last):
-        pair = (store.snapshots[ordinal].release, store.snapshots[ordinal + 1].release)
-        result = transition(store, pair[0], pair[1], accessions, axis, cut)
+    for result in atomic_steps(store, accessions, axis, cut):
         rows.extend(count_rows(result))
         for block, held in sorted(result.blocks_at_t0.items()):
             blocks.append(
                 {
-                    "earlier": pair[0],
-                    "later": pair[1],
+                    "earlier": result.earlier,
+                    "later": result.later,
                     "assigner": block[0],
                     "code": block[1],
                     "keys_at_t0": held,
@@ -329,11 +364,9 @@ def action_vocabulary(
 ) -> list[dict[str, Any]]:
     """Per aspect, (evidence group, code, assigner, electronic kind) with the count of its
     annotation-origin gains in the cut's own pre-cut atomic steps."""
-    last = store.ordinal(cut)
     found: Counter[tuple[Any, ...]] = Counter()
-    for ordinal in range(last):
-        pair = (store.snapshots[ordinal].release, store.snapshots[ordinal + 1].release)
-        for event in transition(store, pair[0], pair[1], accessions, axis, cut).events:
+    for result in atomic_steps(store, accessions, axis, cut):
+        for event in result.events:
             if event["event"] == "gain" and event["origin"] == "new_assertion":
                 found[
                     (
@@ -356,6 +389,7 @@ __all__ = [
     "FRAMES",
     "POPULATIONS",
     "action_vocabulary",
+    "atomic_steps",
     "count_rows",
     "counts",
     "history",

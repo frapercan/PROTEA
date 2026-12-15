@@ -49,6 +49,7 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
 from protea.core.cut_photo.channels import CHANNELS
+from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE_COLUMNS, SECONDARIES_COLUMNS
 from protea.core.knowledge_presence import assigners, lattice, naming, spill
 from protea.core.knowledge_presence.keys import (
     CODES,
@@ -59,6 +60,7 @@ from protea.core.knowledge_presence.keys import (
     key_table,
 )
 from protea.core.knowledge_presence.manifest import (
+    CONTENT_FILES,
     FORMAT,
     build_id,
     builder_files,
@@ -204,9 +206,10 @@ def _members_of(snapshot: Snapshot) -> pa.Table:
     if snapshot.protein_existence is None:
         members = members.append_column("protein_existence", pa.nulls(members.num_rows, pa.int8()))
     else:
+        accession_column, level_column = PROTEIN_EXISTENCE_COLUMNS
         levels = _tsv(
-            snapshot.protein_existence, {"accession": pa.string(), "protein_existence": pa.int8()}
-        )
+            snapshot.protein_existence, {accession_column: pa.string(), level_column: pa.int8()}
+        ).rename_columns(["accession", "protein_existence"])
         members = members.join(levels, "accession", join_type="left outer")
     members = members.sort_by("accession")
     accession = members.column("accession")
@@ -235,7 +238,8 @@ def spill_members(
         members.append(table, spill.partition_of(table.column("accession"), bounds))
         if snapshot.secondaries is None:
             continue
-        pairs = _tsv(snapshot.secondaries, {"secondary": pa.string(), "primary": pa.string()})
+        pairs = _tsv(snapshot.secondaries, dict.fromkeys(SECONDARIES_COLUMNS, pa.string()))
+        pairs = pairs.rename_columns(["secondary", "primary"])
         pairs = pairs.append_column("snapshot", _ordinal_column(snapshot, pairs.num_rows))
         secondaries.append(pairs, spill.partition_of(pairs.column("secondary"), bounds))
 
@@ -320,10 +324,21 @@ def _named_counts(table: pa.Table, names: Sequence[str], column: str, value: str
     return dict(sorted(summed.items()))
 
 
+def photo_rows_by_channel(snapshot: Snapshot) -> dict[str, int] | None:
+    """The rows per channel the photo's own rows pass counted (``counts.rows`` of
+    ``photo.json``), or None when the photo records no such count."""
+    photo = json.loads((snapshot.photo / "photo.json").read_text(encoding="utf-8"))
+    counted = photo.get("counts", {}).get("rows")
+    if not isinstance(counted, dict) or "member_rows" not in counted:
+        return None
+    return {channel: int(counted.get(f"member_rows_{channel}", 0)) for channel in CHANNELS}
+
+
 def snapshot_records(
     request: BuildRequest, totals: Totals, reproduced: dict[int, bool]
 ) -> list[dict[str, Any]]:
-    """Per snapshot: rows, keys, the collapse, keys by code and channel, naming, merges."""
+    """Per snapshot: rows, keys, the collapse, keys by code and channel, naming, merges,
+    and whether the reduction's rows by channel equal the photo's own count of them."""
     counts = pa.concat_tables(totals.counts) if totals.counts else None
     records = []
     for snapshot in request.snapshots:
@@ -334,9 +349,14 @@ def snapshot_records(
         )
         rows = int(pc.sum(mine.column("rows")).as_py() or 0) if mine is not None else 0
         keys = int(pc.sum(mine.column("keys")).as_py() or 0) if mine is not None else 0
+        rows_by_channel = (
+            _named_counts(mine, CHANNELS, "channel", "rows") if mine is not None else {}
+        )
+        photo_rows = photo_rows_by_channel(snapshot)
         records.append(
             {
                 "release": snapshot.release,
+                "member_kind": snapshot.member_kind,
                 "rows": rows,
                 "keys": keys,
                 "collapse": rows - keys,
@@ -346,9 +366,10 @@ def snapshot_records(
                 "keys_by_channel": _named_counts(mine, CHANNELS, "channel", "keys")
                 if mine is not None
                 else {},
-                "rows_by_channel": _named_counts(mine, CHANNELS, "channel", "rows")
-                if mine is not None
-                else {},
+                "rows_by_channel": rows_by_channel,
+                "photo_rows_by_channel": photo_rows,
+                "rows_match_photo": photo_rows is not None
+                and all(rows_by_channel.get(c, 0) == photo_rows[c] for c in CHANNELS),
                 "naming": _naming(snapshot, totals),
                 "merges": "known" if snapshot.merges_known else "unknown",
                 "reproduced": reproduced.get(snapshot.ordinal, False),
@@ -375,7 +396,10 @@ def reproduced_snapshots(
     """Invariant 1 inside the build: keys with bit s set, by code, equal the photo's distinct keys.
 
     Read back from the written ``keys.parquet``, against the distinct (key, snapshot)
-    counts the reduction took from the photos' rows.
+    counts the reduction took from the photos' rows. Both sides come from the same spill,
+    so the independent half of the check is :func:`photo_rows_by_channel`: the rows the
+    reduction counted per channel must equal the count the photo's own rows pass recorded
+    (``rows_match_photo``, refused as ``photo_row_counts_differ``).
     """
     decoded: Counter[tuple[int, int]] = Counter()
     for batch in pq.ParquetFile(keys_path).iter_batches(
@@ -399,6 +423,18 @@ def reproduced_snapshots(
     }
 
 
+def content_sizes(folder: Path) -> dict[str, dict[str, int]]:
+    """Each content file's bytes and rows: the sizes decision 18 asks the lattice build to
+    measure (per-key support and per-reference fan-out are kept on that condition)."""
+    return {
+        name: {
+            "bytes": (folder / name).stat().st_size,
+            "rows": int(pq.ParquetFile(folder / name).metadata.num_rows),
+        }
+        for name in CONTENT_FILES
+    }
+
+
 def _ratio_strength(item: dict[str, Any]) -> float:
     """How far a ratio is from one, either way; a channel that appears or vanishes is infinite."""
     ratio = item["ratio"]
@@ -410,11 +446,15 @@ def _ratio_strength(item: dict[str, Any]) -> float:
 def discontinuity_report(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Invariant 26: the ratio of rows by channel for every consecutive pair, the largest named.
 
-    140 to 141 is named for review whenever both are in the store (release 141 is half the
-    size of 140).
+    A full photo holds the rows of its neighbours, a truth-only photo does not, so a pair
+    that crosses member kinds moves its electronic channels by the kind alone. Every pair
+    records both member kinds; only pairs of one kind are ranked, and the pairs that cross
+    kinds are listed apart (``cross_kind``). 140 to 141 is named for review whenever both
+    are in the store (release 141 is half the size of 140).
     """
     pairs = []
     for before, after in zip(records, records[1:], strict=False):
+        kinds = [before.get("member_kind", ""), after.get("member_kind", "")]
         for channel in CHANNELS:
             was = before["rows_by_channel"].get(channel, 0)
             now = after["rows_by_channel"].get(channel, 0)
@@ -422,6 +462,8 @@ def discontinuity_report(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 {
                     "from": before["release"],
                     "to": after["release"],
+                    "member_kinds": kinds,
+                    "same_kind": kinds[0] == kinds[1],
                     "channel": channel,
                     "rows_from": was,
                     "rows_to": now,
@@ -429,10 +471,17 @@ def discontinuity_report(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 }
             )
     largest = sorted(
-        pairs, key=lambda item: (-_ratio_strength(item), item["from"], item["channel"])
+        (p for p in pairs if p["same_kind"]),
+        key=lambda item: (-_ratio_strength(item), item["from"], item["channel"]),
     )
+    cross = sorted({(p["from"], p["to"]) for p in pairs if not p["same_kind"]})
     named = [p for p in pairs if (p["from"], p["to"]) == (140, 141)]
-    return {"pairs": pairs, "largest": largest[:DISCONTINUITIES_SHOWN], "named_for_review": named}
+    return {
+        "pairs": pairs,
+        "largest": largest[:DISCONTINUITIES_SHOWN],
+        "cross_kind": [{"from": a, "to": b} for a, b in cross],
+        "named_for_review": named,
+    }
 
 
 def _sources(request: BuildRequest, found: Survey) -> list[dict[str, Any]]:
@@ -476,6 +525,7 @@ def manifest_of(
         "undeclared_assigner_changes": assigners.undeclared_changes(reports.continuity),
         "keys_with_two_channels": totals.keys_with_two_channels,
         "photos_not_reproduced": [r["release"] for r in records if not r["reproduced"]],
+        "photo_row_counts_differ": [r["release"] for r in records if not r["rows_match_photo"]],
         "lattice_disagreements": reports.lattice["disagreements"],
     }
     refused = any(bool(value) for value in refusals.values())
@@ -499,6 +549,7 @@ def manifest_of(
         "discontinuity": discontinuity_report(records),
         "lattice": reports.lattice,
         "files": content_sha256s(request.out_root),
+        "file_sizes": content_sizes(request.out_root),
     }
 
 

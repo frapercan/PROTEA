@@ -45,6 +45,10 @@ SWISSPROT_FLAT_FILE_MEMBER = "uniprot_sprot.dat.gz"
 #: The tables this pass writes, in the order the manifest lists them.
 SECONDARIES = "secondaries.tsv"
 PROTEIN_EXISTENCE = "protein_existence.tsv"
+#: Their headers, read by name by the knowledge presence store
+#: (:mod:`protea.core.knowledge_presence.build`).
+SECONDARIES_COLUMNS = ("secondary", "primary")
+PROTEIN_EXISTENCE_COLUMNS = ("accession", "existence")
 #: The record this pass writes beside them.
 RECORD = "secondaries.json"
 #: Where a snapshot's merge identity comes from: the flat file's secondary accessions, or,
@@ -144,8 +148,8 @@ def _write_tables(lines: Iterable[bytes], out: Path) -> dict[str, Any]:
         existence[primary] = level
         pairs.update((secondary, primary) for secondary in accessions[1:])
     by_secondary = Counter(secondary for secondary, _ in pairs)
-    _write_pairs(out / SECONDARIES, ("secondary", "primary"), sorted(pairs))
-    _write_pairs(out / PROTEIN_EXISTENCE, ("accession", "existence"), sorted(existence.items()))
+    _write_pairs(out / SECONDARIES, SECONDARIES_COLUMNS, sorted(pairs))
+    _write_pairs(out / PROTEIN_EXISTENCE, PROTEIN_EXISTENCE_COLUMNS, sorted(existence.items()))
     levels = Counter(existence.values())
     return {
         "entries": len(existence),

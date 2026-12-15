@@ -35,10 +35,15 @@ def test_assigner_renames_are_declared(tmp_path: Path) -> None:
         "160->172 NewDB",
         "160->172 OldDB",
     ]
-    assert (
-        undeclared_changes(continuity_report(renamed, [160, 172], real_changes={"OldDB": "NewDB"}))
-        == []
-    )
+    declared = {"OldDB": "a source that stopped", "NewDB": "a source that started"}
+    assert undeclared_changes(continuity_report(renamed, [160, 172], real_changes=declared)) == []
+    # A reason is no name: a reason that reads as an assigner explains nothing.
+    both = [{"OldDB": 2, "GoneDB": 1}, {"NewDB": 2, "BornDB": 1}]
+    reasons = {"GoneDB": "OldDB", "BornDB": "NewDB"}
+    assert undeclared_changes(continuity_report(both, [160, 172], real_changes=reasons)) == [
+        "160->172 NewDB",
+        "160->172 OldDB",
+    ]
 
 
 def test_an_undeclared_rename_refuses_the_store(tmp_path: Path) -> None:

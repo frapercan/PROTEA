@@ -86,7 +86,19 @@ def test_presence_window_frame_equals_the_own_graph_truth(tmp_path: Path) -> Non
             ontologies[0], ontologies[1], t0_positives, t1_positives, dict(negations)
         )
         data, _ = own_graph_frame.own_graph_truth(inputs)
-        events = window_events(store, earlier, later, ACCESSIONS, ontologies)
+        window = window_events(store, earlier, later, ACCESSIONS, ontologies)
+        events = window["gains"]
+        # Every bucket of the frame, not the gains alone (invariant 9 reads them all).
+        for name, bucket in (
+            ("known", data.known),
+            ("partial_known", data.pk_known),
+            ("removed", data.removed),
+        ):
+            mine_bucket: dict[str, set[str]] = defaultdict(set)
+            for row in window[name]:
+                mine_bucket[row["accession"]].add(row["term"])
+            theirs = {p: set(t) for p, t in bucket.items() if p in ACCESSIONS and t}
+            assert dict(mine_bucket) == theirs, (name, earlier, later)
         by_category: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         for event in events:
             by_category[event["category_t0"]][event["accession"]].add(event["term"])
@@ -105,7 +117,7 @@ def test_presence_window_frame_equals_the_own_graph_truth(tmp_path: Path) -> Non
             if origins == {"graph_only"}:
                 mine[accession].add(aspect)
         assert {p: set(a) for p, a in frame.items() if a} == dict(mine), (earlier, later)
-    last = window_events(store, 183, 194, ACCESSIONS, (early, late))
+    last = window_events(store, 183, 194, ACCESSIONS, (early, late))["gains"]
     assert {(e["term"], e["origin"], e["category_t0"]) for e in last if e["accession"] == P1} == {
         ("GO:0006950", "graph_only", "partial_knowledge")
     }

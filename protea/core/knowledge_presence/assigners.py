@@ -20,6 +20,10 @@ snapshot are ordered as the group declares them.
 appears is either in an alias group or declared in :data:`REAL_SOURCE_CHANGES`, with its
 reason. Anything else is reported as undeclared and refuses the store, as an unlisted
 reference refuses a photo: the entry is added after reading the rows, never by default.
+A refused build is classified by reading its continuity report: a rename joins
+:data:`ALIAS_GROUPS`, a source that really stopped or started joins
+:data:`REAL_SOURCE_CHANGES` under its own name with the reason, in a pull request; the
+store is then rebuilt, and its manifest records the changed builder file (invariant 28).
 
 Standard library only.
 """
@@ -36,8 +40,9 @@ ALIAS_GROUPS: Final[tuple[tuple[str, ...], ...]] = (
     ("WormBase", "WB"),
 )
 
-#: Assigners declared as real source changes, each with its reason: a name that vanishes
-#: or appears between two consecutive snapshots and is no rename of another.
+#: Assigners declared as real source changes, name -> reason: a name that vanishes or
+#: appears between two consecutive snapshots and is no rename of another. Only the names
+#: (the keys) explain a change.
 REAL_SOURCE_CHANGES: Final[dict[str, str]] = {}
 
 
@@ -148,15 +153,17 @@ def continuity_report(
 ) -> list[dict[str, Any]]:
     """Every consecutive pair where a raw assigner vanished or appeared, with its rows.
 
-    A name is explained when it is a declared real source change (either side of one), or
-    when another name of its alias group holds rows on the other side of the step.
+    A name is explained when it is a declared real source change (a key of
+    ``real_changes``, which maps a name to the reason it vanished or appeared; the reason
+    explains nothing), or when another name of its alias group holds rows on the other side
+    of the step.
     ``undeclared`` lists, for a pair where an unexplained name vanished while another
     appeared, those names; a store whose report lists any is refused. A name that only
     vanishes, or only appears, is a source that stopped or started, not a rename, and is
     listed without refusing.
     """
     group_of = _group_of(groups)
-    real = set(real_changes) | set(real_changes.values())
+    real = set(real_changes)
     report = []
     for ordinal in range(1, len(rows_by_snapshot)):
         before, after = rows_by_snapshot[ordinal - 1], rows_by_snapshot[ordinal]

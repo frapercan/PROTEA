@@ -192,24 +192,36 @@ def read_slice(store: Store, accessions: Iterable[str]) -> Slice:
     return Slice(accessions=wanted, keys=dict(keys), runs=dict(runs))
 
 
-def secondaries_of(store: Store, primaries: Iterable[str], ordinal: int) -> dict[str, list[str]]:
-    """For each primary, the accessions that are its secondaries at ``ordinal``.
-
-    Read from the runs that carry a ``secondary_of``, a small part of the members file.
-    """
+def secondary_runs(store: Store, primaries: Iterable[str]) -> dict[str, list[tuple[str, int, int]]]:
+    """For each primary, its secondary accessions with the first and last snapshot of each
+    run that names it, read once from the runs that carry a ``secondary_of``."""
     wanted = set(primaries)
     table = pq.read_table(
-        store.folder / "members.parquet",
-        columns=["accession", "first", "last", "secondary_of"],
-        filters=[("first", "<=", ordinal), ("last", ">=", ordinal)],
+        store.folder / "members.parquet", columns=["accession", "first", "last", "secondary_of"]
     )
     table = table.filter(pc.greater(pc.list_value_length(table.column("secondary_of")), 0))
-    found: dict[str, list[str]] = defaultdict(list)
+    found: dict[str, list[tuple[str, int, int]]] = defaultdict(list)
     for row in table.to_pylist():
         for primary in row["secondary_of"]:
             if primary in wanted:
-                found[primary].append(row["accession"])
+                found[primary].append((row["accession"], int(row["first"]), int(row["last"])))
     return {primary: sorted(found[primary]) for primary in sorted(found)}
+
+
+def secondaries_at(
+    runs: dict[str, list[tuple[str, int, int]]], ordinal: int
+) -> dict[str, list[str]]:
+    """The secondaries of each primary at ``ordinal``, from :func:`secondary_runs`."""
+    found = {
+        primary: sorted({s for s, first, last in held if first <= ordinal <= last})
+        for primary, held in runs.items()
+    }
+    return {primary: held for primary, held in found.items() if held}
+
+
+def secondaries_of(store: Store, primaries: Iterable[str], ordinal: int) -> dict[str, list[str]]:
+    """For each primary, the accessions that are its secondaries at ``ordinal``."""
+    return secondaries_at(secondary_runs(store, primaries), ordinal)
 
 
 def accession_slices(store: Store, size: int, ordinal: int | None = None) -> Iterable[list[str]]:
@@ -247,5 +259,7 @@ __all__ = [
     "open_store",
     "present",
     "read_slice",
+    "secondaries_at",
     "secondaries_of",
+    "secondary_runs",
 ]
