@@ -117,9 +117,19 @@
   "knowledge_cut": [
    "operation:refresh_goa_release_dates"
   ],
+  "knowledge_presence_store": [
+   "operation:check_presence_against_window_truth",
+   "operation:load_knowledge_presence",
+   "operation:measure_knowledge_transitions",
+   "table:knowledge_presence_set"
+  ],
+  "knowledge_snapshot": [
+   "table:knowledge_presence_snapshot"
+  ],
   "knowledge_transition": [
    "operation:analyze_annotation_evolution",
-   "operation:export_transitions_dataset"
+   "operation:export_transitions_dataset",
+   "operation:measure_knowledge_transitions"
   ],
   "lexicon_bank": [
    "operation:load_lexicon_bank",
@@ -553,7 +563,9 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "knowledge_presence_store"
+   ],
    "defined_in": "protea.core.operations.check_presence_against_window_truth",
    "kind": "operation",
    "name": "check_presence_against_window_truth",
@@ -1514,7 +1526,9 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "knowledge_presence_store"
+   ],
    "defined_in": "protea.core.operations.load_knowledge_presence",
    "kind": "operation",
    "name": "load_knowledge_presence",
@@ -1692,7 +1706,10 @@
    }
   },
   {
-   "concepts": [],
+   "concepts": [
+    "knowledge_presence_store",
+    "knowledge_transition"
+   ],
    "defined_in": "protea.core.operations.measure_knowledge_transitions",
    "kind": "operation",
    "name": "measure_knowledge_transitions",
@@ -2532,13 +2549,17 @@
    "name": "job_event"
   },
   {
-   "concepts": [],
+   "concepts": [
+    "knowledge_presence_store"
+   ],
    "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSet",
    "kind": "table",
    "name": "knowledge_presence_set"
   },
   {
-   "concepts": [],
+   "concepts": [
+    "knowledge_snapshot"
+   ],
    "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSnapshot",
    "kind": "table",
    "name": "knowledge_presence_snapshot"
@@ -2829,7 +2850,7 @@
   }
  },
  "model": {
-  "commit": "2e7751d8f26dbf4a2f1e070d0f8c26e41c97a41b",
+  "commit": "88eb5a18c69907099fb6d4f0297c8345be62b592",
   "repository": "https://github.com/frapercan/protein-function-prediction-semantic-model",
   "tag": "v0.2.34",
   "version": "0.2.34"

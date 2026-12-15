@@ -3956,7 +3956,7 @@
      ]
     },
     {
-     "where": "PROTEA #1476, the readings of a knowledge presence store before any fit (design section 8.5 of the knowledge-state data model), accepted in bulk under the author's rule for a deploy's names, the list left for his review: the operation that counts every atomic step of a declared store (two consecutive snapshots) up to cut_release, read on the axis of that cut's photo, per stratum on the populations at_risk (the training population, chosen at the step's earlier end alone) and swissprot_same_sequence (the platform's), recorded on the knowledge event's card, and names the campaign blocks (invariant 20, decisions 10 and 11), a job on protea.training that fits nothing; its module and the module that counts; its job event; the name of the reading; its files, the counts per population and cell with their proteins and pairs, and the blocks per step and (assigner, code) pair; and the keys of its record beside reading, store, cut_release and steps, and of its result beside set_id, cut_release, steps, record_sha256, prefix and files",
+     "where": "PROTEA #1476, the readings of a knowledge presence store before any fit (design section 8.5 of the knowledge-state data model), accepted in bulk under the author's rule for a deploy's names, the list left for his review: the operation that counts every atomic step of a declared store (two consecutive snapshots) up to cut_release, read on the axis of that cut's photo, per stratum on the populations at_risk (the training population, chosen at the step's earlier end alone) and swissprot_same_sequence (the platform's), recorded on the knowledge event's card, and names the campaign blocks (invariant 20, decisions 10 and 11), a job on protea.training that fits nothing; its module and the module that counts; its job event; the name of the reading; its files, the counts per population and cell with their proteins and pairs, and the blocks per step and (assigner, code) pair; and the keys of its record beside reading, store, cut_release and steps (with strata_not_held, the strata of section 5.7 the counts do not hold, identity_band and length_band, recorded on other cards, each with the reason), and of its result beside set_id, cut_release, steps, record_sha256, prefix and files",
      "names": [
       "measure_knowledge_transitions",
       "protea.core.operations.measure_knowledge_transitions",
@@ -3969,7 +3969,8 @@
       "named_blocks",
       "provisional_names",
       "counts_rows",
-      "block_rows"
+      "block_rows",
+      "strata_not_held"
      ]
     },
     {
@@ -8491,7 +8492,7 @@
      ]
     },
     {
-     "where": "PROTEA #1476, accepted under the same rule: keys of the form presence's manifest beside form, lattice and mask_calibration (whose rule is presence): the store it read (set_id, short_name, manifest_sha256, store_sha256 and mark); the points of history.parquet; the transition panel, a protein being in it when the first 16 hexadecimal digits of the sha256 of the salt and its accession, read as an integer, fall below the share times 2^64, so that a pair reads the panel's proteins at risk at its earlier end (share, salt, rule and pairs), with the salt's value; and the key counts by code of states_by_group.parquet. And the keys of the form's calibration.json beside form, pseudo_gains and held_at_cut: the removals, counted apart and never calibrated on, and the five declared differences from the form dates (the source of the past, the intersection, the span, the removals and the binding rule's moment)",
+     "where": "PROTEA #1476, accepted under the same rule: keys of the form presence's manifest beside form, lattice and mask_calibration (whose rule is presence): the store it read (set_id, short_name, manifest_sha256, store_sha256 and mark); the points of history.parquet; the transition panel, a protein being in it when the first 16 hexadecimal digits of the sha256 of the salt and its accession, read as an integer, fall below the share times 2^64, so that a pair reads the panel's proteins at risk at its earlier end (share, salt, rule and pairs), with the salt's value; and the key counts by code of states_by_group.parquet; and the counts of the files the form adds beside states_by_group and transitions, which the model records, by the file's name without .parquet: the direct rows and the history. And the keys of the form's calibration.json beside form, pseudo_gains, held_at_cut and earlier_snapshot: the removals, counted apart and never calibrated on; the removals the cut's per-state binding rule alone made (the earlier pairs of protein binding and its ancestors, roots aside, of the members whose function side the rule dropped, not held at the cut), counted apart too, by pairs and proteins; and the five declared differences from the form dates, keyed by the source of the past, the intersection, the span, the removals and the binding rule's moment, of which source, span_days and removals are recorded beside this or on the card of the rebuilt past",
      "names": [
       "knowledge_presence",
       "history_points",
@@ -8499,7 +8500,12 @@
       "knowledge-transition-panel",
       "states_by_group",
       "removals",
-      "declared_differences"
+      "declared_differences",
+      "direct_rows",
+      "history",
+      "removals_by_binding_rule",
+      "intersection",
+      "binding_rule"
      ]
     },
     {
@@ -8511,12 +8517,16 @@
      ]
     },
     {
-     "where": "PROTEA #1476, accepted under the same rule: the cluster stage's optional argument beside the ones the model records, the past the masks are calibrated on, with its two values, as exported (the default) or held_at_cut, the declared arm of a presence-form export; the flag of python -m protea.core.world_model.build that carries it; and the key of the stage's calibration record that names it, beside export, seed and masks",
+     "where": "PROTEA #1476, accepted under the same rule: the cluster stage's optional argument beside the ones the model records, the past the masks are calibrated on, with its two values, as exported (the default) or held_at_cut, the declared arm of a presence-form export; the flag of python -m protea.core.world_model.build that carries it; and the key of the stage's calibration record that names it, beside export, seed and masks. A fit of the form presence carries form and past in every identity it writes (its calibration's key, its checkpoints' identity, its document's inputs and its weights' meta), each arm fitted in an output folder of its own; its name is the fit's name with the arm after it, so the two arms' rows differ by name (the form dates names none); and its calibration record's rule names the presence past and its arm, with the removals counted apart",
      "names": [
       "PAST",
       "as_exported",
       "--past",
-      "past"
+      "past",
+      "annotation-world-model-<cut>-seed-<seed>",
+      "annotation-world-model-<cut>-seed-<seed>-presence",
+      "annotation-world-model-<cut>-seed-<seed>-presence-held-at-cut",
+      "calibrate_v1 over the presence past's real gains (<past>)"
      ]
     }
    ],
@@ -8591,6 +8601,19 @@
      "where": "PROTEA #1476, accepted in bulk under the author's rule for a deploy's names, the list left for his review: the form of export_world_model_training_set (the value of its payload field form, which a manifest that names no form reads as) that rebuilds the past from annotation dates, the default; the other form, presence, reads it from a knowledge presence store",
      "names": [
       "dates"
+     ]
+    },
+    {
+     "where": "PROTEA #1472, merged before the pin of version 0.2.33 was read and recorded here, accepted in bulk under the same rule: the rule of mask_calibration that dates each experimental row by its earliest annotation date across the photos up to the cut (the default; annotation_dates, recorded above, reads each row's own), a payload value the names gate does not read; its module; and the block of the calibration record that says what the dating did, with its keys: the sources dated by their last export and left undated (IntAct), the earlier photos read (each by cut release, kind, id and manifest sha256), the rows read from them, and how many rows each step changed, made undated or dated earlier",
+     "names": [
+      "earliest_annotation_dates",
+      "protea.core.world_model.earliest_dates",
+      "dating",
+      "refresh_dated_assigners",
+      "earlier_photos",
+      "earlier_rows",
+      "refresh_dated_rows",
+      "rows_dated_earlier"
      ]
     }
    ],
@@ -12765,7 +12788,7 @@
      ]
     },
     {
-     "where": "PROTEA #1474, accepted under the same rule: the file stage that builds a store on a cluster from a declared snapshot list (JSON: the mark and, per snapshot, its release, role, photo folder, obo file and, when known, its secondary-accession and protein-existence tables): the job, its command line, the job's arguments beside PYTHON, CODE_DIR, OUT and REVISION, which the model records (the snapshot list, and none or the marks whose stores are built again and compared with the store's view at each, invariant 7), the command line's flags beside --out and --revision, which the model records, the line that closes a job whose store is complete and whose views equal their builds, the line that reports a view that does not, the folder of the instance views and their comparison, written beside the store",
+     "where": "PROTEA #1474, accepted under the same rule: the file stage that builds a store on a cluster from a declared snapshot list (JSON: the mark and, per snapshot, its release, role, photo folder, obo file and, when known, its secondary-accession and protein-existence tables): the job, its command line, the job's arguments beside PYTHON, CODE_DIR, OUT and REVISION, which the model records (the snapshot list, and none or the marks whose stores are built again and compared with the store's view at each, invariant 7), the command line's flags beside --out and --revision, which the model records (with the accessions the readers compare), the snapshot list's key of the obo file, the line that closes a job whose store is complete and whose views equal their builds, the line that reports a view that does not, the folder of the instance views and their comparison, written beside the store",
      "names": [
       "deploy/cluster/knowledge_presence.sh",
       "python -m protea.core.knowledge_presence.build",
@@ -12777,6 +12800,8 @@
       "--job-id",
       "--view-marks",
       "--views-out",
+      "--view-sample",
+      "obo",
       "KNOWLEDGE_PRESENCE_BUILT",
       "INSTANCE_VIEWS_DIFFER",
       "instance-views/<job>/",
@@ -12897,13 +12922,16 @@
      ]
     },
     {
-     "where": "PROTEA #1475, accepted under the same rule: the checks of knowledge_presence_set (migration 9c3ef359ca60): its short name within ADR-D58's limit, its descriptions, the 64-character digests, the declared rules, and the counts (a mark, one to 128 snapshots, no negative count)",
+     "where": "PROTEA #1475, accepted under the same rule: the checks of knowledge_presence_set (migration 9c3ef359ca60): its short name within ADR-D58's limit, its descriptions, the 64-character digests, the declared rules, and the counts (a mark, one to 128 snapshots, no negative count); its two indexes, by the mark's photo and by the content sha256; and the short name the loader derives from the manifest, never typed (ADR-D58), which names the store's readings in the artifact store too",
      "names": [
       "ck_knowledge_presence_set_short_name",
       "ck_knowledge_presence_set_descriptions",
       "ck_knowledge_presence_set_digests",
       "ck_knowledge_presence_set_rules",
-      "ck_knowledge_presence_set_counts"
+      "ck_knowledge_presence_set_counts",
+      "ix_knowledge_presence_set_mark_cut_photo_id",
+      "ix_knowledge_presence_set_store_sha256",
+      "knowledge-presence-<mark>-<snapshots>-snapshots-<first twelve characters of the manifest sha256>"
      ]
     },
     {
@@ -12930,7 +12958,7 @@
      ]
     },
     {
-     "where": "PROTEA #1476, accepted under the same rule: the construction check (invariant 9, decision 9, which replaces Q21), a job on protea.training that fits nothing: for each fitting window of the own-graph frame whose two ends are photos the store holds, the window's truth is built again from the store by the platform's own frame and compared pair by pair with the truth the window stored, in each of its six buckets, and every difference is attributed to the first cause that holds of its protein; beside the windows, the store's naming, continuity, restoration and discontinuity reports. Its operation, its modules (the comparison and the reports), its job events per window and at the end, the name of the reading, its file of differences with its columns beside evaluation_set_id, accession, go_id and cause (the bucket and the side that holds the pair), the buckets beside nk, lk, pk and known, which the model records (pk_known and removed), the sides (held by the store only or by the stored truth only), the causes, the target populations a window may restrict its targets to beside superset_at_t0 and swissprot_same_sequence, the keys of its record beside windows (its reports, and the naming of every snapshot on the axis of the store's mark and on its own), and the keys of its result beside set_id, windows, differences, record_sha256, prefix and files. And its payload field beside knowledge_presence_set_id, the fitting windows by id, a spelling older payloads used too",
+     "where": "PROTEA #1476, accepted under the same rule: the construction check (invariant 9, decision 9, which replaces Q21), a job on protea.training that fits nothing: for each fitting window of the own-graph frame whose two ends are photos the store holds, the window's truth is built again from the store by the platform's own frame and compared pair by pair with the truth the window stored, in each of its six buckets, and every difference is attributed to the first cause that holds of its protein; beside the windows, the store's naming, continuity, restoration and discontinuity reports. Its operation, its modules (the comparison and the reports), its job events per window and at the end, the name of the reading, its file of differences with its columns beside evaluation_set_id, accession, go_id and cause (the bucket and the side that holds the pair), the buckets beside nk, lk, pk and known, which the model records (pk_known and removed), the sides (held by the store only or by the stored truth only), the causes, the target populations a window may restrict its targets to beside superset_at_t0 and swissprot_same_sequence, the keys of its record beside windows (its reports, and the naming of every snapshot on the axis of each opening cut up to the store's mark, keyed by the cut, and on its own), and the keys of its result beside set_id, windows, differences, record_sha256, prefix and files. And its payload field beside knowledge_presence_set_id, the fitting windows by id, a spelling older payloads used too",
      "names": [
       "check_presence_against_window_truth",
       "evaluation_set_ids",
@@ -12954,9 +12982,23 @@
       "unattributed",
       "every_protein",
       "reports",
-      "naming_on_the_mark_axis",
+      "naming_on_each_cut_axis",
       "naming_on_their_own",
       "every_difference_attributed"
+     ]
+    },
+    {
+     "where": "PROTEA #1476, accepted under the same rule: the construction check's second comparison, each fitting window's t0 knowledge category per protein and aspect as the store builds it against the category the stored truth files its gains under, every difference attributed to the first cause that holds of its protein: its file of differences with its columns beside evaluation_set_id, accession, aspect and cause (the stored category and the store's); the causes beside population, naming and unattributed, which the model records (a NOT row of the truth group at either end, a truth term t1's ontology no longer holds live, a function side at t0 that holds nothing but the binding terms); and the key of its result that counts those differences. A window's summary carries the comparison (t0_category) and the frame's statistics computed from the store against the window's own (window_statistics); their nested keys are listed for the author's acceptance",
+     "names": [
+      "t0_category_differences.parquet",
+      "stored",
+      "store",
+      "not",
+      "trimming",
+      "binding_only_side",
+      "t0_category_differences",
+      "t0_category",
+      "window_statistics"
      ]
     }
    ]
@@ -13117,7 +13159,7 @@
    "definition_en": "The GOA releases of an instance between its first lattice point and its mark, each built on a cluster as a truth-only photo (a loaded photo runs only its secondary-accession pass) from its GAF, its paired Swiss-Prot archive (the latest UniProt release published at or before its GOA date, decision 25) and the go-basic.obo of its paired GO release, with the paired release's secondary accessions, and closed by a snapshot manifest; the releases before the lattice (the back extension) are appended to the same stream. A login node streams the sources in order under a quota preflight, and a raw GAF is deleted only once its snapshot manifest verifies it.",
    "current_names": [
     {
-     "where": "PROTEA #1473, the series wrapper (design step 4 of the knowledge-state data model), accepted in bulk under the author's rule for a deploy's names, the list left for his review: the module both scripts ask, on a compute node and on the login node (the release lists, the quota preflight of decision 24 and the snapshot manifest); the job that builds the truth-only photos of a release list in one job, each with its secondary-accession pass and its snapshot manifest, and the stream that fetches the sources on the login node; their arguments beside PYTHON, CODE_DIR and REVISION, which the model records (the list, the mark, the folders of the sources, of the measured photos and of the photos, the builders at once, the largest window); their environment, with its defaults (the fileset whose quota is read, how often a missing download is looked for, and how long a stream waits with nothing moving); the lines that close a series all of whose releases are complete and a stream that has fetched every release; and the line a stopped stream leaves",
+     "where": "PROTEA #1473, the series wrapper (design step 4 of the knowledge-state data model), accepted in bulk under the author's rule for a deploy's names, the list left for his review: the module both scripts ask, on a compute node and on the login node (the release lists, the quota preflight of decision 24 and the snapshot manifest); the job that builds the truth-only photos of a release list in one job, each with its secondary-accession pass and its snapshot manifest, and the stream that fetches the sources on the login node; their arguments beside PYTHON, CODE_DIR and REVISION, which the model records (the list, the mark, the folders of the sources, of the measured photos and of the photos, the builders at once, the largest window); their environment, with its defaults (the fileset whose quota is read, how often a missing download is looked for, and how long a stream waits with nothing moving); the lines that close a series all of whose releases are complete and a stream that has fetched every release; and the line a stream logs when nothing moved for its idle time, with the marker file it leaves under the sources' fetched folder, which the job reads",
      "names": [
       "protea.core.cut_photo.release_series",
       "deploy/cluster/cut_photo_truth_series.sh",
@@ -13134,7 +13176,8 @@
       "SERIES_IDLE_SECONDS",
       "TRUTH_PHOTO_SERIES_BUILT",
       "STREAM_DONE",
-      "stream.stopped"
+      "stream.stopped",
+      "STREAM_STOPPED"
      ]
     },
     {
@@ -13179,6 +13222,41 @@
       "<release>.verified",
       "<release>.refused",
       "<release>.failed"
+     ]
+    },
+    {
+     "where": "PROTEA #1473, accepted under the same rule: the kinds of the rows of a release's verified marker, one row per file fetched with its path, sha256, bytes and, for the GO file, its data-version: the GO file, the Swiss-Prot archive and the GAF (none for a loaded photo); and the files the jobs keep on disk: each release's log of its passes under MEASURED_ROOT, the job's quota reading there, named by its job, and the stream's under SRC_DIR's fetched folder",
+     "names": [
+      "go_basic_obo",
+      "uniprot_archive",
+      "gaf",
+      "passes.log",
+      "quota-<job>.txt",
+      "quota.txt"
+     ]
+    },
+    {
+     "where": "PROTEA #1473, accepted under the same rule: the command line of the module both jobs call (python -m protea.core.cut_photo.release_series): its subcommands, the checked rows of a list, the quota preflight, whether the next files fit under the quota share, a release's snapshot manifest, a manifest's outcome and the series' summary; and their flags beside --out and --revision, which the model records",
+     "names": [
+      "rows",
+      "preflight",
+      "room",
+      "snapshot",
+      "outcome",
+      "summary",
+      "--list",
+      "--mark",
+      "--quota",
+      "--fileset",
+      "--out-root",
+      "--window-max",
+      "--bytes",
+      "--files",
+      "--release",
+      "--marker",
+      "--failed-pass",
+      "--failed-exit",
+      "--snapshot"
      ]
     }
    ]
@@ -13285,11 +13363,11 @@
      ]
     },
     {
-     "where": "PROTEA #1476, the export's form presence, accepted under the same rule: the export's file of the events of every pair among the cut's lattice snapshots and the cut, every evidence group, over the panel's proteins at risk at each pair's earlier end (decision 10, invariant 16), with the event's fields, term written as go_id, and two columns more: the protein's sequence md5 at the earlier end, and a mask flag where none is known (decision 17)",
+     "where": "PROTEA #1476, the export's form presence, accepted under the same rule: the export's file of the events of every pair among the cut's lattice snapshots and the cut, every evidence group, over the panel's proteins at risk at each pair's earlier end (decision 10, invariant 16), with the event's fields, term written as go_id, horizon_band and merges_known_t1 among them (recorded on the horizon's card and above), and two columns more: the protein's sequence md5 at the earlier end, and a flag where the store knows none (decision 17)",
      "names": [
       "transitions.parquet",
       "sequence_md5_t0",
-      "sequence_masked_t0"
+      "sequence_unknown_t0"
      ]
     }
    ]
