@@ -1162,6 +1162,7 @@ def test_one_helper_reads_every_status_and_every_job_that_reads_one_sources_it()
         "lexicon_bank.sh",
         "ontology_history.sh",
         "own_encoder_bank.sh",
+        "protein_facts.sh",
         "reranker_over_sources_fit.sh",
         "segment_families.sh",
         "supervised_head.sh",

@@ -4,7 +4,7 @@
 # homology_build.sh, homology_diagnostics.sh, homology_self_scores.sh, segment_families.sh,
 # embedding_bank.sh, lexicon_bank.sh, own_encoder_bank.sh, supervised_head.sh,
 # reranker_over_sources_fit.sh, term_codes.sh, calibration_fit.sh, world_model.sh,
-# knowledge_presence.sh and ontology_history.sh)
+# knowledge_presence.sh, ontology_history.sh and protein_facts.sh)
 # source this file from their CODE_DIR before their first pass, as send_builder_code.sh ships
 # it beside them; it runs their PY.
 #
