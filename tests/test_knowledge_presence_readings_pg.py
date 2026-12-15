@@ -52,6 +52,7 @@ from protea.infrastructure.orm.models.annotation.evaluation_set import Evaluatio
 from protea.infrastructure.orm.models.annotation.go_term import GOTerm
 from protea.infrastructure.orm.models.annotation.go_term_alias import GOTermAlias
 from protea.infrastructure.orm.models.annotation.go_term_relationship import GOTermRelationship
+from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.annotation.protein_go_annotation import ProteinGOAnnotation
 from protea.infrastructure.orm.models.protein.protein import Protein
 from protea.infrastructure.storage.local import LocalFsArtifactStore
@@ -177,6 +178,16 @@ class Declared:
     tmp: Path
 
 
+def _name_the_go_release(
+    pg: Session, photo: CutPhoto, manifest: dict[str, Any], release: int
+) -> None:
+    """The photo's ontology names the GO release the store pairs with ``release``."""
+    (source,) = (s for s in manifest["sources"] if int(s["release"]) == release)
+    ontology = pg.get(OntologySnapshot, photo.ontology_snapshot_id)
+    assert ontology is not None
+    ontology.obo_version = f"releases/{source['go_release']}"
+
+
 @pytest.fixture()
 def declared(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Declared:
     artifacts = LocalFsArtifactStore(tmp_path / "artifacts")
@@ -191,6 +202,7 @@ def declared(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> De
     for release in (160, 194):
         photo = make_photo(pg, [], cut=release)
         photo.manifest_sha256 = photo_manifest_of(manifest, release)
+        _name_the_go_release(pg, photo, manifest, release)
         _corpus(pg, photo, release)
         photos.append(photo)
     window = EvaluationSet(

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from protea.core.operations import load_knowledge_presence as load
 from protea.core.world_model import files
+from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.embedding_bank import EmbeddingBank
 from tests.helpers import native_methods as native
 from tests.helpers.presence_photos import PhotoSpec, build_from, write_snapshot_list
@@ -105,6 +106,12 @@ def declared(
     # the store was built from.
     old, new = world.photo.manifest_sha256, photo_manifest_of(manifest, 211)
     world.photo.manifest_sha256 = new
+    (source,) = (s for s in manifest["sources"] if int(s["release"]) == 211)
+    ontology = pg.get(OntologySnapshot, world.photo.ontology_snapshot_id)
+    assert ontology is not None
+    # The world's ontology and the store's are the same release, written by two fixtures.
+    ontology.obo_version = f"releases/{source['go_release']}"
+    ontology.obo_sha256 = source["obo_sha256"]
     for bank in pg.scalars(select(EmbeddingBank)):
         bank.photos = [
             {**p, "manifest_sha256": new} if p.get("manifest_sha256") == old else p
