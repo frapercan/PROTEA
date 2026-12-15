@@ -32,7 +32,11 @@ share, or a step it fell silent in). On a store whose steps are not the series' 
 names are provisional, named again on the series store.
 
 One reader view per slice of proteins serves every step, so each protein's state at each
-snapshot is computed once.
+snapshot is computed once. The slices are independent and their counts add up exactly, so
+:func:`count_steps` can count them in processes of their own: the first slice runs alone
+and its measured memory peak sizes how many run side by side
+(:mod:`protea.core.knowledge_presence._process_budget`), and the counts are merged in slice
+order, so the table is the one a single process counts.
 
 Standard library and ``pyarrow`` only, with the events of this package.
 """
@@ -41,8 +45,12 @@ from __future__ import annotations
 
 import functools
 import math
+import multiprocessing
+import os
+import resource
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -51,6 +59,11 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from protea.core._end_ontology import EndOntology
+from protea.core.knowledge_presence._process_budget import (
+    memory_headroom,
+    sized_processes,
+    usable_cores,
+)
 from protea.core.knowledge_presence.events import TIER, SliceView, Transition, transition
 from protea.core.knowledge_presence.observation import MEMBER_RULES, TRUTH_ONLY
 from protea.core.knowledge_presence.states import Graph
@@ -90,6 +103,8 @@ STRATA_NOT_HELD: Final[dict[str, str]] = {
 }
 #: The proteins one reader view holds.
 SLICE_SIZE: Final[int] = 2000
+#: Fixes how many processes count the slices; unset, they are sized from the machine.
+PROCESSES_ENV: Final[str] = "PROTEA_KNOWLEDGE_TRANSITION_PROCESSES"
 _STRATA_TYPES: Final[dict[str, pa.DataType]] = {
     "earlier": pa.int32(),
     "later": pa.int32(),
@@ -174,6 +189,15 @@ class Tally:
         for (assigner, code), n in result.blocks_gone.items():
             self.keys_gone[(*step, assigner, code)] += n
 
+    def merge(self, other: Tally) -> None:
+        """Another slice's tally: its proteins are not this one's, so every count adds."""
+        self.pairs.update(other.pairs)
+        self.proteins.update(other.proteins)
+        self.gains.update(other.gains)
+        self.keys_at_t0.update(other.keys_at_t0)
+        self.keys_gone.update(other.keys_gone)
+        self.at_risk.update(other.at_risk)
+
 
 def _secondaries(
     links: Mapping[int, Mapping[str, list[str]]], piece: Sequence[str], last: int
@@ -194,31 +218,109 @@ def ever_at_risk(store: Store, last: int) -> list[str]:
     return sorted(set(table.filter(member).column("accession").to_pylist()))
 
 
+def _count_slice(
+    store: Store,
+    graph: Graph,
+    links: Mapping[int, Mapping[str, list[str]]],
+    piece: Sequence[str],
+    last: int,
+) -> Tally:
+    """Every atomic step up to the ordinal ``last`` over one slice's proteins at risk."""
+    tally = Tally()
+    extra = _secondaries(links, piece, last)
+    view = SliceView(store, read_slice(store, [*piece, *extra]), graph, TRUTH_ONLY)
+    for ordinal in range(last):
+        at_risk = [a for a in piece if view.member(a, ordinal)]
+        if not at_risk:
+            continue
+        later = links.get(ordinal + 1, {})
+        merged = {a: later[a] for a in at_risk if a in later}
+        result = transition(view, at_risk, (ordinal, ordinal + 1), merged)
+        tally.at_risk[(result.earlier, result.later)] += len(at_risk)
+        tally.add(result)
+        # The next step reads the later end and the folded history only.
+        view.forget_before(ordinal + 1)
+    return tally
+
+
+#: What a counting process holds between its slices: the store, its graph and its links.
+_PROCESS: dict[str, Any] = {}
+
+
+def _start_process(store: Store, axis: EndOntology, last: int) -> None:
+    _PROCESS.update(store=store, graph=Graph(axis), links=secondary_links(store), last=last)
+
+
+def _process_slice(piece: Sequence[str]) -> tuple[Tally, int]:
+    """One slice counted in a counting process, with the process's memory peak in bytes."""
+    p = _PROCESS
+    tally = _count_slice(p["store"], p["graph"], p["links"], piece, p["last"])
+    return tally, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+
+
+def processes_from_env() -> int | None:
+    """The processes :data:`PROCESSES_ENV` fixes, or None to size them from the machine."""
+    raw = os.environ.get(PROCESSES_ENV, "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f"{PROCESSES_ENV}={raw!r}: a positive whole number of processes")
+    return int(raw)
+
+
+SliceProgress = Callable[[int, int, int], None]
+
+
 def count_steps(
-    store: Store, axis: EndOntology, cut: int | None = None, slice_size: int = SLICE_SIZE
+    store: Store,
+    axis: EndOntology,
+    cut: int | None = None,
+    slice_size: int = SLICE_SIZE,
+    processes: int | None = 1,
+    on_slice: SliceProgress | None = None,
 ) -> Tally:
     """Every atomic step up to ``cut`` (the store's mark when None), counted on the cut axis
-    ``axis`` over the proteins at risk at each step's earlier end."""
+    ``axis`` over the proteins at risk at each step's earlier end.
+
+    ``processes`` 1 counts in this process; another number counts the slices in that many
+    processes of their own; None sizes them from the first slice's measured memory peak, the
+    memory headroom and the usable cores. ``on_slice`` is told the slices counted, the
+    slices and the processes after each slice.
+    """
     last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
-    links = secondary_links(store)
-    graph = Graph(axis)
-    tally = Tally()
     candidates = ever_at_risk(store, last)
-    for start in range(0, len(candidates), slice_size):
-        piece = candidates[start : start + slice_size]
-        extra = _secondaries(links, piece, last)
-        view = SliceView(store, read_slice(store, [*piece, *extra]), graph, TRUTH_ONLY)
-        for ordinal in range(last):
-            at_risk = [a for a in piece if view.member(a, ordinal)]
-            if not at_risk:
-                continue
-            later = links.get(ordinal + 1, {})
-            merged = {a: later[a] for a in at_risk if a in later}
-            result = transition(view, at_risk, (ordinal, ordinal + 1), merged)
-            tally.at_risk[(result.earlier, result.later)] += len(at_risk)
-            tally.add(result)
-            # The next step reads the later end and the folded history only.
-            view.forget_before(ordinal + 1)
+    pieces = [candidates[s : s + slice_size] for s in range(0, len(candidates), slice_size)]
+    tally, done = Tally(), 0
+
+    def merged(part: Tally, used: int) -> None:
+        nonlocal done
+        tally.merge(part)
+        done += 1
+        if on_slice is not None:
+            on_slice(done, len(pieces), used)
+
+    if processes == 1 or len(pieces) <= 1:
+        graph, links = Graph(axis), secondary_links(store)
+        for piece in pieces:
+            merged(_count_slice(store, graph, links, piece, last), 1)
+        return tally
+    # Spawned, not forked: the job's worker holds threads and connections a fork would copy.
+    pool_of = functools.partial(
+        ProcessPoolExecutor,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_start_process,
+        initargs=(store, axis, last),
+    )
+    used = processes
+    if used is None:
+        # The first slice runs alone, and its memory peak sizes the processes for the rest.
+        with pool_of(max_workers=1) as probe:
+            first, peak = probe.submit(_process_slice, pieces[0]).result()
+        used = sized_processes(peak, len(pieces) - 1, memory_headroom(), usable_cores())
+        merged(first, used)
+    with pool_of(max_workers=used) as pool:
+        for part, _peak in pool.map(_process_slice, pieces[done:]):
+            merged(part, used)
     return tally
 
 
@@ -317,6 +419,7 @@ __all__ = [
     "BLOCKS_SCHEMA",
     "COUNTS_SCHEMA",
     "POPULATIONS",
+    "PROCESSES_ENV",
     "SLICE_SIZE",
     "STRATA",
     "STRATA_NOT_HELD",
@@ -327,5 +430,6 @@ __all__ = [
     "counts_rows",
     "ever_at_risk",
     "named_blocks",
+    "processes_from_env",
     "secondary_links",
 ]

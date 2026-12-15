@@ -20,7 +20,10 @@ names are provisional.
 It writes ``counts.parquet`` (one row per population and cell, with its proteins and pairs),
 ``blocks.parquet`` (per step and block) and the record (the proteins at risk per step, the
 named blocks) under ``knowledge-presence-readings/<store>/transitions/<record sha256>/``.
-Nothing is fitted. A job on ``protea.training``.
+Nothing is fitted. A job on ``protea.training``. The slices of proteins are counted in
+processes of their own, sized from the first slice's memory peak, the worker's memory
+headroom and its usable cores, unless ``PROTEA_KNOWLEDGE_TRANSITION_PROCESSES`` fixes how
+many; an event reports the slices counted every twentieth of them.
 
 .. rubric:: Payload fields
 
@@ -108,7 +111,16 @@ class MeasureKnowledgeTransitionsOperation:
                 f"the store {row.short_name} is marked at {store.mark}, before the cut {cut}"
             )
         axis = cut_axis(session, row, cut)
-        tally = counts.count_steps(store, axis, cut)
+
+        def on_slice(done: int, total: int, processes: int) -> None:
+            # One event per twentieth of the slices, and the last.
+            if done == total or done * 20 // total > (done - 1) * 20 // total:
+                fields = {"slices_counted": done, "slices": total, "processes": processes}
+                emit("measure_knowledge_transitions.slices", None, fields, "info")
+
+        tally = counts.count_steps(
+            store, axis, cut, processes=counts.processes_from_env(), on_slice=on_slice
+        )
         rows, blocks = counts.counts_rows(tally), counts.block_rows(tally)
         named = counts.named_blocks(blocks)
         steps = [

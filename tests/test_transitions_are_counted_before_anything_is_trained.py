@@ -106,3 +106,68 @@ def test_a_burst_is_named_with_its_bits_and_direction() -> None:
     assert named[0]["bits_saved"] == max(n["bits_saved"] for n in named)
     silent = next(n for n in named if n["assigner"] == "A" and n["earlier"] == 0)
     assert silent["direction"] == "below"
+
+
+_FIELDS = ("pairs", "proteins", "gains", "keys_at_t0", "keys_gone", "at_risk")
+
+
+@pytest.mark.parametrize("processes", [2, None], ids=["fixed", "sized"])
+def test_slices_counted_in_processes_give_the_one_process_table(
+    counted, processes: int | None
+) -> None:
+    store, axis, one = counted
+    told: list[tuple[int, int, int]] = []
+    many = counts.count_steps(
+        store,
+        axis,
+        slice_size=2,
+        processes=processes,
+        on_slice=lambda done, total, used: told.append((done, total, used)),
+    )
+    for name in _FIELDS:
+        assert getattr(many, name) == getattr(one, name), name
+    assert counts.counts_rows(many) == counts.counts_rows(one)
+    assert counts.block_rows(many) == counts.block_rows(one)
+    slices = math.ceil(len(counts.ever_at_risk(store, len(store.snapshots) - 1)) / 2)
+    assert [(done, total) for done, total, _used in told] == [
+        (n, slices) for n in range(1, slices + 1)
+    ]
+    assert all(used >= 1 for _done, _total, used in told)
+    if processes is not None:
+        assert {used for _done, _total, used in told} == {processes}
+
+
+def test_the_one_process_count_tells_each_slice(counted) -> None:
+    store, axis, one = counted
+    told: list[tuple[int, int, int]] = []
+    again = counts.count_steps(store, axis, slice_size=3, on_slice=lambda *seen: told.append(seen))
+    assert again.pairs == one.pairs
+    assert told and told[-1][0] == told[-1][1] == len(told)
+    assert {used for *_, used in told} == {1}
+
+
+def test_merging_adds_every_count() -> None:
+    left, right = counts.Tally(), counts.Tally()
+    left.pairs[("at_risk", "a")] = 2
+    right.pairs[("at_risk", "a")] = 3
+    right.at_risk[(160, 172)] = 4
+    left.merge(right)
+    assert left.pairs == Counter({("at_risk", "a"): 5})
+    assert left.at_risk == Counter({(160, 172): 4})
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("", None), ("  ", None), ("3", 3)])
+def test_the_environment_fixes_the_processes_or_leaves_them_sized(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: int | None
+) -> None:
+    monkeypatch.setenv(counts.PROCESSES_ENV, raw)
+    assert counts.processes_from_env() == expected
+
+
+@pytest.mark.parametrize("raw", ["0", "-2", "two", "1.5"])
+def test_a_process_count_that_is_not_a_positive_number_is_refused(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    monkeypatch.setenv(counts.PROCESSES_ENV, raw)
+    with pytest.raises(ValueError, match=counts.PROCESSES_ENV):
+        counts.processes_from_env()
