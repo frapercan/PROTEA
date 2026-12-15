@@ -10,11 +10,34 @@ the continuity report and measured on the photos:
 - ``WormBase`` holds 23,410 and 23,535 rows at 160 and 177; ``WB`` holds 23,093, 22,732
   and 22,569 from 194 on.
 
+The continuity report of the lattice store 211 refused nine changes. The author read them
+on the annotations the refused store holds (accession, GO id, evidence code and negation),
+an annotation continuing when the same one is present under the other name on the other
+side of the step (2026-12-15). These counts are store keys; the manifest counts photo rows,
+a few more:
+
+- ``GeneDB_Pfalciparum``, ``GeneDB_Lmajor`` and ``GeneDB_Tbrucei`` hold 5,169, 541 and
+  3,082 annotations at 136 and none after; 96.2, 92.4 and 98.4 % of them continue under
+  ``GeneDB``, first seen at 142 with 13,288;
+- ``RefGenome`` holds 30,336 annotations at 136 and none after; 64.7 % of them continue
+  under ``GO_Central``, which holds 15 at 136 and 120,770 at 142;
+- ``EnsemblPlants/Gramene`` holds 5,304 annotations at 148 and none after, 11.2 % of them
+  continuing under ``EnsemblPlants``; ``EnsemblPlants``, first seen at 154, holds 1,068
+  there, 55.8 % of them annotations ``EnsemblPlants/Gramene`` held at 148;
+- ``HGNC-UCL``, first seen at 192, holds 4,792 annotations there, 99.0 % of them held by
+  ``HGNC`` at 183, when ``HGNC`` falls from 5,055 annotations to 245;
+- ``EnsemblProtists`` holds 8 annotations at 183, none at 192 and 6 at 200, all truth-only
+  photos (5,595 at the full photo 194): absent from one truth-only photo, no rename, it is
+  declared in :data:`REAL_SOURCE_CHANGES`.
+
 **Direction.** The canonical name of a group is its EARLIEST-SEEN name in the store's
 snapshot order, and each name's first snapshot is recorded (decision 22). A view at a
 snapshot therefore never shows a name first seen after it, and a store built with an
 earlier mark picks the same canonical name. Two names of one group first seen at the same
-snapshot are ordered as the group declares them.
+snapshot are ordered as the group declares them. On the lattice that starts at 125 the
+groups above are keyed ``GeneDB_Pfalciparum``, ``RefGenome``, ``EnsemblPlants/Gramene``
+and ``HGNC``: the canonical name is only a key; the manifest's alias record lists every raw
+name with its first snapshot and rows.
 
 **Continuity.** Between two consecutive snapshots, an assigner that vanishes while another
 appears is either in an alias group or declared in :data:`REAL_SOURCE_CHANGES`, with its
@@ -38,12 +61,21 @@ from typing import Any, Final
 ALIAS_GROUPS: Final[tuple[tuple[str, ...], ...]] = (
     ("ASPGD", "AspGD"),
     ("WormBase", "WB"),
+    ("GeneDB_Pfalciparum", "GeneDB_Lmajor", "GeneDB_Tbrucei", "GeneDB"),
+    ("RefGenome", "GO_Central"),
+    ("EnsemblPlants/Gramene", "EnsemblPlants"),
+    ("HGNC", "HGNC-UCL"),
 )
 
 #: Assigners declared as real source changes, name -> reason: a name that vanishes or
 #: appears between two consecutive snapshots and is no rename of another. Only the names
 #: (the keys) explain a change.
-REAL_SOURCE_CHANGES: Final[dict[str, str]] = {}
+REAL_SOURCE_CHANGES: Final[dict[str, str]] = {
+    "EnsemblProtists": (
+        "8 annotations at 183, none at 192 and 6 at 200, all truth-only photos (5,595 at the "
+        "full photo 194): absent from one truth-only photo, no rename (the author, 2026-12-15)"
+    ),
+}
 
 
 @dataclass(frozen=True)
