@@ -149,7 +149,10 @@ class RowGroups:
 
     def _flush(self, rows: int) -> None:
         held = pa.concat_tables(self._pending)
-        self._writer.write_table(held.slice(0, rows), row_group_size=rows)
+        # One chunk per column: the writer ends a data page at each chunk boundary of its input,
+        # so a group written from several chunks would carry bytes that follow how its rows
+        # arrived, never only the rows (invariant 7 compares the files byte for byte).
+        self._writer.write_table(held.slice(0, rows).combine_chunks(), row_group_size=rows)
         rest = held.slice(rows)
         self._pending = [rest] if rest.num_rows else []
         self._held = rest.num_rows

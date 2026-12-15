@@ -30,3 +30,31 @@ def test_row_groups_ignore_how_the_rows_arrive(tmp_path: Path) -> None:
         pieces.write(table.slice(start, {0: 3, 3: 8, 11: 8, 19: 6}[start]))
     pieces.close()
     assert (tmp_path / "whole.parquet").read_bytes() == (tmp_path / "pieces.parquet").read_bytes()
+
+
+def test_row_groups_larger_than_a_data_page_ignore_how_the_rows_arrive(tmp_path: Path) -> None:
+    """A group spans several data pages; each page must end where the rows say, not the input."""
+    schema = pa.schema([("accession", pa.string()), ("rows", pa.uint64())])
+    n = 200_000
+    table = pa.table(
+        {
+            "accession": [f"A{(i * 7_919) % 1_000_003:09d}" for i in range(n)],
+            "rows": [(i * 2_654_435_761) % (1 << 40) for i in range(n)],
+        },
+        schema=schema,
+    )
+    sizes, start, pieces = [997, 13_001, 4_093, 30_011], 0, []
+    while start < n:
+        pieces.append(table.slice(start, sizes[len(pieces) % len(sizes)]))
+        start += pieces[-1].num_rows
+    for rows in (1_000_000, 70_000):
+        whole = RowGroups(tmp_path / f"whole-{rows}.parquet", schema, rows=rows)
+        whole.write(table)
+        whole.close()
+        parts = RowGroups(tmp_path / f"pieces-{rows}.parquet", schema, rows=rows)
+        for piece in pieces:
+            parts.write(piece)
+        parts.close()
+        assert (tmp_path / f"whole-{rows}.parquet").read_bytes() == (
+            tmp_path / f"pieces-{rows}.parquet"
+        ).read_bytes()
