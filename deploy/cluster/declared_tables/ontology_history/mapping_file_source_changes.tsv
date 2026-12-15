@@ -1,0 +1,4 @@
+# Mapping files declared to have started or stopped for a reason of their own, not renamed
+# (invariant 37). None is needed on the 106 paired folders of instance 211: no step there has
+# an unexplained file vanishing while another appears.
+name	reason

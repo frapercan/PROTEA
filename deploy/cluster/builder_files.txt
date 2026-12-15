@@ -21,13 +21,16 @@
 # (pyarrow, numpy, scipy and torch), of protea.core.cut_photo.release_series, what the
 # truth-photo series asks on a compute node and on the login node (the standard library),
 # of protea.core.knowledge_presence.build, the knowledge presence store and its
-# instance views (pyarrow), and of protea.core.protein_facts.build, the protein facts
-# store, its flat-file passes and its instance views (pyarrow), with uniref50_stream.sh,
+# instance views (pyarrow), of protea.core.ontology_history.build, the ontology history
+# store and its instance views (pyarrow), and of protea.core.protein_facts.build, the protein
+# facts store, its flat-file passes and its instance views (pyarrow), with uniref50_stream.sh,
 # which the jobs that read a UniRef archive or its lines source, manifest_status.sh, which
 # the jobs that read a manifest's status source, fetch_source.sh, which downloads the public
 # sources on the login node, and fetch_release_series.sh, which streams a release list's
-# sources there through a rolling window; and the release lists under release_lists/, the
-# declared data the series reads.
+# sources there through a rolling window; the release lists under release_lists/, the
+# declared data the series reads; and the declared tables under
+# declared_tables/ontology_history/, which the ontology history copies into every store it
+# builds.
 # send_builder_code.sh ships exactly these, and tests/test_cluster_builder_files.py fails
 # when the closure and the protea/ lines disagree, or when a script here is missing.
 protea/__init__.py
@@ -104,6 +107,25 @@ protea/core/knowledge_presence/spill.py
 protea/core/knowledge_presence/states.py
 protea/core/knowledge_presence/store.py
 protea/core/knowledge_presence/view.py
+protea/core/ontology_history/__init__.py
+protea/core/ontology_history/axis.py
+protea/core/ontology_history/build.py
+protea/core/ontology_history/bursts.py
+protea/core/ontology_history/canonical.py
+protea/core/ontology_history/dating.py
+protea/core/ontology_history/declared.py
+protea/core/ontology_history/events.py
+protea/core/ontology_history/facts.py
+protea/core/ontology_history/history.py
+protea/core/ontology_history/layout.py
+protea/core/ontology_history/manifest.py
+protea/core/ontology_history/mappings.py
+protea/core/ontology_history/obo.py
+protea/core/ontology_history/obograph.py
+protea/core/ontology_history/release.py
+protea/core/ontology_history/tables.py
+protea/core/ontology_history/truth.py
+protea/core/ontology_history/view.py
 protea/core/lexicon/__init__.py
 protea/core/lexicon/candidates.py
 protea/core/lexicon/decode.py
@@ -210,6 +232,7 @@ deploy/cluster/term_codes.sh
 deploy/cluster/calibration_fit.sh
 deploy/cluster/world_model.sh
 deploy/cluster/knowledge_presence.sh
+deploy/cluster/ontology_history.sh
 deploy/cluster/protein_facts.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
@@ -221,3 +244,7 @@ deploy/cluster/release_lists/instance_211/lookback_lattice.tsv
 deploy/cluster/release_lists/instance_211/release_series.tsv
 deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv
 deploy/cluster/release_lists/instance_211/release_series_with_back_extension.tsv
+deploy/cluster/declared_tables/ontology_history/go_ref_renumbering.tsv
+deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv
+deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv
+deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv

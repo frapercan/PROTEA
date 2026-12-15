@@ -64,6 +64,8 @@ ENTRY_POINTS = {
     "protea.core.cut_photo.release_series": frozenset(),
     # The knowledge presence store and its instance views are built on a CPU node.
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
+    # So are the ontology history store and its instance views.
+    "protea.core.ontology_history.build": frozenset({"pyarrow"}),
     # So are the protein facts store, its flat-file passes and its instance views.
     "protea.core.protein_facts.build": frozenset({"pyarrow"}),
 }
@@ -103,6 +105,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/world_model.sh",
         "deploy/cluster/knowledge_presence.sh",
+        "deploy/cluster/ontology_history.sh",
         "deploy/cluster/protein_facts.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
@@ -119,6 +122,11 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/release_lists/instance_211/release_series.tsv",
         "deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv",
         "deploy/cluster/release_lists/instance_211/release_series_with_back_extension.tsv",
+        # Declared tables the ontology history copies into every store it builds.
+        "deploy/cluster/declared_tables/ontology_history/go_ref_renumbering.tsv",
+        "deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv",
+        "deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv",
+        "deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
@@ -330,13 +338,15 @@ def test_the_send_refuses_a_name_that_is_not_protea_code(tmp_path: Path) -> None
     [
         ("deploy/cluster/release_lists/instance_211/release_series.tsv", False),
         ("deploy/cluster/release_lists/instance_211/photos.parquet", True),
+        ("deploy/cluster/declared_tables/ontology_history/go_ref_renumbering.tsv", False),
+        ("deploy/cluster/declared_tables/ontology_history/notes.parquet", True),
         ("deploy/cluster/notes.tsv", True),
     ],
 )
 def test_the_send_takes_a_release_list_and_no_other_data(
     tmp_path: Path, name: str, refused: bool
 ) -> None:
-    """The release lists are declared data the truth-photo series reads; nothing else is."""
+    """The release lists and the declared tables are declared data; nothing else is."""
     done = _send(_repo_with_a_list(tmp_path, f"protea/core/marks.py\n{name}\n"))
     assert ("REFUSED" in done.stdout) == refused, done.stdout
 
