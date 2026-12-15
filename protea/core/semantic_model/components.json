@@ -1583,6 +1583,22 @@
    }
   },
   {
+   "concepts": [],
+   "defined_in": "protea.core.operations.load_observation_store",
+   "kind": "operation",
+   "name": "load_observation_store",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
    "concepts": [
     "ontology_snapshot"
    ],
@@ -1592,6 +1608,22 @@
    "spec": {
     "domain": "universe",
     "family": null,
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.core.operations.load_ontology_history",
+   "kind": "operation",
+   "name": "load_ontology_history",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
     "kind": "job",
     "publishes_to": [],
     "purity": "database",
@@ -1615,6 +1647,22 @@
     "purity": "database",
     "queue": "protea.jobs",
     "resource": "network",
+    "status": "active"
+   }
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.core.operations.load_protein_facts",
+   "kind": "operation",
+   "name": "load_protein_facts",
+   "spec": {
+    "domain": "representation",
+    "family": "world-model",
+    "kind": "job",
+    "publishes_to": [],
+    "purity": "database",
+    "queue": "protea.jobs",
+    "resource": "cpu",
     "status": "active"
    }
   },
@@ -2626,6 +2674,18 @@
    "name": "model_weights"
   },
   {
+   "concepts": [],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_history_sets.ObservationSet",
+   "kind": "table",
+   "name": "observation_set"
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_history_sets.OntologyHistorySet",
+   "kind": "table",
+   "name": "ontology_history_set"
+  },
+  {
    "concepts": [
     "ontology_snapshot"
    ],
@@ -2680,6 +2740,12 @@
    "defined_in": "protea.infrastructure.orm.models.protein.protein.Protein",
    "kind": "table",
    "name": "protein"
+  },
+  {
+   "concepts": [],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_history_sets.ProteinFactsSet",
+   "kind": "table",
+   "name": "protein_facts_set"
   },
   {
    "concepts": [

@@ -136,24 +136,19 @@ from protea.core.operations.load_cut_photo import LoadCutPhotoOperation
 from protea.core.operations.load_embedding_bank import LoadEmbeddingBankOperation
 from protea.core.operations.load_goa_annotations import LoadGOAAnnotationsOperation
 from protea.core.operations.load_head_weights import LoadHeadWeightsOperation
-from protea.core.operations.load_homology_self_scores import (
-    LoadHomologySelfScoresOperation,
-)
+from protea.core.operations.load_homology_self_scores import LoadHomologySelfScoresOperation
 from protea.core.operations.load_homology_table import LoadHomologyTableOperation
-from protea.core.operations.load_interpro_go_mapping import (
-    LoadInterProGoMappingOperation,
-)
+from protea.core.operations.load_interpro_go_mapping import LoadInterProGoMappingOperation
 from protea.core.operations.load_knowledge_presence import LoadKnowledgePresenceOperation
 from protea.core.operations.load_lexicon_bank import LoadLexiconBankOperation
-from protea.core.operations.load_ontology_aliases import (
-    LoadOntologyAliasesOperation,
-)
+from protea.core.operations.load_observation_store import LoadObservationStoreOperation
+from protea.core.operations.load_ontology_aliases import LoadOntologyAliasesOperation
+from protea.core.operations.load_ontology_history import LoadOntologyHistoryOperation
 from protea.core.operations.load_ontology_snapshot import LoadOntologySnapshotOperation
+from protea.core.operations.load_protein_facts import LoadProteinFactsOperation
 from protea.core.operations.load_quickgo_annotations import LoadQuickGOAnnotationsOperation
 from protea.core.operations.load_segment_families import LoadSegmentFamiliesOperation
-from protea.core.operations.load_swissprot_release import (
-    LoadSwissProtReleaseOperation,
-)
+from protea.core.operations.load_swissprot_release import LoadSwissProtReleaseOperation
 from protea.core.operations.load_term_codes import LoadTermCodesOperation
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudeOperation,
@@ -464,6 +459,10 @@ _REPRESENTATION: tuple[_Row, ...] = (
     # The GO term codes per cut (ADR-D69, decision 3), built on the cluster and registered.
     (LoadTermCodesOperation, replace(_WORLD_MODEL_JOB, implements=("term_codes",))),
     (LoadKnowledgePresenceOperation, _KNOWLEDGE_PRESENCE),
+    # The stores beside the presence store (ADR-D75); their concepts wait (AWAITING_A_CONCEPT).
+    (LoadOntologyHistoryOperation, _WORLD_MODEL_JOB),
+    (LoadProteinFactsOperation, _WORLD_MODEL_JOB),
+    (LoadObservationStoreOperation, _WORLD_MODEL_JOB),
     (presence_check.CheckPresenceAgainstWindowTruthOperation, _PRESENCE_READING),
     (presence_counts.MeasureKnowledgeTransitionsOperation, _COUNTS_READING),
     # The observation model's attribution of the same transitions (addendum section 6).

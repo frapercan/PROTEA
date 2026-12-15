@@ -42,7 +42,11 @@ accepted with the ladder's decision Q23, with its stored names. On 2026-12-14 he
 accepted the knowledge-state data model, whose names entered the model in its version
 0.2.34, after the code that stores them (PR train 1 of its first milestone), with the
 two concepts that design names for the knowledge presence store's tables, loader and
-readings, ``knowledge_presence_store`` and ``knowledge_snapshot`` (ADR-D74).
+readings, ``knowledge_presence_store`` and ``knowledge_snapshot`` (ADR-D74). The stores
+version 2 of that design adds beside the presence store, the ontology history, protein
+facts and observation stores (ADR-D75), are declared before their names: their tables and
+loaders wait here for the three concepts proposed for them, which enter the model in one
+names release after the version-2 train.
 """
 
 from __future__ import annotations
@@ -114,15 +118,61 @@ OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 #: mixture, proposed in PROTEA #1424, was accepted on 2026-12-09 and is a card from its
 #: version 0.2.25, and the two concepts of the knowledge presence store (ADR-D74),
 #: proposed in PROTEA #1475 and accepted with the knowledge-state data model on
-#: 2026-12-14, are cards from its version 0.2.34. None is proposed today.
-PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
+#: 2026-12-14, are cards from its version 0.2.34. Proposed now: the three stores of the
+#: ontology and annotation history (ADR-D75), whose names enter the model in one release
+#: after the version-2 train of the knowledge-state data model.
+PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
+    {
+        "ontology_history_store": ProposedConcept(
+            name="ontology history store",
+            definition=(
+                "The ontology and GO's published mappings at every GO release paired with "
+                "a snapshot of an instance up to its mark: every fact with one presence bit "
+                "per release, the events of every step between two releases, the truth view "
+                "checked per release and the declared tables it read; built on a cluster as "
+                "a file stage named by its manifest's sha256, and declared on the platform as "
+                "a set (ADR-D75)."
+            ),
+        ),
+        "protein_facts_store": ProposedConcept(
+            name="protein facts store",
+            definition=(
+                "The facts of every Swiss-Prot entry at every UniProt release paired with a "
+                "snapshot of an instance up to its mark, with one presence bit per release, "
+                "and the facts of the members outside Swiss-Prot seen through their own GAF "
+                "rows; built on a cluster as a file stage named by its manifest's sha256, "
+                "and declared on the platform as a set (ADR-D75)."
+            ),
+        ),
+        "observation_store": ProposedConcept(
+            name="observation store",
+            definition=(
+                "The knowledge transitions of a presence store attributed to the instrument "
+                "that observed them (curation, mapping and ontology events, seams), counted "
+                "per step and instance with the instrument state at each step; built on a "
+                "cluster as a file stage named by its manifest's sha256, and declared on the "
+                "platform as a set (ADR-D75)."
+            ),
+        ),
+    }
+)
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.
 OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
-#: (``operation`` or ``table``), with the proposal it waits for. Empty today.
-AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType({})
+#: (``operation`` or ``table``), with the proposal it waits for: today the tables and the
+#: loaders of the three stores ADR-D75 declares, until the names release records them.
+AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
+    {
+        "operation:load_observation_store": "observation_store",
+        "operation:load_ontology_history": "ontology_history_store",
+        "operation:load_protein_facts": "protein_facts_store",
+        "table:observation_set": "observation_store",
+        "table:ontology_history_set": "ontology_history_store",
+        "table:protein_facts_set": "protein_facts_store",
+    }
+)
 
 
 @dataclass(frozen=True)

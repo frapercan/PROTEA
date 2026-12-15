@@ -256,6 +256,20 @@ and loaded it. ``KnowledgePresenceSnapshot`` holds one row per snapshot of the s
    :undoc-members:
    :show-inheritance:
 
+``OntologyHistorySet``, ``ProteinFactsSet`` and ``ObservationSet`` declare the stores built
+beside the presence store (ADR-D75), one row per store: the mark and the mark's photo, the
+store's folder and manifest URIs with their sha256, its format and bytes, its counts, the
+declared tables an ontology history store copied by their sha256, the presence and ontology
+history stores an observation store read, and the revisions and jobs that built and loaded
+it. A presence store of format 2 names the ontology history and protein facts stores its
+snapshots' ordinals point into, and each of its snapshots its photo companion, its any-row
+record and, when linked, its go.obo by sha256 and its ordinals in both stores.
+
+.. automodule:: protea.infrastructure.orm.models.annotation.knowledge_history_sets
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 **Embeddings**
 
 ``EmbeddingConfig`` defines a reproducible embedding recipe: model identifier,

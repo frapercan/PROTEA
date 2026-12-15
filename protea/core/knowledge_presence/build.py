@@ -63,6 +63,12 @@ from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE_COLUMNS, SECONDA
 from protea.core.knowledge_presence import assigners, lattice, naming, spill
 from protea.core.knowledge_presence.build_sides import HashedCounts, SideWriter, side_checks
 from protea.core.knowledge_presence.companions import Companion, verified_companion
+from protea.core.knowledge_presence.history_links import (
+    HistoryStores,
+    SnapshotLink,
+    history_stores_of,
+    snapshot_links,
+)
 from protea.core.knowledge_presence.keys import (
     CODES,
     ELECTRONIC_KINDS,
@@ -128,6 +134,9 @@ class BuildRequest:
     #: companion and from the any-row files of the declared list ``presence_list``.
     format: int = 1
     presence_list: str = ""
+    #: The ontology history and protein facts stores a list of format 2 links its
+    #: snapshots to (:mod:`.history_links`), when it names them.
+    history: HistoryStores | None = None
 
 
 @dataclass
@@ -551,7 +560,11 @@ def manifest_of(
     reproduced = reproduced_snapshots(request.out_root / "keys.parquet", totals, request.snapshots)
     records = snapshot_records(request, totals, reproduced)
     sources = _sources(request, found, sides.companions if sides else ())
-    parameters = {"mark": request.mark, "format": request.format}
+    extra: dict[str, Any] = {}
+    parameters: dict[str, Any] = {"mark": request.mark, "format": request.format}
+    if request.history is not None:
+        parameters["history_stores"] = request.history.record()
+        extra["history_stores"] = request.history.record()
     refusals = {
         "undeclared_assigner_changes": assigners.undeclared_changes(reports.continuity),
         "keys_with_two_channels": totals.keys_with_two_channels,
@@ -559,13 +572,12 @@ def manifest_of(
         "photo_row_counts_differ": [r["release"] for r in records if not r["rows_match_photo"]],
         "lattice_disagreements": reports.lattice["disagreements"],
     }
-    extra: dict[str, Any] = {}
     if sides is not None:
         checked = side_checks(request.out_root, request.snapshots, sides.writer.totals)
         for record, side in zip(records, checked["records"], strict=True):
             record["sides"] = side
         refusals.update(checked["refusals"])
-        extra = {
+        extra |= {
             "presence_list": request.presence_list,
             "relation_seams": checked["relation_seams"],
             "electronic_references_kept": checked["electronic_references_kept"],
@@ -619,6 +631,7 @@ def _write_content(
     staging: Path,
     table: assigners.AliasTable,
     companions: list[Companion] | None = None,
+    links: Sequence[SnapshotLink] | None = None,
 ) -> tuple[Totals, Sides | None]:
     """The spill and reduce passes into ``staging``: every content file but the snapshots'
     (and, with ``companions``, every side file of format 2)."""
@@ -665,7 +678,7 @@ def _write_content(
     if written_sides is not None:
         records = [(c.companion_sha256, c.presence_sha256) for c in written_sides.companions]
     pq.write_table(
-        snapshots_table(request.snapshots, records),
+        snapshots_table(request.snapshots, records, links),
         staging / "snapshots.parquet",
         compression="zstd",
     )
@@ -680,10 +693,12 @@ def build_store(request: BuildRequest) -> tuple[Path, dict[str, Any]]:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
-    companions = None
+    companions, links = None, None
     if request.format == 2:
         companions = [verified_companion(s, request.presence_list) for s in request.snapshots]
-    totals, sides = _write_content(request, found, staging, table, companions)
+    if request.history is not None:
+        links = snapshot_links(request.snapshots, request.history)
+    totals, sides = _write_content(request, found, staging, table, companions, links)
     staged = BuildRequest(**{**request.__dict__, "out_root": staging})
     manifest = manifest_of(staged, found, totals, _reports(request, found, table), sides)
     sha256 = write_manifest(staging, manifest)
@@ -717,6 +732,9 @@ def request_from_list(
         job_id=args.job_id,
         format=header.format,
         presence_list=header.presence_list,
+        history=history_stores_of(
+            json.loads(snapshot_list.read_text(encoding="utf-8")), header.format
+        ),
     )
 
 
