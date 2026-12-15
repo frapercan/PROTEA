@@ -837,6 +837,126 @@ discriminator gate of invariant 21 belongs to the laboratory stage's preflight, 
    :members:
    :show-inheritance:
 
+Ontology history store
+----------------------
+
+``protea.core.ontology_history`` holds the history of the Gene Ontology and of GO's mapping
+files on the paired-release axis (the design addendum on the history of the ontology and of
+the annotation set, sections 2 and 3; decisions B3 (a) and B4): the GO releases the
+snapshots of a mark pair with, in axis order, with one presence bit per release in two
+unsigned words. A release is read from its own files: ``go.obo`` in full (relation
+semantics, taxon constraints, logical definitions, synonyms with their scopes, xrefs,
+subsets and provenance as facts) and the go-plus facts ``go.obo`` does not state, from the
+obo file where GO published one and from the obo-graph JSON otherwise, the readers'
+disagreements in the folders that hold both counted per kind and the reader switch a
+declared seam. Text is canonical (obo escapes undone, whitespace collapsed, xrefs keyed by
+their id), so a serializer change makes no event (invariant 49). Every file is dated by its
+folder and by its own internal date, and none may be dated after the GOA date of the
+earliest snapshot its release pairs with (invariant 31).
+
+The events of a step are the differences of two releases' facts (invariant 32): one
+fact-level event per changed fact and the term-level events (created, obsoleted,
+reinstated, merged, exclusive per term; split, renamed, redefined, moved, re_parented,
+logical_definition_changed); the go-plus layer is differenced only between two releases
+that both hold it. Text bursts and bulk events are named by the description-length rule
+per instance, a burst at a declared pipeline seam attributed to the ontology format. The
+truth view of every release is the platform's own projection
+(``protea.core.knowledge_presence.ontology_files.end_ontology``) of go-basic where GO
+published one and of ``go.obo`` before it, checked against the other file of the same
+data-version, or for its structure, and differenced release to release (invariant 30). The
+mapping history reproduces every ``external2go`` folder and records its gaps as absent rows
+(invariant 35); a file that vanishes while another appears must be a declared alias or a
+declared source change, or the manifest refuses the store (invariant 37). The GO_REF
+catalogue is stored per release as (reference, year, title, obsolete) facts, its
+renumbering a declared table a reader applies only once both identifiers were seen.
+
+The store is built on a cluster (``deploy/cluster/ontology_history.sh``, ``python -m
+protea.core.ontology_history.build``) from a declared release list and a mirror of the GO
+release archive, one release at a time, so the job holds the distinct facts of the history
+and two releases' sets and never all releases. The folder is
+``ontology-history/<mark>/<manifest sha256>/``: seven parquet tables and the four declared
+tables of ``deploy/cluster/declared_tables/ontology_history/``, each with its sha256 in the
+manifest with every source and every file of the builder. The same job builds the store at
+each instance's mark and compares the view at that mark with it, file by file and manifest
+part by manifest part (invariant 34). ``causes`` names, for a gain the ontology alone made,
+the ontology event that made it (invariant 33).
+
+.. automodule:: protea.core.ontology_history.axis
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.canonical
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.facts
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.obo
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.obograph
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.dating
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.release
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.events
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.bursts
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.truth
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.mappings
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.declared
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.history
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.tables
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.manifest
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.build
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.read
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.view
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.ontology_history.causes
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 
