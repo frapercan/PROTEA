@@ -44,6 +44,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -223,6 +224,53 @@ def _rows(
     return [rows[0]] + [row for row in rows[1:] if int(row[0]) in releases]
 
 
+class Stream:
+    """The fetcher as a child process whose output is read as it is written.
+
+    A pipe nobody reads fills, and the stream then blocks on its next log line: a test that
+    read only at the end waited on a stream that could not move. The capacity is 64 KiB, but
+    8 KiB once the user's pipes run over the kernel's soft limit of pipe pages, so one desktop
+    filled it before release 142 and another never did.
+    """
+
+    def __init__(self, args: list[str], env: dict[str, str]) -> None:
+        self.process = subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+        )
+        self.lines: list[str] = []
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self) -> None:
+        assert self.process.stdout is not None
+        for line in self.process.stdout:
+            self.lines.append(line)
+
+    @property
+    def returncode(self) -> int | None:
+        return self.process.returncode
+
+    def poll(self) -> int | None:
+        return self.process.poll()
+
+    def kill(self) -> None:
+        self.process.kill()
+
+    def output(self) -> str:
+        return "".join(self.lines)
+
+    def communicate(self, timeout: float) -> tuple[str, None]:
+        """Wait for the stream and for every line it wrote; the second item mirrors Popen's."""
+        self.process.wait(timeout=timeout)
+        self.reader.join(timeout=timeout)
+        return self.output(), None
+
+
 class Cluster:
     """A shipped CODE_DIR with a test list, the stand-ins, and the folders the scripts use."""
 
@@ -330,17 +378,10 @@ class Cluster:
         )
         return Run(done.returncode, done.stdout.splitlines(), done.stderr, self.calls)
 
-    def fetcher(self, mark: str = "211", window: str = "1", **env: str) -> subprocess.Popen[str]:
+    def fetcher(self, mark: str = "211", window: str = "1", **env: str) -> Stream:
         args = [str(self.python), str(self.code), "test/list.tsv", mark, str(self.src)]
         args += [str(self.out), window]
-        return subprocess.Popen(
-            ["bash", str(CLUSTER / "fetch_release_series.sh"), *args],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            env=self.env | env,
-        )
+        return Stream(["bash", str(CLUSTER / "fetch_release_series.sh"), *args], self.env | env)
 
     def gafs(self) -> list[str]:
         folder = self.src / "goa"
@@ -656,17 +697,16 @@ class TestTheJob:
         assert run.has("FAILED 142: files but no snapshot manifest")
 
 
-def _wait_for(check: Callable[[], bool], process: subprocess.Popen[str], what: str) -> None:
+def _wait_for(check: Callable[[], bool], process: Stream, what: str) -> None:
     deadline = time.monotonic() + 60
     while not check():
         if process.poll() is not None or time.monotonic() > deadline:
-            out = process.stdout.read() if process.stdout else ""
             process.kill()
-            pytest.fail(f"waiting for {what}; the fetcher said:\n{out}")
+            pytest.fail(f"waiting for {what}; the fetcher said:\n{process.output()}")
         time.sleep(0.05)
 
 
-def _finish(process: subprocess.Popen[str]) -> tuple[int, str]:
+def _finish(process: Stream) -> tuple[int, str]:
     out, _ = process.communicate(timeout=60)
     return process.returncode, out
 
@@ -683,8 +723,13 @@ class TestTheFetcher:
         time.sleep(0.5)
         # The window is one raw GAF: 142's waits while 136's photo is not verified,
         cluster.snapshot(136, "complete")
-        time.sleep(0.5)
-        # and while its companion is not (decision B1 (a)).
+        # and while its companion is not (decision B1 (a)). The stream says so once it has
+        # read the photo, a poll that takes longer than any fixed sleep on a loaded machine.
+        kept = (
+            f"KEPT {cluster.src}/goa/gene_association.goa_uniprot.136.gz: the list list: "
+            "no verified.list.json"
+        )
+        _wait_for(lambda: kept in process.output(), process, "the GAF of 136 kept")
         assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
         assert not (verified / "142.verified").exists()
         cluster.companion(136)
@@ -702,10 +747,6 @@ class TestTheFetcher:
         assert cluster.gafs() == []
         gaf_136 = (cluster.tmp / "remote" / cluster.row(136)["gaf_url"][8:]).read_bytes()
         sha = hashlib.sha256(gaf_136).hexdigest()
-        assert (
-            f"KEPT {cluster.src}/goa/gene_association.goa_uniprot.136.gz: the list list: no verified.list.json"
-            in out
-        )
         assert f"DELETED {cluster.src}/goa/gene_association.goa_uniprot.136.gz sha256 {sha}" in out
         assert "photo 142 is refused and every companion file read from it is verified" in out
         # Every archive goes once no listed release needs it; the GO files stay.
