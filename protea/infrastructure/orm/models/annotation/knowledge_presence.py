@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
@@ -101,8 +101,7 @@ class KnowledgePresenceSet(Base):
     """One knowledge presence store, as its verified manifest declared it."""
 
     __tablename__ = "knowledge_presence_set"
-    # Its concept, knowledge_presence_store, is proposed with ADR-D74 and waits in
-    # protea.core.semantic_model.declarations.AWAITING_A_CONCEPT until the model records it.
+    implements_concepts: ClassVar[tuple[str, ...]] = ("knowledge_presence_store",)
     __table_args__ = (
         CheckConstraint(SHORT_NAME_CHECK, name="ck_knowledge_presence_set_short_name"),
         CheckConstraint(DESCRIPTIONS_CHECK, name="ck_knowledge_presence_set_descriptions"),
@@ -158,7 +157,7 @@ class KnowledgePresenceSnapshot(Base):
     """One snapshot of one store: a GOA release, its photo and its paired sources."""
 
     __tablename__ = "knowledge_presence_snapshot"
-    # Its concept, knowledge_snapshot, waits in AWAITING_A_CONCEPT as the set's does.
+    implements_concepts: ClassVar[tuple[str, ...]] = ("knowledge_snapshot",)
     __table_args__ = (
         UniqueConstraint("set_id", "release", name="uq_knowledge_presence_snapshot_release"),
         CheckConstraint(SNAPSHOT_KINDS_CHECK, name="ck_knowledge_presence_snapshot_kinds"),

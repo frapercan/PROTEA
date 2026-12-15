@@ -39,10 +39,10 @@ accepted co-annotation from known GO terms (version 0.2.22), the concept propose
 for ``run_co_annotation``, the source for partial knowledge of stage S8; on
 2026-12-09 he accepted the stratum mixture (version 0.2.25), whose name he had
 accepted with the ladder's decision Q23, with its stored names. On 2026-12-14 he
-accepted the knowledge-state data model, whose names enter the model in one release
-after the code that stores them (PR train 1 of its first milestone): until then the
-knowledge presence store's tables and loader wait here for the two concepts that design
-names, ``knowledge_presence_store`` and ``knowledge_snapshot`` (ADR-D74).
+accepted the knowledge-state data model, whose names entered the model in its version
+0.2.34, after the code that stores them (PR train 1 of its first milestone), with the
+two concepts that design names for the knowledge presence store's tables, loader and
+readings, ``knowledge_presence_store`` and ``knowledge_snapshot`` (ADR-D74).
 """
 
 from __future__ import annotations
@@ -112,51 +112,17 @@ OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 #: its version 0.2.18, co-annotation from known GO terms, proposed in PROTEA #1414,
 #: was accepted on 2026-12-07 and is a card from its version 0.2.22, and the stratum
 #: mixture, proposed in PROTEA #1424, was accepted on 2026-12-09 and is a card from its
-#: version 0.2.25. Proposed now: the two concepts of the knowledge presence store
-#: (ADR-D74), whose names the author accepted with the knowledge-state data model on
-#: 2026-12-14 and which enter the model in the names release that follows the code.
-PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
-    {
-        "knowledge_presence_store": ProposedConcept(
-            name="knowledge presence store",
-            definition=(
-                "Every annotation key ever seen in the snapshots of an instance up to its "
-                "mark (accession, GO id as written, evidence code, NOT, assigner after a "
-                "declared alias table, electronic kind of an IEA row), with one presence "
-                "bit per snapshot, the members of every snapshot as runs and the snapshots "
-                "themselves; built on a cluster from truth photos as a file stage named by "
-                "its manifest's sha256, and declared on the platform as a set (ADR-D74)."
-            ),
-        ),
-        "knowledge_snapshot": ProposedConcept(
-            name="knowledge snapshot",
-            definition=(
-                "One GOA release a knowledge presence store holds: one of the loaded "
-                "photos, a point of the lookback lattice or a release of the series, with "
-                "its GOA date, its GAF, photo, obo file and UniProt archive by sha256 and "
-                "the days from its paired GO and UniProt releases; an intermediate snapshot "
-                "is a row of its store's set, with no annotation row and no ontology loaded."
-            ),
-        ),
-    }
-)
+#: version 0.2.25, and the two concepts of the knowledge presence store (ADR-D74),
+#: proposed in PROTEA #1475 and accepted with the knowledge-state data model on
+#: 2026-12-14, are cards from its version 0.2.34. None is proposed today.
+PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType({})
 
 #: The proposal that a piece stays outside the model, as the account and job tables do.
 OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
-#: (``operation`` or ``table``), with the proposal it waits for: today the knowledge
-#: presence store's two tables, its loader and its two readings, until the names release
-#: records them.
-AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
-    {
-        "operation:load_knowledge_presence": "knowledge_presence_store",
-        "operation:check_presence_against_window_truth": "knowledge_presence_store",
-        "operation:measure_knowledge_transitions": "knowledge_presence_store",
-        "table:knowledge_presence_set": "knowledge_presence_store",
-        "table:knowledge_presence_snapshot": "knowledge_snapshot",
-    }
-)
+#: (``operation`` or ``table``), with the proposal it waits for. Empty today.
+AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)

@@ -346,9 +346,13 @@ _REPRESENTATION_JOB = OperationSpec(
     purity="database",
     resource="cpu",
 )
-#: A world model's job on the general queue, and a reading of a whole store on training's.
+#: A world model's job; the presence store's loader (ADR-D74) and its readings (section 8.5).
 _WORLD_MODEL_JOB = replace(_REPRESENTATION_JOB, family="world-model")
-_PRESENCE_READING = replace(_WORLD_MODEL_JOB, queue=queues.TRAINING)
+_KNOWLEDGE_PRESENCE = replace(_WORLD_MODEL_JOB, implements=("knowledge_presence_store",))
+_PRESENCE_READING = replace(_KNOWLEDGE_PRESENCE, queue=queues.TRAINING)
+_COUNTS_READING = replace(
+    _PRESENCE_READING, implements=("knowledge_presence_store", "knowledge_transition")
+)
 
 #: Representations: pooled embeddings every family reads, and the world model's
 #: per-residue codes (ADR-D51) with what measures and exports them.
@@ -462,11 +466,9 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (DeclareExamPopulationOperation, replace(_WORLD_MODEL_JOB, implements=("residue_vocabulary",))),
     # The GO term codes per cut (ADR-D69, decision 3), built on the cluster and registered.
     (LoadTermCodesOperation, replace(_WORLD_MODEL_JOB, implements=("term_codes",))),
-    # The knowledge presence store (ADR-D74); its concept waits in AWAITING_A_CONCEPT, and so
-    # do its readings before any fit, long reads of the whole store (data model section 8.5).
-    (LoadKnowledgePresenceOperation, _WORLD_MODEL_JOB),
+    (LoadKnowledgePresenceOperation, _KNOWLEDGE_PRESENCE),
     (presence_check.CheckPresenceAgainstWindowTruthOperation, _PRESENCE_READING),
-    (presence_counts.MeasureKnowledgeTransitionsOperation, _PRESENCE_READING),
+    (presence_counts.MeasureKnowledgeTransitionsOperation, _COUNTS_READING),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.
