@@ -60,8 +60,16 @@ ENTRY_POINTS = {
     # The annotation world model is fitted, nested, on a card of the heads' environment.
     "protea.core.world_model.build": frozenset({"pyarrow", "numpy", "scipy", "torch"}),
     # The truth-photo series asks it on a compute node and on the login node: the standard
-    # library only.
+    # library only; so do the history sources of a list, the companions' records the stream
+    # reads before it deletes a GAF, and the dating of a GO file (run as a script by
+    # fetch_source.sh).
     "protea.core.cut_photo.release_series": frozenset(),
+    "protea.core.cut_photo.history_sources": frozenset(),
+    "protea.core.cut_photo.companion_records": frozenset(),
+    "protea.core.cut_photo.go_file_dates": frozenset(),
+    # The photo companion and the GPAD and GPI census run on a compute node with pyarrow.
+    "protea.core.cut_photo.companion": frozenset({"pyarrow"}),
+    "protea.core.cut_photo.gpad_census": frozenset({"pyarrow"}),
     # The knowledge presence store and its instance views are built on a CPU node.
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
 }
@@ -111,11 +119,15 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/fetch_source.sh",
         # Not a job either: the login node's stream of a release list through fetch_source.sh.
         "deploy/cluster/fetch_release_series.sh",
+        # Nor its fetch of the pilot's GPAD and GPI files.
+        "deploy/cluster/fetch_gpad_and_gpi.sh",
         # Declared data the truth-photo series reads from the shipped code.
         "deploy/cluster/release_lists/instance_211/lookback_lattice.tsv",
         "deploy/cluster/release_lists/instance_211/release_series.tsv",
         "deploy/cluster/release_lists/instance_211/release_series_back_extension.tsv",
         "deploy/cluster/release_lists/instance_211/release_series_with_back_extension.tsv",
+        "deploy/cluster/release_lists/instance_211/go_history_files.tsv",
+        "deploy/cluster/release_lists/instance_211/gpad_gpi_pilot.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
@@ -144,6 +156,11 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
         "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf.228.gz",
         # The older series' name, which GOA used up to release 155: the mark holds under both.
         "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gene_association.goa_uniprot.228.gz",
+        # The GPAD and GPI files GOA publishes beside each GAF, under both series' names.
+        "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gpa.228.gz",
+        "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gpi.228.gz",
+        "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_association.goa_uniprot.228.gz",
+        "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.228.gz",
         "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-2025_04/"
         "knowledgebase/uniprot_sprot-only2025_04.tar.gz",
     ],
@@ -215,16 +232,21 @@ def test_a_fetched_go_release_is_dated_by_its_header(
     assert "SOURCE_FETCHED" in done.stdout
 
 
-def test_a_fetched_go_release_without_a_dated_header_is_refused(tmp_path: Path) -> None:
-    """GO's files before its release of 2012-07-31 carry no data-version: never guessed."""
+def test_a_fetched_go_release_without_a_data_version_is_dated_by_its_folder(
+    tmp_path: Path,
+) -> None:
+    """GO's files before its release of 2012-07-31 carry no data-version: their folder and
+    their 'date:' line date them (invariant 31; tests/test_a_go_file_is_dated_by_its_folder.py)."""
     file = tmp_path / "2012-07-01" / "go.obo"
     file.parent.mkdir()
     file.write_text("format-version: 1.2\ndate: 29:06:2012 03:56\n\n[Term]\n", encoding="utf-8")
     url = "https://release.geneontology.org/2012-07-01/ontology/go.obo"
     size = str(file.stat().st_size)
     done = _run("fetch_source.sh", url, str(file), size, "1", "", "join", "2012-07-09")
-    assert done.returncode == 2 and "has no data-version" in done.stdout
-    assert not file.exists()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"INTERNAL_DATE date 2012-06-29 2012-06-29 {file}" in done.stdout
+    assert f"data-version none {file}" in done.stdout
+    assert file.exists()
 
 
 @pytest.mark.parametrize(
@@ -346,3 +368,68 @@ def test_the_send_reads_the_list_of_the_revision_not_of_the_working_tree(
     (script.parent / "builder_files.txt").write_text("data/photo.parquet\n", encoding="utf-8")
     done = _send(script)
     assert "REFUSED" not in done.stdout
+
+
+#: ssh, stood in for: runs the remote command here, as the host would. With FAKE_CORRUPT,
+#: the file it names is changed once it has arrived, before the manifest is checked.
+FAKE_SSH = """#!/bin/bash
+while [ "$1" = -o ]; do shift 2; done
+shift
+bash -c "$1" || exit
+if [ -n "${FAKE_CORRUPT:-}" ] && [[ "$1" == mkdir* ]]; then
+  for file in "$HOME"/code/*/"$FAKE_CORRUPT"; do echo changed >> "$file"; done
+fi
+"""
+
+
+def _send_here(
+    script: Path, tmp_path: Path, *, corrupt: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """A send through the ssh stand-in; ``corrupt`` names a file changed on arrival."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ssh").write_text(FAKE_SSH, encoding="utf-8")
+    (bin_dir / "ssh").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path / "host")}
+    return subprocess.run(
+        ["bash", str(script), "HEAD", "cluster", str(tmp_path / "host" / "code")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=env | {"FAKE_CORRUPT": corrupt},
+    )
+
+
+def test_the_send_writes_and_checks_a_sha256_manifest_on_the_host(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    listed = "protea/core/marks.py\ndeploy/cluster/fetch_source.sh\n"
+    script = _repo_with_a_list(repo, listed)
+    for name in ("protea/core/marks.py", "deploy/cluster/fetch_source.sh"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_bytes((ROOT / name).read_bytes())
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+    for args in (["add", "-A"], ["commit", "-qm", "code"]):
+        subprocess.run([*git, *args], check=True, capture_output=True, timeout=30)
+    done = _send_here(script, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SHA256_CHECKED" in done.stdout and "sha256 manifest builder_files.sha256" in done.stdout
+    sent = next((tmp_path / "host" / "code").iterdir())
+    manifest = (sent / "builder_files.sha256").read_text().splitlines()
+    assert sorted(line.split("  ", 1)[1] for line in manifest) == sorted(listed.split())
+
+
+def test_a_file_that_does_not_arrive_as_committed_fails_the_send(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    script = _repo_with_a_list(repo, "protea/core/marks.py\n")
+    (repo / "protea" / "core").mkdir(parents=True)
+    (repo / "protea" / "core" / "marks.py").write_bytes(
+        (ROOT / "protea/core/marks.py").read_bytes()
+    )
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+    for args in (["add", "-A"], ["commit", "-qm", "code"]):
+        subprocess.run([*git, *args], check=True, capture_output=True, timeout=30)
+    done = _send_here(script, tmp_path, corrupt="protea/core/marks.py")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "FAILED: the files on cluster:" in done.stdout
+    assert "protea/core/marks.py: FAILED" in done.stdout + done.stderr

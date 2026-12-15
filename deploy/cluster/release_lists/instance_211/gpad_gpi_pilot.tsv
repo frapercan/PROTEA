@@ -1,0 +1,13 @@
+# The GPAD and GPI files of the version-2 pilot (ontology and annotation history, decision
+# B13 (a)): GOA publishes, beside every GAF, a GPAD file (annotations; GPAD 1.1 writes a
+# relation on every row from release 119 at the latest) and a GPI file (gene products and
+# their cross-references). The pilot counts them for releases 125 and 142 (gpad_census.py:
+# counts only) before the author decides on the lattice, the photos and the series; no
+# store reads them. Both are public at EBI, so nothing ties them to the hold.
+# Source, retrieved 2026-12-15: the EBI GOA archive,
+# https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/ (each size is the Content-Length
+# the server gives for the file; GOA named them gp_association.goa_uniprot.<n>.gz and
+# gp_information.goa_uniprot.<n>.gz up to release 155).
+release	gpad_url	gpad_bytes	gpi_url	gpi_bytes
+125	https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_association.goa_uniprot.125.gz	1358238485	https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.125.gz	935241639
+142	https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_association.goa_uniprot.142.gz	1330622412	https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.142.gz	865899627

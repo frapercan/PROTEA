@@ -17,19 +17,26 @@
 # refused before any byte is fetched (protea.core.marks: GOA 227, UniProt 2025_04). GOA
 # publishes a release under one of two names, the older series up to release 155
 # (gene_association.goa_uniprot.<N>.gz) and the current one (goa_uniprot_all.gaf.<N>.gz),
-# and the mark is checked under both.
+# and the mark is checked under both; so is it for the GPAD and GPI files GOA publishes
+# beside each GAF (gp_association.goa_uniprot.<N>.gz, gp_information.goa_uniprot.<N>.gz,
+# goa_uniprot_all.gpa.<N>.gz, goa_uniprot_all.gpi.<N>.gz).
 #
-# A GO file (the GO term codes, ADR-D69: any URL of geneontology or obolibrary, a purl
-# included, and any .obo) comes only from a dated release folder,
-# https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo, and needs NOT_AFTER, the
-# instance's cut date: a folder dated after it is refused before any byte is fetched, and a
-# file whose data-version header is dated after it, or that has none, is refused once
-# fetched, and removed. GO writes that header as "data-version: releases/<YYYY-MM-DD>" from
-# its release of 2014-02-25 on and as "data-version: <YYYY-MM-DD>" before it (from 2012-07-31;
-# earlier files have no data-version and are refused); its headers of that time carry dates
-# such as 2013-02-29 and 2013-05-32, so the date is compared as written, never parsed. The
-# data-version is logged beside the sha256, for the stage that reads the file to check against
-# its snapshot.
+# A GO file (any URL of geneontology or obolibrary, a purl included, and any .obo) comes only
+# from a dated release folder, https://release.geneontology.org/<YYYY-MM-DD>/, as one of the
+# history sources read (ontology and annotation history, B3 (a)): ontology/<file>.obo
+# (go.obo, go-basic.obo), ontology/extensions/go-plus.obo or .json, ontology/external2go/
+# <file> or metadata/GO.references. It needs NOT_AFTER, the snapshot's GOA date: a folder
+# dated after it is refused before any byte is fetched. Once fetched, the file is dated by
+# its folder and by its own dates (invariant 31; protea/core/cut_photo/go_file_dates.py,
+# run with FETCH_PYTHON, python3 by default): an obo header's data-version in any of GO's
+# forms and its 'date:' line, go-plus's import lines, the obo-graph JSON's version
+# metadata, a mapping file's version lines. Any of them after NOT_AFTER refuses the file,
+# which is removed; dates are compared as written (GO wrote 2013-05-32), and a file with no
+# date of its own is trusted by its folder (GO's files before 2012-08-01 have no
+# data-version). Each internal date, and for an obo file its data-version, are logged beside
+# the sha256, for the stage that reads the file to check against its snapshot. A file
+# declared with 0 bytes (one external2go file of 2021-02-01 is empty in the archive) is
+# written empty, not fetched.
 #
 # Run with nohup; one log line per event.
 #   fetch_source.sh URL FILE BYTES PARTS [MD5] [join|nojoin] [NOT_AFTER]
@@ -37,19 +44,24 @@ set -euo pipefail
 URL=${1:?url}; FILE=${2:?file}; SIZE=${3:?bytes}; PARTS=${4:?parts}; MD5=${5:-}; JOIN=${6:-join}
 NOT_AFTER=${7:-}
 log() { echo "$(date -Is) $*"; }
-if [[ "$URL" =~ (goa_uniprot_all\.gaf|gene_association\.goa_uniprot)\.([0-9]+)\.gz$ ]] \
-  && [ "${BASH_REMATCH[2]}" -gt 227 ]; then
-  log "REFUSED: GOA ${BASH_REMATCH[2]} is after the mark 227"; exit 2
+GOA_NAME='(goa_uniprot_all\.(gaf|gpa|gpi)|(gene_association|gp_association|gp_information)\.goa_uniprot)'
+if [[ "$URL" =~ ${GOA_NAME}\.([0-9]+)\.gz$ ]] && [ "${BASH_REMATCH[4]}" -gt 227 ]; then
+  log "REFUSED: GOA ${BASH_REMATCH[4]} is after the mark 227"; exit 2
 fi
 if [[ "$URL" =~ release-(2025_0[4-9]|2025_1[0-9]|20[3-9][0-9]_[0-9]+|202[6-9]_[0-9]+)/ ]]; then
   log "REFUSED: UniProt ${BASH_REMATCH[1]} is at or after the ceiling 2025_04"; exit 2
 fi
-GO_RELEASE=
+GO_RELEASE=; GO_KIND=
+GO_PATHS='ontology/[a-z-]+\.obo|ontology/extensions/go-plus\.(obo|json)|ontology/external2go/[A-Za-z0-9._-]+|metadata/GO\.references'
 if [[ "$URL" == *geneontology* || "$URL" == *obolibrary* || "$URL" =~ \.obo(\.gz)?([?#].*)?$ ]]; then
-  if [[ ! "$URL" =~ ^https://release\.geneontology\.org/([0-9]{4}-[0-9]{2}-[0-9]{2})/ontology/[a-z-]+\.obo$ ]]; then
-    log "REFUSED: a GO file comes from a dated release folder, https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo"; exit 2
+  if [[ ! "$URL" =~ ^https://release\.geneontology\.org/([0-9]{4}-[0-9]{2}-[0-9]{2})/(${GO_PATHS})$ ]]; then
+    log "REFUSED: a GO file comes from a dated release folder, https://release.geneontology.org/<YYYY-MM-DD>/ontology/<file>.obo (or extensions/go-plus.obo or .json, external2go/<file>, metadata/GO.references)"; exit 2
   fi
   GO_RELEASE=${BASH_REMATCH[1]}
+  case ${BASH_REMATCH[2]} in
+    *.obo) GO_KIND=obo ;; *.json) GO_KIND=json ;; ontology/external2go/*) GO_KIND=mapping ;;
+    *) GO_KIND=references ;;
+  esac
   [[ "$NOT_AFTER" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
     || { log "REFUSED: a GO release needs NOT_AFTER, the instance's cut date (YYYY-MM-DD)"; exit 2; }
   if [[ "$GO_RELEASE" > "$NOT_AFTER" ]]; then
@@ -57,8 +69,10 @@ if [[ "$URL" == *geneontology* || "$URL" == *obolibrary* || "$URL" =~ \.obo(\.gz
   fi
 fi
 mkdir -p "$(dirname "$FILE")"
-if [ -s "$FILE" ] && [ "$(stat -c %s "$FILE")" = "$SIZE" ]; then
+if [ -e "$FILE" ] && [ "$(stat -c %s "$FILE")" = "$SIZE" ]; then
   log "already here: $FILE"
+elif [ "$SIZE" = 0 ]; then
+  : > "$FILE"; log "empty in the archive, written empty: $FILE"
 else
   chunk=$(( (SIZE + PARTS - 1) / PARTS )); pids=(); t0=$(date +%s)
   for i in $(seq 0 $((PARTS - 1))); do
@@ -87,18 +101,22 @@ if [ -n "$MD5" ]; then
   log "md5 ok $FILE"
 fi
 if [ -n "$GO_RELEASE" ]; then
-  version=$(head -c 65536 "$FILE" | command grep -a -m1 '^data-version: ' | tr -d '\r' \
-    | cut -d' ' -f2 || true)
-  [[ "$version" =~ ^(releases/)?([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || {
-    rm -f "$FILE"
-    log "REFUSED and removed: $FILE has no data-version releases/<date> or <date> in its header"
-    exit 2
-  }
-  if [[ "${BASH_REMATCH[2]}" > "$NOT_AFTER" ]]; then
-    rm -f "$FILE"; log "REFUSED and removed: $FILE is the data-version $version, after $NOT_AFTER"
-    exit 2
+  DATES=$(cd "$(dirname "$0")/../.." && pwd)/protea/core/cut_photo/go_file_dates.py
+  [ -s "$DATES" ] || { log "MISSING $DATES, which dates a GO file"; exit 1; }
+  set +e
+  dated=$("${FETCH_PYTHON:-python3}" -I "$DATES" --kind "$GO_KIND" --folder "$GO_RELEASE" \
+    --not-after "$NOT_AFTER" "$FILE" 2>&1); rc=$?
+  set -e
+  while IFS= read -r line; do [ -n "$line" ] && log "$line $FILE"; done <<< "$dated"
+  if [ "$rc" -eq 2 ]; then
+    rm -f "$FILE"; log "REFUSED and removed: $FILE is dated after $NOT_AFTER"; exit 2
   fi
-  log "data-version $version $FILE"
+  [ "$rc" -eq 0 ] || { log "the dating of $FILE failed (exit $rc)"; exit 1; }
+  if [ "$GO_KIND" = obo ]; then
+    version=$(head -c 65536 "$FILE" | command grep -a -m1 '^data-version: ' | tr -d '\r' \
+      | cut -d' ' -f2 || true)
+    log "data-version ${version:-none} $FILE"
+  fi
 fi
 log "sha256 $(sha256sum "$FILE" | cut -d' ' -f1) $FILE"
 log "SOURCE_FETCHED $FILE"

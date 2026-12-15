@@ -41,7 +41,11 @@ import pyarrow as pa
 
 from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE, SECONDARIES
 from protea.core.knowledge_presence.manifest import file_sha256
-from protea.core.knowledge_presence.ontology_files import OboRefused, read_data_version
+from protea.core.knowledge_presence.ontology_files import (
+    OboRefused,
+    folder_date,
+    read_data_version,
+)
 from protea.core.marks import MARK_RELEASE
 from protea.core.source_guards import (
     SourceGuardError,
@@ -177,9 +181,11 @@ def _refuse_sources(source: SnapshotSource, goa_date: date, uniprot: dict[str, A
         go_release = read_data_version(source.obo)
     except (OSError, OboRefused) as exc:
         raise StoreRefused(f"snapshot {source.release}: {source.obo}: {exc}") from exc
-    if go_release > goa_date:
+    # The later of the header's date and the folder's: neither may be after the snapshot.
+    latest = max(go_release, folder_date(source.obo) or go_release)
+    if latest > goa_date:
         raise StoreRefused(
-            f"snapshot {source.release}: the obo file is GO {go_release.isoformat()}, after "
+            f"snapshot {source.release}: the obo file is GO {latest.isoformat()}, after "
             f"the GOA date {goa_date.isoformat()}"
         )
     return go_release

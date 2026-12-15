@@ -1,13 +1,15 @@
-"""The truth-photo series on a cluster: the job that builds a release list's photos and the
-login node's fetcher that streams their sources through a rolling window (knowledge-state
-data model, design step 4; decisions 5, 7 and 24).
+"""The truth-photo series on a cluster: the job that builds a release list's photos and
+their companions, and the login node's fetcher that streams their sources through a rolling
+window (knowledge-state data model, design step 4; decisions 5, 7 and 24; ontology and
+annotation history, section 4.3, decisions B1 (a), B3 (a) and B13 (a)).
 
 Both scripts run unchanged and offline, as ``tests/test_cluster_job_exits.py`` runs the
 other jobs: the cluster's Python is a stand-in that records each photo pass and writes what
 the pass would (a photo manifest with the status the test gives), and runs the real
-interpreter for everything else, so the release list, the preflight, the snapshot manifests
-and the summary are the real ones; ``mmlsquota``, ``pigz``, ``sstat`` and, for the fetcher,
-``fetch_source.sh`` are stand-ins too. What is checked:
+interpreter for everything else, so the release list, the preflight, the snapshot manifests,
+the companions' records and the summary are the real ones; the companion pass is a stand-in
+too (its own tests read real GAF lines), and so are ``mmlsquota``, ``pigz``, ``sstat`` and,
+for the fetcher, ``fetch_source.sh``. What is checked:
 
 - a list with a release after the instance's mark, or a stream whose projected peak passes
   the quota share, is refused before any pass or any fetch;
@@ -17,13 +19,21 @@ and the summary are the real ones; ``mmlsquota``, ``pigz``, ``sstat`` and, for t
   job goes on with the rest, names each at the end and exits 3 or 1, and claims success only
   when all are complete;
 - a photo built earlier keeps its own revision, and the job's is the snapshot manifest's;
+- every photo that ended complete or refused gets its companion, a loaded photo included; a
+  processed release whose companion is not verified runs the companion alone; a companion
+  that fails fails the job; a job limited to some releases builds and waits for those only;
+- the pilot's GPAD and GPI files are fetched, counted beside the GAF and deleted once their
+  census names them;
 - the runbook's recipes work: a complete photo moved aside is fetched and built again, and a
   release refused at the fetch is fetched again once its folder and marker are moved away;
-- the fetcher never holds more raw GAFs than its window, deletes a GAF only once the
-  release's snapshot manifest names its sha256 with a complete or refused photo, keeps a
-  failed photo's GAF, deletes an archive once no release left pairs with it, records a
-  failed download as failed (not refused) and deletes what it left, refuses a release whose
-  GO folder has no go-basic.obo without fetching, and stops when nothing moves.
+- the fetcher fetches every history source of a release's GO folder, never holds more raw
+  GAFs of earlier releases than its window, and is not blocked by GAFs adopted ahead of it;
+  deletes a GAF only once the release's snapshot manifest names its sha256 with a complete
+  or refused photo AND its companion is verified, keeps a failed photo's GAF, fetches a
+  loaded photo's GAF for its companion, deletes an archive once no release left pairs with
+  it, records a failed download as failed (not refused) and deletes what it left, takes a
+  folder's go.obo as the truth view when it has no go-basic.obo, and stops when nothing
+  moves.
 """
 
 from __future__ import annotations
@@ -55,11 +65,42 @@ import hashlib, json, os, sys
 from pathlib import Path
 
 argv = sys.argv[1:]
-if argv[:1] != ["-m"] or argv[1].split(".")[-1] not in ("build", "measure"):
+if argv[:1] != ["-m"] or argv[1].split(".")[-1] not in ("build", "measure", "companion"):
     os.environ["PYTHONPATH"] = os.environ["REAL_PYTHONPATH"]
     os.execv(os.environ["REAL_PYTHON"], [os.environ["REAL_PYTHON"], *argv])
 name, rest = argv[2], argv[3:]
 opts = {rest[i]: rest[i + 1] for i in range(len(rest) - 1) if rest[i].startswith("--")}
+if argv[1].endswith(".companion"):
+    # The companion pass: its records as the real one writes them, for the real readers.
+    listed = Path(opts["--list"]).stem
+    records = ("companion.json", f"gaf_presence.{listed}.json")
+    if name == "ready":
+        sys.exit(0)
+    if name == "verify":
+        out = Path(opts["--out"]) / "companion"
+        found = {}
+        for record in records:
+            path = out / record
+            if not path.is_file() or json.loads(path.read_text())["gaf_sha256"] != opts["--gaf-sha256"]:
+                print(f"NOT VERIFIED: {record}")
+                sys.exit(1)
+            found[record] = hashlib.sha256(path.read_bytes()).hexdigest()
+        verified = {"gaf_sha256": opts["--gaf-sha256"], "list": listed, "records": found}
+        (out / f"verified.{listed}.json").write_text(json.dumps(verified))
+        print("COMPANION_VERIFIED")
+        sys.exit(0)
+    release = opts["--release"]
+    with open(os.environ["FAKE_CALLS"], "a") as calls:
+        calls.write(f"{release} companion\n")
+    sys.stdin.buffer.read()
+    for given in os.environ.get("FAKE_EXITS", "").split():
+        if given.split("=")[0] == f"{release}:companion":
+            sys.exit(int(given.split("=")[1]))
+    out = Path(opts["--photos-root"]) / release / "companion"
+    out.mkdir(parents=True, exist_ok=True)
+    for record in records:
+        (out / record).write_text(json.dumps({"gaf_sha256": opts["--gaf-sha256"]}))
+    sys.exit(0)
 out = Path(opts["--out"])
 release = opts.get("--cut-release") or out.name
 with open(os.environ["FAKE_CALLS"], "a") as calls:
@@ -119,7 +160,7 @@ URL=$1; FILE=$2; NOT_AFTER=${7:-}
 echo "$URL" >> "$FAKE_FETCHES"
 log() { echo "$(date -Is) $*"; }
 for refused in ${FAKE_REFUSE_GO:-}; do
-  case $URL in *"/$refused/ontology/"*) log "REFUSED and removed: $FILE is after $NOT_AFTER"; exit 2 ;; esac
+  case $URL in *"/$refused/"*) log "REFUSED and removed: $FILE is after $NOT_AFTER"; exit 2 ;; esac
 done
 mkdir -p "$(dirname "$FILE")"
 [ -s "$FILE" ] || cp "$FAKE_REMOTE/${URL#https://}" "$FILE"
@@ -142,6 +183,28 @@ def _executable(path: Path, content: str) -> Path:
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _history(rows: list[list[str]]) -> list[tuple[str, str, str, int]]:
+    """The GO history files of the rows' folders, as go_history_files.tsv declares them."""
+    files: dict[str, list[tuple[str, str, int]]] = {}
+    for values in rows[1:]:
+        row = dict(zip(rows[0], values, strict=True))
+        held = [("go_obo", "ontology/go.obo", int(row["go_obo_bytes"]))]
+        if int(row["go_basic_obo_bytes"]):
+            held.append(("go_basic_obo", "ontology/go-basic.obo", int(row["go_basic_obo_bytes"])))
+        plus, form = int(row["go_plus_bytes"]), row["go_plus_file"]
+        if form in ("obo", "obo_and_json"):
+            obo = plus - 1 if form == "obo_and_json" else plus
+            held.append(("go_plus_obo", "ontology/extensions/go-plus.obo", obo))
+        if form in ("json", "obo_and_json"):
+            json_bytes = 1 if form == "obo_and_json" else plus
+            held.append(("go_plus_json", "ontology/extensions/go-plus.json", json_bytes))
+        if int(row["external2go_bytes"]):
+            mapping = "ontology/external2go/interpro2go"
+            held.append(("external2go", mapping, int(row["external2go_bytes"])))
+        files[row["go_release"]] = held
+    return [(folder, *entry) for folder, held in files.items() for entry in held]
 
 
 def _rows(
@@ -172,6 +235,10 @@ class Cluster:
         listed = self.code / "deploy" / "cluster" / "release_lists" / "test" / "list.tsv"
         listed.parent.mkdir(parents=True)
         listed.write_text("# a test list\n" + "\n".join("\t".join(r) for r in self.rows) + "\n")
+        self.history = _history(self.rows)
+        lines = ["go_release\tkind\tpath\tbytes"]
+        lines += [f"{folder}\t{kind}\t{path}\t{size}" for folder, kind, path, size in self.history]
+        (listed.parent / "go_history_files.tsv").write_text("\n".join(lines) + "\n")
         helper = self.code / "deploy" / "cluster" / "manifest_status.sh"
         helper.write_bytes((CLUSTER / "manifest_status.sh").read_bytes())
         _executable(self.code / "deploy" / "cluster" / "fetch_source.sh", FAKE_FETCH_SOURCE)
@@ -210,25 +277,29 @@ class Cluster:
             archive = base / row["uniprot_archive_url"].removeprefix("https://")
             archive.parent.mkdir(parents=True, exist_ok=True)
             archive.write_bytes(f"archive {row['uniprot_release']}\n".encode())
-            obo = base / "release.geneontology.org" / row["go_release"] / "ontology"
-            obo /= "go-basic.obo"
-            obo.parent.mkdir(parents=True, exist_ok=True)
-            obo.write_text(
-                f"format-version: 1.2\ndata-version: releases/{row['go_data_version']}\n"
+        for folder, _, path, _ in self.history:
+            file = self.tmp / "remote" / "release.geneontology.org" / folder / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            version = next(
+                self.row(r)["go_data_version"]
+                for r in RELEASES
+                if self.row(r)["go_release"] == folder
             )
+            file.write_text(f"format-version: 1.2\ndata-version: releases/{version}\n")
 
     def fetched(self, release: int, *, gaf_sha: str = "", go_version: str = "") -> None:
         """What the fetcher leaves for a release: its files and its verified marker."""
         row = self.row(release)
-        files = [("go_basic_obo", self.src / "go" / row["go_release"] / "go-basic.obo")]
+        files = [("go_obo", self.src / "go" / row["go_release"] / "go.obo")]
+        if int(row["go_basic_obo_bytes"]):
+            files.append(("go_basic_obo", self.src / "go" / row["go_release"] / "go-basic.obo"))
         files.append(("uniprot_archive", self.src / "uniprot" / f"{row['uniprot_release']}.tar"))
-        if row["role"] != "loaded_photo":
-            files.append(("gaf", self.src / "goa" / row["gaf_url"].rsplit("/", 1)[-1]))
+        files.append(("gaf", self.src / "goa" / row["gaf_url"].rsplit("/", 1)[-1]))
         version = go_version or row["go_data_version"]
         lines = []
         for kind, path in files:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if kind == "go_basic_obo":
+            if kind in ("go_obo", "go_basic_obo"):
                 path.write_text(f"format-version: 1.2\ndata-version: releases/{version}\n")
             elif kind == "gaf":
                 path.write_bytes(gzip.compress(f"gaf {release}\n".encode(), mtime=0))
@@ -240,9 +311,9 @@ class Cluster:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("\n".join(lines) + "\n")
 
-    def job(self, mark: str = "211", **env: str) -> Run:
+    def job(self, mark: str = "211", only: str = "", **env: str) -> Run:
         args = [str(self.python), str(self.code), "test/list.tsv", mark, str(self.src)]
-        args += [str(self.meas), str(self.out), "rev", "3"]
+        args += [str(self.meas), str(self.out), "rev", "3", *([only] if only else [])]
         done = subprocess.run(
             ["bash", str(CLUSTER / "cut_photo_truth_series.sh"), *args],
             stdin=subprocess.DEVNULL,
@@ -279,6 +350,19 @@ class Cluster:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "snapshot.json").write_text(json.dumps(record))
 
+    def companion(self, release: int) -> None:
+        """What the job leaves once a release's companion verifies, as the fetcher reads it."""
+        marker = (self.src / "fetched" / f"{release}.verified").read_text()
+        gaf = next(line.split("\t")[2] for line in marker.splitlines() if line.startswith("gaf\t"))
+        folder = self.out / str(release) / "companion"
+        folder.mkdir(parents=True, exist_ok=True)
+        records = {}
+        for name in ("companion.json", "gaf_presence.list.json"):
+            (folder / name).write_text(json.dumps({"gaf_sha256": gaf}))
+            records[name] = _sha(folder / name)
+        verified = {"gaf_sha256": gaf, "list": "list", "records": records}
+        (folder / "verified.list.json").write_text(json.dumps(verified))
+
 
 class Run:
     def __init__(self, code: int, lines: list[str], stderr: str, calls: Path) -> None:
@@ -301,6 +385,8 @@ def _status(cluster: Cluster, release: int) -> str:
 
 
 PHOTO_PASSES = ["superset", "members", "rows", "sequences", "secondaries", "manifest"]
+#: A photo's passes, then its companion's.
+WITH_COMPANION = [*PHOTO_PASSES, "companion"]
 
 
 class TestTheJob:
@@ -311,9 +397,17 @@ class TestTheJob:
         run = cluster.job()
         assert run.code == 0, run
         assert run.lines[-1].endswith(f" TRUTH_PHOTO_SERIES_BUILT {cluster.out}"), run
-        assert run.passes == {"136": PHOTO_PASSES, "142": PHOTO_PASSES, "160": ["secondaries"]}
+        assert run.passes == {
+            "136": WITH_COMPANION,
+            "142": WITH_COMPANION,
+            "160": ["secondaries", "companion"],
+        }
         assert {r: _status(cluster, r) for r in RELEASES} == dict.fromkeys(RELEASES, "complete")
         assert run.has("SERIES 3 releases: complete 3, refused 0, failed 0")
+        assert run.has("COMPANIONS verified 3 of 3 photos complete or refused")
+        for release in RELEASES:
+            assert (cluster.out / str(release) / "companion" / "verified.list.json").is_file()
+            assert run.has(f"release {release}: COMPANION_VERIFIED")
         assert run.has("QUOTA fscratch used") and run.has("WINDOW 6 of at most 6")
         assert run.has("release 136: manifest exit 0 (complete); sha256 ")
 
@@ -331,6 +425,8 @@ class TestTheJob:
         assert any(line.split(" ", 1)[1].startswith("REFUSED 136: ") for line in run.lines), run
         assert run.has(refused), run
         assert (_status(cluster, 136), _status(cluster, 142)) == ("refused", "complete")
+        # A refused photo gets its companion: nothing in it reads the channel table.
+        assert run.passes["136"] == WITH_COMPANION and run.has("COMPANIONS verified 3 of 3")
 
     def test_a_failing_pass_fails_its_release_alone(self, tmp_path: Path) -> None:
         cluster = Cluster(tmp_path)
@@ -429,6 +525,69 @@ class TestTheJob:
         assert run.code == 0 and run.passes == {}, run
         assert run.has("release 136 (lattice): already processed, not built again")
 
+    def test_a_processed_release_without_a_verified_companion_runs_the_companion_alone(
+        self, tmp_path: Path
+    ) -> None:
+        cluster = Cluster(tmp_path)
+        for release in RELEASES:
+            cluster.fetched(release)
+        assert cluster.job().code == 0
+        (cluster.out / "160" / "companion" / "verified.list.json").unlink()
+        cluster.calls.unlink()
+        run = cluster.job()
+        assert run.code == 0, run
+        assert run.passes == {"160": ["companion"]}
+        assert run.has("release 160 (loaded_photo): already processed; its companion for this")
+
+    def test_a_companion_that_fails_fails_the_job_and_keeps_the_photo(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        for release in RELEASES:
+            cluster.fetched(release)
+        run = cluster.job(FAKE_EXITS="142:companion=1")
+        assert run.code == 1, run
+        assert _status(cluster, 142) == "complete"
+        assert run.has("release 142: companion pass exit 1")
+        assert run.has("COMPANION_NOT_VERIFIED 142") and run.has("COMPANIONS verified 2 of 3")
+        assert not run.has("TRUTH_PHOTO_SERIES_BUILT")
+
+    def test_a_job_limited_to_some_releases_builds_and_waits_for_those_alone(
+        self, tmp_path: Path
+    ) -> None:
+        cluster = Cluster(tmp_path)
+        cluster.fetched(142)
+        run = cluster.job(only="142")
+        assert run.code == 0, run
+        assert run.passes == {"142": WITH_COMPANION}
+        assert run.has("SERIES 1 releases: complete 1, refused 0, failed 0")
+        assert run.has(f"TRUTH_PHOTO_SERIES_BUILT {cluster.out}")
+
+    def test_a_job_refuses_a_malformed_release_filter(self, tmp_path: Path) -> None:
+        run = Cluster(tmp_path).job(only="142;rm")
+        assert run.code == 2 and run.has("REFUSED: RELEASES is a comma-separated list"), run
+
+    def test_the_pilot_census_counts_the_gpad_and_gpi_files_beside_the_gaf(
+        self, tmp_path: Path
+    ) -> None:
+        cluster = Cluster(tmp_path)
+        cluster.fetched(142)
+        gpad = cluster.src / "goa" / "gp_association.goa_uniprot.142.gz"
+        gpi = cluster.src / "goa" / "gp_information.goa_uniprot.142.gz"
+        gpad.write_bytes(gzip.compress(b"!gpa-version: 1.1\n", mtime=0))
+        gpi.write_bytes(gzip.compress(b"!gpi-version: 1.2\n", mtime=0))
+        lines = [
+            f"{kind}\t{path}\t{_sha(path)}\t{path.stat().st_size}\t"
+            for kind, path in (("gpad", gpad), ("gpi", gpi))
+        ]
+        (cluster.src / "fetched" / "142.gpad.verified").write_text("\n".join(lines) + "\n")
+        run = cluster.job(only="142")
+        assert run.code == 0, run
+        assert run.has("release 142: GPAD and GPI census exit 0")
+        census = json.loads(
+            (cluster.out / "142" / "gpad_gpi_census" / "gpad_census.json").read_text()
+        )
+        assert census["inputs"]["gpad"]["sha256"] == _sha(gpad)
+        assert census["versions"] == {"gaf": "", "gpad": "1.1", "gpi": "1.2"}
+
     def test_a_pilot_photo_gets_its_secondary_accessions_and_its_manifest_again(
         self, tmp_path: Path
     ) -> None:
@@ -442,6 +601,7 @@ class TestTheJob:
         cluster.calls.unlink()
         run = cluster.job()
         assert run.code == 0, run
+        # Its companion is verified for this GAF: not read again.
         assert run.passes == {"136": ["secondaries", "manifest"]}
         assert run.has(
             "release 136 (lattice): a photo built earlier, status complete, revision rev;"
@@ -494,7 +654,7 @@ def _finish(process: subprocess.Popen[str]) -> tuple[int, str]:
 
 
 class TestTheFetcher:
-    def test_the_window_holds_and_a_gaf_goes_only_once_its_photo_is_verified(
+    def test_the_window_holds_and_a_gaf_goes_only_once_its_photo_and_companion_verify(
         self, tmp_path: Path
     ) -> None:
         cluster = Cluster(tmp_path)
@@ -503,27 +663,89 @@ class TestTheFetcher:
         verified = cluster.src / "fetched"
         _wait_for(lambda: (verified / "136.verified").exists(), process, "release 136")
         time.sleep(0.5)
-        # The window is one raw GAF: 142's waits while 136's photo is not verified.
-        assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
+        # The window is one raw GAF: 142's waits while 136's photo is not verified,
         cluster.snapshot(136, "complete")
+        time.sleep(0.5)
+        # and while its companion is not (decision B1 (a)).
+        assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
+        assert not (verified / "142.verified").exists()
+        cluster.companion(136)
         _wait_for(lambda: (verified / "142.verified").exists(), process, "release 142")
         assert cluster.gafs() == ["gene_association.goa_uniprot.142.gz"]
-        _wait_for(lambda: (verified / "160.verified").exists(), process, "release 160")
         cluster.snapshot(142, "refused")
+        cluster.companion(142)
+        # The loaded photo's GAF is fetched too: its companion reads it.
+        _wait_for(lambda: (verified / "160.verified").exists(), process, "release 160")
+        assert cluster.gafs() == ["goa_uniprot_all.gaf.160.gz"]
         cluster.snapshot(160, "complete")
+        cluster.companion(160)
         code, out = _finish(process)
         assert code == 0, out
         assert cluster.gafs() == []
         gaf_136 = (cluster.tmp / "remote" / cluster.row(136)["gaf_url"][8:]).read_bytes()
         sha = hashlib.sha256(gaf_136).hexdigest()
+        assert (
+            f"KEPT {cluster.src}/goa/gene_association.goa_uniprot.136.gz: the list list: no verified.list.json"
+            in out
+        )
         assert f"DELETED {cluster.src}/goa/gene_association.goa_uniprot.136.gz sha256 {sha}" in out
-        assert "photo 142 is refused" in out
+        assert "photo 142 is refused and every companion file read from it is verified" in out
         # Every archive goes once no listed release needs it; the GO files stay.
         assert not list((cluster.src / "uniprot").iterdir())
-        assert len(list((cluster.src / "go").rglob("go-basic.obo"))) == 3
         assert "STREAM_DONE fetched 3, refused at the fetch 0, failed at the fetch 0," in out
-        # The loaded photo's GAF is never fetched: it was built earlier.
-        assert not any("goa_uniprot_all.gaf.160" in u for u in cluster.fetches.read_text().split())
+
+    def test_every_history_source_of_a_go_folder_is_fetched_and_marked(
+        self, tmp_path: Path
+    ) -> None:
+        """B3 (a): go.obo, go-basic, go-plus and every external2go file, each in the marker."""
+        cluster = Cluster(tmp_path)
+        cluster.remote()
+        process = cluster.fetcher(window="3")
+        _wait_for(lambda: (cluster.src / "fetched" / "160.verified").exists(), process, "160")
+        process.kill()
+        process.communicate(timeout=60)
+        for release in RELEASES:
+            folder = cluster.row(release)["go_release"]
+            marker = (cluster.src / "fetched" / f"{release}.verified").read_text()
+            kinds = [line.split("\t")[0] for line in marker.splitlines()]
+            assert kinds == [
+                "go_obo",
+                "go_basic_obo",
+                "go_plus_obo",
+                "external2go/interpro2go",
+                "uniprot_archive",
+                "gaf",
+            ]
+            for name in ("go.obo", "go-basic.obo", "go-plus.obo", "external2go/interpro2go"):
+                assert (cluster.src / "go" / folder / name).is_file()
+        fetched = cluster.fetches.read_text().split()
+        folder = cluster.row(136)["go_release"]
+        assert (
+            f"https://release.geneontology.org/{folder}/ontology/extensions/go-plus.obo" in fetched
+        )
+
+    def test_gafs_adopted_ahead_of_the_stream_take_no_place_in_its_window(
+        self, tmp_path: Path
+    ) -> None:
+        """More than five GAFs adopted before the stream started deadlocked the window."""
+        sizes = {r: len(gzip.compress(f"gaf {r}\n".encode(), mtime=0)) for r in RELEASES}
+        changes = {r: {"gaf_bytes": str(sizes[r])} for r in RELEASES}
+        cluster = Cluster(tmp_path, changes=changes)
+        cluster.remote()
+        for release in (142, 160):
+            name = cluster.row(release)["gaf_url"].rsplit("/", 1)[-1]
+            (cluster.src / "goa").mkdir(parents=True, exist_ok=True)
+            remote = cluster.tmp / "remote" / cluster.row(release)["gaf_url"][8:]
+            (cluster.src / "goa" / name).write_bytes(remote.read_bytes())
+        process = cluster.fetcher(window="1")
+        fetched = cluster.src / "fetched"
+        # With a window of one and two later GAFs on disk, 136 is fetched, and the adopted
+        # GAFs need no place: 142 and 160 are verified while 136's photo is still pending.
+        _wait_for(lambda: (fetched / "160.verified").exists(), process, "160")
+        process.kill()
+        process.communicate(timeout=60)
+        assert all((fetched / f"{r}.verified").exists() for r in RELEASES)
+        assert len(cluster.gafs()) == 3
 
     def test_a_failed_photo_keeps_its_gaf_and_the_stream_stops_when_idle(
         self, tmp_path: Path
@@ -549,7 +771,7 @@ class TestTheFetcher:
         process = cluster.fetcher(FAKE_REFUSE_GO=go_136)
         _wait_for(lambda: (cluster.src / "fetched" / "142.verified").exists(), process, "142")
         refused = (cluster.src / "fetched" / "136.refused").read_text()
-        assert refused.startswith(f"the GO file of {go_136}: ")
+        assert refused.startswith(f"the GO file {go_136}/go.obo: ")
         assert "goa_uniprot.136" not in cluster.fetches.read_text()
         process.kill()
         process.communicate(timeout=60)
@@ -585,10 +807,15 @@ class TestTheFetcher:
         gaf = cluster.src / "goa" / "gene_association.goa_uniprot.142.gz"
         assert f"DELETED {gaf}: left by a failed download of release 142" in out
         assert f"DELETED {gaf}.part3: left by a failed download of release 142" in out
-        assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
+        assert cluster.gafs() == [
+            "gene_association.goa_uniprot.136.gz",
+            "goa_uniprot_all.gaf.160.gz",
+        ]
 
-    def test_a_go_folder_without_go_basic_is_refused_without_a_fetch(self, tmp_path: Path) -> None:
-        """GO published no go-basic.obo before 2013-04-01; the list says so for such rows."""
+    def test_a_go_folder_without_go_basic_has_its_go_obo_as_the_truth_view(
+        self, tmp_path: Path
+    ) -> None:
+        """GO published no go-basic.obo before 2013-04-01: such a row is built on go.obo."""
         cluster = Cluster(
             tmp_path, changes={142: {"go_basic_obo_bytes": "0", "go_data_version": "none"}}
         )
@@ -597,11 +824,10 @@ class TestTheFetcher:
         _wait_for(lambda: (cluster.src / "fetched" / "160.verified").exists(), process, "160")
         process.kill()
         process.communicate(timeout=60)
-        refused = (cluster.src / "fetched" / "142.refused").read_text()
-        assert refused.startswith(
-            f"the GO release {cluster.row(142)['go_release']} has no go-basic"
-        )
-        assert "goa_uniprot.142" not in cluster.fetches.read_text()
+        assert not (cluster.src / "fetched" / "142.refused").exists()
+        marker = (cluster.src / "fetched" / "142.verified").read_text()
+        assert "go_obo\t" in marker and "go_basic_obo\t" not in marker
+        assert "goa_uniprot.142" in cluster.fetches.read_text()
 
     def test_a_window_above_six_is_refused(self, tmp_path: Path) -> None:
         code, out = _finish(Cluster(tmp_path).fetcher(window="7"))
@@ -631,8 +857,10 @@ class TestTheRecipes:
         (cluster.out / "136").rename(tmp_path / "set-aside-136")
         run, code, out = self._both(cluster)
         assert run.code == 0 and code == 0, (run, out)
-        assert run.passes == {"136": PHOTO_PASSES}
-        assert f"STALE {cluster.src}/fetched/136.verified: it names {gaf}" in out
+        assert run.passes == {"136": WITH_COMPANION}
+        assert (
+            f"STALE {cluster.src}/fetched/136.verified: it names {gaf}, which is not on disk" in out
+        )
         assert f"DELETED {cluster.src}/fetched/136.verified" in out
         assert cluster.row(136)["gaf_url"] in cluster.fetches.read_text().split()
         assert _status(cluster, 136) == "complete" and cluster.gafs() == []
@@ -650,6 +878,66 @@ class TestTheRecipes:
         (cluster.src / "fetched" / "142.refused").unlink()
         run, code, out = self._both(cluster)
         assert run.code == 0 and code == 0, (run, out)
-        assert run.passes == {"142": PHOTO_PASSES}
+        assert run.passes == {"142": WITH_COMPANION}
         assert _status(cluster, 142) == "complete"
         assert "STREAM_DONE fetched 1, refused at the fetch 0, failed at the fetch 0," in out
+
+
+class TestTheGpadAndGpiFetch:
+    """The pilot's GPAD and GPI files: fetched once, deleted once their census names them."""
+
+    def _pilot(self, cluster: Cluster) -> list[str]:
+        base = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/"
+        lines = ["release\tgpad_url\tgpad_bytes\tgpi_url\tgpi_bytes"]
+        urls = []
+        for kind, name in (("gpad", "gp_association"), ("gpi", "gp_information")):
+            url = f"{base}{name}.goa_uniprot.142.gz"
+            remote = cluster.tmp / "remote" / url.removeprefix("https://")
+            remote.parent.mkdir(parents=True, exist_ok=True)
+            remote.write_bytes(gzip.compress(f"!{kind}\n".encode(), mtime=0))
+            urls.append(url)
+        sizes = [(cluster.tmp / "remote" / u.removeprefix("https://")).stat().st_size for u in urls]
+        lines.append(f"142\t{urls[0]}\t{sizes[0]}\t{urls[1]}\t{sizes[1]}")
+        pilot = cluster.code / "deploy" / "cluster" / "release_lists" / "test" / "pilot.tsv"
+        pilot.write_text("# a test pilot\n" + "\n".join(lines) + "\n")
+        return urls
+
+    def _run(self, cluster: Cluster, mark: str = "211") -> subprocess.CompletedProcess[str]:
+        args = [str(cluster.python), str(cluster.code), "test/pilot.tsv", mark, str(cluster.src)]
+        return subprocess.run(
+            ["bash", str(CLUSTER / "fetch_gpad_and_gpi.sh"), *args, str(cluster.out)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env=cluster.env,
+        )
+
+    def test_the_files_are_fetched_then_deleted_once_counted(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        urls = self._pilot(cluster)
+        done = self._run(cluster)
+        assert done.returncode == 0, done.stdout + done.stderr
+        marker = (cluster.src / "fetched" / "142.gpad.verified").read_text().splitlines()
+        assert [line.split("\t")[0] for line in marker] == ["gpad", "gpi"]
+        assert cluster.fetches.read_text().split() == urls
+        # Not counted yet: kept, and not fetched again.
+        done = self._run(cluster)
+        assert "not counted yet" in done.stdout and len(cluster.fetches.read_text().split()) == 2
+        census = cluster.out / "142" / "gpad_gpi_census"
+        census.mkdir(parents=True)
+        inputs = {line.split("\t")[0]: {"sha256": line.split("\t")[2]} for line in marker}
+        (census / "gpad_census.json").write_text(json.dumps({"inputs": inputs}))
+        done = self._run(cluster)
+        assert done.returncode == 0, done.stdout
+        for line in marker:
+            kind, path, sha = line.split("\t")[:3]
+            assert f"DELETED {path} sha256 {sha}" in done.stdout and not Path(path).exists()
+
+    def test_a_pilot_after_the_mark_is_refused_before_any_fetch(self, tmp_path: Path) -> None:
+        cluster = Cluster(tmp_path)
+        self._pilot(cluster)
+        done = self._run(cluster, mark="140")
+        assert done.returncode == 2 and "REFUSED" in done.stdout, done.stdout
+        assert not cluster.fetches.exists()

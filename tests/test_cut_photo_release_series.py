@@ -17,19 +17,24 @@ from typing import Any
 
 import pytest
 
-from protea.core.cut_photo.release_series import (
-    COLUMNS,
-    LOADED_PHOTO,
-    NO_GO_FILE,
+from protea.core.cut_photo.release_quota import (
+    COMPANION_BYTES_PER_GAF_BYTE,
+    PHOTO_BYTES_PER_GAF_BYTE,
     WINDOW_LIMIT,
-    ListRefused,
     QuotaReading,
-    SnapshotRow,
     choose_window,
-    main,
-    obo_data_version,
     projected_peak,
     read_quota,
+)
+from protea.core.cut_photo.release_series import (
+    COLUMNS,
+    GO_PLUS_FILES,
+    LOADED_PHOTO,
+    NO_GO_FILE,
+    ListRefused,
+    SnapshotRow,
+    main,
+    obo_data_version,
     read_release_list,
     snapshot_pass,
     summary_lines,
@@ -37,6 +42,13 @@ from protea.core.cut_photo.release_series import (
 
 ROOT = Path(__file__).resolve().parents[1]
 LISTS = ROOT / "deploy" / "cluster" / "release_lists" / "instance_211"
+#: The release lists of the instance (beside them, the GO history files and the GPAD pilot).
+RELEASE_LISTS = (
+    "lookback_lattice",
+    "release_series",
+    "release_series_back_extension",
+    "release_series_with_back_extension",
+)
 LATTICE = (125, 136, 142, 148, 154, 165, 172, 183, 192, 200)
 PHOTOS = (160, 177, 194, 205, 211)
 #: ADR-D59, "The five pairings" (204's paired UniProt, 2021_03, is the truth-only photo's).
@@ -51,7 +63,7 @@ fscratch   USR       189469512 1000005632 1500004352          0     none |    65
 
 
 def _lists() -> dict[str, list[SnapshotRow]]:
-    return {path.stem: read_release_list(path, 211) for path in sorted(LISTS.glob("*.tsv"))}
+    return {name: read_release_list(LISTS / f"{name}.tsv", 211) for name in RELEASE_LISTS}
 
 
 class TestTheDeclaredLists:
@@ -79,15 +91,29 @@ class TestTheDeclaredLists:
         assert combined == lists["release_series_back_extension"] + lists["release_series"]
         assert len(combined) == 117 and combined[0].release == 89
 
-    def test_every_snapshot_reads_go_basic_and_only_the_oldest_folders_have_none(self) -> None:
-        """go-basic.obo, the kind the platform loaded; GO published none before 2013-04-01."""
+    def test_the_truth_view_is_go_basic_where_the_folder_holds_it_and_go_obo_before(self) -> None:
+        """go-basic.obo, the kind the platform loaded; GO published none before 2013-04-01,
+        where the full go.obo is the truth view (decision B3 (a))."""
         rows = [r for rows in _lists().values() for r in rows]
-        assert {r.go_basic_obo_url.rsplit("/", 1)[-1] for r in rows} == {"go-basic.obo"}
+        views = {r.release: r.truth_view_url.rsplit("/", 1)[-1] for r in rows}
+        assert {views[r.release] for r in rows if r.has_go_file} == {"go-basic.obo"}
+        assert {views[r.release] for r in rows if not r.has_go_file} == {"go.obo"}
         without = sorted({r.release for r in rows if not r.has_go_file})
         assert without == list(range(89, 118))
         assert all(r.go_data_version == NO_GO_FILE for r in rows if not r.has_go_file)
         assert all(r.go_release < date(2013, 4, 1) for r in rows if not r.has_go_file)
         assert all(r.go_release >= date(2013, 4, 1) for r in rows if r.has_go_file)
+
+    def test_every_snapshot_declares_its_folders_history_sources(self) -> None:
+        """go.obo everywhere; go-plus as obo up to 2018-02-01, as JSON from 2017-02-01."""
+        rows = [r for rows in _lists().values() for r in rows]
+        assert all(r.go_obo_bytes > 0 and r.go_plus_file in GO_PLUS_FILES for r in rows)
+        for r in rows:
+            if r.go_plus_file in ("obo", "obo_and_json"):
+                assert r.go_release <= date(2018, 2, 1), r.release
+            if r.go_plus_file in ("json", "obo_and_json"):
+                assert r.go_release >= date(2017, 2, 1), r.release
+        assert {r.go_plus_file for r in rows} == set(GO_PLUS_FILES)
 
     def test_the_photos_read_the_go_files_the_platform_loaded(self) -> None:
         """The loaded photos' ontologies (design 4.5), by the header the list records."""
@@ -155,7 +181,10 @@ class TestARefusedList:
             ({"go_data_version": "2020-10-08"}, "data-version 2020-10-08 is after the GOA date"),
             ({"go_data_version": NO_GO_FILE}, "is not a date"),
             ({"go_basic_obo_bytes": "0"}, "without go-basic.obo has the data-version none"),
-            ({"go_basic_obo_bytes": "-1"}, "a size is not positive"),
+            ({"go_basic_obo_bytes": "-1"}, "a size is negative"),
+            ({"go_obo_bytes": "0"}, "a size is not positive"),
+            ({"go_plus_file": "owl"}, "go_plus_file 'owl' is not one of"),
+            ({"go_plus_file": "none"}, "go_plus_file none with"),
             ({"gaf_url": "https://example.org/goa_uniprot_all.gaf.200.gz"}, "is not GOA 200"),
             (
                 {"gaf_url": "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/x.201.gz"},
@@ -182,7 +211,7 @@ class TestARefusedList:
     def test_a_refusal_names_the_line_as_numbered_in_the_file(self, tmp_path: Path) -> None:
         """The header's comment lines count: line 4 is the second row."""
         path = _list(tmp_path, [_row(199), _row(200)[:-1]])
-        with pytest.raises(ListRefused, match="line 4 has 13 columns, not 14"):
+        with pytest.raises(ListRefused, match="line 4 has 17 columns, not 18"):
             read_release_list(path, 211)
 
     def test_rows_out_of_order_are_refused(self, tmp_path: Path) -> None:
@@ -227,9 +256,11 @@ class TestTheQuotaPreflight:
         one = [r for r in rows if r.release == 200]
         alone = projected_peak(one, 1, reading).bytes
         row = one[0]
-        photo = int(row.gaf_bytes * 0.05)
-        assert (
-            alone == 2 * row.gaf_bytes + row.uniprot_archive_bytes + row.go_basic_obo_bytes + photo
+        kept = int(row.gaf_bytes * PHOTO_BYTES_PER_GAF_BYTE)
+        kept += int(row.gaf_bytes * COMPANION_BYTES_PER_GAF_BYTE)
+        assert alone == 2 * row.gaf_bytes + row.uniprot_archive_bytes + row.go_history_bytes + kept
+        assert row.go_history_bytes == (
+            row.go_obo_bytes + row.go_basic_obo_bytes + row.go_plus_bytes + row.external2go_bytes
         )
         assert projected_peak(rows, 1, reading).bytes >= 2 * largest
 
@@ -278,18 +309,26 @@ class TestTheSnapshotManifest:
     def _release(
         self, tmp_path: Path, release: int = 200, version: str = ""
     ) -> tuple[SnapshotRow, Path, Path]:
-        row = next(r for r in _lists()["release_series"] if r.release == release)
-        version = version or f"data-version: releases/{row.go_data_version}\n"
+        row = next(
+            r for r in _lists()["release_series_with_back_extension"] if r.release == release
+        )
+        if not version and row.has_go_file:
+            version = f"data-version: releases/{row.go_data_version}\n"
         out = tmp_path / "photos" / str(release)
         out.mkdir(parents=True)
         src = tmp_path / "src"
-        obo = _obo(src / "go" / row.go_release.isoformat() / "go-basic.obo", version)
+        folder = src / "go" / row.go_release.isoformat()
+        full = _obo(folder / "go.obo", version)
+        lines = [f"go_obo\t{full}\t{_sha(full)}\t{row.go_obo_bytes}\t{version[14:].strip()}"]
+        if row.has_go_file:
+            obo = _obo(folder / "go-basic.obo", version)
+            lines.append(
+                f"go_basic_obo\t{obo}\t{_sha(obo)}\t{row.go_basic_obo_bytes}\t"
+                f"{version[14:].strip()}"
+            )
         archive = src / "uniprot" / "archive.tar.gz"
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b"archive")
-        lines = [
-            f"go_basic_obo\t{obo}\t{_sha(obo)}\t{row.go_basic_obo_bytes}\t{version[14:].strip()}"
-        ]
         lines.append(f"uniprot_archive\t{archive}\t{_sha(archive)}\t7\t")
         if row.builds_photo:
             gaf = src / "goa" / row.gaf_name
@@ -332,9 +371,23 @@ class TestTheSnapshotManifest:
         assert record["photo"]["manifest_sha256"] == _sha(out / "photo.json")
         assert record["go"]["data_version"] == row.go_data_version == "2020-09-10"
         assert record["go"]["obo_url"].endswith("/2020-09-10/ontology/go-basic.obo")
+        assert record["go"]["truth_view"] == "go_basic_obo"
+        assert set(record["go"]["history_files"]) == {"go_obo", "go_basic_obo"}
         assert (record["revision"], record["photo"]["revision"]) == ("abc", "photo-revision")
         assert record["uniprot"]["pairing_gap_days"] == row.pairing_gap_days
         assert json.loads((out / "snapshot.json").read_text()) == record
+
+    def test_a_snapshot_before_go_basic_reads_go_obo_without_a_data_version(
+        self, tmp_path: Path
+    ) -> None:
+        """Release 100 pairs with a folder before 2013-04-01: its go.obo, dated by its folder."""
+        row, out, marker = self._release(tmp_path, release=100)
+        assert not row.has_go_file
+        record = self._pass(row, out, marker)
+        assert record["status"] == "complete", record
+        assert record["go"]["truth_view"] == "go_obo"
+        assert record["go"]["obo_url"].endswith("/ontology/go.obo")
+        assert record["go"]["data_version"] == ""
 
     def test_a_refused_photo_gives_a_refused_snapshot(self, tmp_path: Path) -> None:
         row, out, marker = self._release(tmp_path)

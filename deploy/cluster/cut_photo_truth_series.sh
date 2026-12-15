@@ -9,7 +9,29 @@
 # snapshot manifest (snapshot.json: the list's row, the files read with their sha256, the
 # photo manifest's sha256 and status, where its merges come from; release_series.py). A
 # loaded photo (role loaded_photo: built earlier and loaded in the platform) runs only the
-# secondary-accession pass and its snapshot manifest. A release whose OUT_ROOT/<release>
+# secondary-accession pass and its snapshot manifest.
+#
+# Then the PHOTO COMPANION (ontology and annotation history, section 4.3; decisions B1 (a)
+# and B2 (a)): one more read of the same GAF, which must hash as the photo recorded, into
+# OUT_ROOT/<release>/companion/ (companion.py: entries, row extras, other objects' rows, the
+# census, the applied mappings and companion.json), with the any-row file of the list's
+# declared set (gaf_presence.<list>.parquet: lattice for the lookback lattice, series for
+# the series lists), chosen at the snapshot from the paired Swiss-Prot release and the
+# members of the snapshot and of every earlier snapshot of the declared list; the pass
+# waits until every earlier snapshot has ended. A photo whose companion is already there
+# (the series reaching a lattice or loaded photo) gets the any-row file alone, from one scan
+# of the GAF's column 2. Then the companion is verified (the identity digest of the GAF's
+# member rows equals the photo's, invariant 38; the census counts every line, invariant 39;
+# every file hashes as recorded) and verified.<list>.json is written: the stream deletes the
+# GAF only once every declared list holding the release has one. A loaded photo's companion
+# reads the loaded photo's folder, named in OUT_ROOT/photo_folders.tsv (release<TAB>folder;
+# any release not named there is OUT_ROOT/<release>). When the stream fetched the release's
+# GPAD and GPI files (SRC_DIR/fetched/<release>.gpad.verified, by fetch_history_sources.sh;
+# decision B13 (a)), their census (counts only, gpad_census.py) is written to
+# OUT_ROOT/<release>/gpad_gpi_census/. A release already processed (it holds snapshot.json)
+# whose companion is not verified for this list runs the companion alone, once the stream
+# has fetched its GAF again. A refused photo gets its companion too: nothing in it reads the
+# channel table. A release whose OUT_ROOT/<release>
 # already holds a photo manifest and no snapshot manifest (a pilot built by
 # cut_photo_truth.sh into the same folders) is taken as built: the secondary-accession pass
 # runs on its archive, then the manifest pass again, so the photo manifest lists both tables.
@@ -32,9 +54,10 @@
 # Refusals are isolated per photo (decision 7): a photo refused for an unlisted evidence
 # code or GO_REF writes its unknown_evidence.tsv, and the job goes on with the rest; a pass
 # that fails marks its release failed and the job goes on too. The job ends with the list of
-# what was refused and why, and logs TRUTH_PHOTO_SERIES_BUILT only when every listed release
-# ended complete. Exits: 0 all complete, 3 some refused, 1 some failed (or left half
-# built), 4 stopped before every release was fetched (the fetch stream stopped, or the time
+# what was refused and why, and the companions not verified, and logs TRUTH_PHOTO_SERIES_BUILT
+# only when every listed release ended complete with its companion verified. Exits: 0 all
+# complete, 3 some refused, 1 some failed (or left half built, or a companion of a complete
+# or refused photo not verified), 4 stopped before every release was fetched (the fetch stream stopped, or the time
 # limit struck while the job waited for a download), 2 refused before anything ran. A time
 # limit that strikes while photos are being built kills their builders: their folders are
 # left half built and the job exits 1. A release whose OUT_ROOT/<release> already holds a
@@ -42,7 +65,9 @@
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them this
 # way; the last one is small, as the cluster's sbatch wrapper copies it):
-#   PYTHON CODE_DIR LIST MARK SRC_DIR MEASURED_ROOT OUT_ROOT REVISION BUILDERS
+#   PYTHON CODE_DIR LIST MARK SRC_DIR MEASURED_ROOT OUT_ROOT REVISION BUILDERS [RELEASES]
+# RELEASES (comma-separated, e.g. 125,142 for the version-2 pilot) limits the job to those
+# releases of the list; the others are neither built nor waited for.
 # Environment, with its defaults: SERIES_FILESET=fscratch (the mmlsquota line read),
 # SERIES_POLL_SECONDS=30 (how often a missing download is looked for).
 #SBATCH -J cut-photo-truth-series
@@ -53,18 +78,23 @@
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST_NAME=${3:?release list}; MARK=${4:?mark}
 SRC=${5:?source dir}; MEAS_ROOT=${6:?measured root}; OUT_ROOT=${7:?out root}
-REV=${8:?revision}; BUILDERS=${9:?builders}
+REV=${8:?revision}; BUILDERS=${9:?builders}; ONLY=${10:-}
 FILESET=${SERIES_FILESET:-fscratch}; POLL=${SERIES_POLL_SECONDS:-30}
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
 [[ "$MARK" =~ ^[0-9]+$ ]] && [ "$MARK" -le 227 ] || { log "REFUSED: the mark $MARK is after the mark 227"; exit 2; }
 [[ "$BUILDERS" =~ ^[1-6]$ ]] || { log "REFUSED: BUILDERS is 1 to 6, not $BUILDERS"; exit 2; }
+[[ -z "$ONLY" || "$ONLY" =~ ^[0-9]+(,[0-9]+)*$ ]] || { log "REFUSED: RELEASES is a comma-separated list of releases, not $ONLY"; exit 2; }
 LIST=$CODE/deploy/cluster/release_lists/$LIST_NAME
 [ -s "$LIST" ] || { log "MISSING $LIST"; exit 1; }
 # manifest_status EXIT MANIFEST: the manifest pass's outcome in one word (complete,
 # measurement, refused or failed), from the helper shipped with the jobs into CODE_DIR.
 source "$CODE/deploy/cluster/manifest_status.sh"
 series() { "$PY" -m protea.core.cut_photo.release_series "$@"; }
+companion() { "$PY" -m protea.core.cut_photo.companion "$@"; }
+records() { "$PY" -m protea.core.cut_photo.companion_records "$@"; }
+in_only() { [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]]; }
+FOLDERS=(); [ -s "$OUT_ROOT/photo_folders.tsv" ] && FOLDERS=(--photo-folders "$OUT_ROOT/photo_folders.tsv")
 logged() { local line; while IFS= read -r line; do log "$line"; done <<< "$1"; }
 set +e
 rows=$(series rows --list "$LIST" --mark "$MARK"); rc=$?
@@ -158,11 +188,75 @@ build_release() {  # the fields of a list row
   logged "release $release: $(series snapshot --list "$LIST" --mark "$MARK" --release "$release" \
     --out "$out" --marker "$marker" --revision "$REV" --failed-pass "$FAILED_PASS" \
     --failed-exit "$FAILED_EXIT" 2>&1)"
+  companion_release "$release"
+}
+
+# companion_verified RELEASE: the companion and this list's any-row file are verified for
+# the GAF the stream fetched.
+companion_verified() {
+  local marker=$SRC/fetched/$1.verified
+  records needs-gaf --out "$OUT_ROOT/$1" --list "$LIST" --release "$1" \
+    --gaf-sha256 "$( [ -e "$marker" ] && marker_field "$marker" gaf sha256)" > /dev/null && return 1
+  return 0
+}
+# companion_release RELEASE: the photo companion of a release whose photo has ended, then its
+# GPAD and GPI census when the stream fetched them; every step logged, none fatal to the job.
+companion_release() {
+  local release=$1 out=$OUT_ROOT/$1 meas=$MEAS_ROOT/$1 marker=$SRC/fetched/$1.verified
+  local status gaf gaf_sha got rc t text said=
+  set +e
+  mkdir -p "$meas"
+  status=$(series outcome --snapshot "$out/snapshot.json" 2>/dev/null | cut -f1)
+  case $status in
+    complete|refused) ;;
+    *) log "release $release: no companion, its photo is ${status:-unread}"; return 0 ;;
+  esac
+  gaf=$(marker_field "$marker" gaf path); gaf_sha=$(marker_field "$marker" gaf sha256)
+  if companion_verified "$release"; then
+    log "release $release: its companion is verified for this list, not read again"
+    gpad_census "$release" "$gaf"; return 0
+  fi
+  if [ -z "$gaf" ]; then log "release $release: no companion, the stream fetched no GAF"; return 0; fi
+  got=$(sha256sum "$gaf" 2>/dev/null | cut -d' ' -f1)
+  if [ "$got" != "$gaf_sha" ]; then
+    log "release $release: companion not read, $gaf hashes to ${got:-nothing}, not $gaf_sha"; return 0
+  fi
+  local set_args=(--list "$LIST" --mark "$MARK" --release "$release" --photos-root "$OUT_ROOT"
+    "${FOLDERS[@]}" --gaf-sha256 "$gaf_sha" --revision "$REV")
+  until text=$(companion ready "${set_args[@]}" 2>&1); rc=$?; [ "$rc" -ne 75 ]; do
+    [ -z "$said" ] && log "release $release: companion $text" && said=1
+    [ -e "$SRC/fetched/stream.stopped" ] && { log "release $release: companion not read, the stream stopped"; return 0; }
+    sleep "$POLL"
+  done
+  [ "$rc" -eq 0 ] || { logged "release $release: companion $text"; return 0; }
+  t=$(date +%s)
+  pigz -dc -p 4 "$gaf" | companion build "${set_args[@]}" >> "$meas/passes.log" 2>&1
+  rc=$?
+  log "release $release: companion pass exit $rc in $(( $(date +%s) - t )) s"
+  [ "$rc" -eq 0 ] || { tail -n 5 "$meas/passes.log" | while IFS= read -r line; do log "release $release:   $line"; done; return 0; }
+  logged "release $release: $(companion verify --list "$LIST" --out "$out" --gaf-sha256 "$gaf_sha" \
+    --revision "$REV" 2>&1)"
+  gpad_census "$release" "$gaf"
+  return 0
+}
+# gpad_census RELEASE GAF: the census of the GPAD and GPI files the history fetch verified.
+gpad_census() {
+  local release=$1 gaf=$2 gpad_marker=$SRC/fetched/$1.gpad.verified census=$OUT_ROOT/$1/gpad_gpi_census
+  local gpad gpi t rc
+  [ -e "$gpad_marker" ] && [ ! -e "$census/gpad_census.json" ] || return 0
+  [ -n "$gaf" ] && [ -e "$gaf" ] || { log "release $release: no GPAD and GPI census, its GAF is not on disk"; return 0; }
+  gpad=$(marker_field "$gpad_marker" gpad path); gpi=$(marker_field "$gpad_marker" gpi path)
+  t=$(date +%s)
+  "$PY" -m protea.core.cut_photo.gpad_census --gaf "$gaf" --gpad "$gpad" --gpi "$gpi" \
+    --release "$release" --out "$census" --revision "$REV" >> "$MEAS_ROOT/$release/passes.log" 2>&1
+  rc=$?
+  log "release $release: GPAD and GPI census exit $rc in $(( $(date +%s) - t )) s"
 }
 
 # fetch_ended RELEASE NEEDS_GAF: the stream refused the release, its download failed, or its
-# .verified marker names files that are all on disk (the GAF only when NEEDS_GAF). A marker
-# naming a missing file sets MISSING to it: the stream fetches such a release again.
+# .verified marker names files that are all on disk (the GAF only when NEEDS_GAF, and then
+# the marker must name one). A marker naming a missing file, or no GAF when one is needed,
+# sets MISSING: the stream fetches such a release again.
 fetch_ended() {
   local marker=$SRC/fetched/$1.verified kind path
   MISSING=
@@ -170,8 +264,11 @@ fetch_ended() {
   [ -e "$marker" ] || return 1
   while IFS=$'\t' read -r kind path _; do
     [ "$kind" = gaf ] && [ -z "$2" ] && continue
-    [ -n "$path" ] && [ ! -e "$path" ] && { MISSING=$path; return 1; }
+    [ -n "$path" ] && [ ! -e "$path" ] && { MISSING="$path, which is not on disk"; return 1; }
   done < "$marker"
+  if [ -n "$2" ] && [ -z "$(marker_field "$marker" gaf path)" ]; then
+    MISSING="no GAF, which the release's companion needs"; return 1
+  fi
   return 0
 }
 
@@ -179,9 +276,20 @@ summary() {  # EXIT when nothing else decides it
   wait || true
   local text code
   set +e
-  text=$(series summary --list "$LIST" --mark "$MARK" --out-root "$OUT_ROOT"); code=$?
+  text=$(series summary --list "$LIST" --mark "$MARK" --out-root "$OUT_ROOT" --releases "$ONLY"); code=$?
   set -e
   logged "$text"
+  local release status verified=0 ended=0
+  while IFS=$'\t' read -r release _; do
+    in_only "$release" && [ -e "$SRC/fetched/$release.verified" ] || continue
+    status=$(series outcome --snapshot "$OUT_ROOT/$release/snapshot.json" 2>/dev/null | cut -f1 || true)
+    [[ "$status" =~ ^(complete|refused)$ ]] || continue
+    ended=$((ended + 1))
+    if companion_verified "$release"; then verified=$((verified + 1))
+    else log "COMPANION_NOT_VERIFIED $release: see $MEAS_ROOT/$release/passes.log"; fi
+  done <<< "$rows"
+  log "COMPANIONS verified $verified of $ended photos complete or refused from a verified fetch"
+  [ "$verified" -lt "$ended" ] && [ "$code" -ne 4 ] && code=1
   log "peak memory $(sstat -j "${SLURM_JOB_ID:-0}.batch" --format=MaxRSS -n 2>/dev/null | tr -d ' ' || echo unknown)"
   [ "$code" -eq 0 ] && log "TRUTH_PHOTO_SERIES_BUILT $OUT_ROOT"
   exit "$code"
@@ -190,21 +298,33 @@ trap 'log "stopped by a signal (the time limit?)"; trap - TERM INT; summary' TER
 
 while IFS=$'\t' read -r -a row; do
   release=${row[0]}; role=${row[1]}; out=$OUT_ROOT/$release
+  in_only "$release" || continue
+  companion_only=
   if [ -e "$out/snapshot.json" ]; then
-    log "release $release ($role): already processed, not built again"; continue
+    status=$(series outcome --snapshot "$out/snapshot.json" 2>/dev/null | cut -f1 || true)
+    if [ -e "$SRC/fetched/$release.refused" ] || [ -e "$SRC/fetched/$release.failed" ] \
+        || ! [[ "$status" =~ ^(complete|refused)$ ]] || companion_verified "$release"; then
+      log "release $release ($role): already processed, not built again"; continue
+    fi
+    log "release $release ($role): already processed; its companion for this list is not" \
+      "verified, and runs once the stream has its GAF"
+    companion_only=1
   fi
   built_earlier=
-  if [ "$role" != loaded_photo ] && [ -e "$out/photo.json" ]; then
+  if [ -n "$companion_only" ]; then
+    :
+  elif [ "$role" != loaded_photo ] && [ -e "$out/photo.json" ]; then
     built_earlier=1
   elif [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
     log "release $release: $out holds files but no photo manifest; move it aside to rebuild"
     continue
   fi
-  needs_gaf=; [ "$role" != loaded_photo ] && [ -z "$built_earlier" ] && needs_gaf=1
+  # Every release needs its GAF: its photo's passes read it, and so does its companion.
+  needs_gaf=1
   said=
   until fetch_ended "$release" "$needs_gaf"; do
     if [ -n "$MISSING" ] && [ -z "$said" ]; then
-      log "release $release: its .verified marker names $MISSING, which is not on disk;" \
+      log "release $release: its .verified marker names $MISSING;" \
         "waiting for the stream to fetch it again"
       said=1
     fi
@@ -216,6 +336,10 @@ while IFS=$'\t' read -r -a row; do
   done
   for ended in refused failed; do
     [ -e "$SRC/fetched/$release.$ended" ] || continue
+    if [ -n "$companion_only" ]; then
+      log "release $release: no companion, the stream $ended its sources: $(cat "$SRC/fetched/$release.$ended")"
+      continue 2
+    fi
     logged "release $release: $(series snapshot --list "$LIST" --mark "$MARK" --release "$release" \
       --out "$out" --marker "$SRC/fetched/$release.$ended" --revision "$REV" 2>&1 < /dev/null)"
     continue 2
@@ -223,6 +347,10 @@ while IFS=$'\t' read -r -a row; do
   while [ "$(jobs -rp | wc -l)" -ge "$BUILDERS" ]; do wait -n || true; done
   mkdir -p "$MEAS_ROOT/$release"
   # The loop reads the rows on its stdin: a release's passes read nothing of it.
-  BUILT_EARLIER=$built_earlier build_release "${row[@]}" < /dev/null &
+  if [ -n "$companion_only" ]; then
+    companion_release "$release" < /dev/null &
+  else
+    BUILT_EARLIER=$built_earlier build_release "${row[@]}" < /dev/null &
+  fi
 done <<< "$rows"
 summary
