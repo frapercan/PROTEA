@@ -96,6 +96,7 @@ from protea.core.knowledge_presence.manifest import (
     build_id,
     builder_files,
     builder_files_disagreements,
+    content_files_of,
 )
 from protea.core.knowledge_presence.observation import TRUTH_ONLY
 from protea.core.knowledge_presence.store import Store, open_store
@@ -105,7 +106,10 @@ from protea.core.operations._knowledge_presence_local_copy import (
     STALE_FETCH_SECONDS,
     STORE_CACHE_DEFAULT,
     STORE_CACHE_ENV,
+    KnowledgePresenceRefused,
+    delivery_landings,
     fetch_into,
+    refuse_below_the_disk_floor,
     remove_stale_fetches,
     store_cache_root,
 )
@@ -130,6 +134,7 @@ PREFIX = "knowledge-presence"
 #: The store formats this revision reads, each with the presence key it holds.
 KEY_RULE_OF_FORMAT: dict[int, str] = {
     1: "accession_term_code_negation_assigner_electronic_kind",
+    2: "accession_term_code_negation_assigner_electronic_kind",  # side tables, same key
 }
 #: The revision this loader runs: the folder whose builder files a store must match.
 DEPLOYED_ROOT = Path(__file__).resolve().parents[3]
@@ -158,10 +163,6 @@ DICTIONARIES: dict[str, tuple[str, ...]] = {
 }
 #: The date a loaded ontology's ``obo_version`` names (``releases/2024-01-17``).
 OBO_VERSION_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-
-
-class KnowledgePresenceRefused(SourceGuardError):
-    """A knowledge presence store the loader will not write, with the reason."""
 
 
 class LoadKnowledgePresencePayload(ProteaPayload, frozen=True):
@@ -464,10 +465,12 @@ def loaded_photos(session: Session, verified: VerifiedStore) -> dict[int, CutPho
     return found
 
 
-def store_keys(mark: int, manifest_sha256: str) -> dict[str, str]:
-    """Each file of a store, the manifest last, with its key in the artifact store."""
+def store_keys(
+    mark: int, manifest_sha256: str, content_files: tuple[str, ...] = CONTENT_FILES
+) -> dict[str, str]:
+    """Each file of a store of these content files, the manifest last, with its key."""
     prefix = f"{PREFIX}/{int(mark)}/{manifest_sha256}"
-    return {name: f"{prefix}/{name}" for name in (*CONTENT_FILES, MANIFEST)}
+    return {name: f"{prefix}/{name}" for name in (*content_files, MANIFEST)}
 
 
 @dataclass(frozen=True)
@@ -487,7 +490,10 @@ def plan_puts(store: ArtifactStore, verified: VerifiedStore) -> PutPlan:
     """
     recorded = {**verified.manifest["files"], MANIFEST: verified.manifest_sha256}
     puts, replaced = [], []
-    for name, key in store_keys(verified.mark, verified.manifest_sha256).items():
+    keys = store_keys(
+        verified.mark, verified.manifest_sha256, content_files_of(verified.manifest["format"])
+    )
+    for name, key in keys.items():
         held = stored_sha256(store, key)
         if held == recorded[name]:
             continue
@@ -498,7 +504,9 @@ def plan_puts(store: ArtifactStore, verified: VerifiedStore) -> PutPlan:
 
 
 def put_store(store: ArtifactStore, verified: VerifiedStore, planned: PutPlan) -> str:
-    """Put the planned files in the artifact store; return the folder's URI."""
+    """Put the planned files, the disk floor checked first (B8 (b)); return the folder's URI."""
+    if planned.puts:
+        refuse_below_the_disk_floor(verified.manifest, delivery_landings(store, store_cache_root()))
     for name, key in planned.puts:
         store.put(key, verified.folder / name)
     return str(store.url(f"{PREFIX}/{verified.mark}/{verified.manifest_sha256}"))
@@ -719,10 +727,11 @@ def store_folder(
     folder = (cache_root or store_cache_root()) / str(mark) / sha256
     if folder.is_dir():
         return folder
+    refuse_below_the_disk_floor(row.manifest, [(folder.parent, 1)])
     return fetch_into(
         folder,
         base,
-        store_keys(mark, sha256),
+        store_keys(mark, sha256, content_files_of(row.manifest["format"])),
         store or artifact_store(),
         lambda staged: _opened(staged, sha256),
     )

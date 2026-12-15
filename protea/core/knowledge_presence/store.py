@@ -7,6 +7,9 @@ member runs of some accessions, and nothing else: no reader holds a whole store.
 only the row groups whose accession statistics can hold one of them; the files are written
 sorted by accession, so a slice of neighbouring accessions reads a few groups, not all.
 
+A store of format 2 also holds side tables keyed by the same keys; :mod:`.side_read` reads
+them, and every reader here reads both formats alike (the key is the same in both).
+
 A key's presence is held as one Python integer (bit ``i`` set when the key is present at
 the snapshot of ordinal ``i``); :func:`present` is the only test of it, and every reader
 asks it only about the snapshots it was asked about, so a read at a snapshot never sees a
@@ -61,6 +64,11 @@ class Store:
     @property
     def mark(self) -> int:
         return int(self.manifest["mark"])
+
+    @property
+    def format(self) -> int:
+        """1 the keys alone; 2 the keys and their side tables (:mod:`.side_read`)."""
+        return int(self.manifest.get("format", 1))
 
     def ordinal(self, release: int) -> int:
         """The ordinal of a release; a release after the mark or not in the store is refused."""
@@ -199,6 +207,11 @@ def _filtered(path: Path, accessions: Sequence[str]) -> list[dict[str, Any]]:
     return rows
 
 
+#: The rows of some accessions in a file sorted by accession: every side table of format 2
+#: keyed by the annotation key or by accession is read with it (:mod:`.side_read`).
+rows_of_accessions = _filtered
+
+
 def read_slice(store: Store, accessions: Iterable[str]) -> Slice:
     """The keys and runs of ``accessions`` (sorted, distinct)."""
     wanted = tuple(sorted(set(accessions)))
@@ -290,6 +303,7 @@ __all__ = [
     "open_store",
     "present",
     "read_slice",
+    "rows_of_accessions",
     "secondaries_at",
     "secondaries_of",
     "secondary_runs",

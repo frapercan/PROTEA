@@ -105,6 +105,9 @@ protea/core/homology/self_scores.py
 protea/core/knowledge_presence/__init__.py
 protea/core/knowledge_presence/assigners.py
 protea/core/knowledge_presence/build.py
+protea/core/knowledge_presence/build_sides.py
+protea/core/knowledge_presence/companions.py
+protea/core/knowledge_presence/electronic_references.py
 protea/core/knowledge_presence/events.py
 protea/core/knowledge_presence/keys.py
 protea/core/knowledge_presence/lattice.py
@@ -114,6 +117,9 @@ protea/core/knowledge_presence/observation.py
 protea/core/knowledge_presence/ontology_files.py
 protea/core/knowledge_presence/read.py
 protea/core/knowledge_presence/reduce.py
+protea/core/knowledge_presence/side_read.py
+protea/core/knowledge_presence/side_tables.py
+protea/core/knowledge_presence/side_values.py
 protea/core/knowledge_presence/snapshots.py
 protea/core/knowledge_presence/spill.py
 protea/core/knowledge_presence/states.py

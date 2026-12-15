@@ -1,6 +1,8 @@
 """Invariant 6: prefix invariance, mutation form.
 
-Every read at t is byte-identical after a random flip of every presence bit above t.
+Every read at t is byte-identical after a random flip of every presence bit above t: the
+keys' bits, every side table's bits in a store of format 2 (with the rows after t of its
+per-snapshot files changed), and the ontology history's.
 """
 
 from __future__ import annotations
@@ -127,3 +129,90 @@ def test_reads_at_a_go_release_ignore_every_later_bit(tmp_path: Path) -> None:
         assert history_read.facts_at(flipped, ordinal + 1) != history_read.facts_at(
             store, ordinal + 1
         )
+
+
+#: The words of every side file of format 2 that holds presence bits.
+SIDE_WORDS = {
+    **{
+        name: (("presence_low", "presence_high"),)
+        for name in (
+            "relations.parquet",
+            "relation_defaults.parquet",
+            "with_from.parquet",
+            "references.parquet",
+            "interacting_taxa.parquet",
+            "extensions.parquet",
+            "extension_sets.parquet",
+            "isoforms.parquet",
+            "entries.parquet",
+            "other_objects.parquet",
+            "applied_mappings.parquet",
+        )
+    },
+    "gaf_presence.parquet": (("set_low", "set_high"), ("any_row_low", "any_row_high")),
+    "keys.parquet": (("presence_low", "presence_high"),),
+}
+
+
+def _flip_words(path: Path, ordinal: int, draw: random.Random, words: tuple[str, str]) -> None:
+    table = pq.read_table(path)
+    low, high = [], []
+    for word_low, word_high in zip(
+        table.column(words[0]).to_pylist(), table.column(words[1]).to_pylist(), strict=True
+    ):
+        presence = word_low | (word_high << 64)
+        for bit in range(ordinal + 1, 128):
+            if draw.random() < 0.5:
+                presence ^= 1 << bit
+        low.append(presence & ((1 << 64) - 1))
+        high.append(presence >> 64)
+    for column, values in zip(words, (low, high), strict=True):
+        table = table.set_column(
+            table.schema.get_field_index(column), column, pa.array(values, pa.uint64())
+        )
+    pq.write_table(table, path)
+
+
+def _later_rows_changed(path: Path, ordinal: int) -> None:
+    """A per-snapshot file whose rows after ``ordinal`` count other things."""
+    table = pq.read_table(path)
+    later = [int(s) > ordinal for s in table.column("snapshot").to_pylist()]
+    rows = [
+        n + 7 if after else n
+        for n, after in zip(table.column("rows").to_pylist(), later, strict=True)
+    ]
+    table = table.set_column(
+        table.schema.get_field_index("rows"), "rows", pa.array(rows, pa.int64())
+    )
+    pq.write_table(table, path)
+
+
+def test_side_reads_at_a_snapshot_ignore_every_later_bit(tmp_path: Path) -> None:
+    """Invariant 6 extended to every side table of format 2."""
+    from protea.core.knowledge_presence import side_read
+    from tests.helpers.presence_companions import scenario_store_two
+
+    folder, _ = scenario_store_two(tmp_path)
+    store = read.open_store(folder)
+
+    def reads(opened: Store, release: int) -> str:
+        return dumps(
+            {
+                "sides": side_read.side_state(opened, release, ACCESSIONS),
+                "whole": side_read.whole_tables_at(opened, release),
+            }
+        )
+
+    for release in (160, 172, 183):
+        ordinal = store.ordinal(release)
+        target = tmp_path / f"flipped-{release}"
+        shutil.copytree(store.folder, target)
+        draw = random.Random(ordinal)
+        for name, pairs in SIDE_WORDS.items():
+            for words in pairs:
+                _flip_words(target / name, ordinal, draw, words)
+        for name in ("applied_mapping_counts.parquet", "census.parquet"):
+            _later_rows_changed(target / name, ordinal)
+        flipped = replace(store, folder=target)
+        assert reads(flipped, release) == reads(store, release)
+        assert reads(flipped, 194) != reads(store, 194)

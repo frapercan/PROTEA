@@ -26,6 +26,16 @@ database connection, so the build runs where the photos are (a cluster job,
 The annotation date is never read (invariant 3), no snapshot after the mark is read
 (invariant 5), and the evidence group is a signal: every code is kept (invariant 2).
 
+A declared list that asks for format 2 (``"format": 2``, its any-row list named in
+``presence_list`` and each snapshot's companion folder in ``companion``) builds the same
+keys and adds the side tables (:mod:`.build_sides`): every companion is verified before a
+row is read (:mod:`.companions`), the spill carries each row's side values, every partition
+writes its side tables beside its keys, and the manifest records format 2, each companion's
+sha256 among the sources, the side records per snapshot, the relation seam report, the
+``IEA`` references kept where their kind and with/from do not determine them, and the side
+refusals (invariants 36, 40 and 41). A list that names no format builds format 1, the
+store of before, byte for byte.
+
 Run ``python -m protea.core.knowledge_presence.build --help``. Exit status: 0 a complete
 store (and, when asked, instance views equal to their builds), 2 refused inputs, 3 a store
 whose manifest says refused, 4 an instance view that differs from its build.
@@ -51,6 +61,8 @@ import pyarrow.parquet as pq
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.cut_photo.secondaries import PROTEIN_EXISTENCE_COLUMNS, SECONDARIES_COLUMNS
 from protea.core.knowledge_presence import assigners, lattice, naming, spill
+from protea.core.knowledge_presence.build_sides import HashedCounts, SideWriter, side_checks
+from protea.core.knowledge_presence.companions import Companion, verified_companion
 from protea.core.knowledge_presence.keys import (
     CODES,
     ELECTRONIC_KINDS,
@@ -60,10 +72,9 @@ from protea.core.knowledge_presence.keys import (
     key_table,
 )
 from protea.core.knowledge_presence.manifest import (
-    CONTENT_FILES,
-    FORMAT,
     build_id,
     builder_files,
+    content_files_of,
     content_sha256s,
     file_sha256,
     write_manifest,
@@ -81,9 +92,11 @@ from protea.core.knowledge_presence.reduce import (
     reduce_keys,
     runs,
 )
+from protea.core.knowledge_presence.side_tables import KEY_SPILL_SCHEMA_SIDES
 from protea.core.knowledge_presence.snapshots import (
     Snapshot,
     StoreRefused,
+    read_list_header,
     read_snapshot_list,
     resolve_all,
     snapshots_table,
@@ -111,6 +124,10 @@ class BuildRequest:
     code_dir: Path
     job_id: str = ""
     rows_per_partition: int = spill.ROWS_PER_PARTITION
+    #: 1 the keys alone; 2 the keys and their side tables, read from each snapshot's
+    #: companion and from the any-row files of the declared list ``presence_list``.
+    format: int = 1
+    presence_list: str = ""
 
 
 @dataclass
@@ -294,24 +311,27 @@ class Spills:
     secondaries: spill.Spill
 
 
-def reduce_partitions(spills: Spills, folder: Path) -> Totals:
-    """Each partition reduced, its keys, support and runs appended to the store's files."""
+def reduce_partitions(spills: Spills, folder: Path, sides: SideWriter | None = None) -> Totals:
+    """Each partition reduced, its keys, support and runs appended to the store's files, and
+    its side tables to theirs when ``sides`` writes them (format 2)."""
     totals = Totals()
     keys = spill.RowGroups(folder / "keys.parquet", KEYS_SCHEMA)
     support = spill.RowGroups(folder / "support.parquet", SUPPORT_SCHEMA)
     members = spill.RowGroups(folder / "members.parquet", MEMBERS_SCHEMA)
     for partition in range(len(spills.keys.paths)):
-        reduced = reduce_keys(spills.keys.read(partition))
+        key_spill = spills.keys.read(partition)
+        reduced = reduce_keys(key_spill)
         keys.write(reduced.keys)
         support.write(reduced.support)
         totals.counts.append(reduced.counts)
         totals.add_go_ids(reduced.go_ids)
         totals.add_fanout(reduced.fanout)
         totals.keys_with_two_channels += reduced.keys_with_two_channels
-        rows = member_rows(
-            spills.members.read(partition), reduced.taxa, spills.secondaries.read(partition)
-        )
+        member_spill = spills.members.read(partition)
+        rows = member_rows(member_spill, reduced.taxa, spills.secondaries.read(partition))
         members.write(runs(rows))
+        if sides is not None:
+            sides.partition(partition, key_spill, reduced.keys, member_spill)
     for writer in (keys, support, members):
         writer.close()
     return totals
@@ -423,7 +443,7 @@ def reproduced_snapshots(
     }
 
 
-def content_sizes(folder: Path) -> dict[str, dict[str, int]]:
+def content_sizes(folder: Path, form: int = 1) -> dict[str, dict[str, int]]:
     """Each content file's bytes and rows: the sizes decision 18 asks the lattice build to
     measure (per-key support and per-reference fan-out are kept on that condition)."""
     return {
@@ -431,7 +451,7 @@ def content_sizes(folder: Path) -> dict[str, dict[str, int]]:
             "bytes": (folder / name).stat().st_size,
             "rows": int(pq.ParquetFile(folder / name).metadata.num_rows),
         }
-        for name in CONTENT_FILES
+        for name in content_files_of(form)
     }
 
 
@@ -484,9 +504,12 @@ def discontinuity_report(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _sources(request: BuildRequest, found: Survey) -> list[dict[str, Any]]:
-    """Every source of the store with its sha256, in snapshot order."""
-    return [
+def _sources(
+    request: BuildRequest, found: Survey, companions: Sequence[Companion] = ()
+) -> list[dict[str, Any]]:
+    """Every source of the store with its sha256, in snapshot order (with each snapshot's
+    companion in a store of format 2)."""
+    sources = [
         {
             "release": s.release,
             "gaf_url": s.gaf_url,
@@ -502,6 +525,9 @@ def _sources(request: BuildRequest, found: Survey) -> list[dict[str, Any]]:
         }
         for s, files in zip(request.snapshots, found.photo_files, strict=True)
     ]
+    for source, companion in zip(sources, companions, strict=False):
+        source.update(companion.source())
+    return sources
 
 
 @dataclass(frozen=True)
@@ -514,13 +540,18 @@ class Reports:
 
 
 def manifest_of(
-    request: BuildRequest, found: Survey, totals: Totals, reports: Reports
+    request: BuildRequest,
+    found: Survey,
+    totals: Totals,
+    reports: Reports,
+    sides: Sides | None = None,
 ) -> dict[str, Any]:
-    """The manifest (section 7.1), its status and refusals included."""
+    """The manifest (section 7.1), its status and refusals included; a store of format 2's
+    side records, seam report and refusals with ``sides``."""
     reproduced = reproduced_snapshots(request.out_root / "keys.parquet", totals, request.snapshots)
     records = snapshot_records(request, totals, reproduced)
-    sources = _sources(request, found)
-    parameters = {"mark": request.mark, "format": FORMAT}
+    sources = _sources(request, found, sides.companions if sides else ())
+    parameters = {"mark": request.mark, "format": request.format}
     refusals = {
         "undeclared_assigner_changes": assigners.undeclared_changes(reports.continuity),
         "keys_with_two_channels": totals.keys_with_two_channels,
@@ -528,10 +559,22 @@ def manifest_of(
         "photo_row_counts_differ": [r["release"] for r in records if not r["rows_match_photo"]],
         "lattice_disagreements": reports.lattice["disagreements"],
     }
+    extra: dict[str, Any] = {}
+    if sides is not None:
+        checked = side_checks(request.out_root, request.snapshots, sides.writer.totals)
+        for record, side in zip(records, checked["records"], strict=True):
+            record["sides"] = side
+        refusals.update(checked["refusals"])
+        extra = {
+            "presence_list": request.presence_list,
+            "relation_seams": checked["relation_seams"],
+            "electronic_references_kept": checked["electronic_references_kept"],
+        }
     refused = any(bool(value) for value in refusals.values())
     return {
+        **extra,
         "store": "knowledge-presence",
-        "format": FORMAT,
+        "format": request.format,
         "mark": request.mark,
         "status": "refused" if refused else "complete",
         "refusals": refusals,
@@ -548,8 +591,8 @@ def manifest_of(
         "continuity": reports.continuity,
         "discontinuity": discontinuity_report(records),
         "lattice": reports.lattice,
-        "files": content_sha256s(request.out_root),
-        "file_sizes": content_sizes(request.out_root),
+        "files": content_sha256s(request.out_root, content_files_of(request.format)),
+        "file_sizes": content_sizes(request.out_root, request.format),
     }
 
 
@@ -562,35 +605,71 @@ def _reports(request: BuildRequest, found: Survey, table: assigners.AliasTable) 
     )
 
 
+@dataclass
+class Sides:
+    """A store of format 2's companions and the writer of its side files."""
+
+    companions: list[Companion]
+    writer: SideWriter
+
+
 def _write_content(
-    request: BuildRequest, found: Survey, staging: Path, table: assigners.AliasTable
-) -> Totals:
-    """The spill and reduce passes into ``staging``: every content file but the snapshots'."""
+    request: BuildRequest,
+    found: Survey,
+    staging: Path,
+    table: assigners.AliasTable,
+    companions: list[Companion] | None = None,
+) -> tuple[Totals, Sides | None]:
+    """The spill and reduce passes into ``staging``: every content file but the snapshots'
+    (and, with ``companions``, every side file of format 2)."""
     assert found.weights is not None
     bounds = spill.partition_bounds(found.weights, request.rows_per_partition)
-    spill.hold_open_files(3 * (len(bounds) + 1))
+    parts = len(bounds) + 1
+    hashed = None
+    if companions is not None:
+        hashed = HashedCounts.of(companions, request.rows_per_partition)
+    spill.hold_open_files(3 * parts + (parts + hashed.files() if hashed else 0))
     work = request.work / "spill"
     spills = Spills(
-        keys=spill.Spill(work, "keys", KEY_SPILL_SCHEMA, len(bounds) + 1),
-        members=spill.Spill(work, "members", MEMBER_SPILL_SCHEMA, len(bounds) + 1),
-        secondaries=spill.Spill(work, "secondaries", SECONDARY_SPILL_SCHEMA, len(bounds) + 1),
+        keys=spill.Spill(
+            work, "keys", KEY_SPILL_SCHEMA_SIDES if hashed else KEY_SPILL_SCHEMA, parts
+        ),
+        members=spill.Spill(work, "members", MEMBER_SPILL_SCHEMA, parts),
+        secondaries=spill.Spill(work, "secondaries", SECONDARY_SPILL_SCHEMA, parts),
     )
+    written_sides = None
+    if companions is not None and hashed is not None:
+        written_sides = Sides(companions, SideWriter(staging, work, parts, hashed))
     try:
-        spill_keys(request.snapshots, table.canonical, bounds, spills.keys)
+        if written_sides is not None:
+            written_sides.writer.spill(
+                request.snapshots, written_sides.companions, table.canonical, bounds, spills.keys
+            )
+        else:
+            spill_keys(request.snapshots, table.canonical, bounds, spills.keys)
         spill_members(request.snapshots, bounds, spills.members, spills.secondaries)
         for written in (spills.keys, spills.members, spills.secondaries):
             written.close()
-        totals = reduce_partitions(spills, staging)
+        totals = reduce_partitions(spills, staging, written_sides.writer if written_sides else None)
+        if written_sides is not None:
+            written_sides.writer.finish()
     finally:
         for written in (spills.keys, spills.members, spills.secondaries):
             written.remove()
+        if written_sides is not None:
+            written_sides.writer.remove_spills()
     fanout = spill.RowGroups(staging / "reference_fanout.parquet", FANOUT_SCHEMA)
     fanout.write(totals.summed_fanout())
     fanout.close()
+    records = None
+    if written_sides is not None:
+        records = [(c.companion_sha256, c.presence_sha256) for c in written_sides.companions]
     pq.write_table(
-        snapshots_table(request.snapshots), staging / "snapshots.parquet", compression="zstd"
+        snapshots_table(request.snapshots, records),
+        staging / "snapshots.parquet",
+        compression="zstd",
     )
-    return totals
+    return totals, written_sides
 
 
 def build_store(request: BuildRequest) -> tuple[Path, dict[str, Any]]:
@@ -601,9 +680,12 @@ def build_store(request: BuildRequest) -> tuple[Path, dict[str, Any]]:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
-    totals = _write_content(request, found, staging, table)
+    companions = None
+    if request.format == 2:
+        companions = [verified_companion(s, request.presence_list) for s in request.snapshots]
+    totals, sides = _write_content(request, found, staging, table, companions)
     staged = BuildRequest(**{**request.__dict__, "out_root": staging})
-    manifest = manifest_of(staged, found, totals, _reports(request, found, table))
+    manifest = manifest_of(staged, found, totals, _reports(request, found, table), sides)
     sha256 = write_manifest(staging, manifest)
     folder = request.out_root / sha256
     if folder.exists():
@@ -618,6 +700,7 @@ def request_from_list(
 ) -> BuildRequest:
     """A build request from a declared snapshot list, cut at ``mark`` when given."""
     declared_mark, sources = read_snapshot_list(snapshot_list)
+    header = read_list_header(snapshot_list)
     mark = declared_mark if mark is None else mark
     if mark > declared_mark:
         raise StoreRefused(f"mark {mark} is after the list's own mark {declared_mark}")
@@ -632,6 +715,8 @@ def request_from_list(
         revision=args.revision,
         code_dir=Path(args.code_dir),
         job_id=args.job_id,
+        format=header.format,
+        presence_list=header.presence_list,
     )
 
 

@@ -119,6 +119,15 @@ def _disable_authn_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_disk_floor_for_knowledge_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A knowledge presence store's put or fetch keeps the node's disk above a floor of
+    100 GiB (decision B8 (b)); a test's stores are kilobytes in a temporary folder, so the
+    floor would only measure the machine that runs the tests. The tests of the floor set it.
+    """
+    monkeypatch.setenv("PROTEA_KNOWLEDGE_PRESENCE_DISK_FLOOR_BYTES", "0")
+
+
+@pytest.fixture(autouse=True)
 def _reset_classifier_output_cache() -> None:
     """Clear the P2 process-level classifier-output memo between tests.
 

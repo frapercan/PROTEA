@@ -709,6 +709,18 @@ step and the action vocabulary; ``window`` feeds a pair's experimental keys to t
 truth's own functions (``protea.core.own_graph_frame``), each end under its own ontology,
 and labels each gain's origin.
 
+A store of format 2 (ontology and annotation history, section 4.4; decisions B7 (c) and B8)
+keeps the same key and adds side tables, each with its own presence words: the relation of
+every key (its class and written relation, as exceptions to each snapshot's default per GO
+id, decoded exactly), the with/from of every row (electronic rows included), the reference
+of every key that is not ``IEA`` and of every ``IEA`` key whose electronic kind and with/from
+prefixes do not decide it at that snapshot (``electronic_references``), the interacting taxon, the annotation extensions and
+isoforms read from each photo's companion, the entries and the any-row set of the store's
+declared list per accession, the keys of rows of other databases, the applied mappings with
+their rows per snapshot, and the census. The declared list asks for format 2 and names each
+snapshot's companion; a store of format 1 stays readable, and the side reader
+(``side_read``) refuses it by name.
+
 .. automodule:: protea.core.knowledge_presence
    :members:
 
@@ -748,6 +760,26 @@ and labels each gain's origin.
    :members:
    :show-inheritance:
 
+.. automodule:: protea.core.knowledge_presence.side_values
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.side_tables
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.companions
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.electronic_references
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.build_sides
+   :members:
+   :show-inheritance:
+
 .. automodule:: protea.core.knowledge_presence.naming
    :members:
    :show-inheritance:
@@ -773,6 +805,10 @@ and labels each gain's origin.
    :show-inheritance:
 
 .. automodule:: protea.core.knowledge_presence.read
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.side_read
    :members:
    :show-inheritance:
 

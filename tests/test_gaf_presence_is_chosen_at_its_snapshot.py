@@ -6,6 +6,10 @@ members of s and of every earlier snapshot of its declared release list, never o
 accession first admitted later; it is chosen only once every earlier snapshot has ended,
 one file per declared list, and a raw GAF stays until every declared list that holds its
 release has verified it (decision B1 (a)).
+
+A store of format 2 reads the any-row files of its own declared list only, holds no set bit
+of an accession before it is chosen, and is refused when a file's set holds an accession that
+is neither in the snapshot's paired Swiss-Prot nor a member at or before it.
 """
 
 from __future__ import annotations
@@ -273,3 +277,46 @@ def test_the_checks_exit_0_only_for_the_answer_that_lets_the_gaf_go(tmp_path: Pa
         assert kept.returncode == KEEP_EXIT and kept.stdout.startswith(said), kept.stdout
         broken = _command("companion_records", command, *asked)
         assert broken.returncode not in (0, KEEP_EXIT) and not broken.stdout
+
+
+def _store_list(tmp_path: Path, *, plant: bool = False) -> Path:
+    from tests.helpers.presence_companions import CompanionExtras, with_companions
+    from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
+
+    specs = scenario_specs()
+    planted = {160: CompanionExtras(planted=["R66666"])} if plant else {}
+    return with_companions(write_snapshot_list(tmp_path, 194, specs), specs, planted)
+
+
+def test_a_store_holds_no_any_row_bit_before_an_accession_is_chosen(tmp_path: Path) -> None:
+    """R66666 is first admitted, and first in the paired Swiss-Prot, at 183."""
+    from protea.core.knowledge_presence import read, side_read
+    from tests.helpers.presence_photos import build_from
+
+    folder, manifest = build_from(tmp_path, _store_list(tmp_path))
+    assert manifest["status"] == "complete"
+    assert manifest["presence_list"] == "lattice"
+    store = read.open_store(folder)
+    held = {r: side_read.side_state(store, r, ["R66666"])["R66666"] for r in (160, 172, 183, 194)}
+    assert "gaf_presence" not in held[160] and "gaf_presence" not in held[172]
+    assert held[183]["gaf_presence"] == {"in_set": True, "any_row": True}
+
+
+def test_a_store_refuses_a_set_chosen_after_its_snapshot(tmp_path: Path) -> None:
+    from tests.helpers.presence_photos import build_from
+
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, plant=True))
+    assert manifest["status"] == "refused"
+    assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {"160": 1}
+
+
+def test_a_store_reads_only_its_own_lists_files(tmp_path: Path) -> None:
+    from protea.core.knowledge_presence.snapshots import StoreRefused
+    from tests.helpers.presence_photos import build_from
+
+    listed = _store_list(tmp_path)
+    declared = json.loads(listed.read_text(encoding="utf-8"))
+    declared["presence_list"] = "series"
+    listed.write_text(json.dumps(declared), encoding="utf-8")
+    with pytest.raises(StoreRefused, match="gaf_presence.series.json does not exist"):
+        build_from(tmp_path, listed)

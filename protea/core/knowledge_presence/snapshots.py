@@ -86,6 +86,7 @@ class SnapshotSource:
     obo: Path
     secondaries: Path | None = None
     protein_existence: Path | None = None
+    companion: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ class Snapshot:
     secondaries_sha256: str
     protein_existence: Path | None
     protein_existence_sha256: str
+    companion: Path | None = None
 
     @property
     def uniprot_gap_days(self) -> int:
@@ -141,10 +143,39 @@ def read_snapshot_list(path: Path) -> tuple[int, list[SnapshotSource]]:
             obo=Path(entry["obo"]),
             secondaries=_optional_path(entry.get("secondaries")),
             protein_existence=_optional_path(entry.get("protein_existence")),
+            companion=_optional_path(entry.get("companion")),
         )
         for entry in declared["snapshots"]
     ]
     return int(declared["mark"]), entries
+
+
+@dataclass(frozen=True)
+class ListHeader:
+    """What a declared list says of the whole store: its format and its any-row list."""
+
+    format: int = 1
+    presence_list: str = ""
+
+
+def read_list_header(path: Path) -> ListHeader:
+    """The format a declared list asks for (1 when it names none) and, for format 2, the
+    declared any-row list whose files it reads (``lattice`` or ``series``, section 4.3).
+
+    A format-2 list names its any-row list, and every snapshot names its companion folder.
+    """
+    declared = json.loads(path.read_text(encoding="utf-8"))
+    form = declared.get("format", 1)
+    if form not in (1, 2) or isinstance(form, bool):
+        raise StoreRefused(f"{path} asks for format {form!r}; a store is of format 1 or 2")
+    name = str(declared.get("presence_list") or "")
+    if form == 2:
+        if not name:
+            raise StoreRefused(f"{path} asks for format 2 and names no any-row list")
+        bare = [e["release"] for e in declared["snapshots"] if not e.get("companion")]
+        if bare:
+            raise StoreRefused(f"{path} asks for format 2; snapshots {bare} name no companion")
+    return ListHeader(format=int(form), presence_list=name)
 
 
 def refuse_a_mark(mark: int) -> None:
@@ -249,6 +280,7 @@ def resolve(source: SnapshotSource, mark: int) -> Snapshot:
             "its protein existence levels",
             source.release,
         ),
+        companion=source.companion,
     )
 
 
@@ -303,8 +335,22 @@ SNAPSHOT_SCHEMA: Final[pa.Schema] = pa.schema(
 )
 
 
-def snapshots_table(snapshots: Sequence[Snapshot]) -> pa.Table:
-    """``snapshots.parquet``: one row per snapshot, in ordinal order."""
+#: ``snapshots.parquet`` of a store of format 2: the companion's manifest and the any-row
+#: record each snapshot was read from.
+SNAPSHOT_SCHEMA_SIDES: Final[pa.Schema] = pa.schema(
+    [
+        *SNAPSHOT_SCHEMA,
+        ("companion_sha256", pa.string()),
+        ("gaf_presence_sha256", pa.string()),
+    ]
+)
+
+
+def snapshots_table(
+    snapshots: Sequence[Snapshot], companions: Sequence[tuple[str, str]] | None = None
+) -> pa.Table:
+    """``snapshots.parquet``: one row per snapshot, in ordinal order; with ``companions``
+    (the sha256 of each snapshot's companion manifest and any-row record), format 2's."""
     rows = [
         {
             "ordinal": s.ordinal,
@@ -327,7 +373,12 @@ def snapshots_table(snapshots: Sequence[Snapshot]) -> pa.Table:
         }
         for s in snapshots
     ]
-    return pa.Table.from_pylist(rows, schema=SNAPSHOT_SCHEMA)
+    if companions is None:
+        return pa.Table.from_pylist(rows, schema=SNAPSHOT_SCHEMA)
+    for row, (companion, presence) in zip(rows, companions, strict=True):
+        row["companion_sha256"] = companion
+        row["gaf_presence_sha256"] = presence
+    return pa.Table.from_pylist(rows, schema=SNAPSHOT_SCHEMA_SIDES)
 
 
 __all__ = [
@@ -335,11 +386,14 @@ __all__ = [
     "MEMBER_KINDS",
     "ROLES",
     "SNAPSHOT_SCHEMA",
+    "SNAPSHOT_SCHEMA_SIDES",
     "STORE_ROLE",
+    "ListHeader",
     "Snapshot",
     "SnapshotSource",
     "StoreRefused",
     "ordered",
+    "read_list_header",
     "read_snapshot_list",
     "refuse_a_mark",
     "resolve",

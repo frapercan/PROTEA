@@ -25,7 +25,11 @@ from protea.core.cut_photo.channels import channel_of
 from protea.core.cut_photo.formats import CURATED_INFERENCE_CODES, TRUTH_CODES, reference_class
 from protea.core.cut_photo.secondaries import _write_tables
 from protea.core.knowledge_presence import build
-from protea.core.knowledge_presence.snapshots import SnapshotSource, resolve_all
+from protea.core.knowledge_presence.snapshots import (
+    SnapshotSource,
+    read_list_header,
+    resolve_all,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -337,7 +341,8 @@ def build_from(
     out: Path | None = None,
     job_id: str = "",
 ) -> tuple[Path, dict[str, Any]]:
-    """Build the store of a declared list, as the cluster job does, under ``out`` (or ``root/stores``)."""
+    """Build the store of a declared list, as the cluster job does, under ``out`` (or
+    ``root/stores``): of the format the list asks for, from its companions for format 2."""
     declared = json.loads(snapshot_list.read_text(encoding="utf-8"))
     mark = int(declared["mark"]) if mark is None else mark
     sources = [
@@ -348,10 +353,12 @@ def build_from(
             obo=Path(e["obo"]),
             secondaries=Path(e["secondaries"]) if e.get("secondaries") else None,
             protein_existence=Path(e["protein_existence"]) if e.get("protein_existence") else None,
+            companion=Path(e["companion"]) if e.get("companion") else None,
         )
         for e in declared["snapshots"]
         if int(e["release"]) <= mark
     ]
+    header = read_list_header(snapshot_list)
     request = build.BuildRequest(
         mark=mark,
         snapshots=tuple(resolve_all(mark, sources)),
@@ -361,6 +368,8 @@ def build_from(
         code_dir=ROOT,
         job_id=job_id,
         rows_per_partition=3,
+        format=header.format,
+        presence_list=header.presence_list,
     )
     return build.build_store(request)
 

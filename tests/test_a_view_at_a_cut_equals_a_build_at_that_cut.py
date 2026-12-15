@@ -84,3 +84,28 @@ def test_an_ontology_history_view_at_a_cut_equals_a_build_at_that_cut(tmp_path: 
     assert [view["last_ordinal"] for view in record["views"]] == [0, 1, 2]
     for view in record["views"]:
         assert view["files_equal"] and view["manifest_equal"]
+
+
+def test_a_view_of_a_store_of_format_two_equals_a_build_at_that_cut(tmp_path: Path) -> None:
+    """Invariant 7 extended to every side table: each side file of the view (bits up to the
+    cut, per-snapshot rows up to it) hashes as the build's, the seam report up to the cut is
+    the build's, and the side readers (the sampled accessions' side state, the whole-store
+    tables' digests) read alike."""
+    from protea.core.knowledge_presence.manifest import SIDE_FILES
+    from tests.helpers.presence_companions import scenario_list
+
+    assert _main(tmp_path, scenario_list(tmp_path)) == 0
+    (record_path,) = (tmp_path / "stores" / "194").glob("*.instance-views.json")
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["status"] == "equal"
+    for view in record["views"]:
+        assert set(SIDE_FILES) <= set(view["files"])
+        assert view["files_equal"] and view["manifest_equal"] and view["readers_equal"]
+    store = read.open_store(next(p for p in (tmp_path / "stores" / "194").iterdir() if p.is_dir()))
+    compared = json.loads(
+        reader_outputs(store, 172, ["P11111", "Q22222"], tmp_path / "obo" / "172.obo")
+    )
+    assert {"sides", "whole"} <= set(compared)
+    assert compared["sides"]["P11111"]["entries"] == [
+        ["RENAMED", "name of P11111", "syn of P11111", "protein"]
+    ]

@@ -13,6 +13,11 @@ store built at mark ``c`` from the same snapshot list:
 * the readers at ``c`` on a deterministic sample of accessions, on snapshot ``c``'s own
   ontology, give byte-identical outputs on both.
 
+A store of format 2 compares its side files the same way (each side table's bits after
+``c`` cleared, the per-snapshot files' rows up to ``c``), its seam report up to ``c``, and,
+among the readers, the side state of the sampled accessions and the digests of the
+whole-store tables at ``c`` (invariant 7 extended to every side table).
+
 The cluster job builds the views of store 211 at 160, 177 and 194 in the same job and
 writes the comparison beside the store (``<store sha256>.instance-views.json``, never
 inside the store's folder, whose files are hashed).
@@ -34,9 +39,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from protea.core.knowledge_presence import read
+from protea.core.knowledge_presence import read, side_read
+from protea.core.knowledge_presence.build_sides import SIDE_SCHEMAS
 from protea.core.knowledge_presence.keys import CODES
-from protea.core.knowledge_presence.manifest import CONTENT_FILES, file_sha256
+from protea.core.knowledge_presence.manifest import content_files_of, file_sha256
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
 from protea.core.knowledge_presence.reduce import (
     FANOUT_SCHEMA,
@@ -44,7 +50,7 @@ from protea.core.knowledge_presence.reduce import (
     MEMBERS_SCHEMA,
     SUPPORT_SCHEMA,
 )
-from protea.core.knowledge_presence.snapshots import SNAPSHOT_SCHEMA
+from protea.core.knowledge_presence.snapshots import SNAPSHOT_SCHEMA, SNAPSHOT_SCHEMA_SIDES
 from protea.core.knowledge_presence.spill import ROW_GROUP_ROWS, RowGroups
 from protea.core.knowledge_presence.store import Store, accession_slices, dumps, open_store
 
@@ -67,17 +73,27 @@ def mask_words(ordinal: int) -> tuple[int, int]:
     return bits & _WORD, bits >> 64
 
 
-def _keys_view(table: pa.Table, ordinal: int) -> pa.Table:
+def _masked(table: pa.Table, ordinal: int, words: tuple[str, str]) -> tuple[pa.Table, pa.Array]:
+    """``table`` with the bits after ``ordinal`` cleared in ``words``; which rows keep one."""
     low, high = mask_words(ordinal)
-    masked_low = pc.bit_wise_and(table.column("presence_low"), pa.scalar(low, pa.uint64()))
-    masked_high = pc.bit_wise_and(table.column("presence_high"), pa.scalar(high, pa.uint64()))
-    table = table.set_column(
-        table.schema.get_field_index("presence_low"), "presence_low", masked_low
-    )
-    table = table.set_column(
-        table.schema.get_field_index("presence_high"), "presence_high", masked_high
-    )
-    keep = pc.or_(pc.not_equal(masked_low, 0), pc.not_equal(masked_high, 0))
+    masked_low = pc.bit_wise_and(table.column(words[0]), pa.scalar(low, pa.uint64()))
+    masked_high = pc.bit_wise_and(table.column(words[1]), pa.scalar(high, pa.uint64()))
+    table = table.set_column(table.schema.get_field_index(words[0]), words[0], masked_low)
+    table = table.set_column(table.schema.get_field_index(words[1]), words[1], masked_high)
+    return table, pc.or_(pc.not_equal(masked_low, 0), pc.not_equal(masked_high, 0))
+
+
+def _keys_view(table: pa.Table, ordinal: int) -> pa.Table:
+    """Keys (and every side table with presence words): the bits up to the cut, the rows
+    that keep one."""
+    table, keep = _masked(table, ordinal, ("presence_low", "presence_high"))
+    return table.filter(keep)
+
+
+def _gaf_presence_view(table: pa.Table, ordinal: int) -> pa.Table:
+    """The any-row set: both words masked, the rows that are in a set up to the cut."""
+    table, keep = _masked(table, ordinal, ("set_low", "set_high"))
+    table, _ = _masked(table, ordinal, ("any_row_low", "any_row_high"))
     return table.filter(keep)
 
 
@@ -100,6 +116,10 @@ _VIEWS: Final[dict[str, Any]] = {
     "support.parquet": _rows_up_to("snapshot"),
     "reference_fanout.parquet": _rows_up_to("snapshot"),
     "snapshots.parquet": _rows_up_to("ordinal"),
+    **{name: _keys_view for name in SIDE_SCHEMAS},
+    "gaf_presence.parquet": _gaf_presence_view,
+    "applied_mapping_counts.parquet": _rows_up_to("snapshot"),
+    "census.parquet": _rows_up_to("snapshot"),
 }
 
 
@@ -117,6 +137,7 @@ _SCHEMAS: Final[dict[str, pa.Schema]] = {
     "support.parquet": SUPPORT_SCHEMA,
     "reference_fanout.parquet": FANOUT_SCHEMA,
     "snapshots.parquet": SNAPSHOT_SCHEMA,
+    **SIDE_SCHEMAS,
 }
 
 
@@ -125,7 +146,10 @@ def view_file(source: Path, ordinal: int, target: Path, rows: int = ROW_GROUP_RO
     schema = _SCHEMAS[source.name]
     view = _VIEWS[source.name]
     if source.name == "snapshots.parquet":
-        table = view(pq.read_table(source), ordinal).cast(schema)
+        table = pq.read_table(source)
+        if "companion_sha256" in table.column_names:
+            schema = SNAPSHOT_SCHEMA_SIDES
+        table = view(table, ordinal).cast(schema)
         pq.write_table(table, target, compression="zstd")
         return file_sha256(target)
     writer = RowGroups(target, schema, rows)
@@ -151,7 +175,15 @@ def comparable_manifest(manifest: dict[str, Any], mark: int) -> dict[str, Any]:
         if names:
             aliases.append({"canonical": group["canonical"], "names": names})
     lattice = manifest["lattice"]
+    sides = {}
+    if "relation_seams" in manifest:
+        sides = {
+            "presence_list": manifest["presence_list"],
+            "relation_seams": up_to(manifest["relation_seams"], "to"),
+            "electronic_references_kept": up_to(manifest["electronic_references_kept"], "release"),
+        }
     return {
+        **sides,
         **{part: manifest[part] for part in _SHARED_PARTS},
         "snapshots": up_to(manifest["snapshots"], "release"),
         "sources": up_to(manifest["sources"], "release"),
@@ -197,6 +229,9 @@ def reader_outputs(store: Store, release: int, accessions: list[str], obo: Path)
         # Invariant 7 names it: a name or entry first seen after the cut fails here.
         outputs["action_vocabulary"] = read.action_vocabulary(store, release, accessions, axis)
     outputs["members"] = read.members(store, release, accessions)
+    if store.format >= 2:
+        outputs["sides"] = side_read.side_state(store, release, accessions)
+        outputs["whole"] = side_read.whole_tables_at(store, release)
     return dumps(outputs)
 
 
@@ -208,7 +243,7 @@ def compare_view(store: Store, build: Store, work: Path, obo: Path, sample: int)
     folder.mkdir(parents=True, exist_ok=True)
     files = {}
     try:
-        for name in CONTENT_FILES:
+        for name in content_files_of(store.format):
             files[name] = {
                 "view": view_file(store.folder / name, ordinal, folder / name),
                 "build": build.manifest["files"][name],
