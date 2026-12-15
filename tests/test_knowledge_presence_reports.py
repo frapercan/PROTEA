@@ -1,7 +1,8 @@
 """The store's construction reports (section 8.5): restoration, naming per axis, continuity.
 
 A key the store held, lost, and holds again is a restoration, counted in its evidence group
-at the step it comes back; a key written by an alternative id is named on the cut axis by
+at the step it comes back, and a key that appears where its code is unobserved is censored,
+never an addition; a key written by an alternative id is named on the cut axis by
 that renaming at the snapshot that wrote it; the continuity and discontinuity reports are
 the build's own records.
 """
@@ -14,6 +15,7 @@ from pathlib import Path
 from protea.core.knowledge_presence import read, reports
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
 from tests.helpers.presence_photos import (
+    N7,
     P1,
     build_from,
     scenario_specs,
@@ -33,6 +35,32 @@ def test_a_key_held_again_is_a_restoration_of_its_group(tmp_path: Path) -> None:
     assert back["seen_before"] == 1 and back["additions"] >= 2
     assert back["share_seen_before"] == round(1 / back["additions"], 6)
     assert all(r["seen_before"] == 0 for r in rows if (r["earlier"], r["later"]) == (160, 172))
+
+
+def test_a_key_whose_code_is_unobserved_at_an_end_is_censored_not_added(tmp_path: Path) -> None:
+    # N77777 is a neighbour of the full photo 172 only: no member under the truth-only rule at
+    # 160 or 172, so its IEA key there is censored, while P11111's IEA keys, held since 160,
+    # are no appearance at all.
+    specs = scenario_specs()
+    alone = [r for r in specs[1].rows if r[0] == N7]
+    assert alone and all(r[3] == "IEA" for r in alone)
+    folder, _manifest = scenario_store(tmp_path)
+    rows = reports.restoration(read.open_store(folder))
+    step = {(r["earlier"], r["later"], r["group"]): r for r in rows}
+    first = step[(160, 172, "orthology_electronic")]
+    assert first["additions"] == 0 and first["seen_before"] == 0
+    assert first["censored_appearances"] == len(alone)
+    assert first["share_seen_before"] is None
+    without = list(specs)
+    without[1] = replace(specs[1], rows=[r for r in specs[1].rows if r[0] != N7])
+    other = tmp_path / "without"
+    other.mkdir()
+    folder, _manifest = build_from(other, write_snapshot_list(other, 194, without))
+    rows = reports.restoration(read.open_store(folder))
+    gone = {(r["earlier"], r["later"], r["group"]): r for r in rows}[
+        (160, 172, "orthology_electronic")
+    ]
+    assert gone["censored_appearances"] == 0 and gone["additions"] == 0
 
 
 def test_an_alternative_id_is_named_on_the_cut_axis_where_it_is_written(tmp_path: Path) -> None:

@@ -8,8 +8,10 @@ bundle holds it): :data:`BUNDLE_FILES`.
 - the export's files the apply reads, each checked against the export's manifest (here
   ``export-manifest.json``, as a bundle keeps ``manifest.json`` for itself), itself checked
   against the sha256 the bundle's document records: the terms, the members, the targets, the
-  donors, the states, the ``NOT`` terms, the dated rows (the leaves' evidence classes) and the
-  neighbour lists. No file holds a label after the cut: the states are the cut's;
+  donors, the states, the ``NOT`` terms, the direct rows (the leaves' evidence classes: the
+  dated rows in the form ``dates``, ``direct_rows.parquet`` in the form ``presence``,
+  :func:`export_files`) and the neighbour lists. No file holds a label after the cut: the
+  states are the cut's;
 - ``term-codes.npz``: the cut's term codes, checked against the export's record;
 - ``vectors.parquet``: the stored vector of each target's and donor's sequence, by md5.
 
@@ -41,7 +43,8 @@ from protea.core.world_model import apply, files
 from protea.core.world_model.codecs import term_frame
 from protea.core.world_model.cut_inputs import CutFiles, Side, SideVectors, side_inputs, side_of
 
-#: The export's files the apply reads.
+#: The export's files the apply reads, in the form ``dates`` (:func:`export_files` gives
+#: each form's: the form ``presence`` reads ``direct_rows.parquet`` in place of the dated rows).
 EXPORT_FILES: tuple[str, ...] = (
     files.MEMBERS,
     files.TARGETS,
@@ -72,6 +75,13 @@ BUNDLE_FILES: tuple[str, ...] = (
     TERM_CODES_FILE,
     VECTORS_FILE,
 )
+
+
+def export_files(form: str) -> tuple[str, ...]:
+    """The export's files the apply reads in ``form``: :data:`EXPORT_FILES` with the form's
+    file of direct experimental rows (:func:`protea.core.world_model.files.rows_file`)."""
+    rows = files.rows_file(form)
+    return tuple(rows if name == files.DATED_ROWS else name for name in EXPORT_FILES)
 
 
 def write_vectors(path: Path, vectors: Mapping[str, np.ndarray]) -> None:
@@ -114,13 +124,14 @@ def read_folder(folder: Path) -> tuple[CutFiles, apply.WorldModelBundle]:
             f"{EXPORT_MANIFEST_FILE} is not the export's manifest the bundle was fitted on"
         )
     manifest = read_record(folder / EXPORT_MANIFEST_FILE)
-    for name in EXPORT_FILES:
-        if file_sha256(folder / name) != manifest["files"][name]:
+    names = export_files(files.form_of(manifest))
+    for name in names:
+        if name not in manifest["files"] or file_sha256(folder / name) != manifest["files"][name]:
             raise apply.WorldModelRefused(f"{name} is not the file the export's manifest names")
     (codes,) = manifest["term_codes"] if len(manifest["term_codes"]) == 1 else (None,)
     if codes is None or file_sha256(folder / TERM_CODES_FILE) != codes["sha256"]:
         raise apply.WorldModelRefused(f"{TERM_CODES_FILE} is not the export's one source's codes")
-    tables = {name: pq.read_table(folder / name) for name in EXPORT_FILES}
+    tables = {name: pq.read_table(folder / name) for name in names}
     go_ids, graph, frame = files.ontology(tables[files.TERMS])
     matrix = term_code_matrix(read_term_codes(folder / TERM_CODES_FILE), go_ids)
     cut = CutFiles(folder, manifest, go_ids, graph, term_frame(matrix, go_ids, frame), tables)
@@ -291,6 +302,7 @@ __all__ = [
     "MODEL_FILES",
     "TERM_CODES_FILE",
     "VECTORS_FILE",
+    "export_files",
     "query_rows",
     "read_folder",
     "read_vectors",

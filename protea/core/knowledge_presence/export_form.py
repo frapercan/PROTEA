@@ -24,12 +24,20 @@ writes as before:
     the events of every pair among the lattice snapshots and ``c``, every evidence group,
     over the panel's proteins at risk at each pair's earlier end, chosen there alone
     (decision 10, invariant 16), each event known at the later snapshot, with the protein's
-    sequence md5 at the earlier end or a mask flag where none is known (decision 17).
+    sequence md5 at the earlier end, or ``sequence_unknown_t0`` where the store knows none
+    (decision 17). The flag says only that the store holds no sequence there: whether a
+    known sequence has a vector is the reader's to mask, against the bank it reads.
 
 **The binding rule's moment (decision 21).** The states here are input states and are left
 untouched; the transitions' gains are read against the later TARGET state, the platform
 truth's rule applied there alone (:func:`.states.target_state`), and every event carries
 ``binding_only_function`` at both ends as an input flag.
+
+**Memory.** ``states_by_group``, ``history`` and ``transitions`` are written to a parquet
+file slice by slice (:data:`SLICE_SIZE` proteins at a time), so a reader holds one slice's
+rows, never the file: the panel is drawn from the whole store at each pair's earlier end,
+not from the export's sample. The members' ``earlier_states`` is the one table held whole,
+bounded by the export's members.
 
 **The panel.** A training set holds a declared sample of proteins, not a whole store, and
 a transition's population must not be chosen by anything after its earlier end: chosen at
@@ -52,6 +60,7 @@ import hashlib
 import itertools
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Final
 
 import pyarrow as pa
@@ -62,10 +71,11 @@ from protea.core._end_ontology import EndOntology
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.knowledge_presence import read
 from protea.core.knowledge_presence.events import EVENT_FIELDS, SliceView
+from protea.core.knowledge_presence.events import transition as step_events
 from protea.core.knowledge_presence.lattice import Lattice
 from protea.core.knowledge_presence.observation import MEMBER_RULES, TRUTH_ONLY
 from protea.core.knowledge_presence.states import Graph
-from protea.core.knowledge_presence.store import Store, read_slice
+from protea.core.knowledge_presence.store import Store, read_slice, secondaries_of
 
 #: The salt of the transition panel's hash, and the rule the manifest records.
 PANEL_SALT: Final[str] = "knowledge-transition-panel"
@@ -142,13 +152,39 @@ TRANSITIONS_SCHEMA: Final[pa.Schema] = pa.schema(
     [
         *(("go_id" if name == "term" else name, _EVENT_TYPES[name]) for name in EVENT_FIELDS),
         ("sequence_md5_t0", pa.string()),
-        ("sequence_masked_t0", pa.bool_()),
+        ("sequence_unknown_t0", pa.bool_()),
     ]
 )
 
 
 class PresenceFormRefused(ValueError):
     """A presence form the store cannot give, with the reason."""
+
+
+class _SliceWriter:
+    """A parquet file written one slice at a time, with its row count; an empty file when no
+    slice held a row."""
+
+    def __init__(self, path: Path, schema: pa.Schema) -> None:
+        self.path, self.schema, self.rows = path, schema, 0
+        self._writer: pq.ParquetWriter | None = None
+
+    def __enter__(self) -> _SliceWriter:
+        return self
+
+    def write(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        if self._writer is None:
+            self._writer = pq.ParquetWriter(self.path, self.schema, compression="zstd")
+        self._writer.write_table(pa.Table.from_pylist(rows, schema=self.schema))
+        self.rows += len(rows)
+
+    def __exit__(self, *exc: object) -> None:
+        if self._writer is not None:
+            self._writer.close()
+        elif exc[0] is None:
+            pq.write_table(self.schema.empty_table(), self.path, compression="zstd")
 
 
 def in_panel(accession: str, share: float, salt: str = PANEL_SALT) -> bool:
@@ -212,24 +248,24 @@ def _group_rows(view: SliceView, accession: str, ordinal: int) -> list[dict[str,
 
 
 def states_by_group(
-    store: Store, cut: int, accessions: Iterable[str], axis: EndOntology
-) -> tuple[pa.Table, dict[str, int]]:
-    """``states_by_group`` of ``accessions`` at ``cut``, and the store's keys there by code.
+    store: Store, cut: int, accessions: Iterable[str], axis: EndOntology, path: Path
+) -> dict[str, Any]:
+    """Write ``states_by_group`` of ``accessions`` at ``cut`` to ``path``, slice by slice;
+    returns its row count and the store's keys there by code.
 
-    The second is the invariant's record: per code, how many keys the store holds present
-    at ``cut`` for these proteins, which the file's ``codes`` and ``not_codes`` entries sum to.
+    The keys by code are the invariant's record: per code, how many keys the store holds
+    present at ``cut`` for these proteins, which the file's ``codes`` and ``not_codes``
+    entries sum to.
     """
     ordinal = store.ordinal(cut)
     graph = Graph(axis)
-    batches: list[pa.Table] = []
     held: Counter[str] = Counter()
-    for piece in slices(accessions):
-        view = SliceView(store, read_slice(store, piece), graph, TRUTH_ONLY)
-        rows = [row for accession in piece for row in _group_rows(view, accession, ordinal)]
-        held.update(key.code for accession in piece for key in view.keys_at(accession, ordinal))
-        batches.append(pa.Table.from_pylist(rows, schema=STATES_BY_GROUP_SCHEMA))
-    table = pa.concat_tables(batches) if batches else STATES_BY_GROUP_SCHEMA.empty_table()
-    return table, dict(sorted(held.items()))
+    with _SliceWriter(path, STATES_BY_GROUP_SCHEMA) as out:
+        for piece in slices(accessions):
+            view = SliceView(store, read_slice(store, piece), graph, TRUTH_ONLY)
+            out.write([row for accession in piece for row in _group_rows(view, accession, ordinal)])
+            held.update(key.code for accession in piece for key in view.keys_at(accession, ordinal))
+    return {"rows": out.rows, "keys_by_code": dict(sorted(held.items()))}
 
 
 def earlier_states(
@@ -262,26 +298,23 @@ def earlier_states(
 
 
 def history(
-    store: Store, cut: int, accessions: Iterable[str], axis: EndOntology
-) -> tuple[pa.Table, list[int]]:
-    """Every exported protein's named keys with their presence over the cut's lattice and the
-    cut (:func:`.read.history`), and the points they are read at."""
-    batches: list[pa.Table] = []
+    store: Store, cut: int, accessions: Iterable[str], axis: EndOntology, path: Path
+) -> dict[str, Any]:
+    """Write every exported protein's named keys with their presence over the cut's lattice
+    and the cut (:func:`.read.history`) to ``path``, slice by slice; returns the row count and
+    the points they are read at."""
     points: list[int] = []
-    for piece in slices(accessions):
-        found = read.history(store, cut, piece, axis)
-        points = found["points"]
-        batches.append(
-            pa.Table.from_pylist(
+    with _SliceWriter(path, HISTORY_SCHEMA) as out:
+        for piece in slices(accessions):
+            found = read.history(store, cut, piece, axis)
+            points = found["points"]
+            out.write(
                 [
                     {**{k: v for k, v in row.items() if k != "term"}, "go_id": row["term"]}
                     for row in found["rows"]
-                ],
-                schema=HISTORY_SCHEMA,
+                ]
             )
-        )
-    table = pa.concat_tables(batches) if batches else HISTORY_SCHEMA.empty_table()
-    return table, points
+    return {"rows": out.rows, "points": points}
 
 
 def members_at(store: Store, release: int, rule: str = TRUTH_ONLY) -> list[str]:
@@ -304,39 +337,48 @@ def transition_pairs(lattice: Lattice, cut: int) -> list[tuple[int, int]]:
 
 
 def _event_rows(
-    store: Store, pair: tuple[int, int], panel: Sequence[str], axis: EndOntology, cut: int
+    store: Store, ordinals: tuple[int, int], panel: Sequence[str], graph: Graph
 ) -> list[dict[str, Any]]:
-    """One pair's events of ``panel`` (members at the earlier end), with the t0 sequence."""
-    earlier, later = pair
-    ordinal = store.ordinal(earlier)
-    found = read.transition(store, earlier, later, panel, axis, cut)
-    piece = read_slice(store, panel)
-    md5s = {a: (run.sequence_md5 if (run := piece.run_at(a, ordinal)) else None) for a in panel}
+    """One pair's events of ``panel`` (members at the earlier end), each with the protein's
+    sequence at t0 from the slice the events were read from."""
+    merged = secondaries_of(store, panel, ordinals[1])
+    extra = {secondary for found in merged.values() for secondary in found}
+    piece = read_slice(store, [*panel, *extra])
+    view = SliceView(store, piece, graph, TRUTH_ONLY)
+    found = step_events(view, sorted(set(panel)), ordinals, merged)
+    md5s = {a: (run.sequence_md5 if (run := piece.run_at(a, ordinals[0])) else None) for a in panel}
     return [
         {
             **{("go_id" if name == "term" else name): value for name, value in event.items()},
             "sequence_md5_t0": md5s.get(event["accession"]),
-            "sequence_masked_t0": md5s.get(event["accession"]) is None,
+            "sequence_unknown_t0": md5s.get(event["accession"]) is None,
         }
         for event in found.events
     ]
 
 
 def transitions(
-    store: Store, lattice: Lattice, cut: int, axis: EndOntology, share: float
-) -> tuple[pa.Table, dict[str, Any]]:
-    """The events of every pair among the lattice snapshots and ``cut`` over the panel's
-    proteins at risk at each pair's earlier end, and per pair the panel's size."""
-    batches: list[pa.Table] = []
-    record: dict[str, Any] = {}
-    for pair in transition_pairs(lattice, cut):
-        panel = [a for a in members_at(store, pair[0]) if in_panel(a, share)]
-        record[f"{pair[0]}->{pair[1]}"] = {"panel_at_risk": len(panel)}
-        for piece in slices(panel):
-            rows = _event_rows(store, pair, piece, axis, cut)
-            batches.append(pa.Table.from_pylist(rows, schema=TRANSITIONS_SCHEMA))
-    table = pa.concat_tables(batches) if batches else TRANSITIONS_SCHEMA.empty_table()
-    return table, record
+    store: Store, lattice: Lattice, cut: int, axis: EndOntology, share: float, path: Path
+) -> dict[str, Any]:
+    """Write the events of every pair among the lattice snapshots and ``cut`` over the panel's
+    proteins at risk at each pair's earlier end to ``path``, slice by slice; returns per pair
+    the panel's size and its event count, and the file's row count."""
+    graph = Graph(axis)
+    pairs: dict[str, Any] = {}
+    with _SliceWriter(path, TRANSITIONS_SCHEMA) as out:
+        for earlier, later in transition_pairs(lattice, cut):
+            if later > cut:
+                raise PresenceFormRefused(f"the pair {earlier}->{later} ends after the cut {cut}")
+            ordinals = (store.ordinal(earlier), store.ordinal(later))
+            panel = [a for a in members_at(store, earlier) if in_panel(a, share)]
+            before = out.rows
+            for piece in slices(panel):
+                out.write(_event_rows(store, ordinals, piece, graph))
+            pairs[f"{earlier}->{later}"] = {
+                "panel_at_risk": len(panel),
+                "events": out.rows - before,
+            }
+    return {"rows": out.rows, "pairs": pairs}
 
 
 __all__ = [

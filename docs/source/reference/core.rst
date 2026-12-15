@@ -802,7 +802,9 @@ the cut, the real experimental past at the cut's farthest lattice snapshot with 
 the lattice snapshots and the cut, while ``states.parquet`` stays the experimental projection
 of the like-for-like arm. ``check_presence_against_window_truth`` builds the fitting windows'
 truth again from the store and attributes every difference from their stored truth to a
-cause, beside the store's naming, continuity, restoration and discontinuity reports
+cause, compares the t0 knowledge category of every scored (protein, aspect) with the stored
+truth's, the input states untouched by the binding rule, and records the store's naming on
+every opening cut's axis, its continuity, restoration and discontinuity reports
 (``protea.core.knowledge_presence.truth_check`` and ``reports``).
 ``measure_knowledge_transitions`` writes the counts table per atomic step and stratum, on the
 proteins at risk at each step's start and on the platform population, and names the campaign

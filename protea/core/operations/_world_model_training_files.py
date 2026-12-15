@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -258,6 +259,9 @@ def write_training_files(
         tables = _presence_tables(tables, presence)
     for name, table in tables.items():
         pq.write_table(table, folder / name, compression="zstd")
+    if presence is not None:
+        for name, path in presence.written.items():
+            shutil.copyfile(path, folder / name)
     calibration = _calibration(inputs, states, tables[files.TERMS], presence)
     (folder / files.CALIBRATION).write_text(json.dumps(calibration, indent=1, sort_keys=True))
     per_fold: dict[int, int] = defaultdict(int)
@@ -279,10 +283,16 @@ def write_training_files(
             for name in (files.DATED_ROWS, *files.PRESENCE_FILES)
             if name in tables and name not in _COUNTED
         },
+        **(
+            {name.removesuffix(".parquet"): n for name, n in presence.counts.items()}
+            if presence is not None
+            else {}
+        ),
     }
+    written = presence.written if presence is not None else {}
     digests = {
         name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-        for name in (*tables, files.CALIBRATION)
+        for name in (*tables, *written, files.CALIBRATION)
     }
     return {"files": digests, "counts": counts, "calibration": calibration}
 

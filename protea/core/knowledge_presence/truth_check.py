@@ -17,7 +17,13 @@ reads the store and compares, without a database:
     the six buckets of two truths, pair by pair, each pair held by one side only a
     difference;
 :func:`attributed`
-    each difference's cause, the first that holds of :data:`CAUSES`.
+    each difference's cause, the first that holds of :data:`CAUSES`;
+:func:`t0_categories`
+    invariant 18's comparison: per (protein, aspect) the stored truth scores, the knowledge
+    category at t0 read from the store on t0's own ontology with the input states untouched
+    (the binding rule is a flag there, never applied; decision 21), against the category
+    the stored truth files the pair's gains under (``nk``, ``lk`` or ``pk``), every
+    difference attributed to the first of :data:`CATEGORY_CAUSES` that holds.
 
 No database here: ``numpy`` and ``pyarrow`` over the store's files, and the platform's
 :class:`~protea.core.evaluation.EvaluationData` for the two truths.
@@ -35,10 +41,14 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from protea.core._end_ontology import EndOntology
 from protea.core.cut_photo.formats import TRUTH_CODES
 from protea.core.evaluation import EvaluationData
+from protea.core.knowledge_presence.events import SliceView, category
 from protea.core.knowledge_presence.keys import CODES, go_id_text
-from protea.core.knowledge_presence.store import Store
+from protea.core.knowledge_presence.observation import TRUTH_ONLY
+from protea.core.knowledge_presence.states import Graph, binding_only
+from protea.core.knowledge_presence.store import Store, read_slice
 from protea.core.row_alignment import lookup_by
 
 #: The buckets of a window's truth, in the order the platform writes them.
@@ -54,6 +64,28 @@ CAUSES: Final[tuple[str, ...]] = (
 #: The populations a window may restrict its targets to, as the platform names them.
 POPULATIONS: Final[tuple[str, ...]] = ("every_protein", "superset_at_t0", "swissprot_same_sequence")
 _BATCH_ROWS: Final[int] = 1_000_000
+#: The knowledge category the stored truth files a pair's gains under, by bucket.
+STORED_CATEGORIES: Final[dict[str, str]] = {
+    "nk": "no_knowledge",
+    "lk": "limited_knowledge",
+    "pk": "partial_knowledge",
+}
+#: The causes a t0 category difference is attributed to, in the order they are tried: the
+#: store holds no run of the protein at t0; a ``NOT`` row of its truth group at either end
+#: (the frame takes both ends' ``NOT`` ids out at both); a truth key at t0 that t0's ontology
+#: cannot name; a truth term at t0 that t1's ontology no longer holds live (the frame trims
+#: both ends to the terms live in both); a function side at t0 that holds nothing but the
+#: binding terms (the binding rule's moment, the declared difference 5 of S12b).
+CATEGORY_CAUSES: Final[tuple[str, ...]] = (
+    "population",
+    "not",
+    "naming",
+    "trimming",
+    "binding_only_side",
+    "unattributed",
+)
+#: The proteins one store read holds while the categories are compared.
+_CATEGORY_SLICE: Final[int] = 2000
 
 Rows = dict[str, set[str]]
 
@@ -221,10 +253,115 @@ def by_cause(differences: list[dict[str, Any]]) -> dict[str, int]:
     return {cause: found[cause] for cause in CAUSES}
 
 
+def stored_categories(stored: EvaluationData, axis: EndOntology) -> dict[tuple[str, str], str]:
+    """Per (protein, aspect) the stored truth scores, the category it files the gains under;
+    a gained term ``axis`` (t0's ontology) does not hold live names no aspect and is left out,
+    as the frame trims it. A pair whose gains the stored truth files under two categories
+    gets both names joined by ``+``, which no store category equals."""
+    found: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for bucket, name in STORED_CATEGORIES.items():
+        held: Mapping[str, set[str]] = getattr(stored, bucket)
+        for accession, terms in held.items():
+            for term in terms:
+                aspect = axis.live.get(term)
+                if aspect is not None:
+                    found[(accession, aspect)].add(name)
+    return {pair: "+".join(sorted(names)) for pair, names in found.items()}
+
+
+def _category_cause(
+    view: SliceView, accession: str, ends: tuple[int, int], axis_t1: EndOntology
+) -> str:
+    """The first of :data:`CATEGORY_CAUSES` that holds of one protein."""
+    t0, t1 = ends
+    if view.run(accession, t0) is None:
+        return CATEGORY_CAUSES[0]
+    truth = {
+        ordinal: [
+            k for k in view.keys_at(accession, ordinal) if view.group_of(k, ordinal) == "truth"
+        ]
+        for ordinal in ends
+    }
+    if any(key.negated for ordinal in ends for key in truth[ordinal]):
+        return CATEGORY_CAUSES[1]
+    named = [view.namer(key.go_id) for key in truth[t0]]
+    if any(name is None for name in named):
+        return CATEGORY_CAUSES[2]
+    if any(name not in axis_t1.live for name in named):
+        return CATEGORY_CAUSES[3]
+    closed = view.state(accession, "truth", t0).closed
+    if binding_only(closed, view.namer, view.binding):
+        return CATEGORY_CAUSES[4]
+    return CATEGORY_CAUSES[5]
+
+
+def t0_categories(
+    store: Store,
+    ends: tuple[int, int],
+    stored: Mapping[tuple[str, str], str],
+    axes: tuple[EndOntology, EndOntology],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Invariant 18: the t0 category of every (protein, aspect) of ``stored`` read from the
+    store against the stored one, with the counts and every difference attributed.
+
+    ``ends`` are the window's two ordinals in the store, ``axes`` its two native
+    ontologies. The store's category is :func:`.events.category` on t0's axis under the
+    truth-only rule, the truth group's state at t0 untouched by the binding rule.
+    """
+    t0, _t1 = ends
+    graph = Graph(axes[0])
+    pairs = sorted(stored)
+    proteins = sorted({accession for accession, _ in pairs})
+    differences: list[dict[str, Any]] = []
+    table: Counter[tuple[str, str]] = Counter()
+    binding_side: set[str] = set()
+    for start in range(0, len(proteins), _CATEGORY_SLICE):
+        piece = proteins[start : start + _CATEGORY_SLICE]
+        view = SliceView(store, read_slice(store, piece), graph, TRUTH_ONLY)
+        wanted = set(piece)
+        causes: dict[str, str] = {}
+        for accession in piece:
+            closed = view.state(accession, "truth", t0).closed
+            if binding_only(closed, view.namer, view.binding):
+                binding_side.add(accession)
+        for accession, aspect in (p for p in pairs if p[0] in wanted):
+            theirs = stored[(accession, aspect)]
+            mine = category(view, accession, aspect, t0)
+            table[(theirs, mine)] += 1
+            if mine == theirs:
+                continue
+            if accession not in causes:
+                causes[accession] = _category_cause(view, accession, ends, axes[1])
+            differences.append(
+                {
+                    "accession": accession,
+                    "aspect": aspect,
+                    "stored": theirs,
+                    "store": mine,
+                    "cause": causes[accession],
+                }
+            )
+    found = Counter(d["cause"] for d in differences)
+    summary = {
+        "pairs": len(pairs),
+        "equal": len(pairs) - len(differences),
+        "differences": len(differences),
+        "by_cause": {cause: found[cause] for cause in CATEGORY_CAUSES},
+        "stored_by_store": [
+            {"stored": theirs, "store": mine, "pairs": n}
+            for (theirs, mine), n in sorted(table.items())
+        ],
+        "binding_only_function_proteins": len(binding_side),
+    }
+    return summary, differences
+
+
 __all__ = [
     "BUCKETS",
+    "CATEGORY_CAUSES",
     "CAUSES",
     "POPULATIONS",
+    "STORED_CATEGORIES",
     "Comparison",
     "EndRows",
     "Evidence",
@@ -235,4 +372,6 @@ __all__ = [
     "end_rows",
     "held_at",
     "population",
+    "stored_categories",
+    "t0_categories",
 ]

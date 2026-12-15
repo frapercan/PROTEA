@@ -1,5 +1,7 @@
 """Invariant 9, the store's half: a window's truth built from the store, compared and
-attributed (the operation's half is ``tests/test_knowledge_presence_readings_pg.py``).
+attributed (the operation's half is ``tests/test_knowledge_presence_readings_pg.py``), and
+invariant 18's store half for the t0 category (the database's half is
+``tests/test_t0_category_matches_the_stored_groundtruth_pg.py``).
 
 The rows of a snapshot read as the own-graph frame reads an end give the truth the frame
 builds from the photo's own rows, bucket for bucket; the population rules read the member
@@ -131,3 +133,39 @@ def test_the_comparison_counts_both_sides_and_attributes_every_difference() -> N
         "rows_at_t1": 0,
         "unattributed": 2,
     }
+
+
+def _built(store: read.Store, ends: tuple[int, int], axes: tuple[object, object]) -> EvaluationData:
+    start, end = check.end_rows(store, ends[0], True), check.end_rows(store, ends[1], True)
+    negations = {**start.negations}
+    for accession, go_ids in end.negations.items():
+        negations.setdefault(accession, set()).update(go_ids)
+    built, _ = own_graph_truth(
+        OwnGraphInputs(axes[0], axes[1], start.positives, end.positives, negations)  # type: ignore[arg-type]
+    )
+    return built
+
+
+def test_a_binding_only_function_side_keeps_its_t0_category(scenario) -> None:
+    # 183->194: R66666 holds protein binding alone at 183 and gains a hydrolase; the frame
+    # leaves t0 untouched, so the store's untouched input state reads partial knowledge in
+    # function, as the stored truth files it.
+    store, obo = scenario
+    axes = read_end_ontology(obo / "183.obo"), read_end_ontology(obo / "194.obo")
+    stored = check.stored_categories(_built(store, (2, 3), axes), axes[0])
+    assert stored[(R6, "F")] == "partial_knowledge"
+    summary, differences = check.t0_categories(store, (2, 3), stored, axes)
+    assert differences == [] and summary["equal"] == summary["pairs"] == len(stored)
+    assert summary["binding_only_function_proteins"] == 1
+
+
+def test_each_category_difference_gets_the_first_cause_that_holds(scenario) -> None:
+    # 172->183: a NOT row at 183 takes Q22222's term away at both ends; Z99999 has no run.
+    store, obo = scenario
+    axes = read_end_ontology(obo / "172.obo"), read_end_ontology(obo / "183.obo")
+    stored = {(Q2, "C"): "no_knowledge", ("Z99999", "F"): "partial_knowledge"}
+    summary, differences = check.t0_categories(store, (1, 2), stored, axes)
+    causes = {(d["accession"], d["cause"]) for d in differences}
+    assert causes == {(Q2, "not"), ("Z99999", "population")}
+    assert summary["by_cause"]["not"] == summary["by_cause"]["population"] == 1
+    assert summary["by_cause"]["unattributed"] == 0

@@ -10,9 +10,13 @@ without holding the store:
     when the snapshot is named under that cut's ontology (the cut axis); the manifest holds
     each snapshot under its own;
 :func:`restoration`
-    per atomic step and evidence group, the apparent additions (keys present at the later
-    snapshot and not at the earlier) and how many of them were present at some snapshot
-    before the earlier one: an addition seen before is a restoration, not a new statement;
+    per atomic step and evidence group, the additions (keys present at the later snapshot
+    and not at the earlier, their code observed at both ends) and how many of them were
+    present at some snapshot before the earlier one: an addition seen before is a
+    restoration, not a new statement. A key that appears where its code is unobserved at
+    either end (a member-observed code of a protein that is no member there under the
+    truth-only rule, decision 10) is censored, neither gained nor lost, and is counted in its
+    own column, never as an addition;
 :func:`continuity` and :func:`discontinuity`
     the assigner continuity report with its declared aliases (invariant 12) and the ratio
     of rows by channel for every consecutive pair with the largest named (invariant 26), as
@@ -39,6 +43,11 @@ from protea.core._end_ontology import EndOntology
 from protea.core.cut_photo.channels import CHANNELS
 from protea.core.knowledge_presence.keys import CODES, ELECTRONIC_KINDS, evidence_group, go_id_text
 from protea.core.knowledge_presence.naming import naming_report
+from protea.core.knowledge_presence.observation import (
+    ALWAYS_OBSERVED_CODES,
+    MEMBER_RULES,
+    TRUTH_ONLY,
+)
 from protea.core.knowledge_presence.store import Store
 from protea.core.source_guards import SourceGuardError
 
@@ -115,23 +124,51 @@ def _group_table() -> np.ndarray:
     return table
 
 
-def _reviewed_at(store: Store, ordinal: int) -> pa.Array:
-    """The accessions whose run at ``ordinal`` is a superset member (a reviewed entry)."""
-    table = pq.read_table(
+def _runs_at(store: Store, ordinal: int) -> pa.Table:
+    return pq.read_table(
         store.folder / "members.parquet",
-        columns=["accession", "superset"],
+        columns=["accession", *MEMBER_RULES[TRUTH_ONLY]],
         filters=[("first", "<=", ordinal), ("last", ">=", ordinal)],
     )
+
+
+def _reviewed_at(store: Store, ordinal: int) -> pa.Array:
+    """The accessions whose run at ``ordinal`` is a superset member (a reviewed entry)."""
+    table = _runs_at(store, ordinal)
     return table.filter(table.column("superset")).column("accession").combine_chunks()
 
 
+def _members_at(store: Store, ordinal: int) -> pa.Array:
+    """The accessions that are members at ``ordinal`` under the truth-only rule."""
+    table = _runs_at(store, ordinal)
+    flags = [table.column(flag) for flag in MEMBER_RULES[TRUTH_ONLY]]
+    member = flags[0]
+    for flag in flags[1:]:
+        member = pc.or_(member, flag)
+    return table.filter(member).column("accession").combine_chunks()
+
+
+def _in(accessions: pa.ChunkedArray | pa.Array, value_set: pa.Array) -> np.ndarray:
+    found = pc.is_in(accessions, value_set=value_set)
+    return np.asarray(found.to_numpy(zero_copy_only=False), dtype=bool)
+
+
 def restoration(store: Store, cut: int | None = None) -> list[dict[str, Any]]:
-    """Per atomic step up to ``cut`` and evidence group: additions and those seen before."""
+    """Per atomic step up to ``cut`` and evidence group: the additions observed at both ends,
+    those seen before, and the appearances censored at either end.
+
+    A key's code is observed at a snapshot as :mod:`.observation` reads it under the
+    truth-only rule: a truth or curated code always, any other code only for that
+    snapshot's members, as :meth:`.events.SliceView.observed` reads a group.
+    """
     last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
     groups = _group_table()
+    always = np.asarray([code in ALWAYS_OBSERVED_CODES for code in CODES], dtype=bool)
     added = np.zeros((last + 1, len(CHANNELS)), dtype=np.int64)
     restored = np.zeros_like(added)
+    censored = np.zeros_like(added)
     reviewed = {ordinal: _reviewed_at(store, ordinal) for ordinal in range(1, last + 1)}
+    members = {ordinal: _members_at(store, ordinal) for ordinal in range(last + 1)}
     for batch in _batches(store):
         codes = np.asarray(batch.column("code").to_numpy(zero_copy_only=False), np.int64)
         kinds = np.asarray(batch.column("electronic_kind").to_numpy(zero_copy_only=False), np.int64)
@@ -141,13 +178,16 @@ def restoration(store: Store, cut: int | None = None) -> list[dict[str, Any]]:
                 continue
             seen = (new & _before(batch, later - 1))[new]
             accessions = pc.filter(batch.column("accession"), pa.array(new))
-            status = pc.is_in(accessions, value_set=reviewed[later])
-            flags = np.asarray(status.to_numpy(zero_copy_only=False), dtype=np.int64)
+            flags = _in(accessions, reviewed[later]).astype(np.int64)
             group = groups[codes[new], kinds[new], flags]
             if (group < 0).any():
                 raise ValueError("a key of the store has a code and kind no evidence group holds")
-            added[later] += np.bincount(group, minlength=len(CHANNELS))
-            restored[later] += np.bincount(group[seen], minlength=len(CHANNELS))
+            observed = always[codes[new]] | (
+                _in(accessions, members[later - 1]) & _in(accessions, members[later])
+            )
+            added[later] += np.bincount(group[observed], minlength=len(CHANNELS))
+            restored[later] += np.bincount(group[observed & seen], minlength=len(CHANNELS))
+            censored[later] += np.bincount(group[~observed], minlength=len(CHANNELS))
     return [
         {
             "earlier": store.snapshots[later - 1].release,
@@ -160,6 +200,7 @@ def restoration(store: Store, cut: int | None = None) -> list[dict[str, Any]]:
                 if added[later, index]
                 else None
             ),
+            "censored_appearances": int(censored[later, index]),
         }
         for later in range(1, last + 1)
         for index, channel in enumerate(CHANNELS)

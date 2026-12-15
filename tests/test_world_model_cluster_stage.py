@@ -8,12 +8,16 @@ With small configurations and bounds of a few steps, on the processor:
 - the inner fits split over parts, then ``outer``, give the same models, byte for byte;
 - ``SAMPLE`` records a measurement with a projection;
 - a folder that is not its manifest's (exit 3), an unknown part or an ``outer`` before the
-  inner fits (exit 2) are refused, and a fit whose time ran out stops with exit 4.
+  inner fits (exit 2) are refused, and a fit whose time ran out stops with exit 4;
+- an export of the form ``presence`` is fitted in either arm of its past, each arm named in
+  the calibration's key, the fits' identity and the document, and an OUT holding one arm is
+  refused for the other; the form ``dates`` records no arm and no removals.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 from functools import partial
@@ -222,3 +226,40 @@ def test_the_search_leaves_the_query_out_and_flags_twins(tmp_path: Path) -> None
         ("A005", "T000"),
     }
     assert all(r["cosine_distance"] < 1e-3 for r in twins)
+
+
+def test_the_two_arms_of_a_presence_past_are_fitted_apart(
+    small: SmallExport, tmp_path: Path
+) -> None:
+    # The small export rewritten in the form presence, its past holding one pair the cut's
+    # state lost: the arm held_at_cut calibrates without it, the removal counted only in the
+    # past as exported, and each arm is recorded in every identity the stage writes.
+    from tests.test_world_model_presence_form_files import _presence_copy
+
+    folder, _lost = _presence_copy(small, tmp_path)
+    presence = dataclasses.replace(small, folder=folder)
+    found = {}
+    for past in ("as_exported", "held_at_cut"):
+        out = tmp_path / past
+        build.run(_args(presence, out, mode="sample", past=past))
+        record = json.loads((out / build.SAMPLE_RECORD).read_text())
+        assert record["inputs"]["form"] == "presence" and record["inputs"]["past"] == past
+        kept = json.loads((out / build.CALIBRATION_RECORD).read_text())
+        assert kept["key"]["past"] == past and kept["key"]["form"] == "presence"
+        found[past] = record["calibration"]
+    assert found["as_exported"]["removals"] == {"pairs": 1, "proteins": 1}
+    assert found["held_at_cut"]["removals"] == {"pairs": 0, "proteins": 0}
+    assert found["as_exported"]["rule"].endswith("(as_exported)")
+    assert found["held_at_cut"]["rule"].endswith("(held_at_cut)")
+    # An OUT that holds one arm's fits is refused for the other, never resumed.
+    with pytest.raises(build.InputsRefused, match="OUT of its own"):
+        build.run(_args(presence, tmp_path / "as_exported", mode="sample", past="held_at_cut"))
+
+
+def test_the_dates_form_records_no_past_arm(small: SmallExport, tmp_path: Path) -> None:
+    out = tmp_path / "dates"
+    build.run(_args(small, out, mode="sample"))
+    record = json.loads((out / build.SAMPLE_RECORD).read_text())
+    assert "form" not in record["inputs"] and "past" not in record["inputs"]
+    assert "removals" not in record["calibration"]
+    assert record["calibration"]["rule"] == "calibrate_v1 over the rebuilt past's pseudo-gains"

@@ -41,14 +41,6 @@ READINGS_PREFIX: Final[str] = "knowledge-presence-readings"
 RECORD: Final[str] = "record.json"
 
 
-def mark_axis(session: Session, row: KnowledgePresenceSet) -> EndOntology:
-    """The ontology of the store's mark photo: the axis every snapshot is named on."""
-    photo = session.get(CutPhoto, row.mark_cut_photo_id)
-    if photo is None:
-        raise KnowledgePresenceRefused(f"the mark photo of {row.short_name} is not loaded")
-    return load_end_ontology(session, photo.ontology_snapshot_id)
-
-
 def cut_axis(session: Session, row: KnowledgePresenceSet, release: int) -> EndOntology:
     """The ontology of the store's photo snapshot of ``release``; refused for another kind."""
     snapshot = session.execute(
@@ -65,6 +57,19 @@ def cut_axis(session: Session, row: KnowledgePresenceSet, release: int) -> EndOn
     photo = session.get(CutPhoto, snapshot.cut_photo_id)
     assert photo is not None  # the foreign key holds it
     return load_end_ontology(session, photo.ontology_snapshot_id)
+
+
+def opening_cuts(session: Session, row: KnowledgePresenceSet) -> list[int]:
+    """The releases of the store's photo snapshots, the opening cuts it can be read on."""
+    found = session.scalars(
+        select(KnowledgePresenceSnapshot.release)
+        .where(
+            KnowledgePresenceSnapshot.set_id == row.id,
+            KnowledgePresenceSnapshot.cut_photo_id.is_not(None),
+        )
+        .order_by(KnowledgePresenceSnapshot.release)
+    )
+    return [int(release) for release in found]
 
 
 def ordinal_of_corpus(
@@ -126,7 +131,7 @@ __all__ = [
     "READINGS_PREFIX",
     "RECORD",
     "cut_axis",
-    "mark_axis",
+    "opening_cuts",
     "ordinal_of_corpus",
     "store_record",
     "written_reading",

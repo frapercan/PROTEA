@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
@@ -45,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protea.core._binding_rule import PROTEIN_BINDING
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence import export_form
 from protea.core.knowledge_presence.lattice import Lattice
@@ -53,6 +55,7 @@ from protea.core.operations.load_knowledge_presence import (
     KnowledgePresenceRefused,
     opened_store,
 )
+from protea.core.row_alignment import lookup_by
 from protea.core.world_model import files
 from protea.core.world_model.cut_states import SPAN_DAYS, CutStates
 from protea.core.world_model.examples.calibration import gain_categories, removal_counts
@@ -73,7 +76,9 @@ class PresenceForm(BaseModel):
 
     knowledge_presence_set_id: str
     #: The share of the store's proteins in the transition panel (1: every protein at risk).
-    transition_panel_share: float = Field(default=1.0, gt=0.0, le=1.0)
+    #: Required: the panel is drawn from the whole store at each pair's earlier end, so the
+    #: share sets the transitions' size, and a stage names it from a measured pilot.
+    transition_panel_share: float = Field(gt=0.0, le=1.0)
 
     @field_validator("knowledge_presence_set_id", mode="before")
     @classmethod
@@ -125,10 +130,17 @@ def open_presence(session: Session, form: PresenceForm, photo: CutPhoto) -> Open
 
 @dataclass(frozen=True)
 class PresenceParts:
-    """The tables the form adds or replaces, and what the manifest records of them."""
+    """The parts the form adds or replaces, and what the manifest records of them.
+
+    ``tables`` are held whole (``earlier_states``, bounded by the export's members);
+    ``written`` are files already written slice by slice in a scratch folder
+    (``states_by_group``, ``history``, ``transitions``), which the export copies.
+    """
 
     tables: dict[str, pa.Table]
+    written: dict[str, Path]
     record: dict[str, Any]
+    counts: dict[str, int]
 
 
 def presence_parts(
@@ -136,17 +148,45 @@ def presence_parts(
     axis: EndOntology,
     sides: tuple[list[str], list[str]],
     states: CutStates,
+    scratch: Path,
 ) -> PresenceParts:
     """The store's parts of one export: ``sides`` are the members and every exported protein
-    (members, targets and donors), ``states`` the like-for-like states at the cut."""
+    (members, targets and donors), ``states`` the like-for-like states at the cut; the files
+    written slice by slice go to ``scratch``."""
     members, everyone = sides
     store, cut = found.store, found.cut
-    by_group, keys_by_code = export_form.states_by_group(store, cut, everyone, axis)
+    written = {
+        name: scratch / name for name in (files.STATES_BY_GROUP, files.HISTORY, files.TRANSITIONS)
+    }
+    by_group = export_form.states_by_group(
+        store, cut, everyone, axis, written[files.STATES_BY_GROUP]
+    )
     held = {a: states.closed.get(a, frozenset()) for a in members}
     earlier = export_form.earlier_states(store, found.earlier, members, axis, held)
-    history, points = export_form.history(store, cut, everyone, axis)
-    events, panel = export_form.transitions(store, found.lattice, cut, axis, found.share)
-    record = {
+    history = export_form.history(store, cut, everyone, axis, written[files.HISTORY])
+    events = export_form.transitions(
+        store, found.lattice, cut, axis, found.share, written[files.TRANSITIONS]
+    )
+    record = _parts_record(found, history["points"], events["pairs"], by_group["keys_by_code"])
+    counts = {
+        files.STATES_BY_GROUP: int(by_group["rows"]),
+        files.HISTORY: int(history["rows"]),
+        files.TRANSITIONS: int(events["rows"]),
+    }
+    return PresenceParts(
+        tables={files.EARLIER_STATES: earlier}, written=written, record=record, counts=counts
+    )
+
+
+def _parts_record(
+    found: OpenedPresence,
+    points: list[int],
+    pairs: dict[str, Any],
+    keys_by_code: dict[str, int],
+) -> dict[str, Any]:
+    """What the manifest records of the store's parts."""
+    store = found.store
+    return {
         "knowledge_presence": {
             "set_id": str(found.row.id),
             "short_name": found.row.short_name,
@@ -171,17 +211,10 @@ def presence_parts(
             "share": found.share,
             "salt": export_form.PANEL_SALT,
             "rule": export_form.PANEL_RULE,
-            "pairs": panel,
+            "pairs": pairs,
         },
         "states_by_group": {"keys_by_code": keys_by_code},
     }
-    tables = {
-        files.STATES_BY_GROUP: by_group,
-        files.EARLIER_STATES: earlier,
-        files.HISTORY: history,
-        files.TRANSITIONS: events,
-    }
-    return PresenceParts(tables=tables, record=record)
 
 
 def _pairs(terms: pa.Table, found: dict[str, frozenset[str]], members: list[str]) -> Any:
@@ -198,6 +231,40 @@ def _earlier_of(table: pa.Table, held_only: bool) -> dict[str, frozenset[str]]:
         if row["held_at_cut"] or not held_only:
             found.setdefault(row["accession"], set()).add(row["go_id"])
     return {a: frozenset(t) for a, t in found.items()}
+
+
+def removals_by_binding_rule(
+    terms: pa.Table, states: CutStates, earlier: pa.Table
+) -> dict[str, int]:
+    """The earlier pairs absent from the cut's state only because the cut's binding rule took
+    the function side: protein binding and its ancestors (roots aside), of the members whose
+    cut function side the rule dropped (``binding_only_function``), not held at the cut.
+
+    The like-for-like states at the cut apply the binding rule per state while the past is
+    untouched (decision 21), so these pairs read as removals; counted apart, they keep the
+    binding moment (declared difference 5) out of the removals (declared difference 4).
+    """
+    rows = lookup_by(
+        terms.select(["go_id", "parents"]).to_pylist(),
+        lambda r: r["go_id"],
+        context="the export's terms",
+    )
+    parents = {go_id: row["parents"] for go_id, row in rows.items()}
+    binding: set[str] = set()
+    walk = [PROTEIN_BINDING] if PROTEIN_BINDING in parents else []
+    while walk:
+        term = walk.pop()
+        if term not in binding:
+            binding.add(term)
+            walk.extend(parents.get(term) or ())
+    binding -= {t for t in binding if not parents.get(t)}
+    flagged = states.binding_only_function
+    pairs = [
+        r["accession"]
+        for r in earlier.to_pylist()
+        if not r["held_at_cut"] and r["accession"] in flagged and r["go_id"] in binding
+    ]
+    return {"pairs": len(pairs), "proteins": len(set(pairs))}
 
 
 def presence_calibration(
@@ -218,6 +285,9 @@ def presence_calibration(
             "removals": removal_counts(current, earlier, graph),
         }
     record: dict[str, Any] = {"form": files.PRESENCE_FORM, **arms[False], "held_at_cut": arms[True]}
+    record["removals_by_binding_rule"] = removals_by_binding_rule(
+        terms, states, parts.tables[files.EARLIER_STATES]
+    )
     lattice = parts.record["lattice"]
     release, _goa_date, days_back = lattice["points"][0]
     record["earlier_snapshot"] = {"release": release, "days_back": days_back}
@@ -225,7 +295,10 @@ def presence_calibration(
         "source": f"the store's snapshot {release} instead of annotation dates",
         "intersection": "none; held_at_cut marks the pairs the cut's state also holds",
         "span_days": {"presence": days_back, "dates": SPAN_DAYS},
-        "removals": "counted apart, never calibrated on",
+        "removals": (
+            "counted apart, never calibrated on; removals_by_binding_rule counts those the "
+            "cut's per-state binding rule alone made"
+        ),
         "binding_rule": (
             "on target states only (decision 21): the past and the states by group are input "
             "states, untouched, with binding_only_function as a flag"
@@ -241,4 +314,5 @@ __all__ = [
     "open_presence",
     "presence_calibration",
     "presence_parts",
+    "removals_by_binding_rule",
 ]

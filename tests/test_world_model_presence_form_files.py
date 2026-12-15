@@ -150,3 +150,31 @@ def test_a_past_with_removals_is_calibrated_on_what_the_cut_still_holds() -> Non
     # A past inside the cut's state, as the form dates writes it, has no removal.
     inside = pairs({0: [root, "GO:0003824"], 1: [root]})
     assert removal_counts(current, inside, graph) == {"pairs": 0, "proteins": 0}
+
+
+def test_the_removals_the_cut_binding_rule_alone_made_are_counted_apart() -> None:
+    from types import SimpleNamespace
+
+    from protea.core.operations._world_model_presence_form import removals_by_binding_rule
+
+    terms = pa.table(
+        {
+            "go_id": ["GO:0003674", "GO:0005488", "GO:0005515", "GO:0016787"],
+            "parents": [[], ["GO:0003674"], ["GO:0005488"], ["GO:0003674"]],
+        }
+    )
+    # A's cut function side was binding alone, which the cut's per-state rule took; B lost a
+    # hydrolase for real. Only A's binding terms (the root aside) are the rule's.
+    states = SimpleNamespace(binding_only_function=frozenset({"A"}))
+    earlier = pa.Table.from_pylist(
+        [
+            {"accession": "A", "go_id": "GO:0005515", "held_at_cut": False},
+            {"accession": "A", "go_id": "GO:0005488", "held_at_cut": False},
+            {"accession": "A", "go_id": "GO:0003674", "held_at_cut": False},
+            {"accession": "B", "go_id": "GO:0016787", "held_at_cut": False},
+            {"accession": "B", "go_id": "GO:0005515", "held_at_cut": True},
+        ],
+        schema=export_form.EARLIER_STATES_SCHEMA,
+    )
+    found = removals_by_binding_rule(terms, states, earlier)  # type: ignore[arg-type]
+    assert found == {"pairs": 2, "proteins": 1}

@@ -123,7 +123,11 @@ Steps
    chain. An export of the form ``presence`` takes an eleventh argument, ``PAST``:
    ``as_exported`` (the default, the real past) or ``held_at_cut``, the declared arm whose past
    keeps the pairs the cut's state also holds, which separates the source of the past from
-   the intersection the form ``dates`` makes.
+   the intersection the form ``dates`` makes. Each arm is fitted in an ``OUT`` of its own: the
+   arm is part of the calibration's key, the fits' checkpoints and ``world-model.json``, and
+   an ``OUT`` that holds one arm is refused for the other. Its weights row is named after the
+   arm (``-presence`` or ``-presence-held-at-cut``) and applied natively; the image applies
+   fits of the form ``dates``.
 6. **Fetch** ``OUT`` whole: ``world-model.json``, the six models it names and
    ``parity-scores.parquet``.
 7. **Load**: ``load_world_model_weights`` with ``world_model_dir`` (the fetched folder on the

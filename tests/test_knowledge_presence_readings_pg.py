@@ -251,10 +251,18 @@ def test_the_store_reproduces_the_windows_stored_truth(pg: Session, declared: De
     record = json.loads(record_path.read_text())
     assert record["windows"] == result["windows"]
     reports = record["reports"]
-    assert [r["release"] for r in reports["naming_on_the_mark_axis"]] == [160, 172, 183, 194]
+    naming = reports["naming_on_each_cut_axis"]
+    assert list(naming) == ["160", "194"]
+    assert [r["release"] for r in naming["160"]] == [160]
+    assert [r["release"] for r in naming["194"]] == [160, 172, 183, 194]
     assert {r["group"] for r in reports["restoration"]} >= {"truth", "curated"}
     assert reports["continuity"]["undeclared_assigner_changes"] == []
     assert record["files"]["differences.parquet"]
+    statistics = window["window_statistics"]
+    # The fixture's window stores no statistics: every key is the store's own, and nothing
+    # compared differs.
+    assert statistics["equal"] and statistics["stored_only_keys"] == []
+    assert "terms_of_interest" in statistics["store_only_keys"]
 
 
 def test_a_corpus_row_the_store_lacks_is_attributed_to_its_end(
@@ -287,6 +295,18 @@ def test_a_stored_pair_nothing_explains_is_unattributed(pg: Session, declared: D
     result = _check(pg, declared)
     assert result["differences"] == 1 and result["unattributed"] == 1
     assert not result["every_difference_attributed"]
+
+
+def test_the_frames_statistics_from_the_store_equal_the_windows_own(
+    pg: Session, declared: Declared
+) -> None:
+    _truth, stats = compute_evaluation_data_own_graph(pg, frame_of(declared.window))
+    declared.window.stats = stats
+    pg.flush()
+    (window,) = _check(pg, declared)["windows"]
+    statistics = window["window_statistics"]
+    assert statistics["compared"] and statistics["equal"]
+    assert statistics["store_only_keys"] == statistics["stored_only_keys"] == []
 
 
 def test_a_window_whose_end_the_store_does_not_hold_is_refused(

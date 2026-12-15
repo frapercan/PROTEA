@@ -17,8 +17,8 @@ section 5.7 that a store holds: the step and its horizon, the evidence group, th
 the knowledge category at t0, the event, a gain's origin and kind, a loss's cause and
 whether the protein left the photo, the evidence tier and the assigner of a gain's action,
 the history depth at t0, and the binding flag at t0. The identity and length bands of the
-ladder's standard strata need each protein's placement against the truth members at t0 and
-its sequence length, which the store does not hold.
+ladder's standard strata are not held (:data:`STRATA_NOT_HELD`, which the reading records
+with the reason, for the author to rule on before S12b reads the counts).
 
 **Campaign blocks (section 5.12, decision 11).** A block is an (assigner, code) pair. Each
 gets its share of a step's annotation-origin gains (``source_block_gain_share``, the gains
@@ -77,6 +77,17 @@ STRATA: Final[tuple[str, ...]] = (
     "history_depth",
     "binding_only_function_t0",
 )
+#: The strata of section 5.7 the counts do not hold, each with the reason.
+STRATA_NOT_HELD: Final[dict[str, str]] = {
+    "identity_band": (
+        "each protein's placement against the truth members at t0 needs a homology search at "
+        "t0, which the store does not hold and a photo holds only at an opening cut"
+    ),
+    "length_band": (
+        "the sequence length is the platform's, by the run's sequence md5; the counts cells "
+        "carry no accession, so the band is not joined here"
+    ),
+}
 #: The proteins one reader view holds.
 SLICE_SIZE: Final[int] = 2000
 _STRATA_TYPES: Final[dict[str, pa.DataType]] = {
@@ -206,6 +217,8 @@ def count_steps(
             result = transition(view, at_risk, (ordinal, ordinal + 1), merged)
             tally.at_risk[(result.earlier, result.later)] += len(at_risk)
             tally.add(result)
+            # The next step reads the later end and the folded history only.
+            view.forget_before(ordinal + 1)
     return tally
 
 
@@ -306,6 +319,7 @@ __all__ = [
     "POPULATIONS",
     "SLICE_SIZE",
     "STRATA",
+    "STRATA_NOT_HELD",
     "Tally",
     "bits_saved",
     "block_rows",

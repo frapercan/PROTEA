@@ -72,7 +72,7 @@ from protea.core.world_model.cut_inputs import (
 )
 from protea.core.world_model.definitions import FRONTS, FusionConfig, WorldConfig
 from protea.core.world_model.examples.batches import ExampleBuilder, ExampleConfig, seed_for
-from protea.core.world_model.mask_calibration import SIMULATED_MASKS, calibrate
+from protea.core.world_model.mask_calibration import SIMULATED_MASKS, calibrate, named_past
 from protea.core.world_model.train import FitConfig, FitPlan, NullSink, fit
 
 PARITY_SCORES = "parity-scores.parquet"
@@ -165,6 +165,15 @@ class Job:
     def cut_release(self) -> int:
         return int(self.cut.manifest["photo"]["cut_release"])
 
+    @property
+    def past_arm(self) -> dict[str, str]:
+        """The form and the arm of the past a fit of the form ``presence`` is calibrated on,
+        part of every identity the job writes (its calibration's key, its fits' checkpoints,
+        its document); empty for the form ``dates``, whose identities are as they were."""
+        if self.cut.form != files.PRESENCE_FORM:
+            return {}
+        return {"form": self.cut.form, "past": str(self.args.past)}
+
     def side_vectors(self, side: Side) -> SideVectors:
         return SideVectors(
             np.stack([self.vectors[m] for m in side.md5s]),
@@ -247,19 +256,27 @@ def calibrated(job: Job) -> tuple[ExampleConfig, np.ndarray, dict[str, Any]]:
         "export": job.cut.folder.name,
         "seed": int(job.args.seed),
         "masks": job.args.masks,
-        "past": job.args.past,
+        **job.past_arm,
     }
     if path.is_file():
         kept = read_record(path)
         if kept.get("key") == key:
             config = apply.configuration(type(job.examples), kept["examples"])
             return config, np.asarray(kept["gain_pool"], dtype=np.int64), kept["record"]
+        held = {k: kept.get("key", {}).get(k) for k in ("form", "past")}
+        if held != {k: key.get(k) for k in ("form", "past")}:
+            raise InputsRefused(
+                f"{job.args.out} holds the fits of the past {held}, not {job.past_arm}: each "
+                "arm of the past is fitted in an OUT of its own, never resumed from another"
+            )
     every = {"fit": np.arange(len(job.members.accessions))}
     inputs = job.inputs(every, np.zeros(0, dtype=np.int64))
     pairs = (closed_pairs(job.members), earlier_pairs(job.cut, job.members, job.args.past))
     config, pool, record = calibrate(
         inputs, job.examples, job.cut.graph, pairs, job.cut_release, job.args.masks
     )
+    if job.past_arm:
+        record = named_past(record, job.past_arm["past"], pairs, job.cut.graph)
     write_record(
         path,
         {
@@ -291,7 +308,12 @@ def run_fit(
     validation = builder.validation("validation") if validated else None
     torch.manual_seed(seed_for(int(job.args.seed), job.cut_release, WEIGHTS_SALT, *name.encode()))
     model = apply.build_model(job.fusion, job.world, job.cut.frame)
-    identity = {"export": job.cut.folder.name, "fit": name, "seed": int(job.args.seed)}
+    identity = {
+        "export": job.cut.folder.name,
+        "fit": name,
+        "seed": int(job.args.seed),
+        **job.past_arm,
+    }
     plan = FitPlan(plan_stages, builder, validation, job.cut_release, identity)
     cadence = validation_cadence({s.name: s.steps for s in plan_stages})
     settings = FitConfig(
@@ -439,6 +461,7 @@ def _inputs_record(job: Job) -> dict[str, Any]:
         "neighbours": manifest["neighbours"],
         "folds": manifest["folds"],
         "parity_targets": manifest["parity_targets"],
+        **job.past_arm,
     }
 
 

@@ -121,6 +121,7 @@ class MeasureKnowledgeTransitionsOperation:
             "cut_release": cut,
             "populations": list(counts.POPULATIONS),
             "strata": list(counts.STRATA),
+            "strata_not_held": dict(counts.STRATA_NOT_HELD),
             "steps": steps,
             "named_blocks": named,
             "provisional_names": provisional(store, cut),

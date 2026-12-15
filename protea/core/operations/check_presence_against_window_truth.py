@@ -1,7 +1,7 @@
 """Check that a knowledge presence store reproduces the stored truth of fitting windows.
 
 The construction check of the knowledge-state data model (invariant 9, decision 9, which it
-replaces Q21 with): for each window of LAFA's own-graph frame named in
+replaces Q21 with): for each window of the own-graph frame named in
 ``evaluation_set_ids``, whose two ends are photos the store holds, the window's truth is
 built again from the store and compared with the truth the window stored, pair by pair in
 each of its six buckets (``nk``, ``lk``, ``pk``, ``known``, ``pk_known``, ``removed``):
@@ -17,13 +17,22 @@ each of its six buckets (``nk``, ``lk``, ``pk``, ``known``, ``pk_known``, ``remo
    (:data:`~protea.core.knowledge_presence.truth_check.CAUSES`): absent from the store, a
    population that differs from the platform's, rows at the start or at the end that differ
    from the platform's rows (read for the differing proteins only), or unattributed.
+4. **The t0 category** (invariant 18, decision 21). Per (protein, aspect) the stored truth
+   scores, the knowledge category at t0 read from the store on t0's own ontology with the
+   input states untouched (the binding rule a flag, never applied) is compared with the
+   category the stored truth files the gains under; every difference gets the first cause
+   that holds (:data:`~protea.core.knowledge_presence.truth_check.CATEGORY_CAUSES`): the
+   population, a ``NOT`` row, the naming, the trimming, a binding-only function side, or
+   unattributed.
 
 Beside the windows it records the store's construction reports (section 8.5): the naming
-report of each snapshot on the axis of the store's mark and on its own (from the manifest),
+report of each snapshot on the axis of every opening cut the store holds a photo of, keyed
+by the cut (the cut axis each export reads), and on its own (from the manifest),
 the assigner continuity report with its declared aliases, the restoration report per step and
 evidence group, and the discontinuity report (:mod:`protea.core.knowledge_presence.reports`).
 
-The record and ``differences.parquet`` go to the artifact store under
+The record, ``differences.parquet`` and ``t0_category_differences.parquet`` go to the
+artifact store under
 ``knowledge-presence-readings/<store>/construction-check/<record sha256>/``. Nothing is
 fitted, and nothing after the store's mark is read. A job on ``protea.training``.
 
@@ -43,8 +52,9 @@ fitted, and nothing after the store's mark is read. A job on ``protea.training``
 .. rubric:: Result fields
 
 ``set_id``, ``windows`` (per window its ends, the pairs per bucket held by both, by the store
-only and by the stored truth only, and the differences by cause), ``differences``,
-``unattributed``, ``every_difference_attributed``, ``record_sha256``, ``prefix`` and
+only and by the stored truth only, the differences by cause, and the t0 category
+comparison, and the frame's statistics from the store beside ``evaluation_set.stats``),
+``differences``, ``t0_category_differences``, ``unattributed``, ``every_difference_attributed``, ``record_sha256``, ``prefix`` and
 ``files``.
 """
 
@@ -57,6 +67,7 @@ import pyarrow as pa
 from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
 
+from protea.core._end_ontology import EndOntology
 from protea.core._own_graph_frame_data import load_end_ontology, load_end_rows
 from protea.core._window_population import (
     restricted_to,
@@ -64,12 +75,13 @@ from protea.core._window_population import (
     superset_at_start,
 )
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
-from protea.core.evaluation import load_evaluation_data_for_set
+from protea.core.evaluation import EvaluationData, load_evaluation_data_for_set
 from protea.core.knowledge_presence import reports
 from protea.core.knowledge_presence import truth_check as check
 from protea.core.knowledge_presence.store import Store
 from protea.core.operations._presence_readings import (
-    mark_axis,
+    cut_axis,
+    opening_cuts,
     ordinal_of_corpus,
     store_record,
     written_reading,
@@ -87,6 +99,7 @@ from protea.infrastructure.orm.models.annotation.knowledge_presence import Knowl
 
 READING: Final[str] = "construction-check"
 DIFFERENCES: Final[str] = "differences.parquet"
+T0_CATEGORY_DIFFERENCES: Final[str] = "t0_category_differences.parquet"
 #: The proteins whose platform rows are read in one query.
 ROWS_BATCH: Final[int] = 5000
 _DIFFERENCE_SCHEMA = pa.schema(
@@ -96,6 +109,16 @@ _DIFFERENCE_SCHEMA = pa.schema(
         ("accession", pa.string()),
         ("go_id", pa.string()),
         ("side", pa.string()),
+        ("cause", pa.string()),
+    ]
+)
+_CATEGORY_DIFFERENCE_SCHEMA = pa.schema(
+    [
+        ("evaluation_set_id", pa.string()),
+        ("accession", pa.string()),
+        ("aspect", pa.string()),
+        ("stored", pa.string()),
+        ("store", pa.string()),
         ("cause", pa.string()),
     ]
 )
@@ -169,31 +192,45 @@ def _platform_rows(
     return ends[0], ends[1]
 
 
+def _built_from_the_store(
+    store: Store,
+    frame: OwnGraphWindow,
+    ends: tuple[int, int],
+    axes: tuple[EndOntology, EndOntology],
+) -> tuple[tuple[check.EndRows, check.EndRows], EvaluationData, dict[str, Any]]:
+    """Both ends' rows as the frame reads them from the store, and the frame's truth and
+    statistics built from them on the window's two native ontologies."""
+    experimental = frame.not_codes == "experimental"
+    rows = (
+        check.end_rows(store, ends[0], experimental),
+        check.end_rows(store, ends[1], experimental),
+    )
+    negations: dict[str, set[str]] = {}
+    for end in rows:
+        for accession, go_ids in end.negations.items():
+            negations.setdefault(accession, set()).update(go_ids)
+    built, stats = own_graph_truth(
+        OwnGraphInputs(axes[0], axes[1], rows[0].positives, rows[1].positives, negations)
+    )
+    return rows, built, stats
+
+
 def window_check(
     session: Session, row: KnowledgePresenceSet, store: Store, window_id: str
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """One window built again from the store and compared with its stored truth."""
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """One window built again from the store and compared with its stored truth, pair by
+    pair and by t0 category; the summary and both lists of differences."""
     window = session.get(EvaluationSet, uuid.UUID(window_id))
     if window is None:
         raise KnowledgePresenceRefused(f"no evaluation set has the id {window_id}")
     frame = frame_of(window)
     t0 = ordinal_of_corpus(session, row, store, frame.old_set_id)
     t1 = ordinal_of_corpus(session, row, store, frame.new_set_id)
-    experimental = frame.not_codes == "experimental"
-    rows = check.end_rows(store, t0, experimental), check.end_rows(store, t1, experimental)
-    negations: dict[str, set[str]] = {}
-    for end in rows:
-        for accession, go_ids in end.negations.items():
-            negations.setdefault(accession, set()).update(go_ids)
-    built, _ = own_graph_truth(
-        OwnGraphInputs(
-            load_end_ontology(session, frame.old_native),
-            load_end_ontology(session, frame.new_native),
-            rows[0].positives,
-            rows[1].positives,
-            negations,
-        )
+    axes = (
+        load_end_ontology(session, frame.old_native),
+        load_end_ontology(session, frame.new_native),
     )
+    rows, built, built_stats = _built_from_the_store(store, frame, (t0, t1), axes)
     mine = check.population(store, window.target_population, t0, t1)
     if mine is not None:
         built, _left_out = restricted_to(built, mine)
@@ -210,6 +247,9 @@ def window_check(
         platform_rows=_platform_rows(session, frame, differing),
     )
     differences = check.attributed(comparison, evidence)
+    categories, category_differences = check.t0_categories(
+        store, (t0, t1), check.stored_categories(stored, axes[0]), axes
+    )
     summary = {
         "evaluation_set_id": window_id,
         "t0": int(store.snapshots[t0].release),
@@ -218,17 +258,41 @@ def window_check(
         "buckets": comparison.counts(),
         "differences": len(differences),
         "by_cause": check.by_cause(differences),
+        "t0_category": categories,
+        "window_statistics": window_statistics(built_stats, dict(window.stats or {})),
     }
-    return summary, [{"evaluation_set_id": window_id, **d} for d in differences]
+    return (
+        summary,
+        [{"evaluation_set_id": window_id, **d} for d in differences],
+        [{"evaluation_set_id": window_id, **d} for d in category_differences],
+    )
+
+
+def window_statistics(store: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """The frame's statistics computed from the store's two ends beside the window's own
+    (``evaluation_set.stats``), key by key on the keys both hold, with their equality, and
+    the keys only one side holds (invariant 20)."""
+    shared = sorted(set(store) & set(stored))
+    compared = {
+        k: {"store": store[k], "stored": stored[k], "equal": store[k] == stored[k]} for k in shared
+    }
+    return {
+        "compared": compared,
+        "equal": all(entry["equal"] for entry in compared.values()),
+        "store_only_keys": sorted(set(store) - set(stored)),
+        "stored_only_keys": sorted(set(stored) - set(store)),
+    }
 
 
 def store_reports(session: Session, row: KnowledgePresenceSet, store: Store) -> dict[str, Any]:
-    """The construction reports of section 8.5: naming per axis, continuity, restoration and
-    discontinuity."""
+    """The construction reports of section 8.5: naming per snapshot on every opening cut's
+    axis, continuity, restoration and discontinuity."""
+    cuts = [cut for cut in opening_cuts(session, row) if cut <= store.mark]
     return {
-        "naming_on_the_mark_axis": reports.naming_by_axis(
-            store, mark_axis(session, row), store.mark
-        ),
+        "naming_on_each_cut_axis": {
+            str(cut): reports.naming_by_axis(store, cut_axis(session, row, cut), cut)
+            for cut in cuts
+        },
         "naming_on_their_own": [
             {"release": int(s["release"]), "naming": s.get("naming")}
             for s in store.manifest.get("snapshots", [])
@@ -259,25 +323,32 @@ class CheckPresenceAgainstWindowTruthOperation:
     ) -> OperationResult:
         p = CheckPresenceAgainstWindowTruthPayload.model_validate(contract_payload(payload))
         row, store = opened_store(session, p.knowledge_presence_set_id)
-        windows, differences = [], []
+        windows, differences, categories = [], [], []
         for window_id in p.evaluation_set_ids:
-            summary, found = window_check(session, row, store, window_id)
+            summary, found, by_category = window_check(session, row, store, window_id)
             windows.append(summary)
             differences.extend(found)
+            categories.extend(by_category)
             emit("check_presence_against_window_truth.window", None, summary, "info")
         table = pa.Table.from_pylist(differences, schema=_DIFFERENCE_SCHEMA)
-        unattributed = sum(w["by_cause"]["unattributed"] for w in windows)
+        category_table = pa.Table.from_pylist(categories, schema=_CATEGORY_DIFFERENCE_SCHEMA)
+        unattributed = sum(
+            w["by_cause"]["unattributed"] + w["t0_category"]["by_cause"]["unattributed"]
+            for w in windows
+        )
         record = {
             "reading": READING,
             "store": store_record(row, store),
             "windows": windows,
             "reports": store_reports(session, row, store),
         }
-        written = written_reading(row, READING, {DIFFERENCES: table}, record)
+        tables = {DIFFERENCES: table, T0_CATEGORY_DIFFERENCES: category_table}
+        written = written_reading(row, READING, tables, record)
         result = {
             "set_id": str(row.id),
             "windows": windows,
             "differences": len(differences),
+            "t0_category_differences": len(categories),
             "unattributed": unattributed,
             "every_difference_attributed": unattributed == 0,
             **written,
@@ -289,9 +360,11 @@ class CheckPresenceAgainstWindowTruthOperation:
 __all__ = [
     "DIFFERENCES",
     "READING",
+    "T0_CATEGORY_DIFFERENCES",
     "CheckPresenceAgainstWindowTruthOperation",
     "CheckPresenceAgainstWindowTruthPayload",
     "frame_of",
     "store_reports",
     "window_check",
+    "window_statistics",
 ]

@@ -31,9 +31,10 @@ gain's kind reads that past as it was, as the platform's truth classifies a wind
 the known part of a partial-knowledge gainer is the past still held at the cut, the part of
 the cut's state the gain was added to
 (:func:`~protea.core.world_model.examples.calibration.gain_categories`); and the removals are
-counted apart in the record (``removals``: pairs and proteins), never calibrated on. A past
-inside the cut's state, as the form ``dates`` writes it or as the arm ``held_at_cut`` reads
-it, has none, and its calibration is the one it always was.
+counted apart in the record (``removals``: pairs and proteins), never calibrated on, under a
+rule that names the presence past and its arm (:func:`named_past`). A past inside the cut's
+state, as the arm ``held_at_cut`` reads it, has none; the form ``dates``'s record is the one
+it always was, with no ``removals``.
 """
 
 from __future__ import annotations
@@ -106,7 +107,7 @@ def calibrate(
     """The calibrated example configuration, the gain pool and the record.
 
     ``inputs`` are the members' (the ``fit`` partition, every member); ``pairs`` the members'
-    closed pairs at the cut and in the past (rebuilt, or a snapshot's with its removals).
+    closed pairs at the cut and in the rebuilt past.
     """
     current, earlier = pairs
     m = inputs.table.m
@@ -143,7 +144,6 @@ def calibrate(
     record = {
         "rule": "calibrate_v1 over the rebuilt past's pseudo-gains",
         "pseudo_gainers": {k: n for k, n in zip(("no", "limited", "partial"), counts, strict=True)},
-        "removals": pieces.removal_counts(current, earlier, graph),
         "shares": list(shares),
         "gain_pool": len(pool),
         "gain_mix": mix,
@@ -157,4 +157,19 @@ def calibrate(
     return calibrated, pool, record
 
 
-__all__ = ["SIMULATED_MASKS", "calibrate"]
+def named_past(
+    record: dict[str, Any],
+    past: str,
+    pairs: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+    graph: GraphArrays,
+) -> dict[str, Any]:
+    """A calibration record over the presence past's arm ``past``: its rule names the past,
+    and the earlier pairs the cut no longer holds are counted apart (``removals``)."""
+    current, earlier = pairs
+    named = dict(record)
+    named["rule"] = f"calibrate_v1 over the presence past's real gains ({past})"
+    named["removals"] = pieces.removal_counts(current, earlier, graph)
+    return named
+
+
+__all__ = ["SIMULATED_MASKS", "calibrate", "named_past"]

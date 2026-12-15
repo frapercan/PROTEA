@@ -402,6 +402,23 @@ _ROWS = text(
     """
 )
 
+#: The same rows for the form ``presence``, whose past is the store's: no date is selected, so
+#: none can be read (invariant 3).
+_PRESENCE_ROWS = text(
+    """
+    SELECT pga.protein_accession, gt.go_id, pga.evidence_code,
+           (pga.qualifier IS NOT NULL AND pga.qualifier LIKE '%NOT%') AS denied
+    FROM protein_go_annotation pga
+    JOIN go_term gt ON gt.id = pga.go_term_id
+    WHERE pga.annotation_set_id = :set_id
+      AND pga.evidence_code = ANY(:codes)
+      AND pga.protein_accession IN (
+          SELECT accession FROM query_set_entry
+          WHERE query_set_id IN (:members, :targets, :donors)
+      )
+    """
+)
+
 #: Per row (protein, GO id, code, assigner) of the same proteins, its earliest date in one photo
 #: before the cut; ``NOT`` rows and a refresh-dated source's rows (undated at the cut) left out.
 _EARLIER_ROWS = text(
@@ -440,6 +457,13 @@ def experimental_rows(session: Session, src: Sources) -> list[tuple[str, str, st
     read."""
     bound = _bound(src, src.photo.annotation_set_id)
     return [tuple(r) for r in session.execute(_ROWS, bound)]  # type: ignore[misc]
+
+
+def presence_rows(session: Session, src: Sources) -> list[tuple[str, str, str, bool]]:
+    """(accession, GO id, code, denied) of every experimental row read, with no date: the
+    rows of the form ``presence``."""
+    bound = _bound(src, src.photo.annotation_set_id)
+    return [tuple(r) for r in session.execute(_PRESENCE_ROWS, bound)]  # type: ignore[misc]
 
 
 def earlier_photos(session: Session, photo: CutPhoto) -> list[CutPhoto]:
@@ -493,8 +517,8 @@ def training_inputs(
     """What the training files are written from, the rows dated by the payload's rule; in the
     form ``presence``, whose past is the store's, no row carries a date."""
     if p.form == files.PRESENCE_FORM:
-        read = experimental_rows(session, src)
-        rows, dating = [(a, g, c, None, d) for a, g, c, _w, d, _by in read], {}
+        read = presence_rows(session, src)
+        rows, dating = [(a, g, c, None, d) for a, g, c, d in read], {}
     else:
         rows, dating = rows_for_the_states(session, src, ontology, p.mask_calibration.rule)
     return TrainingInputs(
@@ -691,14 +715,17 @@ class ExportWorldModelTrainingSetOperation:
             "without_a_vector": without_a_vector,
             **side_records(src, states, held, neighbours, parity),
         }
-        parts = None
-        if found is not None:
-            sides = (sorted(src.members), sorted({*src.members, *src.targets, *src.donors}))
-            parts = presence_parts(found, ontology, sides, states)
-            extra |= {"form": files.PRESENCE_FORM, **parts.record}
         cut = int(src.photo.cut_release)
-        read = (inputs, states, parts)
-        sha, uris, built = _written(store, (src, p, assignment), read, neighbours, extra)
+        with tempfile.TemporaryDirectory(
+            prefix="protea-presence-", dir=scratch_root()
+        ) as parts_dir:
+            parts = None
+            if found is not None:
+                sides = (sorted(src.members), sorted({*src.members, *src.targets, *src.donors}))
+                parts = presence_parts(found, ontology, sides, states, Path(parts_dir))
+                extra |= {"form": files.PRESENCE_FORM, **parts.record}
+            read = (inputs, states, parts)
+            sha, uris, built = _written(store, (src, p, assignment), read, neighbours, extra)
         result = {
             "manifest_sha256": sha,
             "prefix": f"{files.PREFIX}/{cut}/{sha}",
@@ -733,6 +760,7 @@ __all__ = [
     "instance_assignment",
     "manifest_of",
     "neighbour_lists_of",
+    "presence_rows",
     "resolve",
     "rows_for_the_states",
     "side_records",
