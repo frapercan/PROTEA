@@ -62,6 +62,8 @@ ENTRY_POINTS = {
     # The truth-photo series asks it on a compute node and on the login node: the standard
     # library only.
     "protea.core.cut_photo.release_series": frozenset(),
+    # The knowledge presence store and its instance views are built on a CPU node.
+    "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
 }
 
 
@@ -98,6 +100,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/term_codes.sh",
         "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/world_model.sh",
+        "deploy/cluster/knowledge_presence.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

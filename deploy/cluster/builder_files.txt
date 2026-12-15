@@ -18,11 +18,12 @@
 # transformers, in the stage's own environment, term_codes_environment.txt), of
 # protea.core.calibration_files.stage, the calibration fits of stage G (pyarrow, numpy and
 # scipy), of protea.core.world_model.build, the annotation world model's nested fit
-# (pyarrow, numpy, scipy and torch), and of protea.core.cut_photo.release_series, what the
+# (pyarrow, numpy, scipy and torch), of protea.core.cut_photo.release_series, what the
 # truth-photo series asks on a compute node and on the login node (the standard library),
-# with uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
-# manifest_status.sh, which the jobs that read a manifest's status source,
-# fetch_source.sh, which downloads the public sources on the login node, and
+# and of protea.core.knowledge_presence.build, the knowledge presence store and its
+# instance views (pyarrow), with uniref50_stream.sh, which the jobs that read a UniRef
+# archive or its lines source, manifest_status.sh, which the jobs that read a manifest's
+# status source, fetch_source.sh, which downloads the public sources on the login node, and
 # fetch_release_series.sh, which streams a release list's sources there through a rolling
 # window; and the release lists under release_lists/, the declared data the series reads.
 # send_builder_code.sh ships exactly these, and tests/test_cluster_builder_files.py fails
@@ -31,6 +32,7 @@ protea/__init__.py
 protea/core/__init__.py
 protea/core/_artifact_identity.py
 protea/core/_binding_rule.py
+protea/core/_end_ontology.py
 protea/core/calibration/__init__.py
 protea/core/calibration/calibration_stratum.py
 protea/core/calibration/isotonic.py
@@ -83,6 +85,23 @@ protea/core/homology/__init__.py
 protea/core/homology/build.py
 protea/core/homology/diagnostics.py
 protea/core/homology/self_scores.py
+protea/core/knowledge_presence/__init__.py
+protea/core/knowledge_presence/assigners.py
+protea/core/knowledge_presence/build.py
+protea/core/knowledge_presence/events.py
+protea/core/knowledge_presence/keys.py
+protea/core/knowledge_presence/lattice.py
+protea/core/knowledge_presence/manifest.py
+protea/core/knowledge_presence/naming.py
+protea/core/knowledge_presence/observation.py
+protea/core/knowledge_presence/ontology_files.py
+protea/core/knowledge_presence/read.py
+protea/core/knowledge_presence/reduce.py
+protea/core/knowledge_presence/snapshots.py
+protea/core/knowledge_presence/spill.py
+protea/core/knowledge_presence/states.py
+protea/core/knowledge_presence/store.py
+protea/core/knowledge_presence/view.py
 protea/core/lexicon/__init__.py
 protea/core/lexicon/candidates.py
 protea/core/lexicon/decode.py
@@ -176,6 +195,7 @@ deploy/cluster/reranker_over_sources_fit.sh
 deploy/cluster/term_codes.sh
 deploy/cluster/calibration_fit.sh
 deploy/cluster/world_model.sh
+deploy/cluster/knowledge_presence.sh
 deploy/cluster/uniref50_extract.sh
 deploy/cluster/uniref50_prepare.sh
 deploy/cluster/uniref50_stream.sh

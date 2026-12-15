@@ -404,6 +404,23 @@ def graph_only_aspects(inputs: OwnGraphInputs, gains: GainsByAspect) -> dict[str
     protein. Every target of ``gains`` is returned, with no aspect when a new
     direct annotation explains a gain in each of its aspects.
     """
+    every = {protein: set().union(*by_aspect.values()) for protein, by_aspect in gains.items()}
+    alone = made_by_the_ontology_alone(inputs, every)
+    return {
+        protein: frozenset(aspect for aspect, terms in by_aspect.items() if terms <= alone[protein])
+        for protein, by_aspect in gains.items()
+    }
+
+
+def made_by_the_ontology_alone(
+    inputs: OwnGraphInputs, gains: Mapping[str, set[str]]
+) -> dict[str, set[str]]:
+    """Each protein's gains that :func:`_made_by_the_ontology_alone` leaves unexplained.
+
+    The rule per gained term, on the frame's own ``inputs``, for a reader that labels
+    each gain rather than each aspect (the knowledge presence store's window frame,
+    :mod:`protea.core.knowledge_presence.window`).
+    """
     counts: Counter[str] = Counter()
     walks = _Walks(inputs.t0), _Walks(inputs.t1)
     direct_t0 = _direct_terms(
@@ -412,12 +429,10 @@ def graph_only_aspects(inputs: OwnGraphInputs, gains: GainsByAspect) -> dict[str
     direct_t1 = _direct_terms(
         inputs.t1, walks[1], inputs.t1_positives, inputs.negations, counts, "t1"
     )
-    out: dict[str, frozenset[str]] = {}
-    for protein, by_aspect in gains.items():
-        every = set().union(*by_aspect.values())
-        alone = _made_by_the_ontology_alone(protein, every, direct_t0, direct_t1, walks[1])
-        out[protein] = frozenset(aspect for aspect, terms in by_aspect.items() if terms <= alone)
-    return out
+    return {
+        protein: _made_by_the_ontology_alone(protein, set(terms), direct_t0, direct_t1, walks[1])
+        for protein, terms in gains.items()
+    }
 
 
 class OwnGraphWindow(NamedTuple):

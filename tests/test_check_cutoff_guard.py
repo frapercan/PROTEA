@@ -16,7 +16,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def _load_guard() -> object:
     spec = importlib.util.spec_from_file_location(
-        "check_cutoff_guard", _REPO_ROOT / "scripts" / "check_cutoff_guard.py",
+        "check_cutoff_guard",
+        _REPO_ROOT / "scripts" / "check_cutoff_guard.py",
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -67,3 +68,20 @@ def test_manifest_path_accepted_directly(tmp_path: Path) -> None:
     )
     manifest = bundle / "manifest.json"
     assert guard.main(["--bundle", str(manifest)]) == 0  # type: ignore[attr-defined]
+
+
+def test_a_presence_store_past_the_mark_is_flagged(tmp_path: Path) -> None:
+    from protea.core.marks import MARK_RELEASE
+
+    guard = _load_guard()
+    inside = tmp_path / "snapshots.json"
+    inside.write_text(json.dumps({"mark": MARK_RELEASE, "snapshots": [{"release": MARK_RELEASE}]}))
+    assert guard.main(["--presence", str(inside)]) == 0  # type: ignore[attr-defined]
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "manifest.json").write_text(
+        json.dumps({"mark": MARK_RELEASE, "sources": [{"release": MARK_RELEASE + 1}]})
+    )
+    assert guard.main(["--presence", str(store)]) == 1  # type: ignore[attr-defined]
+    beyond = {"mark": MARK_RELEASE + 1, "snapshots": []}
+    assert guard.presence_violations(beyond, "x")  # type: ignore[attr-defined]
