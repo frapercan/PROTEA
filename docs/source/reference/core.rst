@@ -789,7 +789,7 @@ ones, and then puts the store in the artifact store and writes one
 intermediate snapshots included, with no annotation row and no ontology loaded for them. Its
 readers resolve a store's row to its folder and open it verified: a ``file://`` store where it
 is, a store on a remote artifact store from a local copy fetched once per manifest
-(``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``) and verified on every open.
+(``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``), verified before it lands and on every open.
 
 .. automodule:: protea.core.operations.load_knowledge_presence
    :members:

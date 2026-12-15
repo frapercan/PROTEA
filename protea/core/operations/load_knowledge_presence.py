@@ -72,6 +72,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -131,6 +132,9 @@ DEPLOYED_ROOT = Path(__file__).resolve().parents[3]
 #: one folder per store, ``<root>/<mark>/<manifest sha256>``, verified each time it is opened.
 STORE_CACHE_ENV = "PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR"
 STORE_CACHE_DEFAULT = DEPLOYED_ROOT / "data" / "knowledge_presence_cache"
+#: A fetch's staging folder (``.fetching-*``) left by a process killed before its cleanup is
+#: removed by the next fetch into the same mark once it is this old.
+STALE_FETCH_SECONDS = 24 * 3600
 #: The digests every snapshot carries; the side files' are empty when not written.
 REQUIRED_DIGESTS: tuple[str, ...] = (
     "gaf_sha256",
@@ -685,8 +689,30 @@ def local_folder(store_uri: str) -> Path:
 
 
 def store_cache_root() -> Path:
-    """The folder that keeps local copies of remote stores (``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``)."""
+    """The folder that keeps local copies of remote stores.
+
+    Read from ``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``.
+    """
     return Path(os.environ.get(STORE_CACHE_ENV) or STORE_CACHE_DEFAULT)
+
+
+def remove_stale_fetches(parent: Path, now: float | None = None) -> list[Path]:
+    """Remove the staging folders of fetches killed before their cleanup; return them.
+
+    Only ``.fetching-*`` folders older than :data:`STALE_FETCH_SECONDS` are removed: a live
+    fetch of a store takes seconds, so a younger one may still be writing.
+    """
+    cutoff = (time.time() if now is None else now) - STALE_FETCH_SECONDS
+    removed = []
+    for path in sorted(parent.glob(".fetching-*")):
+        try:
+            stale = path.stat().st_mtime < cutoff
+        except OSError:
+            continue
+        if stale:
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(path)
+    return removed
 
 
 def store_folder(
@@ -694,29 +720,54 @@ def store_folder(
 ) -> Path:
     """The local folder a declared store is opened from.
 
-    A ``file://`` store is opened where it is. A store the artifact store holds remotely
-    (``s3://`` on MinIO) is fetched once into ``<cache root>/<mark>/<manifest sha256>``: every
-    file of :func:`store_keys` is streamed into a staging folder, which is then renamed into
-    place, so a fetch cut short never leaves a folder at that name. The copy is not trusted:
-    :func:`opened_store` verifies it against the manifest on every open, and a copy that fails
-    is refused, never fetched over (delete the folder to fetch it again).
+    A ``file://`` store is opened where it is. A store held on a remote artifact store
+    (``s3://`` on MinIO) is fetched once into ``<cache root>/<mark>/<manifest sha256>``. Each
+    file is read by the row's own URI, so a store of this node that does not hold that bucket
+    refuses it by name, and is written to disk and synced. The fetched folder is verified
+    against its manifest (:func:`open_store`) before it is renamed into place, so only a
+    verified copy ever takes that name, and a fetch cut short or refused leaves nothing there.
+    Any other scheme, a manifest digest that is not a sha256, or a URI that is not the
+    store's folder by mark and digest is refused before anything is fetched.
+
+    The copy is still verified on every open (:func:`opened_store`). A copy damaged after it
+    landed is refused, never fetched over: delete the folder to fetch it again.
     """
-    if urlparse(row.store_uri).scheme == "file":
+    scheme = urlparse(row.store_uri).scheme
+    if scheme == "file":
         return local_folder(row.store_uri)
+    if scheme != "s3":
+        raise KnowledgePresenceRefused(
+            f"the store's folder is at {row.store_uri!r}; a reader opens a file:// folder or "
+            "fetches an s3:// one"
+        )
     mark, sha256 = int(row.mark_release), str(row.manifest_sha256)
-    folder = (cache_root or store_cache_root()) / str(mark) / sha256
+    if not _is_digest(sha256):
+        raise KnowledgePresenceRefused(f"the row names the manifest {sha256!r}, not a sha256")
+    base = row.store_uri.rstrip("/")
+    if not base.endswith(f"/{PREFIX}/{mark}/{sha256}"):
+        raise KnowledgePresenceRefused(
+            f"the store's folder is at {row.store_uri}, not at {PREFIX}/{mark}/{sha256}"
+        )
+    parent = (cache_root or store_cache_root()) / str(mark)
+    folder = parent / sha256
     if folder.is_dir():
         return folder
+    parent.mkdir(parents=True, exist_ok=True)
+    remove_stale_fetches(parent)
     source = store or artifact_store()
-    staging = folder.parent / f".fetching-{sha256}-{uuid.uuid4().hex[:12]}"
-    staging.mkdir(parents=True)
+    staging = parent / f".fetching-{sha256}-{uuid.uuid4().hex[:12]}"
+    staged = staging / sha256
+    staged.mkdir(parents=True)
     try:
-        for name, key in store_keys(mark, sha256).items():
-            with (staging / name).open("wb") as out:
-                for chunk in source.iter_chunks(key):
+        for name in store_keys(mark, sha256):
+            with (staged / name).open("wb") as out:
+                for chunk in source.iter_chunks(f"{base}/{name}"):
                     out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+        _opened(staged, sha256)
         try:
-            staging.rename(folder)
+            staged.rename(folder)
         except OSError:
             if not folder.is_dir():  # another reader's fetch did not land it either
                 raise
@@ -754,6 +805,9 @@ __all__ = [
     "DEPLOYED_ROOT",
     "KEY_RULE_OF_FORMAT",
     "PREFIX",
+    "STALE_FETCH_SECONDS",
+    "STORE_CACHE_DEFAULT",
+    "STORE_CACHE_ENV",
     "KnowledgePresenceRefused",
     "PutPlan",
     "LoadKnowledgePresenceOperation",
@@ -768,8 +822,6 @@ __all__ = [
     "opened_store",
     "plan_puts",
     "put_store",
-    "store_cache_root",
-    "store_folder",
     "record_sha256",
     "refuse_a_later_snapshot",
     "refuse_another_build_id",
@@ -778,7 +830,10 @@ __all__ = [
     "refuse_another_ontology",
     "refuse_other_dictionaries",
     "refuse_out_of_order",
+    "remove_stale_fetches",
+    "store_cache_root",
     "store_content_sha256",
+    "store_folder",
     "store_keys",
     "verify_store",
 ]
