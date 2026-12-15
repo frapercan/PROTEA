@@ -23,6 +23,18 @@ of an earlier transition:
 Nothing here reads a label after the cut: the pseudo-gains are the cut's own state against
 its own past. The calibration is the same for every fit of the cut (the inner fits, the fold
 models and the full model) and is recorded in the bundle's document.
+
+**A past with removals.** The form ``presence`` of the export reads the past from a real
+snapshot about three years before the cut and does not intersect it with the cut's state
+(section 9.2 of the knowledge-state data model), so the past may hold pairs the cut lost. A
+gain's kind reads that past as it was, as the platform's truth classifies a window's start;
+the known part of a partial-knowledge gainer is the past still held at the cut, the part of
+the cut's state the gain was added to
+(:func:`~protea.core.world_model.examples.calibration.gain_categories`); and the removals are
+counted apart in the record (``removals``: pairs and proteins), never calibrated on, under a
+rule that names the presence past and its arm (:func:`named_past`). A past inside the cut's
+state, as the arm ``held_at_cut`` reads it, has none; the form ``dates``'s record is the one
+it always was, with no ``removals``.
 """
 
 from __future__ import annotations
@@ -145,4 +157,19 @@ def calibrate(
     return calibrated, pool, record
 
 
-__all__ = ["SIMULATED_MASKS", "calibrate"]
+def named_past(
+    record: dict[str, Any],
+    past: str,
+    pairs: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+    graph: GraphArrays,
+) -> dict[str, Any]:
+    """A calibration record over the presence past's arm ``past``: its rule names the past,
+    and the earlier pairs the cut no longer holds are counted apart (``removals``)."""
+    current, earlier = pairs
+    named = dict(record)
+    named["rule"] = f"calibrate_v1 over the presence past's real gains ({past})"
+    named["removals"] = pieces.removal_counts(current, earlier, graph)
+    return named
+
+
+__all__ = ["SIMULATED_MASKS", "calibrate", "named_past"]

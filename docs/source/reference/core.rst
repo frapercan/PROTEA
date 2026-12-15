@@ -780,6 +780,61 @@ and labels each gain's origin.
    :members:
    :show-inheritance:
 
+A store is declared on the platform as a set (ADR-D74): ``load_knowledge_presence`` verifies
+a store folder against the manifest sha256 its payload names, refuses a store whose builder
+files differ from the running revision's (invariant 28), whose records disagree with its
+``snapshots.parquet``, whose snapshots pass a mark, or whose photos are not the loaded
+ones, and then puts the store in the artifact store and writes one
+``knowledge_presence_set`` row and one ``knowledge_presence_snapshot`` row per snapshot,
+intermediate snapshots included, with no annotation row and no ontology loaded for them. Its
+readers resolve a store's row to its folder and open it verified.
+
+.. automodule:: protea.core.operations.load_knowledge_presence
+   :members:
+   :show-inheritance:
+
+A declared store is read by three consumers before anything is fitted on it (section 8.5 of
+the knowledge-state data model). ``export_world_model_training_set`` with the form
+``presence`` reads a cut's past from the store's real snapshots instead of from annotation
+dates (``protea.core.knowledge_presence.export_form``): the states of every evidence group at
+the cut, the real experimental past at the cut's farthest lattice snapshot with its arm
+``held_at_cut``, the history of every key over the cut's lattice, and the transitions among
+the lattice snapshots and the cut, while ``states.parquet`` stays the experimental projection
+of the like-for-like arm. ``check_presence_against_window_truth`` builds the fitting windows'
+truth again from the store and attributes every difference from their stored truth to a
+cause, compares the t0 knowledge category of every scored (protein, aspect) with the stored
+truth's, the input states untouched by the binding rule, and records the store's naming on
+every opening cut's axis, its continuity, restoration and discontinuity reports
+(``protea.core.knowledge_presence.truth_check`` and ``reports``).
+``measure_knowledge_transitions`` writes the counts table per atomic step and stratum, on the
+proteins at risk at each step's start and on the platform population, and names the campaign
+blocks by the description-length rule (``protea.core.knowledge_presence.counts``). The
+discriminator gate of invariant 21 belongs to the laboratory stage's preflight, not here.
+
+.. automodule:: protea.core.knowledge_presence.export_form
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.truth_check
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.reports
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.knowledge_presence.counts
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.check_presence_against_window_truth
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.measure_knowledge_transitions
+   :members:
+   :show-inheritance:
+
 Operating point
 ---------------
 

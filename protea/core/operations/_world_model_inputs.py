@@ -73,7 +73,7 @@ def registered_inputs(
         if name in application.BUNDLE_FILES
     ]
     export = meta["export"]
-    for name in application.EXPORT_FILES:
+    for name in application.export_files(str(meta.get("form", files.DATES_FORM))):
         key = f"{export['prefix']}/{name}"
         inputs.append(_registered(store, name, key, export["files"][name]["sha256"], at_cut))
     key = f"{export['prefix']}/{files.MANIFEST}"
@@ -116,6 +116,13 @@ def world_model_inputs(
 ) -> list[dict[str, Any]]:
     """Rung 12c: the world model's bundle, its export's files, codes, vectors and backend."""
     row = applied_world_model(session, pset)
+    form = str((row.meta or {}).get("form", files.DATES_FORM))
+    if form != files.DATES_FORM:
+        raise BundleRefused(
+            f"the world model {row.name} was fitted on an export of the form {form}; the "
+            f"image declares the form {files.DATES_FORM}'s files, so a fit of another form is "
+            "applied natively (apply_world_model)"
+        )
     photo = session.execute(
         select(CutPhoto).where(CutPhoto.annotation_set_id == row.trained_on_annotation_set_id)
     ).scalar_one_or_none()

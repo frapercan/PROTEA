@@ -14,6 +14,12 @@ them, each checked before it is used:
 - :func:`side_inputs`: the example inputs of one side (the members to train on, the targets to
   score), their neighbours drawn from the donors' states and vectors.
 
+A folder of either form is read (:data:`protea.core.world_model.files.FORMS`): its manifest
+names the form, and each form's files are checked. The form ``presence`` reads its direct
+rows from ``direct_rows.parquet``, and its past in one of two declared arms
+(:func:`earlier_pairs`): as exported, the real past not intersected with the cut's state, or
+restricted to the pairs the cut's state also holds (``held_at_cut``).
+
 numpy, pyarrow and torch.
 """
 
@@ -64,8 +70,12 @@ def verified_manifest(folder: Path, expected_sha256: str | None = None) -> dict[
     manifest = read_record(path)
     if manifest.get("status") != "complete":
         raise ManifestRefused(f"{path} records the status {manifest.get('status')!r}")
+    try:
+        form = files.form_of(manifest)
+    except files.TrainingSetRefused as exc:
+        raise ManifestRefused(f"{path}: {exc}") from exc
     named = manifest.get("files") or {}
-    missing = sorted(set(files.FILES) - {files.MANIFEST} - set(named))
+    missing = sorted(set(files.files_of(form)) - {files.MANIFEST} - set(named))
     if missing:
         raise ManifestRefused(f"{path} names no digest for {missing}")
     for name, digest in sorted(named.items()):
@@ -117,12 +127,16 @@ class CutFiles:
     frame: TermFrame
     tables: dict[str, pa.Table]
 
+    @property
+    def form(self) -> str:
+        return files.form_of(self.manifest)
+
     def state_inputs(self, table: pa.Table) -> files.StateInputs:
         return files.StateInputs(
             members=table,
             states=self.tables[files.STATES],
             denials=self.tables[files.DENIALS],
-            dated_rows=self.tables[files.DATED_ROWS],
+            dated_rows=self.tables[files.rows_file(self.form)],
             go_ids=self.go_ids,
             graph=self.graph,
             information=self.frame.information,
@@ -142,7 +156,6 @@ _TABLES = (
     files.DONORS,
     files.STATES,
     files.DENIALS,
-    files.DATED_ROWS,
     files.EARLIER_STATES,
     files.TERMS,
     files.NEIGHBOURS,
@@ -155,16 +168,37 @@ def read_cut(
     """An export folder, checked, with the frame's codes from ``term_codes_dir`` (a frame
     without codes when None: the readers that need no codes)."""
     manifest = verified_manifest(folder, expected_sha256)
-    tables = {name: pq.read_table(folder / name) for name in _TABLES}
+    names = (*_TABLES, files.rows_file(files.form_of(manifest)))
+    tables = {name: pq.read_table(folder / name) for name in names}
     go_ids, graph, frame = files.ontology(tables[files.TERMS])
     if term_codes_dir is not None:
         frame = term_frame(term_codes_matrix(term_codes_dir, manifest, go_ids), go_ids, frame)
     return CutFiles(folder, manifest, go_ids, graph, frame, tables)
 
 
-def earlier_pairs(cut: CutFiles, members: Side) -> tuple[np.ndarray, np.ndarray]:
-    """The members' closed pairs in the rebuilt past, by member row."""
-    return files.pairs_of(cut.tables[files.EARLIER_STATES], members.accessions, cut.go_ids)
+#: The two declared arms of the past a cut is calibrated on: as the export wrote it, or kept
+#: to the pairs the cut's state also holds (the form ``presence`` only).
+PAST_ARMS: tuple[str, ...] = ("as_exported", "held_at_cut")
+
+
+def earlier_pairs(
+    cut: CutFiles, members: Side, arm: str = PAST_ARMS[0]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The members' closed pairs in the past, by member row, in one of :data:`PAST_ARMS`.
+
+    The form ``dates`` holds its rebuilt past inside the cut's state already, so only the
+    form ``presence`` reads the arm ``held_at_cut``.
+    """
+    if arm not in PAST_ARMS:
+        raise InputsRefused(f"the past's arm {arm!r} is not one of {PAST_ARMS}")
+    if arm == "held_at_cut" and cut.form != files.PRESENCE_FORM:
+        raise InputsRefused(f"the arm held_at_cut reads the presence form, not {cut.form!r}")
+    return files.earlier_pairs_of(
+        cut.tables[files.EARLIER_STATES],
+        members.accessions,
+        cut.go_ids,
+        held_at_cut_only=arm == "held_at_cut",
+    )
 
 
 def closed_pairs(side: Side) -> tuple[np.ndarray, np.ndarray]:
@@ -230,6 +264,7 @@ def with_gain_pool(inputs: ExampleInputs, pool: np.ndarray) -> ExampleInputs:
 
 
 __all__ = [
+    "PAST_ARMS",
     "CutFiles",
     "InputsRefused",
     "ManifestRefused",

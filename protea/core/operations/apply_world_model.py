@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 from protea.core.contracts.method import Family, InstanceCut, MethodSpec, Pin
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
 from protea.core.count_map.reading import GRID_FLOOR
-from protea.core.file_stage import file_sha256
+from protea.core.file_stage import file_sha256, read_record
 from protea.core.method_write import (
     SetContext,
     artifact_store,
@@ -151,7 +151,10 @@ def assembled(session: Session, store: Any, row: ModelWeights, folder: Path) -> 
         f"{export['prefix']}/{files.MANIFEST}",
         export["manifest_sha256"],
     )
-    for name in application.EXPORT_FILES:
+    form = files.form_of(read_record(folder / application.EXPORT_MANIFEST_FILE))
+    for name in application.export_files(form):
+        if name not in export["files"]:
+            raise WorldModelApplyRefused(f"the weights row records no {name} of its export")
         put(name, f"{export['prefix']}/{name}", export["files"][name]["sha256"])
     (codes,) = meta["term_codes"]
     codes_row = session.get(ModelWeights, uuid.UUID(codes["weights_id"]))

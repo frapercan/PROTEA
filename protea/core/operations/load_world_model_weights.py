@@ -141,10 +141,29 @@ def fitted_export(store: Any, document: dict[str, Any]) -> tuple[dict[str, Any],
     return manifest, f"{files.PREFIX}/{cut}/{sha}"
 
 
+#: The suffix of a fit's name per (form, past): the form ``dates`` names none.
+_ARM_SUFFIXES: dict[tuple[str, str], str] = {
+    ("presence", "as_exported"): "-presence",
+    ("presence", "held_at_cut"): "-presence-held-at-cut",
+}
+
+
+def past_arm(document: dict[str, Any]) -> dict[str, str]:
+    """The form and the past's arm a fit's document records; empty for the form ``dates``."""
+    inputs = document["inputs"]
+    if "form" not in inputs:
+        return {}
+    return {"form": str(inputs["form"]), "past": str(inputs["past"])}
+
+
 def weights_name(document: dict[str, Any]) -> str:
-    """``annotation-world-model-<cut>-seed-<seed>``."""
+    """``annotation-world-model-<cut>-seed-<seed>``, and for the form ``presence`` the past's
+    arm after it (``-presence`` or ``-presence-held-at-cut``), so the two arms' rows differ
+    by name."""
     cut = int(document["inputs"]["cut_release"])
-    return f"{definitions.METHOD_CODE}-{cut}-seed-{int(document['seed'])}"
+    arm = past_arm(document)
+    suffix = _ARM_SUFFIXES[(arm["form"], arm["past"])] if arm else ""
+    return f"{definitions.METHOD_CODE}-{cut}-seed-{int(document['seed'])}{suffix}"
 
 
 def weights_meta(
@@ -155,6 +174,7 @@ def weights_meta(
         "cut_release": int(document["inputs"]["cut_release"]),
         "seed": int(document["seed"]),
         "arm": definitions.ARM,
+        **past_arm(document),
         "bundle": stored,
         "export": {
             "manifest_sha256": document["inputs"]["export_manifest_sha256"],
@@ -254,6 +274,7 @@ __all__ = [
     "LoadWorldModelWeightsPayload",
     "WorldModelLoadRefused",
     "fitted_export",
+    "past_arm",
     "verified_bundle",
     "weights_meta",
     "weights_name",
