@@ -17,10 +17,14 @@ loader and the ORM copy from the builder.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
-from collections.abc import Callable
+import shutil
+import time
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -374,3 +378,213 @@ def test_the_payload_names_a_manifest_by_its_sha256() -> None:
     operation = load.LoadKnowledgePresenceOperation()
     summary = operation.summarize_payload({"manifest_sha256": "a" * 64, "store_dir": "/srv/x"})
     assert summary == "knowledge presence aaaaaaaaaaaa <- /srv/x"
+
+
+BUCKET_URI = "s3://protea-dev"
+
+
+class _RemoteStore:
+    """A MinIO store seen through a local one: ``s3://protea-dev/<key>`` URIs, each read counted.
+
+    ``fail_at`` raises on that read (a connection reset); ``damage`` names a file served with
+    its last ten bytes cut; ``before_last`` runs before the last file is served.
+    """
+
+    def __init__(self, inner: LocalFsArtifactStore) -> None:
+        self.inner = inner
+        self.reads: list[str] = []
+        self.fail_at: int | None = None
+        self.damage: str | None = None
+        self.before_last: Callable[[], None] | None = None
+
+    def iter_chunks(self, address: str, chunk_size: int = 8 << 20) -> Iterator[bytes]:
+        if not address.startswith(f"{BUCKET_URI}/"):
+            raise ValueError(f"{address!r} names another bucket")
+        key = address.removeprefix(f"{BUCKET_URI}/")
+        self.reads.append(key)
+        if self.fail_at is not None and len(self.reads) == self.fail_at:
+            raise OSError(f"connection reset while reading {key}")
+        if self.before_last is not None and key.endswith(MANIFEST):
+            self.before_last()
+        data = self.inner.get(key)
+        if self.damage is not None and key.endswith(self.damage):
+            data = data[:-10]
+        yield data
+
+
+def _remote_row(folder: Path, **changes: Any) -> SimpleNamespace:
+    fields = {
+        "store_uri": f"{BUCKET_URI}/knowledge-presence/194/{folder.name}",
+        "mark_release": 194,
+        "manifest_sha256": folder.name,
+    }
+    return SimpleNamespace(**{**fields, **changes})
+
+
+def _put(folder: Path, artifacts: Path) -> LocalFsArtifactStore:
+    verified = verify_store(folder, folder.name, ROOT)
+    store = LocalFsArtifactStore(artifacts)
+    load.put_store(store, verified, load.plan_puts(store, verified))
+    return store
+
+
+def _cache_entries(cache: Path) -> list[str]:
+    return sorted(path.name for path in (cache / "194").iterdir())
+
+
+def test_a_store_held_remotely_is_fetched_once_and_opened_verified(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    local = _put(folder, tmp_path / "artifacts")
+    remote = _RemoteStore(local)
+    cache = tmp_path / "cache"
+    fetched = load.store_folder(_remote_row(folder), remote, cache)
+    assert fetched == cache / "194" / folder.name
+    names = list(load.store_keys(194, folder.name))
+    assert sorted(path.name for path in fetched.iterdir()) == sorted(names)
+    for name in names:
+        assert (fetched / name).read_bytes() == (folder / name).read_bytes()
+    assert remote.reads == list(load.store_keys(194, folder.name).values())
+    # A second reader opens the same copy; nothing is fetched again.
+    assert load.store_folder(_remote_row(folder), remote, cache) == fetched
+    assert len(remote.reads) == 6
+    assert _cache_entries(cache) == [folder.name]
+    # A file:// store is opened where it is, with nothing fetched.
+    in_place = _remote_row(folder, store_uri=local.url(f"knowledge-presence/194/{folder.name}"))
+    assert load.store_folder(in_place, remote, cache) == (
+        local.root / "knowledge-presence" / "194" / folder.name
+    )
+    assert len(remote.reads) == 6
+
+
+def test_the_readers_open_a_remote_store_through_its_row(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, manifest = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    row = _remote_row(
+        folder,
+        short_name="knowledge-presence-194",
+        store_sha256=load.store_content_sha256(manifest["files"]),
+    )
+    monkeypatch.setattr(load, "knowledge_presence_set", lambda _session, _set_id: row)
+    monkeypatch.setattr(load, "artifact_store", lambda: remote)
+    monkeypatch.setenv(load.STORE_CACHE_ENV, str(tmp_path / "cache"))
+    session: Any = None  # the row comes from the patched lookup
+    opened_row, store = load.opened_store(session, "c83bc57d-a274-4311-8ec8-c425b3a91a00", ROOT)
+    assert opened_row is row and int(store.manifest["mark"]) == 194
+    assert len(remote.reads) == 6
+    assert _cache_entries(tmp_path / "cache") == [folder.name]
+
+
+def test_a_fetch_cut_short_or_refused_lands_nothing(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    local = _put(folder, tmp_path / "artifacts")
+    remote = _RemoteStore(local)
+    cache = tmp_path / "cache"
+    remote.fail_at = 3
+    with pytest.raises(OSError, match="connection reset"):
+        load.store_folder(_remote_row(folder), remote, cache)
+    assert _cache_entries(cache) == []
+    # Bytes that do not hash as the manifest records are refused before they take the name.
+    remote.fail_at, remote.damage, remote.reads = None, "keys.parquet", []
+    with pytest.raises(KnowledgePresenceRefused):
+        load.store_folder(_remote_row(folder), remote, cache)
+    assert _cache_entries(cache) == []
+    # A missing object is an error, never an empty file (MinIO raises NoSuchKey on the first read).
+    remote.damage = None
+    local.delete(f"knowledge-presence/194/{folder.name}/members.parquet")
+    with pytest.raises(FileNotFoundError):
+        load.store_folder(_remote_row(folder), remote, cache)
+    assert _cache_entries(cache) == []
+    # The next reader fetches it whole.
+    fetched = load.store_folder(
+        _remote_row(folder), _RemoteStore(_put(folder, tmp_path / "b")), cache
+    )
+    assert int(load._opened(fetched, folder.name).manifest["mark"]) == 194
+
+
+def test_a_reader_that_loses_the_race_opens_the_folder_another_landed(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    cache = tmp_path / "cache"
+    other = cache / "194" / folder.name
+
+    def another_reader_lands_it() -> None:
+        shutil.copytree(folder, other)
+
+    remote.before_last = another_reader_lands_it
+    assert load.store_folder(_remote_row(folder), remote, cache) == other
+    assert _cache_entries(cache) == [folder.name]
+    assert int(load._opened(other, folder.name).manifest["mark"]) == 194
+
+
+def test_a_damaged_local_copy_is_refused_never_fetched_over(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    cache = tmp_path / "cache"
+    fetched = load.store_folder(_remote_row(folder), remote, cache)
+    keys = fetched / "keys.parquet"
+    keys.write_bytes(keys.read_bytes()[:-10])
+    assert load.store_folder(_remote_row(folder), remote, cache) == fetched
+    assert len(remote.reads) == 6
+    with pytest.raises(KnowledgePresenceRefused):
+        load._opened(fetched, folder.name)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"store_uri": "gs://bucket/knowledge-presence/194/x"}, "fetches an s3:// one"),
+        ({"store_uri": "knowledge-presence/194/x"}, "fetches an s3:// one"),
+        ({"manifest_sha256": "../" * 21 + "a"}, "not a sha256"),
+        ({"manifest_sha256": "a" * 64}, "not at knowledge-presence/194/" + "a" * 64),
+        ({"mark_release": 177}, "not at knowledge-presence/177/"),
+    ],
+)
+def test_a_row_that_does_not_name_its_store_is_refused_before_a_fetch(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path, changes: dict[str, Any], message: str
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    with pytest.raises(KnowledgePresenceRefused, match=re.escape(message)):
+        load.store_folder(_remote_row(folder, **changes), remote, tmp_path / "cache")
+    assert remote.reads == [] and not (tmp_path / "cache").exists()
+
+
+def test_another_bucket_is_refused_by_the_store(
+    built: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    folder, _ = built
+    remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
+    row = _remote_row(folder, store_uri=f"s3://protea-prod/knowledge-presence/194/{folder.name}")
+    with pytest.raises(ValueError, match="another bucket"):
+        load.store_folder(row, remote, tmp_path / "cache")
+    assert _cache_entries(tmp_path / "cache") == []
+
+
+def test_a_killed_fetch_is_removed_once_stale(tmp_path: Path) -> None:
+    parent = tmp_path / "194"
+    stale, fresh = parent / ".fetching-a-1", parent / ".fetching-b-2"
+    for path in (stale, fresh, parent / "kept"):
+        (path / "inner").mkdir(parents=True)
+    now = time.time()
+    os.utime(stale, (now - load.STALE_FETCH_SECONDS - 60,) * 2)
+    assert load.remove_stale_fetches(parent, now) == [stale]
+    assert sorted(path.name for path in parent.iterdir()) == [".fetching-b-2", "kept"]
+
+
+def test_the_cache_root_is_read_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(load.STORE_CACHE_ENV, raising=False)
+    assert load.store_cache_root() == load.DEPLOYED_ROOT / "data" / "knowledge_presence_cache"
+    monkeypatch.setenv(load.STORE_CACHE_ENV, str(tmp_path / "presence"))
+    assert load.store_cache_root() == tmp_path / "presence"
