@@ -16,6 +16,16 @@
 # hash, so the files keep one order whatever the count); spill disk grows by the with/from
 # and the companions' rows.
 #
+# A list of format 2 also names the instance's two history stores (ADR-D75, the addendum's
+# section 4.4): "ontology_history" and "protein_facts", the absolute folders of a complete
+# ontology history store and a complete protein facts store, each named by its manifest
+# sha256. Every snapshot is then placed in both and each link verified (its GO release's
+# truth-view file is the snapshot's obo file; its UniProt release and archive are the
+# snapshot's), its ordinals and its GO release's go.obo sha256 go to snapshots.parquet, and
+# the manifest and the build id name both stores. A list that names neither builds an
+# unlinked store, which the loader declares as unlinked: a job whose store must be linked
+# (store 211 version 2) checks both keys in its preflight.
+#
 # VIEW_MARKS (none, or marks like 160,177,194) builds, after a complete store, the store of
 # each mark from the same list under OUT/instance-views/<job>/ and compares the store's view
 # at that mark with it (invariant 7); the comparison is written beside the store as

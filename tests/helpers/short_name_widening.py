@@ -27,7 +27,12 @@ WIDENING_PATH = (
 #: Each table created after the widening with a short name, by the migration that created
 #: it with the check at the widened limit. In the chain its own downgrade drops it before
 #: the widening's downgrade runs, so the widening's tests leave it out.
-CREATED_AT_THE_LIMIT: dict[str, str] = {"knowledge_presence_set": "9c3ef359ca60"}
+CREATED_AT_THE_LIMIT: dict[str, str] = {
+    "knowledge_presence_set": "9c3ef359ca60",
+    "ontology_history_set": "fc9dbf3c9b3c",
+    "protein_facts_set": "fc9dbf3c9b3c",
+    "observation_set": "fc9dbf3c9b3c",
+}
 
 
 def load_revision(revision: str) -> ModuleType:

@@ -109,6 +109,7 @@ protea/core/knowledge_presence/build_sides.py
 protea/core/knowledge_presence/companions.py
 protea/core/knowledge_presence/electronic_references.py
 protea/core/knowledge_presence/events.py
+protea/core/knowledge_presence/history_links.py
 protea/core/knowledge_presence/keys.py
 protea/core/knowledge_presence/lattice.py
 protea/core/knowledge_presence/manifest.py

@@ -306,6 +306,7 @@ def test_the_descriptors_are_derived_from_the_manifest(built: tuple[Path, dict[s
     assert short == f"knowledge-presence-194-4-snapshots-{folder.name[:12]}"
     assert "mark 194 (ADR-D74)" in long and "4 snapshots (2 photo, 2 lattice;" in long
     assert "releases 160 to 194" in long and "by job 7 at revision 000000000000" in long
+    assert "Format 2" not in long
 
 
 def test_the_content_digest_ignores_the_provenance(tmp_path: Path) -> None:
@@ -608,6 +609,7 @@ def test_a_store_of_format_two_is_put_and_fetched_with_every_side_file(tmp_path:
     verified = verify_store(folder, folder.name, ROOT)
     assert verified.manifest["format"] == 2
     assert verified.key_rule == load.KEY_RULE_OF_FORMAT[1]
+    assert "Format 2, unlinked" in load.descriptors(verified)[1]
     remote = _RemoteStore(_put(folder, tmp_path / "artifacts"))
     fetched = load.store_folder(_remote_row(folder), remote, tmp_path / "cache")
     names = sorted([*FORMAT_FILES[2], "manifest.json"])

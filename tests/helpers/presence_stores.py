@@ -42,21 +42,26 @@ def rewritten_store(
     *,
     manifest: Callable[[dict[str, Any]], None] | None = None,
     snapshots: Callable[[list[dict[str, Any]]], None] | None = None,
+    tables: Mapping[str, Callable[[list[dict[str, Any]]], None]] | None = None,
 ) -> Path:
-    """A copy of ``folder`` with its manifest and its ``snapshots.parquet`` changed in place.
+    """A copy of ``folder`` with its manifest and its content files changed in place.
 
-    Each change edits the decoded record; the copy is then hashed again, so it verifies as a
-    store folder and only what changed is left to refuse.
+    ``snapshots`` edits the rows of ``snapshots.parquet``, ``tables`` the rows of any content
+    file by name. Each change edits the decoded record; the copy is then hashed again, so it
+    verifies as a store folder and only what changed is left to refuse.
     """
     copy = folder.parent / f"rewritten-{folder.name}"
     shutil.copytree(folder, copy)
     record: dict[str, Any] = json.loads((copy / MANIFEST).read_text(encoding="utf-8"))
+    changes = dict(tables or {})
     if snapshots is not None:
-        table = pq.read_table(copy / "snapshots.parquet")
+        changes["snapshots.parquet"] = snapshots
+    for name, change in changes.items():
+        table = pq.read_table(copy / name)
         rows = table.to_pylist()
-        snapshots(rows)
-        pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), copy / "snapshots.parquet")
-        record["files"]["snapshots.parquet"] = file_sha256(copy / "snapshots.parquet")
+        change(rows)
+        pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), copy / name)
+        record["files"][name] = file_sha256(copy / name)
     if manifest is not None:
         manifest(record)
     blob = canonical_json(record)

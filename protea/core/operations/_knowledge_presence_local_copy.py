@@ -75,7 +75,11 @@ def refuse_below_the_disk_floor(
 ) -> None:
     """Refuse a delivery whose copies (``landings``: where each lands, and how many) would
     leave a disk with less than the floor free; copies on one disk add up."""
-    size = store_bytes(manifest)
+    refuse_bytes_below_the_disk_floor(store_bytes(manifest), landings)
+
+
+def refuse_bytes_below_the_disk_floor(size: int, landings: Sequence[tuple[Path, int]]) -> None:
+    """:func:`refuse_below_the_disk_floor` for a store of ``size`` bytes, as read on disk."""
     disks: dict[int, tuple[Path, int]] = {}
     for path, copies in landings:
         place = _nearest_existing(path)
@@ -170,6 +174,7 @@ __all__ = [
     "disk_floor",
     "fetch_into",
     "refuse_below_the_disk_floor",
+    "refuse_bytes_below_the_disk_floor",
     "remove_stale_fetches",
     "store_bytes",
     "store_cache_root",
