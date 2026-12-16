@@ -267,8 +267,8 @@ class TestTheQuotaPreflight:
         rows = _lists()["release_series"]
         window, projections = choose_window(rows, read_quota(QUOTA_TABLE, "fscratch"))
         assert window == WINDOW_LIMIT and len(projections) == WINDOW_LIMIT
-        with pytest.raises(ValueError, match="the window is 1 to 6"):
-            choose_window(rows, read_quota(QUOTA_TABLE, "fscratch"), window_max=7)
+        with pytest.raises(ValueError, match=f"the window is 1 to {WINDOW_LIMIT}"):
+            choose_window(rows, read_quota(QUOTA_TABLE, "fscratch"), window_max=WINDOW_LIMIT + 1)
 
     def test_a_tight_quota_shrinks_the_window_then_refuses(self) -> None:
         rows = _lists()["release_series"]
@@ -389,7 +389,7 @@ class TestTheQuotaPreflight:
         assert main(argv) == 2
         out = capsys.readouterr().out
         assert out.startswith("QUOTA fscratch used ") and "PROJECTED_PEAK window 1:" in out
-        assert "WINDOW 0 of at most 6, 81 releases to process" in out
+        assert f"WINDOW 0 of at most {WINDOW_LIMIT}, 81 releases to process" in out
         assert "REFUSED: not even one release in flight fits" in out
 
 

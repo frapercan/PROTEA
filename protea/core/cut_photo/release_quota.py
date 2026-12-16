@@ -45,8 +45,15 @@ NO_GRACE = "none"
 #: reports the exception and the ceiling it measured against cannot drift apart.
 SOFT_CEILING = "soft quota"
 HARD_CEILING = "hard limit in files"
-#: The most releases in flight at once: three building, three downloaded ahead (7.4).
-WINDOW_LIMIT = 6
+#: The most releases whose raw GAF may wait unbuilt at once. Section 7.4 set six, three
+#: building and three downloaded ahead, which is right while the builders run beside the
+#: stream. They do not when the build job waits in a cluster's queue: on 2026-12-16 Slurm
+#: put its start 25 hours out, and a window of six left the stream idle for those hours with
+#: 565 GiB free under the byte ceiling and 375 GiB still to fetch. The download is then free
+#: to run ahead, so the ceiling is the quota, which :func:`projected_peak` measures and
+#: :func:`choose_window` keeps to by taking the largest window that fits; this is only the
+#: count above which no window is projected at all.
+WINDOW_LIMIT = 48
 #: A bound on a truth-only photo's bytes per byte of its GAF: 1.6 times the design's
 #: estimate (photos of about 11 GB for 351.0 G of GAF, section 7.4).
 PHOTO_BYTES_PER_GAF_BYTE = 0.05

@@ -309,8 +309,13 @@ and files of the fileset, ``fscratch`` unless ``SERIES_FILESET`` says otherwise)
 log the reading and the projected peak of the stream, and refuse when even one
 release in flight would take the account past 90 % of its soft quota (or of its hard
 limit, under a declared exception). The window,
-the most raw GAFs in flight at once, is the largest from one to six whose peak fits
-(``WINDOW_MAX``, the stream's last argument, lowers it). The projection holds the
+the most raw GAFs in flight at once, is the largest up to forty-eight whose peak fits
+(``WINDOW_MAX``, the stream's last argument, lowers it; left out, the quota is the only
+ceiling). Six was right while the builders run beside the stream, and wrong when the build
+job waits in a cluster's queue: on 2026-12-16 Slurm put its start twenty-five hours out and
+a window of six left the stream idle for all of them, with 565 GiB free under the byte
+ceiling and 375 GiB still to fetch. The download is free to run that far ahead, so the
+projection is what bounds it and the builders find the work waiting when they start. The projection holds the
 window's largest GAFs and archives (a loaded photo's GAF too: its companion reads it),
 the largest GAF once more (``fetch_source.sh`` joins a GAF's parts beside the joined
 file), every GO history file, a twentieth of the GAF bytes for the photos and a

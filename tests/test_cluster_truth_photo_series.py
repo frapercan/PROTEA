@@ -51,6 +51,8 @@ from pathlib import Path
 
 import pytest
 
+from protea.core.cut_photo.release_quota import WINDOW_LIMIT
+
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "deploy" / "cluster"
 LISTS = CLUSTER / "release_lists" / "instance_211"
@@ -454,7 +456,7 @@ class TestTheJob:
         for release in RELEASES:
             assert (cluster.out / str(release) / "companion" / "verified.list.json").is_file()
             assert run.has(f"release {release}: COMPANION_VERIFIED")
-        assert run.has("QUOTA fscratch used") and run.has("WINDOW 6 of at most 6")
+        assert run.has("QUOTA fscratch used") and run.has(f"of at most {WINDOW_LIMIT}")
         assert run.has("release 136: manifest exit 0 (complete); sha256 ")
 
     def test_a_refused_photo_is_named_at_the_end_and_the_rest_are_built(
@@ -941,9 +943,9 @@ class TestTheFetcher:
         assert "go_obo\t" in marker and "go_basic_obo\t" not in marker
         assert "goa_uniprot.142" in cluster.fetches.read_text()
 
-    def test_a_window_above_six_is_refused(self, tmp_path: Path) -> None:
-        code, out = _finish(Cluster(tmp_path).fetcher(window="7"))
-        assert code == 2 and "WINDOW_MAX is 1 to 6, not 7" in out
+    def test_a_window_that_is_not_a_count_of_releases_is_refused(self, tmp_path: Path) -> None:
+        code, out = _finish(Cluster(tmp_path).fetcher(window="zero"))
+        assert code == 2 and "WINDOW_MAX is a count of releases, not zero" in out
 
 
 class TestTheRecipes:
