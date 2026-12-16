@@ -19,6 +19,12 @@
 # many tries a part gets and FETCH_PARTS_MAX lowers PARTS, so that a throttling server is
 # asked for one range at a time (FETCH_PARTS_MAX=1) instead of PARTS at once.
 #
+# Because a part is continued, the split it was written under is recorded beside it, in
+# FILE.split: part 1 of two parts begins at another byte than part 1 of eight, so a part
+# left by a run of another split (an interrupted run leaves its parts behind) is removed
+# before anything is continued, never read as this run's range. The file is removed with
+# the parts once they are joined.
+#
 # With "nojoin" the parts stay as FILE.part<N> and are not joined: a UniRef archive of
 # 190 GB joined in place would need twice its size, and the measuring job streams the
 # parts in order and checks the md5 of the stream as it reads.
@@ -130,6 +136,15 @@ else
     log "PARTS lowered from $PARTS to $FETCH_PARTS_MAX by FETCH_PARTS_MAX: $FILE"
     PARTS=$FETCH_PARTS_MAX
   fi
+  SPLIT="$FILE.split"
+  if [ "$(cat "$SPLIT" 2>/dev/null || true)" != "$SIZE $PARTS" ]; then
+    for stale in "$FILE".part*; do
+      [ -e "$stale" ] || continue
+      log "STALE PART removed, written under another split: $stale"
+      rm -f "$stale"
+    done
+    echo "$SIZE $PARTS" > "$SPLIT"
+  fi
   chunk=$(( (SIZE + PARTS - 1) / PARTS )); pids=(); t0=$(date +%s)
   for i in $(seq 0 $((PARTS - 1))); do
     s=$(( i * chunk )); e=$(( (i + 1) * chunk - 1 )); [ "$e" -ge "$SIZE" ] && e=$(( SIZE - 1 ))
@@ -143,7 +158,7 @@ else
     exit 0
   fi
   for i in $(seq 0 $((PARTS - 1))); do cat "$FILE.part$i"; done > "$FILE"
-  rm -f "$FILE".part*
+  rm -f "$FILE".part* "$SPLIT"
   log "downloaded $FILE in $(( $(date +%s) - t0 )) s"
 fi
 [ "$(stat -c %s "$FILE")" = "$SIZE" ] || { log "SIZE MISMATCH $FILE"; exit 1; }

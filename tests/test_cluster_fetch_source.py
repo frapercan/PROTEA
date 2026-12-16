@@ -120,6 +120,32 @@ def test_a_part_longer_than_its_range_is_fetched_again(
 ) -> None:
     out = tmp_path / "payload.bin"
     (tmp_path / "payload.bin.part0").write_bytes(b"x" * (len(PAYLOAD) + 10))
+    (tmp_path / "payload.bin.split").write_text(f"{len(PAYLOAD)} 1\n")
     log = _fetch(server, out, 1)
     assert out.read_bytes() == PAYLOAD
     assert "RANGE TOO LONG" in log
+
+
+def test_a_part_of_another_split_is_removed_before_a_range_is_continued(
+    server: dict[str, Any], tmp_path: Path
+) -> None:
+    """Part 1 of eight begins at another byte than part 1 of two: it is never continued."""
+    out = tmp_path / "payload.bin"
+    (tmp_path / "payload.bin.part1").write_bytes(PAYLOAD[256:512])
+    (tmp_path / "payload.bin.split").write_text(f"{len(PAYLOAD)} 8\n")
+    log = _fetch(server, out, 2)
+    assert out.read_bytes() == PAYLOAD
+    assert sorted(server["seen"]) == [(0, 1023), (1024, 2047)]
+    assert "STALE PART removed" in log
+    assert not (tmp_path / "payload.bin.split").exists()
+
+
+def test_a_part_of_this_split_is_continued(server: dict[str, Any], tmp_path: Path) -> None:
+    out = tmp_path / "payload.bin"
+    (tmp_path / "payload.bin.part1").write_bytes(PAYLOAD[1024:1424])
+    (tmp_path / "payload.bin.split").write_text(f"{len(PAYLOAD)} 2\n")
+    log = _fetch(server, out, 2)
+    assert out.read_bytes() == PAYLOAD
+    assert sorted(server["seen"]) == [(0, 1023), (1424, 2047)]
+    assert "RANGE RESUMED" in log
+    assert "STALE PART removed" not in log
