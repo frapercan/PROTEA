@@ -9,6 +9,16 @@
 # publishes none for GOA). Its sha256 is printed last, to be recorded and checked by
 # the job that reads it.
 #
+# A range that the server cuts short is CONTINUED, never started again: each try asks only
+# for the bytes its part still lacks and appends them. On 2026-12-16 EBI refused four of
+# five connections from the cluster's login node and reset most of the transfers it did
+# accept, and every 2 GiB part then began from zero, so 33 of 102 releases of the series
+# failed to download. curl's own --retry would append a second copy of the bytes it had
+# already written, so the tries are counted here, each after a pause that grows, and a
+# part longer than its range is removed and fetched again. FETCH_RANGE_TRIES (5) is how
+# many tries a part gets and FETCH_PARTS_MAX lowers PARTS, so that a throttling server is
+# asked for one range at a time (FETCH_PARTS_MAX=1) instead of PARTS at once.
+#
 # With "nojoin" the parts stay as FILE.part<N> and are not joined: a UniRef archive of
 # 190 GB joined in place would need twice its size, and the measuring job streams the
 # parts in order and checks the md5 of the stream as it reads.
@@ -50,7 +60,30 @@
 set -euo pipefail
 URL=${1:?url}; FILE=${2:?file}; SIZE=${3:?bytes}; PARTS=${4:?parts}; MD5=${5:-}; JOIN=${6:-join}
 NOT_AFTER=${7:-}
+RANGE_TRIES=${FETCH_RANGE_TRIES:-5}; RETRY_SECONDS=${FETCH_RETRY_SECONDS:-20}
 log() { echo "$(date -Is) $*"; }
+
+# The bytes START..END of URL into FILE.part<I>, continued where an earlier try stopped.
+range_part() {  # I START END
+  local i=$1 s=$2 e=$3 want try have
+  want=$(( e - s + 1 ))
+  for try in $(seq 1 "$RANGE_TRIES"); do
+    have=0
+    if [ -e "$FILE.part$i" ]; then have=$(stat -c %s "$FILE.part$i"); fi
+    if [ "$have" -gt "$want" ]; then
+      log "RANGE TOO LONG $FILE.part$i: $have bytes of $want, fetched again"
+      rm -f "$FILE.part$i"; have=0
+    fi
+    if [ "$have" -eq "$want" ]; then return 0; fi
+    if [ "$have" -gt 0 ]; then
+      log "RANGE RESUMED $FILE.part$i at $have bytes of $want (try $try)"
+    fi
+    curl -sS -r "$(( s + have ))-$e" "$URL" >> "$FILE.part$i" || true
+    if [ "$(stat -c %s "$FILE.part$i")" -eq "$want" ]; then return 0; fi
+    if [ "$try" -lt "$RANGE_TRIES" ]; then sleep $(( RETRY_SECONDS * try )); fi
+  done
+  return 1
+}
 GOA_NAME='(goa_uniprot_all\.(gaf|gpa|gpi)|(gene_association|gp_association|gp_information)\.goa_uniprot)'
 if [[ "$URL" =~ ${GOA_NAME}\.([0-9]+)\.gz$ ]] && [ "${BASH_REMATCH[4]}" -gt 227 ]; then
   log "REFUSED: GOA ${BASH_REMATCH[4]} is after the mark 227"; exit 2
@@ -87,20 +120,20 @@ else
       | awk 'tolower($1) ~ /^http\// {n = ""} tolower($1) == "content-length:" {n = $2} END {print n}') \
       || served=
     [ -n "$served" ] && break
-    sleep "${FETCH_RETRY_SECONDS:-20}"
+    sleep "$RETRY_SECONDS"
   done
   if [ "$served" != "$SIZE" ]; then
     log "SIZE NOT SERVED $FILE: declared $SIZE bytes, the server gives ${served:-no Content-Length}"
     exit 1
   fi
+  if [ -n "${FETCH_PARTS_MAX:-}" ] && [ "$FETCH_PARTS_MAX" -lt "$PARTS" ]; then
+    log "PARTS lowered from $PARTS to $FETCH_PARTS_MAX by FETCH_PARTS_MAX: $FILE"
+    PARTS=$FETCH_PARTS_MAX
+  fi
   chunk=$(( (SIZE + PARTS - 1) / PARTS )); pids=(); t0=$(date +%s)
   for i in $(seq 0 $((PARTS - 1))); do
     s=$(( i * chunk )); e=$(( (i + 1) * chunk - 1 )); [ "$e" -ge "$SIZE" ] && e=$(( SIZE - 1 ))
-    ( for _ in 1 2 3 4 5; do
-        curl -sS --retry 5 --retry-delay 20 -r "$s-$e" -o "$FILE.part$i" "$URL" \
-          && [ "$(stat -c %s "$FILE.part$i")" = "$(( e - s + 1 ))" ] && exit 0
-        sleep 20
-      done; exit 1 ) &
+    range_part "$i" "$s" "$e" &
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p" || { log "RANGE FAILED $FILE"; exit 1; }; done
