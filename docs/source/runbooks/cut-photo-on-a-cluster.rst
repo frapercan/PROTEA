@@ -286,10 +286,27 @@ go-basic header against the list's ``go_data_version``. The store's reader of an
 dates a header that cannot be read by its folder (version 1 raised on ``2013-05-32``) and
 refuses a file whose folder or header is after its snapshot.
 
+**When the account is over its soft quota for files of another run.** A cluster
+account is shared, and an environment installed by another line can hold tens of
+thousands of files: on 2026-12-16 one of 47,923 files took the account to 120,467 of a
+soft quota of 100,000, while the whole series work held 4,177. The series needs about
+3,700 files, so it is neither what crosses the soft quota nor what can clear it, and
+GPFS takes writes all the same until the grace ends (the hard limit was 500,000 files
+with seven days of grace). ``SERIES_OVER_SOFT_QUOTA`` is how a run says so, with the
+reason as its value: the peak is then measured against 90 % of the hard limit, which is
+the ceiling the file system really holds, and the preflight logs
+``QUOTA_EXCEPTION held (<reason>)`` with the reading, the hard limit and the grace. The
+exception does not hold when the grace above the soft quota is shorter than two days,
+the series job's own time limit, because writes would start failing mid-run; the line
+then reads ``QUOTA_EXCEPTION not held`` and the soft quota refuses as before. The honest
+way out of a file count that stays high is to ask the centre for more quota, not to
+declare the exception for ever.
+
 **The quota and the rolling window.** Both scripts read ``mmlsquota`` first (bytes
 and files of the fileset, ``fscratch`` unless ``SERIES_FILESET`` says otherwise),
 log the reading and the projected peak of the stream, and refuse when even one
-release in flight would take the account past 90 % of its soft quota. The window,
+release in flight would take the account past 90 % of its soft quota (or of its hard
+limit, under a declared exception). The window,
 the most raw GAFs in flight at once, is the largest from one to six whose peak fits
 (``WINDOW_MAX``, the stream's last argument, lowers it). The projection holds the
 window's largest GAFs and archives (a loaded photo's GAF too: its companion reads it),

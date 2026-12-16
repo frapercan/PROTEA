@@ -9,10 +9,16 @@ and photo companion it writes. The window is the largest count of releases in fl
 most six, whose peak keeps the account at or below :data:`QUOTA_SHARE` of its soft quota,
 in bytes and in files; when not even one fits, the job refuses. Split from
 :mod:`.release_series`, which asks it; the standard library only.
+
+An account can sit above its soft quota for files no run of ours owns, and GPFS takes
+writes all the same until the grace ends. :data:`OVER_SOFT_QUOTA` is how a run says so,
+with its reason: the peak is then measured against the share of the hard limit, which is
+the ceiling the file system really holds, and only while the grace outlasts the run.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -23,6 +29,17 @@ if TYPE_CHECKING:
 #: The share of the soft quota, in bytes and in files, the account may reach at the
 #: stream's peak (the share the cluster preflight already refuses above).
 QUOTA_SHARE = 0.90
+#: The variable that declares, with the reason as its value, that the run measures its peak
+#: against the share of the hard limit instead. It is for an account held above its soft
+#: quota by files the run does not own: GPFS takes writes until the grace ends, and the
+#: run's own files neither cross the soft quota nor clear it. The declaration is logged
+#: with its reason and holds only while the grace outlasts the run.
+OVER_SOFT_QUOTA = "SERIES_OVER_SOFT_QUOTA"
+#: The days of grace the account must still have for that declaration to hold: the series
+#: job asks for 48 hours, so a shorter grace could end while it writes.
+GRACE_DAYS_NEEDED = 2
+#: ``mmlsquota``'s grace column while nothing counts down.
+NO_GRACE = "none"
 #: The most releases in flight at once: three building, three downloaded ahead (7.4).
 WINDOW_LIMIT = 6
 #: A bound on a truth-only photo's bytes per byte of its GAF: 1.6 times the design's
@@ -44,13 +61,54 @@ GO_FILES_PER_FOLDER = 42
 
 @dataclass(frozen=True)
 class QuotaReading:
-    """One fileset's line of ``mmlsquota``: blocks in KB and files, used and soft quota."""
+    """One fileset's line of ``mmlsquota``: blocks in KB and files, used, soft quota and
+    hard limit, with the grace the file system leaves above the soft quota in files."""
 
     fileset: str
     kilobytes: int
     kilobytes_quota: int
     files: int
     files_quota: int
+    kilobytes_limit: int = 0
+    files_limit: int = 0
+    grace: str = NO_GRACE
+
+
+_GRACE_DAYS = re.compile(r"^(\d+)\s*days?$")
+
+
+def grace_days(grace: str) -> int:
+    """The whole days ``mmlsquota``'s grace column leaves, 0 when it leaves less than one.
+
+    ``none`` names a fileset with nothing counting down, which leaves every day a run asks
+    for; a column in any other shape leaves none, ``expired``, hours and an empty column
+    among them, so a reading that cannot be understood never grants an exception.
+    """
+    text = grace.strip().lower()
+    if text == NO_GRACE:
+        return GRACE_DAYS_NEEDED
+    found = _GRACE_DAYS.match(text)
+    return int(found.group(1)) if found else 0
+
+
+def quota_ceiling(reading: QuotaReading, over_soft: str = "") -> tuple[int, int, str]:
+    """The bytes and the files a run may reach, and the ceiling they are a share of.
+
+    The share of the soft quota, which is the rule. ``over_soft``, the reason given for a
+    declared exception, raises it to the share of the hard limit, and only while the line
+    names a hard limit and the grace above the soft quota still outlasts the run.
+    """
+    if over_soft and reading.files_limit and grace_days(reading.grace) >= GRACE_DAYS_NEEDED:
+        return (
+            int((reading.kilobytes_limit or reading.kilobytes_quota) * 1024 * QUOTA_SHARE),
+            int(reading.files_limit * QUOTA_SHARE),
+            "hard limit",
+        )
+    return (
+        int(reading.kilobytes_quota * 1024 * QUOTA_SHARE),
+        int(reading.files_quota * QUOTA_SHARE),
+        "soft quota",
+    )
 
 
 def read_quota(text: str, fileset: str) -> QuotaReading:
@@ -65,7 +123,16 @@ def read_quota(text: str, fileset: str) -> QuotaReading:
             continue
         if len(head) < 4 or len(files) < 2:
             raise ValueError(f"the quota line {line.strip()!r} is too short")
-        return QuotaReading(fileset, int(head[2]), int(head[3]), int(files[0]), int(files[1]))
+        return QuotaReading(
+            fileset,
+            int(head[2]),
+            int(head[3]),
+            int(files[0]),
+            int(files[1]),
+            int(head[4]) if len(head) > 4 else 0,
+            int(files[2]) if len(files) > 2 else 0,
+            " ".join(files[4:]) if len(files) > 4 else NO_GRACE,
+        )
     raise ValueError(f"mmlsquota names no {fileset} fileset")
 
 
@@ -80,6 +147,7 @@ class Projection:
     allowed_files: int = 0
     used_bytes: int = 0
     used_files: int = 0
+    ceiling: str = "soft quota"
 
     @property
     def fits(self) -> bool:
@@ -89,7 +157,9 @@ class Projection:
         )
 
 
-def projected_peak(rows: Sequence[SnapshotRow], window: int, reading: QuotaReading) -> Projection:
+def projected_peak(
+    rows: Sequence[SnapshotRow], window: int, reading: QuotaReading, over_soft: str = ""
+) -> Projection:
     """The peak the stream of ``rows`` (those still to process) reaches with ``window``.
 
     The raw files of at most ``window`` releases at once (the largest GAFs and archives of
@@ -115,24 +185,29 @@ def projected_peak(rows: Sequence[SnapshotRow], window: int, reading: QuotaReadi
         + GO_FILES_PER_FOLDER * len(go_files)
         + FILES_PER_RELEASE * len(rows)
     )
+    allowed_bytes, allowed_files, ceiling = quota_ceiling(reading, over_soft)
     return Projection(
         window=window,
         bytes=peak,
         files=files,
-        allowed_bytes=int(reading.kilobytes_quota * 1024 * QUOTA_SHARE),
-        allowed_files=int(reading.files_quota * QUOTA_SHARE),
+        allowed_bytes=allowed_bytes,
+        allowed_files=allowed_files,
         used_bytes=reading.kilobytes * 1024,
         used_files=reading.files,
+        ceiling=ceiling,
     )
 
 
 def choose_window(
-    rows: Sequence[SnapshotRow], reading: QuotaReading, window_max: int = WINDOW_LIMIT
+    rows: Sequence[SnapshotRow],
+    reading: QuotaReading,
+    window_max: int = WINDOW_LIMIT,
+    over_soft: str = "",
 ) -> tuple[int, list[Projection]]:
     """The largest window, at most ``window_max`` and six, whose peak fits; 0 when none does."""
     if not 1 <= window_max <= WINDOW_LIMIT:
         raise ValueError(f"the window is 1 to {WINDOW_LIMIT}, not {window_max}")
-    projections = [projected_peak(rows, k, reading) for k in range(1, window_max + 1)]
+    projections = [projected_peak(rows, k, reading, over_soft) for k in range(1, window_max + 1)]
     fitting = [p.window for p in projections if p.fits]
     return (max(fitting) if fitting else 0), projections
 
@@ -142,21 +217,32 @@ def _gib(n: int) -> str:
 
 
 def preflight_lines(
-    rows: Sequence[SnapshotRow], reading: QuotaReading, window_max: int
+    rows: Sequence[SnapshotRow], reading: QuotaReading, window_max: int, over_soft: str = ""
 ) -> tuple[int, list[str]]:
-    """The window and the log lines that report the reading and each projection."""
-    window, projections = choose_window(rows, reading, window_max)
+    """The window and the log lines that report the reading, any declared exception to the
+    soft quota and each projection."""
+    window, projections = choose_window(rows, reading, window_max, over_soft)
     lines = [
         f"QUOTA {reading.fileset} used {reading.kilobytes * 1024:,} bytes"
         f" ({_gib(reading.kilobytes * 1024)}) of a soft quota of"
         f" {_gib(reading.kilobytes_quota * 1024)}, {reading.files:,} files of {reading.files_quota:,}"
+        f", a hard limit of {_gib(reading.kilobytes_limit * 1024)} and"
+        f" {reading.files_limit:,} files, grace {reading.grace!r}"
     ]
+    if over_soft:
+        held = projections[0].ceiling == "hard limit"
+        lines.append(
+            f"QUOTA_EXCEPTION {'held' if held else 'not held'} ({over_soft}): the peak is"
+            f" measured against {QUOTA_SHARE:.0%} of the {projections[0].ceiling};"
+            f" the grace above the soft quota reads {reading.grace!r} and"
+            f" {GRACE_DAYS_NEEDED} days are needed"
+        )
     for p in projections:
         lines.append(
             f"PROJECTED_PEAK window {p.window}: {_gib(p.bytes)} and {p.files:,} files more,"
             f" so {_gib(p.used_bytes + p.bytes)} of {_gib(p.allowed_bytes)} and"
             f" {p.used_files + p.files:,} of {p.allowed_files:,} files allowed"
-            f" ({QUOTA_SHARE:.0%} of the soft quota): {'fits' if p.fits else 'does not fit'}"
+            f" ({QUOTA_SHARE:.0%} of the {p.ceiling}): {'fits' if p.fits else 'does not fit'}"
         )
     lines.append(f"WINDOW {window} of at most {window_max}, {len(rows)} releases to process")
     return window, lines

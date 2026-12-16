@@ -19,10 +19,14 @@ import pytest
 
 from protea.core.cut_photo.release_quota import (
     COMPANION_BYTES_PER_GAF_BYTE,
+    GRACE_DAYS_NEEDED,
+    OVER_SOFT_QUOTA,
     PHOTO_BYTES_PER_GAF_BYTE,
     WINDOW_LIMIT,
     QuotaReading,
     choose_window,
+    grace_days,
+    preflight_lines,
     projected_peak,
     read_quota,
 )
@@ -54,6 +58,15 @@ PHOTOS = (160, 177, 194, 205, 211)
 #: ADR-D59, "The five pairings" (204's paired UniProt, 2021_03, is the truth-only photo's).
 PAIRINGS = {160: "2016_09", 177: "2018_03", 194: "2019_09", 205: "2021_03", 211: "2022_03"}
 #: mmlsquota's table as the cluster printed it on 2026-12-11 (cluster preflight records).
+#: An account held above its soft quota in files by an environment no run of ours owns,
+#: as ``mmlsquota`` read it on 2026-12-16: 125,252 files of 100,000, hard limit 500,000,
+#: with seven days of grace left, and bytes well inside their own quota.
+QUOTA_OVER_FILES = """\
+                         Block Limits                                               |     File Limits
+ Fileset    type             KB      quota      limit   in_doubt    grace |    files   quota    limit in_doubt    grace
+fscratch   USR       304758512 1000005632 1500004352     485184     none |   125252  100000   500000       74   7 days
+"""  # noqa: E501
+
 QUOTA_TABLE = """\
                          Block Limits                                               |     File Limits
  Fileset    type             KB      quota      limit   in_doubt    grace |    files   quota    limit in_doubt    grace
@@ -237,7 +250,16 @@ class TestARefusedList:
 class TestTheQuotaPreflight:
     def test_the_table_reads_as_the_fileset_line(self) -> None:
         reading = read_quota(QUOTA_TABLE, "fscratch")
-        assert reading == QuotaReading("fscratch", 189469512, 1000005632, 65369, 100000)
+        assert reading == QuotaReading(
+            "fscratch", 189469512, 1000005632, 65369, 100000, 1500004352, 500000, "none"
+        )
+        over = read_quota(QUOTA_OVER_FILES, "fscratch")
+        assert (over.files, over.files_quota, over.files_limit, over.grace) == (
+            125252,
+            100000,
+            500000,
+            "7 days",
+        )
         with pytest.raises(ValueError, match="names no scratch"):
             read_quota(QUOTA_TABLE, "scratch")
 
@@ -255,6 +277,82 @@ class TestTheQuotaPreflight:
         kilobytes = int((one.bytes + 1) / 1024 / 0.9) + 1
         assert choose_window(rows, QuotaReading("fscratch", 0, kilobytes, 0, 10**6))[0] == 1
         assert choose_window(rows, QuotaReading("fscratch", kilobytes, kilobytes, 0, 10**6))[0] == 0
+
+    def test_the_grace_column_reads_as_whole_days(self) -> None:
+        assert (grace_days("7 days"), grace_days("1 day"), grace_days(" 30  days ")) == (7, 1, 30)
+        # Nothing counts down inside the soft quota, so the grace is never what refuses.
+        assert grace_days("none") == GRACE_DAYS_NEEDED >= 1
+        # Less than a day, and a column in any other shape, leave nothing to run in.
+        assert (grace_days("23 hours"), grace_days("expired"), grace_days("")) == (0, 0, 0)
+
+    def test_a_declared_exception_measures_the_peak_against_the_hard_limit(self) -> None:
+        """The soft quota is crossed by an environment the run does not own, and the file
+        system takes writes until the grace ends, so the hard limit is the real ceiling."""
+        rows = _lists()["release_series"]
+        over = read_quota(QUOTA_OVER_FILES, "fscratch")
+        assert choose_window(rows, over)[0] == 0
+        held = choose_window(rows, over, over_soft="another line holds 55,468 files")
+        assert held[0] == WINDOW_LIMIT
+        assert held[1][0].ceiling == "hard limit"
+        assert held[1][0].allowed_files == int(500000 * 0.9)
+
+    def test_a_declared_exception_holds_only_while_the_grace_outlasts_the_run(self) -> None:
+        rows = _lists()["release_series"]
+        over = read_quota(QUOTA_OVER_FILES, "fscratch")
+        for grace in ("23 hours", "expired", "1 day"):
+            short = QuotaReading(
+                over.fileset,
+                over.kilobytes,
+                over.kilobytes_quota,
+                over.files,
+                over.files_quota,
+                over.kilobytes_limit,
+                over.files_limit,
+                grace,
+            )
+            window, projections = choose_window(rows, short, over_soft="a reason")
+            assert (grace, window, projections[0].ceiling) == (grace, 0, "soft quota")
+
+    def test_the_preflight_lines_name_the_exception_and_its_reason(self) -> None:
+        rows = _lists()["release_series"]
+        over = read_quota(QUOTA_OVER_FILES, "fscratch")
+        reason = "another line's environment holds 55,468 files"
+        window, lines = preflight_lines(rows, over, WINDOW_LIMIT, reason)
+        assert window == WINDOW_LIMIT
+        assert f"QUOTA_EXCEPTION held ({reason})" in lines[1]
+        assert "90% of the hard limit" in lines[1] and "'7 days'" in lines[1]
+        assert "90% of the hard limit" in lines[2]
+        assert "a hard limit of" in lines[0] and "500,000 files, grace '7 days'" in lines[0]
+        refused, plain = preflight_lines(rows, over, WINDOW_LIMIT)
+        assert refused == 0
+        assert not any("QUOTA_EXCEPTION" in line for line in plain)
+        assert "90% of the soft quota" in plain[1]
+
+    def test_the_room_command_takes_the_exception_from_the_environment(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        table = tmp_path / "quota.txt"
+        table.write_text(QUOTA_OVER_FILES, encoding="utf-8")
+        line = [
+            "room",
+            "--quota",
+            str(table),
+            "--fileset",
+            "fscratch",
+            "--bytes",
+            "2000000000",
+            "--files",
+            "30",
+        ]
+        monkeypatch.delenv(OVER_SOFT_QUOTA, raising=False)
+        assert main(line) == 5
+        assert "ROOM no" in capsys.readouterr().out
+        monkeypatch.setenv(OVER_SOFT_QUOTA, "another line holds 55,468 files")
+        assert main(line) == 0
+        assert "ROOM yes" in capsys.readouterr().out
 
     def test_the_peak_holds_the_largest_gaf_once_more_for_its_join(self) -> None:
         """fetch_source.sh joins a GAF's parts beside the joined file."""

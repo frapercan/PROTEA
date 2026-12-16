@@ -53,10 +53,12 @@ from pathlib import Path
 from typing import Any
 
 from protea.core.cut_photo.release_quota import (
+    OVER_SOFT_QUOTA,
     QUOTA_SHARE,
     WINDOW_LIMIT,
     _gib,
     preflight_lines,
+    quota_ceiling,
     read_quota,
 )
 from protea.core.source_guards import (
@@ -643,14 +645,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             record = json.loads(args.snapshot.read_text(encoding="utf-8"))
             print(f"{record['status']}\t{record['goa']['sha256']}")
             return 0
+        over_soft = os.environ.get(OVER_SOFT_QUOTA, "").strip()
         if args.command == "room":
             reading = read_quota(args.quota.read_text(encoding="utf-8"), args.fileset)
-            allowed = reading.kilobytes_quota * 1024 * QUOTA_SHARE
-            fits = reading.kilobytes * 1024 + args.bytes <= allowed and (
-                reading.files + args.files <= reading.files_quota * QUOTA_SHARE
+            allowed_bytes, allowed_files, ceiling = quota_ceiling(reading, over_soft)
+            fits = (
+                reading.kilobytes * 1024 + args.bytes <= allowed_bytes
+                and reading.files + args.files <= allowed_files
             )
             print(
-                f"ROOM {'yes' if fits else 'no'}: {_gib(reading.kilobytes * 1024)} used, {args.bytes:,} bytes next"
+                f"ROOM {'yes' if fits else 'no'}: {_gib(reading.kilobytes * 1024)} used,"
+                f" {args.bytes:,} bytes next, under {QUOTA_SHARE:.0%} of the {ceiling}"
             )
             return 0 if fits else 5
         if args.command == "snapshot":
@@ -671,7 +676,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             r for r in rows if not (args.out_root / str(r.release) / SNAPSHOT_MANIFEST).exists()
         ]
         reading = read_quota(args.quota.read_text(encoding="utf-8"), args.fileset)
-        window, lines = preflight_lines(pending, reading, args.window_max)
+        window, lines = preflight_lines(pending, reading, args.window_max, over_soft)
         print("\n".join(lines))
         if pending and not window:
             print("REFUSED: not even one release in flight fits under the quota share")

@@ -62,6 +62,10 @@
 #   fetch_release_series.sh PYTHON CODE_DIR LIST MARK SRC_DIR OUT_ROOT [WINDOW_MAX]
 # Environment, with its defaults: SERIES_FILESET=fscratch, SERIES_POLL_SECONDS=60,
 # SERIES_IDLE_SECONDS=21600 (six hours).
+# SERIES_OVER_SOFT_QUOTA, when it holds a reason, declares that the account sits above
+# its soft quota for files this run does not own: the peak is then measured against 90 %
+# of the hard limit, and only while the grace above the soft quota still outlasts the
+# run. The declaration and its reason are logged.
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST_NAME=${3:?release list}; MARK=${4:?mark}
 SRC=${5:?source dir}; OUT_ROOT=${6:?out root}; WINDOW_MAX=${7:-6}
