@@ -19,6 +19,16 @@
 # many tries a part gets and FETCH_PARTS_MAX lowers PARTS, so that a throttling server is
 # asked for one range at a time (FETCH_PARTS_MAX=1) instead of PARTS at once.
 #
+# FETCH_GOA_SCHEME=http asks for GOA's files, and only those, over plain http instead of the
+# scheme its URL declares, which is logged for each file (the declared URL is what the release
+# list keeps and what the marker records). On 2026-12-16 EBI's TLS service refused nine of ten
+# connections from the cluster's login node for the whole day, while its plain http and ftp
+# services answered the first try: seven of eight parallel ranges, 254 MiB in 72 s, against
+# 0.4 MiB/s over TLS. Nothing about integrity rests on the transport: every file is checked
+# against its declared size, against its md5 where one is published, and its sha256 is the
+# one the job that reads it checks (invariant 28's chain), as public archives are
+# distributed. Any value but http is refused, and a URL that is not GOA's is untouched.
+#
 # Because a part is continued, the split it was written under is recorded beside it, in
 # FILE.split: part 1 of two parts begins at another byte than part 1 of eight, so a part
 # left by a run of another split (an interrupted run leaves its parts behind) is removed
@@ -91,8 +101,22 @@ range_part() {  # I START END
   return 1
 }
 GOA_NAME='(goa_uniprot_all\.(gaf|gpa|gpi)|(gene_association|gp_association|gp_information)\.goa_uniprot)'
-if [[ "$URL" =~ ${GOA_NAME}\.([0-9]+)\.gz$ ]] && [ "${BASH_REMATCH[4]}" -gt 227 ]; then
+if [[ "$URL" =~ ${GOA_NAME}\.([0-9]+)\.gz$ ]]; then
+  IS_GOA=1
+else
+  IS_GOA=
+fi
+if [ -n "$IS_GOA" ] && [ "${BASH_REMATCH[4]}" -gt 227 ]; then
   log "REFUSED: GOA ${BASH_REMATCH[4]} is after the mark 227"; exit 2
+fi
+if [ -n "${FETCH_GOA_SCHEME:-}" ] && [ -n "$IS_GOA" ]; then
+  if [ "$FETCH_GOA_SCHEME" != http ]; then
+    log "REFUSED: FETCH_GOA_SCHEME takes http, not $FETCH_GOA_SCHEME"; exit 2
+  fi
+  if [ "${URL#https://}" != "$URL" ]; then
+    log "GOA OVER PLAIN HTTP: http://${URL#https://} (declared $URL)"
+    URL="http://${URL#https://}"
+  fi
 fi
 if [[ "$URL" =~ release-(2025_0[4-9]|2025_1[0-9]|20[3-9][0-9]_[0-9]+|202[6-9]_[0-9]+)/ ]]; then
   log "REFUSED: UniProt ${BASH_REMATCH[1]} is at or after the ceiling 2025_04"; exit 2

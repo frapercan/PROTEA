@@ -139,6 +139,18 @@ Steps
    moment; a run of that kind goes with ``FETCH_PARTS_MAX=1 FETCH_RANGE_TRIES=12``,
    and the log line ``PARTS lowered`` says it was read.
 
+   **When only the TLS service is throttled.** Measure the other services before
+   slowing the run down: on 2026-12-16 EBI refused nine of ten connections to
+   ``https://ftp.ebi.ac.uk`` from the login node all day, while its plain http and
+   ftp services answered the first try (seven of eight parallel ranges, 254 MiB in
+   72 s, against 0.4 MiB/s over TLS). ``FETCH_GOA_SCHEME=http`` then asks for GOA's
+   files, and only those, over plain http; the release list keeps the declared URL,
+   the marker records it, and the log says ``GOA OVER PLAIN HTTP`` for each file.
+   Integrity does not rest on the transport: the declared size is checked, the md5
+   where one is published, and the sha256 is the one the job that reads the file
+   checks. GO's own files come from ``release.geneontology.org`` and UniProt's
+   archives from ``ftp.uniprot.org``, which this setting never touches.
+
 3. **Measure** (one job)::
 
       sbatch [partition] <code-dir>/deploy/cluster/cut_photo_measure.sh <python> <code-dir> <cut> <cut-date> \
