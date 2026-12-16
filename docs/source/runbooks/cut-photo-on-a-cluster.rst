@@ -293,8 +293,10 @@ soft quota of 100,000, while the whole series work held 4,177. The series needs 
 3,700 files, so it is neither what crosses the soft quota nor what can clear it, and
 GPFS takes writes all the same until the grace ends (the hard limit was 500,000 files
 with seven days of grace). ``SERIES_OVER_SOFT_QUOTA`` is how a run says so, with the
-reason as its value: the peak is then measured against 90 % of the hard limit, which is
-the ceiling the file system really holds, and the preflight logs
+reason as its value: the files of the peak are then measured against 90 % of the hard
+limit, which is the ceiling the file system really holds, while its bytes keep the soft
+quota's share, because the blocks count their own grace and a file system filled to its
+hard limit stops every run on it. The preflight logs
 ``QUOTA_EXCEPTION held (<reason>)`` with the reading, the hard limit and the grace. The
 exception does not hold when the grace above the soft quota is shorter than two days,
 the series job's own time limit, because writes would start failing mid-run; the line

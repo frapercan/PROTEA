@@ -293,8 +293,17 @@ class TestTheQuotaPreflight:
         assert choose_window(rows, over)[0] == 0
         held = choose_window(rows, over, over_soft="another line holds 55,468 files")
         assert held[0] == WINDOW_LIMIT
-        assert held[1][0].ceiling == "hard limit"
+        assert held[1][0].ceiling == "hard limit in files"
         assert held[1][0].allowed_files == int(500000 * 0.9)
+        # The bytes keep the soft quota's share: the exception is about the files it names.
+        assert held[1][0].allowed_bytes == int(over.kilobytes_quota * 1024 * 0.9)
+
+    def test_a_limit_column_that_is_not_a_number_leaves_the_soft_quota_ruling(self) -> None:
+        rows = _lists()["release_series"]
+        table = QUOTA_OVER_FILES.replace("   500000  ", "   unknown  ")
+        reading = read_quota(table, "fscratch")
+        assert reading.files_limit == 0
+        assert choose_window(rows, reading, over_soft="a reason")[1][0].ceiling == "soft quota"
 
     def test_a_declared_exception_holds_only_while_the_grace_outlasts_the_run(self) -> None:
         rows = _lists()["release_series"]

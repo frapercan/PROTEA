@@ -40,6 +40,11 @@ OVER_SOFT_QUOTA = "SERIES_OVER_SOFT_QUOTA"
 GRACE_DAYS_NEEDED = 2
 #: ``mmlsquota``'s grace column while nothing counts down.
 NO_GRACE = "none"
+#: What a projection names as the ceiling its share was taken from: the rule, and what a
+#: declared exception raises the files to. One name in one place, so the log line that
+#: reports the exception and the ceiling it measured against cannot drift apart.
+SOFT_CEILING = "soft quota"
+HARD_CEILING = "hard limit in files"
 #: The most releases in flight at once: three building, three downloaded ahead (7.4).
 WINDOW_LIMIT = 6
 #: A bound on a truth-only photo's bytes per byte of its GAF: 1.6 times the design's
@@ -95,20 +100,23 @@ def quota_ceiling(reading: QuotaReading, over_soft: str = "") -> tuple[int, int,
     """The bytes and the files a run may reach, and the ceiling they are a share of.
 
     The share of the soft quota, which is the rule. ``over_soft``, the reason given for a
-    declared exception, raises it to the share of the hard limit, and only while the line
-    names a hard limit and the grace above the soft quota still outlasts the run.
+    declared exception, raises the files to the share of the hard limit, and only while the
+    line names one and the grace above the soft quota still outlasts the run.
+
+    The bytes keep the soft quota's share whatever is declared: the exception is about the
+    files it names, the blocks count their own grace, which this reading does not carry,
+    and a file system filled to its hard limit stops every run on it, ours and others'.
     """
+    allowed_bytes = int(reading.kilobytes_quota * 1024 * QUOTA_SHARE)
     if over_soft and reading.files_limit and grace_days(reading.grace) >= GRACE_DAYS_NEEDED:
-        return (
-            int((reading.kilobytes_limit or reading.kilobytes_quota) * 1024 * QUOTA_SHARE),
-            int(reading.files_limit * QUOTA_SHARE),
-            "hard limit",
-        )
-    return (
-        int(reading.kilobytes_quota * 1024 * QUOTA_SHARE),
-        int(reading.files_quota * QUOTA_SHARE),
-        "soft quota",
-    )
+        return allowed_bytes, int(reading.files_limit * QUOTA_SHARE), HARD_CEILING
+    return allowed_bytes, int(reading.files_quota * QUOTA_SHARE), SOFT_CEILING
+
+
+def _a_number(text: str) -> int:
+    """``text`` as a whole number, 0 when it is not one: a hard limit that cannot be read
+    leaves the soft quota ruling, which is what an unreadable field should do."""
+    return int(text) if text.isdigit() else 0
 
 
 def read_quota(text: str, fileset: str) -> QuotaReading:
@@ -129,8 +137,8 @@ def read_quota(text: str, fileset: str) -> QuotaReading:
             int(head[3]),
             int(files[0]),
             int(files[1]),
-            int(head[4]) if len(head) > 4 else 0,
-            int(files[2]) if len(files) > 2 else 0,
+            _a_number(head[4] if len(head) > 4 else ""),
+            _a_number(files[2] if len(files) > 2 else ""),
             " ".join(files[4:]) if len(files) > 4 else NO_GRACE,
         )
     raise ValueError(f"mmlsquota names no {fileset} fileset")
@@ -147,7 +155,7 @@ class Projection:
     allowed_files: int = 0
     used_bytes: int = 0
     used_files: int = 0
-    ceiling: str = "soft quota"
+    ceiling: str = SOFT_CEILING
 
     @property
     def fits(self) -> bool:
@@ -230,7 +238,7 @@ def preflight_lines(
         f" {reading.files_limit:,} files, grace {reading.grace!r}"
     ]
     if over_soft:
-        held = projections[0].ceiling == "hard limit"
+        held = projections[0].ceiling == HARD_CEILING
         lines.append(
             f"QUOTA_EXCEPTION {'held' if held else 'not held'} ({over_soft}): the peak is"
             f" measured against {QUOTA_SHARE:.0%} of the {projections[0].ceiling};"
