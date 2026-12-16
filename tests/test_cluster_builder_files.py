@@ -207,7 +207,11 @@ if [ -n "$head" ]; then
 fi
 echo "RANGE $range" >> "$FAKE_CURL_CALLS"
 s=${range%-*}; e=${range#*-}
-tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1)) > "$out"
+if [ -n "$out" ]; then
+  tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1)) > "$out"
+else
+  tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1))
+fi
 """
 #: The GPI file of release 125, whose declared size was once a hundredth of the file's.
 GPI_125 = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.125.gz"

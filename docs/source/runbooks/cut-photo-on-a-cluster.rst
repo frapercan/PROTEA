@@ -127,6 +127,18 @@ Steps
    archives stay in parts and are checked by the md5 of their stream by the job that
    reads them.
 
+   **When a server throttles.** The fourth argument is how many byte ranges are asked
+   for at once. A range the server cuts short is continued where it stopped, so a
+   transfer that is reset makes no progress only if every try is reset. Two settings
+   in the environment, read by ``fetch_source.sh`` and so by the stream that calls it:
+   ``FETCH_PARTS_MAX`` lowers that argument for every file of the run
+   (``FETCH_PARTS_MAX=1`` asks for one range at a time), and ``FETCH_RANGE_TRIES``
+   (5) is how many tries each range gets, the pause between them growing by
+   ``FETCH_RETRY_SECONDS`` (20) each time. On 2026-12-16 EBI answered one connection
+   in five from the login node, against three in five from a desktop at the same
+   moment; a run of that kind goes with ``FETCH_PARTS_MAX=1 FETCH_RANGE_TRIES=12``,
+   and the log line ``PARTS lowered`` says it was read.
+
 3. **Measure** (one job)::
 
       sbatch [partition] <code-dir>/deploy/cluster/cut_photo_measure.sh <python> <code-dir> <cut> <cut-date> \
