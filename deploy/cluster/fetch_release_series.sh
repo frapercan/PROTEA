@@ -9,6 +9,7 @@
 # the GO files declared beside it (go_history_files.tsv, history_sources.py check). The
 # script first reads mmlsquota (bytes and files), logs the reading and the projected peak of
 # the stream, and sets the window: the most raw GAFs in flight at once, at most WINDOW_MAX
+# when one is given and otherwise the largest the quota allows,
 # and never above six, whose peak keeps the account at or below 90 % of its soft quota
 # (release_quota.py). It refuses when not even one fits.
 #
@@ -69,14 +70,16 @@
 # and its reason are logged.
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST_NAME=${3:?release list}; MARK=${4:?mark}
-SRC=${5:?source dir}; OUT_ROOT=${6:?out root}; WINDOW_MAX=${7:-6}
+SRC=${5:?source dir}; OUT_ROOT=${6:?out root}; WINDOW_MAX=${7:-}
 FILESET=${SERIES_FILESET:-fscratch}; POLL=${SERIES_POLL_SECONDS:-60}
 IDLE=${SERIES_IDLE_SECONDS:-21600}
 export PYTHONPATH=$CODE FETCH_PYTHON=$PY
 log() { echo "$(date -Is) $*"; }
 logged() { local line; while IFS= read -r line; do log "$line"; done <<< "$1"; }
 [[ "$MARK" =~ ^[0-9]+$ ]] && [ "$MARK" -le 227 ] || { log "REFUSED: the mark $MARK is after the mark 227"; exit 2; }
-[[ "$WINDOW_MAX" =~ ^[1-6]$ ]] || { log "REFUSED: WINDOW_MAX is 1 to 6, not $WINDOW_MAX"; exit 2; }
+# Left out, the window is the largest the quota allows, which the preflight works out.
+[ -z "$WINDOW_MAX" ] || [[ "$WINDOW_MAX" =~ ^[1-9][0-9]?$ ]] \
+  || { log "REFUSED: WINDOW_MAX is a count of releases, not $WINDOW_MAX"; exit 2; }
 LIST=$CODE/deploy/cluster/release_lists/$LIST_NAME
 GO_FILES=$(dirname "$LIST")/go_history_files.tsv
 FETCH=$CODE/deploy/cluster/fetch_source.sh
@@ -98,7 +101,7 @@ quota_now() { mmlsquota > "$QUOTA" 2>&1; }
 quota_now || { log "REFUSED: mmlsquota cannot be read: $(tail -1 "$QUOTA")"; exit 2; }
 set +e
 preflight=$(series preflight --list "$LIST" --mark "$MARK" --quota "$QUOTA" --fileset "$FILESET" \
-  --out-root "$OUT_ROOT" --window-max "$WINDOW_MAX"); rc=$?
+  --out-root "$OUT_ROOT" ${WINDOW_MAX:+--window-max "$WINDOW_MAX"}); rc=$?
 set -e
 logged "$preflight"
 [ "$rc" -eq 0 ] || exit "$rc"
