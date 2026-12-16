@@ -32,7 +32,8 @@ version header, is refused (``CensusRefused``; the command prints ``REFUSED: <re
 exits 2).
 
 Memory is bounded by the distinct keys of the census tables, never by proteins: no table is
-keyed by an accession, and the only ids kept are the model-organism ids of the GAF's IBA rows.
+keyed by an accession, and the only ids kept are the model-organism ids of the GAF's IBA rows,
+beside the per-joint-key digests and the reading caches, each capped at 2^20 values.
 
 Nothing is read into a store. The files are read with Python's gzip; pyarrow writes the
 counts. ``gpad_census.parquet`` holds (table, key_1..key_4, rows); ``gpad_census.json`` the
@@ -46,7 +47,7 @@ import gzip
 import json
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
@@ -107,6 +108,8 @@ def read_header(path: Path) -> dict[str, str]:
     header: dict[str, str] = {}
     with _open(path) as handle:
         for line in handle:
+            if not line.strip():
+                continue
             if not line.startswith("!"):
                 break
             _header_line(line, header)
@@ -125,7 +128,7 @@ def _lines(path: Path, header: dict[str, str]) -> Iterator[list[str]]:
                 yield text.split("\t")
 
 
-def _version(header: dict[str, str], key: str, read: Iterable[str], path: Path) -> str:
+def _version(header: dict[str, str], key: str, read: Collection[str], path: Path) -> str:
     versions = ", ".join(sorted(read))
     version = header.get(key)
     if version is None:

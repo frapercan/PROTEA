@@ -476,8 +476,13 @@ before.
    (ten columns, DB first), and GPAD 1.1. Any other version, or a file without its version
    header, is refused before the GAF is read: the release's ``passes.log`` holds
    ``REFUSED: <reason>`` and the job logs the census's exit 2. Nothing is read into a store
-   before the author's reading. Run the script again after the job: it deletes each file
-   whose sha256 the census recorded.
+   before the author's reading. A GPI 1.1 file without ``!namespace`` is refused too; after
+   a refusal the GPAD and GPI files are kept (no census was written) and the next job
+   tries again. Run the script again after the job: it deletes each file whose sha256 the
+   census recorded. Time: the census of one release took about 3,000-3,100 s on the
+   pilot's 125 (GAF about 1,100 s, GPAD about 1,900 s, GPI about 150 s; estimate after the
+   per-row saving), so a job that runs the census of 125 and 142 beside their companions
+   asks about 05:00:00 (two to three times the measure), not the script's 02:00:00.
 
 **Recipes.** A release with a snapshot manifest is never built or fetched again as it
 stands. In each recipe, stop the stream first if it is still running (its log's last

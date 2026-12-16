@@ -19,7 +19,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from protea.core.cut_photo.gpad_census import CensusRefused, gpad_census, main
+from protea.core.cut_photo.gpad_census import CensusRefused, gpad_census, main, read_header
 
 GAF = [
     "!gaf-version: 2.1",
@@ -207,3 +207,13 @@ def test_the_command_line_prints_the_refusal(
     assert main([*args, "--release", "142"]) == 2
     assert capsys.readouterr().out.startswith("REFUSED: gp_information.goa_uniprot.142.gz is")
     assert not out.exists()
+
+
+def test_a_blank_line_before_the_version_header_is_read_past(tmp_path):
+    """A blank line among the header lines does not end the header."""
+    path = tmp_path / "blank.gpi.gz"
+    with gzip.open(path, "wt") as handle:
+        handle.write("\n!gpi-version: 1.1\n!namespace: UniProtKB\nP12345\tSYM\n")
+    header = read_header(path)
+    assert header["gpi-version"] == "1.1"
+    assert header["namespace"] == "UniProtKB"
