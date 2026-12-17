@@ -204,11 +204,12 @@ reconcile() {  # delete what verified photos and companions no longer need; note
     [ -e "$archive" ] || continue
     needed=
     for j in "${!RELEASE[@]}"; do
-      [ "$(archive_path "$j")" = "$archive" ] && ! done_ok "$j" && { needed=1; break; }
+      [ "$(archive_path "$j")" = "$archive" ] && ! run_done "$j" && { needed=1; break; }
     done
     [ -n "$needed" ] && continue
     sha=$(sha256sum "$archive" | cut -d' ' -f1)
-    log "DELETING $archive sha256 $sha: no release left in the list pairs with it"
+    log "DELETING $archive sha256 $sha: every release that pairs with it has its photo" \
+      "and this list's companion verified"
     rm -f "$archive"; log "DELETED $archive sha256 $sha"; LAST_MOVE=$(date +%s)
   done
 }
