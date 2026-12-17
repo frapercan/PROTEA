@@ -501,8 +501,12 @@ before.
    with the reason (``KEPT``). A refused photo's GAF goes too (EBI remains its source).
    A failed photo's GAF is kept and holds its place in the window; once nothing has moved for
    ``SERIES_IDLE_SECONDS`` (six hours), the stream writes ``<src>/fetched/stream.stopped``,
-   which ends the job too, and exits 4. An archive is deleted once no release left in
-   the list pairs with it; GO files are kept.
+   which ends the job too, and exits 4. An archive is deleted once every release that
+   pairs with it has both its photo and this list's companion verified, the same bar the
+   GAF keeps: the companion pass reads the archive for the paired Swiss-Prot accessions, so
+   a complete photo alone is not enough. An archive let go on the photo alone deadlocked
+   the run of 2026-12-16, because the build job then waited for a file the stream had
+   already walked past and would not fetch again. GO files are kept.
 
 7. **The GPAD and GPI census** (decision B13 (a), counts only, for the pilot's releases
    125 and 142). GOA publishes beside each GAF a GPAD file (one annotation per row, with

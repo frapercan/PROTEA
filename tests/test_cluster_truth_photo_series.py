@@ -734,6 +734,16 @@ class TestTheFetcher:
         _wait_for(lambda: kept in process.output(), process, "the GAF of 136 kept")
         assert cluster.gafs() == ["gene_association.goa_uniprot.136.gz"]
         assert not (verified / "142.verified").exists()
+        # The archive waits on the companion as well, which reads it for the paired
+        # Swiss-Prot accessions: a complete photo is not enough to let it go. Watched over
+        # several reconcile passes, which run every SERIES_POLL_SECONDS (a tenth of a
+        # second here), because the archives are swept after the GAFs in each pass.
+        release = cluster.row(136)["uniprot_release"]
+        archive = cluster.src / "uniprot" / f"uniprot_sprot-only{release}.tar.gz"
+        until = time.time() + 3
+        while time.time() < until:
+            assert archive.is_file(), process.output()
+            time.sleep(0.1)
         cluster.companion(136)
         _wait_for(lambda: (verified / "142.verified").exists(), process, "release 142")
         assert cluster.gafs() == ["gene_association.goa_uniprot.142.gz"]
