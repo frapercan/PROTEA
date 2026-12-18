@@ -49,6 +49,10 @@ from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
 from protea.core.ontology_history.dating import own_date
 
+#: The verdict of a folder whose two files are two builds the release stamped alike
+#: (decision B15). A release in this state refuses unless releases_with_two_builds.tsv
+#: declares it, which is what the refusal before B15 protected.
+TWO_BUILDS: Final[str] = "two_builds_one_data_version"
 #: The root of each aspect.
 ROOTS: Final[dict[str, str]] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
 
@@ -169,7 +173,7 @@ def check_release(
         if full_sha == basic_sha:
             verdict = "equal"
         elif one_data_version(*data_versions):
-            verdict = "two_builds_one_data_version"
+            verdict = TWO_BUILDS
         else:
             verdict = "not_comparable"
         view = basic

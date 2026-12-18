@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -49,7 +49,12 @@ from protea.core.ontology_history.mappings import (
 )
 from protea.core.ontology_history.obo import DATING_HEADER_TAGS, OboRead, obo_facts, read_obo
 from protea.core.ontology_history.obograph import read_graph
-from protea.core.ontology_history.truth import TruthCheck, check_release
+from protea.core.ontology_history.truth import (
+    TWO_BUILDS,
+    TruthCheck,
+    TruthViewRefused,
+    check_release,
+)
 
 
 class ReleaseRefused(ValueError):
@@ -228,8 +233,14 @@ class _Reading:
         return go_ref_facts(lines)
 
 
-def read_release(root: Path, release: GoRelease) -> ReleaseRead:
-    """One paired release read whole; refused when a file is dated after its snapshot."""
+def read_release(root: Path, release: GoRelease, two_builds: Collection[str] = ()) -> ReleaseRead:
+    """One paired release read whole, with the folders two builds are declared for.
+
+    Refused when a file is dated after its snapshot, and when the release's two obo files
+    name one build whose truth views differ and ``two_builds`` does not declare the folder
+    (decision B15): the verdict states a fact about GO's packaging, so a release in that
+    state that nobody declared is more likely a defect in our own reader.
+    """
     files = ReleaseFiles.under(root, release)
     reading = _Reading(release, files)
     go = read_obo(files.go_obo, int(Layer.GO))
@@ -240,6 +251,13 @@ def read_release(root: Path, release: GoRelease) -> ReleaseRead:
         reading.date("go_basic", files.go_basic, _dating_texts(basic))
         basic_version = _data_version(basic)
     truth = check_release(files.go_obo, files.go_basic, (_data_version(go), basic_version))
+    if truth.record["verdict"] == TWO_BUILDS and release.folder.isoformat() not in two_builds:
+        raise TruthViewRefused(
+            f"{files.go_basic}: one data-version {basic_version}, and its view differs from "
+            f"go.obo's {truth.record['go_obo_to_go_basic_pairs_added']} pairs added and "
+            f"{truth.record['go_obo_to_go_basic_pairs_removed']} removed, and "
+            f"releases_with_two_builds.tsv does not declare {release.folder.isoformat()}"
+        )
     plus = reading.plus_layer(go.facts)
     return ReleaseRead(
         release=release,

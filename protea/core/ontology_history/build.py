@@ -98,10 +98,11 @@ def instances_of(mark: int) -> list[int]:
 def accumulate(request: BuildRequest) -> History:
     """Every paired release checked against its declared files, read and accumulated."""
     declared = read_declared_files(request.declared_files)
+    two_builds = read_declared(request.declared).two_builds
     history = History()
     for release in request.releases:
         check_folder(request.go_root, release.folder, declared)
-        history.add(read_release(request.go_root, release))
+        history.add(read_release(request.go_root, release, two_builds))
     return history
 
 
