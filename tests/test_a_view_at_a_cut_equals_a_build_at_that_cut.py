@@ -10,11 +10,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from protea.core.knowledge_presence import build
 from protea.core.knowledge_presence import read
-from protea.core.knowledge_presence.view import mask_words, reader_outputs, view_file
+from protea.core.knowledge_presence.view import (
+    _masked,
+    mask_words,
+    reader_outputs,
+    view_file,
+)
 from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
 
 
@@ -109,3 +115,50 @@ def test_a_view_of_a_store_of_format_two_equals_a_build_at_that_cut(tmp_path: Pa
     assert compared["sides"]["P11111"]["entries"] == [
         ["RENAMED", "name of P11111", "syn of P11111", "protein"]
     ]
+
+
+def test_a_view_reads_a_row_present_at_the_top_bit_of_a_presence_word() -> None:
+    """An instance of more than 63 snapshots sets bit 63 of ``presence_low``.
+
+    Measured on the cluster on 2026-12-18: the ontology history store of the 106-release
+    series built whole and then died in its own view comparison with ``Integer value
+    18446744073707454463 not in range``, a term present in every release but one. Against a
+    Python ``0`` pyarrow reads the pair as signed and casts the uint64 column, which refuses
+    any word whose top bit is set. Every store of instance 211 has 117 snapshots, so this is
+    read by its views, not by a corner of them; the lattice store of 15 never set the bit.
+    """
+    words = [(1 << 63) | 1, 1 << 63, 1, 0]
+    table = pa.table(
+        {
+            "accession": pa.array([f"P{n:05d}" for n in range(4)], pa.string()),
+            "presence_low": pa.array(words, pa.uint64()),
+            "presence_high": pa.array([0, 0, 0, 1 << 63], pa.uint64()),
+        }
+    )
+    kept, keep = _masked(table, 63, ("presence_low", "presence_high"))
+    assert keep.to_pylist() == [True, True, True, False]
+    assert kept.column("presence_low").to_pylist() == words
+    # At ordinal 62 the top bit is cleared, and a row that held only it is dropped.
+    kept, keep = _masked(table, 62, ("presence_low", "presence_high"))
+    assert keep.to_pylist() == [True, False, True, False]
+    assert kept.column("presence_low").to_pylist() == [1, 0, 1, 0]
+    # The high word's own top bit is ordinal 127, the last an instance can hold.
+    kept, keep = _masked(table, 127, ("presence_low", "presence_high"))
+    assert keep.to_pylist() == [True, True, True, True]
+    assert kept.column("presence_high").to_pylist() == [0, 0, 0, 1 << 63]
+
+
+def test_an_ontology_history_view_reads_a_term_present_at_the_top_bit() -> None:
+    """The same word, read by the ontology history's own view: this is where it was found."""
+    from protea.core.ontology_history.view import _masked as _history_masked
+
+    table = pa.table(
+        {
+            "go_id": pa.array(["GO:0000001", "GO:0000002"], pa.string()),
+            "presence_low": pa.array([0xFFFFFFFFFFDFFFFF, 0], pa.uint64()),
+            "presence_high": pa.array([0, 0], pa.uint64()),
+        }
+    )
+    kept = _history_masked(table, 105)
+    assert kept.column("go_id").to_pylist() == ["GO:0000001"]
+    assert kept.column("presence_low").to_pylist() == [0xFFFFFFFFFFDFFFFF]

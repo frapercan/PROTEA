@@ -73,6 +73,12 @@ CUT_PARTS: Final[tuple[str, ...]] = (
 )
 
 
+#: An empty presence word, as a word and not as a Python integer: against a Python ``0``
+#: pyarrow reads the pair as signed and casts the column, which refuses any word whose top
+#: bit is set, that is any term present at ordinal 63 or 127.
+NO_WORD: Final[pa.Scalar] = pa.scalar(0, pa.uint64())
+
+
 def _masked(table: pa.Table, ordinal: int) -> pa.Table:
     low, high = words(mask(ordinal))
     masked_low = pc.bit_wise_and(table.column("presence_low"), pa.scalar(low, pa.uint64()))
@@ -83,7 +89,9 @@ def _masked(table: pa.Table, ordinal: int) -> pa.Table:
     table = table.set_column(
         table.schema.get_field_index("presence_high"), "presence_high", masked_high
     )
-    return table.filter(pc.or_(pc.not_equal(masked_low, 0), pc.not_equal(masked_high, 0)))
+    return table.filter(
+        pc.or_(pc.not_equal(masked_low, NO_WORD), pc.not_equal(masked_high, NO_WORD))
+    )
 
 
 def _up_to(column: str) -> Any:

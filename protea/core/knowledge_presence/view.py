@@ -74,14 +74,23 @@ def mask_words(ordinal: int) -> tuple[int, int]:
     return bits & _WORD, bits >> 64
 
 
+#: An empty presence word, as a word and not as a Python integer: see ``_masked``.
+NO_WORD: Final[pa.Scalar] = pa.scalar(0, pa.uint64())
+
+
 def _masked(table: pa.Table, ordinal: int, words: tuple[str, str]) -> tuple[pa.Table, pa.Array]:
-    """``table`` with the bits after ``ordinal`` cleared in ``words``; which rows keep one."""
+    """``table`` with the bits after ``ordinal`` cleared in ``words``; which rows keep one.
+
+    The zero is a word of its own type: against a Python ``0`` pyarrow reads the pair as
+    signed and casts the column, which refuses any word whose top bit is set, that is any
+    row present at ordinal 63 or 127.
+    """
     low, high = mask_words(ordinal)
     masked_low = pc.bit_wise_and(table.column(words[0]), pa.scalar(low, pa.uint64()))
     masked_high = pc.bit_wise_and(table.column(words[1]), pa.scalar(high, pa.uint64()))
     table = table.set_column(table.schema.get_field_index(words[0]), words[0], masked_low)
     table = table.set_column(table.schema.get_field_index(words[1]), words[1], masked_high)
-    return table, pc.or_(pc.not_equal(masked_low, 0), pc.not_equal(masked_high, 0))
+    return table, pc.or_(pc.not_equal(masked_low, NO_WORD), pc.not_equal(masked_high, NO_WORD))
 
 
 def _keys_view(table: pa.Table, ordinal: int) -> pa.Table:
