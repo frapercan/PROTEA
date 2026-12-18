@@ -70,6 +70,7 @@ CUT_PARTS: Final[tuple[str, ...]] = (
     "mapping_continuity",
     "stale_plus_sources",
     "truth_not_comparable",
+    "truth_two_builds_one_data_version",
 )
 
 
