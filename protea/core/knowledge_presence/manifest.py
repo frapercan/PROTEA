@@ -41,8 +41,10 @@ CONTENT_FILES: Final[tuple[str, ...]] = (
     "reference_fanout.parquet",
 )
 #: The files a store of format 2 adds (:mod:`.side_tables`): keyed by the annotation key,
-#: by accession, by the object of a row of another database, by the applied mapping, and
-#: the census per snapshot.
+#: by accession, by the object of a row of another database, by the applied mapping, the
+#: census per snapshot, and the place of each snapshot on each declared history axis
+#: (:mod:`.history_links`), which is written empty when the list declares no axis, so that
+#: an unlinked store says so in a file rather than by the absence of one.
 SIDE_FILES: Final[tuple[str, ...]] = (
     "relations.parquet",
     "relation_defaults.parquet",
@@ -58,6 +60,7 @@ SIDE_FILES: Final[tuple[str, ...]] = (
     "applied_mappings.parquet",
     "applied_mapping_counts.parquet",
     "census.parquet",
+    "snapshot_axes.parquet",
 )
 #: The content files of each format.
 FORMAT_FILES: Final[dict[int, tuple[str, ...]]] = {

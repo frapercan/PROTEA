@@ -199,7 +199,16 @@ def protein_facts_double(
         pa.Table.from_pylist(rows, schema=facts_layout.SNAPSHOTS_SCHEMA),
         staging / facts_layout.SNAPSHOTS,
     )
-    sources = [{"release": s.release, "uniprot_release": s.uniprot_release} for s in snapshots]
+    # The archive sha256 is what places a snapshot on this axis, so the double records it
+    # as the builder does (protea/core/protein_facts/store.py's own source records).
+    sources = [
+        {
+            "release": s.release,
+            "uniprot_release": s.uniprot_release,
+            "uniprot_archive_sha256": s.uniprot_archive_sha256,
+        }
+        for s in snapshots
+    ]
     revision = "0" * 40
     manifest = {
         "store": "protein-facts",

@@ -41,6 +41,7 @@ import pyarrow.parquet as pq
 
 from protea.core.knowledge_presence import read, side_read
 from protea.core.knowledge_presence.build_sides import SIDE_SCHEMAS
+from protea.core.knowledge_presence.history_links import AXES_SCHEMA, SNAPSHOT_AXES
 from protea.core.knowledge_presence.keys import CODES
 from protea.core.knowledge_presence.manifest import content_files_of, file_sha256
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
@@ -73,14 +74,23 @@ def mask_words(ordinal: int) -> tuple[int, int]:
     return bits & _WORD, bits >> 64
 
 
+#: An empty presence word, as a word and not as a Python integer: see ``_masked``.
+NO_WORD: Final[pa.Scalar] = pa.scalar(0, pa.uint64())
+
+
 def _masked(table: pa.Table, ordinal: int, words: tuple[str, str]) -> tuple[pa.Table, pa.Array]:
-    """``table`` with the bits after ``ordinal`` cleared in ``words``; which rows keep one."""
+    """``table`` with the bits after ``ordinal`` cleared in ``words``; which rows keep one.
+
+    The zero is a word of its own type: against a Python ``0`` pyarrow reads the pair as
+    signed and casts the column, which refuses any word whose top bit is set, that is any
+    row present at ordinal 63 or 127.
+    """
     low, high = mask_words(ordinal)
     masked_low = pc.bit_wise_and(table.column(words[0]), pa.scalar(low, pa.uint64()))
     masked_high = pc.bit_wise_and(table.column(words[1]), pa.scalar(high, pa.uint64()))
     table = table.set_column(table.schema.get_field_index(words[0]), words[0], masked_low)
     table = table.set_column(table.schema.get_field_index(words[1]), words[1], masked_high)
-    return table, pc.or_(pc.not_equal(masked_low, 0), pc.not_equal(masked_high, 0))
+    return table, pc.or_(pc.not_equal(masked_low, NO_WORD), pc.not_equal(masked_high, NO_WORD))
 
 
 def _keys_view(table: pa.Table, ordinal: int) -> pa.Table:
@@ -116,6 +126,7 @@ _VIEWS: Final[dict[str, Any]] = {
     "support.parquet": _rows_up_to("snapshot"),
     "reference_fanout.parquet": _rows_up_to("snapshot"),
     "snapshots.parquet": _rows_up_to("ordinal"),
+    SNAPSHOT_AXES: _rows_up_to("ordinal"),
     **{name: _keys_view for name in SIDE_SCHEMAS},
     "gaf_presence.parquet": _gaf_presence_view,
     "applied_mapping_counts.parquet": _rows_up_to("snapshot"),
@@ -137,17 +148,21 @@ _SCHEMAS: Final[dict[str, pa.Schema]] = {
     "support.parquet": SUPPORT_SCHEMA,
     "reference_fanout.parquet": FANOUT_SCHEMA,
     "snapshots.parquet": SNAPSHOT_SCHEMA,
+    SNAPSHOT_AXES: AXES_SCHEMA,
     **SIDE_SCHEMAS,
 }
+#: The files the builder writes in one shot, which a view writes the same way or its bytes
+#: would not hash as the build's.
+_WHOLE: Final[tuple[str, ...]] = ("snapshots.parquet", SNAPSHOT_AXES)
 
 
 def view_file(source: Path, ordinal: int, target: Path, rows: int = ROW_GROUP_ROWS) -> str:
     """One content file's view at ``ordinal``, written as the builder writes it; its sha256."""
     schema = _SCHEMAS[source.name]
     view = _VIEWS[source.name]
-    if source.name == "snapshots.parquet":
+    if source.name in _WHOLE:
         table = pq.read_table(source)
-        if "companion_sha256" in table.column_names:
+        if source.name == "snapshots.parquet" and "companion_sha256" in table.column_names:
             schema = SNAPSHOT_SCHEMA_SIDES
         table = view(table, ordinal).cast(schema)
         pq.write_table(table, target, compression="zstd")

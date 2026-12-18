@@ -104,9 +104,11 @@ from protea.core.knowledge_presence.store import Store, open_store
 from protea.core.marks import MARK_RELEASE
 from protea.core.method_write import artifact_store
 from protea.core.operations._knowledge_presence_history import (
+    axis_rows,
     history_columns,
     history_stores,
     linked_sets,
+    place_rows,
     refuse_unlinked_rows,
     set_ids,
 )
@@ -218,6 +220,9 @@ class VerifiedStore:
     manifest: dict[str, Any]
     key_rule: str
     snapshots: tuple[dict[str, Any], ...]
+    #: ``snapshot_axes.parquet``: one row per snapshot and declared history axis, empty for
+    #: a store of format 1 and for one whose list declared no axis.
+    places: tuple[dict[str, Any], ...]
     presence_keys: int
     member_runs: int
 
@@ -402,8 +407,9 @@ def verify_store(
     manifest = store.manifest
     key_rule = refuse_another_format(manifest)
     rows = _snapshot_rows(store.folder, manifest)
+    places = place_rows(store.folder, manifest)
     refuse_a_later_snapshot(rows, store.mark)
-    refuse_unlinked_rows(rows, manifest)
+    refuse_unlinked_rows(rows, manifest, places)
     refuse_another_build_id(manifest)
     refuse_other_dictionaries(manifest)
     refuse_another_builder(manifest, deployed_root or DEPLOYED_ROOT)
@@ -413,6 +419,7 @@ def verify_store(
         manifest=manifest,
         key_rule=key_rule,
         snapshots=tuple(rows),
+        places=tuple(places),
         presence_keys=pq.ParquetFile(store.folder / "keys.parquet").metadata.num_rows,
         member_runs=pq.ParquetFile(store.folder / "members.parquet").metadata.num_rows,
     )
@@ -488,16 +495,18 @@ def descriptors(verified: VerifiedStore) -> tuple[str, str]:
 
 
 def _links(manifest: Mapping[str, Any]) -> str:
-    """What a store of format 2 says of its links to the history stores (ADR-D75)."""
+    """What a store of format 2 says of the axes it is placed on (ADR-D75).
+
+    Written from the axes the manifest names, whichever they are, so a store placed on
+    another set of axes than today's two says so instead of raising on a missing name.
+    """
     named = history_stores(manifest)
     if int(manifest["format"]) != 2:
         return ""
     if named is None:
         return " Format 2, unlinked: no snapshot names an ontology history or protein facts store."
-    return (
-        f" Format 2, linked to the ontology history store {named['ontology_history'][:12]} "
-        f"and the protein facts store {named['protein_facts'][:12]}."
-    )
+    placed = ", ".join(f"{axis} {sha256[:12]}" for axis, sha256 in sorted(named.items()))
+    return f" Format 2, placed on the history stores {placed}."
 
 
 def new_set(
@@ -567,6 +576,21 @@ def new_snapshots(
     return out
 
 
+def _write_rows(
+    session: Session,
+    row: KnowledgePresenceSet,
+    verified: VerifiedStore,
+    photos: Mapping[int, CutPhoto],
+) -> None:
+    """The set, then its snapshots, then their places on the declared history axes."""
+    session.add(row)
+    session.flush()
+    session.add_all(new_snapshots(row.id, verified, photos))
+    session.flush()
+    session.add_all(axis_rows(row.id, verified.places))
+    session.flush()
+
+
 class LoadKnowledgePresenceOperation:
     """Register a knowledge presence store built on the cluster as a declared set."""
 
@@ -607,7 +631,9 @@ class LoadKnowledgePresenceOperation:
         # Every refusal comes before the first write: the folder and the photos.
         verified = verify_store(Path(p.store_dir), p.manifest_sha256)
         photos = loaded_photos(session, verified)
-        ontology, facts = linked_sets(session, verified.manifest, verified.snapshots)
+        ontology, facts = linked_sets(
+            session, verified.manifest, verified.snapshots, verified.places
+        )
         store = artifact_store()
         planned = plan_puts(store, verified)
         store_uri = put_store(store, verified, planned)
@@ -622,10 +648,7 @@ class LoadKnowledgePresenceOperation:
                 .order_by(KnowledgePresenceSet.short_name)
             ).scalars()
         )
-        session.add(row)
-        session.flush()
-        session.add_all(new_snapshots(row.id, verified, photos))
-        session.flush()
+        _write_rows(session, row, verified, photos)
         result = {
             "set_id": str(row.id),
             "short_name": row.short_name,

@@ -830,10 +830,13 @@ intermediate snapshots included, with no annotation row and no ontology loaded f
 readers resolve a store's row to its folder and open it verified: a ``file://`` store where it
 is, a store on a remote artifact store from a local copy fetched once per manifest
 (``PROTEA_KNOWLEDGE_PRESENCE_CACHE_DIR``), verified before it lands and on every open. A
-store of format 2 whose list named the ontology history and protein facts stores records
-each snapshot's ordinals in both and its GO release's go.obo sha256 (ADR-D75); the loader
-declares it only after both stores, names them on its row, and checks every ordinal against
-their records again.
+store of format 2 whose list named a history store under ``history_stores`` places each of
+its snapshots on that store's axis, one row of ``knowledge_presence_snapshot_axis`` per
+snapshot and axis (ADR-D75); the loader declares it only after the store of every axis it
+names, names them on its row, and checks every place against their records again. The
+platform holds the link to each of today's two axes in a column of its own, so it declares
+a store placed on both or on none, and refuses a store placed on a subset by name before
+anything is written; the format itself can say more than that.
 
 .. automodule:: protea.core.operations.load_knowledge_presence
    :members:
