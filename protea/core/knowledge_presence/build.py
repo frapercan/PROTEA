@@ -64,10 +64,12 @@ from protea.core.knowledge_presence import assigners, lattice, naming, spill
 from protea.core.knowledge_presence.build_sides import HashedCounts, SideWriter, side_checks
 from protea.core.knowledge_presence.companions import Companion, verified_companion
 from protea.core.knowledge_presence.history_links import (
+    AxisPlace,
     HistoryStores,
-    SnapshotLink,
+    axis_counts,
     history_stores_of,
-    snapshot_links,
+    snapshot_places,
+    write_snapshot_files,
 )
 from protea.core.knowledge_presence.keys import (
     CODES,
@@ -105,7 +107,6 @@ from protea.core.knowledge_presence.snapshots import (
     read_list_header,
     read_snapshot_list,
     resolve_all,
-    snapshots_table,
 )
 
 #: Rows read from a photo at a time.
@@ -548,15 +549,28 @@ class Reports:
     lattice: dict[str, Any]
 
 
+def _refusals(reports: Reports, totals: Totals, records: list[dict[str, Any]]) -> dict[str, Any]:
+    """What refuses a store of any format: the assigners, the keys, the photos, the lattice."""
+    return {
+        "undeclared_assigner_changes": assigners.undeclared_changes(reports.continuity),
+        "keys_with_two_channels": totals.keys_with_two_channels,
+        "photos_not_reproduced": [r["release"] for r in records if not r["reproduced"]],
+        "photo_row_counts_differ": [r["release"] for r in records if not r["rows_match_photo"]],
+        "lattice_disagreements": reports.lattice["disagreements"],
+    }
+
+
 def manifest_of(
     request: BuildRequest,
     found: Survey,
     totals: Totals,
     reports: Reports,
     sides: Sides | None = None,
+    places: Sequence[Sequence[AxisPlace]] | None = None,
 ) -> dict[str, Any]:
     """The manifest (section 7.1), its status and refusals included; a store of format 2's
-    side records, seam report and refusals with ``sides``."""
+    side records, seam report and refusals with ``sides``, and with ``places`` how many
+    snapshots each declared history axis places."""
     reproduced = reproduced_snapshots(request.out_root / "keys.parquet", totals, request.snapshots)
     records = snapshot_records(request, totals, reproduced)
     sources = _sources(request, found, sides.companions if sides else ())
@@ -565,13 +579,10 @@ def manifest_of(
     if request.history is not None:
         parameters["history_stores"] = request.history.record()
         extra["history_stores"] = request.history.record()
-    refusals = {
-        "undeclared_assigner_changes": assigners.undeclared_changes(reports.continuity),
-        "keys_with_two_channels": totals.keys_with_two_channels,
-        "photos_not_reproduced": [r["release"] for r in records if not r["reproduced"]],
-        "photo_row_counts_differ": [r["release"] for r in records if not r["rows_match_photo"]],
-        "lattice_disagreements": reports.lattice["disagreements"],
-    }
+        # How many snapshots each declared axis places, so a reader sees a partial axis
+        # without reading the rows.
+        extra["snapshot_axes"] = axis_counts(places or (), request.history.folders)
+    refusals = _refusals(reports, totals, records)
     if sides is not None:
         checked = side_checks(request.out_root, request.snapshots, sides.writer.totals)
         for record, side in zip(records, checked["records"], strict=True):
@@ -631,7 +642,7 @@ def _write_content(
     staging: Path,
     table: assigners.AliasTable,
     companions: list[Companion] | None = None,
-    links: Sequence[SnapshotLink] | None = None,
+    places: Sequence[Sequence[AxisPlace]] | None = None,
 ) -> tuple[Totals, Sides | None]:
     """The spill and reduce passes into ``staging``: every content file but the snapshots'
     (and, with ``companions``, every side file of format 2)."""
@@ -677,11 +688,7 @@ def _write_content(
     records = None
     if written_sides is not None:
         records = [(c.companion_sha256, c.presence_sha256) for c in written_sides.companions]
-    pq.write_table(
-        snapshots_table(request.snapshots, records, links),
-        staging / "snapshots.parquet",
-        compression="zstd",
-    )
+    write_snapshot_files(request.snapshots, staging, records, places)
     return totals, written_sides
 
 
@@ -693,14 +700,14 @@ def build_store(request: BuildRequest) -> tuple[Path, dict[str, Any]]:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
-    companions, links = None, None
+    companions, places = None, None
     if request.format == 2:
         companions = [verified_companion(s, request.presence_list) for s in request.snapshots]
     if request.history is not None:
-        links = snapshot_links(request.snapshots, request.history)
-    totals, sides = _write_content(request, found, staging, table, companions, links)
+        places = snapshot_places(request.snapshots, request.history)
+    totals, sides = _write_content(request, found, staging, table, companions, places)
     staged = BuildRequest(**{**request.__dict__, "out_root": staging})
-    manifest = manifest_of(staged, found, totals, _reports(request, found, table), sides)
+    manifest = manifest_of(staged, found, totals, _reports(request, found, table), sides, places)
     sha256 = write_manifest(staging, manifest)
     folder = request.out_root / sha256
     if folder.exists():

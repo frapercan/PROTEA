@@ -124,7 +124,8 @@
    "table:knowledge_presence_set"
   ],
   "knowledge_snapshot": [
-   "table:knowledge_presence_snapshot"
+   "table:knowledge_presence_snapshot",
+   "table:knowledge_presence_snapshot_axis"
   ],
   "knowledge_transition": [
    "operation:analyze_annotation_evolution",
@@ -2611,6 +2612,14 @@
    "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSnapshot",
    "kind": "table",
    "name": "knowledge_presence_snapshot"
+  },
+  {
+   "concepts": [
+    "knowledge_snapshot"
+   ],
+   "defined_in": "protea.infrastructure.orm.models.annotation.knowledge_presence.KnowledgePresenceSnapshotAxis",
+   "kind": "table",
+   "name": "knowledge_presence_snapshot_axis"
   },
   {
    "concepts": [
