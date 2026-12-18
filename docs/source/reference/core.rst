@@ -919,7 +919,13 @@ the header and provenance are kept as facts and events but never computed on. Th
 truth view of every release is the platform's own projection
 (``protea.core.knowledge_presence.ontology_files.end_ontology``) of go-basic where GO
 published one and of ``go.obo`` before it, checked against the other file of the same
-data-version, or for its structure, and differenced release to release (invariant 30);
+data-version, or for its structure, and differenced release to release (invariant 30). Two
+files of one data-version whose views differ are two builds the release stamped alike
+(``two_builds_one_data_version``, decision B15): the difference is counted and the folder is
+named in the manifest, as a folder of two data-versions is named (``not_comparable``). The
+verdict states a fact about GO's packaging, so it is bounded by a declared table,
+``releases_with_two_builds.tsv``, and a release in that state the table does not declare
+refuses the build, which is more likely a defect in our own reader;
 on dev, ``scripts/check_ontology_history_truth_views.py`` joins each loaded ontology to
 the store by its file's sha256 or data-version and compares the views (``loaded``). The
 mapping history reproduces every ``external2go`` folder and records its gaps as absent rows

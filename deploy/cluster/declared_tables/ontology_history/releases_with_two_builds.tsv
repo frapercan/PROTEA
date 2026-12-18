@@ -1,0 +1,20 @@
+# The GO releases whose go.obo and go-basic.obo are two builds the release stamped alike
+# (decision B15; the addendum, 2.7). Where both files name one build and their truth views
+# differ, the release is recorded with the verdict two_builds_one_data_version and its
+# difference counted, and go-basic stays the truth view. A release in that state that this
+# table does not declare refuses the build, which is what the refusal protected before B15:
+# a regression in our own reader would otherwise be recorded as a fact about GO.
+#
+# 2017-04-01 is the one such folder of the 106 of instance 211, found by a survey of all of
+# them (job 4186588: equal 77, structural 27, not_comparable 1, this 1). Both files declare
+# data-version releases/2017-03-31 and the header date 23:02:2017 10:01. GO:0120027,
+# GO:0120028 and GO:0120029 are in its go.obo and in no form in its go-basic.obo, although
+# all three are biological_process, which go-basic includes; GO:0120027 carries
+# creation_date 2017-03-31T14:45:01Z, the release's own day, so the two builds straddle that
+# minute, and its insertion re-parented its children (1,089 pairs only in go-basic, 184 only
+# in go.obo). From 2017-05-01 on both files hold all three. The same release is already
+# declared in ontology_format_seams.tsv as the one after which go-plus.obo was not
+# regenerated, so GO's pipeline did two unusual things at that release and we hold a
+# fingerprint of each.
+folder	reason
+2017-04-01	the two files straddle the creation of GO:0120027, GO:0120028 and GO:0120029 on the release's own day

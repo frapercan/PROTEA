@@ -74,9 +74,19 @@ def _join(
         for entry in files:
             if entry["sha256"] == snapshot.obo_sha256:
                 return entry, "sha256"
-    for entry in files:
-        if entry["data_version"] and entry["data_version"] == snapshot.obo_version:
-            return entry, "data_version"
+    matched = [
+        entry
+        for entry in files
+        if entry["data_version"] and entry["data_version"] == snapshot.obo_version
+    ]
+    if len({entry["view_sha256"] for entry in matched}) > 1:
+        # A folder of two builds the release stamped alike (decision B15): the data-version
+        # names both of its files and their views differ, so which file this snapshot was
+        # loaded from cannot be told from the version alone. Saying so beats guessing the
+        # first, which would report a faithful snapshot as a difference.
+        return None, "ambiguous"
+    if matched:
+        return matched[0], "data_version"
     return None, ""
 
 
@@ -88,15 +98,22 @@ def compare_loaded(
     """Each loaded snapshot the store holds, its view against the store's; the differences.
 
     ``view_of`` reads a loaded snapshot's view by its id (on the platform,
-    ``load_end_ontology``). A view that cannot be read counts as a difference.
+    ``load_end_ontology``). A view that cannot be read counts as a difference. A snapshot
+    with no recorded obo sha256 whose data-version names two files of one folder with
+    differing views (decision B15) is listed under ``ambiguous`` and compared against
+    neither, because which file it was loaded from cannot be told from the version alone.
     """
     files = store_files(store)
     compared: list[dict[str, Any]] = []
+    ambiguous: list[str] = []
     not_in_store = 0
     for snapshot in loaded:
         entry, joined_by = _join(snapshot, files)
         if entry is None:
-            not_in_store += 1
+            if joined_by == "ambiguous":
+                ambiguous.append(snapshot.snapshot_id)
+            else:
+                not_in_store += 1
             continue
         try:
             loaded_sha = view_sha256(view_of(snapshot.snapshot_id))
@@ -120,6 +137,7 @@ def compare_loaded(
         "compared": compared,
         "differ": sum(1 for row in compared if not row["equal"]),
         "not_in_store": not_in_store,
+        "ambiguous": sorted(ambiguous),
     }
 
 

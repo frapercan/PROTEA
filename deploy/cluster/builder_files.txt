@@ -270,3 +270,4 @@ deploy/cluster/declared_tables/ontology_history/go_ref_renumbering.tsv
 deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv
 deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv
 deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv
+deploy/cluster/declared_tables/ontology_history/releases_with_two_builds.tsv

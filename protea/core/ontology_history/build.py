@@ -27,7 +27,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from protea.core.knowledge_presence.lattice import OPENING_CUT_LATTICES
 from protea.core.ontology_history import manifest as store_manifest
@@ -67,6 +67,9 @@ REFUSALS = (
     ReleaseRefused,
     TruthViewRefused,
 )
+#: The truth verdicts whose folders the manifest names one by one, because each is a
+#: disagreement between two files of one folder that a reader of the store has to see.
+NAMED_VERDICTS: Final[tuple[str, ...]] = ("not_comparable", "two_builds_one_data_version")
 #: The record-only kinds by name: their events enter no bulk category and no burst total.
 _RECORD_ONLY: frozenset[int] = frozenset(int(kind) for kind in RECORD_ONLY_KINDS)
 _RECORD_NAMES: frozenset[str] = frozenset(kind_name(kind) for kind in RECORD_ONLY_KINDS)
@@ -95,10 +98,11 @@ def instances_of(mark: int) -> list[int]:
 def accumulate(request: BuildRequest) -> History:
     """Every paired release checked against its declared files, read and accumulated."""
     declared = read_declared_files(request.declared_files)
+    two_builds = read_declared(request.declared).two_builds
     history = History()
     for release in request.releases:
         check_folder(request.go_root, release.folder, declared)
-        history.add(read_release(request.go_root, release))
+        history.add(read_release(request.go_root, release, two_builds))
     return history
 
 
@@ -182,16 +186,23 @@ def instance_lasts(history: History, mark: int) -> dict[int, int]:
     return found
 
 
-def verdict_summary(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, int], list[str]]:
-    """The truth verdicts counted, and the folders whose verdict is ``not_comparable``.
+def verdict_summary(
+    rows: Sequence[dict[str, Any]],
+) -> tuple[dict[str, int], dict[str, list[str]]]:
+    """The truth verdicts counted, and the folders of each verdict the manifest names.
 
-    The addendum expects ``not_comparable`` at 2013-04-01 only (2.7); the list makes any
-    other folder visible.
+    A named verdict is one where two files of one folder disagree, which a reader of the
+    store has to know about. The addendum expects ``not_comparable`` at 2013-04-01 only
+    (2.7) and ``two_builds_one_data_version`` at 2017-04-01 only (decision B15); the lists
+    make any other folder visible.
     """
     verdicts: dict[str, int] = {}
     for row in rows:
         verdicts[row["verdict"]] = verdicts.get(row["verdict"], 0) + 1
-    folders = [row["folder"].isoformat() for row in rows if row["verdict"] == "not_comparable"]
+    folders = {
+        verdict: [row["folder"].isoformat() for row in rows if row["verdict"] == verdict]
+        for verdict in NAMED_VERDICTS
+    }
     return dict(sorted(verdicts.items())), folders
 
 
@@ -227,6 +238,7 @@ def analyses(history: History, tables: DeclaredTables, mark: int) -> dict[str, A
     report = file_continuity(
         history.file_names, folders, tables.alias_groups, tables.source_changes
     )
+    _, named = verdict_summary(history.truth_rows)
     return {
         "text_bursts": text,
         "bulk_events": bulk,
@@ -234,7 +246,7 @@ def analyses(history: History, tables: DeclaredTables, mark: int) -> dict[str, A
         "stale_plus_sources": [
             r["folder"] for r in history.release_records if r["plus_source_stale"]
         ],
-        "truth_not_comparable": verdict_summary(history.truth_rows)[1],
+        **{f"truth_{verdict}": named[verdict] for verdict in NAMED_VERDICTS},
     }
 
 

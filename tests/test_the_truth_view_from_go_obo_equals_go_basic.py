@@ -3,9 +3,10 @@
 The truth view is the platform's own projection (``ontology_files.end_ontology``), of
 go-basic where GO published one and of the full go.obo before it. Where go-basic and go.obo
 share a data-version the two views hash equal (fixtures cut from the 2016-04-01 and
-2022-07-01 releases: a closed set of terms, every stanza as GO wrote it), or the build
-refuses; two builds in one folder are kept apart, go-basic the truth; before go-basic the
-view is checked for its structure; consecutive views are differenced.
+2022-07-01 releases: a closed set of terms, every stanza as GO wrote it), or the folder
+holds two builds the release stamped alike and the manifest names it; two builds under two
+data-versions are kept apart, go-basic the truth; before go-basic the view is checked for
+its structure; consecutive views are differenced.
 """
 
 from __future__ import annotations
@@ -58,25 +59,41 @@ def _edit(tmp_path: Path, source: Path, old: str, new: str) -> Path:
     return target
 
 
-def test_one_data_version_with_two_views_refuses(tmp_path: Path) -> None:
+def test_one_data_version_over_two_views_is_two_builds_the_release_stamped_alike(
+    tmp_path: Path,
+) -> None:
+    """Decision B15: the difference is recorded, go-basic stays the truth, nothing refuses.
+
+    GO's release of 2017-03-31 is the one folder of the published history in this state,
+    and the fixture stands for it: a term created on the release's own day is in one file
+    and not in the other, so the two builds straddle that minute.
+    """
     go = FIXTURES / "go-2016-04-01.obo"
     basic = _edit(tmp_path, FIXTURES / "go-basic-2016-04-01.obo", "is_a: ", "comment: no edge ")
-    with pytest.raises(TruthViewRefused):
-        check_release(go, basic, ("releases/2016-03-31", "releases/2016-03-31"))
+    found = check_release(go, basic, ("releases/2016-03-31", "releases/2016-03-31"))
+    record = found.record
+    assert record["verdict"] == "two_builds_one_data_version"
+    # The earlier build is the truth view, which is the file the photo was scored against.
+    assert (
+        record["source"] == "go-basic" and record["view_sha256"] == record["go_basic_view_sha256"]
+    )
+    assert record["go_obo_view_sha256"] != record["go_basic_view_sha256"]
+    # The difference is counted, so what the two builds disagree on is in the record.
+    assert record["go_obo_to_go_basic_pairs_removed"] == 1
 
 
 @pytest.mark.parametrize(
     "versions",
     [("releases/2016-03-31", "2016-03-31"), ("2016-03-31", "releases/2016-03-31")],
 )
-def test_one_data_version_written_in_two_forms_with_two_views_refuses(
+def test_one_data_version_written_in_two_forms_is_still_one_data_version(
     tmp_path: Path, versions: tuple[str, str]
 ) -> None:
     assert one_data_version(*versions)
     go = FIXTURES / "go-2016-04-01.obo"
     basic = _edit(tmp_path, FIXTURES / "go-basic-2016-04-01.obo", "is_a: ", "comment: no edge ")
-    with pytest.raises(TruthViewRefused):
-        check_release(go, basic, versions)
+    found = check_release(go, basic, versions)
+    assert found.record["verdict"] == "two_builds_one_data_version"
 
 
 def test_two_data_versions_are_two_builds_and_unparsed_ones_compare_as_written() -> None:
@@ -116,3 +133,5 @@ def test_the_store_records_every_release_check_and_its_continuity(tmp_path: Path
     assert store.manifest["truth_verdicts"] == {"equal": 2, "not_comparable": 1, "structural": 1}
     # Any folder not comparable is named, so one other than 2013-04-01 is visible.
     assert store.manifest["truth_not_comparable"] == ["2016-03-01"]
+    # And the manifest carries the other named verdict's list too, empty in this scenario.
+    assert store.manifest["truth_two_builds_one_data_version"] == []

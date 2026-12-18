@@ -140,6 +140,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv",
         "deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv",
         "deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv",
+        "deploy/cluster/declared_tables/ontology_history/releases_with_two_builds.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 

@@ -14,7 +14,13 @@ same for both files.
 
 1. go-basic and go.obo with one data-version (compared by the date each states, so the
    bare and the ``releases/`` forms of one date agree): the canonical sha256 of the two
-   views must be equal, or the build refuses (``equal``);
+   views is equal (``equal``), or the folder holds two builds that the release stamped
+   alike and the difference is counted and the folder named in the manifest
+   (``two_builds_one_data_version``, decision B15). GO's release of 2017-03-31 is the one
+   such folder in the published history: a term created at 14:45:01Z on the release's own
+   day is in its go.obo and not in its go-basic.obo, so the two files straddle that minute
+   and the earlier build, go-basic, is the truth view, which is also the file the photo of
+   that release was scored against;
 2. two data-versions in one folder (2013-04-01 holds builds of 2013-03-31 and 2013-03-28):
    both views kept, their differences counted, the go-basic view is the truth view
    (``not_comparable``);
@@ -43,6 +49,10 @@ from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import read_end_ontology
 from protea.core.ontology_history.dating import own_date
 
+#: The verdict of a folder whose two files are two builds the release stamped alike
+#: (decision B15). A release in this state refuses unless releases_with_two_builds.tsv
+#: declares it, which is what the refusal before B15 protected.
+TWO_BUILDS: Final[str] = "two_builds_one_data_version"
 #: The root of each aspect.
 ROOTS: Final[dict[str, str]] = {"P": "GO:0008150", "F": "GO:0003674", "C": "GO:0005575"}
 
@@ -160,12 +170,12 @@ def check_release(
         basic = read_end_ontology(go_basic)
         basic_sha = view_sha256(basic)
         record["go_basic_view_sha256"] = basic_sha
-        if one_data_version(*data_versions) and full_sha != basic_sha:
-            raise TruthViewRefused(
-                f"{go_basic}: one data-version {data_versions[1]}, and its view differs from "
-                f"go.obo's {_difference(full, basic)}"
-            )
-        verdict = "equal" if full_sha == basic_sha else "not_comparable"
+        if full_sha == basic_sha:
+            verdict = "equal"
+        elif one_data_version(*data_versions):
+            verdict = TWO_BUILDS
+        else:
+            verdict = "not_comparable"
         view = basic
         record.update({"source": "go-basic", "verdict": verdict, **structure(basic)})
         record.update({f"go_obo_to_go_basic_{k}": v for k, v in _difference(full, basic).items()})
