@@ -21,6 +21,13 @@ This pass therefore adds the column in place, and refuses to do it blind:
   accessions counted by the release that declared them, and ``migrated`` naming the sha256
   of the file it was migrated from, so the chain back to the GAF stays readable.
 
+The file is written through the companion's own ``write_table`` and the record through its own
+``write_record``, so a migrated file is byte for byte the file the companion would have
+written, with the same sha256, and a migrated record differs from a fresh one in one key only:
+the one that says it was migrated. A store built over migrated companions therefore differs
+from a store built over companions read again from their GAFs only in that key, which is what
+makes the migration worth doing instead of fetching 71 GAFs again.
+
 The file is written beside itself and moved over itself, because 71 of the 86 GAFs these
 files were read from are gone and a write that fails halfway must not be what is left
 behind. A release that raises is recorded and the pass goes on, so one bad photo does not
@@ -58,7 +65,9 @@ from protea.core.cut_photo.companion_records import (
     presence_file,
     presence_list_of,
     presence_record,
+    write_record,
 )
+from protea.core.cut_photo.companion_tables import write_table
 from protea.core.cut_photo.release_series import SNAPSHOT_MANIFEST, read_release_list
 
 
@@ -97,7 +106,7 @@ def _finish_the_record(
         "recovered": "the file already carried the column, so the sha256 before it is lost",
     }
     record["files"][presence_file(name)] = file_sha256(path)
-    record_path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+    write_record(record_path, record)
     return {"record_completed": table.num_rows, "sha256_to": record["files"][presence_file(name)]}
 
 
@@ -153,9 +162,9 @@ def _migrate_one(
     # Written beside the file and moved over it: 71 of the 86 GAFs these files were read
     # from are gone, so a write that fails halfway must not be what is left behind.
     beside = path.with_suffix(path.suffix + ".migrating")
-    pq.write_table(
-        table.append_column("declared_by", pa.array([declared[a] for a in held], pa.int32())),
+    write_table(
         beside,
+        table.append_column("declared_by", pa.array([declared[a] for a in held], pa.int32())),
     )
     os.replace(beside, path)
     record = json.loads(record_path.read_text(encoding="utf-8"))
@@ -166,7 +175,7 @@ def _migrate_one(
         "what": "the release that declared each accession was written into the file in place",
     }
     record["files"][presence_file(name)] = file_sha256(path)
-    record_path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+    write_record(record_path, record)
     return {
         "written": len(held),
         "sha256_from": before,

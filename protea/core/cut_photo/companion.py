@@ -47,7 +47,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import resource
 import shutil
 import sys
@@ -70,6 +69,7 @@ from protea.core.cut_photo.companion_records import (
     presence_list_of,
     presence_record,
     verified_record,
+    write_record,
 )
 from protea.core.cut_photo.companion_tables import (
     GAF_NAMES,
@@ -262,7 +262,7 @@ def _write_presence(
         "declared_by": {str(release): by_release[release] for release in sorted(by_release)},
         "files": {path.name: file_sha256(path)},
     }
-    _write_json(out / presence_record(chosen.name), record)
+    write_record(out / presence_record(chosen.name), record)
     return record
 
 
@@ -452,7 +452,7 @@ def companion_pass(
         **_checks(state, digest_of_rows(photo / "rows.parquet")),
         "files": files,
     }
-    _write_json(out / MANIFEST, record)
+    write_record(out / MANIFEST, record)
     if chosen is not None:
         _write_presence(out, chosen, state.seen, head)
     return record
@@ -521,7 +521,7 @@ def verify(out: Path, gaf_sha256: str, name: str, revision: str) -> list[str]:
     if not problems:
         verified = {"gaf_sha256": gaf_sha256, "list": name, "records": records}
         verified |= {"revision": revision, "set_skipped": set_skipped(out, name)}
-        _write_json(out / verified_record(name), verified)
+        write_record(out / verified_record(name), verified)
     return problems
 
 
@@ -552,12 +552,6 @@ def set_skipped(out: Path, name: str) -> list[str]:
         for release, value in sorted(members.items(), key=lambda item: int(item[0]))
         if str(value).startswith("skipped")
     ]
-
-
-def _write_json(path: Path, record: dict[str, Any]) -> None:
-    partial = path.with_name(f".{path.name}.partial")
-    partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(partial, path)
 
 
 def _parser() -> argparse.ArgumentParser:

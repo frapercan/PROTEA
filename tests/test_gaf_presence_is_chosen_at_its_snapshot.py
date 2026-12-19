@@ -392,6 +392,7 @@ def test_the_declaring_release_is_written_into_a_file_made_before_it(tmp_path: P
     path = out / "gaf_presence.lattice.parquet"
     record_path = out / "gaf_presence.lattice.json"
     rebuilt = pq.read_table(path)
+    fresh = json.loads(record_path.read_text(encoding="utf-8"))
 
     pq.write_table(rebuilt.drop_columns(["declared_by"]), path)
     older = file_sha256(path)
@@ -407,6 +408,13 @@ def test_the_declaring_release_is_written_into_a_file_made_before_it(tmp_path: P
     assert written["migrated"]["from_sha256"] == older
     assert written["files"][path.name] == file_sha256(path)
     assert written["declared_by"] == {"125": 1, "136": 1, "142": 4}
+    # The record a store hashes differs from the one the companion writes in one key only,
+    # the one that says it was migrated: everything else, its shape included, is the same.
+    assert {k: v for k, v in written.items() if k != "migrated"} == fresh
+    assert (
+        record_path.read_text(encoding="utf-8")
+        == json.dumps(written, indent=2, sort_keys=True) + "\n"
+    )
 
 
 def test_the_migration_refuses_a_file_whose_accessions_are_not_the_walks(tmp_path: Path) -> None:
