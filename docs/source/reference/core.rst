@@ -716,8 +716,9 @@ id, decoded exactly), the with/from of every row (electronic rows included), the
 of every key that is not ``IEA`` and of every ``IEA`` key whose electronic kind and with/from
 prefixes do not decide it at that snapshot (``electronic_references``), the interacting taxon, the annotation extensions and
 isoforms read from each photo's companion, the entries and the any-row set of the store's
-declared list per accession, the keys of rows of other databases, the applied mappings with
-their rows per snapshot, and the census. The declared list asks for format 2 and names each
+declared list per accession (checked against the release that declared each accession, which
+the companion writes beside it), the keys of rows of other databases, the applied mappings
+with their rows per snapshot, and the census. The declared list asks for format 2 and names each
 snapshot's companion; a store of format 1 stays readable, and the side reader
 (``side_read``) refuses it by name.
 

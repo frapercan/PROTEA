@@ -29,8 +29,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,16 @@ def required_lists(list_path: Path, release: int) -> list[str]:
         if path.is_file() and release in listed_releases(path):
             found.append(other)
     return found
+
+
+def write_record(path: Path, record: Mapping[str, Any]) -> None:
+    """A companion record, written the one way every companion record is written: two-space
+    indent, keys sorted, a trailing newline, through a partial file moved into place. The
+    pass that migrates a record (``declaring_release``) writes with this too, so a migrated
+    record differs from a fresh one only in the keys it carries, never in its shape."""
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def file_sha256(path: Path) -> str:

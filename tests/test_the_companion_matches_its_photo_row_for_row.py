@@ -33,7 +33,7 @@ def _built(tmp_path: Path, lines: list[str] | None = None) -> tuple[Path, Path, 
     photo = tmp_path / "photos" / "142"
     sha = write_photo(photo, lines)
     out = photo / "companion"
-    chosen = PresenceSet(name="lattice", accessions={"P11111", "P44444"}, paired={"P44444"})
+    chosen = PresenceSet(name="lattice", declared={"P11111": 125, "P44444": 142}, paired={"P44444"})
     record = companion_pass(
         iter(lines),
         photo=photo,
@@ -93,7 +93,7 @@ def test_a_photo_that_lost_a_row_is_never_verified(tmp_path: Path) -> None:
     rows = pq.read_table(photo / "rows.parquet")
     pq.write_table(rows.slice(1), photo / "rows.parquet")
     out = photo / "companion"
-    chosen = PresenceSet(name="lattice", accessions={"P11111"})
+    chosen = PresenceSet(name="lattice", declared={"P11111": 125})
     record = companion_pass(
         iter(lines),
         photo=photo,
@@ -168,7 +168,7 @@ def test_the_entries_hold_the_same_in_any_accession_order(tmp_path: Path) -> Non
 
 def test_the_any_row_scan_alone_gives_the_companions_answer(tmp_path: Path) -> None:
     _, out, sha, _ = _built(tmp_path)
-    chosen = PresenceSet(name="series", accessions={"P11111", "P44444"}, paired={"P44444"})
+    chosen = PresenceSet(name="series", declared={"P11111": 125, "P44444": 142}, paired={"P44444"})
     presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
     lattice = pq.read_table(out / "gaf_presence.lattice.parquet").to_pylist()
     series = pq.read_table(out / "gaf_presence.series.parquet").to_pylist()
