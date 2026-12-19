@@ -18,6 +18,7 @@ PHOTOS=${5:?photos root}; CHECK=${6:?releases to check against}; FOLDERS=${7:-}
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
 [[ "$MARK" =~ ^[0-9]+$ ]] && [ "$MARK" -le 227 ] || { log "REFUSED: the mark $MARK is after the mark 227"; exit 2; }
+[[ "$CHECK" =~ ^[0-9]+(,[0-9]+)*$ ]] || { log "REFUSED: CHECK is a comma-separated list of releases, not $CHECK"; exit 2; }
 LIST=$CODE/deploy/cluster/release_lists/$LIST_NAME
 [ -s "$LIST" ] || { log "MISSING $LIST"; exit 1; }
 [ -d "$PHOTOS" ] || { log "MISSING $PHOTOS"; exit 1; }
