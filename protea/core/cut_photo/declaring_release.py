@@ -12,7 +12,10 @@ This pass therefore adds the column in place, and refuses to do it blind:
 
 - it walks the declaring list in release order, reading each release's ``members.parquet``
   exactly once, and skipping, as the companion skips, a release whose snapshot did not end
-  complete or refused;
+  complete or refused. A loaded photo lives outside the photos root, named in the folders
+  table, but its companion does not: the companion module writes every one of them to
+  ``photos_root/<release>/companion``, so the members and the paired Swiss-Prot come from
+  the photo, wherever it is, and the any-row file always from the photos root;
 - at each release the list builds, it checks that the accessions it computed are EXACTLY the
   accessions the file already holds, and that the paired bit of every row is the one the
   photo's own ``sequences.parquet`` gives. A file that disagrees on either is left alone and
@@ -60,6 +63,7 @@ import pyarrow.parquet as pq
 
 from protea.core.cut_photo.companion import PresenceSet, presence_set
 from protea.core.cut_photo.companion_records import (
+    COMPANION_DIR,
     file_sha256,
     listed_releases,
     presence_file,
@@ -227,7 +231,11 @@ def _one_release(
     """One release of the list the walk has reached: its paired Swiss-Prot added to what the
     earlier releases declared, the file written, and the check run when it was asked for."""
     photo = _photo_of(release, walk.photos_root, walk.folders)
-    folder = photo / "companion"
+    # A loaded photo lives outside the photos root, but its companion does not: the
+    # companion module writes every one of them to photos_root/<release>/companion, and the
+    # store list names them there. So the members and the paired Swiss-Prot come from the
+    # photo, which may be elsewhere, and the any-row file always from the photos root.
+    folder = walk.photos_root / str(release) / COMPANION_DIR
     if not (folder / presence_file(walk.name)).is_file():
         report["files"][str(release)] = {"skipped": "it has no any-row file"}
         return
