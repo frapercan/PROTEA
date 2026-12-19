@@ -21,6 +21,14 @@ This pass therefore adds the column in place, and refuses to do it blind:
   accessions counted by the release that declared them, and ``migrated`` naming the sha256
   of the file it was migrated from, so the chain back to the GAF stays readable.
 
+The file is written beside itself and moved over itself, because 71 of the 86 GAFs these
+files were read from are gone and a write that fails halfway must not be what is left
+behind. A release that raises is recorded and the pass goes on, so one bad photo does not
+take the report of the other 85 with it, and the exit code counts it as a refusal. A file
+that already carries the column whose record does not name it is a run that stopped between
+the two writes: the record is completed from the file, which says what it holds, so running
+the pass again finishes what the one before it left.
+
 With ``--check-against`` it also rebuilds the whole set of the named releases through the
 companion's own ``presence_set``, and refuses unless the declaring release of every accession
 agrees with the walk. Three releases, one early, one middle and one late, pin this pass to the
@@ -33,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -72,19 +81,30 @@ def _ended(release: int, photos_root: Path) -> str | None:
     return status
 
 
-def _migrate_one(
-    folder: Path,
-    name: str,
-    declared: dict[str, int],
-    paired: set[str],
-    dry_run: bool,
+def _declared_record(table: pa.Table) -> dict[str, int]:
+    """The accessions of an any-row file counted by the release that declared each."""
+    by_release: Counter[int] = Counter(table.column("declared_by").to_pylist())
+    return {str(r): by_release[r] for r in sorted(by_release)}
+
+
+def _finish_the_record(
+    record_path: Path, record: dict[str, Any], path: Path, name: str, table: pa.Table
 ) -> dict[str, Any]:
-    """One any-row file given its column, or what disagreed with the walk."""
-    path = folder / presence_file(name)
-    table = pq.read_table(path)
-    if "declared_by" in table.column_names:
-        return {"skipped": "it already names the release that declared each accession"}
-    held = table.column("accession").to_pylist()
+    """The record of a file that already carries the column, completed from the file."""
+    record["declared_by"] = _declared_record(table)
+    record["migrated"] = {
+        "what": "the release that declared each accession was written into the file in place",
+        "recovered": "the file already carried the column, so the sha256 before it is lost",
+    }
+    record["files"][presence_file(name)] = file_sha256(path)
+    record_path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+    return {"record_completed": table.num_rows, "sha256_to": record["files"][presence_file(name)]}
+
+
+def _disagrees(
+    table: pa.Table, held: list[str], declared: dict[str, int], paired: set[str]
+) -> dict[str, Any] | None:
+    """Why the walk does not recognise the file it was about to write into, or None."""
     missing = sorted(set(declared) - set(held))
     extra = sorted(set(held) - set(declared))
     if missing or extra:
@@ -101,14 +121,43 @@ def _migrate_one(
             "refused": "the paired bit of the file is not the photo's own Swiss-Prot",
             "rows_that_differ": differ,
         }
+    return None
+
+
+def _migrate_one(
+    folder: Path,
+    name: str,
+    declared: dict[str, int],
+    paired: set[str],
+    dry_run: bool,
+) -> dict[str, Any]:
+    """One any-row file given its column, or what disagreed with the walk."""
+    path = folder / presence_file(name)
+    record_path = folder / presence_record(name)
+    table = pq.read_table(path)
+    if "declared_by" in table.column_names:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if "declared_by" in record:
+            return {"skipped": "it already names the release that declared each accession"}
+        # The file was written and the record was not: the run before this one stopped
+        # between the two. Only the record is missing, and the file itself says what it
+        # holds, so the record is completed from it and the pass stays repeatable.
+        return _finish_the_record(record_path, record, path, name, table)
+    held = table.column("accession").to_pylist()
+    disagreed = _disagrees(table, held, declared, paired)
+    if disagreed is not None:
+        return disagreed
     before = file_sha256(path)
     if dry_run:
         return {"would_write": len(held), "sha256_now": before}
+    # Written beside the file and moved over it: 71 of the 86 GAFs these files were read
+    # from are gone, so a write that fails halfway must not be what is left behind.
+    beside = path.with_suffix(path.suffix + ".migrating")
     pq.write_table(
         table.append_column("declared_by", pa.array([declared[a] for a in held], pa.int32())),
-        path,
+        beside,
     )
-    record_path = folder / presence_record(name)
+    os.replace(beside, path)
     record = json.loads(record_path.read_text(encoding="utf-8"))
     by_release: Counter[int] = Counter(declared[a] for a in held)
     record["declared_by"] = {str(r): by_release[r] for r in sorted(by_release)}
@@ -171,15 +220,31 @@ def _one_release(
     if not (folder / presence_file(walk.name)).is_file():
         report["files"][str(release)] = {"skipped": "it has no any-row file"}
         return
-    paired = set(_accessions(photo / "sequences.parquet"))
-    declared = dict(earliest)
-    for accession in paired:
-        declared.setdefault(accession, release)
-    report["files"][str(release)] = _migrate_one(folder, walk.name, declared, paired, walk.dry_run)
-    if release in walk.wanted:
-        report["checks"].append(
-            _checked(walk.list_path, walk.mark, release, walk.photos_root, walk.folders, declared)
+    # One release that raises must not take the report of the other 85 with it, so the pass
+    # records what it raised, goes on, and the exit code counts it as a refusal. The photo's
+    # own Swiss-Prot is read inside the guard: a photo whose sequences are gone is the most
+    # likely thing to raise here.
+    declared: dict[str, int] = {}
+    try:
+        paired = set(_accessions(photo / "sequences.parquet"))
+        declared = dict(earliest)
+        for accession in paired:
+            declared.setdefault(accession, release)
+        report["files"][str(release)] = _migrate_one(
+            folder, walk.name, declared, paired, walk.dry_run
         )
+    except Exception as exc:  # noqa: BLE001
+        report["files"][str(release)] = {"refused": f"{type(exc).__name__}: {exc}"}
+    if release in walk.wanted:
+        try:
+            report["checks"].append(
+                _checked(
+                    walk.list_path, walk.mark, release, walk.photos_root, walk.folders, declared
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            report["checks"].append({"release": release, "agrees": False, "raised": str(exc)})
+    print(f"{release}: {report['files'][str(release)]}", file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:

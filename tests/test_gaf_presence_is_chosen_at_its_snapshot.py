@@ -425,3 +425,53 @@ def test_the_migration_refuses_a_file_whose_accessions_are_not_the_walks(tmp_pat
 
     assert main([str(lattice), "211", str(root)]) == 1
     assert "declared_by" not in pq.read_schema(path).names
+
+
+def test_the_migration_finishes_a_run_that_stopped_between_the_two_writes(tmp_path: Path) -> None:
+    """A file that carries the column whose record does not name it: the record is completed
+    from the file, so running the pass again finishes what the run before it left."""
+    from protea.core.cut_photo.companion_records import file_sha256
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    record_path = out / "gaf_presence.lattice.json"
+    # The parquet keeps its column; the record is the one a run that stopped after the
+    # parquet and before the record would have left: no declared_by, no migrated, and the
+    # sha256 of the file as it was before the column went in.
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record.pop("declared_by", None)
+    record.pop("migrated", None)
+    record["files"][path.name] = "the sha256 of the file before the column went in"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert main([str(lattice), "211", str(root)]) == 0
+    again = json.loads(record_path.read_text(encoding="utf-8"))
+    assert again["declared_by"] == {"125": 1, "136": 1, "142": 4}
+    assert again["files"][path.name] == file_sha256(path)
+    assert "recovered" in again["migrated"]
+    assert "from_sha256" not in again["migrated"]
+
+
+def test_a_release_that_raises_is_reported_and_refuses_the_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A photo the pass cannot read is recorded in the report and counted as a refusal,
+    instead of taking the whole report with it: over 86 releases the report is the result."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    (root / "142" / "sequences.parquet").write_bytes(b"not a parquet file")
+
+    assert main([str(lattice), "211", str(root)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["refused"] == 1
+    assert "refused" in report["files"]["142"]
